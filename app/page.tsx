@@ -1,0 +1,246 @@
+"use client";
+
+import { FormEvent, useMemo, useState } from "react";
+
+type View = "dashboard" | "module" | "plan" | "bom" | "forms" | "reports";
+
+const navItems: { id: View; label: string; icon: string }[] = [
+  { id: "dashboard", label: "داشبورد", icon: "⌂" },
+  { id: "module", label: "ثبت آمار ماژول", icon: "＋" },
+  { id: "plan", label: "برنامه تولید", icon: "▦" },
+  { id: "bom", label: "BOM و کاردکس", icon: "⌘" },
+  { id: "forms", label: "فرم‌های واحدها", icon: "□" },
+  { id: "reports", label: "گزارش‌ها", icon: "↗" },
+];
+
+const modules = [
+  "پیش‌تولید ماژول ۱ سایز ۱۰",
+  "ماندرن سایز ۱۰",
+  "کانولا شیرخورده سایز ۱۰",
+  "پیش‌تولید کانولا سایز ۱۰",
+  "پیش‌تولید در کانولا",
+  "پرس کانولا سایز ۱۰",
+  "پیش‌تولید ولو ۴ تکه",
+  "پرس التراسونیک سایز ۱۰ – ولو ۴ تکه",
+  "بسته‌بندی اولیه 10D در کلین‌روم",
+];
+
+const formatNumber = (value: number) => new Intl.NumberFormat("fa-IR").format(value || 0);
+
+function Login({ onLogin }: { onLogin: (role: string) => void }) {
+  const [role, setRole] = useState("سرپرست تولید");
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    onLogin(role);
+  };
+
+  return (
+    <main className="login-page" dir="rtl">
+      <section className="login-brand">
+        <div className="brand-mark brand-mark-large"><span>B</span></div>
+        <div>
+          <p className="eyebrow light">سامانه یکپارچه کارخانه</p>
+          <h1>BPA ERP</h1>
+          <p className="brand-copy">تولید، کنترل کیفیت، انبار و گزارش مدیریت؛ همه در یک مسیر متصل.</p>
+        </div>
+        <div className="login-flow">
+          <div><b>۱</b><span>برنامه ماهانه</span></div>
+          <i />
+          <div><b>۲</b><span>تولید روزانه</span></div>
+          <i />
+          <div><b>۳</b><span>گزارش مدیریت</span></div>
+        </div>
+      </section>
+
+      <section className="login-panel">
+        <div className="demo-pill"><span /> نسخه نمایشی تروکار 10D</div>
+        <div className="login-card">
+          <div className="mobile-brand"><div className="brand-mark"><span>B</span></div><b>BPA ERP</b></div>
+          <p className="eyebrow">ورود به سامانه</p>
+          <h2>خوش آمدید</h2>
+          <p className="muted">برای مشاهده جریان کار، نقش خود را انتخاب کنید.</p>
+          <form onSubmit={submit}>
+            <label>نام کاربری<input defaultValue="demo.bpa" aria-label="نام کاربری" /></label>
+            <label>رمز عبور<input type="password" defaultValue="123456" aria-label="رمز عبور" /></label>
+            <div className="role-label">ورود سریع با نقش</div>
+            <div className="role-grid">
+              {["مدیر کارخانه", "سرپرست تولید", "اپراتور", "کنترل کیفیت"].map((item) => (
+                <button type="button" key={item} className={role === item ? "role active" : "role"} onClick={() => setRole(item)}>{item}</button>
+              ))}
+            </div>
+            <button className="primary login-button" type="submit">ورود به نسخه نمایشی <span>←</span></button>
+          </form>
+          <p className="demo-note">این نسخه برای بررسی گردش کار است و هنوز اطلاعات واقعی ذخیره نمی‌شود.</p>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+function Dashboard({ setView }: { setView: (view: View) => void }) {
+  const bars = [42, 65, 74, 58, 82, 68, 91, 76, 88, 72, 84, 78];
+  return (
+    <>
+      <section className="welcome-row">
+        <div>
+          <p className="eyebrow">نمای کلی امروز</p>
+          <h1>تولید تروکار 10D</h1>
+          <p className="muted">پیگیری برنامه تیر، ماژول‌های تولید و وضعیت کنترل کیفیت</p>
+        </div>
+        <button className="primary" onClick={() => setView("module")}><span>＋</span> ثبت آمار امروز</button>
+      </section>
+
+      <section className="notice"><div className="pulse" /><b>نسخه آزمایشی</b><span>اعداد این صفحه نمونه هستند؛ BOM بر اساس نسخه تیر مدل شده است.</span></section>
+
+      <section className="kpi-grid">
+        <article className="kpi-card accent-card"><div className="kpi-top"><span>پیشرفت برنامه ماهانه</span><b className="badge green">در مسیر برنامه</b></div><strong>۷۲٪</strong><div className="progress"><i style={{ width: "72%" }} /></div><small>۷٬۲۰۰ از ۱۰٬۰۰۰ عدد</small></article>
+        <article className="kpi-card"><div className="kpi-top"><span>تولید سالم امروز</span><b className="badge blue">+۸٪</b></div><strong>{formatNumber(842)}</strong><small>هدف روزانه: {formatNumber(900)} عدد</small></article>
+        <article className="kpi-card"><div className="kpi-top"><span>نفر–محصول امروز</span><b className="badge neutral">۹ اپراتور</b></div><strong>۶۱٫۵</strong><small>ساعت کارکرد واقعی ثبت‌شده</small></article>
+        <article className="kpi-card"><div className="kpi-top"><span>نرخ ضایعات</span><b className="badge amber">نیازمند بررسی</b></div><strong>۲٫۴٪</strong><small>۲۰ قطعه از ۸۶۲ عدد</small></article>
+      </section>
+
+      <section className="dashboard-grid">
+        <article className="panel chart-panel">
+          <div className="panel-head"><div><h3>روند تولید سالم</h3><p>۱۲ روز کاری اخیر · داده آزمایشی</p></div><button className="ghost" onClick={() => setView("reports")}>گزارش کامل</button></div>
+          <div className="chart-wrap">
+            <div className="chart-scale"><span>۱۰۰۰</span><span>۷۵۰</span><span>۵۰۰</span><span>۲۵۰</span><span>۰</span></div>
+            <div className="bars">{bars.map((height, index) => <div className="bar-col" key={index}><i style={{ height: `${height}%` }} className={index === 10 ? "highlight" : ""} /><small>{new Intl.NumberFormat("fa-IR").format(index + 1)}</small></div>)}</div>
+          </div>
+        </article>
+
+        <article className="panel activity-panel">
+          <div className="panel-head"><div><h3>وضعیت ماژول‌ها</h3><p>ثبت‌های امروز</p></div><span className="live"><i /> زنده</span></div>
+          <ul className="activity-list">
+            <li><span className="activity-icon done">✓</span><div><b>پیش‌تولید ولو ۴ تکه</b><small>ثبت توسط سارا احمدی · ۸:۴۲</small></div><strong>۱۸۰ سالم</strong></li>
+            <li><span className="activity-icon done">✓</span><div><b>پرس کانولا سایز ۱۰</b><small>ثبت توسط علی رضایی · ۱۰:۱۵</small></div><strong>۲۴۰ سالم</strong></li>
+            <li><span className="activity-icon wait">…</span><div><b>پرس التراسونیک ۱۰</b><small>در حال انجام · شروع ۱۱:۳۰</small></div><strong>باز</strong></li>
+            <li><span className="activity-icon issue">!</span><div><b>ماندرن سایز ۱۰</b><small>ضایعات بالاتر از حد نمونه</small></div><strong>۳٫۸٪</strong></li>
+          </ul>
+          <button className="wide-link" onClick={() => setView("module")}>مشاهده و ثبت همه ماژول‌ها ←</button>
+        </article>
+      </section>
+
+      <section className="panel today-plan">
+        <div className="panel-head"><div><h3>برنامه امروز مونتاژ 10D</h3><p>تعریف‌شده توسط سرپرست تولید</p></div><span className="date-chip">شیفت ۱ · ۰۷:۰۰ تا ۱۷:۰۰</span></div>
+        <div className="plan-line"><div><span className="step-index complete">✓</span><b>پیش‌تولید قطعات</b><small>تکمیل</small></div><i className="line complete" /><div><span className="step-index active">۲</span><b>مونتاژ ماژول‌ها</b><small>در حال انجام</small></div><i className="line" /><div><span className="step-index">۳</span><b>بسته‌بندی کلین‌روم</b><small>برنامه عصر</small></div><i className="line" /><div><span className="step-index">۴</span><b>آزادسازی QC</b><small>در انتظار</small></div></div>
+      </section>
+    </>
+  );
+}
+
+function ModuleForm() {
+  const [module, setModule] = useState(modules[6]);
+  const [total, setTotal] = useState(200);
+  const [healthy, setHealthy] = useState(180);
+  const [repaired, setRepaired] = useState(8);
+  const [scrap, setScrap] = useState(12);
+  const [saved, setSaved] = useState(false);
+  const yieldRate = total ? Math.round((healthy / total) * 1000) / 10 : 0;
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    setSaved(true);
+    window.setTimeout(() => setSaved(false), 3500);
+  };
+
+  return (
+    <section className="form-page">
+      <div className="welcome-row compact"><div><p className="eyebrow">فرم روزانه اپراتور</p><h1>ثبت آمار ماژول</h1><p className="muted">هر ثبت متعلق به یک ماژول، یک اپراتور و یک بازه کاری است.</p></div><span className="draft-chip">● پیش‌نویس خودکار</span></div>
+      <div className="module-layout">
+        <form className="panel module-form" onSubmit={submit}>
+          <div className="form-section-head"><span>۱</span><div><h3>مشخصات کار</h3><p>ماژول انجام‌شده را انتخاب کنید.</p></div></div>
+          <div className="fields three">
+            <label>تاریخ<input value={new Intl.DateTimeFormat("fa-IR-u-ca-persian", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())} readOnly /></label>
+            <label>نام اپراتور<input defaultValue="سارا احمدی" /></label>
+            <label>شیفت<select defaultValue="1"><option value="1">شیفت ۱</option></select></label>
+          </div>
+          <label className="full-field">نام ماژول<select value={module} onChange={(e) => setModule(e.target.value)}>{modules.map((item) => <option key={item}>{item}</option>)}</select></label>
+          <div className="context-strip"><span>محصول مرتبط</span><b>تروکار 10D دوقلو – ولو ۴ تکه</b><span>دستور تولید</span><b>WO-1405-04-10D-03</b></div>
+
+          <div className="form-section-head separated"><span>۲</span><div><h3>آمار تولید</h3><p>تعداد قطعات این بازه کاری را وارد کنید.</p></div></div>
+          <div className="fields four numeric-fields">
+            <label>تعداد کل<input type="number" min="0" value={total} onChange={(e) => setTotal(+e.target.value)} /></label>
+            <label className="healthy">تعداد سالم<input type="number" min="0" value={healthy} onChange={(e) => setHealthy(+e.target.value)} /></label>
+            <label>تعمیری اصلاح‌شده<input type="number" min="0" value={repaired} onChange={(e) => setRepaired(+e.target.value)} /></label>
+            <label className="scrap">ضایعات<input type="number" min="0" value={scrap} onChange={(e) => setScrap(+e.target.value)} /></label>
+          </div>
+          <div className={`balance-check ${healthy + repaired + scrap === total ? "ok" : "bad"}`}><span>{healthy + repaired + scrap === total ? "✓" : "!"}</span><div><b>{healthy + repaired + scrap === total ? "تراز تعداد صحیح است" : "جمع مقادیر با تعداد کل برابر نیست"}</b><small>سالم + تعمیری اصلاح‌شده + ضایعات = {formatNumber(healthy + repaired + scrap)}</small></div><strong>بازده {yieldRate.toLocaleString("fa-IR")}٪</strong></div>
+
+          <div className="form-section-head separated"><span>۳</span><div><h3>زمان و توقف</h3><p>زمان خالص کارکرد از زمان حضور جدا ثبت می‌شود.</p></div></div>
+          <div className="fields three"><label>ساعت شروع<input type="time" defaultValue="07:15" /></label><label>ساعت پایان<input type="time" defaultValue="12:10" /></label><label>کارکرد واقعی<input defaultValue="۰۴:۲۵" /></label></div>
+          <div className="fields two"><label>مدت توقف (دقیقه)<input type="number" defaultValue="30" /></label><label>علت توقف<select defaultValue="تنظیم دستگاه"><option>تنظیم دستگاه</option><option>کمبود قطعه</option><option>انتظار QC</option><option>استراحت</option><option>سایر</option></select></label></div>
+
+          <div className="form-section-head separated"><span>۴</span><div><h3>جزئیات ضایعات</h3><p>قطعه، تعداد و علت ضایعات قابل رهگیری است.</p></div></div>
+          <div className="defect-row"><select defaultValue="در ولو"><option>در ولو</option><option>محفظه ولو</option><option>ولو</option><option>کانولا</option></select><input type="number" defaultValue="7" aria-label="تعداد ضایعات اول" /><select defaultValue="پلیسه"><option>پلیسه</option><option>جوش ناقص</option><option>شکستگی</option><option>آلودگی ظاهری</option></select><button type="button" aria-label="حذف ردیف">×</button></div>
+          <div className="defect-row"><select defaultValue="محفظه ولو"><option>در ولو</option><option>محفظه ولو</option><option>ولو</option><option>کانولا</option></select><input type="number" defaultValue="5" aria-label="تعداد ضایعات دوم" /><select defaultValue="جوش ناقص"><option>پلیسه</option><option>جوش ناقص</option><option>شکستگی</option><option>آلودگی ظاهری</option></select><button type="button" aria-label="حذف ردیف">×</button></div>
+          <button type="button" className="add-row">＋ افزودن ردیف ضایعات</button>
+          <label className="full-field note-field">توضیحات اپراتور<textarea placeholder="در صورت نیاز توضیح تکمیلی بنویسید…" /></label>
+          <div className="form-actions"><button type="button" className="secondary">ذخیره پیش‌نویس</button><button className="primary" type="submit">ثبت نهایی فرم</button></div>
+        </form>
+        <aside className="side-summary">
+          <article className="panel summary-card"><p className="eyebrow">خلاصه ثبت</p><h3>{module}</h3><dl><div><dt>کل تولید</dt><dd>{formatNumber(total)}</dd></div><div><dt>خروجی قابل قبول</dt><dd className="green-text">{formatNumber(healthy + repaired)}</dd></div><div><dt>ضایعات</dt><dd className="red-text">{formatNumber(scrap)}</dd></div><div><dt>بازده</dt><dd>{yieldRate.toLocaleString("fa-IR")}٪</dd></div></dl></article>
+          <article className="panel help-card"><span>i</span><div><b>قاعده ثبت فرم</b><p>اگر اپراتور در یک روز روی دو ماژول کار کرد، برای هر ماژول یک ثبت جدا ایجاد می‌کند.</p></div></article>
+        </aside>
+      </div>
+      {saved && <div className="toast"><span>✓</span><div><b>فرم با موفقیت ثبت شد</b><small>شناسه ثبت: MOD-10D-00248</small></div></div>}
+    </section>
+  );
+}
+
+function ProductionPlan() {
+  return <section><div className="welcome-row compact"><div><p className="eyebrow">از برنامه ماهانه تا اجرای روزانه</p><h1>برنامه تولید تیر ۱۴۰۵</h1><p className="muted">نمونه تبدیل برنامه مدیر کارخانه به برنامه هفتگی و روزانه سرپرست</p></div><button className="primary">＋ برنامه جدید</button></div><section className="kpi-grid plan-kpis"><article className="kpi-card"><span>هدف تروکار 10D</span><strong>۱۰٬۰۰۰</strong><small>عدد در تیرماه</small></article><article className="kpi-card"><span>تولیدشده</span><strong>۷٬۲۰۰</strong><small>۷۲٪ برنامه</small></article><article className="kpi-card"><span>مانده برنامه</span><strong>۲٬۸۰۰</strong><small>۷ روز کاری</small></article><article className="kpi-card"><span>نیاز روزانه</span><strong>۴۰۰</strong><small>عدد محصول نهایی</small></article></section><article className="panel table-panel"><div className="panel-head"><div><h3>برنامه هفتگی مونتاژ</h3><p>هفته چهارم تیر · داده آزمایشی</p></div><span className="badge green">تأیید مدیر</span></div><div className="responsive-table"><table><thead><tr><th>روز</th><th>محصول / ماژول</th><th>هدف</th><th>مسئول</th><th>وضعیت</th><th>عملکرد</th></tr></thead><tbody><tr><td>شنبه</td><td><b>پرس کانولا سایز ۱۰</b></td><td>۵۰۰</td><td>تیم A</td><td><span className="status done">تکمیل</span></td><td>۱۰۲٪</td></tr><tr><td>یکشنبه</td><td><b>پیش‌تولید ولو ۴ تکه</b></td><td>۵۰۰</td><td>تیم B</td><td><span className="status done">تکمیل</span></td><td>۹۸٪</td></tr><tr><td>دوشنبه</td><td><b>پرس التراسونیک سایز ۱۰</b></td><td>۴۵۰</td><td>تیم A</td><td><span className="status active">در حال اجرا</span></td><td>۶۴٪</td></tr><tr><td>سه‌شنبه</td><td><b>بسته‌بندی اولیه 10D</b></td><td>۴۰۰</td><td>کلین‌روم</td><td><span className="status pending">برنامه‌ریزی</span></td><td>—</td></tr><tr><td>چهارشنبه</td><td><b>کنترل نهایی و تحویل</b></td><td>۴۰۰</td><td>QC</td><td><span className="status pending">برنامه‌ریزی</span></td><td>—</td></tr></tbody></table></div></article></section>;
+}
+
+const bomRows = [
+  ["پرس التراسونیک سایز ۱۰ – ولو ۴ تکه", "ماژول نیمه‌ساخته", "۲", "عدد"],
+  ["پرس کانولا سایز ۱۰", "ماژول نیمه‌ساخته", "۲", "عدد"],
+  ["ماندرن سایز ۱۰", "ماژول نیمه‌ساخته", "۱", "عدد"],
+  ["تایوک ۱۰", "بسته‌بندی اولیه", "۰٫۰۴", "رول"],
+  ["هولدر نگهدارنده سایز ۱۰", "بسته‌بندی اولیه", "۱", "عدد"],
+  ["لیبل محصول", "بسته‌بندی ثانویه", "۱٫۲", "عدد"],
+  ["لیبل ۴ تکه", "بسته‌بندی ثانویه", "۱", "عدد"],
+  ["برچسب اصالت سایز ۱۰ دوقلو", "بسته‌بندی ثانویه", "۱", "عدد"],
+  ["جعبه تروکار سایز ۱۰", "بسته‌بندی ثانویه", "۰٫۱۶۶۷", "عدد"],
+  ["کارتن تروکار سایز ۱۰/۱۲", "بسته‌بندی ثانویه", "۰٫۰۱۳۹", "عدد"],
+];
+
+function BomView() {
+  const [query, setQuery] = useState("");
+  const rows = bomRows.filter((row) => row.join(" ").includes(query));
+  return <section><div className="welcome-row compact"><div><p className="eyebrow">مرجع پایه: BOM تیر</p><h1>BOM و کاردکس تروکار 10D</h1><p className="muted">ساختار چندسطحی از محصول نهایی تا ماژول، قطعه و مواد اولیه</p></div><span className="revision-chip">Revision: TIR-1405 · فعال</span></div><div className="bom-layout"><article className="panel bom-tree"><div className="panel-head"><div><h3>درخت محصول</h3><p>مسیر انتخاب‌شده</p></div></div><div className="tree"><button className="tree-node level-0 active"><span>−</span><b>تروکار 10D دوقلو</b><small>محصول نهایی</small></button><button className="tree-node level-1 active"><span>−</span><b>ولو ۴ تکه</b><small>ساخت داخل</small></button><button className="tree-node level-2"><span>＋</span><b>پرس التراسونیک سایز ۱۰</b><small>ماژول نیمه‌ساخته</small></button><button className="tree-node level-2"><span>＋</span><b>پرس کانولا سایز ۱۰</b><small>ماژول نیمه‌ساخته</small></button><button className="tree-node level-2"><span>＋</span><b>ماندرن سایز ۱۰</b><small>ماژول نیمه‌ساخته</small></button><button className="tree-node level-1"><span>＋</span><b>اقلام بسته‌بندی</b><small>کلین‌روم و سالن</small></button></div></article><article className="panel bom-table"><div className="panel-head"><div><h3>اجزای سطح انتخاب‌شده</h3><p>بخشی از اقلام مستقیم بسته‌بندی 10D با ولو ۴ تکه</p></div><input className="search" placeholder="جست‌وجوی قلم…" value={query} onChange={(e) => setQuery(e.target.value)} /></div><div className="responsive-table"><table><thead><tr><th>شرح قلم</th><th>نوع</th><th>مقدار مصرف</th><th>واحد</th><th>وضعیت</th></tr></thead><tbody>{rows.map((row) => <tr key={row[0]}><td><b>{row[0]}</b></td><td>{row[1]}</td><td>{row[2]}</td><td>{row[3]}</td><td><span className="status done">فعال</span></td></tr>)}</tbody></table></div><div className="bom-foot"><span>نمایش {rows.length.toLocaleString("fa-IR")} قلم مستقیم</span><b>برای نسخه نهایی، تمام سطوح BOM تیر وارد می‌شود.</b></div></article></div></section>;
+}
+
+function FormsView() {
+  const cards = [["تولید", "ثبت آمار ماژول", "ثبت تزریق", "گزارش ضایعات"], ["کنترل کیفیت", "کنترل حین تولید", "بازرسی اقلام ورودی", "کنترل محصول نهایی"], ["انبار", "درخواست کالا", "ورود به انبار", "خروج از انبار", "برگشت مواد"], ["اداری", "درخواست خرید", "مرخصی و اضافه‌کار", "تأسیسات و تعمیرات"]];
+  return <section><div className="welcome-row compact"><div><p className="eyebrow">گردش‌های متصل کارخانه</p><h1>فرم‌های واحدها</h1><p className="muted">در نسخه کامل، هر فرم به دستور تولید، Lot و کاردکس مرتبط می‌شود.</p></div></div><div className="form-card-grid">{cards.map((card, index) => <article className="panel unit-card" key={card[0]}><div className={`unit-icon unit-${index}`}>{["ت", "ک", "ا", "د"][index]}</div><h3>{card[0]}</h3><ul>{card.slice(1).map((item) => <li key={item}><span>{item}</span><b>←</b></li>)}</ul></article>)}</div></section>;
+}
+
+function ReportsView() {
+  return <section><div className="welcome-row compact"><div><p className="eyebrow">گزارش مدیریتی · داده آزمایشی</p><h1>عملکرد تولید تروکار 10D</h1><p className="muted">مقایسه برنامه، زمان استاندارد، زمان واقعی و ضایعات</p></div><button className="secondary">خروجی Excel</button></div><div className="report-grid"><article className="panel report-main"><div className="panel-head"><div><h3>برنامه در مقابل عملکرد</h3><p>تیر ۱۴۰۵</p></div><span className="badge blue">10D</span></div><div className="report-bars"><div><span>برنامه تولید</span><i><b style={{ width: "100%" }} /></i><strong>۱۰٬۰۰۰</strong></div><div><span>تولید ناخالص</span><i><b style={{ width: "74%" }} /></i><strong>۷٬۴۰۰</strong></div><div><span>تولید سالم</span><i><b style={{ width: "72%" }} /></i><strong>۷٬۲۰۰</strong></div><div><span>تحویل انبار نهایی</span><i><b style={{ width: "68%" }} /></i><strong>۶٬۸۰۰</strong></div></div></article><article className="panel donut-card"><div className="donut"><div><strong>۹۷٫۳٪</strong><span>بازده کیفی</span></div></div><div className="legend"><span><i className="lg-green" /> سالم ۷٬۲۰۰</span><span><i className="lg-amber" /> تعمیری ۱۴۰</span><span><i className="lg-red" /> ضایعات ۶۰</span></div></article></div><article className="panel table-panel"><div className="panel-head"><div><h3>تحلیل نفر–محصول ماژول‌ها</h3><p>زمان استاندارد در نسخه بعد از تأیید شما نهایی می‌شود.</p></div></div><div className="responsive-table"><table><thead><tr><th>ماژول</th><th>تعداد سالم</th><th>نفر–ساعت واقعی</th><th>نفر–ساعت استاندارد</th><th>انحراف زمان</th><th>ضایعات</th></tr></thead><tbody><tr><td><b>پیش‌تولید ولو ۴ تکه</b></td><td>۱٬۴۲۰</td><td>۹۲٫۵</td><td>۸۸</td><td><span className="red-text">+۵٫۱٪</span></td><td>۲٫۲٪</td></tr><tr><td><b>پرس کانولا سایز ۱۰</b></td><td>۱٬۳۸۰</td><td>۷۴</td><td>۷۶</td><td><span className="green-text">−۲٫۶٪</span></td><td>۱٫۶٪</td></tr><tr><td><b>پرس التراسونیک سایز ۱۰</b></td><td>۱٬۲۱۰</td><td>۸۱</td><td>۷۲</td><td><span className="red-text">+۱۲٫۵٪</span></td><td>۳٫۸٪</td></tr></tbody></table></div></article></section>;
+}
+
+export default function Home() {
+  const [loggedIn, setLoggedIn] = useState(false);
+  const [view, setView] = useState<View>("dashboard");
+  const [role, setRole] = useState("سرپرست تولید");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const today = useMemo(() => new Intl.DateTimeFormat("fa-IR-u-ca-persian", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date()), []);
+
+  if (!loggedIn) return <Login onLogin={(newRole) => { setRole(newRole); setLoggedIn(true); }} />;
+
+  const content = { dashboard: <Dashboard setView={setView} />, module: <ModuleForm />, plan: <ProductionPlan />, bom: <BomView />, forms: <FormsView />, reports: <ReportsView /> }[view];
+  return (
+    <main className="app-shell" dir="rtl">
+      <aside className={menuOpen ? "sidebar open" : "sidebar"}>
+        <div className="sidebar-brand"><div className="brand-mark"><span>B</span></div><div><b>BPA ERP</b><small>سامانه یکپارچه کارخانه</small></div></div>
+        <nav>{navItems.map((item) => <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => { setView(item.id); setMenuOpen(false); }}><span>{item.icon}</span>{item.label}{item.id === "module" && <i>امروز</i>}</button>)}</nav>
+        <div className="sidebar-bottom"><div className="shift-card"><span>شیفت فعال</span><b>شیفت ۱</b><small>۰۷:۰۰ — ۱۷:۰۰</small><i><b style={{ width: "63%" }} /></i></div><button className="logout" onClick={() => setLoggedIn(false)}>خروج از حساب <span>←</span></button></div>
+      </aside>
+      <div className="main-area">
+        <header className="topbar"><button className="menu-button" onClick={() => setMenuOpen(!menuOpen)}>☰</button><div className="top-date"><b>{today}</b><span>کارخانه تجهیزات پزشکی BPA</span></div><div className="top-actions"><button aria-label="اعلان‌ها" className="notification">•</button><div className="user-card"><span>م</span><div><b>میلاد</b><small>{role}</small></div></div></div></header>
+        <div className="content">{content}</div>
+      </div>
+      <nav className="mobile-nav">{navItems.slice(0, 4).map((item) => <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => setView(item.id)}><span>{item.icon}</span>{item.label.split(" ")[0]}</button>)}</nav>
+    </main>
+  );
+}
