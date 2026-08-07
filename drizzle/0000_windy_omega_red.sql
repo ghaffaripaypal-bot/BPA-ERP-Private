@@ -1,0 +1,21 @@
+CREATE TABLE `module_records` (
+	`id` text PRIMARY KEY NOT NULL,
+	`work_date` text NOT NULL,
+	`operator_name` text NOT NULL,
+	`shift` text DEFAULT '1' NOT NULL,
+	`module_name` text NOT NULL,
+	`product_name` text NOT NULL,
+	`work_order` text NOT NULL,
+	`total_count` integer NOT NULL,
+	`healthy_count` integer NOT NULL,
+	`repaired_count` integer DEFAULT 0 NOT NULL,
+	`scrap_count` integer DEFAULT 0 NOT NULL,
+	`start_time` text NOT NULL,
+	`end_time` text NOT NULL,
+	`actual_minutes` integer NOT NULL,
+	`downtime_minutes` integer DEFAULT 0 NOT NULL,
+	`downtime_reason` text DEFAULT '' NOT NULL,
+	`scrap_details` text DEFAULT '[]' NOT NULL,
+	`notes` text DEFAULT '' NOT NULL,
+	`created_at` text DEFAULT CURRENT_TIMESTAMP NOT NULL
+);

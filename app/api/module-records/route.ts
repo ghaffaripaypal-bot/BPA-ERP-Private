@@ -1,0 +1,111 @@
+import { getD1 } from "../../../db";
+
+const createTableSql = `CREATE TABLE IF NOT EXISTS module_records (
+  id TEXT PRIMARY KEY NOT NULL,
+  work_date TEXT NOT NULL,
+  operator_name TEXT NOT NULL,
+  shift TEXT NOT NULL DEFAULT '1',
+  module_name TEXT NOT NULL,
+  product_name TEXT NOT NULL,
+  work_order TEXT NOT NULL,
+  total_count INTEGER NOT NULL,
+  healthy_count INTEGER NOT NULL,
+  repaired_count INTEGER NOT NULL DEFAULT 0,
+  scrap_count INTEGER NOT NULL DEFAULT 0,
+  start_time TEXT NOT NULL,
+  end_time TEXT NOT NULL,
+  actual_minutes INTEGER NOT NULL,
+  downtime_minutes INTEGER NOT NULL DEFAULT 0,
+  downtime_reason TEXT NOT NULL DEFAULT '',
+  scrap_details TEXT NOT NULL DEFAULT '[]',
+  notes TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+)`;
+
+const createDateIndexSql = `CREATE INDEX IF NOT EXISTS idx_module_records_work_date
+ON module_records(work_date, created_at DESC)`;
+
+async function ensureSchema() {
+  const d1 = getD1();
+  await d1.batch([
+    d1.prepare(createTableSql),
+    d1.prepare(createDateIndexSql),
+  ]);
+  return d1;
+}
+
+export async function GET() {
+  try {
+    const d1 = await ensureSchema();
+    const records = await d1.prepare(`SELECT
+      id, work_date as workDate, operator_name as operatorName, shift,
+      module_name as moduleName, product_name as productName, work_order as workOrder,
+      total_count as totalCount, healthy_count as healthyCount,
+      repaired_count as repairedCount, scrap_count as scrapCount,
+      start_time as startTime, end_time as endTime, actual_minutes as actualMinutes,
+      downtime_minutes as downtimeMinutes, downtime_reason as downtimeReason,
+      scrap_details as scrapDetails, notes, created_at as createdAt
+      FROM module_records ORDER BY created_at DESC LIMIT 100`).all();
+
+    return Response.json({ records: records.results });
+  } catch (error) {
+    return Response.json(
+      { error: error instanceof Error ? error.message : "خطا در دریافت ثبت‌ها" },
+      { status: 500 },
+    );
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const payload = (await request.json()) as Record<string, unknown>;
+    const number = (key: string) => Math.max(0, Math.trunc(Number(payload[key]) || 0));
+    const text = (key: string) => String(payload[key] ?? "").trim();
+    const totalCount = number("totalCount");
+    const healthyCount = number("healthyCount");
+    const repairedCount = number("repairedCount");
+    const scrapCount = number("scrapCount");
+
+    if (!text("moduleName") || !text("operatorName") || totalCount <= 0) {
+      return Response.json({ error: "نام ماژول، اپراتور و تعداد کل الزامی است." }, { status: 400 });
+    }
+    if (healthyCount + repairedCount + scrapCount !== totalCount) {
+      return Response.json({ error: "جمع سالم، تعمیری اصلاح‌شده و ضایعات باید با تعداد کل برابر باشد." }, { status: 400 });
+    }
+
+    const id = `MOD-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+    const d1 = await ensureSchema();
+    await d1.prepare(`INSERT INTO module_records (
+      id, work_date, operator_name, shift, module_name, product_name, work_order,
+      total_count, healthy_count, repaired_count, scrap_count, start_time, end_time,
+      actual_minutes, downtime_minutes, downtime_reason, scrap_details, notes
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+      id,
+      text("workDate") || new Date().toISOString().slice(0, 10),
+      text("operatorName"),
+      text("shift") || "1",
+      text("moduleName"),
+      text("productName") || "تروکار 10D دوقلو – ولو ۴ تکه",
+      text("workOrder") || "WO-1405-04-10D-03",
+      totalCount,
+      healthyCount,
+      repairedCount,
+      scrapCount,
+      text("startTime"),
+      text("endTime"),
+      number("actualMinutes"),
+      number("downtimeMinutes"),
+      text("downtimeReason"),
+      JSON.stringify(payload.scrapDetails ?? []),
+      text("notes"),
+    ).run();
+
+    const record = await d1.prepare("SELECT * FROM module_records WHERE id = ?").bind(id).first();
+    return Response.json({ record }, { status: 201 });
+  } catch (error) {
+    return Response.json(
+      { error: error instanceof Error ? error.message : "خطا در ثبت فرم" },
+      { status: 500 },
+    );
+  }
+}

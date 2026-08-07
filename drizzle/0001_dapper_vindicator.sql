@@ -1,0 +1,1 @@
+CREATE INDEX `idx_module_records_work_date` ON `module_records` (`work_date`,`created_at`);

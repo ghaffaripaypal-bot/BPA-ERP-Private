@@ -1,8 +1,26 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 
 type View = "dashboard" | "module" | "plan" | "bom" | "forms" | "reports";
+
+type ModuleRecord = {
+  id: string;
+  workDate: string;
+  operatorName: string;
+  shift: string;
+  moduleName: string;
+  productName: string;
+  workOrder: string;
+  totalCount: number;
+  healthyCount: number;
+  repairedCount: number;
+  scrapCount: number;
+  actualMinutes: number;
+  downtimeMinutes: number;
+  downtimeReason: string;
+  createdAt: string;
+};
 
 const navItems: { id: View; label: string; icon: string }[] = [
   { id: "dashboard", label: "داشبورد", icon: "⌂" },
@@ -70,15 +88,22 @@ function Login({ onLogin }: { onLogin: (role: string) => void }) {
             </div>
             <button className="primary login-button" type="submit">ورود به نسخه نمایشی <span>←</span></button>
           </form>
-          <p className="demo-note">این نسخه برای بررسی گردش کار است و هنوز اطلاعات واقعی ذخیره نمی‌شود.</p>
+          <p className="demo-note">در این مرحله ثبت‌های فرم ماژول در پایگاه داده ذخیره می‌شوند؛ ورود کاربران هنوز نمایشی است.</p>
         </div>
       </section>
     </main>
   );
 }
 
-function Dashboard({ setView }: { setView: (view: View) => void }) {
+function Dashboard({ setView, records, loading }: { setView: (view: View) => void; records: ModuleRecord[]; loading: boolean }) {
   const bars = [42, 65, 74, 58, 82, 68, 91, 76, 88, 72, 84, 78];
+  const totals = records.reduce((sum, record) => ({
+    total: sum.total + record.totalCount,
+    healthy: sum.healthy + record.healthyCount + record.repairedCount,
+    scrap: sum.scrap + record.scrapCount,
+    minutes: sum.minutes + record.actualMinutes,
+  }), { total: 0, healthy: 0, scrap: 0, minutes: 0 });
+  const scrapRate = totals.total ? Math.round((totals.scrap / totals.total) * 1000) / 10 : 0;
   return (
     <>
       <section className="welcome-row">
@@ -90,13 +115,13 @@ function Dashboard({ setView }: { setView: (view: View) => void }) {
         <button className="primary" onClick={() => setView("module")}><span>＋</span> ثبت آمار امروز</button>
       </section>
 
-      <section className="notice"><div className="pulse" /><b>نسخه آزمایشی</b><span>اعداد این صفحه نمونه هستند؛ BOM بر اساس نسخه تیر مدل شده است.</span></section>
+      <section className="notice"><div className="pulse" /><b>ذخیره‌سازی فعال</b><span>{loading ? "در حال دریافت اطلاعات…" : `${formatNumber(records.length)} فرم واقعی از پایگاه داده خوانده شد؛ نمودار روند هنوز نمونه است.`}</span></section>
 
       <section className="kpi-grid">
         <article className="kpi-card accent-card"><div className="kpi-top"><span>پیشرفت برنامه ماهانه</span><b className="badge green">در مسیر برنامه</b></div><strong>۷۲٪</strong><div className="progress"><i style={{ width: "72%" }} /></div><small>۷٬۲۰۰ از ۱۰٬۰۰۰ عدد</small></article>
-        <article className="kpi-card"><div className="kpi-top"><span>تولید سالم امروز</span><b className="badge blue">+۸٪</b></div><strong>{formatNumber(842)}</strong><small>هدف روزانه: {formatNumber(900)} عدد</small></article>
-        <article className="kpi-card"><div className="kpi-top"><span>نفر–محصول امروز</span><b className="badge neutral">۹ اپراتور</b></div><strong>۶۱٫۵</strong><small>ساعت کارکرد واقعی ثبت‌شده</small></article>
-        <article className="kpi-card"><div className="kpi-top"><span>نرخ ضایعات</span><b className="badge amber">نیازمند بررسی</b></div><strong>۲٫۴٪</strong><small>۲۰ قطعه از ۸۶۲ عدد</small></article>
+        <article className="kpi-card"><div className="kpi-top"><span>تولید سالم ثبت‌شده</span><b className="badge blue">داده واقعی</b></div><strong>{formatNumber(totals.healthy)}</strong><small>از {formatNumber(totals.total)} عدد تولید ناخالص</small></article>
+        <article className="kpi-card"><div className="kpi-top"><span>نفر–محصول ثبت‌شده</span><b className="badge neutral">{formatNumber(new Set(records.map((item) => item.operatorName)).size)} اپراتور</b></div><strong>{(totals.minutes / 60).toLocaleString("fa-IR", { maximumFractionDigits: 1 })}</strong><small>ساعت کارکرد واقعی ثبت‌شده</small></article>
+        <article className="kpi-card"><div className="kpi-top"><span>نرخ ضایعات ثبت‌شده</span><b className="badge amber">محاسبه خودکار</b></div><strong>{scrapRate.toLocaleString("fa-IR")}٪</strong><small>{formatNumber(totals.scrap)} قطعه ضایعات ثبت‌شده</small></article>
       </section>
 
       <section className="dashboard-grid">
@@ -111,10 +136,7 @@ function Dashboard({ setView }: { setView: (view: View) => void }) {
         <article className="panel activity-panel">
           <div className="panel-head"><div><h3>وضعیت ماژول‌ها</h3><p>ثبت‌های امروز</p></div><span className="live"><i /> زنده</span></div>
           <ul className="activity-list">
-            <li><span className="activity-icon done">✓</span><div><b>پیش‌تولید ولو ۴ تکه</b><small>ثبت توسط سارا احمدی · ۸:۴۲</small></div><strong>۱۸۰ سالم</strong></li>
-            <li><span className="activity-icon done">✓</span><div><b>پرس کانولا سایز ۱۰</b><small>ثبت توسط علی رضایی · ۱۰:۱۵</small></div><strong>۲۴۰ سالم</strong></li>
-            <li><span className="activity-icon wait">…</span><div><b>پرس التراسونیک ۱۰</b><small>در حال انجام · شروع ۱۱:۳۰</small></div><strong>باز</strong></li>
-            <li><span className="activity-icon issue">!</span><div><b>ماندرن سایز ۱۰</b><small>ضایعات بالاتر از حد نمونه</small></div><strong>۳٫۸٪</strong></li>
+            {records.length ? records.slice(0, 4).map((record) => <li key={record.id}><span className="activity-icon done">✓</span><div><b>{record.moduleName}</b><small>ثبت توسط {record.operatorName} · {record.workDate}</small></div><strong>{formatNumber(record.healthyCount + record.repairedCount)} سالم</strong></li>) : <li><span className="activity-icon wait">…</span><div><b>هنوز فرمی ثبت نشده است</b><small>اولین فرم ماژول را ثبت کنید.</small></div><strong>باز</strong></li>}
           </ul>
           <button className="wide-link" onClick={() => setView("module")}>مشاهده و ثبت همه ماژول‌ها ←</button>
         </article>
@@ -128,19 +150,57 @@ function Dashboard({ setView }: { setView: (view: View) => void }) {
   );
 }
 
-function ModuleForm() {
+function ModuleForm({ onSaved, records }: { onSaved: () => Promise<void>; records: ModuleRecord[] }) {
   const [module, setModule] = useState(modules[6]);
   const [total, setTotal] = useState(200);
   const [healthy, setHealthy] = useState(180);
   const [repaired, setRepaired] = useState(8);
   const [scrap, setScrap] = useState(12);
-  const [saved, setSaved] = useState(false);
+  const [savedId, setSavedId] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
   const yieldRate = total ? Math.round((healthy / total) * 1000) / 10 : 0;
 
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setSaved(true);
-    window.setTimeout(() => setSaved(false), 3500);
+    if (healthy + repaired + scrap !== total) return;
+    setSaving(true);
+    setError("");
+    const form = new FormData(event.currentTarget);
+    try {
+      const response = await fetch("/api/module-records", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workDate: new Date().toISOString().slice(0, 10),
+          operatorName: form.get("operatorName"),
+          shift: form.get("shift"),
+          moduleName: module,
+          productName: "تروکار 10D دوقلو – ولو ۴ تکه",
+          workOrder: "WO-1405-04-10D-03",
+          totalCount: total,
+          healthyCount: healthy,
+          repairedCount: repaired,
+          scrapCount: scrap,
+          startTime: form.get("startTime"),
+          endTime: form.get("endTime"),
+          actualMinutes: form.get("actualMinutes"),
+          downtimeMinutes: form.get("downtimeMinutes"),
+          downtimeReason: form.get("downtimeReason"),
+          scrapDetails: scrap ? [{ part: "در ولو", count: scrap, reason: "نیازمند تفکیک نهایی" }] : [],
+          notes: form.get("notes"),
+        }),
+      });
+      const data = await response.json() as { record?: { id?: string }; error?: string };
+      if (!response.ok) throw new Error(data.error || "ثبت فرم انجام نشد.");
+      setSavedId(data.record?.id || "ثبت جدید");
+      await onSaved();
+      window.setTimeout(() => setSavedId(""), 4500);
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : "ثبت فرم انجام نشد.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -151,8 +211,8 @@ function ModuleForm() {
           <div className="form-section-head"><span>۱</span><div><h3>مشخصات کار</h3><p>ماژول انجام‌شده را انتخاب کنید.</p></div></div>
           <div className="fields three">
             <label>تاریخ<input value={new Intl.DateTimeFormat("fa-IR-u-ca-persian", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())} readOnly /></label>
-            <label>نام اپراتور<input defaultValue="سارا احمدی" /></label>
-            <label>شیفت<select defaultValue="1"><option value="1">شیفت ۱</option></select></label>
+            <label>نام اپراتور<input name="operatorName" defaultValue="سارا احمدی" required /></label>
+            <label>شیفت<select name="shift" defaultValue="1"><option value="1">شیفت ۱</option></select></label>
           </div>
           <label className="full-field">نام ماژول<select value={module} onChange={(e) => setModule(e.target.value)}>{modules.map((item) => <option key={item}>{item}</option>)}</select></label>
           <div className="context-strip"><span>محصول مرتبط</span><b>تروکار 10D دوقلو – ولو ۴ تکه</b><span>دستور تولید</span><b>WO-1405-04-10D-03</b></div>
@@ -167,22 +227,24 @@ function ModuleForm() {
           <div className={`balance-check ${healthy + repaired + scrap === total ? "ok" : "bad"}`}><span>{healthy + repaired + scrap === total ? "✓" : "!"}</span><div><b>{healthy + repaired + scrap === total ? "تراز تعداد صحیح است" : "جمع مقادیر با تعداد کل برابر نیست"}</b><small>سالم + تعمیری اصلاح‌شده + ضایعات = {formatNumber(healthy + repaired + scrap)}</small></div><strong>بازده {yieldRate.toLocaleString("fa-IR")}٪</strong></div>
 
           <div className="form-section-head separated"><span>۳</span><div><h3>زمان و توقف</h3><p>زمان خالص کارکرد از زمان حضور جدا ثبت می‌شود.</p></div></div>
-          <div className="fields three"><label>ساعت شروع<input type="time" defaultValue="07:15" /></label><label>ساعت پایان<input type="time" defaultValue="12:10" /></label><label>کارکرد واقعی<input defaultValue="۰۴:۲۵" /></label></div>
-          <div className="fields two"><label>مدت توقف (دقیقه)<input type="number" defaultValue="30" /></label><label>علت توقف<select defaultValue="تنظیم دستگاه"><option>تنظیم دستگاه</option><option>کمبود قطعه</option><option>انتظار QC</option><option>استراحت</option><option>سایر</option></select></label></div>
+          <div className="fields three"><label>ساعت شروع<input name="startTime" type="time" defaultValue="07:15" required /></label><label>ساعت پایان<input name="endTime" type="time" defaultValue="12:10" required /></label><label>کارکرد واقعی (دقیقه)<input name="actualMinutes" type="number" min="1" defaultValue="265" required /></label></div>
+          <div className="fields two"><label>مدت توقف (دقیقه)<input name="downtimeMinutes" type="number" min="0" defaultValue="30" /></label><label>علت توقف<select name="downtimeReason" defaultValue="تنظیم دستگاه"><option>تنظیم دستگاه</option><option>کمبود قطعه</option><option>انتظار QC</option><option>استراحت</option><option>سایر</option></select></label></div>
 
           <div className="form-section-head separated"><span>۴</span><div><h3>جزئیات ضایعات</h3><p>قطعه، تعداد و علت ضایعات قابل رهگیری است.</p></div></div>
           <div className="defect-row"><select defaultValue="در ولو"><option>در ولو</option><option>محفظه ولو</option><option>ولو</option><option>کانولا</option></select><input type="number" defaultValue="7" aria-label="تعداد ضایعات اول" /><select defaultValue="پلیسه"><option>پلیسه</option><option>جوش ناقص</option><option>شکستگی</option><option>آلودگی ظاهری</option></select><button type="button" aria-label="حذف ردیف">×</button></div>
           <div className="defect-row"><select defaultValue="محفظه ولو"><option>در ولو</option><option>محفظه ولو</option><option>ولو</option><option>کانولا</option></select><input type="number" defaultValue="5" aria-label="تعداد ضایعات دوم" /><select defaultValue="جوش ناقص"><option>پلیسه</option><option>جوش ناقص</option><option>شکستگی</option><option>آلودگی ظاهری</option></select><button type="button" aria-label="حذف ردیف">×</button></div>
           <button type="button" className="add-row">＋ افزودن ردیف ضایعات</button>
-          <label className="full-field note-field">توضیحات اپراتور<textarea placeholder="در صورت نیاز توضیح تکمیلی بنویسید…" /></label>
-          <div className="form-actions"><button type="button" className="secondary">ذخیره پیش‌نویس</button><button className="primary" type="submit">ثبت نهایی فرم</button></div>
+          <label className="full-field note-field">توضیحات اپراتور<textarea name="notes" placeholder="در صورت نیاز توضیح تکمیلی بنویسید…" /></label>
+          {error && <div className="form-error">{error}</div>}
+          <div className="form-actions"><button type="button" className="secondary">ذخیره پیش‌نویس</button><button className="primary" type="submit" disabled={saving || healthy + repaired + scrap !== total}>{saving ? "در حال ذخیره…" : "ثبت نهایی فرم"}</button></div>
         </form>
         <aside className="side-summary">
           <article className="panel summary-card"><p className="eyebrow">خلاصه ثبت</p><h3>{module}</h3><dl><div><dt>کل تولید</dt><dd>{formatNumber(total)}</dd></div><div><dt>خروجی قابل قبول</dt><dd className="green-text">{formatNumber(healthy + repaired)}</dd></div><div><dt>ضایعات</dt><dd className="red-text">{formatNumber(scrap)}</dd></div><div><dt>بازده</dt><dd>{yieldRate.toLocaleString("fa-IR")}٪</dd></div></dl></article>
           <article className="panel help-card"><span>i</span><div><b>قاعده ثبت فرم</b><p>اگر اپراتور در یک روز روی دو ماژول کار کرد، برای هر ماژول یک ثبت جدا ایجاد می‌کند.</p></div></article>
         </aside>
       </div>
-      {saved && <div className="toast"><span>✓</span><div><b>فرم با موفقیت ثبت شد</b><small>شناسه ثبت: MOD-10D-00248</small></div></div>}
+      <article className="panel table-panel recent-records"><div className="panel-head"><div><h3>سوابق ثبت‌شده</h3><p>اطلاعات واقعی ذخیره‌شده در پایگاه داده</p></div><span className="badge blue">{formatNumber(records.length)} ثبت</span></div><div className="responsive-table"><table><thead><tr><th>تاریخ</th><th>ماژول</th><th>اپراتور</th><th>کل</th><th>سالم</th><th>ضایعات</th><th>کارکرد واقعی</th></tr></thead><tbody>{records.length ? records.slice(0, 10).map((record) => <tr key={record.id}><td>{record.workDate}</td><td><b>{record.moduleName}</b></td><td>{record.operatorName}</td><td>{formatNumber(record.totalCount)}</td><td className="green-text">{formatNumber(record.healthyCount + record.repairedCount)}</td><td className="red-text">{formatNumber(record.scrapCount)}</td><td>{formatNumber(record.actualMinutes)} دقیقه</td></tr>) : <tr><td colSpan={7} className="empty-cell">هنوز فرمی ثبت نشده است.</td></tr>}</tbody></table></div></article>
+      {savedId && <div className="toast"><span>✓</span><div><b>فرم در پایگاه داده ذخیره شد</b><small>شناسه ثبت: {savedId}</small></div></div>}
     </section>
   );
 }
@@ -224,11 +286,28 @@ export default function Home() {
   const [view, setView] = useState<View>("dashboard");
   const [role, setRole] = useState("سرپرست تولید");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [records, setRecords] = useState<ModuleRecord[]>([]);
+  const [recordsLoading, setRecordsLoading] = useState(false);
   const today = useMemo(() => new Intl.DateTimeFormat("fa-IR-u-ca-persian", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date()), []);
+
+  const refreshRecords = useCallback(async () => {
+    setRecordsLoading(true);
+    try {
+      const response = await fetch("/api/module-records", { cache: "no-store" });
+      const data = await response.json() as { records?: ModuleRecord[] };
+      if (response.ok) setRecords(data.records ?? []);
+    } finally {
+      setRecordsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (loggedIn) void refreshRecords();
+  }, [loggedIn, refreshRecords]);
 
   if (!loggedIn) return <Login onLogin={(newRole) => { setRole(newRole); setLoggedIn(true); }} />;
 
-  const content = { dashboard: <Dashboard setView={setView} />, module: <ModuleForm />, plan: <ProductionPlan />, bom: <BomView />, forms: <FormsView />, reports: <ReportsView /> }[view];
+  const content = { dashboard: <Dashboard setView={setView} records={records} loading={recordsLoading} />, module: <ModuleForm onSaved={refreshRecords} records={records} />, plan: <ProductionPlan />, bom: <BomView />, forms: <FormsView />, reports: <ReportsView /> }[view];
   return (
     <main className="app-shell" dir="rtl">
       <aside className={menuOpen ? "sidebar open" : "sidebar"}>
