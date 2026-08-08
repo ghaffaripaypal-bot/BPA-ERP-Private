@@ -96,7 +96,7 @@ export async function POST(request: Request) {
       text("operatorName"),
       text("shift") || "1",
       text("moduleName"),
-      text("productName") || "تروکار 10D دوقلو – ولو ۴ تکه",
+      text("productName") || "تروکار 10D",
       text("workOrder") || "WO-1405-04-10D-03",
       totalCount,
       healthyCount,

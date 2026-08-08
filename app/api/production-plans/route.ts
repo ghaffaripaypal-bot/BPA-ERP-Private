@@ -69,6 +69,27 @@ export async function POST(request: Request) {
       return Response.json({ error: "تاریخ پایان نمی‌تواند قبل از تاریخ شروع باشد." }, { status: 400 });
     }
 
+    if (payload.action === "update") {
+      const id = text("id");
+      if (!id) return Response.json({ error: "شناسه برنامه الزامی است." }, { status: 400 });
+      await d1.prepare(`UPDATE production_plans SET
+        plan_month = ?, product_name = ?, target_count = ?, start_date = ?, due_date = ?,
+        lot_number = ?, priority = ?, notes = ? WHERE id = ?`).bind(
+        text("planMonth"),
+        text("productName"),
+        targetCount,
+        text("startDate"),
+        text("dueDate"),
+        text("lotNumber"),
+        text("priority") || "normal",
+        text("notes"),
+        id,
+      ).run();
+      const plan = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
+      if (!plan) return Response.json({ error: "برنامه موردنظر پیدا نشد." }, { status: 404 });
+      return Response.json({ plan });
+    }
+
     const id = `PLAN-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
     const planCode = `PP-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
     await d1.prepare(`INSERT INTO production_plans (

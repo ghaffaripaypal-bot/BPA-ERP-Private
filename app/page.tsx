@@ -71,6 +71,87 @@ const modules = [
 
 const formatNumber = (value: number) => new Intl.NumberFormat("fa-IR").format(value || 0);
 
+const persianDateFormatter = new Intl.DateTimeFormat("en-US-u-ca-persian", {
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  timeZone: "Asia/Tehran",
+});
+const jalaliMonths = ["فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"];
+const jalaliWeekdays = ["ش", "ی", "د", "س", "چ", "پ", "ج"];
+const jalaliDateCache = new Map<string, number>();
+
+function jalaliParts(date: Date) {
+  const parts = persianDateFormatter.formatToParts(date);
+  const numberPart = (type: string) => Number(parts.find((part) => part.type === type)?.value || 0);
+  return { year: numberPart("year"), month: numberPart("month"), day: numberPart("day") };
+}
+
+function toJalaliString(date: Date) {
+  const parts = jalaliParts(date);
+  return `${parts.year}/${String(parts.month).padStart(2, "0")}/${String(parts.day).padStart(2, "0")}`;
+}
+
+function normalizeJalaliDate(value: string) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value) && Number(value.slice(0, 4)) > 1500) {
+    return toJalaliString(new Date(`${value}T00:00:00Z`));
+  }
+  return value.replaceAll("-", "/");
+}
+
+function findGregorianDate(year: number, month: number, day: number) {
+  const key = `${year}/${month}/${day}`;
+  const cached = jalaliDateCache.get(key);
+  if (cached) return new Date(cached);
+  const start = Date.UTC(year + 621, 2, 1);
+  for (let offset = 0; offset < 430; offset += 1) {
+    const candidate = new Date(start + offset * 86_400_000);
+    const parts = jalaliParts(candidate);
+    if (parts.year === year && parts.month === month && parts.day === day) {
+      jalaliDateCache.set(key, candidate.getTime());
+      return candidate;
+    }
+  }
+  return null;
+}
+
+function JalaliDatePicker({ label, name, defaultValue }: { label: string; name: string; defaultValue: string }) {
+  const normalizedDefault = normalizeJalaliDate(defaultValue);
+  const initial = normalizedDefault.split("/").map(Number);
+  const todayValue = toJalaliString(new Date());
+  const [value, setValue] = useState(normalizedDefault || todayValue);
+  const [open, setOpen] = useState(false);
+  const [viewYear, setViewYear] = useState(initial[0] || Number(todayValue.slice(0, 4)));
+  const [viewMonth, setViewMonth] = useState(initial[1] || Number(todayValue.slice(5, 7)));
+  const daysInMonth = viewMonth <= 6 ? 31 : viewMonth <= 11 ? 30 : findGregorianDate(viewYear, 12, 30) ? 30 : 29;
+  const firstDate = findGregorianDate(viewYear, viewMonth, 1);
+  const startOffset = firstDate ? (firstDate.getUTCDay() + 1) % 7 : 0;
+
+  const changeMonth = (amount: number) => {
+    let nextMonth = viewMonth + amount;
+    let nextYear = viewYear;
+    if (nextMonth < 1) { nextMonth = 12; nextYear -= 1; }
+    if (nextMonth > 12) { nextMonth = 1; nextYear += 1; }
+    setViewMonth(nextMonth);
+    setViewYear(nextYear);
+  };
+
+  const selectDate = (day: number) => {
+    setValue(`${viewYear}/${String(viewMonth).padStart(2, "0")}/${String(day).padStart(2, "0")}`);
+    setOpen(false);
+  };
+
+  const goToday = () => {
+    const [year, month] = todayValue.split("/").map(Number);
+    setViewYear(year);
+    setViewMonth(month);
+    setValue(todayValue);
+    setOpen(false);
+  };
+
+  return <label className="jalali-field"><span>{label}</span><div className="jalali-picker"><input name={name} value={value} readOnly onClick={() => setOpen(!open)} aria-label={`${label} شمسی`} /><button type="button" className="calendar-trigger" onClick={() => setOpen(!open)}>▦</button>{open && <div className="calendar-popover"><div className="calendar-head"><button type="button" onClick={() => changeMonth(1)}>‹</button><b>{jalaliMonths[viewMonth - 1]} {formatNumber(viewYear)}</b><button type="button" onClick={() => changeMonth(-1)}>›</button></div><div className="calendar-week">{jalaliWeekdays.map((day) => <span key={day}>{day}</span>)}</div><div className="calendar-days">{Array.from({ length: startOffset }).map((_, index) => <i key={`blank-${index}`} />)}{Array.from({ length: daysInMonth }, (_, index) => index + 1).map((day) => { const dateValue = `${viewYear}/${String(viewMonth).padStart(2, "0")}/${String(day).padStart(2, "0")}`; return <button type="button" className={dateValue === value ? "selected" : dateValue === todayValue ? "today" : ""} key={day} onClick={() => selectDate(day)}>{formatNumber(day)}</button>; })}</div><button type="button" className="calendar-today" onClick={goToday}>امروز · {todayValue}</button></div>}</div></label>;
+}
+
 function Login({ users, loading, onLogin }: { users: FactoryUser[]; loading: boolean; onLogin: (user: FactoryUser) => void }) {
   const [selectedId, setSelectedId] = useState("");
   const selectedUser = users.find((user) => user.id === selectedId) ?? users[0];
@@ -145,7 +226,7 @@ function Dashboard({ setView, records, plans, loading }: { setView: (view: View)
       <section className="notice"><div className="pulse" /><b>ذخیره‌سازی فعال</b><span>{loading ? "در حال دریافت اطلاعات…" : `${formatNumber(records.length)} فرم واقعی از پایگاه داده خوانده شد؛ نمودار روند هنوز نمونه است.`}</span></section>
 
       <section className="kpi-grid">
-        <article className="kpi-card accent-card"><div className="kpi-top"><span>آخرین برنامه ماهانه</span><b className={`badge ${latestPlan ? "green" : "neutral"}`}>{latestPlan ? "ثبت‌شده" : "بدون برنامه"}</b></div><strong>{latestPlan ? formatNumber(latestPlan.targetCount) : "—"}</strong><div className="progress"><i style={{ width: latestPlan ? "8%" : "0%" }} /></div><small>{latestPlan ? `${latestPlan.productName} · ${latestPlan.planMonth}` : "از بخش برنامه تولید، اولین برنامه را ثبت کنید."}</small></article>
+        <article className="kpi-card accent-card"><div className="kpi-top"><span>آخرین برنامه ماهانه</span><b className={`badge ${latestPlan ? "green" : "neutral"}`}>{latestPlan ? "ثبت‌شده" : "بدون برنامه"}</b></div><strong>{latestPlan ? formatNumber(latestPlan.targetCount) : "—"}</strong><div className="progress"><i style={{ width: latestPlan ? "8%" : "0%" }} /></div><small>{latestPlan ? `${latestPlan.productName.startsWith("تروکار 10D") ? "تروکار 10D" : latestPlan.productName} · ${latestPlan.planMonth}` : "از بخش برنامه تولید، اولین برنامه را ثبت کنید."}</small></article>
         <article className="kpi-card"><div className="kpi-top"><span>تولید سالم ثبت‌شده</span><b className="badge blue">داده واقعی</b></div><strong>{formatNumber(totals.healthy)}</strong><small>از {formatNumber(totals.total)} عدد تولید ناخالص</small></article>
         <article className="kpi-card"><div className="kpi-top"><span>نفر–محصول ثبت‌شده</span><b className="badge neutral">{formatNumber(new Set(records.map((item) => item.operatorName)).size)} اپراتور</b></div><strong>{(totals.minutes / 60).toLocaleString("fa-IR", { maximumFractionDigits: 1 })}</strong><small>ساعت کارکرد واقعی ثبت‌شده</small></article>
         <article className="kpi-card"><div className="kpi-top"><span>نرخ ضایعات ثبت‌شده</span><b className="badge amber">محاسبه خودکار</b></div><strong>{scrapRate.toLocaleString("fa-IR")}٪</strong><small>{formatNumber(totals.scrap)} قطعه ضایعات ثبت‌شده</small></article>
@@ -170,7 +251,7 @@ function Dashboard({ setView, records, plans, loading }: { setView: (view: View)
       </section>
 
       <section className="panel today-plan">
-        <div className="panel-head"><div><h3>{latestPlan ? `برنامه فعال ${latestPlan.productName}` : "هنوز برنامه تولیدی ثبت نشده است"}</h3><p>{latestPlan ? `هدف ${formatNumber(latestPlan.targetCount)} عدد · موعد ${latestPlan.dueDate}` : "اولین برنامه واقعی را ثبت کنید؛ برنامه نمونه حذف شده است."}</p></div><button className="ghost" onClick={() => setView("plan")}>{latestPlan ? "مشاهده برنامه" : "ثبت برنامه"}</button></div>
+        <div className="panel-head"><div><h3>{latestPlan ? `برنامه فعال ${latestPlan.productName.startsWith("تروکار 10D") ? "تروکار 10D" : latestPlan.productName}` : "هنوز برنامه تولیدی ثبت نشده است"}</h3><p>{latestPlan ? `هدف ${formatNumber(latestPlan.targetCount)} عدد · موعد ${normalizeJalaliDate(latestPlan.dueDate)}` : "اولین برنامه واقعی را ثبت کنید؛ برنامه نمونه حذف شده است."}</p></div><button className="ghost" onClick={() => setView("plan")}>{latestPlan ? "مشاهده برنامه" : "ثبت برنامه"}</button></div>
         <div className="empty-plan-flow"><span>{latestPlan ? "مرحله بعد" : "شروع"}</span><div><b>{latestPlan ? "ساخت دستور تولید و برنامه هفتگی" : "ثبت برنامه ماهانه توسط مدیر تولید"}</b><small>{latestPlan ? "این اتصال در مرحله بعد ساخته می‌شود." : "هیچ عدد آزمایشی در این بخش نمایش داده نمی‌شود."}</small></div></div>
       </section>
     </>
@@ -199,12 +280,12 @@ function ModuleForm({ onSaved, records, currentUser }: { onSaved: () => Promise<
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          workDate: new Date().toISOString().slice(0, 10),
+          workDate: form.get("workDate"),
           operatorUserId: currentUser.id,
           operatorName: currentUser.displayName,
           shift: form.get("shift"),
           moduleName: module,
-          productName: "تروکار 10D دوقلو – ولو ۴ تکه",
+          productName: "تروکار 10D",
           workOrder: "WO-1405-04-10D-03",
           totalCount: total,
           healthyCount: healthy,
@@ -238,12 +319,12 @@ function ModuleForm({ onSaved, records, currentUser }: { onSaved: () => Promise<
         <form className="panel module-form" onSubmit={submit}>
           <div className="form-section-head"><span>۱</span><div><h3>مشخصات کار</h3><p>ماژول انجام‌شده را انتخاب کنید.</p></div></div>
           <div className="fields three">
-            <label>تاریخ<input value={new Intl.DateTimeFormat("fa-IR-u-ca-persian", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())} readOnly /></label>
+            <JalaliDatePicker label="تاریخ" name="workDate" defaultValue={toJalaliString(new Date())} />
             <label>ثبت‌کننده<input name="operatorName" value={currentUser.displayName} readOnly /></label>
             <label>شیفت<select name="shift" defaultValue="1"><option value="1">شیفت ۱</option></select></label>
           </div>
           <label className="full-field">نام ماژول<select value={module} onChange={(e) => setModule(e.target.value)}>{modules.map((item) => <option key={item}>{item}</option>)}</select></label>
-          <div className="context-strip"><span>محصول مرتبط</span><b>تروکار 10D دوقلو – ولو ۴ تکه</b><span>دستور تولید</span><b>WO-1405-04-10D-03</b></div>
+          <div className="context-strip"><span>محصول مرتبط</span><b>تروکار 10D</b><span>پیکربندی مونتاژ</span><b>ولو ۴ تکه</b></div>
 
           <div className="form-section-head separated"><span>۲</span><div><h3>آمار تولید</h3><p>تعداد قطعات این بازه کاری را وارد کنید.</p></div></div>
           <div className="fields four numeric-fields">
@@ -282,6 +363,7 @@ function ProductionPlan({ plans, loading, currentUser, onChanged }: { plans: Pro
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [savedCode, setSavedCode] = useState("");
+  const [editingPlan, setEditingPlan] = useState<ProductionPlanRecord | null>(null);
   const latestPlan = plans[0];
   const today = new Date();
   const due = new Date(today);
@@ -299,6 +381,8 @@ function ProductionPlan({ plans, loading, currentUser, onChanged }: { plans: Pro
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          action: editingPlan ? "update" : "create",
+          id: editingPlan?.id,
           planMonth: form.get("planMonth"),
           productName: form.get("productName"),
           targetCount: form.get("targetCount"),
@@ -316,6 +400,7 @@ function ProductionPlan({ plans, loading, currentUser, onChanged }: { plans: Pro
       setSavedCode(data.plan?.planCode || "برنامه جدید");
       formElement.reset();
       setShowForm(false);
+      setEditingPlan(null);
       await onChanged();
       window.setTimeout(() => setSavedCode(""), 4000);
     } catch (submitError) {
@@ -323,6 +408,28 @@ function ProductionPlan({ plans, loading, currentUser, onChanged }: { plans: Pro
     } finally {
       setSaving(false);
     }
+  };
+
+  const exportPlans = () => {
+    const escape = (value: string | number) => `"${String(value ?? "").replaceAll('"', '""')}"`;
+    const rows = [
+      ["کد برنامه", "ماه", "محصول", "تعداد هدف", "تاریخ شروع شمسی", "مهلت پایان شمسی", "Lot", "اولویت", "ثبت‌کننده", "وضعیت"],
+      ...plans.map((plan) => [plan.planCode, plan.planMonth, plan.productName, plan.targetCount, normalizeJalaliDate(plan.startDate), normalizeJalaliDate(plan.dueDate), plan.lotNumber, plan.priority, plan.createdByName, plan.status]),
+    ];
+    const csv = `\uFEFF${rows.map((row) => row.map(escape).join(",")).join("\r\n")}`;
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `BPA-production-plans-${toJalaliString(new Date()).replaceAll("/", "-")}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const beginEdit = (plan: ProductionPlanRecord) => {
+    setEditingPlan(plan);
+    setShowForm(true);
+    setError("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const removePlan = async (plan: ProductionPlanRecord) => {
@@ -344,34 +451,34 @@ function ProductionPlan({ plans, loading, currentUser, onChanged }: { plans: Pro
 
   return (
     <section>
-      <div className="welcome-row compact"><div><p className="eyebrow">از برنامه ماهانه تا دستور تولید</p><h1>برنامه تولید</h1><p className="muted">فقط برنامه‌هایی که خودتان ثبت می‌کنید در این صفحه نمایش داده می‌شوند.</p></div><button className="primary" onClick={() => { setShowForm(!showForm); setError(""); }}>{showForm ? "بستن فرم" : "＋ برنامه جدید"}</button></div>
+      <div className="welcome-row compact"><div><p className="eyebrow">از برنامه ماهانه تا دستور تولید</p><h1>برنامه تولید</h1><p className="muted">فقط برنامه‌هایی که خودتان ثبت می‌کنید در این صفحه نمایش داده می‌شوند.</p></div><div className="page-actions"><button className="secondary" onClick={exportPlans} disabled={!plans.length}>خروجی Excel</button><button className="primary" onClick={() => { setShowForm(!showForm); setEditingPlan(null); setError(""); }}>{showForm ? "بستن فرم" : "＋ برنامه جدید"}</button></div></div>
 
-      {showForm && <form className="panel production-plan-form" onSubmit={submit}>
-        <div className="panel-head"><div><h3>ثبت برنامه ماهانه جدید</h3><p>این برنامه پس از ثبت، مبنای ساخت دستور تولید قرار می‌گیرد.</p></div><span className="badge blue">ثبت‌کننده: {currentUser.displayName}</span></div>
+      {showForm && <form key={editingPlan?.id || "new-plan"} className="panel production-plan-form" onSubmit={submit}>
+        <div className="panel-head"><div><h3>{editingPlan ? `ویرایش ${editingPlan.planCode}` : "ثبت برنامه ماهانه جدید"}</h3><p>این برنامه مبنای ساخت دستور تولید قرار می‌گیرد.</p></div><span className="badge blue">ثبت‌کننده: {currentUser.displayName}</span></div>
         <div className="fields four">
-          <label>ماه برنامه<input name="planMonth" defaultValue={defaultMonth} placeholder="مثلاً مرداد ۱۴۰۵" required /></label>
-          <label>محصول<select name="productName" defaultValue="تروکار 10D دوقلو – ولو ۴ تکه"><option>تروکار 10D دوقلو – ولو ۴ تکه</option><option>تروکار 10S</option><option>تروکار 5D</option><option>تروکار 5S</option><option>تروکار 12D</option><option>تروکار 12S</option><option>تروکار 12 Optical</option><option>کارتریج استپلر 60P</option><option>هموکلیپس Medium</option><option>هموکلیپس Large</option><option>هموکلیپس XLarge</option></select></label>
-          <label>تعداد هدف<input name="targetCount" type="number" min="1" placeholder="مثلاً ۲۵۰۰" required /></label>
-          <label>اولویت<select name="priority" defaultValue="normal"><option value="normal">عادی</option><option value="high">بالا</option><option value="urgent">فوری</option></select></label>
+          <label>ماه برنامه<input name="planMonth" defaultValue={editingPlan?.planMonth || defaultMonth} placeholder="مثلاً مرداد ۱۴۰۵" required /></label>
+          <label>محصول<select name="productName" defaultValue={editingPlan?.productName.startsWith("تروکار 10D") ? "تروکار 10D" : editingPlan?.productName || "تروکار 10D"}><option>تروکار 10D</option><option>تروکار 10S</option><option>تروکار 5D</option><option>تروکار 5S</option><option>تروکار 12D</option><option>تروکار 12S</option><option>تروکار 12 Optical</option><option>کارتریج استپلر 60P</option><option>هموکلیپس Medium</option><option>هموکلیپس Large</option><option>هموکلیپس XLarge</option></select></label>
+          <label>تعداد هدف<input name="targetCount" type="number" min="1" defaultValue={editingPlan?.targetCount} placeholder="مثلاً ۲۵۰۰" required /></label>
+          <label>اولویت<select name="priority" defaultValue={editingPlan?.priority || "normal"}><option value="normal">عادی</option><option value="high">بالا</option><option value="urgent">فوری</option></select></label>
         </div>
         <div className="fields three">
-          <label>تاریخ شروع<input name="startDate" type="date" defaultValue={today.toISOString().slice(0, 10)} required /></label>
-          <label>مهلت پایان<input name="dueDate" type="date" defaultValue={due.toISOString().slice(0, 10)} required /></label>
-          <label>Lot محصول<input name="lotNumber" placeholder="اختیاری؛ در صورت مشخص بودن" /></label>
+          <JalaliDatePicker label="تاریخ شروع" name="startDate" defaultValue={editingPlan?.startDate || toJalaliString(today)} />
+          <JalaliDatePicker label="مهلت پایان" name="dueDate" defaultValue={editingPlan?.dueDate || toJalaliString(due)} />
+          <label>Lot محصول<input name="lotNumber" defaultValue={editingPlan?.lotNumber} placeholder="اختیاری؛ در صورت مشخص بودن" /></label>
         </div>
-        <label className="full-field note-field">توضیحات برنامه<textarea name="notes" placeholder="توضیح، اولویت مشتری یا نکته مدیریتی…" /></label>
+        <label className="full-field note-field">توضیحات برنامه<textarea name="notes" defaultValue={editingPlan?.notes} placeholder="توضیح، اولویت مشتری یا نکته مدیریتی…" /></label>
         {error && <div className="form-error">{error}</div>}
-        <div className="form-actions"><button type="button" className="secondary" onClick={() => setShowForm(false)}>انصراف</button><button type="submit" className="primary" disabled={saving}>{saving ? "در حال ثبت…" : "ثبت برنامه تولید"}</button></div>
+        <div className="form-actions"><button type="button" className="secondary" onClick={() => { setShowForm(false); setEditingPlan(null); }}>انصراف</button><button type="submit" className="primary" disabled={saving}>{saving ? "در حال ذخیره…" : editingPlan ? "ذخیره ویرایش" : "ثبت برنامه تولید"}</button></div>
       </form>}
 
       <section className="kpi-grid plan-kpis">
         <article className="kpi-card"><span>تعداد برنامه‌های ثبت‌شده</span><strong>{formatNumber(plans.length)}</strong><small>بدون داده نمایشی</small></article>
-        <article className="kpi-card"><span>آخرین هدف تولید</span><strong>{latestPlan ? formatNumber(latestPlan.targetCount) : "—"}</strong><small>{latestPlan ? latestPlan.productName : "هنوز برنامه‌ای ثبت نشده"}</small></article>
-        <article className="kpi-card"><span>ماه آخرین برنامه</span><strong className="plan-text-value">{latestPlan?.planMonth || "—"}</strong><small>{latestPlan ? `شروع ${latestPlan.startDate}` : "—"}</small></article>
-        <article className="kpi-card"><span>مهلت پایان</span><strong className="plan-text-value">{latestPlan?.dueDate || "—"}</strong><small>{latestPlan ? "در انتظار ساخت دستور تولید" : "—"}</small></article>
+        <article className="kpi-card"><span>آخرین هدف تولید</span><strong>{latestPlan ? formatNumber(latestPlan.targetCount) : "—"}</strong><small>{latestPlan ? latestPlan.productName.startsWith("تروکار 10D") ? "تروکار 10D" : latestPlan.productName : "هنوز برنامه‌ای ثبت نشده"}</small></article>
+        <article className="kpi-card"><span>ماه آخرین برنامه</span><strong className="plan-text-value">{latestPlan?.planMonth || "—"}</strong><small>{latestPlan ? `شروع ${normalizeJalaliDate(latestPlan.startDate)}` : "—"}</small></article>
+        <article className="kpi-card"><span>مهلت پایان</span><strong className="plan-text-value">{latestPlan ? normalizeJalaliDate(latestPlan.dueDate) : "—"}</strong><small>{latestPlan ? "در انتظار ساخت دستور تولید" : "—"}</small></article>
       </section>
 
-      <article className="panel table-panel"><div className="panel-head"><div><h3>برنامه‌های تولید ثبت‌شده</h3><p>اطلاعات واقعی ذخیره‌شده در پایگاه داده</p></div><span className={`badge ${plans.length ? "green" : "neutral"}`}>{loading ? "در حال دریافت…" : `${formatNumber(plans.length)} برنامه`}</span></div><div className="responsive-table"><table><thead><tr><th>کد برنامه</th><th>ماه / محصول</th><th>تعداد هدف</th><th>بازه برنامه</th><th>Lot</th><th>ثبت‌کننده</th><th>وضعیت</th><th></th></tr></thead><tbody>{plans.length ? plans.map((plan) => <tr key={plan.id}><td><b>{plan.planCode}</b></td><td><b>{plan.productName}</b><small className="table-subline">{plan.planMonth}</small></td><td>{formatNumber(plan.targetCount)}</td><td>{plan.startDate}<small className="table-subline">تا {plan.dueDate}</small></td><td>{plan.lotNumber || "—"}</td><td>{plan.createdByName}</td><td><span className="status active">فعال</span></td><td><button className="row-delete" type="button" onClick={() => void removePlan(plan)}>حذف</button></td></tr>) : <tr><td colSpan={8} className="empty-cell">هیچ برنامه‌ای ثبت نشده است. روی «برنامه جدید» بزنید.</td></tr>}</tbody></table></div></article>
+      <article className="panel table-panel"><div className="panel-head"><div><h3>برنامه‌های تولید ثبت‌شده</h3><p>اطلاعات واقعی ذخیره‌شده در پایگاه داده</p></div><span className={`badge ${plans.length ? "green" : "neutral"}`}>{loading ? "در حال دریافت…" : `${formatNumber(plans.length)} برنامه`}</span></div><div className="responsive-table"><table><thead><tr><th>کد برنامه</th><th>ماه / محصول</th><th>تعداد هدف</th><th>بازه برنامه</th><th>Lot</th><th>ثبت‌کننده</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>{plans.length ? plans.map((plan) => <tr key={plan.id}><td><b>{plan.planCode}</b></td><td><b>{plan.productName.startsWith("تروکار 10D") ? "تروکار 10D" : plan.productName}</b><small className="table-subline">{plan.planMonth}</small></td><td>{formatNumber(plan.targetCount)}</td><td>{normalizeJalaliDate(plan.startDate)}<small className="table-subline">تا {normalizeJalaliDate(plan.dueDate)}</small></td><td>{plan.lotNumber || "—"}</td><td>{plan.createdByName}</td><td><span className="status active">فعال</span></td><td><div className="row-actions"><button className="row-edit" type="button" onClick={() => beginEdit(plan)}>ویرایش</button><button className="row-delete" type="button" onClick={() => void removePlan(plan)}>حذف</button></div></td></tr>) : <tr><td colSpan={8} className="empty-cell">هیچ برنامه‌ای ثبت نشده است. روی «برنامه جدید» بزنید.</td></tr>}</tbody></table></div></article>
       {error && !showForm && <div className="form-error">{error}</div>}
       {savedCode && <div className="toast"><span>✓</span><div><b>برنامه تولید ذخیره شد</b><small>کد برنامه: {savedCode}</small></div></div>}
     </section>
@@ -394,7 +501,7 @@ const bomRows = [
 function BomView() {
   const [query, setQuery] = useState("");
   const rows = bomRows.filter((row) => row.join(" ").includes(query));
-  return <section><div className="welcome-row compact"><div><p className="eyebrow">مرجع پایه: BOM تیر</p><h1>BOM و کاردکس تروکار 10D</h1><p className="muted">ساختار چندسطحی از محصول نهایی تا ماژول، قطعه و مواد اولیه</p></div><span className="revision-chip">Revision: TIR-1405 · فعال</span></div><div className="bom-layout"><article className="panel bom-tree"><div className="panel-head"><div><h3>درخت محصول</h3><p>مسیر انتخاب‌شده</p></div></div><div className="tree"><button className="tree-node level-0 active"><span>−</span><b>تروکار 10D دوقلو</b><small>محصول نهایی</small></button><button className="tree-node level-1 active"><span>−</span><b>ولو ۴ تکه</b><small>ساخت داخل</small></button><button className="tree-node level-2"><span>＋</span><b>پرس التراسونیک سایز ۱۰</b><small>ماژول نیمه‌ساخته</small></button><button className="tree-node level-2"><span>＋</span><b>پرس کانولا سایز ۱۰</b><small>ماژول نیمه‌ساخته</small></button><button className="tree-node level-2"><span>＋</span><b>ماندرن سایز ۱۰</b><small>ماژول نیمه‌ساخته</small></button><button className="tree-node level-1"><span>＋</span><b>اقلام بسته‌بندی</b><small>کلین‌روم و سالن</small></button></div></article><article className="panel bom-table"><div className="panel-head"><div><h3>اجزای سطح انتخاب‌شده</h3><p>بخشی از اقلام مستقیم بسته‌بندی 10D با ولو ۴ تکه</p></div><input className="search" placeholder="جست‌وجوی قلم…" value={query} onChange={(e) => setQuery(e.target.value)} /></div><div className="responsive-table"><table><thead><tr><th>شرح قلم</th><th>نوع</th><th>مقدار مصرف</th><th>واحد</th><th>وضعیت</th></tr></thead><tbody>{rows.map((row) => <tr key={row[0]}><td><b>{row[0]}</b></td><td>{row[1]}</td><td>{row[2]}</td><td>{row[3]}</td><td><span className="status done">فعال</span></td></tr>)}</tbody></table></div><div className="bom-foot"><span>نمایش {rows.length.toLocaleString("fa-IR")} قلم مستقیم</span><b>برای نسخه نهایی، تمام سطوح BOM تیر وارد می‌شود.</b></div></article></div></section>;
+  return <section><div className="welcome-row compact"><div><p className="eyebrow">مرجع پایه: BOM تیر</p><h1>BOM و کاردکس تروکار 10D</h1><p className="muted">ساختار چندسطحی از محصول نهایی تا ماژول، قطعه و مواد اولیه</p></div><span className="revision-chip">Revision: TIR-1405 · فعال</span></div><div className="bom-layout"><article className="panel bom-tree"><div className="panel-head"><div><h3>درخت محصول</h3><p>مسیر انتخاب‌شده</p></div></div><div className="tree"><button className="tree-node level-0 active"><span>−</span><b>تروکار 10D</b><small>محصول نهایی</small></button><button className="tree-node level-1 active"><span>−</span><b>ولو ۴ تکه</b><small>ماژول ساخت داخل</small></button><button className="tree-node level-2"><span>＋</span><b>پرس التراسونیک سایز ۱۰</b><small>ماژول نیمه‌ساخته</small></button><button className="tree-node level-2"><span>＋</span><b>پرس کانولا سایز ۱۰</b><small>ماژول نیمه‌ساخته</small></button><button className="tree-node level-2"><span>＋</span><b>ماندرن سایز ۱۰</b><small>ماژول نیمه‌ساخته</small></button><button className="tree-node level-1"><span>＋</span><b>اقلام بسته‌بندی</b><small>کلین‌روم و سالن</small></button></div></article><article className="panel bom-table"><div className="panel-head"><div><h3>اجزای سطح انتخاب‌شده</h3><p>بخشی از اقلام مستقیم بسته‌بندی 10D با ماژول ولو ۴ تکه</p></div><input className="search" placeholder="جست‌وجوی قلم…" value={query} onChange={(e) => setQuery(e.target.value)} /></div><div className="responsive-table"><table><thead><tr><th>شرح قلم</th><th>نوع</th><th>مقدار مصرف</th><th>واحد</th><th>وضعیت</th></tr></thead><tbody>{rows.map((row) => <tr key={row[0]}><td><b>{row[0]}</b></td><td>{row[1]}</td><td>{row[2]}</td><td>{row[3]}</td><td><span className="status done">فعال</span></td></tr>)}</tbody></table></div><div className="bom-foot"><span>نمایش {rows.length.toLocaleString("fa-IR")} قلم مستقیم</span><b>برای نسخه نهایی، تمام سطوح BOM تیر وارد می‌شود.</b></div></article></div></section>;
 }
 
 function FormsView() {
@@ -402,8 +509,47 @@ function FormsView() {
   return <section><div className="welcome-row compact"><div><p className="eyebrow">گردش‌های متصل کارخانه</p><h1>فرم‌های واحدها</h1><p className="muted">در نسخه کامل، هر فرم به دستور تولید، Lot و کاردکس مرتبط می‌شود.</p></div></div><div className="form-card-grid">{cards.map((card, index) => <article className="panel unit-card" key={card[0]}><div className={`unit-icon unit-${index}`}>{["ت", "ک", "ا", "د"][index]}</div><h3>{card[0]}</h3><ul>{card.slice(1).map((item) => <li key={item}><span>{item}</span><b>←</b></li>)}</ul></article>)}</div></section>;
 }
 
-function ReportsView() {
-  return <section><div className="welcome-row compact"><div><p className="eyebrow">گزارش مدیریتی · داده آزمایشی</p><h1>عملکرد تولید تروکار 10D</h1><p className="muted">مقایسه برنامه، زمان استاندارد، زمان واقعی و ضایعات</p></div><button className="secondary">خروجی Excel</button></div><div className="report-grid"><article className="panel report-main"><div className="panel-head"><div><h3>برنامه در مقابل عملکرد</h3><p>تیر ۱۴۰۵</p></div><span className="badge blue">10D</span></div><div className="report-bars"><div><span>برنامه تولید</span><i><b style={{ width: "100%" }} /></i><strong>۱۰٬۰۰۰</strong></div><div><span>تولید ناخالص</span><i><b style={{ width: "74%" }} /></i><strong>۷٬۴۰۰</strong></div><div><span>تولید سالم</span><i><b style={{ width: "72%" }} /></i><strong>۷٬۲۰۰</strong></div><div><span>تحویل انبار نهایی</span><i><b style={{ width: "68%" }} /></i><strong>۶٬۸۰۰</strong></div></div></article><article className="panel donut-card"><div className="donut"><div><strong>۹۷٫۳٪</strong><span>بازده کیفی</span></div></div><div className="legend"><span><i className="lg-green" /> سالم ۷٬۲۰۰</span><span><i className="lg-amber" /> تعمیری ۱۴۰</span><span><i className="lg-red" /> ضایعات ۶۰</span></div></article></div><article className="panel table-panel"><div className="panel-head"><div><h3>تحلیل نفر–محصول ماژول‌ها</h3><p>زمان استاندارد در نسخه بعد از تأیید شما نهایی می‌شود.</p></div></div><div className="responsive-table"><table><thead><tr><th>ماژول</th><th>تعداد سالم</th><th>نفر–ساعت واقعی</th><th>نفر–ساعت استاندارد</th><th>انحراف زمان</th><th>ضایعات</th></tr></thead><tbody><tr><td><b>پیش‌تولید ولو ۴ تکه</b></td><td>۱٬۴۲۰</td><td>۹۲٫۵</td><td>۸۸</td><td><span className="red-text">+۵٫۱٪</span></td><td>۲٫۲٪</td></tr><tr><td><b>پرس کانولا سایز ۱۰</b></td><td>۱٬۳۸۰</td><td>۷۴</td><td>۷۶</td><td><span className="green-text">−۲٫۶٪</span></td><td>۱٫۶٪</td></tr><tr><td><b>پرس التراسونیک سایز ۱۰</b></td><td>۱٬۲۱۰</td><td>۸۱</td><td>۷۲</td><td><span className="red-text">+۱۲٫۵٪</span></td><td>۳٫۸٪</td></tr></tbody></table></div></article></section>;
+function ReportsView({ records, plans }: { records: ModuleRecord[]; plans: ProductionPlanRecord[] }) {
+  const latestPlan = plans[0];
+  const totals = records.reduce((sum, record) => ({ total: sum.total + record.totalCount, healthy: sum.healthy + record.healthyCount, repaired: sum.repaired + record.repairedCount, scrap: sum.scrap + record.scrapCount, minutes: sum.minutes + record.actualMinutes }), { total: 0, healthy: 0, repaired: 0, scrap: 0, minutes: 0 });
+  const target = latestPlan?.targetCount || 0;
+  const accepted = totals.healthy + totals.repaired;
+  const yieldRate = totals.total ? Math.round((accepted / totals.total) * 1000) / 10 : 0;
+  const percent = (value: number) => `${target ? Math.min(100, Math.round((value / target) * 100)) : 0}%`;
+  const grouped = Array.from(records.reduce((map, record) => {
+    const current = map.get(record.moduleName) || { healthy: 0, minutes: 0, scrap: 0 };
+    current.healthy += record.healthyCount + record.repairedCount;
+    current.minutes += record.actualMinutes;
+    current.scrap += record.scrapCount;
+    map.set(record.moduleName, current);
+    return map;
+  }, new Map<string, { healthy: number; minutes: number; scrap: number }>()).entries());
+
+  const exportReport = () => {
+    const escape = (value: string | number) => `"${String(value ?? "").replaceAll('"', '""')}"`;
+    const rows: (string | number)[][] = [
+      ["گزارش تولید BPA", ""],
+      ["تاریخ گزارش شمسی", toJalaliString(new Date())],
+      ["محصول", "تروکار 10D"],
+      ["برنامه تولید", target],
+      ["تولید ناخالص ماژول‌ها", totals.total],
+      ["خروجی قابل قبول", accepted],
+      ["ضایعات", totals.scrap],
+      ["نفر-ساعت ثبت‌شده", (totals.minutes / 60).toFixed(1)],
+      [],
+      ["ماژول", "خروجی قابل قبول", "نفر-ساعت واقعی", "ضایعات"],
+      ...grouped.map(([name, item]) => [name, item.healthy, (item.minutes / 60).toFixed(1), item.scrap]),
+    ];
+    const csv = `\uFEFF${rows.map((row) => row.map(escape).join(",")).join("\r\n")}`;
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `BPA-production-report-${toJalaliString(new Date()).replaceAll("/", "-")}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return <section><div className="welcome-row compact"><div><p className="eyebrow">گزارش مدیریتی · داده ثبت‌شده</p><h1>عملکرد تولید تروکار 10D</h1><p className="muted">فعلاً آمار ماژول‌ها نمایش داده می‌شود؛ اتصال محصول نهایی در مرحله دستور تولید کامل می‌شود.</p></div><button className="secondary" onClick={exportReport}>خروجی Excel</button></div><div className="report-grid"><article className="panel report-main"><div className="panel-head"><div><h3>برنامه در مقابل عملکرد ثبت‌شده</h3><p>{latestPlan?.planMonth || "بدون برنامه فعال"}</p></div><span className="badge blue">10D</span></div><div className="report-bars"><div><span>برنامه تولید</span><i><b style={{ width: target ? "100%" : "0%" }} /></i><strong>{formatNumber(target)}</strong></div><div><span>تولید ناخالص ماژول‌ها</span><i><b style={{ width: percent(totals.total) }} /></i><strong>{formatNumber(totals.total)}</strong></div><div><span>خروجی قابل قبول</span><i><b style={{ width: percent(accepted) }} /></i><strong>{formatNumber(accepted)}</strong></div><div><span>ضایعات ثبت‌شده</span><i><b style={{ width: percent(totals.scrap) }} /></i><strong>{formatNumber(totals.scrap)}</strong></div></div></article><article className="panel donut-card"><div className="donut" style={{ background: totals.total ? `conic-gradient(var(--green) 0 ${yieldRate}%,#c2544c ${yieldRate}% 100%)` : "#e8edeb" }}><div><strong>{yieldRate.toLocaleString("fa-IR")}٪</strong><span>بازده ثبت‌شده</span></div></div><div className="legend"><span><i className="lg-green" /> سالم {formatNumber(totals.healthy)}</span><span><i className="lg-amber" /> تعمیری {formatNumber(totals.repaired)}</span><span><i className="lg-red" /> ضایعات {formatNumber(totals.scrap)}</span></div></article></div><article className="panel table-panel"><div className="panel-head"><div><h3>تحلیل نفر–محصول ماژول‌ها</h3><p>زمان استاندارد بعد از تأیید زمان‌سنجی هر ماژول افزوده می‌شود.</p></div></div><div className="responsive-table"><table><thead><tr><th>ماژول</th><th>تعداد قابل قبول</th><th>نفر–ساعت واقعی</th><th>نفر–ساعت استاندارد</th><th>انحراف زمان</th><th>ضایعات</th></tr></thead><tbody>{grouped.length ? grouped.map(([name, item]) => <tr key={name}><td><b>{name}</b></td><td>{formatNumber(item.healthy)}</td><td>{(item.minutes / 60).toLocaleString("fa-IR", { maximumFractionDigits: 1 })}</td><td>—</td><td>—</td><td>{formatNumber(item.scrap)}</td></tr>) : <tr><td colSpan={6} className="empty-cell">هنوز فرم ماژولی ثبت نشده است.</td></tr>}</tbody></table></div></article></section>;
 }
 
 export default function Home() {
@@ -462,7 +608,7 @@ export default function Home() {
 
   if (!loggedIn || !currentUser) return <Login users={users} loading={usersLoading} onLogin={(user) => { setCurrentUser(user); setLoggedIn(true); }} />;
 
-  const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} loading={recordsLoading || plansLoading} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} onChanged={refreshPlans} />, bom: <BomView />, forms: <FormsView />, reports: <ReportsView /> }[view];
+  const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} loading={recordsLoading || plansLoading} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} onChanged={refreshPlans} />, bom: <BomView />, forms: <FormsView />, reports: <ReportsView records={records} plans={plans} /> }[view];
   return (
     <main className="app-shell" dir="rtl">
       <aside className={menuOpen ? "sidebar open" : "sidebar"}>
