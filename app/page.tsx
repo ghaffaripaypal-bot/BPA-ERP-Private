@@ -220,7 +220,7 @@ function Login({ users, loading, onLogin }: { users: FactoryUser[]; loading: boo
           <div className="mobile-brand"><div className="brand-mark"><span>B</span></div><b>BPA ERP</b></div>
           <p className="eyebrow">ورود به سامانه</p>
           <h2>خوش آمدید</h2>
-          <p className="muted">کاربر خود را انتخاب کنید؛ فعلاً همه کاربران دسترسی یکسان دارند.</p>
+          <p className="muted">کاربر خود را انتخاب کنید؛ صفحه شروع و فرم روزانه متناسب با نقش او باز می‌شود.</p>
           <form onSubmit={submit}>
             <label>نام کاربر<select value={selectedId} onChange={(event) => setSelectedId(event.target.value)} disabled={loading || !users.length}><option value="">{loading ? "در حال دریافت کاربران…" : "انتخاب کاربر"}</option>{users.map((user) => <option key={user.id} value={user.id}>{user.displayName} — {user.roleTitle}</option>)}</select></label>
             {selectedUser && <div className="selected-user"><span>{selectedUser.displayName.slice(0, 1)}</span><div><b>{selectedUser.displayName}</b><small>{selectedUser.roleTitle}</small><em>@{selectedUser.username}</em></div><i>دسترسی کامل موقت</i></div>}
@@ -355,7 +355,7 @@ function ModuleForm({ onSaved, records, currentUser }: { onSaved: () => Promise<
             <label>شیفت<select name="shift" defaultValue="1"><option value="1">شیفت ۱</option></select></label>
           </div>
           <label className="full-field">نام ماژول<select value={module} onChange={(e) => setModule(e.target.value)}>{modules.map((item) => <option key={item}>{item}</option>)}</select></label>
-          <div className="context-strip"><span>محصول مرتبط</span><b>تروکار 10D</b><span>پیکربندی مونتاژ</span><b>ولو ۴ تکه</b></div>
+          <div className="context-strip"><span>محصول مرتبط</span><b>تروکار 10D</b><span>ماژول انتخاب‌شده</span><b>{module}</b></div>
 
           <div className="form-section-head separated"><span>۲</span><div><h3>آمار تولید</h3><p>تعداد قطعات این بازه کاری را وارد کنید.</p></div></div>
           <div className="fields four numeric-fields">
@@ -517,22 +517,36 @@ function ProductionPlan({ plans, loading, currentUser, onChanged }: { plans: Pro
 }
 
 const bomRows = [
-  ["پرس التراسونیک سایز ۱۰ – ولو ۴ تکه", "ماژول نیمه‌ساخته", "۲", "عدد"],
-  ["پرس کانولا سایز ۱۰", "ماژول نیمه‌ساخته", "۲", "عدد"],
-  ["ماندرن سایز ۱۰", "ماژول نیمه‌ساخته", "۱", "عدد"],
-  ["تایوک ۱۰", "بسته‌بندی اولیه", "۰٫۰۴", "رول"],
-  ["هولدر نگهدارنده سایز ۱۰", "بسته‌بندی اولیه", "۱", "عدد"],
-  ["لیبل محصول", "بسته‌بندی ثانویه", "۱٫۲", "عدد"],
-  ["لیبل ۴ تکه", "بسته‌بندی ثانویه", "۱", "عدد"],
-  ["برچسب اصالت سایز ۱۰ دوقلو", "بسته‌بندی ثانویه", "۱", "عدد"],
-  ["جعبه تروکار سایز ۱۰", "بسته‌بندی ثانویه", "۰٫۱۶۶۷", "عدد"],
-  ["کارتن تروکار سایز ۱۰/۱۲", "بسته‌بندی ثانویه", "۰٫۰۱۳۹", "عدد"],
-];
+  ["شفت سایز ۱۰", "ماندرن", "AL-LY12", "۱", "عدد"],
+  ["تیغ سایز ۱۰", "ماندرن", "420J2", "۱", "عدد"],
+  ["پین", "ماندرن", "SS303", "۲", "عدد"],
+  ["فنر پین", "ماندرن", "—", "۲", "عدد"],
+  ["فنر وسط", "ماندرن", "—", "۱", "عدد"],
+  ["فنر کلید", "ماندرن", "—", "۱", "عدد"],
+  ["فنر قفل کانولا", "کانولا", "—", "۸", "عدد"],
+  ["سیلیکون سایز ۱۰", "کانولا", "LSR Valve 1", "۲", "عدد"],
+  ["سیلیکون ۴ تکه", "التراسونیک", "Valve 3", "۸", "عدد"],
+  ["سیلیکون کف", "التراسونیک", "Valve 2", "۲", "عدد"],
+  ["سیلیکون کامل کوچک", "التراسونیک", "Valve 4", "۲", "عدد"],
+  ["ABS", "مواد اولیه تزریق", "757K", "۴۶٫۹۳", "گرم"],
+  ["پلی‌کربنات PC121", "مواد اولیه تزریق", "121R", "۶۸٫۰۶", "گرم"],
+  ["PE", "مواد اولیه تزریق", "LDPE-MG70", "۳٫۸۱", "گرم"],
+  ["TPE", "مواد اولیه تزریق", "—", "۱۶٫۳", "گرم"],
+  ["مستربچ", "مواد اولیه تزریق", "—", "۲۹٫۱۱", "گرم"],
+  ["روغن سیلیکون", "مواد مصرفی", "—", "۰٫۴", "گرم"],
+  ["حلال پلی‌کربنات", "مواد مصرفی", "—", "۰٫۱۹", "cc"],
+  ["پاکت چاپ‌دار سایز ۱۰", "بسته‌بندی کلین‌روم", "عرض ۲۰", "۱", "عدد"],
+  ["جعبه سایز ۱۰", "بسته‌بندی ثانویه", "—", "۱/۶", "عدد"],
+  ["کارتن مادر سایز ۱۰", "بسته‌بندی ثانویه", "—", "۱/۷۲", "عدد"],
+  ["لیبل اصالت کالا", "بسته‌بندی ثانویه", "—", "۱", "عدد"],
+  ["لیبل سایز کارتن مادر", "بسته‌بندی ثانویه", "—", "۱", "عدد"],
+  ["لیبل ۴ تکه", "بسته‌بندی ثانویه", "—", "۱", "عدد"],
+] as const;
 
 function BomView() {
   const [query, setQuery] = useState("");
   const rows = bomRows.filter((row) => row.join(" ").includes(query));
-  return <section><div className="welcome-row compact"><div><p className="eyebrow">مرجع پایه: BOM تیر</p><h1>BOM و کاردکس تروکار 10D</h1><p className="muted">ساختار چندسطحی از محصول نهایی تا ماژول، قطعه و مواد اولیه</p></div><span className="revision-chip">Revision: TIR-1405 · فعال</span></div><div className="bom-layout"><article className="panel bom-tree"><div className="panel-head"><div><h3>درخت محصول</h3><p>مسیر انتخاب‌شده</p></div></div><div className="tree"><button className="tree-node level-0 active"><span>−</span><b>تروکار 10D</b><small>محصول نهایی</small></button><button className="tree-node level-1 active"><span>−</span><b>ولو ۴ تکه</b><small>ماژول ساخت داخل</small></button><button className="tree-node level-2"><span>＋</span><b>پرس التراسونیک سایز ۱۰</b><small>ماژول نیمه‌ساخته</small></button><button className="tree-node level-2"><span>＋</span><b>پرس کانولا سایز ۱۰</b><small>ماژول نیمه‌ساخته</small></button><button className="tree-node level-2"><span>＋</span><b>ماندرن سایز ۱۰</b><small>ماژول نیمه‌ساخته</small></button><button className="tree-node level-1"><span>＋</span><b>اقلام بسته‌بندی</b><small>کلین‌روم و سالن</small></button></div></article><article className="panel bom-table"><div className="panel-head"><div><h3>اجزای سطح انتخاب‌شده</h3><p>بخشی از اقلام مستقیم بسته‌بندی 10D با ماژول ولو ۴ تکه</p></div><input className="search" placeholder="جست‌وجوی قلم…" value={query} onChange={(e) => setQuery(e.target.value)} /></div><div className="responsive-table"><table><thead><tr><th>شرح قلم</th><th>نوع</th><th>مقدار مصرف</th><th>واحد</th><th>وضعیت</th></tr></thead><tbody>{rows.map((row) => <tr key={row[0]}><td><b>{row[0]}</b></td><td>{row[1]}</td><td>{row[2]}</td><td>{row[3]}</td><td><span className="status done">فعال</span></td></tr>)}</tbody></table></div><div className="bom-foot"><span>نمایش {rows.length.toLocaleString("fa-IR")} قلم مستقیم</span><b>برای نسخه نهایی، تمام سطوح BOM تیر وارد می‌شود.</b></div></article></div></section>;
+  return <section><div className="welcome-row compact"><div><p className="eyebrow">مرجع پایه: کاردکس تولید تیر ۱۴۰۵</p><h1>BOM تروکار 10D</h1><p className="muted">نام محصول «تروکار 10D» است؛ پلی‌کربنات و ولو ۴ تکه اجزای پیکربندی BOM هستند.</p></div><span className="revision-chip">TIR-1405 · استخراج‌شده از Excel</span></div><div className="bom-layout"><article className="panel bom-tree"><div className="panel-head"><div><h3>ساختار محصول</h3><p>پیکربندی مبنای نسخه آزمایشی</p></div></div><div className="tree"><button className="tree-node level-0 active"><span>−</span><b>تروکار 10D</b><small>محصول نهایی</small></button><button className="tree-node level-1 active"><span>−</span><b>مونتاژ پلی‌کربنات</b><small>پیکربندی BOM، نه نام محصول</small></button><button className="tree-node level-2"><span>＋</span><b>ماندرن سایز ۱۰</b><small>ماژول مونتاژ</small></button><button className="tree-node level-2"><span>＋</span><b>کانولا سایز ۱۰</b><small>ماژول مونتاژ</small></button><button className="tree-node level-2"><span>＋</span><b>التراسونیک سایز ۱۰</b><small>شامل اجزای ولو</small></button><button className="tree-node level-1"><span>＋</span><b>مواد و بسته‌بندی</b><small>تزریق، کلین‌روم و سالن</small></button></div></article><article className="panel bom-table"><div className="panel-head"><div><h3>فهرست کامل اقلام کاردکس 10D</h3><p>مقادیر مصرف مرجع به ازای یک محصول طبق شیت «تروکار 10 دوقلو»</p></div><input className="search" placeholder="جست‌وجوی قلم…" value={query} onChange={(e) => setQuery(e.target.value)} /></div><div className="responsive-table"><table><thead><tr><th>شرح قلم</th><th>گروه</th><th>کد / گرید</th><th>مقدار مصرف</th><th>واحد</th></tr></thead><tbody>{rows.map((row) => <tr key={`${row[0]}-${row[2]}`}><td><b>{row[0]}</b></td><td>{row[1]}</td><td>{row[2]}</td><td>{row[3]}</td><td>{row[4]}</td></tr>)}</tbody></table></div><div className="bom-foot"><span>نمایش {rows.length.toLocaleString("fa-IR")} از {bomRows.length.toLocaleString("fa-IR")} قلم</span><b>منبع: کاردکس تولید تیر اصلاح‌شده، شیت تروکار 10 دوقلو</b></div></article></div></section>;
 }
 
 function FormsView({ plans, currentUser, records, onChanged }: { plans: ProductionPlanRecord[]; currentUser: FactoryUser; records: WorkflowRecord[]; onChanged: () => Promise<void> }) {
@@ -721,21 +735,31 @@ export default function Home() {
     }
   }, [loggedIn, refreshPlans, refreshRecords, refreshWorkflowRecords]);
 
-  if (!loggedIn || !currentUser) return <Login users={users} loading={usersLoading} onLogin={(user) => { setCurrentUser(user); setLoggedIn(true); }} />;
+  if (!loggedIn || !currentUser) return <Login users={users} loading={usersLoading} onLogin={(user) => {
+    setCurrentUser(user);
+    setView(/تزریق|QC|سرپرست تولید|کمک.سرپرست تولید/.test(user.roleTitle) ? "forms" : "dashboard");
+    setLoggedIn(true);
+  }} />;
+
+  const operationalRole = /تزریق|QC|سرپرست تولید|کمک.سرپرست تولید/.test(currentUser.roleTitle);
+  const roleFormLabel = currentUser.roleTitle.includes("تزریق") ? "فرم روزانه تزریق" : currentUser.roleTitle.includes("QC") ? "فرم‌های کنترل کیفیت" : "فرم تولید و مونتاژ";
+  const visibleNavItems = navItems
+    .filter((item) => !(operationalRole && item.id === "module"))
+    .map((item) => item.id === "forms" ? { ...item, label: roleFormLabel } : item);
 
   const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} loading={recordsLoading || plansLoading} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} onChanged={refreshPlans} />, bom: <BomView />, forms: <FormsView plans={plans} currentUser={currentUser} records={workflowRecords} onChanged={refreshWorkflowRecords} />, reports: <ReportsView records={records} plans={plans} /> }[view];
   return (
     <main className="app-shell" dir="rtl">
       <aside className={menuOpen ? "sidebar open" : "sidebar"}>
         <div className="sidebar-brand"><div className="brand-mark"><span>B</span></div><div><b>BPA ERP</b><small>سامانه یکپارچه کارخانه</small></div></div>
-        <nav>{navItems.map((item) => <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => { setView(item.id); setMenuOpen(false); }}><span>{item.icon}</span>{item.label}{item.id === "module" && <i>امروز</i>}</button>)}</nav>
+        <nav>{visibleNavItems.map((item) => <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => { setView(item.id); setMenuOpen(false); }}><span>{item.icon}</span>{item.label}{item.id === "forms" && operationalRole && <i>فرم من</i>}</button>)}</nav>
         <div className="sidebar-bottom"><div className="shift-card"><span>شیفت فعال</span><b>شیفت ۱</b><small>۰۷:۰۰ — ۱۷:۰۰</small><i><b style={{ width: "63%" }} /></i></div><button className="logout" onClick={() => { setLoggedIn(false); setCurrentUser(null); }}>خروج از حساب <span>←</span></button></div>
       </aside>
       <div className="main-area">
         <header className="topbar"><button className="menu-button" onClick={() => setMenuOpen(!menuOpen)}>☰</button><div className="top-date"><b>{today}</b><span>کارخانه تجهیزات پزشکی BPA</span></div><div className="top-actions"><button aria-label="اعلان‌ها" className="notification">•</button><div className="user-card"><span>{currentUser.displayName.slice(0, 1)}</span><div><b>{currentUser.displayName}</b><small>{currentUser.roleTitle}</small></div></div></div></header>
         <div className="content">{content}</div>
       </div>
-      <nav className="mobile-nav">{navItems.slice(0, 4).map((item) => <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => setView(item.id)}><span>{item.icon}</span>{item.label.split(" ")[0]}</button>)}</nav>
+      <nav className="mobile-nav">{(operationalRole ? [visibleNavItems.find((item) => item.id === "forms")!, ...visibleNavItems.filter((item) => item.id !== "forms")] : visibleNavItems).slice(0, 4).map((item) => <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => setView(item.id)}><span>{item.icon}</span>{item.label.split(" ")[0]}</button>)}</nav>
     </main>
   );
 }
