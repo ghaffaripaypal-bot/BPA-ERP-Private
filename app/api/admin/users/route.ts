@@ -1,0 +1,13 @@
+import { adminSaveUser, ensureAuthSchema, isProductionManager, requireSessionUser } from "../../../../db/auth";
+
+export async function GET(request: Request) {
+  try {
+    const user = await requireSessionUser(request); if (!isProductionManager(user)) return Response.json({ error: "فقط مدیر تولید مجاز است." }, { status: 403 });
+    const d1 = await ensureAuthSchema(); const users = await d1.prepare("SELECT id, username, display_name as displayName, role_title as roleTitle, email, is_active as isActive FROM factory_users ORDER BY rowid").all();
+    return Response.json({ users: users.results });
+  } catch { return Response.json({ error: "دریافت کاربران انجام نشد." }, { status: 500 }); }
+}
+export async function POST(request: Request) {
+  try { const user = await requireSessionUser(request); const payload = await request.json() as Record<string, unknown>; const result = await adminSaveUser(user, payload); return Response.json({ users: result.results }); }
+  catch (error) { const code = error instanceof Error ? error.message : ""; const messages: Record<string,string> = { FORBIDDEN:"فقط مدیر تولید مجاز است.", USER_FIELDS_REQUIRED:"نام، نام کاربری و نقش الزامی است.", PIN_SHORT:"PIN باید حداقل ۶ رقم باشد.", CANNOT_DISABLE_SELF:"نمی توانید حساب خودتان را غیرفعال کنید." }; return Response.json({ error: messages[code] || "ذخیره کاربر انجام نشد." }, { status: code === "FORBIDDEN" ? 403 : 400 }); }
+}

@@ -136,6 +136,28 @@ export function isProductionManager(user: AuthUser) {
   return user.roleTitle.includes("مدیر تولید");
 }
 
+export async function adminSaveUser(manager: AuthUser, payload: Record<string, unknown>) {
+  if (!isProductionManager(manager)) throw new Error("FORBIDDEN");
+  const d1 = await ensureAuthSchema();
+  const id = String(payload.id ?? "").trim();
+  const username = String(payload.username ?? "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");
+  const displayName = String(payload.displayName ?? "").trim();
+  const roleTitle = String(payload.roleTitle ?? "").trim();
+  const email = String(payload.email ?? "").trim().toLowerCase();
+  const newPin = String(payload.newPin ?? "").trim();
+  if (!username || !displayName || !roleTitle) throw new Error("USER_FIELDS_REQUIRED");
+  if (newPin && newPin.length < 6) throw new Error("PIN_SHORT");
+  if (id) {
+    if (id === manager.id && payload.isActive === false) throw new Error("CANNOT_DISABLE_SELF");
+    if (newPin) await d1.prepare("UPDATE factory_users SET username = ?, display_name = ?, role_title = ?, email = ?, is_active = ?, pin_hash = ? WHERE id = ?").bind(username, displayName, roleTitle, email, payload.isActive === false ? 0 : 1, await pinHash(newPin), id).run();
+    else await d1.prepare("UPDATE factory_users SET username = ?, display_name = ?, role_title = ?, email = ?, is_active = ? WHERE id = ?").bind(username, displayName, roleTitle, email, payload.isActive === false ? 0 : 1, id).run();
+  } else {
+    const newId = `usr-${crypto.randomUUID().slice(0, 10)}`;
+    await d1.prepare("INSERT INTO factory_users (id, username, display_name, role_title, email, is_active, pin_hash) VALUES (?, ?, ?, ?, ?, 1, ?)").bind(newId, username, displayName, roleTitle, email, await pinHash(newPin || "123456")).run();
+  }
+  return d1.prepare("SELECT id, username, display_name as displayName, role_title as roleTitle, email, is_active as isActive FROM factory_users ORDER BY rowid").all();
+}
+
 export async function updateUserProfile(user: AuthUser, payload: { email?: string; currentPin?: string; newPin?: string }) {
   const d1 = await ensureAuthSchema();
   const email = String(payload.email ?? user.email).trim().toLowerCase();
