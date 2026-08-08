@@ -116,19 +116,22 @@ export async function POST(request: Request) {
       if (!warehouse) return Response.json({ error: "انبار مقصدِ فعال برای ثبت رسید پیدا نشد." }, { status: 400 });
       const items = readItems(current.items);
       if (!items.length) return Response.json({ error: "اقلام درخواست خرید قابل ثبت در انبار نیستند." }, { status: 400 });
+      const receivedLots = payload.lots && typeof payload.lots === "object" ? payload.lots as Record<string, unknown> : {};
       const date = todayJalali();
       const statements: D1PreparedStatement[] = [];
-      for (const line of items) {
-        const existing = await d1.prepare("SELECT id FROM inventory_items WHERE warehouse_id = ? AND item_name = ? AND lot_number = '' LIMIT 1").bind(current.warehouseId, line.itemName).first<{ id: string }>();
+      for (const [index, line] of items.entries()) {
+        const lotNumber = String(receivedLots[String(index)] ?? "").trim();
+        if (!lotNumber) return Response.json({ error: `Lot دریافتیِ «${line.itemName}» را ثبت کنید.` }, { status: 400 });
+        const existing = await d1.prepare("SELECT id FROM inventory_items WHERE warehouse_id = ? AND item_name = ? AND lot_number = ? LIMIT 1").bind(current.warehouseId, line.itemName, lotNumber).first<{ id: string }>();
         const itemId = existing?.id || `ITEM-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
         if (!existing) statements.push(d1.prepare(`INSERT INTO inventory_items (id, warehouse_id, item_name, item_category, unit, supplier, lot_number, current_qty, min_qty, last_movement_at)
-          VALUES (?, ?, ?, 'purchase', ?, ?, '', 0, 0, ?)`).bind(itemId, current.warehouseId, line.itemName, line.unit, current.supplierName, date));
+          VALUES (?, ?, ?, 'purchase', ?, ?, ?, 0, 0, ?)`).bind(itemId, current.warehouseId, line.itemName, line.unit, current.supplierName, lotNumber, date));
         statements.push(
           d1.prepare("UPDATE inventory_items SET current_qty = current_qty + ?, unit = ?, supplier = CASE WHEN ? <> '' THEN ? ELSE supplier END, last_movement_at = ? WHERE id = ?").bind(line.quantity, line.unit, current.supplierName, current.supplierName, date, itemId),
           d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, supplier, lot_number, movement_date,
             requester_user_id, requester_name, deliverer_user_id, deliverer_name, keeper_user_id, keeper_name, reference_no, notes, created_by_user_id, created_by_name)
-            VALUES (?, 'in', ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
-            `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`, current.warehouseId, itemId, line.itemName, line.unit, line.quantity, current.supplierName, date,
+            VALUES (?, 'in', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+            `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`, current.warehouseId, itemId, line.itemName, line.unit, line.quantity, current.supplierName, lotNumber, date,
             current.requestedByUserId || user.id, current.requestedByName || user.displayName, current.buyerUserId || "", current.buyerName || "",
             warehouse.keeperUserId || user.id, warehouse.keeperName || user.displayName, current.requestNo, line.description || current.notes || "رسید خرید", user.id, user.displayName,
           ),
