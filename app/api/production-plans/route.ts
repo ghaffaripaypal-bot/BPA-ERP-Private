@@ -4,6 +4,7 @@ import { isProductionManager, requireSessionUser } from "../../../db/auth";
 const createTableSql = `CREATE TABLE IF NOT EXISTS production_plans (
   id TEXT PRIMARY KEY NOT NULL,
   plan_code TEXT NOT NULL UNIQUE,
+  plan_batch_code TEXT NOT NULL DEFAULT '',
   plan_month TEXT NOT NULL,
   product_name TEXT NOT NULL,
   bom_revision_id TEXT NOT NULL DEFAULT '',
@@ -29,10 +30,14 @@ async function ensureSchema() {
     d1.prepare(createTableSql),
     d1.prepare(createDateIndexSql),
   ]);
+  const columns = await d1.prepare("PRAGMA table_info(production_plans)").all<{ name: string }>();
+  if (!columns.results.some((column) => column.name === "plan_batch_code")) {
+    await d1.prepare("ALTER TABLE production_plans ADD COLUMN plan_batch_code TEXT NOT NULL DEFAULT ''").run();
+  }
   return d1;
 }
 
-const selectFields = `SELECT id, plan_code as planCode, plan_month as planMonth,
+const selectFields = `SELECT id, plan_code as planCode, plan_batch_code as planBatchCode, plan_month as planMonth,
   product_name as productName, bom_revision_id as bomRevisionId, bom_revision_no as bomRevisionNo, target_count as targetCount, start_date as startDate,
   due_date as dueDate, lot_number as lotNumber, priority, status, notes,
   created_by_user_id as createdByUserId, created_by_name as createdByName,
@@ -73,6 +78,30 @@ export async function POST(request: Request) {
       return Response.json({ error: "برنامه تولید پس از ثبت قابل ویرایش یا حذف نیست. برای اصلاح، برنامه جایگزین با مرجع برنامه قبلی ثبت می‌شود تا سابقه کامل بماند." }, { status: 403 });
     }
 
+    const lines = Array.isArray(payload.lines) ? payload.lines as Record<string, unknown>[] : [];
+    if (payload.action === "create-batch") {
+      if (!text("planMonth") || !text("startDate") || !text("dueDate") || !lines.length) return Response.json({ error: "ماه، بازه تاریخ و حداقل یک محصول الزامی است." }, { status: 400 });
+      if (text("dueDate") < text("startDate")) return Response.json({ error: "تاریخ پایان نمی‌تواند قبل از تاریخ شروع باشد." }, { status: 400 });
+      const batchCode = `PP-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
+      const preparedLines = lines.map((line) => ({
+        productName: String(line.productName ?? "").trim(),
+        targetCount: Math.max(0, Math.trunc(Number(line.targetCount) || 0)),
+        priority: String(line.priority ?? "normal").trim() || "normal",
+        lotNumber: String(line.lotNumber ?? "").trim(),
+      }));
+      if (preparedLines.some((line) => !line.productName || line.targetCount <= 0)) return Response.json({ error: "برای همه ردیف‌ها محصول و تعداد هدف را وارد کنید." }, { status: 400 });
+      const createdIds = preparedLines.map((_, index) => `PLAN-${Date.now()}-${index + 1}-${crypto.randomUUID().slice(0, 5).toUpperCase()}`);
+      await d1.batch(preparedLines.map((line, index) => d1.prepare(`INSERT INTO production_plans (
+        id, plan_code, plan_batch_code, plan_month, product_name, bom_revision_id, bom_revision_no, target_count, start_date, due_date,
+        lot_number, priority, status, notes, created_by_user_id, created_by_name
+      ) VALUES (?, ?, ?, ?, ?, '', 0, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`).bind(
+        createdIds[index], `${batchCode}-${String(index + 1).padStart(2, "0")}`, batchCode, text("planMonth"), line.productName,
+        line.targetCount, text("startDate"), text("dueDate"), line.lotNumber, line.priority, text("notes"), user.id, user.displayName,
+      )));
+      const plans = await d1.prepare(`${selectFields} WHERE plan_batch_code = ? ORDER BY plan_code`).bind(batchCode).all();
+      return Response.json({ plans: plans.results, batchCode }, { status: 201 });
+    }
+
     const targetCount = Math.max(0, Math.trunc(Number(payload.targetCount) || 0));
     if (!text("planMonth") || !text("productName") || targetCount <= 0 || !text("startDate") || !text("dueDate")) {
       return Response.json({ error: "ماه، محصول، تعداد هدف و تاریخ‌های برنامه الزامی است." }, { status: 400 });
@@ -91,9 +120,9 @@ export async function POST(request: Request) {
     const id = `PLAN-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
     const planCode = `PP-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
     await d1.prepare(`INSERT INTO production_plans (
-      id, plan_code, plan_month, product_name, bom_revision_id, bom_revision_no, target_count, start_date, due_date,
+      id, plan_code, plan_batch_code, plan_month, product_name, bom_revision_id, bom_revision_no, target_count, start_date, due_date,
       lot_number, priority, status, notes, created_by_user_id, created_by_name
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`).bind(
+    ) VALUES (?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`).bind(
       id,
       planCode,
       text("planMonth"),

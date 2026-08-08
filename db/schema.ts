@@ -67,6 +67,7 @@ export const apiAccessTokens = sqliteTable("api_access_tokens", {
 export const productionPlans = sqliteTable("production_plans", {
   id: text("id").primaryKey(),
   planCode: text("plan_code").notNull().unique(),
+  planBatchCode: text("plan_batch_code").notNull().default(""),
   planMonth: text("plan_month").notNull(),
   productName: text("product_name").notNull(),
   bomRevisionId: text("bom_revision_id").notNull().default(""),
@@ -302,6 +303,7 @@ export const injectionWeeklyPlans = sqliteTable("injection_weekly_plans", {
   productName: text("product_name").notNull(),
   targetCount: integer("target_count").notNull(),
   machineCode: text("machine_code").notNull().default(""),
+  replacementMoldCode: text("replacement_mold_code").notNull().default(""),
   moldCode: text("mold_code").notNull().default(""),
   partName: text("part_name").notNull().default(""),
   startDate: text("start_date").notNull().default(""),
