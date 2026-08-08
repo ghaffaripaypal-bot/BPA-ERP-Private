@@ -192,3 +192,29 @@ export const purchaseRequests = sqliteTable("purchase_requests", {
 }, (table) => [
   index("idx_purchase_requests_status_created").on(table.status, table.createdAt),
 ]);
+
+export const warehouseTransfers = sqliteTable("warehouse_transfers", {
+  id: text("id").primaryKey(),
+  transferNo: text("transfer_no").notNull().unique(),
+  status: text("status").notNull().default("requested"),
+  sourceWarehouseId: text("source_warehouse_id").notNull(),
+  targetWarehouseId: text("target_warehouse_id").notNull(),
+  itemId: text("item_id").notNull(),
+  itemName: text("item_name").notNull(),
+  unit: text("unit").notNull(),
+  quantity: real("quantity").notNull(),
+  lotNumber: text("lot_number").notNull().default(""),
+  supplier: text("supplier").notNull().default(""),
+  notes: text("notes").notNull().default(""),
+  requestedByUserId: text("requested_by_user_id").notNull(),
+  requestedByName: text("requested_by_name").notNull(),
+  dispatchedByUserId: text("dispatched_by_user_id").notNull().default(""),
+  dispatchedByName: text("dispatched_by_name").notNull().default(""),
+  receivedByUserId: text("received_by_user_id").notNull().default(""),
+  receivedByName: text("received_by_name").notNull().default(""),
+  requestedAt: text("requested_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  dispatchedAt: text("dispatched_at").notNull().default(""),
+  receivedAt: text("received_at").notNull().default(""),
+}, (table) => [
+  index("idx_warehouse_transfers_status_created").on(table.status, table.requestedAt),
+]);

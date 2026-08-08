@@ -1,0 +1,113 @@
+import { getD1 } from "../../../db";
+import { AuthUser, requireSessionUser } from "../../../db/auth";
+
+const transferFields = `SELECT t.id, t.transfer_no as transferNo, t.status, t.source_warehouse_id as sourceWarehouseId,
+  t.target_warehouse_id as targetWarehouseId, t.item_id as itemId, t.item_name as itemName, t.unit, t.quantity,
+  t.lot_number as lotNumber, t.supplier, t.notes, t.requested_by_name as requestedByName,
+  t.dispatched_by_name as dispatchedByName, t.received_by_name as receivedByName,
+  t.requested_at as requestedAt, t.dispatched_at as dispatchedAt, t.received_at as receivedAt,
+  s.name as sourceWarehouseName, d.name as targetWarehouseName FROM warehouse_transfers t
+  JOIN warehouses s ON s.id = t.source_warehouse_id JOIN warehouses d ON d.id = t.target_warehouse_id`;
+
+const text = (payload: Record<string, unknown>, key: string) => String(payload[key] ?? "").trim();
+const amount = (payload: Record<string, unknown>, key: string) => Math.round((Number(payload[key]) || 0) * 1000) / 1000;
+const isManager = (user: AuthUser) => user.roleTitle.includes("مدیر تولید") || user.roleTitle.includes("سرپرست انبارها");
+
+async function ensureSchema() {
+  const d1 = getD1();
+  await d1.batch([
+    d1.prepare(`CREATE TABLE IF NOT EXISTS warehouse_transfers (
+      id TEXT PRIMARY KEY NOT NULL, transfer_no TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'requested',
+      source_warehouse_id TEXT NOT NULL, target_warehouse_id TEXT NOT NULL, item_id TEXT NOT NULL,
+      item_name TEXT NOT NULL, unit TEXT NOT NULL, quantity REAL NOT NULL, lot_number TEXT NOT NULL DEFAULT '', supplier TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+      requested_by_user_id TEXT NOT NULL, requested_by_name TEXT NOT NULL,
+      dispatched_by_user_id TEXT NOT NULL DEFAULT '', dispatched_by_name TEXT NOT NULL DEFAULT '',
+      received_by_user_id TEXT NOT NULL DEFAULT '', received_by_name TEXT NOT NULL DEFAULT '',
+      requested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, dispatched_at TEXT NOT NULL DEFAULT '', received_at TEXT NOT NULL DEFAULT ''
+    )`),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_warehouse_transfers_status_created ON warehouse_transfers(status, requested_at DESC)"),
+  ]);
+  return d1;
+}
+
+async function warehouse(d1: D1Database, id: string) {
+  return d1.prepare("SELECT id, name, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE id = ? AND is_active = 1").bind(id).first<{ id: string; name: string; keeperUserId: string; keeperName: string }>();
+}
+
+const canAct = (user: AuthUser, current: { keeperUserId: string } | null) => isManager(user) || current?.keeperUserId === user.id;
+
+export async function GET(request: Request) {
+  try {
+    await requireSessionUser(request);
+    const d1 = await ensureSchema();
+    const transfers = await d1.prepare(`${transferFields} ORDER BY t.requested_at DESC LIMIT 200`).all();
+    return Response.json({ transfers: transfers.results });
+  } catch (error) {
+    if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
+    return Response.json({ error: "دریافت حواله های انتقال انجام نشد." }, { status: 500 });
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const user = await requireSessionUser(request);
+    const payload = await request.json() as Record<string, unknown>;
+    const action = text(payload, "action");
+    const d1 = await ensureSchema();
+    if (action === "create") {
+      const sourceWarehouseId = text(payload, "sourceWarehouseId");
+      const targetWarehouseId = text(payload, "targetWarehouseId");
+      const itemId = text(payload, "itemId");
+      const quantity = amount(payload, "quantity");
+      const movementDate = text(payload, "movementDate");
+      if (!sourceWarehouseId || !targetWarehouseId || sourceWarehouseId === targetWarehouseId || !itemId || quantity <= 0 || !movementDate) return Response.json({ error: "مبدا، مقصد، کالا، مقدار و تاریخ حواله الزامی است." }, { status: 400 });
+      const item = await d1.prepare("SELECT id, item_name as itemName, unit, lot_number as lotNumber, supplier, current_qty as currentQty FROM inventory_items WHERE id = ? AND warehouse_id = ?").bind(itemId, sourceWarehouseId).first<{ id: string; itemName: string; unit: string; lotNumber: string; supplier: string; currentQty: number }>();
+      if (!item || Number(item.currentQty) < quantity) return Response.json({ error: "کالای انتخابی یا موجودی آن در انبار مبدا کافی نیست." }, { status: 400 });
+      const target = await warehouse(d1, targetWarehouseId);
+      if (!target) return Response.json({ error: "انبار مقصد فعال نیست." }, { status: 400 });
+      const id = `TR-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+      const transferNo = `HVL-${String(Date.now()).slice(-8)}`;
+      await d1.prepare(`INSERT INTO warehouse_transfers (id, transfer_no, source_warehouse_id, target_warehouse_id, item_id, item_name, unit, quantity, lot_number, supplier, notes, requested_by_user_id, requested_by_name, requested_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, transferNo, sourceWarehouseId, targetWarehouseId, item.id, item.itemName, item.unit, quantity, item.lotNumber, item.supplier, text(payload, "notes"), user.id, user.displayName, movementDate).run();
+    } else {
+      const id = text(payload, "id");
+      const current = id ? await d1.prepare(`${transferFields} WHERE t.id = ?`).bind(id).first<{ status: string; sourceWarehouseId: string; targetWarehouseId: string; itemId: string; itemName: string; unit: string; quantity: number; lotNumber: string; supplier: string; transferNo: string; requestedByName: string; dispatchedByName: string; notes: string }>() : null;
+      if (!current) return Response.json({ error: "حواله انتقال پیدا نشد." }, { status: 404 });
+      const movementDate = text(payload, "movementDate") || new Intl.DateTimeFormat("fa-IR-u-ca-persian", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()).replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)));
+      if (action === "dispatch") {
+        const source = await warehouse(d1, current.sourceWarehouseId);
+        if (!canAct(user, source)) return Response.json({ error: "ارسال حواله فقط برای انباردار مبدا یا مدیر فعال است." }, { status: 403 });
+        if (current.status !== "requested") return Response.json({ error: "این حواله قبلا ارسال یا تعیین تکلیف شده است." }, { status: 400 });
+        const item = await d1.prepare("SELECT id, current_qty as currentQty FROM inventory_items WHERE id = ? AND warehouse_id = ?").bind(current.itemId, current.sourceWarehouseId).first<{ id: string; currentQty: number }>();
+        if (!item || Number(item.currentQty) < Number(current.quantity)) return Response.json({ error: "موجودی مبدا برای ارسال این حواله کافی نیست." }, { status: 400 });
+        await d1.batch([
+          d1.prepare("UPDATE inventory_items SET current_qty = current_qty - ?, last_movement_at = ? WHERE id = ?").bind(current.quantity, movementDate, item.id),
+          d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, supplier, lot_number, movement_date, requester_name, deliverer_user_id, deliverer_name, keeper_user_id, keeper_name, reference_no, notes, created_by_user_id, created_by_name)
+            VALUES (?, 'out', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(`MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`, current.sourceWarehouseId, item.id, current.itemName, current.unit, current.quantity, current.supplier, current.lotNumber, movementDate, current.requestedByName, user.id, user.displayName, source?.keeperUserId || user.id, source?.keeperName || user.displayName, current.transferNo, current.notes || "ارسال انتقال بین انبارها", user.id, user.displayName),
+          d1.prepare("UPDATE warehouse_transfers SET status = 'dispatched', dispatched_by_user_id = ?, dispatched_by_name = ?, dispatched_at = ? WHERE id = ?").bind(user.id, user.displayName, movementDate, id),
+        ]);
+      } else if (action === "receive") {
+        const target = await warehouse(d1, current.targetWarehouseId);
+        if (!canAct(user, target)) return Response.json({ error: "تایید دریافت فقط برای انباردار مقصد یا مدیر فعال است." }, { status: 403 });
+        if (current.status !== "dispatched") return Response.json({ error: "فقط حواله ارسال شده قابل تایید دریافت است." }, { status: 400 });
+        const existing = await d1.prepare("SELECT id FROM inventory_items WHERE warehouse_id = ? AND item_name = ? AND lot_number = ? LIMIT 1").bind(current.targetWarehouseId, current.itemName, current.lotNumber).first<{ id: string }>();
+        const itemId = existing?.id || `ITEM-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
+        const statements: D1PreparedStatement[] = [];
+        if (!existing) statements.push(d1.prepare(`INSERT INTO inventory_items (id, warehouse_id, item_name, item_category, unit, supplier, lot_number, current_qty, min_qty, last_movement_at)
+          VALUES (?, ?, ?, 'transfer', ?, ?, ?, 0, 0, ?)`).bind(itemId, current.targetWarehouseId, current.itemName, current.unit, current.supplier, current.lotNumber, movementDate));
+        statements.push(
+          d1.prepare("UPDATE inventory_items SET current_qty = current_qty + ?, last_movement_at = ? WHERE id = ?").bind(current.quantity, movementDate, itemId),
+          d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, supplier, lot_number, movement_date, requester_name, deliverer_name, keeper_user_id, keeper_name, reference_no, notes, created_by_user_id, created_by_name)
+            VALUES (?, 'in', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(`MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`, current.targetWarehouseId, itemId, current.itemName, current.unit, current.quantity, current.supplier, current.lotNumber, movementDate, current.requestedByName, current.dispatchedByName || "انبار مبدا", target?.keeperUserId || user.id, target?.keeperName || user.displayName, current.transferNo, current.notes || "دریافت انتقال بین انبارها", user.id, user.displayName),
+          d1.prepare("UPDATE warehouse_transfers SET status = 'received', received_by_user_id = ?, received_by_name = ?, received_at = ? WHERE id = ?").bind(user.id, user.displayName, movementDate, id),
+        );
+        await d1.batch(statements);
+      } else return Response.json({ error: "عملیات حواله شناخته نشد." }, { status: 400 });
+    }
+    const transfers = await d1.prepare(`${transferFields} ORDER BY t.requested_at DESC LIMIT 200`).all();
+    return Response.json({ transfers: transfers.results });
+  } catch (error) {
+    if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
+    return Response.json({ error: error instanceof Error ? error.message : "ثبت حواله انتقال انجام نشد." }, { status: 500 });
+  }
+}

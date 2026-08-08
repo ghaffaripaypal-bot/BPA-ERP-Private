@@ -3,7 +3,7 @@
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 
-type View = "dashboard" | "module" | "plan" | "bom" | "warehouse" | "purchase" | "forms" | "reports" | "profile";
+type View = "dashboard" | "module" | "plan" | "bom" | "warehouse" | "transfer" | "purchase" | "forms" | "reports" | "profile";
 
 type ModuleRecord = {
   id: string;
@@ -40,6 +40,7 @@ type InventoryItem = { id: string; warehouseId: string; itemName: string; itemCa
 type InventoryMovement = { id: string; movementType: "in" | "out" | "return" | "initial_import"; warehouseId: string; warehouseName: string; itemId: string; itemName: string; unit: string; quantity: number; supplier: string; lotNumber: string; movementDate: string; requesterName: string; delivererName: string; keeperName: string; referenceNo: string; notes: string; createdByName: string; createdAt: string };
 type WarehousePermissions = { canManage: boolean; canMove: boolean };
 type PurchaseRequest = { id: string; requestNo: string; status: "pending" | "approved" | "rejected" | "purchased" | "received"; subject: string; warehouseId: string; supplierName: string; priority: string; items: string; notes: string; attachmentUrl: string; requestedByName: string; approvedByName: string; approvedAt: string; buyerName: string; purchasedAt: string; receivedAt: string; createdAt: string };
+type WarehouseTransfer = { id: string; transferNo: string; status: "requested" | "dispatched" | "received"; sourceWarehouseId: string; targetWarehouseId: string; itemId: string; itemName: string; unit: string; quantity: number; lotNumber: string; supplier: string; notes: string; requestedByName: string; dispatchedByName: string; receivedByName: string; requestedAt: string; dispatchedAt: string; receivedAt: string; sourceWarehouseName: string; targetWarehouseName: string };
 
 type ProductionPlanRecord = {
   id: string;
@@ -97,6 +98,7 @@ const navItems: { id: View; label: string; icon: string }[] = [
   { id: "plan", label: "برنامه تولید", icon: "▦" },
   { id: "bom", label: "BOM و کاردکس", icon: "⌘" },
   { id: "warehouse", label: "انبار و موجودی", icon: "▣" },
+  { id: "transfer", label: "انتقال بین انبارها", icon: "⇄" },
   { id: "purchase", label: "خرید و تدارکات", icon: "▤" },
   { id: "forms", label: "فرم‌های واحدها", icon: "□" },
   { id: "reports", label: "گزارش‌ها", icon: "↗" },
@@ -297,7 +299,7 @@ function Login({ users, loading, onLogin }: { users: FactoryUser[]; loading: boo
           <form onSubmit={submit}>
             <label>نام کاربر<select value={selectedId} onChange={(event) => setSelectedId(event.target.value)} disabled={loading || !users.length}><option value="">{loading ? "در حال دریافت کاربران…" : "انتخاب کاربر"}</option>{users.map((user) => <option key={user.id} value={user.id}>{user.displayName} — {user.roleTitle}</option>)}</select></label>
             <label>PIN ورود<input type="password" inputMode="numeric" autoComplete="current-password" value={pin} onChange={(event) => setPin(event.target.value)} placeholder="۶ رقم" minLength={6} maxLength={12} required /></label>
-            {selectedUser && <div className="selected-user"><span>{selectedUser.displayName.slice(0, 1)}</span><div><b>{selectedUser.displayName}</b><small>{selectedUser.roleTitle}</small><em>@{selectedUser.username}</em></div><i>دسترسی کامل موقت</i></div>}
+            {selectedUser && <div className="selected-user"><span>{selectedUser.displayName.slice(0, 1)}</span><div><b>{selectedUser.displayName}</b><small>{selectedUser.roleTitle}</small><em>@{selectedUser.username}</em></div><i>دسترسی مطابق نقش</i></div>}
             {error && <div className="form-error">{error}</div>}
             <button className="primary login-button" type="submit" disabled={!selectedUser || pin.length < 6 || submitting}>{submitting ? "در حال ورود…" : <>ورود به سامانه <span>←</span></>}</button>
           </form>
@@ -787,6 +789,17 @@ function WarehouseView({ currentUser, users, warehouses, items, movements, permi
   </section>;
 }
 
+function TransfersView({ currentUser, warehouses, items, transfers, onChanged }: { currentUser: FactoryUser; warehouses: Warehouse[]; items: InventoryItem[]; transfers: WarehouseTransfer[]; onChanged: () => Promise<void> }) {
+  const [sourceWarehouseId, setSourceWarehouseId] = useState(""); const [error, setError] = useState(""); const [saving, setSaving] = useState(false);
+  const activeWarehouses = warehouses.filter((warehouse) => warehouse.isActive);
+  const sourceItems = items.filter((item) => item.warehouseId === sourceWarehouseId && Number(item.currentQty) > 0);
+  const isManager = currentUser.roleTitle.includes("مدیر تولید") || currentUser.roleTitle.includes("سرپرست انبارها");
+  const submit = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); setSaving(true); setError(""); const form = new FormData(event.currentTarget); try { const response = await fetch("/api/warehouse-transfers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create", sourceWarehouseId, targetWarehouseId: form.get("targetWarehouseId"), itemId: form.get("itemId"), quantity: form.get("quantity"), movementDate: form.get("movementDate"), notes: form.get("notes") }) }); const data = await response.json() as { error?: string }; if (!response.ok) throw new Error(data.error || "ثبت حواله انجام نشد."); event.currentTarget.reset(); await onChanged(); } catch (e) { setError(e instanceof Error ? e.message : "ثبت حواله انجام نشد."); } finally { setSaving(false); } };
+  const act = async (transfer: WarehouseTransfer, action: "dispatch" | "receive") => { setError(""); const response = await fetch("/api/warehouse-transfers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, id: transfer.id, movementDate: toJalaliString(new Date()) }) }); const data = await response.json() as { error?: string }; if (!response.ok) { setError(data.error || "عملیات حواله انجام نشد."); return; } await onChanged(); };
+  const statusLabel: Record<WarehouseTransfer["status"], string> = { requested: "در انتظار ارسال مبدا", dispatched: "ارسال شد - منتظر تایید مقصد", received: "دریافت و تکمیل شد" };
+  return <section><div className="welcome-row compact"><div><p className="eyebrow">حواله، خروج مبدا و تایید دریافت مقصد</p><h1>انتقال بین انبارها</h1><p className="muted">موجودی مبدا فقط هنگام ارسال کم می شود؛ موجودی مقصد فقط پس از تایید دریافت افزایش می یابد. Lot در تمام مسیر حفظ می شود.</p></div><span className="revision-chip">چرخه دو مرحله ای</span></div><form className="panel transfer-form" onSubmit={submit}><div className="panel-head"><div><h3>ثبت حواله انتقال</h3><p>برای مسیر تزریق، کلین روم، مونتاژ، بسته بندی و محصول نهایی.</p></div></div><div className="fields four"><label>انبار مبدا<select value={sourceWarehouseId} onChange={(event) => setSourceWarehouseId(event.target.value)} required><option value="">انتخاب مبدا</option>{activeWarehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></label><label>انبار مقصد<select name="targetWarehouseId" required><option value="">انتخاب مقصد</option>{activeWarehouses.filter((warehouse) => warehouse.id !== sourceWarehouseId).map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></label><label>کالا / Lot مبدا<select name="itemId" required disabled={!sourceWarehouseId}><option value="">انتخاب کالا</option>{sourceItems.map((item) => <option key={item.id} value={item.id}>{item.itemName} · Lot {item.lotNumber || "—"} · مانده {formatNumber(item.currentQty)} {item.unit}</option>)}</select></label><label>مقدار<input name="quantity" type="number" min="0.001" step="0.001" required /></label></div><div className="fields two"><JalaliDatePicker label="تاریخ حواله" name="movementDate" defaultValue={toJalaliString(new Date())} /><label>توضیحات<textarea name="notes" placeholder="مثلاً انتقال قطعات سالم تزریق به کلین روم" /></label></div>{error && <div className="form-error">{error}</div>}<div className="form-actions"><button className="primary" disabled={saving}>{saving ? "در حال ثبت…" : "ثبت حواله"}</button></div></form><article className="panel table-panel transfer-table"><div className="panel-head"><div><h3>کارپوشه انتقال ها</h3><p>ارسال توسط انباردار مبدا و دریافت توسط انباردار مقصد تایید می شود.</p></div><span className="badge blue">{formatNumber(transfers.length)} حواله</span></div><div className="responsive-table"><table><thead><tr><th>حواله</th><th>مسیر</th><th>کالا / Lot</th><th>مقدار</th><th>ثبت کننده</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>{transfers.length ? transfers.map((transfer) => { const source = warehouses.find((warehouse) => warehouse.id === transfer.sourceWarehouseId); const target = warehouses.find((warehouse) => warehouse.id === transfer.targetWarehouseId); const canDispatch = isManager || source?.keeperUserId === currentUser.id; const canReceive = isManager || target?.keeperUserId === currentUser.id; return <tr key={transfer.id}><td><b>{transfer.transferNo}</b><small className="table-subline">{normalizeJalaliDate(transfer.requestedAt)}</small></td><td>{transfer.sourceWarehouseName} ← {transfer.targetWarehouseName}</td><td><b>{transfer.itemName}</b><small className="table-subline">Lot: {transfer.lotNumber || "—"}</small></td><td>{formatNumber(transfer.quantity)} {transfer.unit}</td><td>{transfer.requestedByName}</td><td><span className={`status ${transfer.status === "received" ? "done" : "active"}`}>{statusLabel[transfer.status]}</span></td><td><div className="row-actions">{transfer.status === "requested" && canDispatch && <button className="row-edit" onClick={() => void act(transfer, "dispatch")}>ارسال از مبدا</button>}{transfer.status === "dispatched" && canReceive && <button className="row-edit" onClick={() => void act(transfer, "receive")}>تایید دریافت</button>}</div></td></tr>; }) : <tr><td colSpan={7} className="empty-cell">هنوز حواله انتقالی ثبت نشده است.</td></tr>}</tbody></table></div></article></section>;
+}
+
 function PurchaseView({ currentUser, warehouses, requests, onChanged }: { currentUser: FactoryUser; warehouses: Warehouse[]; requests: PurchaseRequest[]; onChanged: () => Promise<void> }) {
   const [showForm, setShowForm] = useState(false); const [rows, setRows] = useState([{ itemName: "", quantity: "", unit: "عدد", description: "" }]); const [error, setError] = useState(""); const [saving, setSaving] = useState(false);
   const isManager = currentUser.roleTitle.includes("مدیر تولید"); const isRequester = currentUser.roleTitle.includes("سرپرست انبارها"); const isBuyer = currentUser.roleTitle.includes("مسئول خرید");
@@ -927,6 +940,7 @@ export default function Home() {
   const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
   const [inventoryMovements, setInventoryMovements] = useState<InventoryMovement[]>([]);
   const [purchaseRequests, setPurchaseRequests] = useState<PurchaseRequest[]>([]);
+  const [warehouseTransfers, setWarehouseTransfers] = useState<WarehouseTransfer[]>([]);
   const [warehousePermissions, setWarehousePermissions] = useState<WarehousePermissions>({ canManage: false, canMove: false });
   const today = useMemo(() => new Intl.DateTimeFormat("fa-IR-u-ca-persian", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date()), []);
 
@@ -994,6 +1008,12 @@ export default function Home() {
     if (response.ok) setPurchaseRequests(data.requests ?? []);
   }, []);
 
+  const refreshWarehouseTransfers = useCallback(async () => {
+    const response = await fetch("/api/warehouse-transfers", { cache: "no-store" });
+    const data = await response.json() as { transfers?: WarehouseTransfer[] };
+    if (response.ok) setWarehouseTransfers(data.transfers ?? []);
+  }, []);
+
   useEffect(() => {
     if (loggedIn) {
       void refreshRecords();
@@ -1001,8 +1021,9 @@ export default function Home() {
       void refreshWorkflowRecords();
       void refreshWarehouses();
       void refreshPurchaseRequests();
+      void refreshWarehouseTransfers();
     }
-  }, [loggedIn, refreshPlans, refreshPurchaseRequests, refreshRecords, refreshWorkflowRecords, refreshWarehouses]);
+  }, [loggedIn, refreshPlans, refreshPurchaseRequests, refreshRecords, refreshWarehouseTransfers, refreshWorkflowRecords, refreshWarehouses]);
 
   if (!loggedIn || !currentUser) return <Login users={users} loading={usersLoading} onLogin={async (user, pin) => {
     try {
@@ -1029,7 +1050,7 @@ export default function Home() {
     .map((item) => item.id === "forms" ? { ...item, label: roleFormLabel } : item);
   const activeView: View = (view === "forms" && !canUseForms) || (view === "module" && !canRecordModule) ? "dashboard" : view;
 
-  const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} loading={recordsLoading || plansLoading} canRecordModule={canRecordModule} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} onChanged={refreshPlans} />, bom: <BomView />, warehouse: <WarehouseView currentUser={currentUser} users={users} warehouses={warehouses} items={inventoryItems} movements={inventoryMovements} permissions={warehousePermissions} onChanged={(data) => { setWarehouses(data.warehouses ?? warehouses); setInventoryItems(data.items ?? inventoryItems); setInventoryMovements(data.movements ?? inventoryMovements); }} />, purchase: <PurchaseView currentUser={currentUser} warehouses={warehouses} requests={purchaseRequests} onChanged={async () => { await Promise.all([refreshPurchaseRequests(), refreshWarehouses()]); }} />, forms: <FormsView plans={plans} currentUser={currentUser} records={workflowRecords} onChanged={refreshWorkflowRecords} />, reports: <ReportsView records={records} plans={plans} workflowRecords={workflowRecords} items={inventoryItems} movements={inventoryMovements} purchaseRequests={purchaseRequests} />, profile: <ProfileView currentUser={currentUser} onChanged={setCurrentUser} /> }[activeView];
+  const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} loading={recordsLoading || plansLoading} canRecordModule={canRecordModule} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} onChanged={refreshPlans} />, bom: <BomView />, warehouse: <WarehouseView currentUser={currentUser} users={users} warehouses={warehouses} items={inventoryItems} movements={inventoryMovements} permissions={warehousePermissions} onChanged={(data) => { setWarehouses(data.warehouses ?? warehouses); setInventoryItems(data.items ?? inventoryItems); setInventoryMovements(data.movements ?? inventoryMovements); }} />, transfer: <TransfersView currentUser={currentUser} warehouses={warehouses} items={inventoryItems} transfers={warehouseTransfers} onChanged={async () => { await Promise.all([refreshWarehouseTransfers(), refreshWarehouses()]); }} />, purchase: <PurchaseView currentUser={currentUser} warehouses={warehouses} requests={purchaseRequests} onChanged={async () => { await Promise.all([refreshPurchaseRequests(), refreshWarehouses()]); }} />, forms: <FormsView plans={plans} currentUser={currentUser} records={workflowRecords} onChanged={refreshWorkflowRecords} />, reports: <ReportsView records={records} plans={plans} workflowRecords={workflowRecords} items={inventoryItems} movements={inventoryMovements} purchaseRequests={purchaseRequests} />, profile: <ProfileView currentUser={currentUser} onChanged={setCurrentUser} /> }[activeView];
   return (
     <main className="app-shell" dir="rtl">
       <aside className={menuOpen ? "sidebar open" : "sidebar"}>

@@ -18,7 +18,7 @@ const users = [
   ["usr-vahedi", "vahedi", "خانم واحدی", "مسئول انبار کلین‌روم"],
   ["usr-danesh", "danesh", "خانم دانش", "مسئول واحد بسته‌بندی"],
   ["usr-azizi", "azizi", "خانم عزیزی", "کمک‌سرپرست تولید"],
-  ["usr-saghian", "saghian", "آقای ساغیان", "مسئول خرید"],
+  ["usr-saghian", "saghian", "خانم سقاییان", "کارمند اداری"],
 ] as const;
 
 const userFields = `id, username, display_name as displayName, role_title as roleTitle, email`;
@@ -62,6 +62,7 @@ export async function ensureAuthSchema() {
   await d1.batch(users.map((user) => d1.prepare(`INSERT OR IGNORE INTO factory_users
     (id, username, display_name, role_title, is_active, pin_hash) VALUES (?, ?, ?, ?, 1, ?)`)
     .bind(...user, defaultPinHash)));
+  await d1.prepare("UPDATE factory_users SET display_name = 'خانم سقاییان', role_title = 'کارمند اداری' WHERE id = 'usr-saghian'").run();
   await d1.prepare("UPDATE factory_users SET pin_hash = ? WHERE pin_hash = ''").bind(defaultPinHash).run();
   return d1;
 }
@@ -128,7 +129,7 @@ export function canCreatePurchaseRequest(user: AuthUser) {
 }
 
 export function isPurchaser(user: AuthUser) {
-  return user.roleTitle.includes("مسئول خرید");
+  return user.id === "usr-saghian" || user.username === "saghian";
 }
 
 export function isProductionManager(user: AuthUser) {
