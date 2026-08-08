@@ -63,6 +63,10 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  if (request.headers.has("x-bpa-reset-key")) {
+    return resetModuleRecords(request);
+  }
+
   try {
     const payload = (await request.json()) as Record<string, unknown>;
     const number = (key: string) => Math.max(0, Math.trunc(Number(payload[key]) || 0));
@@ -117,7 +121,7 @@ export async function POST(request: Request) {
   }
 }
 
-export async function DELETE(request: Request) {
+async function resetModuleRecords(request: Request) {
   try {
     const resetKey = (env as unknown as { BPA_RESET_KEY?: string }).BPA_RESET_KEY;
     const suppliedKey = request.headers.get("x-bpa-reset-key");
@@ -137,4 +141,8 @@ export async function DELETE(request: Request) {
       { status: 500 },
     );
   }
+}
+
+export async function DELETE(request: Request) {
+  return resetModuleRecords(request);
 }
