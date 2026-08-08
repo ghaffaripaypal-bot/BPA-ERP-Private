@@ -1,4 +1,5 @@
 import { getD1 } from "../../../db";
+import { env } from "cloudflare:workers";
 
 const createTableSql = `CREATE TABLE IF NOT EXISTS module_records (
   id TEXT PRIMARY KEY NOT NULL,
@@ -111,6 +112,28 @@ export async function POST(request: Request) {
   } catch (error) {
     return Response.json(
       { error: error instanceof Error ? error.message : "خطا در ثبت فرم" },
+      { status: 500 },
+    );
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const resetKey = (env as unknown as { BPA_RESET_KEY?: string }).BPA_RESET_KEY;
+    const suppliedKey = request.headers.get("x-bpa-reset-key");
+
+    if (!resetKey || suppliedKey !== resetKey) {
+      return Response.json({ error: "دسترسی به پاک‌سازی داده‌ها مجاز نیست." }, { status: 403 });
+    }
+
+    const d1 = await ensureSchema();
+    const before = await d1.prepare("SELECT COUNT(*) AS count FROM module_records").first<{ count: number }>();
+    await d1.prepare("DELETE FROM module_records").run();
+
+    return Response.json({ deletedCount: Number(before?.count ?? 0) });
+  } catch (error) {
+    return Response.json(
+      { error: error instanceof Error ? error.message : "خطا در پاک‌سازی داده‌های آزمایشی" },
       { status: 500 },
     );
   }
