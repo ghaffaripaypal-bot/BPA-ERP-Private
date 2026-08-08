@@ -61,6 +61,14 @@ export async function POST(request: Request) {
     const text = (key: string) => String(payload[key] ?? "").trim();
     const d1 = await ensureSchema();
 
+    if (payload.action === "close") {
+      const planId = text("planId");
+      if (!planId) return Response.json({ error: "برنامه برای بستن مشخص نشده است." }, { status: 400 });
+      await d1.prepare("UPDATE production_plans SET status = 'closed' WHERE id = ?").bind(planId).run();
+      const plan = await d1.prepare(`${selectFields} WHERE id = ?`).bind(planId).first();
+      return Response.json({ plan });
+    }
+
     if (payload.action === "delete" || payload.action === "update") {
       return Response.json({ error: "برنامه تولید پس از ثبت قابل ویرایش یا حذف نیست. برای اصلاح، برنامه جایگزین با مرجع برنامه قبلی ثبت می‌شود تا سابقه کامل بماند." }, { status: 403 });
     }
