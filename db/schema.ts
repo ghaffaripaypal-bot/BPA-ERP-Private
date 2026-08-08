@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 export const moduleRecords = sqliteTable("module_records", {
   id: text("id").primaryKey(),
@@ -52,4 +52,38 @@ export const productionPlans = sqliteTable("production_plans", {
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, (table) => [
   index("idx_production_plans_created_at").on(table.createdAt),
+]);
+
+export const workflowRecords = sqliteTable("workflow_records", {
+  id: text("id").primaryKey(),
+  formType: text("form_type").notNull(),
+  planId: text("plan_id").notNull(),
+  planCode: text("plan_code").notNull(),
+  workOrderCode: text("work_order_code").notNull(),
+  productName: text("product_name").notNull(),
+  workDate: text("work_date").notNull(),
+  shift: text("shift").notNull().default("1"),
+  moduleName: text("module_name").notNull().default(""),
+  machineCode: text("machine_code").notNull().default(""),
+  moldCode: text("mold_code").notNull().default(""),
+  materialName: text("material_name").notNull().default(""),
+  materialLot: text("material_lot").notNull().default(""),
+  qcStage: text("qc_stage").notNull().default(""),
+  plannedCount: integer("planned_count").notNull().default(0),
+  totalCount: integer("total_count").notNull().default(0),
+  acceptedCount: integer("accepted_count").notNull().default(0),
+  repairedCount: integer("repaired_count").notNull().default(0),
+  scrapCount: integer("scrap_count").notNull().default(0),
+  rejectedCount: integer("rejected_count").notNull().default(0),
+  cycleSeconds: real("cycle_seconds").notNull().default(0),
+  materialKg: real("material_kg").notNull().default(0),
+  startTime: text("start_time").notNull().default(""),
+  endTime: text("end_time").notNull().default(""),
+  result: text("result").notNull().default(""),
+  notes: text("notes").notNull().default(""),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_workflow_records_plan_type").on(table.planId, table.formType, table.createdAt),
 ]);

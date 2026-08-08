@@ -1,0 +1,33 @@
+CREATE TABLE `workflow_records` (
+	`id` text PRIMARY KEY NOT NULL,
+	`form_type` text NOT NULL,
+	`plan_id` text NOT NULL,
+	`plan_code` text NOT NULL,
+	`work_order_code` text NOT NULL,
+	`product_name` text NOT NULL,
+	`work_date` text NOT NULL,
+	`shift` text DEFAULT '1' NOT NULL,
+	`module_name` text DEFAULT '' NOT NULL,
+	`machine_code` text DEFAULT '' NOT NULL,
+	`mold_code` text DEFAULT '' NOT NULL,
+	`material_name` text DEFAULT '' NOT NULL,
+	`material_lot` text DEFAULT '' NOT NULL,
+	`qc_stage` text DEFAULT '' NOT NULL,
+	`planned_count` integer DEFAULT 0 NOT NULL,
+	`total_count` integer DEFAULT 0 NOT NULL,
+	`accepted_count` integer DEFAULT 0 NOT NULL,
+	`repaired_count` integer DEFAULT 0 NOT NULL,
+	`scrap_count` integer DEFAULT 0 NOT NULL,
+	`rejected_count` integer DEFAULT 0 NOT NULL,
+	`cycle_seconds` real DEFAULT 0 NOT NULL,
+	`material_kg` real DEFAULT 0 NOT NULL,
+	`start_time` text DEFAULT '' NOT NULL,
+	`end_time` text DEFAULT '' NOT NULL,
+	`result` text DEFAULT '' NOT NULL,
+	`notes` text DEFAULT '' NOT NULL,
+	`created_by_user_id` text NOT NULL,
+	`created_by_name` text NOT NULL,
+	`created_at` text DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+--> statement-breakpoint
+CREATE INDEX `idx_workflow_records_plan_type` ON `workflow_records` (`plan_id`,`form_type`,`created_at`);

@@ -1,0 +1,117 @@
+import { getD1 } from "../../../db";
+
+const createTableSql = `CREATE TABLE IF NOT EXISTS workflow_records (
+  id TEXT PRIMARY KEY NOT NULL,
+  form_type TEXT NOT NULL,
+  plan_id TEXT NOT NULL,
+  plan_code TEXT NOT NULL,
+  work_order_code TEXT NOT NULL,
+  product_name TEXT NOT NULL,
+  work_date TEXT NOT NULL,
+  shift TEXT NOT NULL DEFAULT '1',
+  module_name TEXT NOT NULL DEFAULT '',
+  machine_code TEXT NOT NULL DEFAULT '',
+  mold_code TEXT NOT NULL DEFAULT '',
+  material_name TEXT NOT NULL DEFAULT '',
+  material_lot TEXT NOT NULL DEFAULT '',
+  qc_stage TEXT NOT NULL DEFAULT '',
+  planned_count INTEGER NOT NULL DEFAULT 0,
+  total_count INTEGER NOT NULL DEFAULT 0,
+  accepted_count INTEGER NOT NULL DEFAULT 0,
+  repaired_count INTEGER NOT NULL DEFAULT 0,
+  scrap_count INTEGER NOT NULL DEFAULT 0,
+  rejected_count INTEGER NOT NULL DEFAULT 0,
+  cycle_seconds REAL NOT NULL DEFAULT 0,
+  material_kg REAL NOT NULL DEFAULT 0,
+  start_time TEXT NOT NULL DEFAULT '',
+  end_time TEXT NOT NULL DEFAULT '',
+  result TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  created_by_user_id TEXT NOT NULL,
+  created_by_name TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+)`;
+
+const createIndexSql = `CREATE INDEX IF NOT EXISTS idx_workflow_records_plan_type
+ON workflow_records(plan_id, form_type, created_at DESC)`;
+
+const selectFields = `SELECT id, form_type as formType, plan_id as planId,
+  plan_code as planCode, work_order_code as workOrderCode, product_name as productName,
+  work_date as workDate, shift, module_name as moduleName, machine_code as machineCode,
+  mold_code as moldCode, material_name as materialName, material_lot as materialLot,
+  qc_stage as qcStage, planned_count as plannedCount, total_count as totalCount,
+  accepted_count as acceptedCount, repaired_count as repairedCount,
+  scrap_count as scrapCount, rejected_count as rejectedCount,
+  cycle_seconds as cycleSeconds, material_kg as materialKg, start_time as startTime,
+  end_time as endTime, result, notes, created_by_user_id as createdByUserId,
+  created_by_name as createdByName, created_at as createdAt FROM workflow_records`;
+
+async function ensureSchema() {
+  const d1 = getD1();
+  await d1.batch([d1.prepare(createTableSql), d1.prepare(createIndexSql)]);
+  return d1;
+}
+
+export async function GET() {
+  try {
+    const d1 = await ensureSchema();
+    const records = await d1.prepare(`${selectFields} ORDER BY created_at DESC LIMIT 200`).all();
+    return Response.json({ records: records.results });
+  } catch (error) {
+    return Response.json({ error: error instanceof Error ? error.message : "خطا در دریافت فرم‌های متصل" }, { status: 500 });
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const payload = (await request.json()) as Record<string, unknown>;
+    const text = (key: string) => String(payload[key] ?? "").trim();
+    const number = (key: string) => Math.max(0, Number(payload[key]) || 0);
+    const integer = (key: string) => Math.trunc(number(key));
+    const d1 = await ensureSchema();
+
+    if (payload.action === "delete") {
+      if (!text("id")) return Response.json({ error: "شناسه فرم الزامی است." }, { status: 400 });
+      await d1.prepare("DELETE FROM workflow_records WHERE id = ?").bind(text("id")).run();
+      return Response.json({ deleted: true });
+    }
+
+    const formType = text("formType");
+    if (!['production', 'injection', 'qc'].includes(formType) || !text("planId") || !text("workDate")) {
+      return Response.json({ error: "نوع فرم، برنامه تولید و تاریخ الزامی است." }, { status: 400 });
+    }
+    const totalCount = integer("totalCount");
+    const acceptedCount = integer("acceptedCount");
+    const repairedCount = integer("repairedCount");
+    const scrapCount = integer("scrapCount");
+    const rejectedCount = integer("rejectedCount");
+    if (totalCount <= 0) return Response.json({ error: "تعداد کل باید بیشتر از صفر باشد." }, { status: 400 });
+    if (formType === "production" && acceptedCount + repairedCount + scrapCount !== totalCount) {
+      return Response.json({ error: "در فرم تولید، جمع سالم، تعمیری و ضایعات باید با تعداد کل برابر باشد." }, { status: 400 });
+    }
+    if (formType === "injection" && acceptedCount + scrapCount !== totalCount) {
+      return Response.json({ error: "در فرم تزریق، جمع سالم و ضایعات باید با تعداد کل برابر باشد." }, { status: 400 });
+    }
+    if (formType === "qc" && acceptedCount + rejectedCount !== totalCount) {
+      return Response.json({ error: "در فرم QC، جمع قبول و رد باید با تعداد نمونه برابر باشد." }, { status: 400 });
+    }
+
+    const id = `WF-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+    await d1.prepare(`INSERT INTO workflow_records (
+      id, form_type, plan_id, plan_code, work_order_code, product_name, work_date, shift,
+      module_name, machine_code, mold_code, material_name, material_lot, qc_stage,
+      planned_count, total_count, accepted_count, repaired_count, scrap_count, rejected_count,
+      cycle_seconds, material_kg, start_time, end_time, result, notes, created_by_user_id, created_by_name
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+      id, formType, text("planId"), text("planCode"), text("workOrderCode"), text("productName") || "تروکار 10D",
+      text("workDate"), text("shift") || "1", text("moduleName"), text("machineCode"), text("moldCode"),
+      text("materialName"), text("materialLot"), text("qcStage"), integer("plannedCount"), totalCount,
+      acceptedCount, repairedCount, scrapCount, rejectedCount, number("cycleSeconds"), number("materialKg"),
+      text("startTime"), text("endTime"), text("result"), text("notes"), text("createdByUserId"), text("createdByName"),
+    ).run();
+    const record = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
+    return Response.json({ record }, { status: 201 });
+  } catch (error) {
+    return Response.json({ error: error instanceof Error ? error.message : "خطا در ثبت فرم متصل" }, { status: 500 });
+  }
+}

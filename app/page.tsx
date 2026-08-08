@@ -48,6 +48,37 @@ type ProductionPlanRecord = {
   createdAt: string;
 };
 
+type WorkflowRecord = {
+  id: string;
+  formType: "production" | "injection" | "qc";
+  planId: string;
+  planCode: string;
+  workOrderCode: string;
+  productName: string;
+  workDate: string;
+  shift: string;
+  moduleName: string;
+  machineCode: string;
+  moldCode: string;
+  materialName: string;
+  materialLot: string;
+  qcStage: string;
+  plannedCount: number;
+  totalCount: number;
+  acceptedCount: number;
+  repairedCount: number;
+  scrapCount: number;
+  rejectedCount: number;
+  cycleSeconds: number;
+  materialKg: number;
+  startTime: string;
+  endTime: string;
+  result: string;
+  notes: string;
+  createdByName: string;
+  createdAt: string;
+};
+
 const navItems: { id: View; label: string; icon: string }[] = [
   { id: "dashboard", label: "داشبورد", icon: "⌂" },
   { id: "module", label: "ثبت آمار ماژول", icon: "＋" },
@@ -504,9 +535,85 @@ function BomView() {
   return <section><div className="welcome-row compact"><div><p className="eyebrow">مرجع پایه: BOM تیر</p><h1>BOM و کاردکس تروکار 10D</h1><p className="muted">ساختار چندسطحی از محصول نهایی تا ماژول، قطعه و مواد اولیه</p></div><span className="revision-chip">Revision: TIR-1405 · فعال</span></div><div className="bom-layout"><article className="panel bom-tree"><div className="panel-head"><div><h3>درخت محصول</h3><p>مسیر انتخاب‌شده</p></div></div><div className="tree"><button className="tree-node level-0 active"><span>−</span><b>تروکار 10D</b><small>محصول نهایی</small></button><button className="tree-node level-1 active"><span>−</span><b>ولو ۴ تکه</b><small>ماژول ساخت داخل</small></button><button className="tree-node level-2"><span>＋</span><b>پرس التراسونیک سایز ۱۰</b><small>ماژول نیمه‌ساخته</small></button><button className="tree-node level-2"><span>＋</span><b>پرس کانولا سایز ۱۰</b><small>ماژول نیمه‌ساخته</small></button><button className="tree-node level-2"><span>＋</span><b>ماندرن سایز ۱۰</b><small>ماژول نیمه‌ساخته</small></button><button className="tree-node level-1"><span>＋</span><b>اقلام بسته‌بندی</b><small>کلین‌روم و سالن</small></button></div></article><article className="panel bom-table"><div className="panel-head"><div><h3>اجزای سطح انتخاب‌شده</h3><p>بخشی از اقلام مستقیم بسته‌بندی 10D با ماژول ولو ۴ تکه</p></div><input className="search" placeholder="جست‌وجوی قلم…" value={query} onChange={(e) => setQuery(e.target.value)} /></div><div className="responsive-table"><table><thead><tr><th>شرح قلم</th><th>نوع</th><th>مقدار مصرف</th><th>واحد</th><th>وضعیت</th></tr></thead><tbody>{rows.map((row) => <tr key={row[0]}><td><b>{row[0]}</b></td><td>{row[1]}</td><td>{row[2]}</td><td>{row[3]}</td><td><span className="status done">فعال</span></td></tr>)}</tbody></table></div><div className="bom-foot"><span>نمایش {rows.length.toLocaleString("fa-IR")} قلم مستقیم</span><b>برای نسخه نهایی، تمام سطوح BOM تیر وارد می‌شود.</b></div></article></div></section>;
 }
 
-function FormsView() {
-  const cards = [["تولید", "ثبت آمار ماژول", "ثبت تزریق", "گزارش ضایعات"], ["کنترل کیفیت", "کنترل حین تولید", "بازرسی اقلام ورودی", "کنترل محصول نهایی"], ["انبار", "درخواست کالا", "ورود به انبار", "خروج از انبار", "برگشت مواد"], ["اداری", "درخواست خرید", "مرخصی و اضافه‌کار", "تأسیسات و تعمیرات"]];
-  return <section><div className="welcome-row compact"><div><p className="eyebrow">گردش‌های متصل کارخانه</p><h1>فرم‌های واحدها</h1><p className="muted">در نسخه کامل، هر فرم به دستور تولید، Lot و کاردکس مرتبط می‌شود.</p></div></div><div className="form-card-grid">{cards.map((card, index) => <article className="panel unit-card" key={card[0]}><div className={`unit-icon unit-${index}`}>{["ت", "ک", "ا", "د"][index]}</div><h3>{card[0]}</h3><ul>{card.slice(1).map((item) => <li key={item}><span>{item}</span><b>←</b></li>)}</ul></article>)}</div></section>;
+function FormsView({ plans, currentUser, records, onChanged }: { plans: ProductionPlanRecord[]; currentUser: FactoryUser; records: WorkflowRecord[]; onChanged: () => Promise<void> }) {
+  const roleDefault: WorkflowRecord["formType"] = currentUser.roleTitle.includes("تزریق") ? "injection" : currentUser.roleTitle.includes("QC") ? "qc" : "production";
+  const [formType, setFormType] = useState<WorkflowRecord["formType"]>(roleDefault);
+  const [selectedPlanId, setSelectedPlanId] = useState(plans[0]?.id || "");
+  const [total, setTotal] = useState(0);
+  const [accepted, setAccepted] = useState(0);
+  const [repaired, setRepaired] = useState(0);
+  const [scrap, setScrap] = useState(0);
+  const [rejected, setRejected] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [savedId, setSavedId] = useState("");
+  const selectedPlan = plans.find((plan) => plan.id === selectedPlanId) || plans[0];
+  const workOrderCode = selectedPlan ? `WO-${selectedPlan.planCode}` : "—";
+  const labels = { production: "تولید و مونتاژ", injection: "تزریق", qc: "کنترل کیفیت" };
+
+  useEffect(() => {
+    if (plans.length && !plans.some((plan) => plan.id === selectedPlanId)) setSelectedPlanId(plans[0].id);
+  }, [plans, selectedPlanId]);
+
+  useEffect(() => {
+    setTotal(0); setAccepted(0); setRepaired(0); setScrap(0); setRejected(0); setError("");
+  }, [formType]);
+
+  const balanced = formType === "production" ? accepted + repaired + scrap === total : formType === "injection" ? accepted + scrap === total : accepted + rejected === total;
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selectedPlan || !balanced || total <= 0) return;
+    const form = new FormData(event.currentTarget);
+    setSaving(true); setError("");
+    try {
+      const response = await fetch("/api/workflow-records", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          formType, planId: selectedPlan.id, planCode: selectedPlan.planCode, workOrderCode,
+          productName: "تروکار 10D", workDate: form.get("workDate"), shift: form.get("shift"),
+          moduleName: form.get("moduleName"), machineCode: form.get("machineCode"), moldCode: form.get("moldCode"),
+          materialName: form.get("materialName"), materialLot: form.get("materialLot"), qcStage: form.get("qcStage"),
+          plannedCount: form.get("plannedCount"), totalCount: total, acceptedCount: accepted,
+          repairedCount: repaired, scrapCount: scrap, rejectedCount: rejected,
+          cycleSeconds: form.get("cycleSeconds"), materialKg: form.get("materialKg"),
+          startTime: form.get("startTime"), endTime: form.get("endTime"), result: form.get("result"), notes: form.get("notes"),
+          createdByUserId: currentUser.id, createdByName: currentUser.displayName,
+        }),
+      });
+      const data = await response.json() as { record?: WorkflowRecord; error?: string };
+      if (!response.ok) throw new Error(data.error || "ثبت فرم انجام نشد.");
+      setSavedId(data.record?.id || "ثبت جدید");
+      setTotal(0); setAccepted(0); setRepaired(0); setScrap(0); setRejected(0);
+      await onChanged();
+      window.setTimeout(() => setSavedId(""), 4000);
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : "ثبت فرم انجام نشد.");
+    } finally { setSaving(false); }
+  };
+
+  const removeRecord = async (id: string) => {
+    if (!window.confirm("این ثبت آزمایشی حذف شود؟")) return;
+    const response = await fetch("/api/workflow-records", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "delete", id }) });
+    if (response.ok) await onChanged();
+  };
+
+  return <section><div className="welcome-row compact"><div><p className="eyebrow">گردش متصل کارخانه</p><h1>فرم‌های تولید، تزریق و QC</h1><p className="muted">هر ثبت به برنامه تولید، محصول و کد دستور تولید یکسان متصل می‌شود.</p></div><span className="revision-chip">مسیر فعال: برنامه ← تولید ← تزریق ← QC</span></div>
+    <div className="workflow-tabs"><button className={formType === "production" ? "active" : ""} onClick={() => setFormType("production")}><b>۱</b><span>تولید و مونتاژ</span></button><i>←</i><button className={formType === "injection" ? "active" : ""} onClick={() => setFormType("injection")}><b>۲</b><span>تزریق</span></button><i>←</i><button className={formType === "qc" ? "active" : ""} onClick={() => setFormType("qc")}><b>۳</b><span>کنترل کیفیت</span></button></div>
+    {!plans.length ? <div className="notice"><div className="pulse" /><b>ابتدا برنامه تولید ثبت کنید</b><span>بدون برنامه فعال، فرم‌های واحدها قابل ثبت نیستند.</span></div> : <form key={formType} className="panel workflow-form" onSubmit={submit}>
+      <div className="panel-head"><div><h3>فرم روزانه {labels[formType]}</h3><p>ثبت‌کننده: {currentUser.displayName} · {currentUser.roleTitle}</p></div><span className="badge blue">{workOrderCode}</span></div>
+      <div className="workflow-link-strip"><div><span>برنامه تولید</span><b>{selectedPlan?.planCode}</b></div><div><span>محصول</span><b>تروکار 10D</b></div><div><span>دستور تولید</span><b>{workOrderCode}</b></div></div>
+      <div className="fields three"><label>برنامه مرتبط<select value={selectedPlanId} onChange={(event) => setSelectedPlanId(event.target.value)}>{plans.map((plan) => <option value={plan.id} key={plan.id}>{plan.planCode} · {plan.planMonth} · {formatNumber(plan.targetCount)} عدد</option>)}</select></label><JalaliDatePicker label="تاریخ" name="workDate" defaultValue={toJalaliString(new Date())} /><label>شیفت<select name="shift" defaultValue="1"><option value="1">شیفت ۱ · ۰۷ تا ۱۷</option></select></label></div>
+      {formType === "production" && <><div className="fields three"><label>ماژول<select name="moduleName" defaultValue={modules[0]}>{modules.map((item) => <option key={item}>{item}</option>)}</select></label><label>هدف روزانه<input name="plannedCount" type="number" min="0" placeholder="تعداد برنامه امروز" /></label><label>بازه کار<div className="inline-inputs"><input name="startTime" type="time" defaultValue="07:00" /><input name="endTime" type="time" defaultValue="17:00" /></div></label></div></>}
+      {formType === "injection" && <><div className="fields three"><label>دستگاه<select name="machineCode"><option>60 تن</option><option>120-1</option><option>120-2</option></select></label><label>کد قالب<input name="moldCode" placeholder="کد یا شماره قالب" required /></label><label>هدف تزریق<input name="plannedCount" type="number" min="0" placeholder="تعداد برنامه امروز" /></label></div><div className="fields four"><label>ماده اولیه<input name="materialName" defaultValue="پلی‌کربنات" /></label><label>Lot ماده<input name="materialLot" required /></label><label>سیکل تزریق (ثانیه)<input name="cycleSeconds" type="number" min="0" step="0.1" /></label><label>مصرف ماده (kg)<input name="materialKg" type="number" min="0" step="0.001" /></label></div></>}
+      {formType === "qc" && <div className="fields three"><label>مرحله کنترل<select name="qcStage"><option value="in-process">کنترل حین تولید</option><option value="incoming">کنترل اقلام ورودی</option><option value="final">کنترل محصول نهایی</option></select></label><label>نتیجه نهایی<select name="result"><option value="pass">تأیید</option><option value="conditional">تأیید مشروط</option><option value="fail">عدم تأیید</option></select></label><label>شماره Lot<input name="materialLot" defaultValue={selectedPlan?.lotNumber} /></label></div>}
+      <div className={`fields ${formType === "production" ? "four" : "three"} numeric-fields workflow-counts`}><label>{formType === "qc" ? "تعداد نمونه" : "تعداد کل"}<input type="number" min="0" value={total} onChange={(event) => setTotal(+event.target.value)} /></label><label className="healthy">{formType === "qc" ? "تعداد قبول" : "تعداد سالم"}<input type="number" min="0" value={accepted} onChange={(event) => setAccepted(+event.target.value)} /></label>{formType === "production" && <label>تعمیری اصلاح‌شده<input type="number" min="0" value={repaired} onChange={(event) => setRepaired(+event.target.value)} /></label>}{formType === "qc" ? <label className="scrap">تعداد رد<input type="number" min="0" value={rejected} onChange={(event) => setRejected(+event.target.value)} /></label> : <label className="scrap">ضایعات<input type="number" min="0" value={scrap} onChange={(event) => setScrap(+event.target.value)} /></label>}</div>
+      <div className={`balance-check ${balanced && total > 0 ? "ok" : "bad"}`}><span>{balanced && total > 0 ? "✓" : "!"}</span><div><b>{balanced && total > 0 ? "تراز تعداد صحیح است" : "جمع مقادیر با تعداد کل برابر نیست"}</b><small>{formType === "production" ? "سالم + تعمیری + ضایعات" : formType === "injection" ? "سالم + ضایعات" : "قبول + رد"} = {formatNumber(formType === "production" ? accepted + repaired + scrap : formType === "injection" ? accepted + scrap : accepted + rejected)}</small></div></div>
+      <label className="full-field note-field">توضیحات<textarea name="notes" placeholder="توقف، مغایرت، اقدام اصلاحی یا توضیح تکمیلی…" /></label>{error && <div className="form-error">{error}</div>}<div className="form-actions"><button className="primary" type="submit" disabled={saving || !balanced || total <= 0}>{saving ? "در حال ذخیره…" : `ثبت نهایی فرم ${labels[formType]}`}</button></div>
+    </form>}
+    <article className="panel table-panel workflow-history"><div className="panel-head"><div><h3>سوابق فرم‌های متصل</h3><p>همه ثبت‌ها زیر یک برنامه و دستور تولید قابل پیگیری‌اند.</p></div><span className="badge green">{formatNumber(records.length)} ثبت</span></div><div className="responsive-table"><table><thead><tr><th>نوع فرم</th><th>تاریخ</th><th>دستور تولید</th><th>شرح</th><th>کل/نمونه</th><th>قبول</th><th>ضایعات/رد</th><th>ثبت‌کننده</th><th></th></tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td><span className="status active">{labels[record.formType]}</span></td><td>{normalizeJalaliDate(record.workDate)}</td><td><b>{record.workOrderCode}</b></td><td>{record.moduleName || record.machineCode || ({ "in-process": "کنترل حین تولید", incoming: "کنترل ورودی", final: "کنترل نهایی" }[record.qcStage] ?? record.qcStage)}</td><td>{formatNumber(record.totalCount)}</td><td className="green-text">{formatNumber(record.acceptedCount + record.repairedCount)}</td><td className="red-text">{formatNumber(record.scrapCount + record.rejectedCount)}</td><td>{record.createdByName}</td><td><button className="row-delete" onClick={() => void removeRecord(record.id)}>حذف</button></td></tr>) : <tr><td colSpan={9} className="empty-cell">هنوز فرم متصلی ثبت نشده است.</td></tr>}</tbody></table></div></article>{savedId && <div className="toast"><span>✓</span><div><b>فرم به دستور تولید متصل و ذخیره شد</b><small>{savedId}</small></div></div>}
+  </section>;
 }
 
 function ReportsView({ records, plans }: { records: ModuleRecord[]; plans: ProductionPlanRecord[] }) {
@@ -563,6 +670,7 @@ export default function Home() {
   const [recordsLoading, setRecordsLoading] = useState(false);
   const [plans, setPlans] = useState<ProductionPlanRecord[]>([]);
   const [plansLoading, setPlansLoading] = useState(false);
+  const [workflowRecords, setWorkflowRecords] = useState<WorkflowRecord[]>([]);
   const today = useMemo(() => new Intl.DateTimeFormat("fa-IR-u-ca-persian", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date()), []);
 
   useEffect(() => {
@@ -599,16 +707,23 @@ export default function Home() {
     }
   }, []);
 
+  const refreshWorkflowRecords = useCallback(async () => {
+    const response = await fetch("/api/workflow-records", { cache: "no-store" });
+    const data = await response.json() as { records?: WorkflowRecord[] };
+    if (response.ok) setWorkflowRecords(data.records ?? []);
+  }, []);
+
   useEffect(() => {
     if (loggedIn) {
       void refreshRecords();
       void refreshPlans();
+      void refreshWorkflowRecords();
     }
-  }, [loggedIn, refreshPlans, refreshRecords]);
+  }, [loggedIn, refreshPlans, refreshRecords, refreshWorkflowRecords]);
 
   if (!loggedIn || !currentUser) return <Login users={users} loading={usersLoading} onLogin={(user) => { setCurrentUser(user); setLoggedIn(true); }} />;
 
-  const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} loading={recordsLoading || plansLoading} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} onChanged={refreshPlans} />, bom: <BomView />, forms: <FormsView />, reports: <ReportsView records={records} plans={plans} /> }[view];
+  const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} loading={recordsLoading || plansLoading} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} onChanged={refreshPlans} />, bom: <BomView />, forms: <FormsView plans={plans} currentUser={currentUser} records={workflowRecords} onChanged={refreshWorkflowRecords} />, reports: <ReportsView records={records} plans={plans} /> }[view];
   return (
     <main className="app-shell" dir="rtl">
       <aside className={menuOpen ? "sidebar open" : "sidebar"}>
