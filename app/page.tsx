@@ -139,6 +139,12 @@ const moduleDefinitions = [
   { name: "ماژول ۱۰ — بسته‌بندی اولیه", checks: [["clean", "تمیزکاری محصول", "چاپ سایز، برند و نظافت صحیح"], ["holder", "قرار دادن تروکار در هولدر", "جاگذاری صحیح ماندرن و کانولا در حفره مربوط"], ["final-qc", "QC نهایی و ظاهری", "چک سیلیکون‌های تروکار"], ["labels", "نصب لیبل‌ها", "برچسب ۴تکه، اصالت، اندیکاتور و محصول کامل و خوانا"], ["tyvek", "بسته‌بندی اولیه تایوک", "قرارگیری صحیح، دوخت سالم، بدون پارگی و آلودگی"]] },
 ] as const;
 const modules = moduleDefinitions.flatMap((module) => [`${module.name} — سایز ۱۰`, `${module.name} — سایز ۱۲`]);
+const trocar5Modules = [
+  "ماژول ۵ — مونتاژ کلید، پرس درب و تست ماندرن — سایز ۵",
+  "ماژول ۶ — تست عملکرد تروکار — سایز ۵",
+  "ماژول ۷ — تست نشتی کانولا — سایز ۵",
+  "مرحله بسته‌بندی اولیه تایوک — سایز ۵",
+];
 
 const moldOptions = [
   ["TM01", "آپرکپ"], ["TM02", "U"], ["TM03", "H"], ["TM04", "کلید"], ["TM05", "محافظ شفت"],
@@ -417,6 +423,7 @@ function Dashboard({ setView, records, plans, inventoryItems, transfers, loading
 
 function moduleOptionsForProduct(productName: string) {
   const normalized = productName.replace(/۰/g, "0").replace(/۱/g, "1").replace(/۲/g, "2");
+  if (/(^|\D)5(\D|$)/.test(normalized)) return trocar5Modules;
   if (/(^|\D)10(\D|$)/.test(normalized)) return modules.filter((item) => item.includes("سایز ۱۰"));
   if (/(^|\D)12(\D|$)/.test(normalized)) return modules.filter((item) => item.includes("سایز ۱۲"));
   return [];
