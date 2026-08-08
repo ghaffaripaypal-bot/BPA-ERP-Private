@@ -113,3 +113,57 @@ export const workflowRecords = sqliteTable("workflow_records", {
 }, (table) => [
   index("idx_workflow_records_plan_type").on(table.planId, table.formType, table.createdAt),
 ]);
+
+export const warehouses = sqliteTable("warehouses", {
+  id: text("id").primaryKey(),
+  code: text("code").notNull().unique(),
+  name: text("name").notNull(),
+  warehouseType: text("warehouse_type").notNull().default("general"),
+  keeperUserId: text("keeper_user_id").notNull().default(""),
+  keeperName: text("keeper_name").notNull().default(""),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  createdByUserId: text("created_by_user_id").notNull().default("system"),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const inventoryItems = sqliteTable("inventory_items", {
+  id: text("id").primaryKey(),
+  warehouseId: text("warehouse_id").notNull(),
+  itemName: text("item_name").notNull(),
+  itemCategory: text("item_category").notNull().default(""),
+  unit: text("unit").notNull().default("عدد"),
+  supplier: text("supplier").notNull().default(""),
+  lotNumber: text("lot_number").notNull().default(""),
+  currentQty: real("current_qty").notNull().default(0),
+  minQty: real("min_qty").notNull().default(0),
+  lastMovementAt: text("last_movement_at").notNull().default(""),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_inventory_items_warehouse_lot").on(table.warehouseId, table.itemName, table.lotNumber),
+]);
+
+export const inventoryMovements = sqliteTable("inventory_movements", {
+  id: text("id").primaryKey(),
+  movementType: text("movement_type").notNull(),
+  warehouseId: text("warehouse_id").notNull(),
+  itemId: text("item_id").notNull().default(""),
+  itemName: text("item_name").notNull(),
+  unit: text("unit").notNull(),
+  quantity: real("quantity").notNull(),
+  supplier: text("supplier").notNull().default(""),
+  lotNumber: text("lot_number").notNull().default(""),
+  movementDate: text("movement_date").notNull(),
+  requesterUserId: text("requester_user_id").notNull().default(""),
+  requesterName: text("requester_name").notNull().default(""),
+  delivererUserId: text("deliverer_user_id").notNull().default(""),
+  delivererName: text("deliverer_name").notNull().default(""),
+  keeperUserId: text("keeper_user_id").notNull().default(""),
+  keeperName: text("keeper_name").notNull().default(""),
+  referenceNo: text("reference_no").notNull().default(""),
+  notes: text("notes").notNull().default(""),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_inventory_movements_warehouse_created").on(table.warehouseId, table.createdAt),
+]);

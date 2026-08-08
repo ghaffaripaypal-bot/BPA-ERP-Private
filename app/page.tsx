@@ -1,8 +1,9 @@
 "use client";
 
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import * as XLSX from "xlsx";
 
-type View = "dashboard" | "module" | "plan" | "bom" | "forms" | "reports" | "profile";
+type View = "dashboard" | "module" | "plan" | "bom" | "warehouse" | "forms" | "reports" | "profile";
 
 type ModuleRecord = {
   id: string;
@@ -33,6 +34,11 @@ type FactoryUser = {
 };
 
 type ApiToken = { id: string; label: string; prefix: string; lastUsedAt: string; createdAt: string };
+
+type Warehouse = { id: string; code: string; name: string; warehouseType: string; keeperUserId: string; keeperName: string; isActive: number | boolean };
+type InventoryItem = { id: string; warehouseId: string; itemName: string; itemCategory: string; unit: string; supplier: string; lotNumber: string; currentQty: number; minQty: number; lastMovementAt: string };
+type InventoryMovement = { id: string; movementType: "in" | "out" | "return" | "initial_import"; warehouseId: string; warehouseName: string; itemId: string; itemName: string; unit: string; quantity: number; supplier: string; lotNumber: string; movementDate: string; requesterName: string; delivererName: string; keeperName: string; referenceNo: string; notes: string; createdByName: string; createdAt: string };
+type WarehousePermissions = { canManage: boolean; canMove: boolean };
 
 type ProductionPlanRecord = {
   id: string;
@@ -89,6 +95,7 @@ const navItems: { id: View; label: string; icon: string }[] = [
   { id: "module", label: "ثبت آمار ماژول", icon: "＋" },
   { id: "plan", label: "برنامه تولید", icon: "▦" },
   { id: "bom", label: "BOM و کاردکس", icon: "⌘" },
+  { id: "warehouse", label: "انبار و موجودی", icon: "▣" },
   { id: "forms", label: "فرم‌های واحدها", icon: "□" },
   { id: "reports", label: "گزارش‌ها", icon: "↗" },
 ];
@@ -704,6 +711,110 @@ function FormsView({ plans, currentUser, records, onChanged }: { plans: Producti
   </section>;
 }
 
+function WarehouseView({ currentUser, users, warehouses, items, movements, permissions, onChanged }: {
+  currentUser: FactoryUser; users: FactoryUser[]; warehouses: Warehouse[]; items: InventoryItem[]; movements: InventoryMovement[];
+  permissions: WarehousePermissions; onChanged: (data: { warehouses?: Warehouse[]; items?: InventoryItem[]; movements?: InventoryMovement[] }) => void;
+}) {
+  const [movementType, setMovementType] = useState<"in" | "out" | "return">("in");
+  const [selectedWarehouseId, setSelectedWarehouseId] = useState("");
+  const [warehouseIdForImport, setWarehouseIdForImport] = useState("");
+  const [movementError, setMovementError] = useState("");
+  const [message, setMessage] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [fileHeaders, setFileHeaders] = useState<string[]>([]);
+  const [fileRows, setFileRows] = useState<string[][]>([]);
+  const [importMap, setImportMap] = useState<Record<string, number>>({});
+  const [importing, setImporting] = useState(false);
+  const activeWarehouses = warehouses.filter((warehouse) => Boolean(warehouse.isActive));
+  const stockForMovement = items.filter((item) => item.warehouseId === selectedWarehouseId && Number(item.currentQty) > 0);
+  const movementLabel = movementType === "in" ? "ورود کالا" : movementType === "out" ? "خروج / تحویل کالا" : "برگشت به انبار";
+  const movementLabels: Record<InventoryMovement["movementType"], string> = { in: "ورود", out: "خروج", return: "برگشت", initial_import: "موجودی اولیه" };
+
+  useEffect(() => {
+    if (!selectedWarehouseId && activeWarehouses.length) setSelectedWarehouseId(activeWarehouses[0].id);
+    if (!warehouseIdForImport && activeWarehouses.length) setWarehouseIdForImport(activeWarehouses[0].id);
+  }, [activeWarehouses, selectedWarehouseId, warehouseIdForImport]);
+
+  const applyResponse = (data: { warehouses?: Warehouse[]; items?: InventoryItem[]; movements?: InventoryMovement[] }) => onChanged(data);
+
+  const submitWarehouse = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setMovementError(""); setMessage("");
+    const form = new FormData(event.currentTarget);
+    const response = await fetch("/api/warehouses", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+      action: "create-warehouse", code: form.get("code"), name: form.get("name"), warehouseType: form.get("warehouseType"), keeperUserId: form.get("keeperUserId"),
+    }) });
+    const data = await response.json() as { error?: string; warehouses?: Warehouse[]; items?: InventoryItem[]; movements?: InventoryMovement[] };
+    if (!response.ok) { setMovementError(data.error || "تعریف انبار انجام نشد."); return; }
+    applyResponse(data); event.currentTarget.reset(); setMessage("انبار جدید تعریف شد.");
+  };
+
+  const submitMovement = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setMovementError(""); setMessage(""); setSaving(true);
+    try {
+      const form = new FormData(event.currentTarget);
+      const response = await fetch("/api/warehouses", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+        action: "record-movement", movementType, warehouseId: form.get("warehouseId"), itemId: form.get("itemId"), itemName: form.get("itemName"), itemCategory: form.get("itemCategory"),
+        quantity: form.get("quantity"), unit: form.get("unit"), supplier: form.get("supplier"), lotNumber: form.get("lotNumber"), movementDate: form.get("movementDate"),
+        requesterUserId: form.get("requesterUserId"), delivererUserId: form.get("delivererUserId"), referenceNo: form.get("referenceNo"), notes: form.get("notes"),
+      }) });
+      const data = await response.json() as { error?: string; warehouses?: Warehouse[]; items?: InventoryItem[]; movements?: InventoryMovement[] };
+      if (!response.ok) throw new Error(data.error || "ثبت گردش انجام نشد.");
+      applyResponse(data); event.currentTarget.reset(); setMessage(`${movementLabel} با نام درخواست‌کننده، تحویل‌دهنده و انباردار ثبت شد.`);
+    } catch (error) { setMovementError(error instanceof Error ? error.message : "ثبت گردش انجام نشد."); }
+    finally { setSaving(false); }
+  };
+
+  const columnIndex = (headers: string[], words: string[]) => headers.findIndex((header) => words.some((word) => header.replaceAll("‌", " ").toLowerCase().includes(word)));
+  const parseFile = async (file: File) => {
+    setMovementError(""); setMessage("");
+    try {
+      const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      const data = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: "", raw: false }) as unknown[][];
+      const headers = (data[0] ?? []).map((value, index) => String(value || `ستون ${index + 1}`).trim());
+      const rows = data.slice(1).map((row) => headers.map((_, index) => String(row[index] ?? "").trim())).filter((row) => row.some(Boolean));
+      if (!headers.length || !rows.length) throw new Error("فایل Excel دارای سطر عنوان و داده قابل خواندن نیست.");
+      setFileHeaders(headers); setFileRows(rows);
+      setImportMap({ itemName: columnIndex(headers, ["نام کالا", "کالا", "شرح", "قطعه", "item"]), quantity: columnIndex(headers, ["موجودی", "مقدار", "تعداد", "وزن", "qty"]), unit: columnIndex(headers, ["واحد", "unit"]), lotNumber: columnIndex(headers, ["لات", "lot"]), supplier: columnIndex(headers, ["تامین", "تأمین", "supplier"]) });
+    } catch (error) { setFileHeaders([]); setFileRows([]); setMovementError(error instanceof Error ? error.message : "خواندن فایل Excel انجام نشد."); }
+  };
+
+  const normalizeNumber = (value: string) => Number(value.replace(/[۰-۹]/g, (digit) => "۰۱۲۳۴۵۶۷۸۹".indexOf(digit).toString()).replaceAll(",", "").replaceAll("٫", "."));
+  const normalizedImportRows = fileRows.map((row) => ({
+    itemName: importMap.itemName >= 0 ? row[importMap.itemName] : "",
+    quantity: importMap.quantity >= 0 ? normalizeNumber(row[importMap.quantity]) : 0,
+    unit: importMap.unit >= 0 ? row[importMap.unit] : "عدد",
+    lotNumber: importMap.lotNumber >= 0 ? row[importMap.lotNumber] : "",
+    supplier: importMap.supplier >= 0 ? row[importMap.supplier] : "",
+  })).filter((row) => row.itemName && row.quantity > 0);
+
+  const importInitial = async () => {
+    setMovementError(""); setMessage("");
+    if (!warehouseIdForImport || !normalizedImportRows.length) { setMovementError("ستون نام کالا و مقدار را انتخاب کنید تا حداقل یک ردیف معتبر پیدا شود."); return; }
+    if (!window.confirm(`موجودی اولیه ${formatNumber(normalizedImportRows.length)} ردیف در انبار انتخاب‌شده ثبت شود؟ این کار فقط یک بار برای هر انبار مجاز است.`)) return;
+    setImporting(true);
+    try {
+      const response = await fetch("/api/warehouses", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "import-initial", warehouseId: warehouseIdForImport, movementDate: toJalaliString(new Date()), rows: normalizedImportRows }) });
+      const data = await response.json() as { error?: string; imported?: number; warehouses?: Warehouse[]; items?: InventoryItem[]; movements?: InventoryMovement[] };
+      if (!response.ok) throw new Error(data.error || "ورود موجودی اولیه انجام نشد.");
+      applyResponse(data); setMessage(`${formatNumber(data.imported || 0)} ردیف موجودی اولیه از Excel ثبت شد.`); setFileHeaders([]); setFileRows([]); setImportMap({});
+    } catch (error) { setMovementError(error instanceof Error ? error.message : "ورود موجودی اولیه انجام نشد."); }
+    finally { setImporting(false); }
+  };
+
+  return <section><div className="welcome-row compact"><div><p className="eyebrow">انبار، موجودی و گردش قابل پیگیری</p><h1>انبارهای BPA</h1><p className="muted">هر گردش به انبار، کالا، Lot، درخواست‌کننده، تحویل‌دهنده و انباردار متصل می‌شود. موجودی اولیه هر انبار یک‌بار از Excel وارد می‌شود.</p></div><span className="revision-chip">{formatNumber(items.length)} قلم فعال</span></div>
+    <div className="warehouse-kpis"><article className="panel"><span>انبارهای فعال</span><strong>{formatNumber(activeWarehouses.length)}</strong><small>قابل تعریف و ویرایش توسط سرپرست انبارها</small></article><article className="panel"><span>موجودی ثبت‌شده</span><strong>{formatNumber(items.filter((item) => Number(item.currentQty) > 0).length)}</strong><small>قلم / Lot با مانده بیشتر از صفر</small></article><article className="panel"><span>آخرین گردش‌ها</span><strong>{formatNumber(movements.length)}</strong><small>۲۵۰ گردش آخر قابل مشاهده است</small></article></div>
+    {permissions.canManage && <div className="warehouse-admin-grid"><form className="panel warehouse-form" onSubmit={submitWarehouse}><div className="panel-head"><div><h3>تعریف انبار جدید</h3><p>این بخش برای خانم قوام‌زاده و مدیر تولید فعال است.</p></div></div><div className="fields two"><label>کد انبار<input name="code" placeholder="مثلاً WH-QC" required /></label><label>نام انبار<input name="name" placeholder="مثلاً انبار قرنطینه QC" required /></label><label>نوع انبار<select name="warehouseType"><option value="general">عمومی</option><option value="raw">مواد اولیه</option><option value="cleanroom">کلین‌روم</option><option value="packaging">بسته‌بندی</option><option value="finished">محصول نهایی</option><option value="scrap">ضایعات</option></select></label><label>انباردار مسئول<select name="keeperUserId"><option value="">انتخاب بعداً</option>{users.map((person) => <option key={person.id} value={person.id}>{person.displayName} — {person.roleTitle}</option>)}</select></label></div><div className="form-actions"><button className="secondary" type="submit">تعریف انبار</button></div></form>
+      <article className="panel import-panel"><div className="panel-head"><div><h3>ورود اولیه از Excel</h3><p>اول فایل را انتخاب کنید، ستون‌ها و پیش‌نمایش را کنترل کنید، سپس ثبت نهایی را بزنید.</p></div><span className="badge blue">فقط یک‌بار</span></div><div className="fields two"><label>انبار مقصد<select value={warehouseIdForImport} onChange={(event) => setWarehouseIdForImport(event.target.value)}>{activeWarehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></label><label>فایل موجودی (.xlsx / .xls / .csv)<input type="file" accept=".xlsx,.xls,.csv" onChange={(event) => { const file = event.target.files?.[0]; if (file) void parseFile(file); }} /></label></div>{fileHeaders.length > 0 && <><div className="import-mapping"><b>ستون‌های فایل</b>{([['itemName', 'نام کالا'], ['quantity', 'مقدار / موجودی'], ['unit', 'واحد'], ['lotNumber', 'Lot'], ['supplier', 'تأمین‌کننده']] as const).map(([key, label]) => <label key={key}>{label}<select value={importMap[key] ?? -1} onChange={(event) => setImportMap((current) => ({ ...current, [key]: Number(event.target.value) }))}><option value={-1}>— ندارد —</option>{fileHeaders.map((header, index) => <option key={`${header}-${index}`} value={index}>{header}</option>)}</select></label>)}</div><div className="import-preview"><b>پیش‌نمایش: {formatNumber(normalizedImportRows.length)} ردیف معتبر از {formatNumber(fileRows.length)} ردیف</b><div className="responsive-table"><table><thead><tr><th>کالا</th><th>مقدار</th><th>واحد</th><th>Lot</th><th>تأمین‌کننده</th></tr></thead><tbody>{normalizedImportRows.slice(0, 5).map((row, index) => <tr key={`${row.itemName}-${index}`}><td>{row.itemName}</td><td>{formatNumber(row.quantity)}</td><td>{row.unit}</td><td>{row.lotNumber || "—"}</td><td>{row.supplier || "—"}</td></tr>)}</tbody></table></div></div><div className="form-actions"><button className="primary" type="button" onClick={() => void importInitial()} disabled={importing || !normalizedImportRows.length}>{importing ? "در حال ثبت موجودی…" : "ثبت موجودی اولیه از Excel"}</button></div></>}</article></div>}
+    {permissions.canMove && <form className="panel warehouse-form warehouse-movement-form" onSubmit={submitMovement}><div className="panel-head"><div><h3>{movementLabel}</h3><p>در خروج، کالا و Lot از موجودی همان انبار انتخاب می‌شود و مانده به‌صورت خودکار به‌روزرسانی می‌شود.</p></div><div className="warehouse-switch"><button type="button" className={movementType === "in" ? "active" : ""} onClick={() => setMovementType("in")}>ورود</button><button type="button" className={movementType === "out" ? "active" : ""} onClick={() => setMovementType("out")}>خروج</button><button type="button" className={movementType === "return" ? "active" : ""} onClick={() => setMovementType("return")}>برگشت</button></div></div><div className="fields four"><label>انبار<select name="warehouseId" value={selectedWarehouseId} onChange={(event) => setSelectedWarehouseId(event.target.value)}>{activeWarehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></label><label>{movementType === "out" ? "کالا / Lot موجود" : "نام کالا"}{movementType === "out" ? <select name="itemId" required><option value="">انتخاب کالا</option>{stockForMovement.map((item) => <option key={item.id} value={item.id}>{item.itemName} · Lot: {item.lotNumber || "—"} · مانده: {formatNumber(item.currentQty)} {item.unit}</option>)}</select> : <input name="itemName" required placeholder="نام کالا یا قطعه" />}</label><label>مقدار<input name="quantity" type="number" min="0.001" step="0.001" required /></label><label>واحد<select name="unit" defaultValue="عدد"><option>عدد</option><option>گرم</option><option>کیلوگرم</option><option>رول</option><option>بسته</option></select></label></div><div className="fields four"><label>Lot<input name="lotNumber" disabled={movementType === "out"} placeholder={movementType === "out" ? "از کالا خوانده می‌شود" : "Lot (در صورت وجود)"} /></label><label>تأمین‌کننده<input name="supplier" disabled={movementType === "out"} placeholder="برای ورود کالا" /></label><label>درخواست‌کننده<select name="requesterUserId" defaultValue={currentUser.id}><option value="">— ندارد —</option>{users.map((person) => <option key={person.id} value={person.id}>{person.displayName}</option>)}</select></label><label>تحویل‌دهنده<select name="delivererUserId" defaultValue={currentUser.id}><option value="">— ندارد —</option>{users.map((person) => <option key={person.id} value={person.id}>{person.displayName}</option>)}</select></label></div><div className="fields three"><JalaliDatePicker label="تاریخ گردش" name="movementDate" defaultValue={toJalaliString(new Date())} /><label>شماره مرجع / درخواست<input name="referenceNo" placeholder="اختیاری" /></label><label>توضیحات<textarea name="notes" placeholder="علت، مقصد یا توضیح تکمیلی" /></label></div><div className="context-strip"><span>ثبت‌کننده</span><b>{currentUser.displayName}</b><span>انباردار ثبت‌شده</span><b>{activeWarehouses.find((warehouse) => warehouse.id === selectedWarehouseId)?.keeperName || currentUser.displayName}</b></div><div className="form-actions"><button className="primary" type="submit" disabled={saving}>{saving ? "در حال ثبت…" : `ثبت ${movementLabel}`}</button></div></form>}
+    {(movementError || message) && <div className={movementError ? "form-error" : "profile-success"}>{movementError || message}</div>}
+    <article className="panel table-panel warehouse-stock-table"><div className="panel-head"><div><h3>موجودی فعلی به تفکیک انبار و Lot</h3><p>هر ردیف یک قلم کالا در یک انبار و یک Lot است.</p></div><span className="badge green">زنده</span></div><div className="responsive-table"><table><thead><tr><th>انبار</th><th>کالا</th><th>Lot</th><th>موجودی</th><th>واحد</th><th>تأمین‌کننده</th><th>آخرین گردش</th></tr></thead><tbody>{items.length ? items.filter((item) => Number(item.currentQty) !== 0).map((item) => <tr key={item.id}><td>{warehouses.find((warehouse) => warehouse.id === item.warehouseId)?.name || "—"}</td><td><b>{item.itemName}</b></td><td>{item.lotNumber || "—"}</td><td className={Number(item.currentQty) < 0 ? "red-text" : "green-text"}>{formatNumber(item.currentQty)}</td><td>{item.unit}</td><td>{item.supplier || "—"}</td><td>{normalizeJalaliDate(item.lastMovementAt) || "—"}</td></tr>) : <tr><td colSpan={7} className="empty-cell">هنوز موجودی ثبت نشده است. خانم قوام‌زاده می‌تواند فایل Excel موجودی اولیه را وارد کند.</td></tr>}</tbody></table></div></article>
+    <article className="panel table-panel warehouse-history"><div className="panel-head"><div><h3>گردش‌های ورود و خروج</h3><p>این سوابق حذف نمی‌شوند تا ردگیری انبار حفظ شود.</p></div><span className="badge blue">{formatNumber(movements.length)} گردش</span></div><div className="responsive-table"><table><thead><tr><th>نوع</th><th>تاریخ</th><th>انبار</th><th>کالا</th><th>مقدار</th><th>Lot</th><th>درخواست‌کننده</th><th>تحویل‌دهنده</th><th>انباردار</th></tr></thead><tbody>{movements.length ? movements.map((movement) => <tr key={movement.id}><td><span className={`status ${movement.movementType === "out" ? "pending" : "done"}`}>{movementLabels[movement.movementType]}</span></td><td>{normalizeJalaliDate(movement.movementDate)}</td><td>{movement.warehouseName}</td><td><b>{movement.itemName}</b></td><td>{formatNumber(movement.quantity)} {movement.unit}</td><td>{movement.lotNumber || "—"}</td><td>{movement.requesterName || "—"}</td><td>{movement.delivererName || "—"}</td><td>{movement.keeperName || "—"}</td></tr>) : <tr><td colSpan={9} className="empty-cell">هنوز گردش انباری ثبت نشده است.</td></tr>}</tbody></table></div></article>
+  </section>;
+}
+
 function ProfileView({ currentUser, onChanged }: { currentUser: FactoryUser; onChanged: (user: FactoryUser) => void }) {
   const [email, setEmail] = useState(currentUser.email || "");
   const [currentPin, setCurrentPin] = useState("");
@@ -817,6 +928,10 @@ export default function Home() {
   const [plans, setPlans] = useState<ProductionPlanRecord[]>([]);
   const [plansLoading, setPlansLoading] = useState(false);
   const [workflowRecords, setWorkflowRecords] = useState<WorkflowRecord[]>([]);
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
+  const [inventoryMovements, setInventoryMovements] = useState<InventoryMovement[]>([]);
+  const [warehousePermissions, setWarehousePermissions] = useState<WarehousePermissions>({ canManage: false, canMove: false });
   const today = useMemo(() => new Intl.DateTimeFormat("fa-IR-u-ca-persian", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date()), []);
 
   useEffect(() => {
@@ -866,13 +981,25 @@ export default function Home() {
     if (response.ok) setWorkflowRecords(data.records ?? []);
   }, []);
 
+  const refreshWarehouses = useCallback(async () => {
+    const response = await fetch("/api/warehouses", { cache: "no-store" });
+    const data = await response.json() as { warehouses?: Warehouse[]; items?: InventoryItem[]; movements?: InventoryMovement[]; permissions?: WarehousePermissions };
+    if (response.ok) {
+      setWarehouses(data.warehouses ?? []);
+      setInventoryItems(data.items ?? []);
+      setInventoryMovements(data.movements ?? []);
+      setWarehousePermissions(data.permissions ?? { canManage: false, canMove: false });
+    }
+  }, []);
+
   useEffect(() => {
     if (loggedIn) {
       void refreshRecords();
       void refreshPlans();
       void refreshWorkflowRecords();
+      void refreshWarehouses();
     }
-  }, [loggedIn, refreshPlans, refreshRecords, refreshWorkflowRecords]);
+  }, [loggedIn, refreshPlans, refreshRecords, refreshWorkflowRecords, refreshWarehouses]);
 
   if (!loggedIn || !currentUser) return <Login users={users} loading={usersLoading} onLogin={async (user, pin) => {
     try {
@@ -898,7 +1025,7 @@ export default function Home() {
     .map((item) => item.id === "forms" ? { ...item, label: roleFormLabel } : item);
   const activeView: View = (view === "forms" && !canUseForms) || (view === "module" && !isManager) ? "dashboard" : view;
 
-  const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} loading={recordsLoading || plansLoading} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} onChanged={refreshPlans} />, bom: <BomView />, forms: <FormsView plans={plans} currentUser={currentUser} records={workflowRecords} onChanged={refreshWorkflowRecords} />, reports: <ReportsView records={records} plans={plans} />, profile: <ProfileView currentUser={currentUser} onChanged={setCurrentUser} /> }[activeView];
+  const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} loading={recordsLoading || plansLoading} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} onChanged={refreshPlans} />, bom: <BomView />, warehouse: <WarehouseView currentUser={currentUser} users={users} warehouses={warehouses} items={inventoryItems} movements={inventoryMovements} permissions={warehousePermissions} onChanged={(data) => { setWarehouses(data.warehouses ?? warehouses); setInventoryItems(data.items ?? inventoryItems); setInventoryMovements(data.movements ?? inventoryMovements); }} />, forms: <FormsView plans={plans} currentUser={currentUser} records={workflowRecords} onChanged={refreshWorkflowRecords} />, reports: <ReportsView records={records} plans={plans} />, profile: <ProfileView currentUser={currentUser} onChanged={setCurrentUser} /> }[activeView];
   return (
     <main className="app-shell" dir="rtl">
       <aside className={menuOpen ? "sidebar open" : "sidebar"}>
