@@ -1,0 +1,1 @@
+ALTER TABLE `inventory_items` ADD `reorder_qty` real DEFAULT 0 NOT NULL;

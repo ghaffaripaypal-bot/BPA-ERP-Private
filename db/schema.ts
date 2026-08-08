@@ -136,6 +136,7 @@ export const inventoryItems = sqliteTable("inventory_items", {
   lotNumber: text("lot_number").notNull().default(""),
   currentQty: real("current_qty").notNull().default(0),
   minQty: real("min_qty").notNull().default(0),
+  reorderQty: real("reorder_qty").notNull().default(0),
   lastMovementAt: text("last_movement_at").notNull().default(""),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, (table) => [

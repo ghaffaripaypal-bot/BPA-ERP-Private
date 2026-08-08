@@ -6,7 +6,7 @@ const selectWarehouses = `SELECT id, code, name, warehouse_type as warehouseType
   created_by_user_id as createdByUserId, created_at as createdAt FROM warehouses`;
 const selectItems = `SELECT id, warehouse_id as warehouseId, item_name as itemName,
   item_category as itemCategory, unit, supplier, lot_number as lotNumber,
-  current_qty as currentQty, min_qty as minQty, last_movement_at as lastMovementAt,
+  current_qty as currentQty, min_qty as minQty, reorder_qty as reorderQty, last_movement_at as lastMovementAt,
   created_at as createdAt FROM inventory_items`;
 const selectMovements = `SELECT m.id, m.movement_type as movementType, m.warehouse_id as warehouseId,
   w.name as warehouseName, m.item_id as itemId, m.item_name as itemName, m.unit, m.quantity,
@@ -43,7 +43,7 @@ async function ensureSchema() {
     d1.prepare(`CREATE TABLE IF NOT EXISTS inventory_items (
       id TEXT PRIMARY KEY NOT NULL, warehouse_id TEXT NOT NULL, item_name TEXT NOT NULL,
       item_category TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT 'عدد', supplier TEXT NOT NULL DEFAULT '',
-      lot_number TEXT NOT NULL DEFAULT '', current_qty REAL NOT NULL DEFAULT 0, min_qty REAL NOT NULL DEFAULT 0,
+      lot_number TEXT NOT NULL DEFAULT '', current_qty REAL NOT NULL DEFAULT 0, min_qty REAL NOT NULL DEFAULT 0, reorder_qty REAL NOT NULL DEFAULT 0,
       last_movement_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`),
     d1.prepare(`CREATE TABLE IF NOT EXISTS inventory_movements (
@@ -167,6 +167,14 @@ export async function POST(request: Request) {
       const existing = await d1.prepare("SELECT id FROM warehouse_user_access WHERE warehouse_id = ? AND user_id = ? LIMIT 1").bind(warehouseId, userId).first<{ id: string }>();
       if (existing) await d1.prepare("UPDATE warehouse_user_access SET can_view = ?, can_record = ?, can_edit = ?, can_approve = ?, updated_by_user_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(canView, payload.canRecord ? 1 : 0, payload.canEdit ? 1 : 0, payload.canApprove ? 1 : 0, user.id, existing.id).run();
       else await d1.prepare("INSERT INTO warehouse_user_access (id, warehouse_id, user_id, can_view, can_record, can_edit, can_approve, updated_by_user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(`ACCESS-${crypto.randomUUID().slice(0, 10)}`, warehouseId, userId, canView, payload.canRecord ? 1 : 0, payload.canEdit ? 1 : 0, payload.canApprove ? 1 : 0, user.id).run();
+      return Response.json(await readData(d1, user));
+    }
+
+    if (action === "set-reorder") {
+      if (!isWarehouseManager(user)) return Response.json({ error: "تنظیم حداقل موجودی و مقدار سفارش فقط برای مدیر تولید و سرپرست انبارها فعال است." }, { status: 403 });
+      const itemId = text(payload, "itemId"); const minQty = amount(payload, "minQty"); const reorderQty = amount(payload, "reorderQty");
+      if (!itemId || minQty < 0 || reorderQty < 0) return Response.json({ error: "قلم و مقادیر معتبر را وارد کنید." }, { status: 400 });
+      await d1.prepare("UPDATE inventory_items SET min_qty = ?, reorder_qty = ? WHERE id = ?").bind(minQty, reorderQty, itemId).run();
       return Response.json(await readData(d1, user));
     }
 
