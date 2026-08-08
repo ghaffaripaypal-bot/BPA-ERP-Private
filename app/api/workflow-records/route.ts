@@ -178,6 +178,19 @@ export async function POST(request: Request) {
       outputItemId = existingOutput?.id || `ITEM-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
     }
 
+    if (formType === "production") {
+      const outputWarehouseId = text("outputWarehouseId");
+      const outputItemName = text("outputItemName");
+      outputLotNumber = text("outputLotNumber");
+      if (!outputWarehouseId || !outputItemName || !outputLotNumber) {
+        return Response.json({ error: "برای ثبت تولید، محصول تحویلی، Lot و انبار بسته‌بندی الزامی است." }, { status: 400 });
+      }
+      outputWarehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE id = ? AND code = 'WH-PACK' AND is_active = 1").bind(outputWarehouseId).first<OutputWarehouse>();
+      if (!outputWarehouse) return Response.json({ error: "انبار بسته‌بندی فعال برای تحویل خروجی تولید پیدا نشد." }, { status: 400 });
+      const existingOutput = await d1.prepare("SELECT id FROM inventory_items WHERE warehouse_id = ? AND item_name = ? AND lot_number = ? LIMIT 1").bind(outputWarehouse.id, outputItemName, outputLotNumber).first<{ id: string }>();
+      outputItemId = existingOutput?.id || `ITEM-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
+    }
+
     const id = `WF-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
     const actualMaterialName = injectionMaterial?.itemName || text("materialName");
     const actualMaterialLot = injectionMaterial?.lotNumber || text("materialLot");
@@ -220,6 +233,27 @@ export async function POST(request: Request) {
           user.id, user.displayName, user.id, user.displayName, outputWarehouse.keeperUserId || user.id, outputWarehouse.keeperName || user.displayName,
           referenceNo, "ورود قطعه سالم حاصل از فرم تزریق", user.id, user.displayName,
         ),
+        );
+      }
+    }
+    if (formType === "production" && outputWarehouse) {
+      const outputItemName = text("outputItemName");
+      const workDate = text("workDate");
+      const outputQuantity = acceptedCount + repairedCount;
+      const referenceNo = `PRD-${id}`;
+      const existingOutput = await d1.prepare("SELECT id FROM inventory_items WHERE id = ?").bind(outputItemId).first<{ id: string }>();
+      if (outputQuantity > 0) {
+        if (!existingOutput) statements.push(d1.prepare(`INSERT INTO inventory_items (id, warehouse_id, item_name, item_category, unit, supplier, lot_number, current_qty, min_qty, reorder_qty, last_movement_at)
+          VALUES (?, ?, ?, 'assembly_output', 'عدد', '', ?, 0, 0, 0, ?)`).bind(outputItemId, outputWarehouse.id, outputItemName, outputLotNumber, workDate));
+        statements.push(
+          d1.prepare("UPDATE inventory_items SET current_qty = current_qty + ?, last_movement_at = ? WHERE id = ?").bind(outputQuantity, workDate, outputItemId),
+          d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, supplier, lot_number, movement_date,
+            requester_user_id, requester_name, deliverer_user_id, deliverer_name, keeper_user_id, keeper_name, reference_no, notes, created_by_user_id, created_by_name)
+            VALUES (?, 'in', ?, ?, ?, 'عدد', ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+            `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`, outputWarehouse.id, outputItemId, outputItemName, outputQuantity, outputLotNumber, workDate,
+            user.id, user.displayName, user.id, user.displayName, outputWarehouse.keeperUserId || user.id, outputWarehouse.keeperName || user.displayName,
+            referenceNo, "تحویل خروجی قابل قبول مونتاژ به انبار بسته‌بندی", user.id, user.displayName,
+          ),
         );
       }
     }
