@@ -87,6 +87,8 @@ export const workflowRecords = sqliteTable("workflow_records", {
   planCode: text("plan_code").notNull(),
   workOrderCode: text("work_order_code").notNull(),
   productName: text("product_name").notNull(),
+  bomRevisionId: text("bom_revision_id").notNull().default(""),
+  bomRevisionNo: integer("bom_revision_no").notNull().default(0),
   workDate: text("work_date").notNull(),
   shift: text("shift").notNull().default("1"),
   moduleName: text("module_name").notNull().default(""),

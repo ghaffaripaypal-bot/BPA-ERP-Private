@@ -195,7 +195,7 @@ table { width:100%; border-collapse:collapse; min-width:700px; } th { text-align
 .workflow-tabs > button b { width:27px; height:27px; display:grid; place-items:center; border-radius:8px; background:#e2eaf0; }.workflow-tabs > button.active { background:#e9f2f8; color:var(--green); box-shadow:inset 0 0 0 1px #a8c6dc; }.workflow-tabs > button.active b { background:var(--green); color:white; }.workflow-tabs > i { color:#91a2ad; font-style:normal; }
 .workflow-form { margin-bottom:16px; border-top:3px solid var(--green); }
 .workflow-form label { display:grid; gap:8px; color:#41544d; font-weight:700; font-size:12px; text-align:right; }
-.workflow-link-strip { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-bottom:18px; background:#f0f5f9; border:1px solid #dae6ef; border-radius:10px; padding:12px; }
+.workflow-link-strip { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:18px; background:#f0f5f9; border:1px solid #dae6ef; border-radius:10px; padding:12px; }
 .workflow-link-strip div { border-left:1px solid #d5e1e9; padding-left:10px; }.workflow-link-strip div:last-child { border:0; }.workflow-link-strip span,.workflow-link-strip b { display:block; }.workflow-link-strip span { color:var(--muted); font-size:9px; }.workflow-link-strip b { margin-top:5px; color:#285f89; font-size:11px; }
 .inline-inputs { display:grid; grid-template-columns:1fr 1fr; gap:7px; }.workflow-counts { margin-top:20px; }.workflow-history { margin-top:16px; }
 .form-hint { align-self:end; margin:0; padding:11px 12px; border-radius:9px; background:#f0f5f9; color:#537088; font-size:10px; line-height:1.8; }

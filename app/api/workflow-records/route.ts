@@ -8,6 +8,8 @@ const createTableSql = `CREATE TABLE IF NOT EXISTS workflow_records (
   plan_code TEXT NOT NULL,
   work_order_code TEXT NOT NULL,
   product_name TEXT NOT NULL,
+  bom_revision_id TEXT NOT NULL DEFAULT '',
+  bom_revision_no INTEGER NOT NULL DEFAULT 0,
   work_date TEXT NOT NULL,
   shift TEXT NOT NULL DEFAULT '1',
   module_name TEXT NOT NULL DEFAULT '',
@@ -40,6 +42,7 @@ ON workflow_records(plan_id, form_type, created_at DESC)`;
 
 const selectFields = `SELECT id, form_type as formType, plan_id as planId,
   plan_code as planCode, work_order_code as workOrderCode, product_name as productName,
+  bom_revision_id as bomRevisionId, bom_revision_no as bomRevisionNo,
   work_date as workDate, shift, module_name as moduleName, machine_code as machineCode,
   mold_code as moldCode, material_name as materialName, material_lot as materialLot,
   color_name as colorName,
@@ -57,6 +60,8 @@ async function ensureSchema() {
   const statements = [];
   if (!columns.results.some((column) => column.name === "color_name")) statements.push(d1.prepare("ALTER TABLE workflow_records ADD COLUMN color_name TEXT NOT NULL DEFAULT ''"));
   if (!columns.results.some((column) => column.name === "inspection_details")) statements.push(d1.prepare("ALTER TABLE workflow_records ADD COLUMN inspection_details TEXT NOT NULL DEFAULT '[]'"));
+  if (!columns.results.some((column) => column.name === "bom_revision_id")) statements.push(d1.prepare("ALTER TABLE workflow_records ADD COLUMN bom_revision_id TEXT NOT NULL DEFAULT ''"));
+  if (!columns.results.some((column) => column.name === "bom_revision_no")) statements.push(d1.prepare("ALTER TABLE workflow_records ADD COLUMN bom_revision_no INTEGER NOT NULL DEFAULT 0"));
   if (statements.length) await d1.batch(statements);
   return d1;
 }
@@ -94,6 +99,13 @@ export async function POST(request: Request) {
       return Response.json({ error: "نوع فرم، برنامه تولید و تاریخ الزامی است." }, { status: 400 });
     }
     if (!roleAllowsWorkflow(user, formType)) return Response.json({ error: "دسترسی شما به این فرم مجاز نیست." }, { status: 403 });
+    const bomRevisionId = text("bomRevisionId");
+    const bomRevisionNo = Math.max(0, Math.trunc(Number(payload.bomRevisionNo) || 0));
+    if (formType === "production") {
+      if (!bomRevisionId || !bomRevisionNo) return Response.json({ error: "در فرم تولید، نسخه BOM مصرف‌شده را مشخص کنید." }, { status: 400 });
+      const revision = await d1.prepare(`SELECT r.id FROM bom_revisions r JOIN products p ON p.id = r.product_id WHERE r.id = ? AND r.revision_no = ? AND p.name = ?`).bind(bomRevisionId, bomRevisionNo, text("productName")).first<{ id: string }>();
+      if (!revision) return Response.json({ error: "BOM انتخاب‌شده با محصول برنامه مطابقت ندارد." }, { status: 400 });
+    }
     const totalCount = integer("totalCount");
     const acceptedCount = integer("acceptedCount");
     const repairedCount = integer("repairedCount");
@@ -112,12 +124,12 @@ export async function POST(request: Request) {
 
     const id = `WF-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
     await d1.prepare(`INSERT INTO workflow_records (
-      id, form_type, plan_id, plan_code, work_order_code, product_name, work_date, shift,
+      id, form_type, plan_id, plan_code, work_order_code, product_name, bom_revision_id, bom_revision_no, work_date, shift,
       module_name, machine_code, mold_code, material_name, color_name, material_lot, qc_stage,
       planned_count, total_count, accepted_count, repaired_count, scrap_count, rejected_count,
       cycle_seconds, material_kg, start_time, end_time, result, inspection_details, notes, created_by_user_id, created_by_name
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
-      id, formType, text("planId"), text("planCode"), text("workOrderCode"), text("productName") || "تروکار 10D",
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+      id, formType, text("planId"), text("planCode"), text("workOrderCode"), text("productName") || "تروکار 10D", bomRevisionId, bomRevisionNo,
       text("workDate"), text("shift") || "1", text("moduleName"), text("machineCode"), text("moldCode"),
       text("materialName"), text("colorName"), text("materialLot"), text("qcStage"), integer("plannedCount"), totalCount,
       acceptedCount, repairedCount, scrapCount, rejectedCount, number("cycleSeconds"), number("materialKg"),
