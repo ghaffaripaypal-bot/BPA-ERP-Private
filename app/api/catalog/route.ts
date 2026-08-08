@@ -21,11 +21,15 @@ async function ensureSchema() {
   const d1 = getD1();
   await d1.batch([
     d1.prepare("CREATE TABLE IF NOT EXISTS products (id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, family TEXT NOT NULL DEFAULT 'تروکار', variant TEXT NOT NULL DEFAULT '', bom_status TEXT NOT NULL DEFAULT 'ready', is_active INTEGER NOT NULL DEFAULT 1, created_by_user_id TEXT NOT NULL DEFAULT 'system', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"),
-    d1.prepare("CREATE TABLE IF NOT EXISTS bom_revisions (id TEXT PRIMARY KEY NOT NULL, product_id TEXT NOT NULL, revision_no INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'active', source_name TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', created_by_user_id TEXT NOT NULL DEFAULT 'system', created_by_name TEXT NOT NULL DEFAULT 'سیستم', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"),
+    d1.prepare("CREATE TABLE IF NOT EXISTS bom_revisions (id TEXT PRIMARY KEY NOT NULL, product_id TEXT NOT NULL, revision_no INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'active', bom_name TEXT NOT NULL DEFAULT '', source_name TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', created_by_user_id TEXT NOT NULL DEFAULT 'system', created_by_name TEXT NOT NULL DEFAULT 'سیستم', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"),
     d1.prepare("CREATE TABLE IF NOT EXISTS bom_lines (id TEXT PRIMARY KEY NOT NULL, bom_revision_id TEXT NOT NULL, section TEXT NOT NULL DEFAULT '', item_name TEXT NOT NULL, item_code TEXT NOT NULL DEFAULT '', quantity TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '')"),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_bom_revisions_product_revision ON bom_revisions(product_id, revision_no DESC)"),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_bom_lines_revision ON bom_lines(bom_revision_id)"),
   ]);
+  const revisionColumns = await d1.prepare("PRAGMA table_info(bom_revisions)").all<{ name: string }>();
+  if (!revisionColumns.results.some((column) => column.name === "bom_name")) {
+    await d1.prepare("ALTER TABLE bom_revisions ADD COLUMN bom_name TEXT NOT NULL DEFAULT ''").run();
+  }
   const existing = await d1.prepare("SELECT count(*) as total FROM products").first<{ total: number }>();
   if (!Number(existing?.total)) {
     for (const source of seedProducts) {
@@ -44,7 +48,7 @@ async function ensureSchema() {
 async function readCatalog(d1: D1Database) {
   const [products, revisions, lines] = await Promise.all([
     d1.prepare("SELECT id, code, name, family, variant, bom_status as bomStatus, is_active as isActive, created_at as createdAt FROM products ORDER BY is_active DESC, code").all(),
-    d1.prepare("SELECT id, product_id as productId, revision_no as revisionNo, status, source_name as sourceName, notes, created_by_name as createdByName, created_at as createdAt FROM bom_revisions ORDER BY product_id, revision_no DESC").all(),
+    d1.prepare("SELECT id, product_id as productId, revision_no as revisionNo, status, bom_name as bomName, source_name as sourceName, notes, created_by_name as createdByName, created_at as createdAt FROM bom_revisions ORDER BY product_id, revision_no DESC").all(),
     d1.prepare("SELECT id, bom_revision_id as bomRevisionId, section, item_name as itemName, item_code as itemCode, quantity, unit, notes FROM bom_lines ORDER BY section, item_name").all(),
   ]);
   return { products: products.results, revisions: revisions.results, lines: lines.results };
@@ -70,10 +74,38 @@ export async function POST(request: Request) {
       const productId = asText(payload, "productId"); if (!productId) return Response.json({ error: "محصول را انتخاب کنید." }, { status: 400 });
       const current = await d1.prepare("SELECT max(revision_no) as revisionNo FROM bom_revisions WHERE product_id = ?").bind(productId).first<{ revisionNo: number | null }>();
       const revisionNo = Number(current?.revisionNo || 0) + 1;
+      const bomName = asText(payload, "bomName") || `BOM ${revisionNo}`;
       await d1.batch([
         d1.prepare("UPDATE bom_revisions SET status = 'archived' WHERE product_id = ? AND status = 'active'").bind(productId),
-        d1.prepare("INSERT INTO bom_revisions (id, product_id, revision_no, status, source_name, notes, created_by_user_id, created_by_name) VALUES (?, ?, ?, 'active', ?, ?, ?, ?)").bind(`BOM-${crypto.randomUUID().slice(0, 8)}`, productId, revisionNo, asText(payload, "sourceName"), asText(payload, "notes"), user.id, user.displayName),
+        d1.prepare("INSERT INTO bom_revisions (id, product_id, revision_no, status, bom_name, source_name, notes, created_by_user_id, created_by_name) VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?)").bind(`BOM-${crypto.randomUUID().slice(0, 8)}`, productId, revisionNo, bomName, asText(payload, "sourceName"), asText(payload, "notes"), user.id, user.displayName),
         d1.prepare("UPDATE products SET bom_status = 'ready' WHERE id = ?").bind(productId),
+      ]);
+    } else if (action === "update-revision") {
+      const revisionId = asText(payload, "revisionId");
+      const bomName = asText(payload, "bomName");
+      if (!revisionId || !bomName) return Response.json({ error: "نام BOM و نسخه موردنظر الزامی است." }, { status: 400 });
+      await d1.prepare("UPDATE bom_revisions SET bom_name = ?, source_name = ?, notes = ? WHERE id = ?").bind(bomName, asText(payload, "sourceName"), asText(payload, "notes"), revisionId).run();
+    } else if (action === "delete-revision") {
+      const revisionId = asText(payload, "revisionId");
+      const revision = await d1.prepare("SELECT product_id as productId FROM bom_revisions WHERE id = ?").bind(revisionId).first<{ productId: string }>();
+      if (!revision) return Response.json({ error: "نسخه BOM پیدا نشد." }, { status: 404 });
+      await d1.batch([
+        d1.prepare("DELETE FROM bom_lines WHERE bom_revision_id = ?").bind(revisionId),
+        d1.prepare("DELETE FROM bom_revisions WHERE id = ?").bind(revisionId),
+      ]);
+      const remaining = await d1.prepare("SELECT id FROM bom_revisions WHERE product_id = ? ORDER BY revision_no DESC LIMIT 1").bind(revision.productId).first<{ id: string }>();
+      await d1.batch(remaining ? [
+        d1.prepare("UPDATE bom_revisions SET status = 'archived' WHERE product_id = ?").bind(revision.productId),
+        d1.prepare("UPDATE bom_revisions SET status = 'active' WHERE id = ?").bind(remaining.id),
+        d1.prepare("UPDATE products SET bom_status = 'ready' WHERE id = ?").bind(revision.productId),
+      ] : [d1.prepare("UPDATE products SET bom_status = 'needs_source' WHERE id = ?").bind(revision.productId)]);
+    } else if (action === "delete-product") {
+      const productId = asText(payload, "productId");
+      if (!productId) return Response.json({ error: "محصول مشخص نیست." }, { status: 400 });
+      await d1.batch([
+        d1.prepare("DELETE FROM bom_lines WHERE bom_revision_id IN (SELECT id FROM bom_revisions WHERE product_id = ?)").bind(productId),
+        d1.prepare("DELETE FROM bom_revisions WHERE product_id = ?").bind(productId),
+        d1.prepare("DELETE FROM products WHERE id = ?").bind(productId),
       ]);
     } else if (action === "add-line") {
       const bomRevisionId = asText(payload, "bomRevisionId"); const itemName = asText(payload, "itemName");

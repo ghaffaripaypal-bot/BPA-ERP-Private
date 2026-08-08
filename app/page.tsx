@@ -46,7 +46,7 @@ type InventoryMovement = { id: string; movementType: "in" | "out" | "return" | "
 type WarehousePermissions = { canManage: boolean; canMove: boolean };
 type WarehouseAccess = { warehouseId: string; userId: string; canView: number | boolean; canRecord: number | boolean; canEdit: number | boolean; canApprove: number | boolean; updatedAt?: string };
 type CatalogProduct = { id: string; code: string; name: string; family: string; variant: string; bomStatus: "ready" | "needs_source"; isActive: number | boolean; createdAt: string };
-type BomRevision = { id: string; productId: string; revisionNo: number; status: string; sourceName: string; notes: string; createdByName: string; createdAt: string };
+type BomRevision = { id: string; productId: string; revisionNo: number; status: string; bomName: string; sourceName: string; notes: string; createdByName: string; createdAt: string };
 type BomLine = { id: string; bomRevisionId: string; section: string; itemName: string; itemCode: string; quantity: string; unit: string; notes: string };
 type FormCorrection = { id: string; sourceType: string; sourceId: string; reason: string; correctionData: string; createdByName: string; createdAt: string };
 type PurchaseRequest = { id: string; requestNo: string; status: "pending" | "approved" | "rejected" | "purchased" | "received"; subject: string; warehouseId: string; supplierName: string; priority: string; items: string; notes: string; attachmentUrl: string; requestedByName: string; approvedByName: string; approvedAt: string; buyerName: string; purchasedAt: string; receivedAt: string; createdAt: string };
@@ -741,7 +741,7 @@ const bomRows = [
   ["لیبل ۴ تکه", "بسته‌بندی ثانویه", "—", "۱", "عدد"],
 ] as const;
 
-function BomView({ currentUser, products, revisions, lines, onChanged }: { currentUser: FactoryUser; products: CatalogProduct[]; revisions: BomRevision[]; lines: BomLine[]; onChanged: () => Promise<void> }) {
+function LegacyBomView({ currentUser, products, revisions, lines, onChanged }: { currentUser: FactoryUser; products: CatalogProduct[]; revisions: BomRevision[]; lines: BomLine[]; onChanged: () => Promise<void> }) {
   const [query, setQuery] = useState("");
   const [selectedProductId, setSelectedProductId] = useState("");
   const [notice, setNotice] = useState("");
@@ -759,6 +759,111 @@ function BomView({ currentUser, products, revisions, lines, onChanged }: { curre
   const editLine = async (line: BomLine) => { const section = window.prompt("گروه:", line.section); if (section === null) return; const itemName = window.prompt("شرح قلم:", line.itemName); if (!itemName?.trim()) return; const itemCode = window.prompt("کد / گرید:", line.itemCode); if (itemCode === null) return; const quantity = window.prompt("مقدار مصرف:", line.quantity); if (quantity === null) return; const unit = window.prompt("واحد:", line.unit); if (unit === null) return; try { await mutate({ action: "update-line", lineId: line.id, section, itemName, itemCode, quantity, unit }); setNotice("ردیف BOM ویرایش شد."); } catch (error) { setNotice(error instanceof Error ? error.message : "ویرایش ردیف انجام نشد."); } };
   const deleteLine = async (line: BomLine) => { if (!window.confirm(`ردیف «${line.itemName}» از BOM نسخه فعال حذف شود؟`)) return; try { await mutate({ action: "delete-line", lineId: line.id }); setNotice("ردیف از BOM حذف شد."); } catch (error) { setNotice(error instanceof Error ? error.message : "حذف ردیف انجام نشد."); } };
   return <section><div className="welcome-row compact"><div><p className="eyebrow">کاتالوگ محصول و BOM نسخه‌ای</p><h1>{selectedProduct ? `BOM ${selectedProduct.name}` : "BOM محصولات"}</h1><p className="muted">هر نسخه به‌صورت مستقل نگهداری می‌شود؛ ساخت یا تغییر BOM فقط برای مدیر تولید فعال است.</p></div><span className="revision-chip">{activeRevision ? `نسخه ${activeRevision.revisionNo}` : "نیازمند کاردکس"}</span></div><div className="bom-layout"><article className="panel bom-tree"><div className="panel-head"><div><h3>محصولات</h3><p>محصول موردنظر را انتخاب کنید.</p></div></div><div className="tree">{products.map((product) => <button type="button" className={`tree-node level-0 ${selectedProduct?.id === product.id ? "active" : ""}`} key={product.id} onClick={() => setSelectedProductId(product.id)}><span>{product.bomStatus === "ready" ? "✓" : "!"}</span><b>{product.name}</b><small>{product.code} · {product.variant} · {product.bomStatus === "ready" ? "BOM آماده" : "کاردکس لازم"}</small></button>)}</div></article><article className="panel bom-table"><div className="panel-head"><div><h3>اقلام نسخه فعال</h3><p>{activeRevision?.sourceName || "برای این مدل هنوز کاردکس وارد نشده است."}</p></div><input className="search" placeholder="جست‌وجوی قلم…" value={query} onChange={(e) => setQuery(e.target.value)} /></div><div className="responsive-table"><table><thead><tr><th>گروه</th><th>شرح قلم</th><th>کد / گرید</th><th>مقدار مصرف</th>{isManager && <th>عملیات</th>}</tr></thead><tbody>{rows.length ? rows.map((row) => <tr key={row.id}><td>{row.section}</td><td><b>{row.itemName}</b></td><td>{row.itemCode || "—"}</td><td>{row.quantity} {row.unit}</td>{isManager && <td><button type="button" className="row-edit" onClick={() => void editLine(row)}>ویرایش</button><button type="button" className="row-edit" onClick={() => void deleteLine(row)}>حذف</button></td>}</tr>) : <tr><td colSpan={isManager ? 5 : 4} className="empty-cell">برای این محصول BOM آماده نیست. لطفاً کاردکس یا نسخه BOM را ثبت کنید.</td></tr>}</tbody></table></div><div className="bom-foot"><span>{rows.length.toLocaleString("fa-IR")} قلم در نسخه فعال</span><b>{activeRevision ? `ثبت‌کننده نسخه: ${activeRevision.createdByName}` : ""}</b></div></article></div>{isManager && <div className="warehouse-admin-grid"><form className="panel warehouse-form" onSubmit={addProduct}><div className="panel-head"><div><h3>تعریف محصول</h3><p>این بخش برای افزودن محصول جدید فعال است.</p></div></div><div className="fields two"><label>کد محصول<input name="code" placeholder="مثلاً BPO-10" required /></label><label>نام محصول<input name="name" placeholder="مثلاً تروکار 10 اپتیک" required /></label><label>گونه<select name="variant"><option>سینگل</option><option>دوقلو</option><option>اپتیک</option><option>سایر</option></select></label></div><div className="form-actions"><button className="secondary" type="submit">ثبت محصول</button></div></form><article className="panel warehouse-form"><div className="panel-head"><div><h3>نسخه‌بندی و تکمیل BOM</h3><p>نسخه قبل بایگانی می‌شود و سابقه آن باقی می‌ماند.</p></div></div><div className="form-actions"><button type="button" className="secondary" onClick={() => void addRevision()} disabled={!selectedProduct}>ایجاد BOM نسخه جدید</button></div>{activeRevision && <form className="fields four" onSubmit={addLine}><label>گروه<input name="section" placeholder="مواد اولیه" /></label><label>شرح قلم<input name="itemName" required /></label><label>کد<input name="itemCode" /></label><label>مقدار<input name="quantity" required /></label><label>واحد<input name="unit" placeholder="عدد / گرم" /></label><div className="form-actions"><button className="primary" type="submit">افزودن قلم</button></div></form>}</article></div>}{notice && <div className="toast"><span>✓</span><div><b>{notice}</b></div></div>}</section>;
+}
+
+function BomView({ currentUser, products, revisions, lines, onChanged }: { currentUser: FactoryUser; products: CatalogProduct[]; revisions: BomRevision[]; lines: BomLine[]; onChanged: () => Promise<void> }) {
+  const [query, setQuery] = useState("");
+  const [selectedProductId, setSelectedProductId] = useState("");
+  const [notice, setNotice] = useState("");
+  const isManager = currentUser.roleTitle.includes("مدیر تولید");
+  const selectedProduct = products.find((product) => product.id === selectedProductId) || products.find((product) => product.code === "BPD-10") || products[0];
+  const productRevisions = revisions.filter((revision) => revision.productId === selectedProduct?.id);
+  const activeRevision = productRevisions.find((revision) => revision.status === "active") || productRevisions[0];
+  const rows = lines.filter((line) => line.bomRevisionId === activeRevision?.id && `${line.section} ${line.itemName} ${line.itemCode}`.includes(query));
+
+  useEffect(() => { if (!selectedProductId && selectedProduct) setSelectedProductId(selectedProduct.id); }, [selectedProduct, selectedProductId]);
+  const mutate = async (payload: Record<string, unknown>) => {
+    const response = await fetch("/api/catalog", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    const data = await response.json() as { error?: string };
+    if (!response.ok) throw new Error(data.error || "ذخیره انجام نشد.");
+    await onChanged();
+  };
+  const addProduct = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    try {
+      await mutate({ action: "create-product", code: form.get("code"), name: form.get("name"), variant: form.get("variant") });
+      setNotice("محصول جدید ثبت شد؛ اکنون می‌توانید برای آن BOM بسازید.");
+      event.currentTarget.reset();
+    } catch (error) { setNotice(error instanceof Error ? error.message : "ثبت محصول انجام نشد."); }
+  };
+  const addRevision = async () => {
+    if (!selectedProduct) return;
+    const bomName = window.prompt("نام BOM جدید:", `BOM ${productRevisions.length + 1}`);
+    if (!bomName?.trim()) return;
+    const sourceName = window.prompt("مرجع / نام کاردکس (اختیاری):", "");
+    if (sourceName === null) return;
+    try {
+      await mutate({ action: "create-revision", productId: selectedProduct.id, bomName, sourceName, notes: "نسخه جدید توسط مدیر تولید" });
+      setNotice(`«${bomName}» ساخته شد و نسخه فعال محصول است.`);
+    } catch (error) { setNotice(error instanceof Error ? error.message : "ایجاد BOM انجام نشد."); }
+  };
+  const editRevision = async () => {
+    if (!activeRevision) return;
+    const bomName = window.prompt("نام BOM:", activeRevision.bomName || `BOM ${activeRevision.revisionNo}`);
+    if (!bomName?.trim()) return;
+    const sourceName = window.prompt("مرجع / نام کاردکس:", activeRevision.sourceName);
+    if (sourceName === null) return;
+    const notes = window.prompt("یادداشت:", activeRevision.notes);
+    if (notes === null) return;
+    try {
+      await mutate({ action: "update-revision", revisionId: activeRevision.id, bomName, sourceName, notes });
+      setNotice("نام و مشخصات BOM ویرایش شد.");
+    } catch (error) { setNotice(error instanceof Error ? error.message : "ویرایش BOM انجام نشد."); }
+  };
+  const deleteRevision = async () => {
+    if (!activeRevision || !window.confirm(`BOM «${activeRevision.bomName || activeRevision.revisionNo}» و تمام ردیف‌هایش حذف شود؟`)) return;
+    try {
+      await mutate({ action: "delete-revision", revisionId: activeRevision.id });
+      setNotice("BOM حذف شد؛ اگر نسخه دیگری وجود داشته باشد، آخرین نسخه فعال شد.");
+    } catch (error) { setNotice(error instanceof Error ? error.message : "حذف BOM انجام نشد."); }
+  };
+  const deleteProduct = async () => {
+    if (!selectedProduct || !window.confirm(`محصول «${selectedProduct.name}» و همه BOMهای آن حذف شود؟ سوابق تولید ثبت‌شده حذف نمی‌شوند.`)) return;
+    try {
+      await mutate({ action: "delete-product", productId: selectedProduct.id });
+      setSelectedProductId("");
+      setNotice("محصول و BOMهای آن از کاتالوگ حذف شد.");
+    } catch (error) { setNotice(error instanceof Error ? error.message : "حذف محصول انجام نشد."); }
+  };
+  const addLine = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); if (!activeRevision) return;
+    const form = new FormData(event.currentTarget);
+    try {
+      await mutate({ action: "add-line", bomRevisionId: activeRevision.id, section: form.get("section"), itemName: form.get("itemName"), itemCode: form.get("itemCode"), quantity: form.get("quantity"), unit: form.get("unit") });
+      setNotice("قلم به BOM فعال اضافه شد."); event.currentTarget.reset();
+    } catch (error) { setNotice(error instanceof Error ? error.message : "ثبت قلم انجام نشد."); }
+  };
+  const editLine = async (line: BomLine) => {
+    const section = window.prompt("گروه:", line.section); if (section === null) return;
+    const itemName = window.prompt("شرح قلم:", line.itemName); if (!itemName?.trim()) return;
+    const itemCode = window.prompt("کد / گرید:", line.itemCode); if (itemCode === null) return;
+    const quantity = window.prompt("مقدار مصرف:", line.quantity); if (quantity === null) return;
+    const unit = window.prompt("واحد:", line.unit); if (unit === null) return;
+    try { await mutate({ action: "update-line", lineId: line.id, section, itemName, itemCode, quantity, unit }); setNotice("ردیف BOM ویرایش شد."); }
+    catch (error) { setNotice(error instanceof Error ? error.message : "ویرایش ردیف انجام نشد."); }
+  };
+  const deleteLine = async (line: BomLine) => {
+    if (!window.confirm(`ردیف «${line.itemName}» حذف شود؟`)) return;
+    try { await mutate({ action: "delete-line", lineId: line.id }); setNotice("ردیف از BOM حذف شد."); }
+    catch (error) { setNotice(error instanceof Error ? error.message : "حذف ردیف انجام نشد."); }
+  };
+
+  return <section>
+    <div className="welcome-row compact"><div><p className="eyebrow">کاتالوگ محصول و BOM نسخه‌ای</p><h1>{selectedProduct ? `BOM ${selectedProduct.name}` : "BOM محصولات"}</h1><p className="muted">هر نسخه مستقل نگهداری می‌شود؛ حذف، فقط تنظیمات کاتالوگ را پاک می‌کند و سوابق ثبت‌شده باقی می‌ماند.</p></div><span className="revision-chip">{activeRevision ? (activeRevision.bomName || `BOM ${activeRevision.revisionNo}`) : "نیازمند BOM"}</span></div>
+    <div className="bom-layout">
+      <article className="panel bom-tree"><div className="panel-head"><div><h3>محصولات</h3><p>محصول موردنظر را انتخاب کنید.</p></div></div><div className="tree">{products.map((product) => <button type="button" className={`tree-node level-0 ${selectedProduct?.id === product.id ? "active" : ""}`} key={product.id} onClick={() => setSelectedProductId(product.id)}><span>{product.bomStatus === "ready" ? "✓" : "!"}</span><b>{product.name}</b><small>{product.code} · {product.variant} · {product.bomStatus === "ready" ? "BOM آماده" : "نیازمند BOM"}</small></button>)}</div></article>
+      <article className="panel bom-table"><div className="panel-head"><div><h3>{activeRevision ? `اقلام ${activeRevision.bomName || `BOM ${activeRevision.revisionNo}`}` : "اقلام BOM"}</h3><p>{activeRevision?.sourceName || "برای این مدل BOM آماده نشده است."}</p></div><div className="row-actions"><input className="search" placeholder="جست‌وجوی قلم…" value={query} onChange={(e) => setQuery(e.target.value)} />{isManager && activeRevision && <><button type="button" className="row-edit" onClick={() => void editRevision()}>ویرایش نام BOM</button><button type="button" className="row-delete" onClick={() => void deleteRevision()}>حذف BOM</button></>}</div></div>
+        <div className="responsive-table"><table><thead><tr><th>گروه</th><th>شرح قلم</th><th>کد / گرید</th><th>مقدار مصرف</th>{isManager && <th>عملیات</th>}</tr></thead><tbody>{rows.length ? rows.map((row) => <tr key={row.id}><td>{row.section}</td><td><b>{row.itemName}</b></td><td>{row.itemCode || "—"}</td><td>{row.quantity} {row.unit}</td>{isManager && <td><button type="button" className="row-edit" onClick={() => void editLine(row)}>ویرایش</button><button type="button" className="row-delete" onClick={() => void deleteLine(row)}>حذف</button></td>}</tr>) : <tr><td colSpan={isManager ? 5 : 4} className="empty-cell">برای این محصول BOM آماده نیست.</td></tr>}</tbody></table></div>
+        <div className="bom-foot"><span>{rows.length.toLocaleString("fa-IR")} قلم در نسخه فعال</span><b>{activeRevision ? `ثبت‌کننده: ${activeRevision.createdByName}` : ""}</b></div>
+      </article>
+    </div>
+    {isManager && <div className="warehouse-admin-grid">
+      <form className="panel warehouse-form" onSubmit={addProduct}><div className="panel-head"><div><h3>تعریف محصول</h3><p>افزودن محصول جدید به کاتالوگ.</p></div></div><div className="fields two"><label>کد محصول<input name="code" placeholder="مثلاً BPO-10" required /></label><label>نام محصول<input name="name" placeholder="مثلاً تروکار 10 اپتیک" required /></label><label>گونه<select name="variant"><option>سینگل</option><option>دوقلو</option><option>اپتیک</option><option>سایر</option></select></label></div><div className="form-actions"><button className="secondary" type="submit">ثبت محصول</button><button className="row-delete" type="button" onClick={() => void deleteProduct()} disabled={!selectedProduct}>حذف محصول انتخابی</button></div></form>
+      <article className="panel warehouse-form"><div className="panel-head"><div><h3>نسخه‌بندی و تکمیل BOM</h3><p>نام BOM را خودتان تعیین یا ویرایش می‌کنید؛ آخرین نسخه، نسخه فعال است.</p></div></div><div className="form-actions"><button type="button" className="secondary" onClick={() => void addRevision()} disabled={!selectedProduct}>ایجاد BOM جدید</button></div>{activeRevision && <form className="fields four" onSubmit={addLine}><label>گروه<input name="section" placeholder="مواد اولیه" /></label><label>شرح قلم<input name="itemName" required /></label><label>کد<input name="itemCode" /></label><label>مقدار<input name="quantity" required /></label><label>واحد<input name="unit" placeholder="عدد / گرم" /></label><div className="form-actions"><button className="primary" type="submit">افزودن قلم</button></div></form>}</article>
+    </div>}
+    {notice && <div className="toast"><span>✓</span><div><b>{notice}</b></div></div>}
+  </section>;
 }
 
 function FormsView({ plans, currentUser, records, products, revisions, warehouses, items, onChanged }: { plans: ProductionPlanRecord[]; currentUser: FactoryUser; records: WorkflowRecord[]; products: CatalogProduct[]; revisions: BomRevision[]; warehouses: Warehouse[]; items: InventoryItem[]; onChanged: () => Promise<void> }) {
