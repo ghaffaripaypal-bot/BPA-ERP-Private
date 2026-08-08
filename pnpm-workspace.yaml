@@ -1,4 +1,5 @@
-onlyBuiltDependencies:
-  - esbuild
-  - sharp
-  - workerd
+allowBuilds:
+  esbuild: true
+  fsevents: false
+  sharp: true
+  workerd: true
