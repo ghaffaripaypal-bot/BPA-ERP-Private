@@ -3,6 +3,7 @@ import { getD1 } from "../../../db";
 const createTableSql = `CREATE TABLE IF NOT EXISTS module_records (
   id TEXT PRIMARY KEY NOT NULL,
   work_date TEXT NOT NULL,
+  operator_user_id TEXT NOT NULL DEFAULT '',
   operator_name TEXT NOT NULL,
   shift TEXT NOT NULL DEFAULT '1',
   module_name TEXT NOT NULL,
@@ -31,6 +32,10 @@ async function ensureSchema() {
     d1.prepare(createTableSql),
     d1.prepare(createDateIndexSql),
   ]);
+  const columns = await d1.prepare("PRAGMA table_info(module_records)").all<{ name: string }>();
+  if (!columns.results.some((column) => column.name === "operator_user_id")) {
+    await d1.prepare("ALTER TABLE module_records ADD COLUMN operator_user_id TEXT NOT NULL DEFAULT ''").run();
+  }
   return d1;
 }
 
@@ -38,7 +43,7 @@ export async function GET() {
   try {
     const d1 = await ensureSchema();
     const records = await d1.prepare(`SELECT
-      id, work_date as workDate, operator_name as operatorName, shift,
+      id, work_date as workDate, operator_user_id as operatorUserId, operator_name as operatorName, shift,
       module_name as moduleName, product_name as productName, work_order as workOrder,
       total_count as totalCount, healthy_count as healthyCount,
       repaired_count as repairedCount, scrap_count as scrapCount,
@@ -76,12 +81,13 @@ export async function POST(request: Request) {
     const id = `MOD-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
     const d1 = await ensureSchema();
     await d1.prepare(`INSERT INTO module_records (
-      id, work_date, operator_name, shift, module_name, product_name, work_order,
+      id, work_date, operator_user_id, operator_name, shift, module_name, product_name, work_order,
       total_count, healthy_count, repaired_count, scrap_count, start_time, end_time,
       actual_minutes, downtime_minutes, downtime_reason, scrap_details, notes
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
       id,
       text("workDate") || new Date().toISOString().slice(0, 10),
+      text("operatorUserId"),
       text("operatorName"),
       text("shift") || "1",
       text("moduleName"),

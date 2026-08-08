@@ -7,6 +7,7 @@ type View = "dashboard" | "module" | "plan" | "bom" | "forms" | "reports";
 type ModuleRecord = {
   id: string;
   workDate: string;
+  operatorUserId: string;
   operatorName: string;
   shift: string;
   moduleName: string;
@@ -20,6 +21,14 @@ type ModuleRecord = {
   downtimeMinutes: number;
   downtimeReason: string;
   createdAt: string;
+};
+
+type FactoryUser = {
+  id: string;
+  username: string;
+  displayName: string;
+  roleTitle: string;
+  isActive: number | boolean;
 };
 
 const navItems: { id: View; label: string; icon: string }[] = [
@@ -45,11 +54,17 @@ const modules = [
 
 const formatNumber = (value: number) => new Intl.NumberFormat("fa-IR").format(value || 0);
 
-function Login({ onLogin }: { onLogin: (role: string) => void }) {
-  const [role, setRole] = useState("سرپرست تولید");
+function Login({ users, loading, onLogin }: { users: FactoryUser[]; loading: boolean; onLogin: (user: FactoryUser) => void }) {
+  const [selectedId, setSelectedId] = useState("");
+  const selectedUser = users.find((user) => user.id === selectedId) ?? users[0];
+
+  useEffect(() => {
+    if (!selectedId && users.length) setSelectedId(users[0].id);
+  }, [selectedId, users]);
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    onLogin(role);
+    if (selectedUser) onLogin(selectedUser);
   };
 
   return (
@@ -76,19 +91,13 @@ function Login({ onLogin }: { onLogin: (role: string) => void }) {
           <div className="mobile-brand"><div className="brand-mark"><span>B</span></div><b>BPA ERP</b></div>
           <p className="eyebrow">ورود به سامانه</p>
           <h2>خوش آمدید</h2>
-          <p className="muted">برای مشاهده جریان کار، نقش خود را انتخاب کنید.</p>
+          <p className="muted">کاربر خود را انتخاب کنید؛ فعلاً همه کاربران دسترسی یکسان دارند.</p>
           <form onSubmit={submit}>
-            <label>نام کاربری<input defaultValue="demo.bpa" aria-label="نام کاربری" /></label>
-            <label>رمز عبور<input type="password" defaultValue="123456" aria-label="رمز عبور" /></label>
-            <div className="role-label">ورود سریع با نقش</div>
-            <div className="role-grid">
-              {["مدیر کارخانه", "سرپرست تولید", "اپراتور", "کنترل کیفیت"].map((item) => (
-                <button type="button" key={item} className={role === item ? "role active" : "role"} onClick={() => setRole(item)}>{item}</button>
-              ))}
-            </div>
-            <button className="primary login-button" type="submit">ورود به نسخه نمایشی <span>←</span></button>
+            <label>نام کاربر<select value={selectedId} onChange={(event) => setSelectedId(event.target.value)} disabled={loading || !users.length}><option value="">{loading ? "در حال دریافت کاربران…" : "انتخاب کاربر"}</option>{users.map((user) => <option key={user.id} value={user.id}>{user.displayName} — {user.roleTitle}</option>)}</select></label>
+            {selectedUser && <div className="selected-user"><span>{selectedUser.displayName.slice(0, 1)}</span><div><b>{selectedUser.displayName}</b><small>{selectedUser.roleTitle}</small><em>@{selectedUser.username}</em></div><i>دسترسی کامل موقت</i></div>}
+            <button className="primary login-button" type="submit" disabled={!selectedUser}>ورود به سامانه <span>←</span></button>
           </form>
-          <p className="demo-note">در این مرحله ثبت‌های فرم ماژول در پایگاه داده ذخیره می‌شوند؛ ورود کاربران هنوز نمایشی است.</p>
+          <p className="demo-note">انتخاب کاربر و ثبت نام او روی فرم فعال است؛ رمز عبور و محدودیت دسترسی در مرحله بعد اضافه می‌شود.</p>
         </div>
       </section>
     </main>
@@ -150,7 +159,7 @@ function Dashboard({ setView, records, loading }: { setView: (view: View) => voi
   );
 }
 
-function ModuleForm({ onSaved, records }: { onSaved: () => Promise<void>; records: ModuleRecord[] }) {
+function ModuleForm({ onSaved, records, currentUser }: { onSaved: () => Promise<void>; records: ModuleRecord[]; currentUser: FactoryUser }) {
   const [module, setModule] = useState(modules[6]);
   const [total, setTotal] = useState(200);
   const [healthy, setHealthy] = useState(180);
@@ -173,7 +182,8 @@ function ModuleForm({ onSaved, records }: { onSaved: () => Promise<void>; record
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           workDate: new Date().toISOString().slice(0, 10),
-          operatorName: form.get("operatorName"),
+          operatorUserId: currentUser.id,
+          operatorName: currentUser.displayName,
           shift: form.get("shift"),
           moduleName: module,
           productName: "تروکار 10D دوقلو – ولو ۴ تکه",
@@ -211,7 +221,7 @@ function ModuleForm({ onSaved, records }: { onSaved: () => Promise<void>; record
           <div className="form-section-head"><span>۱</span><div><h3>مشخصات کار</h3><p>ماژول انجام‌شده را انتخاب کنید.</p></div></div>
           <div className="fields three">
             <label>تاریخ<input value={new Intl.DateTimeFormat("fa-IR-u-ca-persian", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())} readOnly /></label>
-            <label>نام اپراتور<input name="operatorName" defaultValue="سارا احمدی" required /></label>
+            <label>ثبت‌کننده<input name="operatorName" value={currentUser.displayName} readOnly /></label>
             <label>شیفت<select name="shift" defaultValue="1"><option value="1">شیفت ۱</option></select></label>
           </div>
           <label className="full-field">نام ماژول<select value={module} onChange={(e) => setModule(e.target.value)}>{modules.map((item) => <option key={item}>{item}</option>)}</select></label>
@@ -284,11 +294,25 @@ function ReportsView() {
 export default function Home() {
   const [loggedIn, setLoggedIn] = useState(false);
   const [view, setView] = useState<View>("dashboard");
-  const [role, setRole] = useState("سرپرست تولید");
+  const [currentUser, setCurrentUser] = useState<FactoryUser | null>(null);
+  const [users, setUsers] = useState<FactoryUser[]>([]);
+  const [usersLoading, setUsersLoading] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
   const [records, setRecords] = useState<ModuleRecord[]>([]);
   const [recordsLoading, setRecordsLoading] = useState(false);
   const today = useMemo(() => new Intl.DateTimeFormat("fa-IR-u-ca-persian", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date()), []);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const response = await fetch("/api/users", { cache: "no-store" });
+        const data = await response.json() as { users?: FactoryUser[] };
+        if (response.ok) setUsers(data.users ?? []);
+      } finally {
+        setUsersLoading(false);
+      }
+    })();
+  }, []);
 
   const refreshRecords = useCallback(async () => {
     setRecordsLoading(true);
@@ -305,18 +329,18 @@ export default function Home() {
     if (loggedIn) void refreshRecords();
   }, [loggedIn, refreshRecords]);
 
-  if (!loggedIn) return <Login onLogin={(newRole) => { setRole(newRole); setLoggedIn(true); }} />;
+  if (!loggedIn || !currentUser) return <Login users={users} loading={usersLoading} onLogin={(user) => { setCurrentUser(user); setLoggedIn(true); }} />;
 
-  const content = { dashboard: <Dashboard setView={setView} records={records} loading={recordsLoading} />, module: <ModuleForm onSaved={refreshRecords} records={records} />, plan: <ProductionPlan />, bom: <BomView />, forms: <FormsView />, reports: <ReportsView /> }[view];
+  const content = { dashboard: <Dashboard setView={setView} records={records} loading={recordsLoading} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan />, bom: <BomView />, forms: <FormsView />, reports: <ReportsView /> }[view];
   return (
     <main className="app-shell" dir="rtl">
       <aside className={menuOpen ? "sidebar open" : "sidebar"}>
         <div className="sidebar-brand"><div className="brand-mark"><span>B</span></div><div><b>BPA ERP</b><small>سامانه یکپارچه کارخانه</small></div></div>
         <nav>{navItems.map((item) => <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => { setView(item.id); setMenuOpen(false); }}><span>{item.icon}</span>{item.label}{item.id === "module" && <i>امروز</i>}</button>)}</nav>
-        <div className="sidebar-bottom"><div className="shift-card"><span>شیفت فعال</span><b>شیفت ۱</b><small>۰۷:۰۰ — ۱۷:۰۰</small><i><b style={{ width: "63%" }} /></i></div><button className="logout" onClick={() => setLoggedIn(false)}>خروج از حساب <span>←</span></button></div>
+        <div className="sidebar-bottom"><div className="shift-card"><span>شیفت فعال</span><b>شیفت ۱</b><small>۰۷:۰۰ — ۱۷:۰۰</small><i><b style={{ width: "63%" }} /></i></div><button className="logout" onClick={() => { setLoggedIn(false); setCurrentUser(null); }}>خروج از حساب <span>←</span></button></div>
       </aside>
       <div className="main-area">
-        <header className="topbar"><button className="menu-button" onClick={() => setMenuOpen(!menuOpen)}>☰</button><div className="top-date"><b>{today}</b><span>کارخانه تجهیزات پزشکی BPA</span></div><div className="top-actions"><button aria-label="اعلان‌ها" className="notification">•</button><div className="user-card"><span>م</span><div><b>میلاد</b><small>{role}</small></div></div></div></header>
+        <header className="topbar"><button className="menu-button" onClick={() => setMenuOpen(!menuOpen)}>☰</button><div className="top-date"><b>{today}</b><span>کارخانه تجهیزات پزشکی BPA</span></div><div className="top-actions"><button aria-label="اعلان‌ها" className="notification">•</button><div className="user-card"><span>{currentUser.displayName.slice(0, 1)}</span><div><b>{currentUser.displayName}</b><small>{currentUser.roleTitle}</small></div></div></div></header>
         <div className="content">{content}</div>
       </div>
       <nav className="mobile-nav">{navItems.slice(0, 4).map((item) => <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => setView(item.id)}><span>{item.icon}</span>{item.label.split(" ")[0]}</button>)}</nav>

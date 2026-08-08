@@ -4,6 +4,7 @@ import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 export const moduleRecords = sqliteTable("module_records", {
   id: text("id").primaryKey(),
   workDate: text("work_date").notNull(),
+  operatorUserId: text("operator_user_id").notNull().default(""),
   operatorName: text("operator_name").notNull(),
   shift: text("shift").notNull().default("1"),
   moduleName: text("module_name").notNull(),
@@ -24,3 +25,12 @@ export const moduleRecords = sqliteTable("module_records", {
 }, (table) => [
   index("idx_module_records_work_date").on(table.workDate, table.createdAt),
 ]);
+
+export const factoryUsers = sqliteTable("factory_users", {
+  id: text("id").primaryKey(),
+  username: text("username").notNull().unique(),
+  displayName: text("display_name").notNull(),
+  roleTitle: text("role_title").notNull(),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
