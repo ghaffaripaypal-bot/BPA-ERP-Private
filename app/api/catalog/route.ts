@@ -79,6 +79,13 @@ export async function POST(request: Request) {
       const bomRevisionId = asText(payload, "bomRevisionId"); const itemName = asText(payload, "itemName");
       if (!bomRevisionId || !itemName) return Response.json({ error: "نسخه BOM و شرح قلم الزامی است." }, { status: 400 });
       await d1.prepare("INSERT INTO bom_lines (id, bom_revision_id, section, item_name, item_code, quantity, unit, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(`LINE-${crypto.randomUUID().slice(0, 8)}`, bomRevisionId, asText(payload, "section"), itemName, asText(payload, "itemCode"), asText(payload, "quantity"), asText(payload, "unit"), asText(payload, "notes")).run();
+    } else if (action === "update-line") {
+      const lineId = asText(payload, "lineId"); const itemName = asText(payload, "itemName");
+      if (!lineId || !itemName) return Response.json({ error: "شرح قلم الزامی است." }, { status: 400 });
+      await d1.prepare("UPDATE bom_lines SET section = ?, item_name = ?, item_code = ?, quantity = ?, unit = ?, notes = ? WHERE id = ?").bind(asText(payload, "section"), itemName, asText(payload, "itemCode"), asText(payload, "quantity"), asText(payload, "unit"), asText(payload, "notes"), lineId).run();
+    } else if (action === "delete-line") {
+      const lineId = asText(payload, "lineId"); if (!lineId) return Response.json({ error: "ردیف BOM مشخص نیست." }, { status: 400 });
+      await d1.prepare("DELETE FROM bom_lines WHERE id = ?").bind(lineId).run();
     } else return Response.json({ error: "عملیات کاتالوگ شناخته نشد." }, { status: 400 });
     return Response.json(await readCatalog(d1), { status: 201 });
   } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "ذخیره کاتالوگ انجام نشد." }, { status: 500 }); }
