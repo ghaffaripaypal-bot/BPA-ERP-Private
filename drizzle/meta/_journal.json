@@ -85,6 +85,13 @@
       "when": 1786207901866,
       "tag": "0011_common_menace",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1786208721085,
+      "tag": "0012_red_scarlet_witch",
+      "breakpoints": true
     }
   ]
 }

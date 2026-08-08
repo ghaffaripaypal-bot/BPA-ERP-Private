@@ -64,6 +64,8 @@ export const productionPlans = sqliteTable("production_plans", {
   planCode: text("plan_code").notNull().unique(),
   planMonth: text("plan_month").notNull(),
   productName: text("product_name").notNull(),
+  bomRevisionId: text("bom_revision_id").notNull().default(""),
+  bomRevisionNo: integer("bom_revision_no").notNull().default(0),
   targetCount: integer("target_count").notNull(),
   startDate: text("start_date").notNull(),
   dueDate: text("due_date").notNull(),

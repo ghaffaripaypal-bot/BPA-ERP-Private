@@ -6,6 +6,8 @@ const createTableSql = `CREATE TABLE IF NOT EXISTS production_plans (
   plan_code TEXT NOT NULL UNIQUE,
   plan_month TEXT NOT NULL,
   product_name TEXT NOT NULL,
+  bom_revision_id TEXT NOT NULL DEFAULT '',
+  bom_revision_no INTEGER NOT NULL DEFAULT 0,
   target_count INTEGER NOT NULL,
   start_date TEXT NOT NULL,
   due_date TEXT NOT NULL,
@@ -31,7 +33,7 @@ async function ensureSchema() {
 }
 
 const selectFields = `SELECT id, plan_code as planCode, plan_month as planMonth,
-  product_name as productName, target_count as targetCount, start_date as startDate,
+  product_name as productName, bom_revision_id as bomRevisionId, bom_revision_no as bomRevisionNo, target_count as targetCount, start_date as startDate,
   due_date as dueDate, lot_number as lotNumber, priority, status, notes,
   created_by_user_id as createdByUserId, created_by_name as createdByName,
   created_at as createdAt FROM production_plans`;
@@ -70,17 +72,25 @@ export async function POST(request: Request) {
     if (text("dueDate") < text("startDate")) {
       return Response.json({ error: "تاریخ پایان نمی‌تواند قبل از تاریخ شروع باشد." }, { status: 400 });
     }
+    const bomRevisionId = text("bomRevisionId");
+    const bomRevisionNo = Math.max(0, Math.trunc(Number(payload.bomRevisionNo) || 0));
+    if (!bomRevisionId || !bomRevisionNo) return Response.json({ error: "نسخه BOM مرتبط با برنامه تولید را انتخاب کنید." }, { status: 400 });
+    const revision = await d1.prepare(`SELECT r.id FROM bom_revisions r
+      JOIN products p ON p.id = r.product_id WHERE r.id = ? AND r.revision_no = ? AND p.name = ?`).bind(bomRevisionId, bomRevisionNo, text("productName")).first<{ id: string }>();
+    if (!revision) return Response.json({ error: "نسخه BOM انتخاب‌شده معتبر نیست." }, { status: 400 });
 
     const id = `PLAN-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
     const planCode = `PP-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
     await d1.prepare(`INSERT INTO production_plans (
-      id, plan_code, plan_month, product_name, target_count, start_date, due_date,
+      id, plan_code, plan_month, product_name, bom_revision_id, bom_revision_no, target_count, start_date, due_date,
       lot_number, priority, status, notes, created_by_user_id, created_by_name
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`).bind(
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`).bind(
       id,
       planCode,
       text("planMonth"),
       text("productName"),
+      bomRevisionId,
+      bomRevisionNo,
       targetCount,
       text("startDate"),
       text("dueDate"),
