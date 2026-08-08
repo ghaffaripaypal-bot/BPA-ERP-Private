@@ -113,10 +113,13 @@ export async function endSession(request: Request) {
 }
 
 export function roleAllowsWorkflow(user: AuthUser, formType: string) {
-  if (user.roleTitle.includes("مدیر تولید")) return true;
   if (user.roleTitle.includes("تزریق")) return formType === "injection";
   if (user.roleTitle.includes("QC")) return formType === "qc";
   return /سرپرست تولید|کمک.?سرپرست تولید|بسته.?بندی/.test(user.roleTitle) && formType === "production";
+}
+
+export function roleAllowsModuleRecord(user: AuthUser) {
+  return /سرپرست تولید|کمک.?سرپرست تولید|بسته.?بندی/.test(user.roleTitle);
 }
 
 export function isProductionManager(user: AuthUser) {

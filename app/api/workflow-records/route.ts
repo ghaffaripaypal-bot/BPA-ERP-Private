@@ -85,13 +85,8 @@ export async function POST(request: Request) {
     const integer = (key: string) => Math.trunc(number(key));
     const d1 = await ensureSchema();
 
-    if (payload.action === "delete") {
-      if (!text("id")) return Response.json({ error: "شناسه فرم الزامی است." }, { status: 400 });
-      const record = await d1.prepare("SELECT created_by_user_id as createdByUserId FROM workflow_records WHERE id = ?").bind(text("id")).first<{ createdByUserId: string }>();
-      if (!record) return Response.json({ error: "فرم موردنظر پیدا نشد." }, { status: 404 });
-      if (!isProductionManager(user) && record.createdByUserId !== user.id) return Response.json({ error: "فقط ثبت‌کننده فرم می‌تواند آن را حذف کند." }, { status: 403 });
-      await d1.prepare("DELETE FROM workflow_records WHERE id = ?").bind(text("id")).run();
-      return Response.json({ deleted: true });
+    if (payload.action === "delete" || payload.action === "update") {
+      return Response.json({ error: "فرم‌های عملیاتی پس از ثبت قابل ویرایش یا حذف نیستند. اصلاح بعدی به‌صورت یک ثبت اصلاحیِ دارای تاریخ و نام کاربر انجام می‌شود." }, { status: 403 });
     }
 
     const formType = text("formType");

@@ -59,11 +59,8 @@ export async function POST(request: Request) {
     const text = (key: string) => String(payload[key] ?? "").trim();
     const d1 = await ensureSchema();
 
-    if (payload.action === "delete") {
-      const id = text("id");
-      if (!id) return Response.json({ error: "شناسه برنامه الزامی است." }, { status: 400 });
-      await d1.prepare("DELETE FROM production_plans WHERE id = ?").bind(id).run();
-      return Response.json({ deleted: true });
+    if (payload.action === "delete" || payload.action === "update") {
+      return Response.json({ error: "برنامه تولید پس از ثبت قابل ویرایش یا حذف نیست. برای اصلاح، برنامه جایگزین با مرجع برنامه قبلی ثبت می‌شود تا سابقه کامل بماند." }, { status: 403 });
     }
 
     const targetCount = Math.max(0, Math.trunc(Number(payload.targetCount) || 0));
@@ -72,27 +69,6 @@ export async function POST(request: Request) {
     }
     if (text("dueDate") < text("startDate")) {
       return Response.json({ error: "تاریخ پایان نمی‌تواند قبل از تاریخ شروع باشد." }, { status: 400 });
-    }
-
-    if (payload.action === "update") {
-      const id = text("id");
-      if (!id) return Response.json({ error: "شناسه برنامه الزامی است." }, { status: 400 });
-      await d1.prepare(`UPDATE production_plans SET
-        plan_month = ?, product_name = ?, target_count = ?, start_date = ?, due_date = ?,
-        lot_number = ?, priority = ?, notes = ? WHERE id = ?`).bind(
-        text("planMonth"),
-        text("productName"),
-        targetCount,
-        text("startDate"),
-        text("dueDate"),
-        text("lotNumber"),
-        text("priority") || "normal",
-        text("notes"),
-        id,
-      ).run();
-      const plan = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
-      if (!plan) return Response.json({ error: "برنامه موردنظر پیدا نشد." }, { status: 404 });
-      return Response.json({ plan });
     }
 
     const id = `PLAN-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;

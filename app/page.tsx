@@ -155,11 +155,14 @@ const workflowTabs: { id: WorkflowRecord["formType"]; label: string; step: strin
 ];
 
 function allowedWorkflowTypes(roleTitle: string): WorkflowRecord["formType"][] {
-  if (roleTitle.includes("مدیر تولید")) return ["production", "injection", "qc"];
   if (roleTitle.includes("تزریق")) return ["injection"];
   if (roleTitle.includes("QC")) return ["qc"];
   if (/سرپرست تولید|کمک.سرپرست تولید|بسته.بندی/.test(roleTitle)) return ["production"];
   return [];
+}
+
+function canRecordModuleStats(roleTitle: string) {
+  return /سرپرست تولید|کمک.سرپرست تولید|بسته.بندی/.test(roleTitle);
 }
 
 const persianDateFormatter = new Intl.DateTimeFormat("en-US-u-ca-persian", {
@@ -303,7 +306,7 @@ function Login({ users, loading, onLogin }: { users: FactoryUser[]; loading: boo
   );
 }
 
-function Dashboard({ setView, records, plans, loading }: { setView: (view: View) => void; records: ModuleRecord[]; plans: ProductionPlanRecord[]; loading: boolean }) {
+function Dashboard({ setView, records, plans, loading, canRecordModule }: { setView: (view: View) => void; records: ModuleRecord[]; plans: ProductionPlanRecord[]; loading: boolean; canRecordModule: boolean }) {
   const bars = [42, 65, 74, 58, 82, 68, 91, 76, 88, 72, 84, 78];
   const totals = records.reduce((sum, record) => ({
     total: sum.total + record.totalCount,
@@ -321,7 +324,7 @@ function Dashboard({ setView, records, plans, loading }: { setView: (view: View)
           <h1>تولید تروکار 10D</h1>
           <p className="muted">پیگیری برنامه تیر، ماژول‌های تولید و وضعیت کنترل کیفیت</p>
         </div>
-        <button className="primary" onClick={() => setView("module")}><span>＋</span> ثبت آمار امروز</button>
+        <button className="primary" onClick={() => setView(canRecordModule ? "module" : "reports")}><span>{canRecordModule ? "＋" : "↗"}</span> {canRecordModule ? "ثبت آمار امروز" : "مشاهده گزارش‌ها"}</button>
       </section>
 
       <section className="notice"><div className="pulse" /><b>ذخیره‌سازی فعال</b><span>{loading ? "در حال دریافت اطلاعات…" : `${formatNumber(records.length)} فرم واقعی از پایگاه داده خوانده شد؛ نمودار روند هنوز نمونه است.`}</span></section>
@@ -347,7 +350,7 @@ function Dashboard({ setView, records, plans, loading }: { setView: (view: View)
           <ul className="activity-list">
             {records.length ? records.slice(0, 4).map((record) => <li key={record.id}><span className="activity-icon done">✓</span><div><b>{record.moduleName}</b><small>ثبت توسط {record.operatorName} · {record.workDate}</small></div><strong>{formatNumber(record.healthyCount + record.repairedCount)} سالم</strong></li>) : <li><span className="activity-icon wait">…</span><div><b>هنوز فرمی ثبت نشده است</b><small>اولین فرم ماژول را ثبت کنید.</small></div><strong>باز</strong></li>}
           </ul>
-          <button className="wide-link" onClick={() => setView("module")}>مشاهده و ثبت همه ماژول‌ها ←</button>
+          <button className="wide-link" onClick={() => setView(canRecordModule ? "module" : "reports")}>{canRecordModule ? "مشاهده و ثبت همه ماژول‌ها ←" : "مشاهده گزارش ماژول‌ها ←"}</button>
         </article>
       </section>
 
@@ -464,7 +467,6 @@ function ProductionPlan({ plans, loading, currentUser, onChanged }: { plans: Pro
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [savedCode, setSavedCode] = useState("");
-  const [editingPlan, setEditingPlan] = useState<ProductionPlanRecord | null>(null);
   const latestPlan = plans[0];
   const today = new Date();
   const due = new Date(today);
@@ -482,8 +484,7 @@ function ProductionPlan({ plans, loading, currentUser, onChanged }: { plans: Pro
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: editingPlan ? "update" : "create",
-          id: editingPlan?.id,
+          action: "create",
           planMonth: form.get("planMonth"),
           productName: form.get("productName"),
           targetCount: form.get("targetCount"),
@@ -501,7 +502,6 @@ function ProductionPlan({ plans, loading, currentUser, onChanged }: { plans: Pro
       setSavedCode(data.plan?.planCode || "برنامه جدید");
       formElement.reset();
       setShowForm(false);
-      setEditingPlan(null);
       await onChanged();
       window.setTimeout(() => setSavedCode(""), 4000);
     } catch (submitError) {
@@ -526,50 +526,26 @@ function ProductionPlan({ plans, loading, currentUser, onChanged }: { plans: Pro
     URL.revokeObjectURL(url);
   };
 
-  const beginEdit = (plan: ProductionPlanRecord) => {
-    setEditingPlan(plan);
-    setShowForm(true);
-    setError("");
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  };
-
-  const removePlan = async (plan: ProductionPlanRecord) => {
-    if (!window.confirm(`برنامه ${plan.planCode} حذف شود؟`)) return;
-    setError("");
-    try {
-      const response = await fetch("/api/production-plans", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "delete", id: plan.id }),
-      });
-      const data = await response.json() as { error?: string };
-      if (!response.ok) throw new Error(data.error || "حذف برنامه انجام نشد.");
-      await onChanged();
-    } catch (deleteError) {
-      setError(deleteError instanceof Error ? deleteError.message : "حذف برنامه انجام نشد.");
-    }
-  };
-
   return (
     <section>
-      <div className="welcome-row compact"><div><p className="eyebrow">از برنامه ماهانه تا دستور تولید</p><h1>برنامه تولید</h1><p className="muted">فقط برنامه‌هایی که خودتان ثبت می‌کنید در این صفحه نمایش داده می‌شوند.</p></div><div className="page-actions"><button className="secondary" onClick={exportPlans} disabled={!plans.length}>خروجی Excel</button><button className="primary" onClick={() => { setShowForm(!showForm); setEditingPlan(null); setError(""); }}>{showForm ? "بستن فرم" : "＋ برنامه جدید"}</button></div></div>
+      <div className="welcome-row compact"><div><p className="eyebrow">از برنامه ماهانه تا دستور تولید</p><h1>برنامه تولید</h1><p className="muted">برنامه‌ها پس از ثبت قفل می‌شوند؛ برای اصلاح، برنامه جایگزین ثبت می‌شود تا سابقه باقی بماند.</p></div><div className="page-actions"><button className="secondary" onClick={exportPlans} disabled={!plans.length}>خروجی Excel</button><button className="primary" onClick={() => { setShowForm(!showForm); setError(""); }}>{showForm ? "بستن فرم" : "＋ برنامه جدید"}</button></div></div>
 
-      {showForm && <form key={editingPlan?.id || "new-plan"} className="panel production-plan-form" onSubmit={submit}>
-        <div className="panel-head"><div><h3>{editingPlan ? `ویرایش ${editingPlan.planCode}` : "ثبت برنامه ماهانه جدید"}</h3><p>این برنامه مبنای ساخت دستور تولید قرار می‌گیرد.</p></div><span className="badge blue">ثبت‌کننده: {currentUser.displayName}</span></div>
+      {showForm && <form className="panel production-plan-form" onSubmit={submit}>
+        <div className="panel-head"><div><h3>ثبت برنامه ماهانه جدید</h3><p>پس از ثبت، برنامه قفل می‌شود و مبنای ساخت دستور تولید قرار می‌گیرد.</p></div><span className="badge blue">ثبت‌کننده: {currentUser.displayName}</span></div>
         <div className="fields four">
-          <label>ماه برنامه<input name="planMonth" defaultValue={editingPlan?.planMonth || defaultMonth} placeholder="مثلاً مرداد ۱۴۰۵" required /></label>
-          <label>محصول<select name="productName" defaultValue={editingPlan?.productName.startsWith("تروکار 10D") ? "تروکار 10D" : editingPlan?.productName || "تروکار 10D"}><option>تروکار 10D</option><option>تروکار 10S</option><option>تروکار 5D</option><option>تروکار 5S</option><option>تروکار 12D</option><option>تروکار 12S</option><option>تروکار 12 Optical</option><option>کارتریج استپلر 60P</option><option>هموکلیپس Medium</option><option>هموکلیپس Large</option><option>هموکلیپس XLarge</option></select></label>
-          <label>تعداد هدف<input name="targetCount" type="number" min="1" defaultValue={editingPlan?.targetCount} placeholder="مثلاً ۲۵۰۰" required /></label>
-          <label>اولویت<select name="priority" defaultValue={editingPlan?.priority || "normal"}><option value="normal">عادی</option><option value="high">بالا</option><option value="urgent">فوری</option></select></label>
+          <label>ماه برنامه<input name="planMonth" defaultValue={defaultMonth} placeholder="مثلاً مرداد ۱۴۰۵" required /></label>
+          <label>محصول<select name="productName" defaultValue="تروکار 10D"><option>تروکار 10D</option><option>تروکار 10S</option><option>تروکار 5D</option><option>تروکار 5S</option><option>تروکار 12D</option><option>تروکار 12S</option><option>تروکار 12 Optical</option><option>کارتریج استپلر 60P</option><option>هموکلیپس Medium</option><option>هموکلیپس Large</option><option>هموکلیپس XLarge</option></select></label>
+          <label>تعداد هدف<input name="targetCount" type="number" min="1" placeholder="مثلاً ۲۵۰۰" required /></label>
+          <label>اولویت<select name="priority" defaultValue="normal"><option value="normal">عادی</option><option value="high">بالا</option><option value="urgent">فوری</option></select></label>
         </div>
         <div className="fields three">
-          <JalaliDatePicker label="تاریخ شروع" name="startDate" defaultValue={editingPlan?.startDate || toJalaliString(today)} />
-          <JalaliDatePicker label="مهلت پایان" name="dueDate" defaultValue={editingPlan?.dueDate || toJalaliString(due)} />
-          <label>Lot محصول<input name="lotNumber" defaultValue={editingPlan?.lotNumber} placeholder="اختیاری؛ در صورت مشخص بودن" /></label>
+          <JalaliDatePicker label="تاریخ شروع" name="startDate" defaultValue={toJalaliString(today)} />
+          <JalaliDatePicker label="مهلت پایان" name="dueDate" defaultValue={toJalaliString(due)} />
+          <label>Lot محصول<input name="lotNumber" placeholder="اختیاری؛ در صورت مشخص بودن" /></label>
         </div>
-        <label className="full-field note-field">توضیحات برنامه<textarea name="notes" defaultValue={editingPlan?.notes} placeholder="توضیح، اولویت مشتری یا نکته مدیریتی…" /></label>
+        <label className="full-field note-field">توضیحات برنامه<textarea name="notes" placeholder="توضیح، اولویت مشتری یا نکته مدیریتی…" /></label>
         {error && <div className="form-error">{error}</div>}
-        <div className="form-actions"><button type="button" className="secondary" onClick={() => { setShowForm(false); setEditingPlan(null); }}>انصراف</button><button type="submit" className="primary" disabled={saving}>{saving ? "در حال ذخیره…" : editingPlan ? "ذخیره ویرایش" : "ثبت برنامه تولید"}</button></div>
+        <div className="form-actions"><button type="button" className="secondary" onClick={() => setShowForm(false)}>انصراف</button><button type="submit" className="primary" disabled={saving}>{saving ? "در حال ذخیره…" : "ثبت برنامه تولید"}</button></div>
       </form>}
 
       <section className="kpi-grid plan-kpis">
@@ -579,7 +555,7 @@ function ProductionPlan({ plans, loading, currentUser, onChanged }: { plans: Pro
         <article className="kpi-card"><span>مهلت پایان</span><strong className="plan-text-value">{latestPlan ? normalizeJalaliDate(latestPlan.dueDate) : "—"}</strong><small>{latestPlan ? "در انتظار ساخت دستور تولید" : "—"}</small></article>
       </section>
 
-      <article className="panel table-panel"><div className="panel-head"><div><h3>برنامه‌های تولید ثبت‌شده</h3><p>اطلاعات واقعی ذخیره‌شده در پایگاه داده</p></div><span className={`badge ${plans.length ? "green" : "neutral"}`}>{loading ? "در حال دریافت…" : `${formatNumber(plans.length)} برنامه`}</span></div><div className="responsive-table"><table><thead><tr><th>کد برنامه</th><th>ماه / محصول</th><th>تعداد هدف</th><th>بازه برنامه</th><th>Lot</th><th>ثبت‌کننده</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>{plans.length ? plans.map((plan) => <tr key={plan.id}><td><b>{plan.planCode}</b></td><td><b>{plan.productName.startsWith("تروکار 10D") ? "تروکار 10D" : plan.productName}</b><small className="table-subline">{plan.planMonth}</small></td><td>{formatNumber(plan.targetCount)}</td><td>{normalizeJalaliDate(plan.startDate)}<small className="table-subline">تا {normalizeJalaliDate(plan.dueDate)}</small></td><td>{plan.lotNumber || "—"}</td><td>{plan.createdByName}</td><td><span className="status active">فعال</span></td><td><div className="row-actions"><button className="row-edit" type="button" onClick={() => beginEdit(plan)}>ویرایش</button><button className="row-delete" type="button" onClick={() => void removePlan(plan)}>حذف</button></div></td></tr>) : <tr><td colSpan={8} className="empty-cell">هیچ برنامه‌ای ثبت نشده است. روی «برنامه جدید» بزنید.</td></tr>}</tbody></table></div></article>
+      <article className="panel table-panel"><div className="panel-head"><div><h3>برنامه‌های تولید ثبت‌شده</h3><p>رکوردهای قفل‌شده؛ قابل ویرایش یا حذف نیستند.</p></div><span className={`badge ${plans.length ? "green" : "neutral"}`}>{loading ? "در حال دریافت…" : `${formatNumber(plans.length)} برنامه`}</span></div><div className="responsive-table"><table><thead><tr><th>کد برنامه</th><th>ماه / محصول</th><th>تعداد هدف</th><th>بازه برنامه</th><th>Lot</th><th>ثبت‌کننده</th><th>وضعیت</th></tr></thead><tbody>{plans.length ? plans.map((plan) => <tr key={plan.id}><td><b>{plan.planCode}</b></td><td><b>{plan.productName.startsWith("تروکار 10D") ? "تروکار 10D" : plan.productName}</b><small className="table-subline">{plan.planMonth}</small></td><td>{formatNumber(plan.targetCount)}</td><td>{normalizeJalaliDate(plan.startDate)}<small className="table-subline">تا {normalizeJalaliDate(plan.dueDate)}</small></td><td>{plan.lotNumber || "—"}</td><td>{plan.createdByName}</td><td><span className="status active">فعال</span></td></tr>) : <tr><td colSpan={7} className="empty-cell">هیچ برنامه‌ای ثبت نشده است. روی «برنامه جدید» بزنید.</td></tr>}</tbody></table></div></article>
       {error && !showForm && <div className="form-error">{error}</div>}
       {savedCode && <div className="toast"><span>✓</span><div><b>برنامه تولید ذخیره شد</b><small>کد برنامه: {savedCode}</small></div></div>}
     </section>
@@ -688,12 +664,6 @@ function FormsView({ plans, currentUser, records, onChanged }: { plans: Producti
     } finally { setSaving(false); }
   };
 
-  const removeRecord = async (id: string) => {
-    if (!window.confirm("این ثبت آزمایشی حذف شود؟")) return;
-    const response = await fetch("/api/workflow-records", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "delete", id }) });
-    if (response.ok) await onChanged();
-  };
-
   return <section><div className="welcome-row compact"><div><p className="eyebrow">گردش متصل کارخانه</p><h1>{isManager ? "فرم‌های تولید، تزریق و QC" : `فرم روزانه ${labels[roleDefault]}`}</h1><p className="muted">دسترسی این صفحه بر اساس سمت کاربر محدود شده و هر ثبت به دستور تولید متصل می‌شود.</p></div><span className="revision-chip">دسترسی نقش: {currentUser.roleTitle}</span></div>
     <div className="workflow-tabs">{workflowTabs.filter((tab) => allowedFormTypes.includes(tab.id)).map((tab, index, tabs) => <Fragment key={tab.id}><button className={formType === tab.id ? "active" : ""} onClick={() => setFormType(tab.id)}><b>{tab.step}</b><span>{tab.label}</span></button>{index < tabs.length - 1 && <i>←</i>}</Fragment>)}</div>
     {!plans.length ? <div className="notice"><div className="pulse" /><b>ابتدا برنامه تولید ثبت کنید</b><span>بدون برنامه فعال، فرم‌های واحدها قابل ثبت نیستند.</span></div> : <form key={formType} className="panel workflow-form" onSubmit={submit}>
@@ -707,7 +677,7 @@ function FormsView({ plans, currentUser, records, onChanged }: { plans: Producti
       <div className={`balance-check ${balanced && total > 0 ? "ok" : "bad"}`}><span>{balanced && total > 0 ? "✓" : "!"}</span><div><b>{balanced && total > 0 ? "تراز تعداد صحیح است" : "جمع مقادیر با تعداد کل برابر نیست"}</b><small>{formType === "production" ? "سالم + تعمیری + ضایعات" : formType === "injection" ? "سالم + ضایعات" : "قبول + رد"} = {formatNumber(formType === "production" ? accepted + repaired + scrap : formType === "injection" ? accepted + scrap : accepted + rejected)}</small></div></div>
       <label className="full-field note-field">توضیحات<textarea name="notes" placeholder="توقف، مغایرت، اقدام اصلاحی یا توضیح تکمیلی…" /></label>{formType === "qc" && !qcReady && <div className="form-hint">برای ثبت فرم QC، وضعیت همه ردیف‌های چک‌لیست را مشخص کنید.</div>}{error && <div className="form-error">{error}</div>}<div className="form-actions"><button className="primary" type="submit" disabled={saving || !balanced || total <= 0 || !qcReady}>{saving ? "در حال ذخیره…" : `ثبت نهایی فرم ${labels[formType]}`}</button></div>
     </form>}
-    <article className="panel table-panel workflow-history"><div className="panel-head"><div><h3>سوابق فرم‌های قابل مشاهده</h3><p>{isManager ? "مدیر تولید همه واحدها را می‌بیند." : `فقط سوابق واحد ${labels[roleDefault]} نمایش داده می‌شود.`}</p></div><span className="badge green">{formatNumber(visibleRecords.length)} ثبت</span></div><div className="responsive-table"><table><thead><tr><th>نوع فرم</th><th>تاریخ</th><th>دستور تولید</th><th>شرح</th><th>کل/نمونه</th><th>قبول</th><th>ضایعات/رد</th><th>ثبت‌کننده</th><th></th></tr></thead><tbody>{visibleRecords.length ? visibleRecords.map((record) => <tr key={record.id}><td><span className="status active">{labels[record.formType]}</span></td><td>{normalizeJalaliDate(record.workDate)}</td><td><b>{record.workOrderCode}</b></td><td>{record.moduleName || record.machineCode || ({ "in-process": "کنترل حین تولید", incoming: "کنترل ورودی", final: "کنترل نهایی" }[record.qcStage] ?? record.qcStage)}</td><td>{formatNumber(record.totalCount)}</td><td className="green-text">{formatNumber(record.acceptedCount + record.repairedCount)}</td><td className="red-text">{formatNumber(record.scrapCount + record.rejectedCount)}</td><td>{record.createdByName}</td><td>{(isManager || record.createdByUserId === currentUser.id) && <button className="row-delete" onClick={() => void removeRecord(record.id)}>حذف</button>}</td></tr>) : <tr><td colSpan={9} className="empty-cell">هنوز فرمی برای این واحد ثبت نشده است.</td></tr>}</tbody></table></div></article>{savedId && <div className="toast"><span>✓</span><div><b>فرم به دستور تولید متصل و ذخیره شد</b><small>{savedId}</small></div></div>}
+    <article className="panel table-panel workflow-history"><div className="panel-head"><div><h3>سوابق فرم‌های قابل مشاهده</h3><p>هر ثبت پس از نهایی‌شدن قفل می‌شود و برای حفظ ردگیری قابل ویرایش یا حذف نیست.</p></div><span className="badge green">{formatNumber(visibleRecords.length)} ثبت</span></div><div className="responsive-table"><table><thead><tr><th>نوع فرم</th><th>تاریخ</th><th>دستور تولید</th><th>شرح</th><th>کل/نمونه</th><th>قبول</th><th>ضایعات/رد</th><th>ثبت‌کننده</th><th>وضعیت</th></tr></thead><tbody>{visibleRecords.length ? visibleRecords.map((record) => <tr key={record.id}><td><span className="status active">{labels[record.formType]}</span></td><td>{normalizeJalaliDate(record.workDate)}</td><td><b>{record.workOrderCode}</b></td><td>{record.moduleName || record.machineCode || ({ "in-process": "کنترل حین تولید", incoming: "کنترل ورودی", final: "کنترل نهایی" }[record.qcStage] ?? record.qcStage)}</td><td>{formatNumber(record.totalCount)}</td><td className="green-text">{formatNumber(record.acceptedCount + record.repairedCount)}</td><td className="red-text">{formatNumber(record.scrapCount + record.rejectedCount)}</td><td>{record.createdByName}</td><td><span className="status done">قفل‌شده</span></td></tr>) : <tr><td colSpan={9} className="empty-cell">هنوز فرمی برای این واحد ثبت نشده است.</td></tr>}</tbody></table></div></article>{savedId && <div className="toast"><span>✓</span><div><b>فرم به دستور تولید متصل و ذخیره شد</b><small>{savedId}</small></div></div>}
   </section>;
 }
 
@@ -1018,14 +988,15 @@ export default function Home() {
 
   const allowedForms = allowedWorkflowTypes(currentUser.roleTitle);
   const isManager = currentUser.roleTitle.includes("مدیر تولید");
+  const canRecordModule = canRecordModuleStats(currentUser.roleTitle);
   const canUseForms = allowedForms.length > 0;
-  const roleFormLabel = isManager ? "فرم‌های واحدها" : allowedForms[0] === "injection" ? "فرم روزانه تزریق" : allowedForms[0] === "qc" ? "فرم‌های کنترل کیفیت" : "فرم تولید و مونتاژ";
+  const roleFormLabel = allowedForms[0] === "injection" ? "فرم روزانه تزریق" : allowedForms[0] === "qc" ? "فرم‌های کنترل کیفیت" : "فرم تولید و مونتاژ";
   const visibleNavItems = navItems
-    .filter((item) => (item.id !== "module" || isManager) && (item.id !== "forms" || canUseForms))
+    .filter((item) => (item.id !== "module" || canRecordModule) && (item.id !== "forms" || canUseForms))
     .map((item) => item.id === "forms" ? { ...item, label: roleFormLabel } : item);
-  const activeView: View = (view === "forms" && !canUseForms) || (view === "module" && !isManager) ? "dashboard" : view;
+  const activeView: View = (view === "forms" && !canUseForms) || (view === "module" && !canRecordModule) ? "dashboard" : view;
 
-  const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} loading={recordsLoading || plansLoading} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} onChanged={refreshPlans} />, bom: <BomView />, warehouse: <WarehouseView currentUser={currentUser} users={users} warehouses={warehouses} items={inventoryItems} movements={inventoryMovements} permissions={warehousePermissions} onChanged={(data) => { setWarehouses(data.warehouses ?? warehouses); setInventoryItems(data.items ?? inventoryItems); setInventoryMovements(data.movements ?? inventoryMovements); }} />, forms: <FormsView plans={plans} currentUser={currentUser} records={workflowRecords} onChanged={refreshWorkflowRecords} />, reports: <ReportsView records={records} plans={plans} />, profile: <ProfileView currentUser={currentUser} onChanged={setCurrentUser} /> }[activeView];
+  const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} loading={recordsLoading || plansLoading} canRecordModule={canRecordModule} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} onChanged={refreshPlans} />, bom: <BomView />, warehouse: <WarehouseView currentUser={currentUser} users={users} warehouses={warehouses} items={inventoryItems} movements={inventoryMovements} permissions={warehousePermissions} onChanged={(data) => { setWarehouses(data.warehouses ?? warehouses); setInventoryItems(data.items ?? inventoryItems); setInventoryMovements(data.movements ?? inventoryMovements); }} />, forms: <FormsView plans={plans} currentUser={currentUser} records={workflowRecords} onChanged={refreshWorkflowRecords} />, reports: <ReportsView records={records} plans={plans} />, profile: <ProfileView currentUser={currentUser} onChanged={setCurrentUser} /> }[activeView];
   return (
     <main className="app-shell" dir="rtl">
       <aside className={menuOpen ? "sidebar open" : "sidebar"}>
