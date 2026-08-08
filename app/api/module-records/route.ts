@@ -99,7 +99,7 @@ export async function POST(request: Request) {
       id,
       text("workDate") || new Date().toISOString().slice(0, 10),
       user.id,
-      user.displayName,
+      text("operatorName") || user.displayName,
       text("shift") || "1",
       text("moduleName"),
       text("productName") || "تروکار 10D",

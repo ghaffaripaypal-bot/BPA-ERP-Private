@@ -68,7 +68,9 @@ input:focus,select:focus,textarea:focus { border-color:#5e96c1; box-shadow:0 0 0
 .sidebar-brand small { color:#b4cadb; font-size:10px; }
 .sidebar nav { margin-top:18px; display:grid; gap:18px; flex:1; min-height:0; overflow-y:auto; padding:0 1px 12px; }
 .nav-group { display:grid; gap:5px; }
-.nav-group-title { margin:0; padding:0 11px 3px; color:#90b0c8; font-size:9px; font-weight:800; letter-spacing:.02em; }
+.nav-group-toggle { width:100%; border:0; background:transparent; color:#b8d0e2; padding:7px 11px 5px; display:flex; align-items:center; justify-content:space-between; font:800 12px Vazirmatn, sans-serif; text-align:right; }
+.nav-group-toggle b { color:#e0ad4d; font-size:16px; line-height:1; }
+.nav-group-toggle:hover { color:white; background:rgba(255,255,255,.06); border-radius:8px; }
 .sidebar nav button { border:0; color:#c8d8e5; background:transparent; padding:11px 12px; border-radius:9px; text-align:right; display:flex; align-items:center; gap:12px; position:relative; }
 .sidebar nav button > span { width:23px; height:23px; border-radius:6px; background:rgba(255,255,255,.07); display:grid; place-items:center; font-weight:bold; }
 .sidebar nav button i { margin-right:auto; font-style:normal; color:#d2e7f6; background:rgba(101,166,214,.18); border-radius:8px; padding:3px 7px; font-size:9px; }

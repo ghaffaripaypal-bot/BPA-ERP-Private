@@ -143,6 +143,7 @@ const injectionMaterials = ["پلی‌کربنات PC 121R", "ABS 757K", "POM Cu
 const colorOptions = ["بدون رنگ", "پیگمنت آبی", "پیگمنت قرمز", "پیگمنت مشکی", "پیگمنت بنفش", "پیگمنت سفید", "پیگمنت نارنجی", "پیگمنت طلایی", "مستربچ آبی", "مستربچ قرمز", "مستربچ مشکی", "مستربچ بنفش", "مستربچ سفید", "مستربچ نارنجی", "مستربچ طلایی", "مستربچ سبز", "مستربچ زرد"];
 const moduleParts = ["در ولو", "محفظه ولو", "ولو", "کانولا", "مندرن", "بدنه", "بسته‌بندی", "سایر"];
 const scrapReasonOptions = ["پلیسه", "جوش ناقص", "شکستگی", "آلودگی ظاهری", "عدم انطباق ابعادی", "تغییر رنگ", "نشتی", "سایر"];
+const assemblyPersonnel = ["زهره عزیزی", "زهرا کیانی", "افسانه سادات کبیری", "مژگان عزیزی", "مریک پرنیا جمایران", "شیوا رجبی", "لیلا معرف زاده", "سمیه ساعی کوسه صفر", "زهرا منصوری", "عاطفه کیانی علی آبادی", "سمیه خزائی", "فیروزه بهرامی رضایی", "محبوبه باقری", "سمانه ملک زاده", "مهرسا محمدی", "مریم وحدتی", "مهتاب قوردوئی میلان", "آمنه دانشی کهن", "فرزانه شیخ مطهر واحدی", "مریم خوشدل", "مهوش یوسفوند", "زهره قدیانی", "میترا محمدی", "خدیجه برکی", "ساناز حقیقت نیا", "فاطمه ارغون دو", "حدیثه حبیب خدایی", "شیوا غابشی پور"];
 
 const qcChecklist = {
   incoming: [
@@ -385,6 +386,7 @@ function Dashboard({ setView, records, plans, loading, canRecordModule }: { setV
 
 function ModuleForm({ onSaved, records, currentUser }: { onSaved: () => Promise<void>; records: ModuleRecord[]; currentUser: FactoryUser }) {
   const [module, setModule] = useState(modules[0]);
+  const [operatorName, setOperatorName] = useState(() => assemblyPersonnel.includes(currentUser.displayName) ? currentUser.displayName : "");
   const [total, setTotal] = useState(0);
   const [healthy, setHealthy] = useState(0);
   const [repaired, setRepaired] = useState(0);
@@ -406,6 +408,7 @@ function ModuleForm({ onSaved, records, currentUser }: { onSaved: () => Promise<
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (healthy + repaired + scrap !== total) return;
+    if (!operatorName) { setError("نام پرسنل مونتاژ را انتخاب کنید."); return; }
     if (scrap > 0 && defectTotal !== scrap) { setError("جمع ردیف‌های جزئیات ضایعات باید با تعداد ضایعات برابر باشد."); return; }
     setSaving(true);
     setError("");
@@ -417,7 +420,7 @@ function ModuleForm({ onSaved, records, currentUser }: { onSaved: () => Promise<
         body: JSON.stringify({
           workDate: form.get("workDate"),
           operatorUserId: currentUser.id,
-          operatorName: currentUser.displayName,
+          operatorName,
           shift: form.get("shift"),
           moduleName: module,
           productName: "تروکار 10D",
@@ -465,7 +468,7 @@ function ModuleForm({ onSaved, records, currentUser }: { onSaved: () => Promise<
           <div className="form-section-head"><span>۱</span><div><h3>مشخصات کار</h3><p>ماژول انجام‌شده را انتخاب کنید.</p></div></div>
           <div className="fields three">
             <JalaliDatePicker label="تاریخ" name="workDate" defaultValue={toJalaliString(new Date())} />
-            <label>ثبت‌کننده<input name="operatorName" value={currentUser.displayName} readOnly /></label>
+            <label>پرسنل مونتاژ<select name="operatorName" value={operatorName} onChange={(event) => setOperatorName(event.target.value)} required><option value="">انتخاب پرسنل</option>{assemblyPersonnel.map((person) => <option key={person}>{person}</option>)}</select></label>
             <label>شیفت<select name="shift" defaultValue="1"><option value="1">شیفت ۱</option></select></label>
           </div>
           <label className="full-field">نام ماژول<select value={module} onChange={(e) => setModule(e.target.value)}>{modules.map((item) => <option key={item}>{item}</option>)}</select></label>
@@ -1115,6 +1118,7 @@ export default function Home() {
   const [users, setUsers] = useState<FactoryUser[]>([]);
   const [usersLoading, setUsersLoading] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [records, setRecords] = useState<ModuleRecord[]>([]);
   const [recordsLoading, setRecordsLoading] = useState(false);
   const [plans, setPlans] = useState<ProductionPlanRecord[]>([]);
@@ -1261,7 +1265,7 @@ export default function Home() {
     <main className="app-shell" dir="rtl">
       <aside className={menuOpen ? "sidebar open" : "sidebar"}>
         <div className="sidebar-brand"><div className="brand-mark"><span>B</span></div><div><b>BPA ERP</b><small>سامانه یکپارچه کارخانه</small></div></div>
-        <nav>{sidebarGroups.map((group) => <div className="nav-group" key={group.title}><p className="nav-group-title">{group.title}</p>{group.items.map((item) => <button key={item.id} className={activeView === item.id ? "active" : ""} onClick={() => { setView(item.id); setMenuOpen(false); }}><span>{item.icon}</span>{item.label}{item.id === "forms" && !isManager && <i>فرم من</i>}</button>)}</div>)}</nav>
+        <nav>{sidebarGroups.map((group) => <div className={`nav-group ${collapsedGroups[group.title] ? "collapsed" : ""}`} key={group.title}><button type="button" className="nav-group-toggle" onClick={() => setCollapsedGroups((current) => ({ ...current, [group.title]: !current[group.title] }))} aria-expanded={!collapsedGroups[group.title]}><span>{group.title}</span><b>{collapsedGroups[group.title] ? "＋" : "−"}</b></button>{!collapsedGroups[group.title] && group.items.map((item) => <button key={item.id} className={activeView === item.id ? "active" : ""} onClick={() => { setView(item.id); setMenuOpen(false); }}><span>{item.icon}</span>{item.label}{item.id === "forms" && !isManager && <i>فرم من</i>}</button>)}</div>)}</nav>
         <div className="sidebar-bottom"><div className="shift-card"><span>شیفت فعال</span><b>شیفت ۱</b><small>۰۷:۰۰ — ۱۷:۰۰</small><i><b style={{ width: "63%" }} /></i></div><button className="logout" onClick={() => { void fetch("/api/auth/logout", { method: "POST" }); setLoggedIn(false); setCurrentUser(null); }}>خروج از حساب <span>←</span></button></div>
       </aside>
       <div className="main-area">
