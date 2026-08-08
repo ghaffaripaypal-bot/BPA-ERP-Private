@@ -415,21 +415,44 @@ function Dashboard({ setView, records, plans, inventoryItems, transfers, loading
   );
 }
 
-function ModuleForm({ onSaved, records, currentUser }: { onSaved: () => Promise<void>; records: ModuleRecord[]; currentUser: FactoryUser }) {
-  const [module, setModule] = useState(modules[0]);
+function moduleOptionsForProduct(productName: string) {
+  const normalized = productName.replace(/۰/g, "0").replace(/۱/g, "1").replace(/۲/g, "2");
+  if (/(^|\D)10(\D|$)/.test(normalized)) return modules.filter((item) => item.includes("سایز ۱۰"));
+  if (/(^|\D)12(\D|$)/.test(normalized)) return modules.filter((item) => item.includes("سایز ۱۲"));
+  return [];
+}
+
+function effectiveWorkMinutes(startTime: string, endTime: string, downtimeMinutes: number) {
+  const toMinutes = (value: string) => {
+    const match = /^(\d{1,2}):(\d{2})$/.exec(value);
+    if (!match) return 0;
+    return Number(match[1]) * 60 + Number(match[2]);
+  };
+  const start = toMinutes(startTime); const end = toMinutes(endTime);
+  const elapsed = end > start ? end - start : end < start ? end + 1440 - start : 0;
+  return Math.max(0, elapsed - Math.max(0, Math.trunc(downtimeMinutes || 0)));
+}
+
+function ModuleForm({ onSaved, records, currentUser, products }: { onSaved: () => Promise<void>; records: ModuleRecord[]; currentUser: FactoryUser; products: CatalogProduct[] }) {
+  const moduleProducts = products.filter((product) => Boolean(product.isActive));
+  const [productName, setProductName] = useState(moduleProducts[0]?.name || "");
+  const [module, setModule] = useState("");
   const [operatorName, setOperatorName] = useState(() => assemblyPersonnel.includes(currentUser.displayName) ? currentUser.displayName : "");
   const [total, setTotal] = useState(0);
   const [healthy, setHealthy] = useState(0);
   const [repaired, setRepaired] = useState(0);
   const [scrap, setScrap] = useState(0);
-  const [actualMinutes, setActualMinutes] = useState(0);
+  const [startTime, setStartTime] = useState("07:00");
+  const [endTime, setEndTime] = useState("17:00");
+  const [downtimeMinutes, setDowntimeMinutes] = useState(0);
   const [defectRows, setDefectRows] = useState([{ part: "سایر", count: 0, reason: "سایر" }]);
   const [savedId, setSavedId] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const yieldRate = total ? Math.round((healthy / total) * 1000) / 10 : 0;
   const defectTotal = defectRows.reduce((sum, row) => sum + Number(row.count || 0), 0);
-  const moduleOptions = useMemo(() => Array.from(new Set([...modules, ...performanceStandards.map((standard) => standard.moduleName)])), []);
+  const moduleOptions = useMemo(() => moduleOptionsForProduct(productName), [productName]);
+  const actualMinutes = effectiveWorkMinutes(startTime, endTime, downtimeMinutes);
   const performanceStandard = performanceStandards.find((standard) => standard.moduleName === module);
   const performanceOutput = healthy + repaired;
   const effectiveHours = actualMinutes / 60;
@@ -437,9 +460,18 @@ function ModuleForm({ onSaved, records, currentUser }: { onSaved: () => Promise<
   const expectedMaximum = performanceStandard ? performanceStandard.maxPerHour * effectiveHours : 0;
   const performanceResult = !performanceStandard || !actualMinutes ? "ثبت ساعت مفید لازم است" : performanceOutput < expectedMinimum ? "کمتر از حداقل" : performanceOutput > expectedMaximum ? "بالاتر از حداکثر" : "داخل بازه";
 
+  useEffect(() => {
+    if (moduleProducts.length && !moduleProducts.some((product) => product.name === productName)) setProductName(moduleProducts[0].name);
+  }, [moduleProducts, productName]);
+
+  useEffect(() => {
+    if (moduleOptions.length && !moduleOptions.includes(module)) setModule(moduleOptions[0]);
+    if (!moduleOptions.length && module) setModule("");
+  }, [module, moduleOptions]);
+
   const saveDraft = (form: HTMLFormElement) => {
     const values = Object.fromEntries(new FormData(form).entries());
-    localStorage.setItem(`bpa-module-draft-${currentUser.id}`, JSON.stringify({ values, module, total, healthy, repaired, scrap, actualMinutes, defectRows }));
+    localStorage.setItem(`bpa-module-draft-${currentUser.id}`, JSON.stringify({ values, productName, module, total, healthy, repaired, scrap, actualMinutes, downtimeMinutes, defectRows }));
     setSavedId("پیش‌نویس روی همین دستگاه ذخیره شد");
     window.setTimeout(() => setSavedId(""), 3500);
   };
@@ -447,7 +479,9 @@ function ModuleForm({ onSaved, records, currentUser }: { onSaved: () => Promise<
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (healthy + repaired + scrap !== total) return;
+    if (!productName || !module) { setError("ابتدا محصول و سپس ماژول همان محصول را انتخاب کنید."); return; }
     if (!operatorName) { setError("نام پرسنل مونتاژ را انتخاب کنید."); return; }
+    if (actualMinutes <= 0) { setError("ساعت شروع، پایان و توقف باید کارکرد مفید بیشتر از صفر ایجاد کنند."); return; }
     if (scrap > 0 && defectTotal !== scrap) { setError("جمع ردیف‌های جزئیات ضایعات باید با تعداد ضایعات برابر باشد."); return; }
     setSaving(true);
     setError("");
@@ -462,16 +496,16 @@ function ModuleForm({ onSaved, records, currentUser }: { onSaved: () => Promise<
           operatorName,
           shift: form.get("shift"),
           moduleName: module,
-          productName: "تروکار 10D",
-          workOrder: "WO-1405-04-10D-03",
+          productName,
+          workOrder: `WO-${productName}`,
           totalCount: total,
           healthyCount: healthy,
           repairedCount: repaired,
           scrapCount: scrap,
-          startTime: form.get("startTime"),
-          endTime: form.get("endTime"),
+          startTime,
+          endTime,
           actualMinutes,
-          downtimeMinutes: form.get("downtimeMinutes"),
+          downtimeMinutes,
           downtimeReason: form.get("downtimeReason"),
           scrapDetails: defectRows.filter((row) => Number(row.count) > 0),
           performanceMinPerHour: performanceStandard?.minPerHour || 0,
@@ -507,13 +541,14 @@ function ModuleForm({ onSaved, records, currentUser }: { onSaved: () => Promise<
       <div className="module-layout">
         <form className="panel module-form" onSubmit={submit}>
           <div className="form-section-head"><span>۱</span><div><h3>مشخصات کار</h3><p>ماژول انجام‌شده را انتخاب کنید.</p></div></div>
-          <div className="fields three">
+          <div className="fields four">
             <JalaliDatePicker label="تاریخ" name="workDate" defaultValue={toJalaliString(new Date())} />
+            <label>محصول<select value={productName} onChange={(event) => { setProductName(event.target.value); setModule(""); }} required><option value="">انتخاب محصول</option>{moduleProducts.map((product) => <option key={product.id} value={product.name}>{product.name}</option>)}</select></label>
             <label>پرسنل مونتاژ<select name="operatorName" value={operatorName} onChange={(event) => setOperatorName(event.target.value)} required><option value="">انتخاب پرسنل</option>{assemblyPersonnel.map((person) => <option key={person}>{person}</option>)}</select></label>
             <label>شیفت<select name="shift" defaultValue="1"><option value="1">شیفت ۱</option></select></label>
           </div>
-          <label className="full-field">نام ماژول<select value={module} onChange={(e) => setModule(e.target.value)}>{moduleOptions.map((item) => { const standard = performanceStandards.find((row) => row.moduleName === item); return <option key={item} value={item}>{item}{standard ? ` · استاندارد ${standard.minPerHour} تا ${standard.maxPerHour} در ساعت` : ""}</option>; })}</select></label>
-          <div className="context-strip"><span>محصول مرتبط</span><b>تروکار 10D</b><span>ماژول انتخاب‌شده</span><b>{module}</b></div>
+          <label className="full-field">نام ماژول<select value={module} onChange={(e) => setModule(e.target.value)} required disabled={!productName || !moduleOptions.length}><option value="">{productName ? moduleOptions.length ? "انتخاب ماژول" : "برای این محصول هنوز ماژول تعریف نشده" : "ابتدا محصول را انتخاب کنید"}</option>{moduleOptions.map((item) => { const standard = performanceStandards.find((row) => row.moduleName === item); return <option key={item} value={item}>{item}{standard ? ` · استاندارد ${standard.minPerHour} تا ${standard.maxPerHour} در ساعت` : ""}</option>; })}</select></label>
+          <div className="context-strip"><span>محصول مرتبط</span><b>{productName || "انتخاب نشده"}</b><span>ماژول‌های قابل انتخاب</span><b>{formatNumber(moduleOptions.length)} مورد</b></div>
 
           <div className="form-section-head separated"><span>۲</span><div><h3>آمار تولید</h3><p>تعداد قطعات این بازه کاری را وارد کنید.</p></div></div>
           <div className="fields four numeric-fields">
@@ -525,8 +560,8 @@ function ModuleForm({ onSaved, records, currentUser }: { onSaved: () => Promise<
           <div className={`balance-check ${healthy + repaired + scrap === total ? "ok" : "bad"}`}><span>{healthy + repaired + scrap === total ? "✓" : "!"}</span><div><b>{healthy + repaired + scrap === total ? "تراز تعداد صحیح است" : "جمع مقادیر با تعداد کل برابر نیست"}</b><small>سالم + تعمیری اصلاح‌شده + ضایعات = {formatNumber(healthy + repaired + scrap)}</small></div><strong>بازده {yieldRate.toLocaleString("fa-IR")}٪</strong></div>
 
           <div className="form-section-head separated"><span>۳</span><div><h3>زمان و توقف</h3><p>زمان خالص کارکرد از زمان حضور جدا ثبت می‌شود.</p></div></div>
-          <div className="fields three"><label>ساعت شروع<input name="startTime" type="time" defaultValue="07:00" required /></label><label>ساعت پایان<input name="endTime" type="time" defaultValue="17:00" required /></label><label>کارکرد واقعی (دقیقه)<input name="actualMinutes" type="number" min="1" value={actualMinutes || ""} onChange={(event) => setActualMinutes(Math.max(0, Number(event.target.value)))} placeholder="دقیقه کار واقعی" required /></label></div>
-          <div className="fields two"><label>مدت توقف (دقیقه)<input name="downtimeMinutes" type="number" min="0" defaultValue="0" /></label><label>علت توقف<select name="downtimeReason" defaultValue=""><option value="">بدون توقف</option><option>تنظیم دستگاه</option><option>کمبود قطعه</option><option>انتظار QC</option><option>استراحت</option><option>سایر</option></select></label></div>
+          <div className="fields three"><label>ساعت شروع<input name="startTime" type="time" value={startTime} onChange={(event) => setStartTime(event.target.value)} required /></label><label>ساعت پایان<input name="endTime" type="time" value={endTime} onChange={(event) => setEndTime(event.target.value)} required /></label><label>کارکرد مفید (دقیقه)<input name="actualMinutes" type="number" value={actualMinutes} readOnly aria-readonly="true" /><small className="table-subline">پایان − شروع − توقف</small></label></div>
+          <div className="fields two"><label>مدت توقف (دقیقه)<input name="downtimeMinutes" type="number" min="0" value={downtimeMinutes || ""} onChange={(event) => setDowntimeMinutes(Math.max(0, Number(event.target.value)))} /></label><label>علت توقف<select name="downtimeReason" defaultValue=""><option value="">بدون توقف</option><option>تنظیم دستگاه</option><option>کمبود قطعه</option><option>انتظار QC</option><option>استراحت</option><option>سایر</option></select></label></div>
           <div className={`balance-check ${performanceResult === "داخل بازه" ? "ok" : performanceResult === "ثبت ساعت مفید لازم است" ? "" : "bad"}`}><span>◷</span><div><b>ارزیابی عملکرد با ساعت مفید</b><small>{performanceStandard ? `خروجی محاسبه‌شده (سالم + تعمیری): ${formatNumber(performanceOutput)} · بازه مجاز این زمان: ${formatNumber(Math.round(expectedMinimum))} تا ${formatNumber(Math.round(expectedMaximum))}` : "برای این ماژول هنوز استاندارد تاریخی تعریف نشده است."}</small></div><strong>{performanceResult}</strong></div>
 
           <div className="form-section-head separated"><span>۴</span><div><h3>جزئیات ضایعات</h3><p>قطعه، تعداد و علت ضایعات قابل رهگیری است.</p></div></div>
@@ -694,7 +729,7 @@ function FormsView({ plans, currentUser, records, products, revisions, warehouse
   const allowedFormTypes = allowedWorkflowTypes(currentUser.roleTitle);
   const roleDefault: WorkflowRecord["formType"] = allowedFormTypes[0] || "production";
   const [formType, setFormType] = useState<WorkflowRecord["formType"]>(roleDefault);
-  const [selectedPlanId, setSelectedPlanId] = useState(plans[0]?.id || "");
+  const [selectedPlanId, setSelectedPlanId] = useState(plans.find((plan) => plan.status === "active")?.id || plans[0]?.id || "");
   const [total, setTotal] = useState(0);
   const [accepted, setAccepted] = useState(0);
   const [repaired, setRepaired] = useState(0);
@@ -710,7 +745,7 @@ function FormsView({ plans, currentUser, records, products, revisions, warehouse
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [savedId, setSavedId] = useState("");
-  const selectedPlan = plans.find((plan) => plan.id === selectedPlanId) || plans[0];
+  const selectedPlan = plans.find((plan) => plan.id === selectedPlanId) || plans.find((plan) => plan.status === "active") || plans[0];
   const selectedProduct = products.find((product) => product.name === selectedPlan?.productName);
   const productRevisions = revisions.filter((revision) => revision.productId === selectedProduct?.id).sort((a, b) => b.revisionNo - a.revisionNo);
   const selectedBomRevision = productRevisions.find((revision) => revision.id === selectedBomRevisionId) || productRevisions.find((revision) => revision.status === "active") || productRevisions[0];
@@ -737,7 +772,8 @@ function FormsView({ plans, currentUser, records, products, revisions, warehouse
   };
 
   useEffect(() => {
-    if (plans.length && !plans.some((plan) => plan.id === selectedPlanId)) setSelectedPlanId(plans[0].id);
+    const firstActivePlan = plans.find((plan) => plan.status === "active") || plans[0];
+    if (firstActivePlan && (!selectedPlanId || !plans.some((plan) => plan.id === selectedPlanId && plan.status === "active"))) setSelectedPlanId(firstActivePlan.id);
   }, [plans, selectedPlanId]);
 
   useEffect(() => { if (selectedBomRevision && selectedBomRevision.id !== selectedBomRevisionId) setSelectedBomRevisionId(selectedBomRevision.id); }, [selectedBomRevision, selectedBomRevisionId]);
@@ -796,8 +832,8 @@ function FormsView({ plans, currentUser, records, products, revisions, warehouse
     {!plans.length ? <div className="notice"><div className="pulse" /><b>ابتدا برنامه تولید ثبت کنید</b><span>بدون برنامه فعال، فرم‌های واحدها قابل ثبت نیستند.</span></div> : <form key={formType} className="panel workflow-form" onSubmit={submit}>
       <div className="panel-head"><div><h3>فرم روزانه {labels[formType]}</h3><p>ثبت‌کننده: {currentUser.displayName} · {currentUser.roleTitle}</p></div><span className="badge blue">{workOrderCode}</span></div>
       <div className="workflow-link-strip"><div><span>برنامه تولید</span><b>{selectedPlan?.planCode}</b></div><div><span>محصول</span><b>{selectedPlan?.productName}</b></div><div><span>دستور تولید</span><b>{workOrderCode}</b></div>{formType === "production" && <div><span>BOM مصرف‌شده امروز</span><b>{selectedBomRevision ? `BOM ${selectedBomRevision.revisionNo}` : "تعریف نشده"}</b></div>}</div>
-      <div className="fields three"><label>محصول / ردیف برنامه<select value={selectedPlanId} onChange={(event) => { setSelectedPlanId(event.target.value); setSelectedBomRevisionId(""); }}>{plans.filter((plan) => plan.status === "active").map((plan) => <option value={plan.id} key={plan.id}>{plan.productName} · هدف: {formatNumber(plan.targetCount)} · {plan.planMonth}</option>)}</select></label><JalaliDatePicker label="تاریخ" name="workDate" defaultValue={toJalaliString(new Date())} /><label>شیفت<select name="shift" defaultValue="1"><option value="1">شیفت ۱ · ۰۷ تا ۱۷</option></select></label></div>
-      {formType === "production" && <><div className="fields three"><label>ماژول<select name="moduleName" defaultValue={modules[0]}>{modules.map((item) => <option key={item}>{item}</option>)}</select></label><label>هدف روزانه<input name="plannedCount" type="number" min="0" placeholder="تعداد برنامه امروز" /></label><label>بازه کار<div className="inline-inputs"><input name="startTime" type="time" defaultValue="07:00" /><input name="endTime" type="time" defaultValue="17:00" /></div></label></div><div className="fields two"><label>نسخه BOM مصرف‌شده<select value={selectedBomRevision?.id || ""} onChange={(event) => setSelectedBomRevisionId(event.target.value)} required disabled={!productRevisions.length}><option value="">{productRevisions.length ? "انتخاب BOM" : "برای این محصول BOM تعریف نشده"}</option>{productRevisions.map((revision) => <option value={revision.id} key={revision.id}>BOM {revision.revisionNo} · {revision.status === "active" ? "فعال" : "بایگانی"} · {revision.sourceName || "تعریف‌شده"}</option>)}</select></label><p className="form-hint">ابتدا محصول/ردیف برنامه را انتخاب کنید؛ سپس BOM همان محصول را انتخاب نمایید. انتخاب BOM در برنامه ماهانه انجام نمی‌شود.</p></div></>}
+      <div className="fields three"><label>{formType === "production" ? "محصول تولیدی" : "محصول / ردیف برنامه"}<select value={selectedPlanId} onChange={(event) => { setSelectedPlanId(event.target.value); setSelectedBomRevisionId(""); }}>{plans.filter((plan) => plan.status === "active").map((plan) => <option value={plan.id} key={plan.id}>{plan.productName} · هدف: {formatNumber(plan.targetCount)} · {plan.planMonth}</option>)}</select></label><JalaliDatePicker label="تاریخ" name="workDate" defaultValue={toJalaliString(new Date())} /><label>شیفت<select name="shift" defaultValue="1"><option value="1">شیفت ۱ · ۰۷ تا ۱۷</option></select></label></div>
+      {formType === "production" && <><div className="fields two"><label>هدف روزانه محصول<input name="plannedCount" type="number" min="0" placeholder="تعداد برنامه امروز" /></label><label>بازه کار<div className="inline-inputs"><input name="startTime" type="time" defaultValue="07:00" /><input name="endTime" type="time" defaultValue="17:00" /></div></label></div><div className="fields two"><label>نسخه BOM مصرف‌شده برای {selectedPlan?.productName || "محصول انتخابی"}<select value={selectedBomRevisionId} onChange={(event) => setSelectedBomRevisionId(event.target.value)} required disabled={!productRevisions.length}><option value="">{productRevisions.length ? "انتخاب BOM" : "برای این محصول BOM تعریف نشده"}</option>{productRevisions.map((revision) => <option value={revision.id} key={revision.id}>BOM {revision.revisionNo} · {revision.status === "active" ? "فعال" : "بایگانی"} · {revision.sourceName || "تعریف‌شده"}</option>)}</select></label><p className="form-hint">ابتدا محصول تولیدی را انتخاب کنید؛ فقط نسخه‌های BOM همان محصول نمایش داده می‌شود. «ماژول» در فرم ثبت آمار ماژول انتخاب می‌شود، نه در گزارش روزانهٔ تولید.</p></div></>}
       {formType === "injection" && <><div className="fields three"><label>دستگاه<select name="machineCode"><option>60 تن</option><option>120-1</option><option>120-2</option></select></label><label>قالب / قطعه<select name="moldCode" required onChange={(event) => { const mold = moldOptions.find(([code]) => code === event.target.value); if (mold && !injectionOutputItemName) setInjectionOutputItemName(mold[1]); }}><option value="">انتخاب قالب</option>{moldOptions.map(([code, name]) => <option key={code} value={code}>{code} — {name}</option>)}</select></label><label>هدف تزریق<input name="plannedCount" type="number" min="0" placeholder="تعداد برنامه امروز" /></label></div><div className="fields four"><label>ماده / Lot از موجودی انبار مواد اولیه<select name="materialItemId" value={injectionMaterialItemId} onChange={(event) => setInjectionMaterialItemId(event.target.value)} required><option value="">انتخاب ماده از موجودی</option>{injectionMaterialItems.map((item) => <option key={item.id} value={item.id}>{item.itemName} · Lot {item.lotNumber || "—"} · مانده {formatNumber(item.currentQty)} {item.unit}</option>)}</select></label><label>رنگ / مستربچ<select name="colorName" defaultValue="بدون رنگ">{colorOptions.map((item) => <option key={item}>{item}</option>)}</select></label><label>سیکل تزریق (ثانیه)<input name="cycleSeconds" type="number" min="0" step="0.1" /></label><label>مصرف ماده (kg)<input name="materialKg" type="number" min="0.001" step="0.001" required /></label></div><div className="fields three"><label>قطعه سالم خروجی<input name="outputItemName" value={injectionOutputItemName} onChange={(event) => setInjectionOutputItemName(event.target.value)} placeholder="مثلاً کانولای 10D" required /></label><label>Lot قطعه خروجی<input name="outputLotNumber" defaultValue={selectedPlan?.lotNumber || ""} required /></label><label>انبار ورود قطعه<input value={cleanroomWarehouse?.name || "انبار کلین‌روم تعریف نشده"} disabled /><input type="hidden" name="outputWarehouseId" value={injectionOutputWarehouseId} /></label></div><p className="form-hint">با ثبت فرم، مقدار واقعی ماده از انبار مواد اولیه کم و تعداد سالم قطعه با Lot ثبت‌شده به انبار کلین‌روم وارد می‌شود. ضایعات در این مرحله از موجودی خروجی افزوده نمی‌شود.</p></>}
       {formType === "qc" && <><div className="fields three"><label>مرحله کنترل<select value={qcStage} onChange={(event) => { setQcStage(event.target.value as "incoming" | "in-process" | "final"); setQcChecks({}); }}><option value="in-process">کنترل حین تولید</option><option value="incoming">کنترل اقلام ورودی</option><option value="final">کنترل محصول نهایی</option></select></label><label>نتیجه نهایی<select name="result"><option value="pass">تأیید</option><option value="conditional">تأیید مشروط</option><option value="fail">عدم تأیید</option></select></label><label>شماره Lot<input name="materialLot" defaultValue={selectedPlan?.lotNumber} /></label></div><div className="qc-checklist"><div className="qc-checklist-head"><b>چک‌لیست {qcStage === "final" ? "محصول نهایی تروکار 10" : qcStage === "incoming" ? "اقلام ورودی" : "حین تولید تروکار 10"}</b><small>وضعیت همه موارد را قبل از ثبت مشخص کنید.</small></div>{activeQcChecks.map(([key, item, requirement]) => <div className="qc-check-row" key={key}><div><b>{item}</b><small>{requirement}</small></div><select aria-label={`وضعیت ${item}`} value={qcChecks[key] || ""} onChange={(event) => setQcChecks((current) => ({ ...current, [key]: event.target.value }))}><option value="">وضعیت</option><option value="ok">تأیید</option><option value="ng">عدم تأیید</option><option value="na">نامرتبط</option></select></div>)}</div><div className="form-section-head separated"><span>ض</span><div><h3>علت ردیف‌های ردشده</h3><p>اگر نمونه رد شده دارید، جمع این ردیف‌ها باید با تعداد رد برابر باشد.</p></div></div>{qcDefects.map((row, index) => <div className="defect-row" key={index}><select value={row.part} onChange={(event) => setQcDefects((all) => all.map((item, i) => i === index ? { ...item, part: event.target.value } : item))}>{moduleParts.map((part) => <option key={part}>{part}</option>)}</select><input type="number" min="0" value={row.count} onChange={(event) => setQcDefects((all) => all.map((item, i) => i === index ? { ...item, count: Number(event.target.value) } : item))} aria-label={`تعداد رد QC ${index + 1}`} /><select value={row.reason} onChange={(event) => setQcDefects((all) => all.map((item, i) => i === index ? { ...item, reason: event.target.value } : item))}>{scrapReasonOptions.map((reason) => <option key={reason}>{reason}</option>)}</select><button type="button" onClick={() => setQcDefects((all) => all.length > 1 ? all.filter((_, i) => i !== index) : all)} aria-label="حذف ردیف">×</button></div>)}<div className={`form-hint ${qcDefectsReady ? "" : "form-error"}`}>جمع علل رد: {formatNumber(qcDefectTotal)} از {formatNumber(rejected)}</div><button type="button" className="add-row" onClick={() => setQcDefects((all) => [...all, { part: "سایر", count: 0, reason: "سایر" }])}>＋ افزودن علت رد</button></>}
       <div className={`fields ${formType === "production" ? "four" : "three"} numeric-fields workflow-counts`}><label>{formType === "qc" ? "تعداد نمونه" : "تعداد کل"}<input type="number" min="0" value={total} onChange={(event) => setTotal(+event.target.value)} /></label><label className="healthy">{formType === "qc" ? "تعداد قبول" : "تعداد سالم"}<input type="number" min="0" value={accepted} onChange={(event) => setAccepted(+event.target.value)} /></label>{formType === "production" && <label>تعمیری اصلاح‌شده<input type="number" min="0" value={repaired} onChange={(event) => setRepaired(+event.target.value)} /></label>}{formType === "qc" ? <label className="scrap">تعداد رد<input type="number" min="0" value={rejected} onChange={(event) => setRejected(+event.target.value)} /></label> : <label className="scrap">ضایعات<input type="number" min="0" value={scrap} onChange={(event) => setScrap(+event.target.value)} /></label>}</div>
@@ -1350,7 +1386,7 @@ export default function Home() {
   const sidebarGroups = navGroups.map((title) => ({ title, items: visibleNavItems.filter((item) => item.group === title) })).filter((group) => group.items.length > 0);
   const activeView: View = (view === "forms" && !canUseForms) || (view === "module" && !canRecordModule) || (view === "performance" && !canReviewPerformance) ? "dashboard" : view;
 
-  const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} inventoryItems={inventoryItems} transfers={warehouseTransfers} loading={recordsLoading || plansLoading} canRecordModule={canRecordModule} canReviewPerformance={canReviewPerformance} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} onChanged={refreshPlans} />, progress: <ProgressView plans={plans} records={workflowRecords} />, "injection-plan": <InjectionWeeklyView currentUser={currentUser} notices={injectionWeeklyPlans} onChanged={refreshInjectionWeeklyPlans} />, bom: <BomView currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} lines={bomLines} onChanged={refreshCatalog} />, "material-needs": <MaterialNeedsView plans={plans} products={catalogProducts} revisions={bomRevisions} lines={bomLines} items={inventoryItems} onOpenPurchase={() => setView("purchase")} />, warehouse: <WarehouseView currentUser={currentUser} users={users} warehouses={warehouses} items={inventoryItems} movements={inventoryMovements} accesses={warehouseAccesses} permissions={warehousePermissions} onChanged={(data) => { setWarehouses(data.warehouses ?? warehouses); setInventoryItems(data.items ?? inventoryItems); setInventoryMovements(data.movements ?? inventoryMovements); if (data.accesses) setWarehouseAccesses(data.accesses); }} />, transfer: <TransfersView currentUser={currentUser} warehouses={warehouses} items={inventoryItems} transfers={warehouseTransfers} onChanged={async () => { await Promise.all([refreshWarehouseTransfers(), refreshWarehouses()]); }} />, purchase: <PurchaseView currentUser={currentUser} warehouses={warehouses} requests={purchaseRequests} onChanged={async () => { await Promise.all([refreshPurchaseRequests(), refreshWarehouses()]); }} />, forms: <FormsView plans={plans} currentUser={currentUser} records={workflowRecords} products={catalogProducts} revisions={bomRevisions} warehouses={warehouses} items={inventoryItems} onChanged={async () => { await Promise.all([refreshWorkflowRecords(), refreshWarehouses()]); }} />, reports: <ReportsView records={records} plans={plans} workflowRecords={workflowRecords} items={inventoryItems} movements={inventoryMovements} purchaseRequests={purchaseRequests} corrections={formCorrections} currentUser={currentUser} onPlansChanged={refreshPlans} />, performance: <PerformanceReviewView records={records} currentUser={currentUser} onChanged={refreshRecords} />, admin: <UserAdminView users={users} onChanged={setUsers} />, profile: <ProfileView currentUser={currentUser} onChanged={setCurrentUser} /> }[activeView];
+  const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} inventoryItems={inventoryItems} transfers={warehouseTransfers} loading={recordsLoading || plansLoading} canRecordModule={canRecordModule} canReviewPerformance={canReviewPerformance} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} products={catalogProducts} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} onChanged={refreshPlans} />, progress: <ProgressView plans={plans} records={workflowRecords} />, "injection-plan": <InjectionWeeklyView currentUser={currentUser} notices={injectionWeeklyPlans} onChanged={refreshInjectionWeeklyPlans} />, bom: <BomView currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} lines={bomLines} onChanged={refreshCatalog} />, "material-needs": <MaterialNeedsView plans={plans} products={catalogProducts} revisions={bomRevisions} lines={bomLines} items={inventoryItems} onOpenPurchase={() => setView("purchase")} />, warehouse: <WarehouseView currentUser={currentUser} users={users} warehouses={warehouses} items={inventoryItems} movements={inventoryMovements} accesses={warehouseAccesses} permissions={warehousePermissions} onChanged={(data) => { setWarehouses(data.warehouses ?? warehouses); setInventoryItems(data.items ?? inventoryItems); setInventoryMovements(data.movements ?? inventoryMovements); if (data.accesses) setWarehouseAccesses(data.accesses); }} />, transfer: <TransfersView currentUser={currentUser} warehouses={warehouses} items={inventoryItems} transfers={warehouseTransfers} onChanged={async () => { await Promise.all([refreshWarehouseTransfers(), refreshWarehouses()]); }} />, purchase: <PurchaseView currentUser={currentUser} warehouses={warehouses} requests={purchaseRequests} onChanged={async () => { await Promise.all([refreshPurchaseRequests(), refreshWarehouses()]); }} />, forms: <FormsView plans={plans} currentUser={currentUser} records={workflowRecords} products={catalogProducts} revisions={bomRevisions} warehouses={warehouses} items={inventoryItems} onChanged={async () => { await Promise.all([refreshWorkflowRecords(), refreshWarehouses()]); }} />, reports: <ReportsView records={records} plans={plans} workflowRecords={workflowRecords} items={inventoryItems} movements={inventoryMovements} purchaseRequests={purchaseRequests} corrections={formCorrections} currentUser={currentUser} onPlansChanged={refreshPlans} />, performance: <PerformanceReviewView records={records} currentUser={currentUser} onChanged={refreshRecords} />, admin: <UserAdminView users={users} onChanged={setUsers} />, profile: <ProfileView currentUser={currentUser} onChanged={setCurrentUser} /> }[activeView];
   return (
     <main className="app-shell" dir="rtl">
       <aside className={menuOpen ? "sidebar open" : "sidebar"}>

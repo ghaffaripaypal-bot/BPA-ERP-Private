@@ -33,6 +33,19 @@ const createTableSql = `CREATE TABLE IF NOT EXISTS module_records (
 const createDateIndexSql = `CREATE INDEX IF NOT EXISTS idx_module_records_work_date
 ON module_records(work_date, created_at DESC)`;
 
+function effectiveWorkMinutes(startTime: string, endTime: string, downtimeMinutes: number) {
+  const toMinutes = (value: string) => {
+    const match = /^(\d{1,2}):(\d{2})$/.exec(value);
+    if (!match) return null;
+    const hours = Number(match[1]); const minutes = Number(match[2]);
+    return hours >= 0 && hours < 24 && minutes >= 0 && minutes < 60 ? hours * 60 + minutes : null;
+  };
+  const start = toMinutes(startTime); const end = toMinutes(endTime);
+  if (start === null || end === null || start === end) return 0;
+  const elapsed = end > start ? end - start : end + 1440 - start;
+  return Math.max(0, elapsed - Math.max(0, downtimeMinutes));
+}
+
 async function ensureSchema() {
   const d1 = getD1();
   await d1.batch([
@@ -112,12 +125,19 @@ export async function POST(request: Request) {
     const healthyCount = number("healthyCount");
     const repairedCount = number("repairedCount");
     const scrapCount = number("scrapCount");
+    const startTime = text("startTime");
+    const endTime = text("endTime");
+    const downtimeMinutes = number("downtimeMinutes");
+    const actualMinutes = effectiveWorkMinutes(startTime, endTime, downtimeMinutes);
 
-    if (!text("moduleName") || !text("operatorName") || totalCount <= 0) {
-      return Response.json({ error: "نام ماژول، اپراتور و تعداد کل الزامی است." }, { status: 400 });
+    if (!text("productName") || !text("moduleName") || !text("operatorName") || totalCount <= 0) {
+      return Response.json({ error: "محصول، نام ماژول، اپراتور و تعداد کل الزامی است." }, { status: 400 });
     }
     if (healthyCount + repairedCount + scrapCount !== totalCount) {
       return Response.json({ error: "جمع سالم، تعمیری اصلاح‌شده و ضایعات باید با تعداد کل برابر باشد." }, { status: 400 });
+    }
+    if (!startTime || !endTime || actualMinutes <= 0) {
+      return Response.json({ error: "ساعت شروع، پایان و مدت توقف باید کارکرد مفید بیشتر از صفر ایجاد کنند." }, { status: 400 });
     }
 
     if (!roleAllowsModuleRecord(user)) return Response.json({ error: "ثبت آمار ماژول فقط برای مسئولان تولید و بسته‌بندی فعال است؛ مدیر تولید فقط گزارش‌ها را مشاهده می‌کند." }, { status: 403 });
@@ -141,10 +161,10 @@ export async function POST(request: Request) {
       healthyCount,
       repairedCount,
       scrapCount,
-      text("startTime"),
-      text("endTime"),
-      number("actualMinutes"),
-      number("downtimeMinutes"),
+      startTime,
+      endTime,
+      actualMinutes,
+      downtimeMinutes,
       text("downtimeReason"),
       JSON.stringify(payload.scrapDetails ?? []),
       number("performanceMinPerHour"),
