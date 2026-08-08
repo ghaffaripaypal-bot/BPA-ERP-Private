@@ -41,7 +41,7 @@ type FactoryUser = {
 type ApiToken = { id: string; label: string; prefix: string; lastUsedAt: string; createdAt: string };
 
 type Warehouse = { id: string; code: string; name: string; warehouseType: string; keeperUserId: string; keeperName: string; isActive: number | boolean };
-type InventoryItem = { id: string; warehouseId: string; itemName: string; itemCategory: string; unit: string; supplier: string; lotNumber: string; currentQty: number; minQty: number; reorderQty: number; lastMovementAt: string };
+type InventoryItem = { id: string; warehouseId: string; itemName: string; barcode: string; itemCategory: string; unit: string; supplier: string; lotNumber: string; currentQty: number; minQty: number; reorderQty: number; lastMovementAt: string };
 type InventoryMovement = { id: string; movementType: "in" | "out" | "return" | "initial_import"; warehouseId: string; warehouseName: string; itemId: string; itemName: string; unit: string; quantity: number; supplier: string; lotNumber: string; movementDate: string; requesterName: string; delivererName: string; keeperName: string; referenceNo: string; notes: string; createdByName: string; createdAt: string };
 type WarehousePermissions = { canManage: boolean; canMove: boolean };
 type WarehouseAccess = { warehouseId: string; userId: string; canView: number | boolean; canRecord: number | boolean; canEdit: number | boolean; canApprove: number | boolean; updatedAt?: string };
@@ -1119,7 +1119,7 @@ function WarehouseView({ currentUser, users, warehouses, items, movements, acces
       const rows = data.slice(1).map((row) => headers.map((_, index) => String(row[index] ?? "").trim())).filter((row) => row.some(Boolean));
       if (!headers.length || !rows.length) throw new Error("فایل Excel دارای سطر عنوان و داده قابل خواندن نیست.");
       setFileHeaders(headers); setFileRows(rows);
-      setImportMap({ itemName: columnIndex(headers, ["نام کالا", "کالا", "شرح", "قطعه", "item"]), quantity: columnIndex(headers, ["موجودی", "مقدار", "تعداد", "وزن", "qty"]), unit: columnIndex(headers, ["واحد", "unit"]), lotNumber: columnIndex(headers, ["لات", "lot"]), supplier: columnIndex(headers, ["تامین", "تأمین", "supplier"]) });
+      setImportMap({ itemName: columnIndex(headers, ["نام کالا", "کالا", "شرح", "قطعه", "item"]), barcode: columnIndex(headers, ["بارکد", "barcode", "کد کالا", "item code"]), quantity: columnIndex(headers, ["موجودی", "مقدار", "تعداد", "وزن", "qty"]), unit: columnIndex(headers, ["واحد", "unit"]), lotNumber: columnIndex(headers, ["لات", "lot"]), supplier: columnIndex(headers, ["تامین", "تأمین", "supplier"]) });
     } catch (error) { setFileHeaders([]); setFileRows([]); setMovementError(error instanceof Error ? error.message : "خواندن فایل Excel انجام نشد."); }
   };
 
@@ -1127,10 +1127,11 @@ function WarehouseView({ currentUser, users, warehouses, items, movements, acces
   const normalizedImportRows = fileRows.map((row) => ({
     itemName: importMap.itemName >= 0 ? row[importMap.itemName] : "",
     quantity: importMap.quantity >= 0 ? normalizeNumber(row[importMap.quantity]) : 0,
+    barcode: importMap.barcode >= 0 ? row[importMap.barcode] : "",
     unit: importMap.unit >= 0 ? row[importMap.unit] : "عدد",
     lotNumber: importMap.lotNumber >= 0 ? row[importMap.lotNumber] : "",
     supplier: importMap.supplier >= 0 ? row[importMap.supplier] : "",
-  })).filter((row) => row.itemName && row.quantity > 0);
+  })).filter((row) => row.itemName && importMap.quantity >= 0 && Number.isFinite(row.quantity) && row.quantity >= 0);
 
   const importInitial = async () => {
     setMovementError(""); setMessage("");

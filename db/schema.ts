@@ -140,6 +140,7 @@ export const inventoryItems = sqliteTable("inventory_items", {
   id: text("id").primaryKey(),
   warehouseId: text("warehouse_id").notNull(),
   itemName: text("item_name").notNull(),
+  barcode: text("barcode").notNull().default(""),
   itemCategory: text("item_category").notNull().default(""),
   unit: text("unit").notNull().default("عدد"),
   supplier: text("supplier").notNull().default(""),

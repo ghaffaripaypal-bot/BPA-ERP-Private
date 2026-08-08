@@ -1,0 +1,1 @@
+ALTER TABLE `inventory_items` ADD `barcode` text DEFAULT '' NOT NULL;

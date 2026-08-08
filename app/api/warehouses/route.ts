@@ -4,7 +4,7 @@ import { AuthUser, requireSessionUser } from "../../../db/auth";
 const selectWarehouses = `SELECT id, code, name, warehouse_type as warehouseType,
   keeper_user_id as keeperUserId, keeper_name as keeperName, is_active as isActive,
   created_by_user_id as createdByUserId, created_at as createdAt FROM warehouses`;
-const selectItems = `SELECT id, warehouse_id as warehouseId, item_name as itemName,
+const selectItems = `SELECT id, warehouse_id as warehouseId, item_name as itemName, barcode,
   item_category as itemCategory, unit, supplier, lot_number as lotNumber,
   current_qty as currentQty, min_qty as minQty, reorder_qty as reorderQty, last_movement_at as lastMovementAt,
   created_at as createdAt FROM inventory_items`;
@@ -41,7 +41,7 @@ async function ensureSchema() {
       created_by_user_id TEXT NOT NULL DEFAULT 'system', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`),
     d1.prepare(`CREATE TABLE IF NOT EXISTS inventory_items (
-      id TEXT PRIMARY KEY NOT NULL, warehouse_id TEXT NOT NULL, item_name TEXT NOT NULL,
+      id TEXT PRIMARY KEY NOT NULL, warehouse_id TEXT NOT NULL, item_name TEXT NOT NULL, barcode TEXT NOT NULL DEFAULT '',
       item_category TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT 'عدد', supplier TEXT NOT NULL DEFAULT '',
       lot_number TEXT NOT NULL DEFAULT '', current_qty REAL NOT NULL DEFAULT 0, min_qty REAL NOT NULL DEFAULT 0, reorder_qty REAL NOT NULL DEFAULT 0,
       last_movement_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -67,6 +67,10 @@ async function ensureSchema() {
     )`),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_warehouse_user_access_warehouse_user ON warehouse_user_access(warehouse_id, user_id)"),
   ]);
+  const itemColumns = await d1.prepare("PRAGMA table_info(inventory_items)").all<{ name: string }>();
+  if (!itemColumns.results.some((column) => column.name === "barcode")) {
+    await d1.prepare("ALTER TABLE inventory_items ADD COLUMN barcode TEXT NOT NULL DEFAULT ''").run();
+  }
   const count = await d1.prepare("SELECT count(*) as total FROM warehouses").first<{ total: number }>();
   if (!Number(count?.total)) {
     await d1.batch(defaultWarehouses.map(([code, name, type]) => d1.prepare(`INSERT INTO warehouses
@@ -231,7 +235,7 @@ export async function POST(request: Request) {
       const rows = Array.isArray(payload.rows) ? payload.rows : [];
       const movementDate = text(payload, "movementDate");
       if (!warehouseId || !movementDate || !rows.length) return Response.json({ error: "انبار، تاریخ و حداقل یک ردیف معتبر الزامی است." }, { status: 400 });
-      if (rows.length > 500) return Response.json({ error: "در هر ورود اولیه حداکثر ۵۰۰ ردیف قابل ثبت است." }, { status: 400 });
+      if (rows.length > 1000) return Response.json({ error: "در هر ورود اولیه حداکثر ۱۰۰۰ ردیف قابل ثبت است." }, { status: 400 });
       const warehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE id = ? AND is_active = 1").bind(warehouseId).first<{ id: string; keeperUserId: string; keeperName: string }>();
       if (!warehouse) return Response.json({ error: "انبار فعال پیدا نشد." }, { status: 404 });
       const existing = await d1.prepare("SELECT count(*) as total FROM inventory_items WHERE warehouse_id = ?").bind(warehouseId).first<{ total: number }>();
@@ -243,26 +247,26 @@ export async function POST(request: Request) {
         const row = rawRow as Record<string, unknown>;
         const itemName = text(row, "itemName");
         const quantity = amount(row, "quantity");
-        if (!itemName || quantity <= 0) continue;
+        if (!itemName || quantity < 0) continue;
         const itemId = `ITEM-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
         const unit = text(row, "unit") || "عدد";
         const supplier = text(row, "supplier");
         const lot = text(row, "lotNumber");
-        statements.push(
-          d1.prepare(`INSERT INTO inventory_items (id, warehouse_id, item_name, item_category, unit, supplier, lot_number, current_qty, min_qty, last_movement_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`).bind(itemId, warehouseId, itemName, text(row, "itemCategory"), unit, supplier, lot, quantity, movementDate),
-          d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, supplier, lot_number, movement_date,
+        statements.push(d1.prepare(`INSERT INTO inventory_items (id, warehouse_id, item_name, barcode, item_category, unit, supplier, lot_number, current_qty, min_qty, last_movement_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`).bind(itemId, warehouseId, itemName, text(row, "barcode"), text(row, "itemCategory"), unit, supplier, lot, quantity, movementDate));
+        if (quantity > 0) statements.push(d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, supplier, lot_number, movement_date,
             requester_user_id, requester_name, deliverer_user_id, deliverer_name, keeper_user_id, keeper_name, reference_no, notes, created_by_user_id, created_by_name)
             VALUES (?, 'initial_import', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
             `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`, warehouseId, itemId, itemName, unit, quantity, supplier, lot, movementDate,
             user.id, user.displayName, user.id, user.displayName, warehouse.keeperUserId || user.id, warehouse.keeperName || user.displayName,
             referenceNo, "ورود اولیه از Excel", user.id, user.displayName,
-          ),
-        );
+          ));
         accepted++;
       }
       if (!accepted) return Response.json({ error: "هیچ ردیف معتبر دارای نام کالا و مقدار بیشتر از صفر پیدا نشد." }, { status: 400 });
-      await d1.batch(statements);
+      for (let start = 0; start < statements.length; start += 100) {
+        await d1.batch(statements.slice(start, start + 100));
+      }
       return Response.json({ ...(await readData(d1, user)), imported: accepted, referenceNo }, { status: 201 });
     }
 
