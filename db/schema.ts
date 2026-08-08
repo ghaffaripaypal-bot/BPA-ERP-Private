@@ -32,8 +32,18 @@ export const factoryUsers = sqliteTable("factory_users", {
   displayName: text("display_name").notNull(),
   roleTitle: text("role_title").notNull(),
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  pinHash: text("pin_hash").notNull().default(""),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
+
+export const appSessions = sqliteTable("app_sessions", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  expiresAt: text("expires_at").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_app_sessions_expiry").on(table.expiresAt),
+]);
 
 export const productionPlans = sqliteTable("production_plans", {
   id: text("id").primaryKey(),
@@ -67,6 +77,7 @@ export const workflowRecords = sqliteTable("workflow_records", {
   machineCode: text("machine_code").notNull().default(""),
   moldCode: text("mold_code").notNull().default(""),
   materialName: text("material_name").notNull().default(""),
+  colorName: text("color_name").notNull().default(""),
   materialLot: text("material_lot").notNull().default(""),
   qcStage: text("qc_stage").notNull().default(""),
   plannedCount: integer("planned_count").notNull().default(0),
@@ -80,6 +91,7 @@ export const workflowRecords = sqliteTable("workflow_records", {
   startTime: text("start_time").notNull().default(""),
   endTime: text("end_time").notNull().default(""),
   result: text("result").notNull().default(""),
+  inspectionDetails: text("inspection_details").notNull().default("[]"),
   notes: text("notes").notNull().default(""),
   createdByUserId: text("created_by_user_id").notNull(),
   createdByName: text("created_by_name").notNull(),

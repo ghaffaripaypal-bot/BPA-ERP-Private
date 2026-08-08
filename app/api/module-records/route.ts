@@ -1,5 +1,6 @@
 import { getD1 } from "../../../db";
 import { env } from "cloudflare:workers";
+import { isProductionManager, requireSessionUser } from "../../../db/auth";
 
 const createTableSql = `CREATE TABLE IF NOT EXISTS module_records (
   id TEXT PRIMARY KEY NOT NULL,
@@ -40,8 +41,9 @@ async function ensureSchema() {
   return d1;
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    await requireSessionUser(request);
     const d1 = await ensureSchema();
     const records = await d1.prepare(`SELECT
       id, work_date as workDate, operator_user_id as operatorUserId, operator_name as operatorName, shift,
@@ -55,6 +57,7 @@ export async function GET() {
 
     return Response.json({ records: records.results });
   } catch (error) {
+    if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json(
       { error: error instanceof Error ? error.message : "خطا در دریافت ثبت‌ها" },
       { status: 500 },
@@ -64,8 +67,10 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    const user = await requireSessionUser(request);
     const payload = (await request.json()) as Record<string, unknown>;
     if (payload.action === "reset-test-data") {
+      if (!isProductionManager(user)) return Response.json({ error: "فقط مدیر تولید امکان پاک‌سازی دارد." }, { status: 403 });
       return resetModuleRecords(String(payload.resetKey ?? ""));
     }
 
@@ -83,6 +88,7 @@ export async function POST(request: Request) {
       return Response.json({ error: "جمع سالم، تعمیری اصلاح‌شده و ضایعات باید با تعداد کل برابر باشد." }, { status: 400 });
     }
 
+    if (!isProductionManager(user)) return Response.json({ error: "ثبت آمار ماژول فقط برای مدیر تولید فعال است." }, { status: 403 });
     const id = `MOD-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
     const d1 = await ensureSchema();
     await d1.prepare(`INSERT INTO module_records (
@@ -92,8 +98,8 @@ export async function POST(request: Request) {
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
       id,
       text("workDate") || new Date().toISOString().slice(0, 10),
-      text("operatorUserId"),
-      text("operatorName"),
+      user.id,
+      user.displayName,
       text("shift") || "1",
       text("moduleName"),
       text("productName") || "تروکار 10D",
@@ -114,6 +120,7 @@ export async function POST(request: Request) {
     const record = await d1.prepare("SELECT * FROM module_records WHERE id = ?").bind(id).first();
     return Response.json({ record }, { status: 201 });
   } catch (error) {
+    if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json(
       { error: error instanceof Error ? error.message : "خطا در ثبت فرم" },
       { status: 500 },

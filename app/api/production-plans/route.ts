@@ -1,4 +1,5 @@
 import { getD1 } from "../../../db";
+import { isProductionManager, requireSessionUser } from "../../../db/auth";
 
 const createTableSql = `CREATE TABLE IF NOT EXISTS production_plans (
   id TEXT PRIMARY KEY NOT NULL,
@@ -35,12 +36,14 @@ const selectFields = `SELECT id, plan_code as planCode, plan_month as planMonth,
   created_by_user_id as createdByUserId, created_by_name as createdByName,
   created_at as createdAt FROM production_plans`;
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    await requireSessionUser(request);
     const d1 = await ensureSchema();
     const plans = await d1.prepare(`${selectFields} ORDER BY created_at DESC`).all();
     return Response.json({ plans: plans.results });
   } catch (error) {
+    if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json(
       { error: error instanceof Error ? error.message : "خطا در دریافت برنامه‌های تولید" },
       { status: 500 },
@@ -50,6 +53,8 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    const user = await requireSessionUser(request);
+    if (!isProductionManager(user)) return Response.json({ error: "ثبت و ویرایش برنامه تولید فقط برای مدیر تولید فعال است." }, { status: 403 });
     const payload = (await request.json()) as Record<string, unknown>;
     const text = (key: string) => String(payload[key] ?? "").trim();
     const d1 = await ensureSchema();
@@ -106,13 +111,14 @@ export async function POST(request: Request) {
       text("lotNumber"),
       text("priority") || "normal",
       text("notes"),
-      text("createdByUserId"),
-      text("createdByName"),
+      user.id,
+      user.displayName,
     ).run();
 
     const plan = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
     return Response.json({ plan }, { status: 201 });
   } catch (error) {
+    if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json(
       { error: error instanceof Error ? error.message : "خطا در ثبت برنامه تولید" },
       { status: 500 },

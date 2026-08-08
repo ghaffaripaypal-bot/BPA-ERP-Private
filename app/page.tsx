@@ -61,6 +61,7 @@ type WorkflowRecord = {
   machineCode: string;
   moldCode: string;
   materialName: string;
+  colorName: string;
   materialLot: string;
   qcStage: string;
   plannedCount: number;
@@ -74,6 +75,7 @@ type WorkflowRecord = {
   startTime: string;
   endTime: string;
   result: string;
+  inspectionDetails: string;
   notes: string;
   createdByName: string;
   createdAt: string;
@@ -99,6 +101,40 @@ const modules = [
   "پرس التراسونیک سایز ۱۰ – ولو ۴ تکه",
   "بسته‌بندی اولیه 10D در کلین‌روم",
 ];
+
+const moldOptions = [
+  ["TM01", "آپرکپ"], ["TM02", "U"], ["TM03", "H"], ["TM04", "کلید"], ["TM05", "محافظ شفت"],
+  ["TM06", "در آپرکپ"], ["TM07", "در کانولا ۵"], ["TM08", "محافظ تیغ"], ["TM09", "التراسونیک بالا"],
+  ["TM10", "هولدر سیلیکون"], ["TM11", "ناخنی"], ["TM12", "التراسونیک پایین"], ["TM13", "در کانولا ۱۰/۱۲"],
+  ["TM14", "قفل کانولا"], ["TM15", "کانولا ۵"], ["TM16", "کانولا ۱۰"], ["TM17", "کانولا ۱۲"],
+  ["TM18", "شیر"], ["TM19", "مغزی شیر"], ["TM20", "هولدر کانولا"], ["TM22", "پین و شفت"],
+] as const;
+
+const injectionMaterials = ["پلی‌کربنات PC 121R", "ABS 757K", "POM Customized", "LDPE MG70", "PP 340R", "PPA HTN51", "PEI 2110", "PEI 2200", "LCP 22H03", "TPE"];
+const colorOptions = ["بدون رنگ", "پیگمنت آبی", "پیگمنت قرمز", "پیگمنت مشکی", "پیگمنت بنفش", "پیگمنت سفید", "پیگمنت نارنجی", "پیگمنت طلایی", "مستربچ آبی", "مستربچ قرمز", "مستربچ مشکی", "مستربچ بنفش", "مستربچ سفید", "مستربچ نارنجی", "مستربچ طلایی", "مستربچ سبز", "مستربچ زرد"];
+
+const qcChecklist = {
+  incoming: [
+    ["visual", "ظاهر و سلامت بسته‌بندی", "عدم پارگی، آلودگی یا صدمه ظاهری"],
+    ["identity", "مشخصات کالا و Lot", "تطابق نام، کد، Lot و تعداد با مدارک ورودی"],
+    ["quantity", "تعداد / وزن دریافتی", "مطابق مقدار اعلام‌شده و واحد اندازه‌گیری"],
+    ["test", "آزمون یا ابزار کنترلی", "طبق پروتکل مورد تأیید QC"],
+  ],
+  "in-process": [
+    ["ultrasonic", "پرس التراسونیک ۴تکه و ناخنی", "جوش صحیح، بدون له‌شدگی قطعات یا سیلیکون و بدون فرورفتگی ناخواسته"],
+    ["cannula", "کانولا و قفل کانولا", "مونتاژ صحیح، سلامت ظاهری و عملکرد صحیح"],
+    ["valve", "ولو / اجزای سیلیکونی", "قرارگیری صحیح، نبود آسیب و عملکرد قابل قبول"],
+    ["appearance", "کنترل ظاهری قطعه", "بدون پلیسه، آلودگی، ترک یا تغییر شکل"],
+  ],
+  final: [
+    ["secondary-pack", "بسته‌بندی ثانویه", "چیدمان صحیح ۶ عدد تایوک در جعبه و سلامت جعبه"],
+    ["box-label", "برچسب کف جعبه", "نصب صحیح و خوانا بودن اطلاعات چاپ‌شده"],
+    ["box-weight", "وزن جعبه تکمیل‌شده سایز ۱۰", "۸۴۰ ± ۲۰ گرم"],
+    ["master-carton", "کارتن مادر", "سالم، تمیز و دارای برچسب و برچسب تعیین سایز صحیح"],
+    ["carton-count", "تعداد جعبه در کارتن مادر", "۱۲ عدد جعبه"],
+    ["sterile", "چک استریل", "ارسال به آزمایشگاه برای آزمون صحه‌گذاری استریل"],
+  ],
+} as const;
 
 const formatNumber = (value: number) => new Intl.NumberFormat("fa-IR").format(value || 0);
 
@@ -197,17 +233,25 @@ function JalaliDatePicker({ label, name, defaultValue }: { label: string; name: 
   return <label className="jalali-field"><span>{label}</span><div className="jalali-picker"><input name={name} value={value} readOnly onClick={() => setOpen(!open)} aria-label={`${label} شمسی`} /><button type="button" className="calendar-trigger" onClick={() => setOpen(!open)}>▦</button>{open && <div className="calendar-popover"><div className="calendar-head"><button type="button" onClick={() => changeMonth(1)}>‹</button><b>{jalaliMonths[viewMonth - 1]} {formatNumber(viewYear)}</b><button type="button" onClick={() => changeMonth(-1)}>›</button></div><div className="calendar-week">{jalaliWeekdays.map((day) => <span key={day}>{day}</span>)}</div><div className="calendar-days">{Array.from({ length: startOffset }).map((_, index) => <i key={`blank-${index}`} />)}{Array.from({ length: daysInMonth }, (_, index) => index + 1).map((day) => { const dateValue = `${viewYear}/${String(viewMonth).padStart(2, "0")}/${String(day).padStart(2, "0")}`; return <button type="button" className={dateValue === value ? "selected" : dateValue === todayValue ? "today" : ""} key={day} onClick={() => selectDate(day)}>{formatNumber(day)}</button>; })}</div><button type="button" className="calendar-today" onClick={goToday}>امروز · {todayValue}</button></div>}</div></label>;
 }
 
-function Login({ users, loading, onLogin }: { users: FactoryUser[]; loading: boolean; onLogin: (user: FactoryUser) => void }) {
+function Login({ users, loading, onLogin }: { users: FactoryUser[]; loading: boolean; onLogin: (user: FactoryUser, pin: string) => Promise<string | null> }) {
   const [selectedId, setSelectedId] = useState("");
+  const [pin, setPin] = useState("");
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const selectedUser = users.find((user) => user.id === selectedId) ?? users[0];
 
   useEffect(() => {
     if (!selectedId && users.length) setSelectedId(users[0].id);
   }, [selectedId, users]);
 
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (selectedUser) onLogin(selectedUser);
+    if (!selectedUser) return;
+    setSubmitting(true);
+    setError("");
+    const loginError = await onLogin(selectedUser, pin);
+    if (loginError) setError(loginError);
+    setSubmitting(false);
   };
 
   return (
@@ -237,10 +281,12 @@ function Login({ users, loading, onLogin }: { users: FactoryUser[]; loading: boo
           <p className="muted">کاربر خود را انتخاب کنید؛ صفحه شروع و فرم روزانه متناسب با نقش او باز می‌شود.</p>
           <form onSubmit={submit}>
             <label>نام کاربر<select value={selectedId} onChange={(event) => setSelectedId(event.target.value)} disabled={loading || !users.length}><option value="">{loading ? "در حال دریافت کاربران…" : "انتخاب کاربر"}</option>{users.map((user) => <option key={user.id} value={user.id}>{user.displayName} — {user.roleTitle}</option>)}</select></label>
+            <label>PIN ورود<input type="password" inputMode="numeric" autoComplete="current-password" value={pin} onChange={(event) => setPin(event.target.value)} placeholder="۶ رقم" minLength={6} maxLength={12} required /></label>
             {selectedUser && <div className="selected-user"><span>{selectedUser.displayName.slice(0, 1)}</span><div><b>{selectedUser.displayName}</b><small>{selectedUser.roleTitle}</small><em>@{selectedUser.username}</em></div><i>دسترسی کامل موقت</i></div>}
-            <button className="primary login-button" type="submit" disabled={!selectedUser}>ورود به سامانه <span>←</span></button>
+            {error && <div className="form-error">{error}</div>}
+            <button className="primary login-button" type="submit" disabled={!selectedUser || pin.length < 6 || submitting}>{submitting ? "در حال ورود…" : <>ورود به سامانه <span>←</span></>}</button>
           </form>
-          <p className="demo-note">انتخاب کاربر و ثبت نام او روی فرم فعال است؛ رمز عبور و محدودیت دسترسی در مرحله بعد اضافه می‌شود.</p>
+          <p className="demo-note">برای هر کاربر PIN لازم است؛ سطح دسترسی فرم‌ها مطابق نقش او اعمال می‌شود.</p>
         </div>
       </section>
     </main>
@@ -573,12 +619,16 @@ function FormsView({ plans, currentUser, records, onChanged }: { plans: Producti
   const [repaired, setRepaired] = useState(0);
   const [scrap, setScrap] = useState(0);
   const [rejected, setRejected] = useState(0);
+  const [qcStage, setQcStage] = useState<"incoming" | "in-process" | "final">("in-process");
+  const [qcChecks, setQcChecks] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [savedId, setSavedId] = useState("");
   const selectedPlan = plans.find((plan) => plan.id === selectedPlanId) || plans[0];
   const workOrderCode = selectedPlan ? `WO-${selectedPlan.planCode}` : "—";
   const labels = { production: "تولید و مونتاژ", injection: "تزریق", qc: "کنترل کیفیت" };
+  const activeQcChecks = qcChecklist[qcStage];
+  const qcReady = formType !== "qc" || activeQcChecks.every(([key]) => Boolean(qcChecks[key]));
   const isManager = currentUser.roleTitle.includes("مدیر تولید");
   const visibleRecords = records.filter((record) => allowedFormTypes.includes(record.formType));
 
@@ -598,7 +648,7 @@ function FormsView({ plans, currentUser, records, onChanged }: { plans: Producti
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!allowedFormTypes.includes(formType) || !selectedPlan || !balanced || total <= 0) return;
+    if (!allowedFormTypes.includes(formType) || !selectedPlan || !balanced || total <= 0 || !qcReady) return;
     const form = new FormData(event.currentTarget);
     setSaving(true); setError("");
     try {
@@ -609,11 +659,11 @@ function FormsView({ plans, currentUser, records, onChanged }: { plans: Producti
           formType, planId: selectedPlan.id, planCode: selectedPlan.planCode, workOrderCode,
           productName: "تروکار 10D", workDate: form.get("workDate"), shift: form.get("shift"),
           moduleName: form.get("moduleName"), machineCode: form.get("machineCode"), moldCode: form.get("moldCode"),
-          materialName: form.get("materialName"), materialLot: form.get("materialLot"), qcStage: form.get("qcStage"),
+          materialName: form.get("materialName"), colorName: form.get("colorName"), materialLot: form.get("materialLot"), qcStage,
           plannedCount: form.get("plannedCount"), totalCount: total, acceptedCount: accepted,
           repairedCount: repaired, scrapCount: scrap, rejectedCount: rejected,
           cycleSeconds: form.get("cycleSeconds"), materialKg: form.get("materialKg"),
-          startTime: form.get("startTime"), endTime: form.get("endTime"), result: form.get("result"), notes: form.get("notes"),
+          startTime: form.get("startTime"), endTime: form.get("endTime"), result: form.get("result"), inspectionDetails: JSON.stringify(activeQcChecks.map(([key, item, requirement]) => ({ key, item, requirement, status: qcChecks[key] || "" }))), notes: form.get("notes"),
           createdByUserId: currentUser.id, createdByName: currentUser.displayName,
         }),
       });
@@ -641,11 +691,11 @@ function FormsView({ plans, currentUser, records, onChanged }: { plans: Producti
       <div className="workflow-link-strip"><div><span>برنامه تولید</span><b>{selectedPlan?.planCode}</b></div><div><span>محصول</span><b>تروکار 10D</b></div><div><span>دستور تولید</span><b>{workOrderCode}</b></div></div>
       <div className="fields three"><label>برنامه مرتبط<select value={selectedPlanId} onChange={(event) => setSelectedPlanId(event.target.value)}>{plans.map((plan) => <option value={plan.id} key={plan.id}>{plan.planCode} · {plan.planMonth} · {formatNumber(plan.targetCount)} عدد</option>)}</select></label><JalaliDatePicker label="تاریخ" name="workDate" defaultValue={toJalaliString(new Date())} /><label>شیفت<select name="shift" defaultValue="1"><option value="1">شیفت ۱ · ۰۷ تا ۱۷</option></select></label></div>
       {formType === "production" && <><div className="fields three"><label>ماژول<select name="moduleName" defaultValue={modules[0]}>{modules.map((item) => <option key={item}>{item}</option>)}</select></label><label>هدف روزانه<input name="plannedCount" type="number" min="0" placeholder="تعداد برنامه امروز" /></label><label>بازه کار<div className="inline-inputs"><input name="startTime" type="time" defaultValue="07:00" /><input name="endTime" type="time" defaultValue="17:00" /></div></label></div></>}
-      {formType === "injection" && <><div className="fields three"><label>دستگاه<select name="machineCode"><option>60 تن</option><option>120-1</option><option>120-2</option></select></label><label>کد قالب<input name="moldCode" placeholder="کد یا شماره قالب" required /></label><label>هدف تزریق<input name="plannedCount" type="number" min="0" placeholder="تعداد برنامه امروز" /></label></div><div className="fields four"><label>ماده اولیه<input name="materialName" defaultValue="پلی‌کربنات" /></label><label>Lot ماده<input name="materialLot" required /></label><label>سیکل تزریق (ثانیه)<input name="cycleSeconds" type="number" min="0" step="0.1" /></label><label>مصرف ماده (kg)<input name="materialKg" type="number" min="0" step="0.001" /></label></div></>}
-      {formType === "qc" && <div className="fields three"><label>مرحله کنترل<select name="qcStage"><option value="in-process">کنترل حین تولید</option><option value="incoming">کنترل اقلام ورودی</option><option value="final">کنترل محصول نهایی</option></select></label><label>نتیجه نهایی<select name="result"><option value="pass">تأیید</option><option value="conditional">تأیید مشروط</option><option value="fail">عدم تأیید</option></select></label><label>شماره Lot<input name="materialLot" defaultValue={selectedPlan?.lotNumber} /></label></div>}
+      {formType === "injection" && <><div className="fields three"><label>دستگاه<select name="machineCode"><option>60 تن</option><option>120-1</option><option>120-2</option></select></label><label>قالب / قطعه<select name="moldCode" required><option value="">انتخاب قالب</option>{moldOptions.map(([code, name]) => <option key={code} value={code}>{code} — {name}</option>)}</select></label><label>هدف تزریق<input name="plannedCount" type="number" min="0" placeholder="تعداد برنامه امروز" /></label></div><div className="fields four"><label>ماده اولیه<select name="materialName" defaultValue="پلی‌کربنات PC 121R">{injectionMaterials.map((item) => <option key={item}>{item}</option>)}</select></label><label>رنگ / مستربچ<select name="colorName" defaultValue="بدون رنگ">{colorOptions.map((item) => <option key={item}>{item}</option>)}</select></label><label>Lot ماده<input name="materialLot" required /></label><label>سیکل تزریق (ثانیه)<input name="cycleSeconds" type="number" min="0" step="0.1" /></label></div><div className="fields two"><label>مصرف ماده (kg)<input name="materialKg" type="number" min="0" step="0.001" /></label><p className="form-hint">ماشین، ماده، رنگ و زمان استاندارد هر قالب پس از دریافت جدول تنظیمات قالب‌ها خودکار می‌شود.</p></div></>}
+      {formType === "qc" && <><div className="fields three"><label>مرحله کنترل<select value={qcStage} onChange={(event) => { setQcStage(event.target.value as "incoming" | "in-process" | "final"); setQcChecks({}); }}><option value="in-process">کنترل حین تولید</option><option value="incoming">کنترل اقلام ورودی</option><option value="final">کنترل محصول نهایی</option></select></label><label>نتیجه نهایی<select name="result"><option value="pass">تأیید</option><option value="conditional">تأیید مشروط</option><option value="fail">عدم تأیید</option></select></label><label>شماره Lot<input name="materialLot" defaultValue={selectedPlan?.lotNumber} /></label></div><div className="qc-checklist"><div className="qc-checklist-head"><b>چک‌لیست {qcStage === "final" ? "محصول نهایی تروکار 10" : qcStage === "incoming" ? "اقلام ورودی" : "حین تولید تروکار 10"}</b><small>وضعیت همه موارد را قبل از ثبت مشخص کنید.</small></div>{activeQcChecks.map(([key, item, requirement]) => <div className="qc-check-row" key={key}><div><b>{item}</b><small>{requirement}</small></div><select aria-label={`وضعیت ${item}`} value={qcChecks[key] || ""} onChange={(event) => setQcChecks((current) => ({ ...current, [key]: event.target.value }))}><option value="">وضعیت</option><option value="ok">تأیید</option><option value="ng">عدم تأیید</option><option value="na">نامرتبط</option></select></div>)}</div></>}
       <div className={`fields ${formType === "production" ? "four" : "three"} numeric-fields workflow-counts`}><label>{formType === "qc" ? "تعداد نمونه" : "تعداد کل"}<input type="number" min="0" value={total} onChange={(event) => setTotal(+event.target.value)} /></label><label className="healthy">{formType === "qc" ? "تعداد قبول" : "تعداد سالم"}<input type="number" min="0" value={accepted} onChange={(event) => setAccepted(+event.target.value)} /></label>{formType === "production" && <label>تعمیری اصلاح‌شده<input type="number" min="0" value={repaired} onChange={(event) => setRepaired(+event.target.value)} /></label>}{formType === "qc" ? <label className="scrap">تعداد رد<input type="number" min="0" value={rejected} onChange={(event) => setRejected(+event.target.value)} /></label> : <label className="scrap">ضایعات<input type="number" min="0" value={scrap} onChange={(event) => setScrap(+event.target.value)} /></label>}</div>
       <div className={`balance-check ${balanced && total > 0 ? "ok" : "bad"}`}><span>{balanced && total > 0 ? "✓" : "!"}</span><div><b>{balanced && total > 0 ? "تراز تعداد صحیح است" : "جمع مقادیر با تعداد کل برابر نیست"}</b><small>{formType === "production" ? "سالم + تعمیری + ضایعات" : formType === "injection" ? "سالم + ضایعات" : "قبول + رد"} = {formatNumber(formType === "production" ? accepted + repaired + scrap : formType === "injection" ? accepted + scrap : accepted + rejected)}</small></div></div>
-      <label className="full-field note-field">توضیحات<textarea name="notes" placeholder="توقف، مغایرت، اقدام اصلاحی یا توضیح تکمیلی…" /></label>{error && <div className="form-error">{error}</div>}<div className="form-actions"><button className="primary" type="submit" disabled={saving || !balanced || total <= 0}>{saving ? "در حال ذخیره…" : `ثبت نهایی فرم ${labels[formType]}`}</button></div>
+      <label className="full-field note-field">توضیحات<textarea name="notes" placeholder="توقف، مغایرت، اقدام اصلاحی یا توضیح تکمیلی…" /></label>{formType === "qc" && !qcReady && <div className="form-hint">برای ثبت فرم QC، وضعیت همه ردیف‌های چک‌لیست را مشخص کنید.</div>}{error && <div className="form-error">{error}</div>}<div className="form-actions"><button className="primary" type="submit" disabled={saving || !balanced || total <= 0 || !qcReady}>{saving ? "در حال ذخیره…" : `ثبت نهایی فرم ${labels[formType]}`}</button></div>
     </form>}
     <article className="panel table-panel workflow-history"><div className="panel-head"><div><h3>سوابق فرم‌های قابل مشاهده</h3><p>{isManager ? "مدیر تولید همه واحدها را می‌بیند." : `فقط سوابق واحد ${labels[roleDefault]} نمایش داده می‌شود.`}</p></div><span className="badge green">{formatNumber(visibleRecords.length)} ثبت</span></div><div className="responsive-table"><table><thead><tr><th>نوع فرم</th><th>تاریخ</th><th>دستور تولید</th><th>شرح</th><th>کل/نمونه</th><th>قبول</th><th>ضایعات/رد</th><th>ثبت‌کننده</th><th></th></tr></thead><tbody>{visibleRecords.length ? visibleRecords.map((record) => <tr key={record.id}><td><span className="status active">{labels[record.formType]}</span></td><td>{normalizeJalaliDate(record.workDate)}</td><td><b>{record.workOrderCode}</b></td><td>{record.moduleName || record.machineCode || ({ "in-process": "کنترل حین تولید", incoming: "کنترل ورودی", final: "کنترل نهایی" }[record.qcStage] ?? record.qcStage)}</td><td>{formatNumber(record.totalCount)}</td><td className="green-text">{formatNumber(record.acceptedCount + record.repairedCount)}</td><td className="red-text">{formatNumber(record.scrapCount + record.rejectedCount)}</td><td>{record.createdByName}</td><td>{(isManager || record.createdByUserId === currentUser.id) && <button className="row-delete" onClick={() => void removeRecord(record.id)}>حذف</button>}</td></tr>) : <tr><td colSpan={9} className="empty-cell">هنوز فرمی برای این واحد ثبت نشده است.</td></tr>}</tbody></table></div></article>{savedId && <div className="toast"><span>✓</span><div><b>فرم به دستور تولید متصل و ذخیره شد</b><small>{savedId}</small></div></div>}
   </section>;
@@ -711,9 +761,16 @@ export default function Home() {
   useEffect(() => {
     void (async () => {
       try {
-        const response = await fetch("/api/users", { cache: "no-store" });
+        const [response, sessionResponse] = await Promise.all([fetch("/api/users", { cache: "no-store" }), fetch("/api/auth/me", { cache: "no-store" })]);
         const data = await response.json() as { users?: FactoryUser[] };
         if (response.ok) setUsers(data.users ?? []);
+        if (sessionResponse.ok) {
+          const sessionData = await sessionResponse.json() as { user?: FactoryUser };
+          if (sessionData.user) {
+            setCurrentUser(sessionData.user);
+            setLoggedIn(true);
+          }
+        }
       } finally {
         setUsersLoading(false);
       }
@@ -756,11 +813,19 @@ export default function Home() {
     }
   }, [loggedIn, refreshPlans, refreshRecords, refreshWorkflowRecords]);
 
-  if (!loggedIn || !currentUser) return <Login users={users} loading={usersLoading} onLogin={(user) => {
-    setCurrentUser(user);
-    const allowedForms = allowedWorkflowTypes(user.roleTitle);
-    setView(!user.roleTitle.includes("مدیر تولید") && allowedForms.length ? "forms" : "dashboard");
-    setLoggedIn(true);
+  if (!loggedIn || !currentUser) return <Login users={users} loading={usersLoading} onLogin={async (user, pin) => {
+    try {
+      const response = await fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ userId: user.id, pin }) });
+      const data = await response.json() as { user?: FactoryUser; error?: string };
+      if (!response.ok || !data.user) return data.error || "ورود انجام نشد.";
+      setCurrentUser(data.user);
+      const allowedForms = allowedWorkflowTypes(data.user.roleTitle);
+      setView(!data.user.roleTitle.includes("مدیر تولید") && allowedForms.length ? "forms" : "dashboard");
+      setLoggedIn(true);
+      return null;
+    } catch {
+      return "ارتباط با سامانه برقرار نشد.";
+    }
   }} />;
 
   const allowedForms = allowedWorkflowTypes(currentUser.roleTitle);
@@ -778,7 +843,7 @@ export default function Home() {
       <aside className={menuOpen ? "sidebar open" : "sidebar"}>
         <div className="sidebar-brand"><div className="brand-mark"><span>B</span></div><div><b>BPA ERP</b><small>سامانه یکپارچه کارخانه</small></div></div>
         <nav>{visibleNavItems.map((item) => <button key={item.id} className={activeView === item.id ? "active" : ""} onClick={() => { setView(item.id); setMenuOpen(false); }}><span>{item.icon}</span>{item.label}{item.id === "forms" && !isManager && <i>فرم من</i>}</button>)}</nav>
-        <div className="sidebar-bottom"><div className="shift-card"><span>شیفت فعال</span><b>شیفت ۱</b><small>۰۷:۰۰ — ۱۷:۰۰</small><i><b style={{ width: "63%" }} /></i></div><button className="logout" onClick={() => { setLoggedIn(false); setCurrentUser(null); }}>خروج از حساب <span>←</span></button></div>
+        <div className="sidebar-bottom"><div className="shift-card"><span>شیفت فعال</span><b>شیفت ۱</b><small>۰۷:۰۰ — ۱۷:۰۰</small><i><b style={{ width: "63%" }} /></i></div><button className="logout" onClick={() => { void fetch("/api/auth/logout", { method: "POST" }); setLoggedIn(false); setCurrentUser(null); }}>خروج از حساب <span>←</span></button></div>
       </aside>
       <div className="main-area">
         <header className="topbar"><button className="menu-button" onClick={() => setMenuOpen(!menuOpen)}>☰</button><div className="top-date"><b>{today}</b><span>کارخانه تجهیزات پزشکی BPA</span></div><div className="top-actions"><button aria-label="اعلان‌ها" className="notification">•</button><div className="user-card"><span>{currentUser.displayName.slice(0, 1)}</span><div><b>{currentUser.displayName}</b><small>{currentUser.roleTitle}</small></div></div></div></header>
