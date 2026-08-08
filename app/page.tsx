@@ -102,19 +102,20 @@ type WorkflowRecord = {
   createdAt: string;
 };
 
-const navItems: { id: View; label: string; icon: string }[] = [
-  { id: "dashboard", label: "داشبورد", icon: "⌂" },
-  { id: "module", label: "ثبت آمار ماژول", icon: "＋" },
-  { id: "plan", label: "برنامه تولید", icon: "▦" },
-  { id: "progress", label: "پیشرفت برنامه", icon: "◔" },
-  { id: "injection-plan", label: "برنامه هفتگی تزریق", icon: "◫" },
-  { id: "bom", label: "BOM و کاردکس", icon: "⌘" },
-  { id: "warehouse", label: "انبار و موجودی", icon: "▣" },
-  { id: "transfer", label: "انتقال بین انبارها", icon: "⇄" },
-  { id: "purchase", label: "خرید و تدارکات", icon: "▤" },
-  { id: "forms", label: "فرم‌های واحدها", icon: "□" },
-  { id: "reports", label: "گزارش‌ها", icon: "↗" },
-  { id: "admin", label: "کاربران و دسترسی", icon: "⚙" },
+type NavGroup = "نمای کلی" | "تولید و کنترل کیفیت" | "کالا و انبار" | "تدارکات" | "گزارش و مدیریت";
+const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
+  { id: "dashboard", label: "داشبورد", icon: "⌂", group: "نمای کلی" },
+  { id: "plan", label: "برنامه تولید", icon: "▦", group: "تولید و کنترل کیفیت" },
+  { id: "progress", label: "پیشرفت برنامه", icon: "◔", group: "تولید و کنترل کیفیت" },
+  { id: "injection-plan", label: "برنامه هفتگی تزریق", icon: "◫", group: "تولید و کنترل کیفیت" },
+  { id: "forms", label: "فرم‌های واحدها", icon: "□", group: "تولید و کنترل کیفیت" },
+  { id: "module", label: "ثبت آمار ماژول", icon: "＋", group: "تولید و کنترل کیفیت" },
+  { id: "warehouse", label: "انبار و موجودی", icon: "▣", group: "کالا و انبار" },
+  { id: "transfer", label: "انتقال بین انبارها", icon: "⇄", group: "کالا و انبار" },
+  { id: "bom", label: "BOM و کاردکس", icon: "⌘", group: "کالا و انبار" },
+  { id: "purchase", label: "خرید و تدارکات", icon: "▤", group: "تدارکات" },
+  { id: "reports", label: "گزارش‌ها", icon: "↗", group: "گزارش و مدیریت" },
+  { id: "admin", label: "کاربران و دسترسی", icon: "⚙", group: "گزارش و مدیریت" },
 ];
 
 const modules = [
@@ -1186,6 +1187,8 @@ export default function Home() {
   const visibleNavItems = navItems
     .filter((item) => (item.id !== "module" || canRecordModule) && (item.id !== "forms" || canUseForms) && (item.id !== "admin" || isManager))
     .map((item) => item.id === "forms" ? { ...item, label: roleFormLabel } : item);
+  const navGroups: NavGroup[] = ["نمای کلی", "تولید و کنترل کیفیت", "کالا و انبار", "تدارکات", "گزارش و مدیریت"];
+  const sidebarGroups = navGroups.map((title) => ({ title, items: visibleNavItems.filter((item) => item.group === title) })).filter((group) => group.items.length > 0);
   const activeView: View = (view === "forms" && !canUseForms) || (view === "module" && !canRecordModule) ? "dashboard" : view;
 
   const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} loading={recordsLoading || plansLoading} canRecordModule={canRecordModule} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} onChanged={refreshPlans} />, progress: <ProgressView plans={plans} records={workflowRecords} />, "injection-plan": <InjectionWeeklyView currentUser={currentUser} productionPlans={plans} notices={injectionWeeklyPlans} onChanged={refreshInjectionWeeklyPlans} />, bom: <BomView currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} lines={bomLines} onChanged={refreshCatalog} />, warehouse: <WarehouseView currentUser={currentUser} users={users} warehouses={warehouses} items={inventoryItems} movements={inventoryMovements} accesses={warehouseAccesses} permissions={warehousePermissions} onChanged={(data) => { setWarehouses(data.warehouses ?? warehouses); setInventoryItems(data.items ?? inventoryItems); setInventoryMovements(data.movements ?? inventoryMovements); if (data.accesses) setWarehouseAccesses(data.accesses); }} />, transfer: <TransfersView currentUser={currentUser} warehouses={warehouses} items={inventoryItems} transfers={warehouseTransfers} onChanged={async () => { await Promise.all([refreshWarehouseTransfers(), refreshWarehouses()]); }} />, purchase: <PurchaseView currentUser={currentUser} warehouses={warehouses} requests={purchaseRequests} onChanged={async () => { await Promise.all([refreshPurchaseRequests(), refreshWarehouses()]); }} />, forms: <FormsView plans={plans} currentUser={currentUser} records={workflowRecords} products={catalogProducts} revisions={bomRevisions} onChanged={refreshWorkflowRecords} />, reports: <ReportsView records={records} plans={plans} workflowRecords={workflowRecords} items={inventoryItems} movements={inventoryMovements} purchaseRequests={purchaseRequests} />, admin: <UserAdminView users={users} onChanged={setUsers} />, profile: <ProfileView currentUser={currentUser} onChanged={setCurrentUser} /> }[activeView];
@@ -1193,7 +1196,7 @@ export default function Home() {
     <main className="app-shell" dir="rtl">
       <aside className={menuOpen ? "sidebar open" : "sidebar"}>
         <div className="sidebar-brand"><div className="brand-mark"><span>B</span></div><div><b>BPA ERP</b><small>سامانه یکپارچه کارخانه</small></div></div>
-        <nav>{visibleNavItems.map((item) => <button key={item.id} className={activeView === item.id ? "active" : ""} onClick={() => { setView(item.id); setMenuOpen(false); }}><span>{item.icon}</span>{item.label}{item.id === "forms" && !isManager && <i>فرم من</i>}</button>)}</nav>
+        <nav>{sidebarGroups.map((group) => <div className="nav-group" key={group.title}><p className="nav-group-title">{group.title}</p>{group.items.map((item) => <button key={item.id} className={activeView === item.id ? "active" : ""} onClick={() => { setView(item.id); setMenuOpen(false); }}><span>{item.icon}</span>{item.label}{item.id === "forms" && !isManager && <i>فرم من</i>}</button>)}</div>)}</nav>
         <div className="sidebar-bottom"><div className="shift-card"><span>شیفت فعال</span><b>شیفت ۱</b><small>۰۷:۰۰ — ۱۷:۰۰</small><i><b style={{ width: "63%" }} /></i></div><button className="logout" onClick={() => { void fetch("/api/auth/logout", { method: "POST" }); setLoggedIn(false); setCurrentUser(null); }}>خروج از حساب <span>←</span></button></div>
       </aside>
       <div className="main-area">
