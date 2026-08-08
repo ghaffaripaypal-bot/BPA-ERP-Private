@@ -5,6 +5,7 @@ export type AuthUser = {
   username: string;
   displayName: string;
   roleTitle: string;
+  email: string;
 };
 
 const users = [
@@ -19,7 +20,7 @@ const users = [
   ["usr-azizi", "azizi", "خانم عزیزی", "کمک‌سرپرست تولید"],
 ] as const;
 
-const userFields = `id, username, display_name as displayName, role_title as roleTitle`;
+const userFields = `id, username, display_name as displayName, role_title as roleTitle, email`;
 
 async function pinHash(pin: string) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pin));
@@ -35,6 +36,7 @@ export async function ensureAuthSchema() {
       display_name TEXT NOT NULL,
       role_title TEXT NOT NULL,
       is_active INTEGER NOT NULL DEFAULT 1,
+      email TEXT NOT NULL DEFAULT '',
       pin_hash TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`),
@@ -51,6 +53,9 @@ export async function ensureAuthSchema() {
   if (!columns.results.some((column) => column.name === "pin_hash")) {
     await d1.prepare("ALTER TABLE factory_users ADD COLUMN pin_hash TEXT NOT NULL DEFAULT ''").run();
   }
+  if (!columns.results.some((column) => column.name === "email")) {
+    await d1.prepare("ALTER TABLE factory_users ADD COLUMN email TEXT NOT NULL DEFAULT ''").run();
+  }
 
   const defaultPinHash = await pinHash("123456");
   await d1.batch(users.map((user) => d1.prepare(`INSERT OR IGNORE INTO factory_users
@@ -62,7 +67,7 @@ export async function ensureAuthSchema() {
 
 export async function listUsers() {
   const d1 = await ensureAuthSchema();
-  const result = await d1.prepare(`SELECT ${userFields}, is_active as isActive
+  const result = await d1.prepare(`SELECT id, username, display_name as displayName, role_title as roleTitle, is_active as isActive
     FROM factory_users WHERE is_active = 1 ORDER BY rowid`).all();
   return result.results;
 }
@@ -77,7 +82,7 @@ export async function getSessionUser(request: Request): Promise<AuthUser | null>
   if (!id) return null;
   const d1 = await ensureAuthSchema();
   const user = await d1.prepare(`SELECT u.id as id, u.username as username,
-    u.display_name as displayName, u.role_title as roleTitle FROM app_sessions s
+    u.display_name as displayName, u.role_title as roleTitle, u.email as email FROM app_sessions s
     JOIN factory_users u ON u.id = s.user_id
     WHERE s.id = ? AND s.expires_at > CURRENT_TIMESTAMP AND u.is_active = 1`).bind(id).first<AuthUser>();
   return user ?? null;
@@ -97,7 +102,7 @@ export async function startSession(userId: string, pin: string) {
   const id = `${crypto.randomUUID()}${crypto.randomUUID().replaceAll("-", "")}`;
   await d1.prepare("DELETE FROM app_sessions WHERE expires_at <= CURRENT_TIMESTAMP").run();
   await d1.prepare("INSERT INTO app_sessions (id, user_id, expires_at) VALUES (?, ?, datetime('now', '+12 hours'))").bind(id, user.id).run();
-  return { id, user: { id: user.id, username: user.username, displayName: user.displayName, roleTitle: user.roleTitle } };
+  return { id, user: { id: user.id, username: user.username, displayName: user.displayName, roleTitle: user.roleTitle, email: user.email } };
 }
 
 export async function endSession(request: Request) {
@@ -116,4 +121,79 @@ export function roleAllowsWorkflow(user: AuthUser, formType: string) {
 
 export function isProductionManager(user: AuthUser) {
   return user.roleTitle.includes("مدیر تولید");
+}
+
+export async function updateUserProfile(user: AuthUser, payload: { email?: string; currentPin?: string; newPin?: string }) {
+  const d1 = await ensureAuthSchema();
+  const email = String(payload.email ?? user.email).trim().toLowerCase();
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("EMAIL_INVALID");
+  const newPin = String(payload.newPin ?? "");
+  if (newPin && newPin.length < 6) throw new Error("PIN_SHORT");
+  if (newPin) {
+    const current = await d1.prepare("SELECT pin_hash as pinHash FROM factory_users WHERE id = ?").bind(user.id).first<{ pinHash: string }>();
+    if (!current || current.pinHash !== await pinHash(String(payload.currentPin ?? ""))) throw new Error("PIN_CURRENT_INVALID");
+    await d1.prepare("UPDATE factory_users SET email = ?, pin_hash = ? WHERE id = ?").bind(email, await pinHash(newPin), user.id).run();
+  } else {
+    await d1.prepare("UPDATE factory_users SET email = ? WHERE id = ?").bind(email, user.id).run();
+  }
+  return d1.prepare(`SELECT ${userFields} FROM factory_users WHERE id = ?`).bind(user.id).first<AuthUser>();
+}
+
+function tokenHash(token: string) { return pinHash(token); }
+
+export async function ensureApiTokenSchema() {
+  const d1 = await ensureAuthSchema();
+  await d1.batch([
+    d1.prepare(`CREATE TABLE IF NOT EXISTS api_access_tokens (
+      id TEXT PRIMARY KEY NOT NULL,
+      user_id TEXT NOT NULL,
+      label TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      token_prefix TEXT NOT NULL,
+      last_used_at TEXT NOT NULL DEFAULT '',
+      revoked_at TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_api_access_tokens_hash ON api_access_tokens(token_hash)"),
+  ]);
+  return d1;
+}
+
+function randomToken() {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  return `bpa_live_${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+}
+
+export async function createApiToken(user: AuthUser, label: string) {
+  const d1 = await ensureApiTokenSchema();
+  const token = randomToken();
+  const id = `API-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+  await d1.prepare(`INSERT INTO api_access_tokens (id, user_id, label, token_hash, token_prefix)
+    VALUES (?, ?, ?, ?, ?)`).bind(id, user.id, label.trim() || "اتصال خارجی", await tokenHash(token), token.slice(0, 17)).run();
+  return { id, token, label: label.trim() || "اتصال خارجی", prefix: token.slice(0, 17) };
+}
+
+export async function listApiTokens(user: AuthUser) {
+  const d1 = await ensureApiTokenSchema();
+  const result = await d1.prepare(`SELECT id, label, token_prefix as prefix, last_used_at as lastUsedAt,
+    created_at as createdAt FROM api_access_tokens WHERE user_id = ? AND revoked_at = '' ORDER BY created_at DESC`).bind(user.id).all();
+  return result.results;
+}
+
+export async function revokeApiToken(user: AuthUser, id: string) {
+  const d1 = await ensureApiTokenSchema();
+  await d1.prepare("UPDATE api_access_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?").bind(id, user.id).run();
+}
+
+export async function authenticateApiRequest(request: Request) {
+  const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim() ?? "";
+  if (!token.startsWith("bpa_live_")) return null;
+  const d1 = await ensureApiTokenSchema();
+  const tokenRow = await d1.prepare(`SELECT u.id as id, u.username as username, u.display_name as displayName,
+    u.role_title as roleTitle, u.email as email, t.id as tokenId FROM api_access_tokens t
+    JOIN factory_users u ON u.id = t.user_id
+    WHERE t.token_hash = ? AND t.revoked_at = '' AND u.is_active = 1`).bind(await tokenHash(token)).first<AuthUser & { tokenId: string }>();
+  if (!tokenRow) return null;
+  await d1.prepare("UPDATE api_access_tokens SET last_used_at = CURRENT_TIMESTAMP WHERE id = ?").bind(tokenRow.tokenId).run();
+  return tokenRow;
 }

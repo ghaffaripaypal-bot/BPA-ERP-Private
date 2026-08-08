@@ -43,6 +43,13 @@
       "when": 1786195926949,
       "tag": "0005_fixed_leader",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1786196957625,
+      "tag": "0006_flawless_jackpot",
+      "breakpoints": true
     }
   ]
 }

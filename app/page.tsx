@@ -2,7 +2,7 @@
 
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState } from "react";
 
-type View = "dashboard" | "module" | "plan" | "bom" | "forms" | "reports";
+type View = "dashboard" | "module" | "plan" | "bom" | "forms" | "reports" | "profile";
 
 type ModuleRecord = {
   id: string;
@@ -28,8 +28,11 @@ type FactoryUser = {
   username: string;
   displayName: string;
   roleTitle: string;
+  email: string;
   isActive: number | boolean;
 };
+
+type ApiToken = { id: string; label: string; prefix: string; lastUsedAt: string; createdAt: string };
 
 type ProductionPlanRecord = {
   id: string;
@@ -701,6 +704,64 @@ function FormsView({ plans, currentUser, records, onChanged }: { plans: Producti
   </section>;
 }
 
+function ProfileView({ currentUser, onChanged }: { currentUser: FactoryUser; onChanged: (user: FactoryUser) => void }) {
+  const [email, setEmail] = useState(currentUser.email || "");
+  const [currentPin, setCurrentPin] = useState("");
+  const [newPin, setNewPin] = useState("");
+  const [confirmPin, setConfirmPin] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [tokens, setTokens] = useState<ApiToken[]>([]);
+  const [tokenLabel, setTokenLabel] = useState("اتصال گزارش‌گیری");
+  const [newApiToken, setNewApiToken] = useState("");
+  const isManager = currentUser.roleTitle.includes("مدیر تولید");
+  const apiBase = typeof window === "undefined" ? "" : `${window.location.origin}/api/v1`;
+
+  const refresh = useCallback(async () => {
+    const response = await fetch("/api/profile", { cache: "no-store" });
+    const data = await response.json() as { user?: FactoryUser; apiTokens?: ApiToken[] };
+    if (response.ok) {
+      if (data.user) { onChanged(data.user); setEmail(data.user.email || ""); }
+      setTokens(data.apiTokens ?? []);
+    }
+  }, [onChanged]);
+
+  useEffect(() => { void refresh(); }, [refresh]);
+
+  const saveProfile = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); setError(""); setMessage("");
+    if (newPin && newPin !== confirmPin) { setError("PIN جدید و تکرار آن یکسان نیست."); return; }
+    setSaving(true);
+    try {
+      const response = await fetch("/api/profile", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, currentPin, newPin }) });
+      const data = await response.json() as { user?: FactoryUser; error?: string };
+      if (!response.ok || !data.user) throw new Error(data.error || "ذخیره تغییرات انجام نشد.");
+      onChanged(data.user); setCurrentPin(""); setNewPin(""); setConfirmPin(""); setMessage("اطلاعات حساب شما ذخیره شد.");
+    } catch (saveError) { setError(saveError instanceof Error ? saveError.message : "ذخیره تغییرات انجام نشد."); }
+    finally { setSaving(false); }
+  };
+
+  const createToken = async () => {
+    setError(""); setNewApiToken("");
+    const response = await fetch("/api/profile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create-token", label: tokenLabel }) });
+    const data = await response.json() as { apiToken?: { token: string }; error?: string };
+    if (!response.ok || !data.apiToken) { setError(data.error || "ساخت کلید API انجام نشد."); return; }
+    setNewApiToken(data.apiToken.token); await refresh();
+  };
+
+  const revokeToken = async (id: string) => {
+    if (!window.confirm("این کلید API غیرفعال شود؟ اتصال استفاده‌کننده از آن قطع می‌شود.")) return;
+    await fetch("/api/profile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "revoke-token", id }) });
+    await refresh();
+  };
+
+  return <section><div className="welcome-row compact"><div><p className="eyebrow">حساب کاربری و اتصال‌ها</p><h1>پروفایل {currentUser.displayName}</h1><p className="muted">ایمیل و PIN شخصی خود را مدیریت کنید. تغییر PIN فقط با واردکردن PIN فعلی انجام می‌شود.</p></div><span className="revision-chip">{currentUser.roleTitle}</span></div>
+    <div className="profile-layout"><form className="panel profile-form" onSubmit={saveProfile}><div className="panel-head"><div><h3>اطلاعات ورود</h3><p>این تنظیمات فقط مربوط به حساب خود شماست.</p></div></div><div className="fields two"><label>نام کاربری<input value={currentUser.username} disabled /></label><label>ایمیل<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@company.com" /></label></div><div className="form-section-head separated"><span>۱</span><div><h3>تغییر PIN</h3><p>اگر قصد تغییر PIN ندارید، این بخش را خالی بگذارید.</p></div></div><div className="fields three"><label>PIN فعلی<input type="password" value={currentPin} onChange={(event) => setCurrentPin(event.target.value)} /></label><label>PIN جدید<input type="password" minLength={6} value={newPin} onChange={(event) => setNewPin(event.target.value)} /></label><label>تکرار PIN جدید<input type="password" minLength={6} value={confirmPin} onChange={(event) => setConfirmPin(event.target.value)} /></label></div>{error && <div className="form-error">{error}</div>}{message && <div className="profile-success">{message}</div>}<div className="form-actions"><button className="primary" type="submit" disabled={saving}>{saving ? "در حال ذخیره…" : "ذخیره تغییرات"}</button></div></form>
+      {isManager && <article className="panel api-panel"><div className="panel-head"><div><h3>اتصال API</h3><p>برای اتصال ابزار گزارش‌گیری یا نرم‌افزار دیگر به داده‌های BPA ERP.</p></div><span className="badge blue">v1</span></div><div className="fields two"><label>نام اتصال<input value={tokenLabel} onChange={(event) => setTokenLabel(event.target.value)} /></label><div className="api-create"><button className="secondary" type="button" onClick={() => void createToken()}>ساخت کلید API</button></div></div>{newApiToken && <div className="api-secret"><b>این کلید فقط همین یک‌بار نمایش داده می‌شود:</b><code>{newApiToken}</code><button type="button" className="row-edit" onClick={() => void navigator.clipboard?.writeText(newApiToken)}>کپی</button></div>}<div className="api-docs"><b>آدرس‌های اتصال</b><code>GET {apiBase}/health</code><code>GET {apiBase}/production-plans</code><code>GET {apiBase}/workflow-records?formType=qc&amp;from=1405/01/01</code><small>در هدر درخواست بفرستید: Authorization: Bearer کلید-API</small></div><div className="token-list">{tokens.length ? tokens.map((token) => <div key={token.id}><span><b>{token.label}</b><small>{token.prefix}… · آخرین استفاده: {token.lastUsedAt || "هنوز استفاده نشده"}</small></span><button type="button" className="row-delete" onClick={() => void revokeToken(token.id)}>غیرفعال‌کردن</button></div>) : <p className="muted">هنوز کلید API ساخته نشده است.</p>}</div></article>}
+    </div></section>;
+}
+
 function ReportsView({ records, plans }: { records: ModuleRecord[]; plans: ProductionPlanRecord[] }) {
   const latestPlan = plans[0];
   const totals = records.reduce((sum, record) => ({ total: sum.total + record.totalCount, healthy: sum.healthy + record.healthyCount, repaired: sum.repaired + record.repairedCount, scrap: sum.scrap + record.scrapCount, minutes: sum.minutes + record.actualMinutes }), { total: 0, healthy: 0, repaired: 0, scrap: 0, minutes: 0 });
@@ -837,7 +898,7 @@ export default function Home() {
     .map((item) => item.id === "forms" ? { ...item, label: roleFormLabel } : item);
   const activeView: View = (view === "forms" && !canUseForms) || (view === "module" && !isManager) ? "dashboard" : view;
 
-  const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} loading={recordsLoading || plansLoading} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} onChanged={refreshPlans} />, bom: <BomView />, forms: <FormsView plans={plans} currentUser={currentUser} records={workflowRecords} onChanged={refreshWorkflowRecords} />, reports: <ReportsView records={records} plans={plans} /> }[activeView];
+  const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} loading={recordsLoading || plansLoading} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} onChanged={refreshPlans} />, bom: <BomView />, forms: <FormsView plans={plans} currentUser={currentUser} records={workflowRecords} onChanged={refreshWorkflowRecords} />, reports: <ReportsView records={records} plans={plans} />, profile: <ProfileView currentUser={currentUser} onChanged={setCurrentUser} /> }[activeView];
   return (
     <main className="app-shell" dir="rtl">
       <aside className={menuOpen ? "sidebar open" : "sidebar"}>
@@ -846,7 +907,7 @@ export default function Home() {
         <div className="sidebar-bottom"><div className="shift-card"><span>شیفت فعال</span><b>شیفت ۱</b><small>۰۷:۰۰ — ۱۷:۰۰</small><i><b style={{ width: "63%" }} /></i></div><button className="logout" onClick={() => { void fetch("/api/auth/logout", { method: "POST" }); setLoggedIn(false); setCurrentUser(null); }}>خروج از حساب <span>←</span></button></div>
       </aside>
       <div className="main-area">
-        <header className="topbar"><button className="menu-button" onClick={() => setMenuOpen(!menuOpen)}>☰</button><div className="top-date"><b>{today}</b><span>کارخانه تجهیزات پزشکی BPA</span></div><div className="top-actions"><button aria-label="اعلان‌ها" className="notification">•</button><div className="user-card"><span>{currentUser.displayName.slice(0, 1)}</span><div><b>{currentUser.displayName}</b><small>{currentUser.roleTitle}</small></div></div></div></header>
+        <header className="topbar"><button className="menu-button" onClick={() => setMenuOpen(!menuOpen)}>☰</button><div className="top-date"><b>{today}</b><span>کارخانه تجهیزات پزشکی BPA</span></div><div className="top-actions"><button aria-label="اعلان‌ها" className="notification">•</button><button type="button" className="user-card user-card-button" onClick={() => setView("profile")} aria-label="بازکردن پروفایل"><span>{currentUser.displayName.slice(0, 1)}</span><div><b>{currentUser.displayName}</b><small>{currentUser.roleTitle}</small></div></button></div></header>
         <div className="content">{content}</div>
       </div>
       <nav className="mobile-nav">{(!isManager && canUseForms ? [visibleNavItems.find((item) => item.id === "forms")!, ...visibleNavItems.filter((item) => item.id !== "forms")] : visibleNavItems).slice(0, 4).map((item) => <button key={item.id} className={activeView === item.id ? "active" : ""} onClick={() => setView(item.id)}><span>{item.icon}</span>{item.label.split(" ")[0]}</button>)}</nav>

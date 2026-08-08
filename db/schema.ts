@@ -32,6 +32,7 @@ export const factoryUsers = sqliteTable("factory_users", {
   displayName: text("display_name").notNull(),
   roleTitle: text("role_title").notNull(),
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  email: text("email").notNull().default(""),
   pinHash: text("pin_hash").notNull().default(""),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
@@ -43,6 +44,19 @@ export const appSessions = sqliteTable("app_sessions", {
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, (table) => [
   index("idx_app_sessions_expiry").on(table.expiresAt),
+]);
+
+export const apiAccessTokens = sqliteTable("api_access_tokens", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  label: text("label").notNull(),
+  tokenHash: text("token_hash").notNull().unique(),
+  tokenPrefix: text("token_prefix").notNull(),
+  lastUsedAt: text("last_used_at").notNull().default(""),
+  revokedAt: text("revoked_at").notNull().default(""),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_api_access_tokens_hash").on(table.tokenHash),
 ]);
 
 export const productionPlans = sqliteTable("production_plans", {
