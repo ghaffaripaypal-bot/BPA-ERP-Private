@@ -426,11 +426,11 @@ function ModuleForm({ onSaved, records, currentUser }: { onSaved: () => Promise<
     }
   };
 
-  const requestCorrection = async (record: WorkflowRecord) => {
+  const requestModuleCorrection = async (record: ModuleRecord) => {
     const reason = window.prompt("علت اصلاحیه را ثبت کنید. فرم اصلی تغییر نمی‌کند و این اصلاحیه با تاریخ، ساعت و نام کاربر ذخیره می‌شود:");
     if (!reason?.trim()) return;
     const details = window.prompt("شرح مقدار یا اطلاعات صحیح (اختیاری):", "") || "";
-    const response = await fetch("/api/form-corrections", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sourceType: "workflow", sourceId: record.id, reason, correctionData: { details } }) });
+    const response = await fetch("/api/form-corrections", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sourceType: "module", sourceId: record.id, reason, correctionData: { details } }) });
     const data = await response.json() as { error?: string };
     if (!response.ok) { setError(data.error || "ثبت اصلاحیه انجام نشد."); return; }
     setSavedId("اصلاحیه با سابقه ثبت شد"); window.setTimeout(() => setSavedId(""), 4000);
@@ -476,7 +476,7 @@ function ModuleForm({ onSaved, records, currentUser }: { onSaved: () => Promise<
           <article className="panel help-card"><span>i</span><div><b>قاعده ثبت فرم</b><p>اگر اپراتور در یک روز روی دو ماژول کار کرد، برای هر ماژول یک ثبت جدا ایجاد می‌کند.</p></div></article>
         </aside>
       </div>
-      <article className="panel table-panel recent-records"><div className="panel-head"><div><h3>سوابق ثبت‌شده</h3><p>اطلاعات واقعی ذخیره‌شده در پایگاه داده</p></div><span className="badge blue">{formatNumber(records.length)} ثبت</span></div><div className="responsive-table"><table><thead><tr><th>تاریخ</th><th>ماژول</th><th>اپراتور</th><th>کل</th><th>سالم</th><th>ضایعات</th><th>کارکرد واقعی</th></tr></thead><tbody>{records.length ? records.slice(0, 10).map((record) => <tr key={record.id}><td>{record.workDate}</td><td><b>{record.moduleName}</b></td><td>{record.operatorName}</td><td>{formatNumber(record.totalCount)}</td><td className="green-text">{formatNumber(record.healthyCount + record.repairedCount)}</td><td className="red-text">{formatNumber(record.scrapCount)}</td><td>{formatNumber(record.actualMinutes)} دقیقه</td></tr>) : <tr><td colSpan={7} className="empty-cell">هنوز فرمی ثبت نشده است.</td></tr>}</tbody></table></div></article>
+      <article className="panel table-panel recent-records"><div className="panel-head"><div><h3>سوابق ثبت‌شده</h3><p>فرم اصلی قفل است؛ اصلاحیه با تاریخ، ساعت و کاربر ثبت می‌شود.</p></div><span className="badge blue">{formatNumber(records.length)} ثبت</span></div><div className="responsive-table"><table><thead><tr><th>تاریخ</th><th>ماژول</th><th>اپراتور</th><th>کل</th><th>سالم</th><th>ضایعات</th><th>کارکرد واقعی</th><th>اصلاحیه</th></tr></thead><tbody>{records.length ? records.slice(0, 10).map((record) => <tr key={record.id}><td>{record.workDate}</td><td><b>{record.moduleName}</b></td><td>{record.operatorName}</td><td>{formatNumber(record.totalCount)}</td><td className="green-text">{formatNumber(record.healthyCount + record.repairedCount)}</td><td className="red-text">{formatNumber(record.scrapCount)}</td><td>{formatNumber(record.actualMinutes)} دقیقه</td><td>{(currentUser.roleTitle.includes("مدیر تولید") || record.operatorUserId === currentUser.id) ? <button type="button" className="row-edit" onClick={() => void requestModuleCorrection(record)}>ثبت اصلاحیه</button> : "—"}</td></tr>) : <tr><td colSpan={8} className="empty-cell">هنوز فرمی ثبت نشده است.</td></tr>}</tbody></table></div></article>
       {savedId && <div className="toast"><span>✓</span><div><b>فرم در پایگاه داده ذخیره شد</b><small>شناسه ثبت: {savedId}</small></div></div>}
     </section>
   );
@@ -648,6 +648,15 @@ function FormsView({ plans, currentUser, records, onChanged }: { plans: Producti
   const qcReady = formType !== "qc" || activeQcChecks.every(([key]) => Boolean(qcChecks[key]));
   const isManager = currentUser.roleTitle.includes("مدیر تولید");
   const visibleRecords = records.filter((record) => allowedFormTypes.includes(record.formType));
+  const requestCorrection = async (record: WorkflowRecord) => {
+    const reason = window.prompt("علت اصلاحیه را ثبت کنید. فرم اصلی تغییر نمی‌کند و این اصلاحیه با تاریخ، ساعت و نام کاربر ذخیره می‌شود:");
+    if (!reason?.trim()) return;
+    const details = window.prompt("شرح مقدار یا اطلاعات صحیح (اختیاری):", "") || "";
+    const response = await fetch("/api/form-corrections", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sourceType: "workflow", sourceId: record.id, reason, correctionData: { details } }) });
+    const data = await response.json() as { error?: string };
+    if (!response.ok) { setError(data.error || "ثبت اصلاحیه انجام نشد."); return; }
+    setSavedId("اصلاحیه با سابقه ثبت شد"); window.setTimeout(() => setSavedId(""), 4000);
+  };
 
   useEffect(() => {
     if (plans.length && !plans.some((plan) => plan.id === selectedPlanId)) setSelectedPlanId(plans[0].id);
