@@ -63,12 +63,12 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  if (request.headers.has("x-bpa-reset-key")) {
-    return resetModuleRecords(request);
-  }
-
   try {
     const payload = (await request.json()) as Record<string, unknown>;
+    if (payload.action === "reset-test-data") {
+      return resetModuleRecords(String(payload.resetKey ?? ""));
+    }
+
     const number = (key: string) => Math.max(0, Math.trunc(Number(payload[key]) || 0));
     const text = (key: string) => String(payload[key] ?? "").trim();
     const totalCount = number("totalCount");
@@ -121,10 +121,9 @@ export async function POST(request: Request) {
   }
 }
 
-async function resetModuleRecords(request: Request) {
+async function resetModuleRecords(suppliedKey: string | null) {
   try {
     const resetKey = (env as unknown as { BPA_RESET_KEY?: string }).BPA_RESET_KEY;
-    const suppliedKey = request.headers.get("x-bpa-reset-key");
 
     if (!resetKey || suppliedKey !== resetKey) {
       return Response.json({ error: "دسترسی به پاک‌سازی داده‌ها مجاز نیست." }, { status: 403 });
@@ -144,5 +143,5 @@ async function resetModuleRecords(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  return resetModuleRecords(request);
+  return resetModuleRecords(request.headers.get("x-bpa-reset-key"));
 }
