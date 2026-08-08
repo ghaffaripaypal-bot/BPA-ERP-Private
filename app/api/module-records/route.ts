@@ -21,6 +21,11 @@ const createTableSql = `CREATE TABLE IF NOT EXISTS module_records (
   downtime_minutes INTEGER NOT NULL DEFAULT 0,
   downtime_reason TEXT NOT NULL DEFAULT '',
   scrap_details TEXT NOT NULL DEFAULT '[]',
+  performance_min_per_hour REAL NOT NULL DEFAULT 0,
+  performance_max_per_hour REAL NOT NULL DEFAULT 0,
+  performance_state TEXT NOT NULL DEFAULT 'not_applicable',
+  supervisor_review_name TEXT NOT NULL DEFAULT '',
+  supervisor_review_at TEXT NOT NULL DEFAULT '',
   notes TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 )`;
@@ -38,6 +43,16 @@ async function ensureSchema() {
   if (!columns.results.some((column) => column.name === "operator_user_id")) {
     await d1.prepare("ALTER TABLE module_records ADD COLUMN operator_user_id TEXT NOT NULL DEFAULT ''").run();
   }
+  const additions = [
+    ["performance_min_per_hour", "ALTER TABLE module_records ADD COLUMN performance_min_per_hour REAL NOT NULL DEFAULT 0"],
+    ["performance_max_per_hour", "ALTER TABLE module_records ADD COLUMN performance_max_per_hour REAL NOT NULL DEFAULT 0"],
+    ["performance_state", "ALTER TABLE module_records ADD COLUMN performance_state TEXT NOT NULL DEFAULT 'not_applicable'"],
+    ["supervisor_review_name", "ALTER TABLE module_records ADD COLUMN supervisor_review_name TEXT NOT NULL DEFAULT ''"],
+    ["supervisor_review_at", "ALTER TABLE module_records ADD COLUMN supervisor_review_at TEXT NOT NULL DEFAULT ''"],
+  ] as const;
+  const existingColumns = new Set(columns.results.map((column) => column.name));
+  const missingAdditions = additions.filter(([name]) => !existingColumns.has(name));
+  if (missingAdditions.length) await d1.batch(missingAdditions.map(([, statement]) => d1.prepare(statement)));
   return d1;
 }
 
@@ -52,7 +67,10 @@ export async function GET(request: Request) {
       repaired_count as repairedCount, scrap_count as scrapCount,
       start_time as startTime, end_time as endTime, actual_minutes as actualMinutes,
       downtime_minutes as downtimeMinutes, downtime_reason as downtimeReason,
-      scrap_details as scrapDetails, notes, created_at as createdAt
+      scrap_details as scrapDetails,
+      performance_min_per_hour as performanceMinPerHour, performance_max_per_hour as performanceMaxPerHour,
+      performance_state as performanceState, supervisor_review_name as supervisorReviewName,
+      supervisor_review_at as supervisorReviewAt, notes, created_at as createdAt
       FROM module_records ORDER BY created_at DESC LIMIT 100`).all();
 
     return Response.json({ records: records.results });
@@ -72,6 +90,20 @@ export async function POST(request: Request) {
     if (payload.action === "reset-test-data") {
       if (!isProductionManager(user)) return Response.json({ error: "فقط مدیر تولید امکان پاک‌سازی دارد." }, { status: 403 });
       return resetModuleRecords(String(payload.resetKey ?? ""));
+    }
+    if (payload.action === "review-performance") {
+      const canReview = isProductionManager(user) || user.roleTitle.includes("سرپرست تولید");
+      if (!canReview) return Response.json({ error: "تأیید عملکرد فقط برای سرپرست یا مدیر تولید مجاز است." }, { status: 403 });
+      const recordId = String(payload.recordId ?? "").trim();
+      const state = String(payload.performanceState ?? "").trim();
+      if (!recordId || !["approved", "returned"].includes(state)) {
+        return Response.json({ error: "وضعیت تأیید معتبر نیست." }, { status: 400 });
+      }
+      const d1 = await ensureSchema();
+      await d1.prepare(`UPDATE module_records
+        SET performance_state = ?, supervisor_review_name = ?, supervisor_review_at = CURRENT_TIMESTAMP
+        WHERE id = ?`).bind(state, user.displayName, recordId).run();
+      return Response.json({ ok: true });
     }
 
     const number = (key: string) => Math.max(0, Math.trunc(Number(payload[key]) || 0));
@@ -94,8 +126,9 @@ export async function POST(request: Request) {
     await d1.prepare(`INSERT INTO module_records (
       id, work_date, operator_user_id, operator_name, shift, module_name, product_name, work_order,
       total_count, healthy_count, repaired_count, scrap_count, start_time, end_time,
-      actual_minutes, downtime_minutes, downtime_reason, scrap_details, notes
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+      actual_minutes, downtime_minutes, downtime_reason, scrap_details,
+      performance_min_per_hour, performance_max_per_hour, performance_state, notes
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
       id,
       text("workDate") || new Date().toISOString().slice(0, 10),
       user.id,
@@ -114,6 +147,9 @@ export async function POST(request: Request) {
       number("downtimeMinutes"),
       text("downtimeReason"),
       JSON.stringify(payload.scrapDetails ?? []),
+      number("performanceMinPerHour"),
+      number("performanceMaxPerHour"),
+      number("performanceMaxPerHour") > 0 ? "pending_supervisor" : "not_applicable",
       text("notes"),
     ).run();
 

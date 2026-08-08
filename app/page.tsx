@@ -3,7 +3,7 @@
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 
-type View = "dashboard" | "module" | "plan" | "progress" | "injection-plan" | "bom" | "material-needs" | "warehouse" | "transfer" | "purchase" | "forms" | "reports" | "admin" | "profile";
+type View = "dashboard" | "module" | "plan" | "progress" | "injection-plan" | "bom" | "material-needs" | "warehouse" | "transfer" | "purchase" | "forms" | "reports" | "performance" | "admin" | "profile";
 
 type ModuleRecord = {
   id: string;
@@ -21,6 +21,11 @@ type ModuleRecord = {
   actualMinutes: number;
   downtimeMinutes: number;
   downtimeReason: string;
+  performanceMinPerHour: number;
+  performanceMaxPerHour: number;
+  performanceState: "pending_supervisor" | "approved" | "returned" | "not_applicable";
+  supervisorReviewName: string;
+  supervisorReviewAt: string;
   createdAt: string;
 };
 
@@ -116,6 +121,7 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
   { id: "material-needs", label: "کسری مواد و خرید", icon: "!", group: "کالا و انبار" },
   { id: "purchase", label: "خرید و تدارکات", icon: "▤", group: "تدارکات" },
   { id: "reports", label: "گزارش‌ها", icon: "↗", group: "گزارش و مدیریت" },
+  { id: "performance", label: "عملکرد پرسنل", icon: "◷", group: "گزارش و مدیریت" },
   { id: "admin", label: "کاربران و دسترسی", icon: "⚙", group: "گزارش و مدیریت" },
 ];
 
@@ -144,6 +150,28 @@ const colorOptions = ["بدون رنگ", "پیگمنت آبی", "پیگمنت ق
 const moduleParts = ["در ولو", "محفظه ولو", "ولو", "کانولا", "مندرن", "بدنه", "بسته‌بندی", "سایر"];
 const scrapReasonOptions = ["پلیسه", "جوش ناقص", "شکستگی", "آلودگی ظاهری", "عدم انطباق ابعادی", "تغییر رنگ", "نشتی", "سایر"];
 const assemblyPersonnel = ["زهره عزیزی", "زهرا کیانی", "افسانه سادات کبیری", "مژگان عزیزی", "مریک پرنیا جمایران", "شیوا رجبی", "لیلا معرف زاده", "سمیه ساعی کوسه صفر", "زهرا منصوری", "عاطفه کیانی علی آبادی", "سمیه خزائی", "فیروزه بهرامی رضایی", "محبوبه باقری", "سمانه ملک زاده", "مهرسا محمدی", "مریم وحدتی", "مهتاب قوردوئی میلان", "آمنه دانشی کهن", "فرزانه شیخ مطهر واحدی", "مریم خوشدل", "مهوش یوسفوند", "زهره قدیانی", "میترا محمدی", "خدیجه برکی", "ساناز حقیقت نیا", "فاطمه ارغون دو", "حدیثه حبیب خدایی", "شیوا غابشی پور"];
+type PerformanceStandard = { moduleName: string; minPerHour: number; maxPerHour: number };
+const performanceStandards: PerformanceStandard[] = [
+  { moduleName: "QC قفل", minPerHour: 81, maxPerHour: 91 },
+  { moduleName: "پرچ بغل", minPerHour: 120, maxPerHour: 130 },
+  { moduleName: "پرس کلیپس", minPerHour: 250, maxPerHour: 275 },
+  { moduleName: "مونتاژ کلیپس", minPerHour: 106, maxPerHour: 116 },
+  { moduleName: "چک قفل و پرس لوله", minPerHour: 95, maxPerHour: 105 },
+  { moduleName: "مغزی کانولا", minPerHour: 120, maxPerHour: 175 },
+  { moduleName: "مونتاژ شیر کانولا", minPerHour: 120, maxPerHour: 175 },
+  { moduleName: "پرس لوله و قفل", minPerHour: 95, maxPerHour: 105 },
+  { moduleName: "مونتاژ فک فلزی", minPerHour: 40, maxPerHour: 45 },
+  { moduleName: "هولدر اسلایدر", minPerHour: 75, maxPerHour: 85 },
+  { moduleName: "ماندرن ۲", minPerHour: 42, maxPerHour: 55 },
+  { moduleName: "QC پوشر", minPerHour: 56, maxPerHour: 62 },
+  { moduleName: "QC نهایی", minPerHour: 56, maxPerHour: 62 },
+  { moduleName: "ربات پوشر", minPerHour: 64, maxPerHour: 68 },
+  { moduleName: "QC سوزن", minPerHour: 56, maxPerHour: 62 },
+  { moduleName: "مونتاژ ناخنی", minPerHour: 105, maxPerHour: 115 },
+  { moduleName: "ماندرن ۱", minPerHour: 68, maxPerHour: 81 },
+  { moduleName: "بسته‌بندی تروکار ۱۰ دوقلو", minPerHour: 70, maxPerHour: 85 },
+  { moduleName: "ماژول ۲ ماندرن", minPerHour: 68, maxPerHour: 81 },
+];
 
 const qcChecklist = {
   incoming: [
@@ -391,16 +419,24 @@ function ModuleForm({ onSaved, records, currentUser }: { onSaved: () => Promise<
   const [healthy, setHealthy] = useState(0);
   const [repaired, setRepaired] = useState(0);
   const [scrap, setScrap] = useState(0);
+  const [actualMinutes, setActualMinutes] = useState(0);
   const [defectRows, setDefectRows] = useState([{ part: "سایر", count: 0, reason: "سایر" }]);
   const [savedId, setSavedId] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const yieldRate = total ? Math.round((healthy / total) * 1000) / 10 : 0;
   const defectTotal = defectRows.reduce((sum, row) => sum + Number(row.count || 0), 0);
+  const moduleOptions = useMemo(() => Array.from(new Set([...modules, ...performanceStandards.map((standard) => standard.moduleName)])), []);
+  const performanceStandard = performanceStandards.find((standard) => standard.moduleName === module);
+  const performanceOutput = healthy + repaired;
+  const effectiveHours = actualMinutes / 60;
+  const expectedMinimum = performanceStandard ? performanceStandard.minPerHour * effectiveHours : 0;
+  const expectedMaximum = performanceStandard ? performanceStandard.maxPerHour * effectiveHours : 0;
+  const performanceResult = !performanceStandard || !actualMinutes ? "ثبت ساعت مفید لازم است" : performanceOutput < expectedMinimum ? "کمتر از حداقل" : performanceOutput > expectedMaximum ? "بالاتر از حداکثر" : "داخل بازه";
 
   const saveDraft = (form: HTMLFormElement) => {
     const values = Object.fromEntries(new FormData(form).entries());
-    localStorage.setItem(`bpa-module-draft-${currentUser.id}`, JSON.stringify({ values, module, total, healthy, repaired, scrap, defectRows }));
+    localStorage.setItem(`bpa-module-draft-${currentUser.id}`, JSON.stringify({ values, module, total, healthy, repaired, scrap, actualMinutes, defectRows }));
     setSavedId("پیش‌نویس روی همین دستگاه ذخیره شد");
     window.setTimeout(() => setSavedId(""), 3500);
   };
@@ -431,10 +467,12 @@ function ModuleForm({ onSaved, records, currentUser }: { onSaved: () => Promise<
           scrapCount: scrap,
           startTime: form.get("startTime"),
           endTime: form.get("endTime"),
-          actualMinutes: form.get("actualMinutes"),
+          actualMinutes,
           downtimeMinutes: form.get("downtimeMinutes"),
           downtimeReason: form.get("downtimeReason"),
           scrapDetails: defectRows.filter((row) => Number(row.count) > 0),
+          performanceMinPerHour: performanceStandard?.minPerHour || 0,
+          performanceMaxPerHour: performanceStandard?.maxPerHour || 0,
           notes: form.get("notes"),
         }),
       });
@@ -471,7 +509,7 @@ function ModuleForm({ onSaved, records, currentUser }: { onSaved: () => Promise<
             <label>پرسنل مونتاژ<select name="operatorName" value={operatorName} onChange={(event) => setOperatorName(event.target.value)} required><option value="">انتخاب پرسنل</option>{assemblyPersonnel.map((person) => <option key={person}>{person}</option>)}</select></label>
             <label>شیفت<select name="shift" defaultValue="1"><option value="1">شیفت ۱</option></select></label>
           </div>
-          <label className="full-field">نام ماژول<select value={module} onChange={(e) => setModule(e.target.value)}>{modules.map((item) => <option key={item}>{item}</option>)}</select></label>
+          <label className="full-field">نام ماژول<select value={module} onChange={(e) => setModule(e.target.value)}>{moduleOptions.map((item) => { const standard = performanceStandards.find((row) => row.moduleName === item); return <option key={item} value={item}>{item}{standard ? ` · استاندارد ${standard.minPerHour} تا ${standard.maxPerHour} در ساعت` : ""}</option>; })}</select></label>
           <div className="context-strip"><span>محصول مرتبط</span><b>تروکار 10D</b><span>ماژول انتخاب‌شده</span><b>{module}</b></div>
 
           <div className="form-section-head separated"><span>۲</span><div><h3>آمار تولید</h3><p>تعداد قطعات این بازه کاری را وارد کنید.</p></div></div>
@@ -484,8 +522,9 @@ function ModuleForm({ onSaved, records, currentUser }: { onSaved: () => Promise<
           <div className={`balance-check ${healthy + repaired + scrap === total ? "ok" : "bad"}`}><span>{healthy + repaired + scrap === total ? "✓" : "!"}</span><div><b>{healthy + repaired + scrap === total ? "تراز تعداد صحیح است" : "جمع مقادیر با تعداد کل برابر نیست"}</b><small>سالم + تعمیری اصلاح‌شده + ضایعات = {formatNumber(healthy + repaired + scrap)}</small></div><strong>بازده {yieldRate.toLocaleString("fa-IR")}٪</strong></div>
 
           <div className="form-section-head separated"><span>۳</span><div><h3>زمان و توقف</h3><p>زمان خالص کارکرد از زمان حضور جدا ثبت می‌شود.</p></div></div>
-          <div className="fields three"><label>ساعت شروع<input name="startTime" type="time" defaultValue="07:00" required /></label><label>ساعت پایان<input name="endTime" type="time" defaultValue="17:00" required /></label><label>کارکرد واقعی (دقیقه)<input name="actualMinutes" type="number" min="1" placeholder="دقیقه کار واقعی" required /></label></div>
+          <div className="fields three"><label>ساعت شروع<input name="startTime" type="time" defaultValue="07:00" required /></label><label>ساعت پایان<input name="endTime" type="time" defaultValue="17:00" required /></label><label>کارکرد واقعی (دقیقه)<input name="actualMinutes" type="number" min="1" value={actualMinutes || ""} onChange={(event) => setActualMinutes(Math.max(0, Number(event.target.value)))} placeholder="دقیقه کار واقعی" required /></label></div>
           <div className="fields two"><label>مدت توقف (دقیقه)<input name="downtimeMinutes" type="number" min="0" defaultValue="0" /></label><label>علت توقف<select name="downtimeReason" defaultValue=""><option value="">بدون توقف</option><option>تنظیم دستگاه</option><option>کمبود قطعه</option><option>انتظار QC</option><option>استراحت</option><option>سایر</option></select></label></div>
+          <div className={`balance-check ${performanceResult === "داخل بازه" ? "ok" : performanceResult === "ثبت ساعت مفید لازم است" ? "" : "bad"}`}><span>◷</span><div><b>ارزیابی عملکرد با ساعت مفید</b><small>{performanceStandard ? `خروجی محاسبه‌شده (سالم + تعمیری): ${formatNumber(performanceOutput)} · بازه مجاز این زمان: ${formatNumber(Math.round(expectedMinimum))} تا ${formatNumber(Math.round(expectedMaximum))}` : "برای این ماژول هنوز استاندارد تاریخی تعریف نشده است."}</small></div><strong>{performanceResult}</strong></div>
 
           <div className="form-section-head separated"><span>۴</span><div><h3>جزئیات ضایعات</h3><p>قطعه، تعداد و علت ضایعات قابل رهگیری است.</p></div></div>
           {defectRows.map((row, index) => <div className="defect-row" key={index}><select value={row.part} onChange={(event) => setDefectRows((all) => all.map((item, i) => i === index ? { ...item, part: event.target.value } : item))}>{moduleParts.map((part) => <option key={part}>{part}</option>)}</select><input type="number" min="0" value={row.count} onChange={(event) => setDefectRows((all) => all.map((item, i) => i === index ? { ...item, count: Number(event.target.value) } : item))} aria-label={`تعداد ضایعات ${index + 1}`} /><select value={row.reason} onChange={(event) => setDefectRows((all) => all.map((item, i) => i === index ? { ...item, reason: event.target.value } : item))}>{scrapReasonOptions.map((reason) => <option key={reason}>{reason}</option>)}</select><button type="button" onClick={() => setDefectRows((all) => all.length > 1 ? all.filter((_, i) => i !== index) : all)} aria-label="حذف ردیف">×</button></div>)}
@@ -1043,6 +1082,41 @@ function ProgressView({ plans, records }: { plans: ProductionPlanRecord[]; recor
   return <section><div className="welcome-row compact"><div><p className="eyebrow">ثبت آقای یزدان در برابر هدف مدیر کارخانه</p><h1>پیشرفت برنامه‌های تولید</h1><p className="muted">فقط فرم «تولید و مونتاژ» در این گزارش جمع می‌شود؛ BOM در این مرحله دخالتی ندارد.</p></div><span className="revision-chip">تا امروز: {normalizeJalaliDate(today)}</span></div><div className="warehouse-kpis"><article className="panel"><span>هدف برنامه‌ها</span><strong>{formatNumber(totalTarget)}</strong><small>جمع برنامه‌های فعال</small></article><article className="panel"><span>تولید قابل قبول تجمعی</span><strong>{formatNumber(totalCompleted)}</strong><small>{totalTarget ? `${Math.round((totalCompleted / totalTarget) * 100)}٪ تحقق کل` : "بدون برنامه"}</small></article><article className="panel"><span>مانده کل برنامه</span><strong>{formatNumber(Math.max(0, totalTarget - totalCompleted))}</strong><small>براساس ثبت‌های روزانه سرپرست تولید</small></article></div><article className="panel table-panel"><div className="panel-head"><div><h3>مقایسه هر محصول با برنامه اصلی</h3><p>هر ردیف برنامه مستقلاً جمع می‌شود و پایان ماه قابل مقایسه است.</p></div></div><div className="responsive-table"><table><thead><tr><th>برنامه / محصول</th><th>هدف</th><th>امروز</th><th>تجمعی قابل قبول</th><th>مانده</th><th>ضایعات</th><th>تحقق</th></tr></thead><tbody>{rows.length ? rows.map(({ plan, completed, scrap, todayCompleted, remaining, percent }) => <tr key={plan.id}><td><b>{plan.productName}</b><small className="table-subline">{plan.planCode} · {plan.planMonth}</small></td><td>{formatNumber(plan.targetCount)}</td><td className="green-text">{formatNumber(todayCompleted)}</td><td className="green-text">{formatNumber(completed)}</td><td>{formatNumber(remaining)}</td><td className="red-text">{formatNumber(scrap)}</td><td><div className="progress"><i style={{ width: `${percent}%` }} /></div><small>{percent.toLocaleString("fa-IR")}٪</small></td></tr>) : <tr><td colSpan={7} className="empty-cell">ابتدا برنامه ماهانه ثبت کنید؛ سپس ثبت‌های روزانه آقای یزدان این جدول را تکمیل می‌کند.</td></tr>}</tbody></table></div></article></section>;
 }
 
+function PerformanceReviewView({ records, currentUser, onChanged }: { records: ModuleRecord[]; currentUser: FactoryUser; onChanged: () => Promise<void> }) {
+  const [error, setError] = useState("");
+  const [savingId, setSavingId] = useState("");
+  const canReview = currentUser.roleTitle.includes("مدیر تولید") || currentUser.roleTitle.includes("سرپرست تولید");
+  const performanceRecords = records.filter((record) => Number(record.performanceMaxPerHour) > 0);
+  const pendingCount = performanceRecords.filter((record) => record.performanceState === "pending_supervisor").length;
+  const approvedCount = performanceRecords.filter((record) => record.performanceState === "approved").length;
+
+  const review = async (recordId: string, performanceState: "approved" | "returned") => {
+    setSavingId(recordId); setError("");
+    try {
+      const response = await fetch("/api/module-records", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "review-performance", recordId, performanceState }) });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || "ثبت تأیید انجام نشد.");
+      await onChanged();
+    } catch (reviewError) { setError(reviewError instanceof Error ? reviewError.message : "ثبت تأیید انجام نشد."); }
+    finally { setSavingId(""); }
+  };
+
+  const resultFor = (record: ModuleRecord) => {
+    const effectiveHours = Number(record.actualMinutes || 0) / 60;
+    const output = Number(record.healthyCount || 0) + Number(record.repairedCount || 0);
+    const minimum = Number(record.performanceMinPerHour || 0) * effectiveHours;
+    const maximum = Number(record.performanceMaxPerHour || 0) * effectiveHours;
+    const result = output < minimum ? "کمتر از حداقل" : output > maximum ? "بالاتر از حداکثر" : "داخل بازه";
+    return { output, minimum, maximum, result };
+  };
+  const stateLabel = (state: ModuleRecord["performanceState"]) => state === "approved" ? "تأیید شده" : state === "returned" ? "برگشت برای بررسی" : state === "pending_supervisor" ? "در انتظار تأیید" : "بدون استاندارد";
+
+  return <section><div className="welcome-row compact"><div><p className="eyebrow">بررسی سرپرست تولید</p><h1>عملکرد پرسنل مونتاژ</h1><p className="muted">مبنای ارزیابی: خروجی سالم و تعمیری اصلاح‌شده نسبت به ساعت مفید. ضایعات در این محاسبه دخالت ندارد.</p></div><span className="revision-chip">تأیید انسانی الزامی</span></div>
+    <div className="warehouse-kpis"><article className="panel"><span>ثبت دارای استاندارد</span><strong>{formatNumber(performanceRecords.length)}</strong><small>از فرم‌های ثبت‌شده</small></article><article className="panel"><span>در انتظار سرپرست</span><strong>{formatNumber(pendingCount)}</strong><small>بدون اثر در پاداش یا کسری</small></article><article className="panel"><span>تأیید شده</span><strong>{formatNumber(approvedCount)}</strong><small>قابل استفاده در گزارش ماهانه</small></article></div>
+    <article className="panel table-panel"><div className="panel-head"><div><h3>کارپوشه تأیید عملکرد</h3><p>حداقل و حداکثر از رکوردهای تاریخی استخراج شده‌اند؛ نتیجه خودکار فقط پیشنهاد است.</p></div></div>{error && <div className="form-error">{error}</div>}<div className="responsive-table"><table><thead><tr><th>تاریخ</th><th>پرسنل / ماژول</th><th>ساعت مفید</th><th>استاندارد ساعتی</th><th>خروجی قابل محاسبه</th><th>بازه مجاز این ثبت</th><th>نتیجه پیشنهادی</th><th>تأیید سرپرست</th></tr></thead><tbody>{performanceRecords.length ? performanceRecords.map((record) => { const evaluation = resultFor(record); return <tr key={record.id}><td>{record.workDate}</td><td><b>{record.operatorName}</b><small className="table-subline">{record.moduleName}</small></td><td>{formatNumber(record.actualMinutes)} دقیقه</td><td>{formatNumber(record.performanceMinPerHour)} تا {formatNumber(record.performanceMaxPerHour)}</td><td className="green-text">{formatNumber(evaluation.output)}</td><td>{formatNumber(Math.round(evaluation.minimum))} تا {formatNumber(Math.round(evaluation.maximum))}</td><td className={evaluation.result === "داخل بازه" ? "green-text" : "red-text"}>{evaluation.result}</td><td><span className={record.performanceState === "approved" ? "badge green" : record.performanceState === "returned" ? "badge red" : "badge blue"}>{stateLabel(record.performanceState)}</span>{record.supervisorReviewName && <small className="table-subline">{record.supervisorReviewName}</small>}{canReview && record.performanceState === "pending_supervisor" && <span className="row-actions"><button type="button" className="row-edit" disabled={savingId === record.id} onClick={() => void review(record.id, "approved")}>تأیید</button><button type="button" className="row-delete" disabled={savingId === record.id} onClick={() => void review(record.id, "returned")}>برگشت</button></span>}</td></tr>; }) : <tr><td colSpan={8} className="empty-cell">هنوز ثبت ماژولی با استاندارد عملکرد وجود ندارد.</td></tr>}</tbody></table></div></article>
+  </section>;
+}
+
 function ReportsView({ records, plans, workflowRecords, items, movements, purchaseRequests, currentUser, onPlansChanged }: { records: ModuleRecord[]; plans: ProductionPlanRecord[]; workflowRecords: WorkflowRecord[]; items: InventoryItem[]; movements: InventoryMovement[]; purchaseRequests: PurchaseRequest[]; currentUser: FactoryUser; onPlansChanged: () => Promise<void> }) {
   const latestPlan = plans[0];
   const totals = records.reduce((sum, record) => ({ total: sum.total + record.totalCount, healthy: sum.healthy + record.healthyCount, repaired: sum.repaired + record.repairedCount, scrap: sum.scrap + record.scrapCount, minutes: sum.minutes + record.actualMinutes }), { total: 0, healthy: 0, repaired: 0, scrap: 0, minutes: 0 });
@@ -1250,17 +1324,18 @@ export default function Home() {
 
   const allowedForms = allowedWorkflowTypes(currentUser.roleTitle);
   const isManager = currentUser.roleTitle.includes("مدیر تولید");
+  const canReviewPerformance = isManager || currentUser.roleTitle.includes("سرپرست تولید");
   const canRecordModule = canRecordModuleStats(currentUser.roleTitle);
   const canUseForms = allowedForms.length > 0;
   const roleFormLabel = allowedForms[0] === "injection" ? "فرم روزانه تزریق" : allowedForms[0] === "qc" ? "فرم‌های کنترل کیفیت" : "فرم تولید و مونتاژ";
   const visibleNavItems = navItems
-    .filter((item) => (item.id !== "module" || canRecordModule) && (item.id !== "forms" || canUseForms) && (item.id !== "admin" || isManager))
+    .filter((item) => (item.id !== "module" || canRecordModule) && (item.id !== "forms" || canUseForms) && (item.id !== "performance" || canReviewPerformance) && (item.id !== "admin" || isManager))
     .map((item) => item.id === "forms" ? { ...item, label: roleFormLabel } : item);
   const navGroups: NavGroup[] = ["نمای کلی", "تولید و کنترل کیفیت", "کالا و انبار", "تدارکات", "گزارش و مدیریت"];
   const sidebarGroups = navGroups.map((title) => ({ title, items: visibleNavItems.filter((item) => item.group === title) })).filter((group) => group.items.length > 0);
-  const activeView: View = (view === "forms" && !canUseForms) || (view === "module" && !canRecordModule) ? "dashboard" : view;
+  const activeView: View = (view === "forms" && !canUseForms) || (view === "module" && !canRecordModule) || (view === "performance" && !canReviewPerformance) ? "dashboard" : view;
 
-  const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} loading={recordsLoading || plansLoading} canRecordModule={canRecordModule} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} onChanged={refreshPlans} />, progress: <ProgressView plans={plans} records={workflowRecords} />, "injection-plan": <InjectionWeeklyView currentUser={currentUser} productionPlans={plans} notices={injectionWeeklyPlans} onChanged={refreshInjectionWeeklyPlans} />, bom: <BomView currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} lines={bomLines} onChanged={refreshCatalog} />, "material-needs": <MaterialNeedsView plans={plans} products={catalogProducts} revisions={bomRevisions} lines={bomLines} items={inventoryItems} onOpenPurchase={() => setView("purchase")} />, warehouse: <WarehouseView currentUser={currentUser} users={users} warehouses={warehouses} items={inventoryItems} movements={inventoryMovements} accesses={warehouseAccesses} permissions={warehousePermissions} onChanged={(data) => { setWarehouses(data.warehouses ?? warehouses); setInventoryItems(data.items ?? inventoryItems); setInventoryMovements(data.movements ?? inventoryMovements); if (data.accesses) setWarehouseAccesses(data.accesses); }} />, transfer: <TransfersView currentUser={currentUser} warehouses={warehouses} items={inventoryItems} transfers={warehouseTransfers} onChanged={async () => { await Promise.all([refreshWarehouseTransfers(), refreshWarehouses()]); }} />, purchase: <PurchaseView currentUser={currentUser} warehouses={warehouses} requests={purchaseRequests} onChanged={async () => { await Promise.all([refreshPurchaseRequests(), refreshWarehouses()]); }} />, forms: <FormsView plans={plans} currentUser={currentUser} records={workflowRecords} products={catalogProducts} revisions={bomRevisions} onChanged={refreshWorkflowRecords} />, reports: <ReportsView records={records} plans={plans} workflowRecords={workflowRecords} items={inventoryItems} movements={inventoryMovements} purchaseRequests={purchaseRequests} currentUser={currentUser} onPlansChanged={refreshPlans} />, admin: <UserAdminView users={users} onChanged={setUsers} />, profile: <ProfileView currentUser={currentUser} onChanged={setCurrentUser} /> }[activeView];
+  const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} loading={recordsLoading || plansLoading} canRecordModule={canRecordModule} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} onChanged={refreshPlans} />, progress: <ProgressView plans={plans} records={workflowRecords} />, "injection-plan": <InjectionWeeklyView currentUser={currentUser} productionPlans={plans} notices={injectionWeeklyPlans} onChanged={refreshInjectionWeeklyPlans} />, bom: <BomView currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} lines={bomLines} onChanged={refreshCatalog} />, "material-needs": <MaterialNeedsView plans={plans} products={catalogProducts} revisions={bomRevisions} lines={bomLines} items={inventoryItems} onOpenPurchase={() => setView("purchase")} />, warehouse: <WarehouseView currentUser={currentUser} users={users} warehouses={warehouses} items={inventoryItems} movements={inventoryMovements} accesses={warehouseAccesses} permissions={warehousePermissions} onChanged={(data) => { setWarehouses(data.warehouses ?? warehouses); setInventoryItems(data.items ?? inventoryItems); setInventoryMovements(data.movements ?? inventoryMovements); if (data.accesses) setWarehouseAccesses(data.accesses); }} />, transfer: <TransfersView currentUser={currentUser} warehouses={warehouses} items={inventoryItems} transfers={warehouseTransfers} onChanged={async () => { await Promise.all([refreshWarehouseTransfers(), refreshWarehouses()]); }} />, purchase: <PurchaseView currentUser={currentUser} warehouses={warehouses} requests={purchaseRequests} onChanged={async () => { await Promise.all([refreshPurchaseRequests(), refreshWarehouses()]); }} />, forms: <FormsView plans={plans} currentUser={currentUser} records={workflowRecords} products={catalogProducts} revisions={bomRevisions} onChanged={refreshWorkflowRecords} />, reports: <ReportsView records={records} plans={plans} workflowRecords={workflowRecords} items={inventoryItems} movements={inventoryMovements} purchaseRequests={purchaseRequests} currentUser={currentUser} onPlansChanged={refreshPlans} />, performance: <PerformanceReviewView records={records} currentUser={currentUser} onChanged={refreshRecords} />, admin: <UserAdminView users={users} onChanged={setUsers} />, profile: <ProfileView currentUser={currentUser} onChanged={setCurrentUser} /> }[activeView];
   return (
     <main className="app-shell" dir="rtl">
       <aside className={menuOpen ? "sidebar open" : "sidebar"}>

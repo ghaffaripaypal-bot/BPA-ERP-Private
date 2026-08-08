@@ -20,6 +20,11 @@ export const moduleRecords = sqliteTable("module_records", {
   downtimeMinutes: integer("downtime_minutes").notNull().default(0),
   downtimeReason: text("downtime_reason").notNull().default(""),
   scrapDetails: text("scrap_details").notNull().default("[]"),
+  performanceMinPerHour: real("performance_min_per_hour").notNull().default(0),
+  performanceMaxPerHour: real("performance_max_per_hour").notNull().default(0),
+  performanceState: text("performance_state").notNull().default("not_applicable"),
+  supervisorReviewName: text("supervisor_review_name").notNull().default(""),
+  supervisorReviewAt: text("supervisor_review_at").notNull().default(""),
   notes: text("notes").notNull().default(""),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, (table) => [
