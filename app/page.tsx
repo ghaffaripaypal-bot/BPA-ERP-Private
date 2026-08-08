@@ -31,6 +31,23 @@ type FactoryUser = {
   isActive: number | boolean;
 };
 
+type ProductionPlanRecord = {
+  id: string;
+  planCode: string;
+  planMonth: string;
+  productName: string;
+  targetCount: number;
+  startDate: string;
+  dueDate: string;
+  lotNumber: string;
+  priority: string;
+  status: string;
+  notes: string;
+  createdByUserId: string;
+  createdByName: string;
+  createdAt: string;
+};
+
 const navItems: { id: View; label: string; icon: string }[] = [
   { id: "dashboard", label: "داشبورد", icon: "⌂" },
   { id: "module", label: "ثبت آمار ماژول", icon: "＋" },
@@ -104,7 +121,7 @@ function Login({ users, loading, onLogin }: { users: FactoryUser[]; loading: boo
   );
 }
 
-function Dashboard({ setView, records, loading }: { setView: (view: View) => void; records: ModuleRecord[]; loading: boolean }) {
+function Dashboard({ setView, records, plans, loading }: { setView: (view: View) => void; records: ModuleRecord[]; plans: ProductionPlanRecord[]; loading: boolean }) {
   const bars = [42, 65, 74, 58, 82, 68, 91, 76, 88, 72, 84, 78];
   const totals = records.reduce((sum, record) => ({
     total: sum.total + record.totalCount,
@@ -113,6 +130,7 @@ function Dashboard({ setView, records, loading }: { setView: (view: View) => voi
     minutes: sum.minutes + record.actualMinutes,
   }), { total: 0, healthy: 0, scrap: 0, minutes: 0 });
   const scrapRate = totals.total ? Math.round((totals.scrap / totals.total) * 1000) / 10 : 0;
+  const latestPlan = plans[0];
   return (
     <>
       <section className="welcome-row">
@@ -127,7 +145,7 @@ function Dashboard({ setView, records, loading }: { setView: (view: View) => voi
       <section className="notice"><div className="pulse" /><b>ذخیره‌سازی فعال</b><span>{loading ? "در حال دریافت اطلاعات…" : `${formatNumber(records.length)} فرم واقعی از پایگاه داده خوانده شد؛ نمودار روند هنوز نمونه است.`}</span></section>
 
       <section className="kpi-grid">
-        <article className="kpi-card accent-card"><div className="kpi-top"><span>پیشرفت برنامه ماهانه</span><b className="badge green">در مسیر برنامه</b></div><strong>۷۲٪</strong><div className="progress"><i style={{ width: "72%" }} /></div><small>۷٬۲۰۰ از ۱۰٬۰۰۰ عدد</small></article>
+        <article className="kpi-card accent-card"><div className="kpi-top"><span>آخرین برنامه ماهانه</span><b className={`badge ${latestPlan ? "green" : "neutral"}`}>{latestPlan ? "ثبت‌شده" : "بدون برنامه"}</b></div><strong>{latestPlan ? formatNumber(latestPlan.targetCount) : "—"}</strong><div className="progress"><i style={{ width: latestPlan ? "8%" : "0%" }} /></div><small>{latestPlan ? `${latestPlan.productName} · ${latestPlan.planMonth}` : "از بخش برنامه تولید، اولین برنامه را ثبت کنید."}</small></article>
         <article className="kpi-card"><div className="kpi-top"><span>تولید سالم ثبت‌شده</span><b className="badge blue">داده واقعی</b></div><strong>{formatNumber(totals.healthy)}</strong><small>از {formatNumber(totals.total)} عدد تولید ناخالص</small></article>
         <article className="kpi-card"><div className="kpi-top"><span>نفر–محصول ثبت‌شده</span><b className="badge neutral">{formatNumber(new Set(records.map((item) => item.operatorName)).size)} اپراتور</b></div><strong>{(totals.minutes / 60).toLocaleString("fa-IR", { maximumFractionDigits: 1 })}</strong><small>ساعت کارکرد واقعی ثبت‌شده</small></article>
         <article className="kpi-card"><div className="kpi-top"><span>نرخ ضایعات ثبت‌شده</span><b className="badge amber">محاسبه خودکار</b></div><strong>{scrapRate.toLocaleString("fa-IR")}٪</strong><small>{formatNumber(totals.scrap)} قطعه ضایعات ثبت‌شده</small></article>
@@ -152,8 +170,8 @@ function Dashboard({ setView, records, loading }: { setView: (view: View) => voi
       </section>
 
       <section className="panel today-plan">
-        <div className="panel-head"><div><h3>برنامه امروز مونتاژ 10D</h3><p>تعریف‌شده توسط سرپرست تولید</p></div><span className="date-chip">شیفت ۱ · ۰۷:۰۰ تا ۱۷:۰۰</span></div>
-        <div className="plan-line"><div><span className="step-index complete">✓</span><b>پیش‌تولید قطعات</b><small>تکمیل</small></div><i className="line complete" /><div><span className="step-index active">۲</span><b>مونتاژ ماژول‌ها</b><small>در حال انجام</small></div><i className="line" /><div><span className="step-index">۳</span><b>بسته‌بندی کلین‌روم</b><small>برنامه عصر</small></div><i className="line" /><div><span className="step-index">۴</span><b>آزادسازی QC</b><small>در انتظار</small></div></div>
+        <div className="panel-head"><div><h3>{latestPlan ? `برنامه فعال ${latestPlan.productName}` : "هنوز برنامه تولیدی ثبت نشده است"}</h3><p>{latestPlan ? `هدف ${formatNumber(latestPlan.targetCount)} عدد · موعد ${latestPlan.dueDate}` : "اولین برنامه واقعی را ثبت کنید؛ برنامه نمونه حذف شده است."}</p></div><button className="ghost" onClick={() => setView("plan")}>{latestPlan ? "مشاهده برنامه" : "ثبت برنامه"}</button></div>
+        <div className="empty-plan-flow"><span>{latestPlan ? "مرحله بعد" : "شروع"}</span><div><b>{latestPlan ? "ساخت دستور تولید و برنامه هفتگی" : "ثبت برنامه ماهانه توسط مدیر تولید"}</b><small>{latestPlan ? "این اتصال در مرحله بعد ساخته می‌شود." : "هیچ عدد آزمایشی در این بخش نمایش داده نمی‌شود."}</small></div></div>
       </section>
     </>
   );
@@ -259,8 +277,105 @@ function ModuleForm({ onSaved, records, currentUser }: { onSaved: () => Promise<
   );
 }
 
-function ProductionPlan() {
-  return <section><div className="welcome-row compact"><div><p className="eyebrow">از برنامه ماهانه تا اجرای روزانه</p><h1>برنامه تولید تیر ۱۴۰۵</h1><p className="muted">نمونه تبدیل برنامه مدیر کارخانه به برنامه هفتگی و روزانه سرپرست</p></div><button className="primary">＋ برنامه جدید</button></div><section className="kpi-grid plan-kpis"><article className="kpi-card"><span>هدف تروکار 10D</span><strong>۱۰٬۰۰۰</strong><small>عدد در تیرماه</small></article><article className="kpi-card"><span>تولیدشده</span><strong>۷٬۲۰۰</strong><small>۷۲٪ برنامه</small></article><article className="kpi-card"><span>مانده برنامه</span><strong>۲٬۸۰۰</strong><small>۷ روز کاری</small></article><article className="kpi-card"><span>نیاز روزانه</span><strong>۴۰۰</strong><small>عدد محصول نهایی</small></article></section><article className="panel table-panel"><div className="panel-head"><div><h3>برنامه هفتگی مونتاژ</h3><p>هفته چهارم تیر · داده آزمایشی</p></div><span className="badge green">تأیید مدیر</span></div><div className="responsive-table"><table><thead><tr><th>روز</th><th>محصول / ماژول</th><th>هدف</th><th>مسئول</th><th>وضعیت</th><th>عملکرد</th></tr></thead><tbody><tr><td>شنبه</td><td><b>پرس کانولا سایز ۱۰</b></td><td>۵۰۰</td><td>تیم A</td><td><span className="status done">تکمیل</span></td><td>۱۰۲٪</td></tr><tr><td>یکشنبه</td><td><b>پیش‌تولید ولو ۴ تکه</b></td><td>۵۰۰</td><td>تیم B</td><td><span className="status done">تکمیل</span></td><td>۹۸٪</td></tr><tr><td>دوشنبه</td><td><b>پرس التراسونیک سایز ۱۰</b></td><td>۴۵۰</td><td>تیم A</td><td><span className="status active">در حال اجرا</span></td><td>۶۴٪</td></tr><tr><td>سه‌شنبه</td><td><b>بسته‌بندی اولیه 10D</b></td><td>۴۰۰</td><td>کلین‌روم</td><td><span className="status pending">برنامه‌ریزی</span></td><td>—</td></tr><tr><td>چهارشنبه</td><td><b>کنترل نهایی و تحویل</b></td><td>۴۰۰</td><td>QC</td><td><span className="status pending">برنامه‌ریزی</span></td><td>—</td></tr></tbody></table></div></article></section>;
+function ProductionPlan({ plans, loading, currentUser, onChanged }: { plans: ProductionPlanRecord[]; loading: boolean; currentUser: FactoryUser; onChanged: () => Promise<void> }) {
+  const [showForm, setShowForm] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [savedCode, setSavedCode] = useState("");
+  const latestPlan = plans[0];
+  const today = new Date();
+  const due = new Date(today);
+  due.setDate(due.getDate() + 30);
+  const defaultMonth = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { month: "long", year: "numeric" }).format(today);
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    setSaving(true);
+    setError("");
+    try {
+      const response = await fetch("/api/production-plans", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          planMonth: form.get("planMonth"),
+          productName: form.get("productName"),
+          targetCount: form.get("targetCount"),
+          startDate: form.get("startDate"),
+          dueDate: form.get("dueDate"),
+          lotNumber: form.get("lotNumber"),
+          priority: form.get("priority"),
+          notes: form.get("notes"),
+          createdByUserId: currentUser.id,
+          createdByName: currentUser.displayName,
+        }),
+      });
+      const data = await response.json() as { plan?: ProductionPlanRecord; error?: string };
+      if (!response.ok) throw new Error(data.error || "ثبت برنامه انجام نشد.");
+      setSavedCode(data.plan?.planCode || "برنامه جدید");
+      formElement.reset();
+      setShowForm(false);
+      await onChanged();
+      window.setTimeout(() => setSavedCode(""), 4000);
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : "ثبت برنامه انجام نشد.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const removePlan = async (plan: ProductionPlanRecord) => {
+    if (!window.confirm(`برنامه ${plan.planCode} حذف شود؟`)) return;
+    setError("");
+    try {
+      const response = await fetch("/api/production-plans", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete", id: plan.id }),
+      });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || "حذف برنامه انجام نشد.");
+      await onChanged();
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : "حذف برنامه انجام نشد.");
+    }
+  };
+
+  return (
+    <section>
+      <div className="welcome-row compact"><div><p className="eyebrow">از برنامه ماهانه تا دستور تولید</p><h1>برنامه تولید</h1><p className="muted">فقط برنامه‌هایی که خودتان ثبت می‌کنید در این صفحه نمایش داده می‌شوند.</p></div><button className="primary" onClick={() => { setShowForm(!showForm); setError(""); }}>{showForm ? "بستن فرم" : "＋ برنامه جدید"}</button></div>
+
+      {showForm && <form className="panel production-plan-form" onSubmit={submit}>
+        <div className="panel-head"><div><h3>ثبت برنامه ماهانه جدید</h3><p>این برنامه پس از ثبت، مبنای ساخت دستور تولید قرار می‌گیرد.</p></div><span className="badge blue">ثبت‌کننده: {currentUser.displayName}</span></div>
+        <div className="fields four">
+          <label>ماه برنامه<input name="planMonth" defaultValue={defaultMonth} placeholder="مثلاً مرداد ۱۴۰۵" required /></label>
+          <label>محصول<select name="productName" defaultValue="تروکار 10D دوقلو – ولو ۴ تکه"><option>تروکار 10D دوقلو – ولو ۴ تکه</option><option>تروکار 10S</option><option>تروکار 5D</option><option>تروکار 5S</option><option>تروکار 12D</option><option>تروکار 12S</option><option>تروکار 12 Optical</option><option>کارتریج استپلر 60P</option><option>هموکلیپس Medium</option><option>هموکلیپس Large</option><option>هموکلیپس XLarge</option></select></label>
+          <label>تعداد هدف<input name="targetCount" type="number" min="1" placeholder="مثلاً ۲۵۰۰" required /></label>
+          <label>اولویت<select name="priority" defaultValue="normal"><option value="normal">عادی</option><option value="high">بالا</option><option value="urgent">فوری</option></select></label>
+        </div>
+        <div className="fields three">
+          <label>تاریخ شروع<input name="startDate" type="date" defaultValue={today.toISOString().slice(0, 10)} required /></label>
+          <label>مهلت پایان<input name="dueDate" type="date" defaultValue={due.toISOString().slice(0, 10)} required /></label>
+          <label>Lot محصول<input name="lotNumber" placeholder="اختیاری؛ در صورت مشخص بودن" /></label>
+        </div>
+        <label className="full-field note-field">توضیحات برنامه<textarea name="notes" placeholder="توضیح، اولویت مشتری یا نکته مدیریتی…" /></label>
+        {error && <div className="form-error">{error}</div>}
+        <div className="form-actions"><button type="button" className="secondary" onClick={() => setShowForm(false)}>انصراف</button><button type="submit" className="primary" disabled={saving}>{saving ? "در حال ثبت…" : "ثبت برنامه تولید"}</button></div>
+      </form>}
+
+      <section className="kpi-grid plan-kpis">
+        <article className="kpi-card"><span>تعداد برنامه‌های ثبت‌شده</span><strong>{formatNumber(plans.length)}</strong><small>بدون داده نمایشی</small></article>
+        <article className="kpi-card"><span>آخرین هدف تولید</span><strong>{latestPlan ? formatNumber(latestPlan.targetCount) : "—"}</strong><small>{latestPlan ? latestPlan.productName : "هنوز برنامه‌ای ثبت نشده"}</small></article>
+        <article className="kpi-card"><span>ماه آخرین برنامه</span><strong className="plan-text-value">{latestPlan?.planMonth || "—"}</strong><small>{latestPlan ? `شروع ${latestPlan.startDate}` : "—"}</small></article>
+        <article className="kpi-card"><span>مهلت پایان</span><strong className="plan-text-value">{latestPlan?.dueDate || "—"}</strong><small>{latestPlan ? "در انتظار ساخت دستور تولید" : "—"}</small></article>
+      </section>
+
+      <article className="panel table-panel"><div className="panel-head"><div><h3>برنامه‌های تولید ثبت‌شده</h3><p>اطلاعات واقعی ذخیره‌شده در پایگاه داده</p></div><span className={`badge ${plans.length ? "green" : "neutral"}`}>{loading ? "در حال دریافت…" : `${formatNumber(plans.length)} برنامه`}</span></div><div className="responsive-table"><table><thead><tr><th>کد برنامه</th><th>ماه / محصول</th><th>تعداد هدف</th><th>بازه برنامه</th><th>Lot</th><th>ثبت‌کننده</th><th>وضعیت</th><th></th></tr></thead><tbody>{plans.length ? plans.map((plan) => <tr key={plan.id}><td><b>{plan.planCode}</b></td><td><b>{plan.productName}</b><small className="table-subline">{plan.planMonth}</small></td><td>{formatNumber(plan.targetCount)}</td><td>{plan.startDate}<small className="table-subline">تا {plan.dueDate}</small></td><td>{plan.lotNumber || "—"}</td><td>{plan.createdByName}</td><td><span className="status active">فعال</span></td><td><button className="row-delete" type="button" onClick={() => void removePlan(plan)}>حذف</button></td></tr>) : <tr><td colSpan={8} className="empty-cell">هیچ برنامه‌ای ثبت نشده است. روی «برنامه جدید» بزنید.</td></tr>}</tbody></table></div></article>
+      {error && !showForm && <div className="form-error">{error}</div>}
+      {savedCode && <div className="toast"><span>✓</span><div><b>برنامه تولید ذخیره شد</b><small>کد برنامه: {savedCode}</small></div></div>}
+    </section>
+  );
 }
 
 const bomRows = [
@@ -300,6 +415,8 @@ export default function Home() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [records, setRecords] = useState<ModuleRecord[]>([]);
   const [recordsLoading, setRecordsLoading] = useState(false);
+  const [plans, setPlans] = useState<ProductionPlanRecord[]>([]);
+  const [plansLoading, setPlansLoading] = useState(false);
   const today = useMemo(() => new Intl.DateTimeFormat("fa-IR-u-ca-persian", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date()), []);
 
   useEffect(() => {
@@ -325,13 +442,27 @@ export default function Home() {
     }
   }, []);
 
+  const refreshPlans = useCallback(async () => {
+    setPlansLoading(true);
+    try {
+      const response = await fetch("/api/production-plans", { cache: "no-store" });
+      const data = await response.json() as { plans?: ProductionPlanRecord[] };
+      if (response.ok) setPlans(data.plans ?? []);
+    } finally {
+      setPlansLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
-    if (loggedIn) void refreshRecords();
-  }, [loggedIn, refreshRecords]);
+    if (loggedIn) {
+      void refreshRecords();
+      void refreshPlans();
+    }
+  }, [loggedIn, refreshPlans, refreshRecords]);
 
   if (!loggedIn || !currentUser) return <Login users={users} loading={usersLoading} onLogin={(user) => { setCurrentUser(user); setLoggedIn(true); }} />;
 
-  const content = { dashboard: <Dashboard setView={setView} records={records} loading={recordsLoading} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan />, bom: <BomView />, forms: <FormsView />, reports: <ReportsView /> }[view];
+  const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} loading={recordsLoading || plansLoading} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} onChanged={refreshPlans} />, bom: <BomView />, forms: <FormsView />, reports: <ReportsView /> }[view];
   return (
     <main className="app-shell" dir="rtl">
       <aside className={menuOpen ? "sidebar open" : "sidebar"}>

@@ -34,3 +34,22 @@ export const factoryUsers = sqliteTable("factory_users", {
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
+
+export const productionPlans = sqliteTable("production_plans", {
+  id: text("id").primaryKey(),
+  planCode: text("plan_code").notNull().unique(),
+  planMonth: text("plan_month").notNull(),
+  productName: text("product_name").notNull(),
+  targetCount: integer("target_count").notNull(),
+  startDate: text("start_date").notNull(),
+  dueDate: text("due_date").notNull(),
+  lotNumber: text("lot_number").notNull().default(""),
+  priority: text("priority").notNull().default("normal"),
+  status: text("status").notNull().default("active"),
+  notes: text("notes").notNull().default(""),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_production_plans_created_at").on(table.createdAt),
+]);
