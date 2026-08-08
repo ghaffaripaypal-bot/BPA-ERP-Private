@@ -159,6 +159,30 @@ const injectionMaterials = ["پلی‌کربنات PC 121R", "ABS 757K", "POM Cu
 const colorOptions = ["بدون رنگ", "پیگمنت آبی", "پیگمنت قرمز", "پیگمنت مشکی", "پیگمنت بنفش", "پیگمنت سفید", "پیگمنت نارنجی", "پیگمنت طلایی", "مستربچ آبی", "مستربچ قرمز", "مستربچ مشکی", "مستربچ بنفش", "مستربچ سفید", "مستربچ نارنجی", "مستربچ طلایی", "مستربچ سبز", "مستربچ زرد"];
 const moduleParts = ["تیغ", "محافظ شفت", "محافظ تیغ", "H", "فنر کف", "کلید", "U", "شیر", "مغزی", "درب کانولا", "قفل کانولا", "سیلیکون", "هولدر کف", "ناخنی", "سیلیکون ۴تکه", "سیلیکون ۱تکه", "التراسونیک بالا", "التراسونیک پایین", "کانولا", "ماندرن", "لیبل ۴تکه", "تایوک", "هولدر نگهدارنده", "سایر"];
 const scrapReasonOptions = ["پلیسه", "جوش ناقص", "شکستگی", "آلودگی ظاهری", "عدم انطباق ابعادی", "تغییر رنگ", "نشتی", "سایر"];
+
+function partsForModule(moduleName: string) {
+  if (moduleName.includes("ماژول ۱")) return ["تیغ", "شفت", "محافظ شفت", "محافظ تیغ", "H", "درب آپرکپ", "سایر"];
+  if (moduleName.includes("ماژول ۲")) return ["کلید", "آپرکپ", "درب آپرکپ", "ماندرن", "کانولا", "سایر"];
+  if (moduleName.includes("ماژول ۳")) return ["شیر", "مغزی", "کانولا", "سیلیکون", "سایر"];
+  if (moduleName.includes("ماژول ۴")) return ["فنر کف", "فنر قفل کانولا", "درب کانولا", "سایر"];
+  if (moduleName.includes("ماژول ۵")) return ["کلید", "آپرکپ", "درب آپرکپ", "ماندرن", "کانولا", "سیلیکون", "سایر"];
+  if (moduleName.includes("ماژول ۶") || moduleName.includes("تست عملکرد")) return ["ماندرن", "کانولا", "شیر", "مغزی", "سیلیکون", "سایر"];
+  if (moduleName.includes("ماژول ۷") || moduleName.includes("تست نشتی")) return ["کانولا", "شیر", "مغزی", "سیلیکون", "التراسونیک بالا", "التراسونیک پایین", "سایر"];
+  if (moduleName.includes("ماژول ۸")) return ["ماندرن", "کانولا", "شیر", "سیلیکون", "کلید", "سایر"];
+  if (moduleName.includes("ماژول ۹")) return ["کانولا", "شیر", "مغزی", "سیلیکون", "التراسونیک بالا", "التراسونیک پایین", "سایر"];
+  if (moduleName.includes("ماژول ۱۰") || moduleName.includes("بسته‌بندی")) return ["تایوک", "هولدر نگهدارنده", "لیبل ۴تکه", "لیبل اصالت", "اندیکاتور", "سایر"];
+  return moduleParts;
+}
+
+function catalogProductForPlan(products: CatalogProduct[], productName: string) {
+  const exact = products.find((product) => product.name.trim() === productName.trim());
+  if (exact) return exact;
+  const normalized = productName.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit))).toUpperCase();
+  const size = ["5", "10", "12"].find((value) => new RegExp(`(^|\\D)${value}(\\D|$)`).test(normalized));
+  if (!size) return undefined;
+  const variant = /اپتیک|OPTICAL/.test(normalized) ? "BPO" : /دوقلو|DUAL|\dD\b/.test(normalized) ? "BPD" : /سینگل|SINGLE|\dS\b/.test(normalized) ? "BPS" : "";
+  return products.find((product) => product.code === (variant ? `${variant}-${size}` : "")) || products.find((product) => product.code.endsWith(`-${size}`));
+}
 const assemblyPersonnel = ["زهره عزیزی", "زهرا کیانی", "افسانه سادات کبیری", "مژگان عزیزی", "مریک پرنیا جمایران", "شیوا رجبی", "لیلا معرف زاده", "سمیه ساعی کوسه صفر", "زهرا منصوری", "عاطفه کیانی علی آبادی", "سمیه خزائی", "فیروزه بهرامی رضایی", "محبوبه باقری", "سمانه ملک زاده", "مهرسا محمدی", "مریم وحدتی", "مهتاب قوردوئی میلان", "آمنه دانشی کهن", "فرزانه شیخ مطهر واحدی", "مریم خوشدل", "مهوش یوسفوند", "زهره قدیانی", "میترا محمدی", "خدیجه برکی", "ساناز حقیقت نیا", "فاطمه ارغون دو", "حدیثه حبیب خدایی", "شیوا غابشی پور"];
 type PerformanceStandard = { moduleName: string; minPerHour: number; maxPerHour: number };
 const performanceStandards: PerformanceStandard[] = [
@@ -459,6 +483,7 @@ function ModuleForm({ onSaved, records, currentUser, products }: { onSaved: () =
   const yieldRate = total ? Math.round((healthy / total) * 1000) / 10 : 0;
   const defectTotal = defectRows.reduce((sum, row) => sum + Number(row.count || 0), 0);
   const moduleOptions = useMemo(() => moduleOptionsForProduct(productName), [productName]);
+  const defectParts = useMemo(() => partsForModule(module), [module]);
   const actualMinutes = effectiveWorkMinutes(startTime, endTime, downtimeMinutes);
   const performanceStandard = performanceStandards.find((standard) => standard.moduleName === module);
   const performanceOutput = healthy + repaired;
@@ -475,6 +500,10 @@ function ModuleForm({ onSaved, records, currentUser, products }: { onSaved: () =
     if (moduleOptions.length && !moduleOptions.includes(module)) setModule(moduleOptions[0]);
     if (!moduleOptions.length && module) setModule("");
   }, [module, moduleOptions]);
+
+  useEffect(() => {
+    setDefectRows([{ part: defectParts[0] || "سایر", count: 0, reason: "سایر" }]);
+  }, [defectParts]);
 
   const saveDraft = (form: HTMLFormElement) => {
     const values = Object.fromEntries(new FormData(form).entries());
@@ -572,9 +601,9 @@ function ModuleForm({ onSaved, records, currentUser, products }: { onSaved: () =
           <div className={`balance-check ${performanceResult === "داخل بازه" ? "ok" : performanceResult === "ثبت ساعت مفید لازم است" ? "" : "bad"}`}><span>◷</span><div><b>ارزیابی عملکرد با ساعت مفید</b><small>{performanceStandard ? `خروجی محاسبه‌شده (سالم + تعمیری): ${formatNumber(performanceOutput)} · بازه مجاز این زمان: ${formatNumber(Math.round(expectedMinimum))} تا ${formatNumber(Math.round(expectedMaximum))}` : "برای این ماژول هنوز استاندارد تاریخی تعریف نشده است."}</small></div><strong>{performanceResult}</strong></div>
 
           <div className="form-section-head separated"><span>۴</span><div><h3>جزئیات ضایعات</h3><p>قطعه، تعداد و علت ضایعات قابل رهگیری است.</p></div></div>
-          {defectRows.map((row, index) => <div className="defect-row" key={index}><select value={row.part} onChange={(event) => setDefectRows((all) => all.map((item, i) => i === index ? { ...item, part: event.target.value } : item))}>{moduleParts.map((part) => <option key={part}>{part}</option>)}</select><input type="number" min="0" value={row.count} onChange={(event) => setDefectRows((all) => all.map((item, i) => i === index ? { ...item, count: Number(event.target.value) } : item))} aria-label={`تعداد ضایعات ${index + 1}`} /><select value={row.reason} onChange={(event) => setDefectRows((all) => all.map((item, i) => i === index ? { ...item, reason: event.target.value } : item))}>{scrapReasonOptions.map((reason) => <option key={reason}>{reason}</option>)}</select><button type="button" onClick={() => setDefectRows((all) => all.length > 1 ? all.filter((_, i) => i !== index) : all)} aria-label="حذف ردیف">×</button></div>)}
+          {defectRows.map((row, index) => <div className="defect-row" key={index}><select value={row.part} onChange={(event) => setDefectRows((all) => all.map((item, i) => i === index ? { ...item, part: event.target.value } : item))}>{defectParts.map((part) => <option key={part}>{part}</option>)}</select><input type="number" min="0" value={row.count} onChange={(event) => setDefectRows((all) => all.map((item, i) => i === index ? { ...item, count: Number(event.target.value) } : item))} aria-label={`تعداد ضایعات ${index + 1}`} /><select value={row.reason} onChange={(event) => setDefectRows((all) => all.map((item, i) => i === index ? { ...item, reason: event.target.value } : item))}>{scrapReasonOptions.map((reason) => <option key={reason}>{reason}</option>)}</select><button type="button" onClick={() => setDefectRows((all) => all.length > 1 ? all.filter((_, i) => i !== index) : all)} aria-label="حذف ردیف">×</button></div>)}
           <div className={`form-hint ${scrap === defectTotal ? "" : "form-error"}`}>جمع جزئیات ضایعات: {formatNumber(defectTotal)} از {formatNumber(scrap)}</div>
-          <button type="button" className="add-row" onClick={() => setDefectRows((all) => [...all, { part: "سایر", count: 0, reason: "سایر" }])}>＋ افزودن ردیف ضایعات</button>
+          <button type="button" className="add-row" onClick={() => setDefectRows((all) => [...all, { part: defectParts[0] || "سایر", count: 0, reason: "سایر" }])}>＋ افزودن ردیف ضایعات</button>
           <label className="full-field note-field">توضیحات اپراتور<textarea name="notes" placeholder="در صورت نیاز توضیح تکمیلی بنویسید…" /></label>
           {error && <div className="form-error">{error}</div>}
           <div className="form-actions"><button type="button" className="secondary" onClick={(event) => saveDraft(event.currentTarget.form!)}>ذخیره پیش‌نویس</button><button className="primary" type="submit" disabled={saving || healthy + repaired + scrap !== total || (scrap > 0 && defectTotal !== scrap)}>{saving ? "در حال ذخیره…" : "ثبت نهایی فرم"}</button></div>
@@ -753,7 +782,7 @@ function FormsView({ plans, currentUser, records, products, revisions, warehouse
   const [error, setError] = useState("");
   const [savedId, setSavedId] = useState("");
   const selectedPlan = plans.find((plan) => plan.id === selectedPlanId) || plans.find((plan) => plan.status === "active") || plans[0];
-  const selectedProduct = products.find((product) => product.name === selectedPlan?.productName);
+  const selectedProduct = catalogProductForPlan(products, selectedPlan?.productName || "");
   const productRevisions = revisions.filter((revision) => revision.productId === selectedProduct?.id).sort((a, b) => b.revisionNo - a.revisionNo);
   const selectedBomRevision = productRevisions.find((revision) => revision.id === selectedBomRevisionId) || productRevisions.find((revision) => revision.status === "active") || productRevisions[0];
   const rawWarehouse = warehouses.find((warehouse) => warehouse.code === "WH-RAW" && warehouse.isActive);
@@ -783,7 +812,11 @@ function FormsView({ plans, currentUser, records, products, revisions, warehouse
     if (firstActivePlan && (!selectedPlanId || !plans.some((plan) => plan.id === selectedPlanId && plan.status === "active"))) setSelectedPlanId(firstActivePlan.id);
   }, [plans, selectedPlanId]);
 
-  useEffect(() => { if (selectedBomRevision && selectedBomRevision.id !== selectedBomRevisionId) setSelectedBomRevisionId(selectedBomRevision.id); }, [selectedBomRevision, selectedBomRevisionId]);
+  useEffect(() => {
+    if (!productRevisions.some((revision) => revision.id === selectedBomRevisionId)) {
+      setSelectedBomRevisionId(productRevisions.find((revision) => revision.status === "active")?.id || productRevisions[0]?.id || "");
+    }
+  }, [productRevisions, selectedBomRevisionId]);
 
   useEffect(() => {
     if (!allowedFormTypes.includes(formType) && allowedFormTypes[0]) setFormType(allowedFormTypes[0]);
