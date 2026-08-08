@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState } from "react";
 
 type View = "dashboard" | "module" | "plan" | "bom" | "forms" | "reports";
 
@@ -101,6 +101,20 @@ const modules = [
 ];
 
 const formatNumber = (value: number) => new Intl.NumberFormat("fa-IR").format(value || 0);
+
+const workflowTabs: { id: WorkflowRecord["formType"]; label: string; step: string }[] = [
+  { id: "production", label: "تولید و مونتاژ", step: "۱" },
+  { id: "injection", label: "تزریق", step: "۲" },
+  { id: "qc", label: "کنترل کیفیت", step: "۳" },
+];
+
+function allowedWorkflowTypes(roleTitle: string): WorkflowRecord["formType"][] {
+  if (roleTitle.includes("مدیر تولید")) return ["production", "injection", "qc"];
+  if (roleTitle.includes("تزریق")) return ["injection"];
+  if (roleTitle.includes("QC")) return ["qc"];
+  if (/سرپرست تولید|کمک.سرپرست تولید|بسته.بندی/.test(roleTitle)) return ["production"];
+  return [];
+}
 
 const persianDateFormatter = new Intl.DateTimeFormat("en-US-u-ca-persian", {
   year: "numeric",
@@ -550,7 +564,8 @@ function BomView() {
 }
 
 function FormsView({ plans, currentUser, records, onChanged }: { plans: ProductionPlanRecord[]; currentUser: FactoryUser; records: WorkflowRecord[]; onChanged: () => Promise<void> }) {
-  const roleDefault: WorkflowRecord["formType"] = currentUser.roleTitle.includes("تزریق") ? "injection" : currentUser.roleTitle.includes("QC") ? "qc" : "production";
+  const allowedFormTypes = allowedWorkflowTypes(currentUser.roleTitle);
+  const roleDefault: WorkflowRecord["formType"] = allowedFormTypes[0] || "production";
   const [formType, setFormType] = useState<WorkflowRecord["formType"]>(roleDefault);
   const [selectedPlanId, setSelectedPlanId] = useState(plans[0]?.id || "");
   const [total, setTotal] = useState(0);
@@ -564,10 +579,16 @@ function FormsView({ plans, currentUser, records, onChanged }: { plans: Producti
   const selectedPlan = plans.find((plan) => plan.id === selectedPlanId) || plans[0];
   const workOrderCode = selectedPlan ? `WO-${selectedPlan.planCode}` : "—";
   const labels = { production: "تولید و مونتاژ", injection: "تزریق", qc: "کنترل کیفیت" };
+  const isManager = currentUser.roleTitle.includes("مدیر تولید");
+  const visibleRecords = records.filter((record) => allowedFormTypes.includes(record.formType));
 
   useEffect(() => {
     if (plans.length && !plans.some((plan) => plan.id === selectedPlanId)) setSelectedPlanId(plans[0].id);
   }, [plans, selectedPlanId]);
+
+  useEffect(() => {
+    if (!allowedFormTypes.includes(formType) && allowedFormTypes[0]) setFormType(allowedFormTypes[0]);
+  }, [allowedFormTypes, formType]);
 
   useEffect(() => {
     setTotal(0); setAccepted(0); setRepaired(0); setScrap(0); setRejected(0); setError("");
@@ -577,7 +598,7 @@ function FormsView({ plans, currentUser, records, onChanged }: { plans: Producti
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!selectedPlan || !balanced || total <= 0) return;
+    if (!allowedFormTypes.includes(formType) || !selectedPlan || !balanced || total <= 0) return;
     const form = new FormData(event.currentTarget);
     setSaving(true); setError("");
     try {
@@ -613,8 +634,8 @@ function FormsView({ plans, currentUser, records, onChanged }: { plans: Producti
     if (response.ok) await onChanged();
   };
 
-  return <section><div className="welcome-row compact"><div><p className="eyebrow">گردش متصل کارخانه</p><h1>فرم‌های تولید، تزریق و QC</h1><p className="muted">هر ثبت به برنامه تولید، محصول و کد دستور تولید یکسان متصل می‌شود.</p></div><span className="revision-chip">مسیر فعال: برنامه ← تولید ← تزریق ← QC</span></div>
-    <div className="workflow-tabs"><button className={formType === "production" ? "active" : ""} onClick={() => setFormType("production")}><b>۱</b><span>تولید و مونتاژ</span></button><i>←</i><button className={formType === "injection" ? "active" : ""} onClick={() => setFormType("injection")}><b>۲</b><span>تزریق</span></button><i>←</i><button className={formType === "qc" ? "active" : ""} onClick={() => setFormType("qc")}><b>۳</b><span>کنترل کیفیت</span></button></div>
+  return <section><div className="welcome-row compact"><div><p className="eyebrow">گردش متصل کارخانه</p><h1>{isManager ? "فرم‌های تولید، تزریق و QC" : `فرم روزانه ${labels[roleDefault]}`}</h1><p className="muted">دسترسی این صفحه بر اساس سمت کاربر محدود شده و هر ثبت به دستور تولید متصل می‌شود.</p></div><span className="revision-chip">دسترسی نقش: {currentUser.roleTitle}</span></div>
+    <div className="workflow-tabs">{workflowTabs.filter((tab) => allowedFormTypes.includes(tab.id)).map((tab, index, tabs) => <Fragment key={tab.id}><button className={formType === tab.id ? "active" : ""} onClick={() => setFormType(tab.id)}><b>{tab.step}</b><span>{tab.label}</span></button>{index < tabs.length - 1 && <i>←</i>}</Fragment>)}</div>
     {!plans.length ? <div className="notice"><div className="pulse" /><b>ابتدا برنامه تولید ثبت کنید</b><span>بدون برنامه فعال، فرم‌های واحدها قابل ثبت نیستند.</span></div> : <form key={formType} className="panel workflow-form" onSubmit={submit}>
       <div className="panel-head"><div><h3>فرم روزانه {labels[formType]}</h3><p>ثبت‌کننده: {currentUser.displayName} · {currentUser.roleTitle}</p></div><span className="badge blue">{workOrderCode}</span></div>
       <div className="workflow-link-strip"><div><span>برنامه تولید</span><b>{selectedPlan?.planCode}</b></div><div><span>محصول</span><b>تروکار 10D</b></div><div><span>دستور تولید</span><b>{workOrderCode}</b></div></div>
@@ -626,7 +647,7 @@ function FormsView({ plans, currentUser, records, onChanged }: { plans: Producti
       <div className={`balance-check ${balanced && total > 0 ? "ok" : "bad"}`}><span>{balanced && total > 0 ? "✓" : "!"}</span><div><b>{balanced && total > 0 ? "تراز تعداد صحیح است" : "جمع مقادیر با تعداد کل برابر نیست"}</b><small>{formType === "production" ? "سالم + تعمیری + ضایعات" : formType === "injection" ? "سالم + ضایعات" : "قبول + رد"} = {formatNumber(formType === "production" ? accepted + repaired + scrap : formType === "injection" ? accepted + scrap : accepted + rejected)}</small></div></div>
       <label className="full-field note-field">توضیحات<textarea name="notes" placeholder="توقف، مغایرت، اقدام اصلاحی یا توضیح تکمیلی…" /></label>{error && <div className="form-error">{error}</div>}<div className="form-actions"><button className="primary" type="submit" disabled={saving || !balanced || total <= 0}>{saving ? "در حال ذخیره…" : `ثبت نهایی فرم ${labels[formType]}`}</button></div>
     </form>}
-    <article className="panel table-panel workflow-history"><div className="panel-head"><div><h3>سوابق فرم‌های متصل</h3><p>همه ثبت‌ها زیر یک برنامه و دستور تولید قابل پیگیری‌اند.</p></div><span className="badge green">{formatNumber(records.length)} ثبت</span></div><div className="responsive-table"><table><thead><tr><th>نوع فرم</th><th>تاریخ</th><th>دستور تولید</th><th>شرح</th><th>کل/نمونه</th><th>قبول</th><th>ضایعات/رد</th><th>ثبت‌کننده</th><th></th></tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td><span className="status active">{labels[record.formType]}</span></td><td>{normalizeJalaliDate(record.workDate)}</td><td><b>{record.workOrderCode}</b></td><td>{record.moduleName || record.machineCode || ({ "in-process": "کنترل حین تولید", incoming: "کنترل ورودی", final: "کنترل نهایی" }[record.qcStage] ?? record.qcStage)}</td><td>{formatNumber(record.totalCount)}</td><td className="green-text">{formatNumber(record.acceptedCount + record.repairedCount)}</td><td className="red-text">{formatNumber(record.scrapCount + record.rejectedCount)}</td><td>{record.createdByName}</td><td><button className="row-delete" onClick={() => void removeRecord(record.id)}>حذف</button></td></tr>) : <tr><td colSpan={9} className="empty-cell">هنوز فرم متصلی ثبت نشده است.</td></tr>}</tbody></table></div></article>{savedId && <div className="toast"><span>✓</span><div><b>فرم به دستور تولید متصل و ذخیره شد</b><small>{savedId}</small></div></div>}
+    <article className="panel table-panel workflow-history"><div className="panel-head"><div><h3>سوابق فرم‌های قابل مشاهده</h3><p>{isManager ? "مدیر تولید همه واحدها را می‌بیند." : `فقط سوابق واحد ${labels[roleDefault]} نمایش داده می‌شود.`}</p></div><span className="badge green">{formatNumber(visibleRecords.length)} ثبت</span></div><div className="responsive-table"><table><thead><tr><th>نوع فرم</th><th>تاریخ</th><th>دستور تولید</th><th>شرح</th><th>کل/نمونه</th><th>قبول</th><th>ضایعات/رد</th><th>ثبت‌کننده</th><th></th></tr></thead><tbody>{visibleRecords.length ? visibleRecords.map((record) => <tr key={record.id}><td><span className="status active">{labels[record.formType]}</span></td><td>{normalizeJalaliDate(record.workDate)}</td><td><b>{record.workOrderCode}</b></td><td>{record.moduleName || record.machineCode || ({ "in-process": "کنترل حین تولید", incoming: "کنترل ورودی", final: "کنترل نهایی" }[record.qcStage] ?? record.qcStage)}</td><td>{formatNumber(record.totalCount)}</td><td className="green-text">{formatNumber(record.acceptedCount + record.repairedCount)}</td><td className="red-text">{formatNumber(record.scrapCount + record.rejectedCount)}</td><td>{record.createdByName}</td><td>{(isManager || record.createdByUserId === currentUser.id) && <button className="row-delete" onClick={() => void removeRecord(record.id)}>حذف</button>}</td></tr>) : <tr><td colSpan={9} className="empty-cell">هنوز فرمی برای این واحد ثبت نشده است.</td></tr>}</tbody></table></div></article>{savedId && <div className="toast"><span>✓</span><div><b>فرم به دستور تولید متصل و ذخیره شد</b><small>{savedId}</small></div></div>}
   </section>;
 }
 
@@ -737,29 +758,33 @@ export default function Home() {
 
   if (!loggedIn || !currentUser) return <Login users={users} loading={usersLoading} onLogin={(user) => {
     setCurrentUser(user);
-    setView(/تزریق|QC|سرپرست تولید|کمک.سرپرست تولید/.test(user.roleTitle) ? "forms" : "dashboard");
+    const allowedForms = allowedWorkflowTypes(user.roleTitle);
+    setView(!user.roleTitle.includes("مدیر تولید") && allowedForms.length ? "forms" : "dashboard");
     setLoggedIn(true);
   }} />;
 
-  const operationalRole = /تزریق|QC|سرپرست تولید|کمک.سرپرست تولید/.test(currentUser.roleTitle);
-  const roleFormLabel = currentUser.roleTitle.includes("تزریق") ? "فرم روزانه تزریق" : currentUser.roleTitle.includes("QC") ? "فرم‌های کنترل کیفیت" : "فرم تولید و مونتاژ";
+  const allowedForms = allowedWorkflowTypes(currentUser.roleTitle);
+  const isManager = currentUser.roleTitle.includes("مدیر تولید");
+  const canUseForms = allowedForms.length > 0;
+  const roleFormLabel = isManager ? "فرم‌های واحدها" : allowedForms[0] === "injection" ? "فرم روزانه تزریق" : allowedForms[0] === "qc" ? "فرم‌های کنترل کیفیت" : "فرم تولید و مونتاژ";
   const visibleNavItems = navItems
-    .filter((item) => !(operationalRole && item.id === "module"))
+    .filter((item) => (item.id !== "module" || isManager) && (item.id !== "forms" || canUseForms))
     .map((item) => item.id === "forms" ? { ...item, label: roleFormLabel } : item);
+  const activeView: View = (view === "forms" && !canUseForms) || (view === "module" && !isManager) ? "dashboard" : view;
 
-  const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} loading={recordsLoading || plansLoading} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} onChanged={refreshPlans} />, bom: <BomView />, forms: <FormsView plans={plans} currentUser={currentUser} records={workflowRecords} onChanged={refreshWorkflowRecords} />, reports: <ReportsView records={records} plans={plans} /> }[view];
+  const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} loading={recordsLoading || plansLoading} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} onChanged={refreshPlans} />, bom: <BomView />, forms: <FormsView plans={plans} currentUser={currentUser} records={workflowRecords} onChanged={refreshWorkflowRecords} />, reports: <ReportsView records={records} plans={plans} /> }[activeView];
   return (
     <main className="app-shell" dir="rtl">
       <aside className={menuOpen ? "sidebar open" : "sidebar"}>
         <div className="sidebar-brand"><div className="brand-mark"><span>B</span></div><div><b>BPA ERP</b><small>سامانه یکپارچه کارخانه</small></div></div>
-        <nav>{visibleNavItems.map((item) => <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => { setView(item.id); setMenuOpen(false); }}><span>{item.icon}</span>{item.label}{item.id === "forms" && operationalRole && <i>فرم من</i>}</button>)}</nav>
+        <nav>{visibleNavItems.map((item) => <button key={item.id} className={activeView === item.id ? "active" : ""} onClick={() => { setView(item.id); setMenuOpen(false); }}><span>{item.icon}</span>{item.label}{item.id === "forms" && !isManager && <i>فرم من</i>}</button>)}</nav>
         <div className="sidebar-bottom"><div className="shift-card"><span>شیفت فعال</span><b>شیفت ۱</b><small>۰۷:۰۰ — ۱۷:۰۰</small><i><b style={{ width: "63%" }} /></i></div><button className="logout" onClick={() => { setLoggedIn(false); setCurrentUser(null); }}>خروج از حساب <span>←</span></button></div>
       </aside>
       <div className="main-area">
         <header className="topbar"><button className="menu-button" onClick={() => setMenuOpen(!menuOpen)}>☰</button><div className="top-date"><b>{today}</b><span>کارخانه تجهیزات پزشکی BPA</span></div><div className="top-actions"><button aria-label="اعلان‌ها" className="notification">•</button><div className="user-card"><span>{currentUser.displayName.slice(0, 1)}</span><div><b>{currentUser.displayName}</b><small>{currentUser.roleTitle}</small></div></div></div></header>
         <div className="content">{content}</div>
       </div>
-      <nav className="mobile-nav">{(operationalRole ? [visibleNavItems.find((item) => item.id === "forms")!, ...visibleNavItems.filter((item) => item.id !== "forms")] : visibleNavItems).slice(0, 4).map((item) => <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => setView(item.id)}><span>{item.icon}</span>{item.label.split(" ")[0]}</button>)}</nav>
+      <nav className="mobile-nav">{(!isManager && canUseForms ? [visibleNavItems.find((item) => item.id === "forms")!, ...visibleNavItems.filter((item) => item.id !== "forms")] : visibleNavItems).slice(0, 4).map((item) => <button key={item.id} className={activeView === item.id ? "active" : ""} onClick={() => setView(item.id)}><span>{item.icon}</span>{item.label.split(" ")[0]}</button>)}</nav>
     </main>
   );
 }
