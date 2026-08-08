@@ -22,6 +22,7 @@ const defaultWarehouses = [
   ["WH-RAW", "انبار مواد اولیه", "raw"],
   ["WH-FIN", "انبار محصول نهایی", "finished"],
   ["WH-CONS", "انبار مصرفی", "consumable"],
+  ["WH-LABEL", "انبار لیبل", "label"],
   ["WH-SCRAP", "انبار ضایعات", "scrap"],
   ["WH-CLEAN", "انبار کلین‌روم", "cleanroom"],
   ["WH-PACK", "انبار بسته‌بندی", "packaging"],
@@ -78,6 +79,10 @@ async function ensureSchema() {
       VALUES (?, ?, ?, ?, 'usr-ghavamzadeh', 'خانم قوام‌زاده', 'system')`)
       .bind(`WHS-${code}`, code, name, type)));
   }
+  await d1.batch(defaultWarehouses.map(([code, name, type]) => d1.prepare(`INSERT OR IGNORE INTO warehouses
+    (id, code, name, warehouse_type, keeper_user_id, keeper_name, created_by_user_id)
+    VALUES (?, ?, ?, ?, 'usr-ghavamzadeh', 'خانم قوام‌زاده', 'system')`)
+    .bind(`WHS-${code}`, code, name, type)));
   await d1.prepare(`INSERT OR IGNORE INTO warehouse_user_access (id, warehouse_id, user_id, can_view, can_record, can_edit, can_approve, updated_by_user_id)
     SELECT 'ACCESS-' || w.id || '-' || w.keeper_user_id, w.id, w.keeper_user_id, 1, 1, 1, 1, 'system'
     FROM warehouses w WHERE w.keeper_user_id <> ''`).run();
