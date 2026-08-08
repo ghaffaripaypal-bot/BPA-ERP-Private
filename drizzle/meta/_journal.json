@@ -57,6 +57,13 @@
       "when": 1786197491786,
       "tag": "0007_dashing_colossus",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1786203098586,
+      "tag": "0008_perfect_mauler",
+      "breakpoints": true
     }
   ]
 }

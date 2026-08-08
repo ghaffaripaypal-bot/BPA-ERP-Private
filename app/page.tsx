@@ -3,7 +3,7 @@
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 
-type View = "dashboard" | "module" | "plan" | "bom" | "warehouse" | "forms" | "reports" | "profile";
+type View = "dashboard" | "module" | "plan" | "bom" | "warehouse" | "purchase" | "forms" | "reports" | "profile";
 
 type ModuleRecord = {
   id: string;
@@ -39,6 +39,7 @@ type Warehouse = { id: string; code: string; name: string; warehouseType: string
 type InventoryItem = { id: string; warehouseId: string; itemName: string; itemCategory: string; unit: string; supplier: string; lotNumber: string; currentQty: number; minQty: number; lastMovementAt: string };
 type InventoryMovement = { id: string; movementType: "in" | "out" | "return" | "initial_import"; warehouseId: string; warehouseName: string; itemId: string; itemName: string; unit: string; quantity: number; supplier: string; lotNumber: string; movementDate: string; requesterName: string; delivererName: string; keeperName: string; referenceNo: string; notes: string; createdByName: string; createdAt: string };
 type WarehousePermissions = { canManage: boolean; canMove: boolean };
+type PurchaseRequest = { id: string; requestNo: string; status: "pending" | "approved" | "rejected" | "purchased" | "received"; subject: string; warehouseId: string; supplierName: string; priority: string; items: string; notes: string; attachmentUrl: string; requestedByName: string; approvedByName: string; approvedAt: string; buyerName: string; purchasedAt: string; receivedAt: string; createdAt: string };
 
 type ProductionPlanRecord = {
   id: string;
@@ -96,6 +97,7 @@ const navItems: { id: View; label: string; icon: string }[] = [
   { id: "plan", label: "برنامه تولید", icon: "▦" },
   { id: "bom", label: "BOM و کاردکس", icon: "⌘" },
   { id: "warehouse", label: "انبار و موجودی", icon: "▣" },
+  { id: "purchase", label: "خرید و تدارکات", icon: "▤" },
   { id: "forms", label: "فرم‌های واحدها", icon: "□" },
   { id: "reports", label: "گزارش‌ها", icon: "↗" },
 ];
@@ -785,6 +787,17 @@ function WarehouseView({ currentUser, users, warehouses, items, movements, permi
   </section>;
 }
 
+function PurchaseView({ currentUser, warehouses, requests, onChanged }: { currentUser: FactoryUser; warehouses: Warehouse[]; requests: PurchaseRequest[]; onChanged: () => Promise<void> }) {
+  const [showForm, setShowForm] = useState(false); const [rows, setRows] = useState([{ itemName: "", quantity: "", unit: "عدد", description: "" }]); const [error, setError] = useState(""); const [saving, setSaving] = useState(false);
+  const isManager = currentUser.roleTitle.includes("مدیر تولید"); const isRequester = currentUser.roleTitle.includes("سرپرست انبارها"); const isBuyer = currentUser.roleTitle.includes("مسئول خرید");
+  const labels: Record<PurchaseRequest["status"], string> = { pending: "در انتظار تأیید", approved: "تأییدشده", rejected: "ردشده", purchased: "خرید انجام شد", received: "تحویل انبار" };
+  const submit = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); setSaving(true); setError(""); const form = new FormData(event.currentTarget); const items = rows.filter((row) => row.itemName && Number(row.quantity) > 0); try { const response = await fetch("/api/purchase-requests", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create", subject: form.get("subject"), warehouseId: form.get("warehouseId"), supplierName: form.get("supplierName"), priority: form.get("priority"), notes: form.get("notes"), attachmentUrl: form.get("attachmentUrl"), items }) }); const data = await response.json() as { error?: string }; if (!response.ok) throw new Error(data.error || "ثبت درخواست انجام نشد."); setShowForm(false); setRows([{ itemName: "", quantity: "", unit: "عدد", description: "" }]); await onChanged(); } catch (e) { setError(e instanceof Error ? e.message : "ثبت درخواست انجام نشد."); } finally { setSaving(false); } };
+  const changeStatus = async (id: string, action: "approve" | "reject" | "mark-purchased" | "mark-received") => { setError(""); const response = await fetch("/api/purchase-requests", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, id }) }); const data = await response.json() as { error?: string }; if (!response.ok) { setError(data.error || "عملیات انجام نشد."); return; } await onChanged(); };
+  return <section><div className="welcome-row compact"><div><p className="eyebrow">درخواست، تأیید، خرید و رسید انبار</p><h1>خرید و تدارکات</h1><p className="muted">چرخه: خانم قوام‌زاده درخواست می‌دهد، میلاد زمانی تأیید می‌کند، آقای ساغیان خرید را ثبت می‌کند و سپس تحویل انبار انجام می‌شود.</p></div>{isRequester && <button className="primary" onClick={() => setShowForm(!showForm)}>＋ درخواست خرید</button>}</div>
+    {showForm && <form className="panel purchase-form" onSubmit={submit}><div className="panel-head"><div><h3>درخواست خرید جدید</h3><p>هر قلم با تعداد، واحد و توضیحات مستقل ثبت می‌شود.</p></div><span className="badge blue">ثبت‌کننده: {currentUser.displayName}</span></div><div className="fields three"><label>موضوع درخواست<input name="subject" placeholder="مثلاً مواد اولیه تزریق مرداد" required /></label><label>انبار مقصد<select name="warehouseId" required><option value="">انتخاب انبار</option>{warehouses.filter((w) => w.isActive).map((w) => <option value={w.id} key={w.id}>{w.name}</option>)}</select></label><label>فوریت<select name="priority" defaultValue="normal"><option value="normal">عادی</option><option value="high">بالا</option><option value="urgent">فوری</option></select></label></div><div className="fields two"><label>تأمین‌کننده پیشنهادی<input name="supplierName" placeholder="اختیاری" /></label><label>لینک تصویر یا پیوست<input name="attachmentUrl" type="url" placeholder="اختیاری؛ فایل مستقیم در مرحله بعد اضافه می‌شود" /></label></div><div className="purchase-items"><b>اقلام درخواست</b>{rows.map((row, index) => <div className="purchase-item-row" key={index}><input value={row.itemName} onChange={(e) => setRows((all) => all.map((item, i) => i === index ? { ...item, itemName: e.target.value } : item))} placeholder="نام کالا" required /><input value={row.quantity} onChange={(e) => setRows((all) => all.map((item, i) => i === index ? { ...item, quantity: e.target.value } : item))} type="number" min="0.001" step="0.001" placeholder="تعداد" required /><select value={row.unit} onChange={(e) => setRows((all) => all.map((item, i) => i === index ? { ...item, unit: e.target.value } : item))}><option>عدد</option><option>گرم</option><option>کیلوگرم</option><option>رول</option><option>بسته</option></select><input value={row.description} onChange={(e) => setRows((all) => all.map((item, i) => i === index ? { ...item, description: e.target.value } : item))} placeholder="توضیحات کالا" />{rows.length > 1 && <button type="button" className="row-delete" onClick={() => setRows((all) => all.filter((_, i) => i !== index))}>×</button>}</div>)}<button type="button" className="add-row" onClick={() => setRows((all) => [...all, { itemName: "", quantity: "", unit: "عدد", description: "" }])}>＋ افزودن قلم</button></div><label className="full-field note-field">توضیحات درخواست<textarea name="notes" placeholder="علت خرید، برند مورد نیاز یا مشخصات فنی…" /></label>{error && <div className="form-error">{error}</div>}<div className="form-actions"><button type="button" className="secondary" onClick={() => setShowForm(false)}>انصراف</button><button className="primary" disabled={saving}>{saving ? "در حال ثبت…" : "ارسال برای تأیید"}</button></div></form>}
+    {error && !showForm && <div className="form-error">{error}</div>}<article className="panel table-panel purchase-table"><div className="panel-head"><div><h3>کارپوشه درخواست‌های خرید</h3><p>هر وضعیت مشخص می‌کند درخواست اکنون نزد چه کسی است.</p></div><span className="badge green">{formatNumber(requests.length)} درخواست</span></div><div className="responsive-table"><table><thead><tr><th>شماره</th><th>موضوع / اقلام</th><th>درخواست‌کننده</th><th>وضعیت</th><th>تأیید مدیر</th><th>خرید</th><th>عملیات</th></tr></thead><tbody>{requests.length ? requests.map((request) => { let requestItems: { itemName: string; quantity: string; unit: string }[] = []; try { requestItems = JSON.parse(request.items); } catch {} return <tr key={request.id}><td><b>{request.requestNo}</b><small className="table-subline">{request.priority === "urgent" ? "فوری" : request.priority === "high" ? "بالا" : "عادی"}</small></td><td><b>{request.subject}</b><small className="table-subline">{requestItems.map((item) => `${item.itemName} · ${item.quantity} ${item.unit}`).join("، ")}</small></td><td>{request.requestedByName}</td><td><span className={`status ${request.status === "rejected" ? "pending" : request.status === "received" ? "done" : "active"}`}>{labels[request.status]}</span></td><td>{request.approvedByName || "—"}</td><td>{request.buyerName || "—"}</td><td><div className="row-actions">{isManager && request.status === "pending" && <><button className="row-edit" onClick={() => void changeStatus(request.id, "approve")}>تأیید</button><button className="row-delete" onClick={() => void changeStatus(request.id, "reject")}>رد</button></>}{isBuyer && request.status === "approved" && <button className="row-edit" onClick={() => void changeStatus(request.id, "mark-purchased")}>ثبت خرید</button>}{isRequester && request.status === "purchased" && <button className="row-edit" onClick={() => void changeStatus(request.id, "mark-received")}>تحویل انبار</button>}</div></td></tr>; }) : <tr><td colSpan={7} className="empty-cell">هنوز درخواست خریدی ثبت نشده است.</td></tr>}</tbody></table></div></article></section>;
+}
+
 function ProfileView({ currentUser, onChanged }: { currentUser: FactoryUser; onChanged: (user: FactoryUser) => void }) {
   const [email, setEmail] = useState(currentUser.email || "");
   const [currentPin, setCurrentPin] = useState("");
@@ -843,7 +856,7 @@ function ProfileView({ currentUser, onChanged }: { currentUser: FactoryUser; onC
     </div></section>;
 }
 
-function ReportsView({ records, plans }: { records: ModuleRecord[]; plans: ProductionPlanRecord[] }) {
+function ReportsView({ records, plans, workflowRecords, items, movements, purchaseRequests }: { records: ModuleRecord[]; plans: ProductionPlanRecord[]; workflowRecords: WorkflowRecord[]; items: InventoryItem[]; movements: InventoryMovement[]; purchaseRequests: PurchaseRequest[] }) {
   const latestPlan = plans[0];
   const totals = records.reduce((sum, record) => ({ total: sum.total + record.totalCount, healthy: sum.healthy + record.healthyCount, repaired: sum.repaired + record.repairedCount, scrap: sum.scrap + record.scrapCount, minutes: sum.minutes + record.actualMinutes }), { total: 0, healthy: 0, repaired: 0, scrap: 0, minutes: 0 });
   const target = latestPlan?.targetCount || 0;
@@ -858,6 +871,13 @@ function ReportsView({ records, plans }: { records: ModuleRecord[]; plans: Produ
     map.set(record.moduleName, current);
     return map;
   }, new Map<string, { healthy: number; minutes: number; scrap: number }>()).entries());
+  const injection = workflowRecords.filter((record) => record.formType === "injection");
+  const injectionTotals = injection.reduce((sum, record) => ({ accepted: sum.accepted + record.acceptedCount, scrap: sum.scrap + record.scrapCount }), { accepted: 0, scrap: 0 });
+  const qcRecords = workflowRecords.filter((record) => record.formType === "qc");
+  const qcTotals = qcRecords.reduce((sum, record) => ({ accepted: sum.accepted + record.acceptedCount, rejected: sum.rejected + record.rejectedCount }), { accepted: 0, rejected: 0 });
+  const activeStock = items.filter((item) => Number(item.currentQty) > 0).length;
+  const lowStock = items.filter((item) => Number(item.minQty) > 0 && Number(item.currentQty) <= Number(item.minQty)).length;
+  const openPurchases = purchaseRequests.filter((request) => !["received", "rejected"].includes(request.status)).length;
 
   const exportReport = () => {
     const escape = (value: string | number) => `"${String(value ?? "").replaceAll('"', '""')}"`;
@@ -870,6 +890,11 @@ function ReportsView({ records, plans }: { records: ModuleRecord[]; plans: Produ
       ["خروجی قابل قبول", accepted],
       ["ضایعات", totals.scrap],
       ["نفر-ساعت ثبت‌شده", (totals.minutes / 60).toFixed(1)],
+      ["خروجی سالم تزریق", injectionTotals.accepted],
+      ["قبول QC", qcTotals.accepted],
+      ["رد QC", qcTotals.rejected],
+      ["اقلام موجود انبار", activeStock],
+      ["درخواست خرید باز", openPurchases],
       [],
       ["ماژول", "خروجی قابل قبول", "نفر-ساعت واقعی", "ضایعات"],
       ...grouped.map(([name, item]) => [name, item.healthy, (item.minutes / 60).toFixed(1), item.scrap]),
@@ -883,7 +908,7 @@ function ReportsView({ records, plans }: { records: ModuleRecord[]; plans: Produ
     URL.revokeObjectURL(url);
   };
 
-  return <section><div className="welcome-row compact"><div><p className="eyebrow">گزارش مدیریتی · داده ثبت‌شده</p><h1>عملکرد تولید تروکار 10D</h1><p className="muted">فعلاً آمار ماژول‌ها نمایش داده می‌شود؛ اتصال محصول نهایی در مرحله دستور تولید کامل می‌شود.</p></div><button className="secondary" onClick={exportReport}>خروجی Excel</button></div><div className="report-grid"><article className="panel report-main"><div className="panel-head"><div><h3>برنامه در مقابل عملکرد ثبت‌شده</h3><p>{latestPlan?.planMonth || "بدون برنامه فعال"}</p></div><span className="badge blue">10D</span></div><div className="report-bars"><div><span>برنامه تولید</span><i><b style={{ width: target ? "100%" : "0%" }} /></i><strong>{formatNumber(target)}</strong></div><div><span>تولید ناخالص ماژول‌ها</span><i><b style={{ width: percent(totals.total) }} /></i><strong>{formatNumber(totals.total)}</strong></div><div><span>خروجی قابل قبول</span><i><b style={{ width: percent(accepted) }} /></i><strong>{formatNumber(accepted)}</strong></div><div><span>ضایعات ثبت‌شده</span><i><b style={{ width: percent(totals.scrap) }} /></i><strong>{formatNumber(totals.scrap)}</strong></div></div></article><article className="panel donut-card"><div className="donut" style={{ background: totals.total ? `conic-gradient(var(--green) 0 ${yieldRate}%,#c2544c ${yieldRate}% 100%)` : "#e8edeb" }}><div><strong>{yieldRate.toLocaleString("fa-IR")}٪</strong><span>بازده ثبت‌شده</span></div></div><div className="legend"><span><i className="lg-green" /> سالم {formatNumber(totals.healthy)}</span><span><i className="lg-amber" /> تعمیری {formatNumber(totals.repaired)}</span><span><i className="lg-red" /> ضایعات {formatNumber(totals.scrap)}</span></div></article></div><article className="panel table-panel"><div className="panel-head"><div><h3>تحلیل نفر–محصول ماژول‌ها</h3><p>زمان استاندارد بعد از تأیید زمان‌سنجی هر ماژول افزوده می‌شود.</p></div></div><div className="responsive-table"><table><thead><tr><th>ماژول</th><th>تعداد قابل قبول</th><th>نفر–ساعت واقعی</th><th>نفر–ساعت استاندارد</th><th>انحراف زمان</th><th>ضایعات</th></tr></thead><tbody>{grouped.length ? grouped.map(([name, item]) => <tr key={name}><td><b>{name}</b></td><td>{formatNumber(item.healthy)}</td><td>{(item.minutes / 60).toLocaleString("fa-IR", { maximumFractionDigits: 1 })}</td><td>—</td><td>—</td><td>{formatNumber(item.scrap)}</td></tr>) : <tr><td colSpan={6} className="empty-cell">هنوز فرم ماژولی ثبت نشده است.</td></tr>}</tbody></table></div></article></section>;
+  return <section><div className="welcome-row compact"><div><p className="eyebrow">گزارش مدیریتی · داده ثبت‌شده</p><h1>عملکرد و گردش BPA</h1><p className="muted">این صفحه فقط از فرم‌های ثبت‌شده تغذیه می‌شود: برنامه، ماژول، تزریق، QC، انبار و خرید.</p></div><button className="secondary" onClick={exportReport}>خروجی Excel</button></div><div className="report-kpis"><article className="panel"><span>خروجی سالم تزریق</span><strong>{formatNumber(injectionTotals.accepted)}</strong><small>ضایعات تزریق: {formatNumber(injectionTotals.scrap)}</small></article><article className="panel"><span>کنترل کیفیت</span><strong>{formatNumber(qcTotals.accepted)}</strong><small>رد QC: {formatNumber(qcTotals.rejected)}</small></article><article className="panel"><span>موجودی فعال</span><strong>{formatNumber(activeStock)}</strong><small>{lowStock ? `${formatNumber(lowStock)} قلم در حد حداقل` : "بدون هشدار حداقل موجودی"}</small></article><article className="panel"><span>خریدهای باز</span><strong>{formatNumber(openPurchases)}</strong><small>{formatNumber(movements.length)} گردش انبار ثبت‌شده</small></article></div><div className="report-grid"><article className="panel report-main"><div className="panel-head"><div><h3>برنامه در مقابل عملکرد ثبت‌شده</h3><p>{latestPlan?.planMonth || "بدون برنامه فعال"}</p></div><span className="badge blue">10D</span></div><div className="report-bars"><div><span>برنامه تولید</span><i><b style={{ width: target ? "100%" : "0%" }} /></i><strong>{formatNumber(target)}</strong></div><div><span>تولید ناخالص ماژول‌ها</span><i><b style={{ width: percent(totals.total) }} /></i><strong>{formatNumber(totals.total)}</strong></div><div><span>خروجی قابل قبول</span><i><b style={{ width: percent(accepted) }} /></i><strong>{formatNumber(accepted)}</strong></div><div><span>ضایعات ثبت‌شده</span><i><b style={{ width: percent(totals.scrap) }} /></i><strong>{formatNumber(totals.scrap)}</strong></div></div></article><article className="panel donut-card"><div className="donut" style={{ background: totals.total ? `conic-gradient(var(--green) 0 ${yieldRate}%,#c2544c ${yieldRate}% 100%)` : "#e8edeb" }}><div><strong>{yieldRate.toLocaleString("fa-IR")}٪</strong><span>بازده ثبت‌شده</span></div></div><div className="legend"><span><i className="lg-green" /> سالم {formatNumber(totals.healthy)}</span><span><i className="lg-amber" /> تعمیری {formatNumber(totals.repaired)}</span><span><i className="lg-red" /> ضایعات {formatNumber(totals.scrap)}</span></div></article></div><article className="panel table-panel"><div className="panel-head"><div><h3>تحلیل نفر–محصول ماژول‌ها</h3><p>زمان استاندارد بعد از تأیید زمان‌سنجی هر ماژول افزوده می‌شود.</p></div></div><div className="responsive-table"><table><thead><tr><th>ماژول</th><th>تعداد قابل قبول</th><th>نفر–ساعت واقعی</th><th>نفر–ساعت استاندارد</th><th>انحراف زمان</th><th>ضایعات</th></tr></thead><tbody>{grouped.length ? grouped.map(([name, item]) => <tr key={name}><td><b>{name}</b></td><td>{formatNumber(item.healthy)}</td><td>{(item.minutes / 60).toLocaleString("fa-IR", { maximumFractionDigits: 1 })}</td><td>—</td><td>—</td><td>{formatNumber(item.scrap)}</td></tr>) : <tr><td colSpan={6} className="empty-cell">هنوز فرم ماژولی ثبت نشده است.</td></tr>}</tbody></table></div></article></section>;
 }
 
 export default function Home() {
@@ -901,6 +926,7 @@ export default function Home() {
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
   const [inventoryMovements, setInventoryMovements] = useState<InventoryMovement[]>([]);
+  const [purchaseRequests, setPurchaseRequests] = useState<PurchaseRequest[]>([]);
   const [warehousePermissions, setWarehousePermissions] = useState<WarehousePermissions>({ canManage: false, canMove: false });
   const today = useMemo(() => new Intl.DateTimeFormat("fa-IR-u-ca-persian", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date()), []);
 
@@ -962,14 +988,21 @@ export default function Home() {
     }
   }, []);
 
+  const refreshPurchaseRequests = useCallback(async () => {
+    const response = await fetch("/api/purchase-requests", { cache: "no-store" });
+    const data = await response.json() as { requests?: PurchaseRequest[] };
+    if (response.ok) setPurchaseRequests(data.requests ?? []);
+  }, []);
+
   useEffect(() => {
     if (loggedIn) {
       void refreshRecords();
       void refreshPlans();
       void refreshWorkflowRecords();
       void refreshWarehouses();
+      void refreshPurchaseRequests();
     }
-  }, [loggedIn, refreshPlans, refreshRecords, refreshWorkflowRecords, refreshWarehouses]);
+  }, [loggedIn, refreshPlans, refreshPurchaseRequests, refreshRecords, refreshWorkflowRecords, refreshWarehouses]);
 
   if (!loggedIn || !currentUser) return <Login users={users} loading={usersLoading} onLogin={async (user, pin) => {
     try {
@@ -996,7 +1029,7 @@ export default function Home() {
     .map((item) => item.id === "forms" ? { ...item, label: roleFormLabel } : item);
   const activeView: View = (view === "forms" && !canUseForms) || (view === "module" && !canRecordModule) ? "dashboard" : view;
 
-  const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} loading={recordsLoading || plansLoading} canRecordModule={canRecordModule} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} onChanged={refreshPlans} />, bom: <BomView />, warehouse: <WarehouseView currentUser={currentUser} users={users} warehouses={warehouses} items={inventoryItems} movements={inventoryMovements} permissions={warehousePermissions} onChanged={(data) => { setWarehouses(data.warehouses ?? warehouses); setInventoryItems(data.items ?? inventoryItems); setInventoryMovements(data.movements ?? inventoryMovements); }} />, forms: <FormsView plans={plans} currentUser={currentUser} records={workflowRecords} onChanged={refreshWorkflowRecords} />, reports: <ReportsView records={records} plans={plans} />, profile: <ProfileView currentUser={currentUser} onChanged={setCurrentUser} /> }[activeView];
+  const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} loading={recordsLoading || plansLoading} canRecordModule={canRecordModule} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} onChanged={refreshPlans} />, bom: <BomView />, warehouse: <WarehouseView currentUser={currentUser} users={users} warehouses={warehouses} items={inventoryItems} movements={inventoryMovements} permissions={warehousePermissions} onChanged={(data) => { setWarehouses(data.warehouses ?? warehouses); setInventoryItems(data.items ?? inventoryItems); setInventoryMovements(data.movements ?? inventoryMovements); }} />, purchase: <PurchaseView currentUser={currentUser} warehouses={warehouses} requests={purchaseRequests} onChanged={async () => { await Promise.all([refreshPurchaseRequests(), refreshWarehouses()]); }} />, forms: <FormsView plans={plans} currentUser={currentUser} records={workflowRecords} onChanged={refreshWorkflowRecords} />, reports: <ReportsView records={records} plans={plans} workflowRecords={workflowRecords} items={inventoryItems} movements={inventoryMovements} purchaseRequests={purchaseRequests} />, profile: <ProfileView currentUser={currentUser} onChanged={setCurrentUser} /> }[activeView];
   return (
     <main className="app-shell" dir="rtl">
       <aside className={menuOpen ? "sidebar open" : "sidebar"}>

@@ -18,6 +18,7 @@ const users = [
   ["usr-vahedi", "vahedi", "خانم واحدی", "مسئول انبار کلین‌روم"],
   ["usr-danesh", "danesh", "خانم دانش", "مسئول واحد بسته‌بندی"],
   ["usr-azizi", "azizi", "خانم عزیزی", "کمک‌سرپرست تولید"],
+  ["usr-saghian", "saghian", "آقای ساغیان", "مسئول خرید"],
 ] as const;
 
 const userFields = `id, username, display_name as displayName, role_title as roleTitle, email`;
@@ -120,6 +121,14 @@ export function roleAllowsWorkflow(user: AuthUser, formType: string) {
 
 export function roleAllowsModuleRecord(user: AuthUser) {
   return /سرپرست تولید|کمک.?سرپرست تولید|بسته.?بندی/.test(user.roleTitle);
+}
+
+export function canCreatePurchaseRequest(user: AuthUser) {
+  return user.roleTitle.includes("سرپرست انبارها");
+}
+
+export function isPurchaser(user: AuthUser) {
+  return user.roleTitle.includes("مسئول خرید");
 }
 
 export function isProductionManager(user: AuthUser) {

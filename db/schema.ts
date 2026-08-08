@@ -167,3 +167,28 @@ export const inventoryMovements = sqliteTable("inventory_movements", {
 }, (table) => [
   index("idx_inventory_movements_warehouse_created").on(table.warehouseId, table.createdAt),
 ]);
+
+export const purchaseRequests = sqliteTable("purchase_requests", {
+  id: text("id").primaryKey(),
+  requestNo: text("request_no").notNull().unique(),
+  status: text("status").notNull().default("pending"),
+  subject: text("subject").notNull(),
+  warehouseId: text("warehouse_id").notNull().default(""),
+  supplierName: text("supplier_name").notNull().default(""),
+  priority: text("priority").notNull().default("normal"),
+  items: text("items").notNull().default("[]"),
+  notes: text("notes").notNull().default(""),
+  attachmentUrl: text("attachment_url").notNull().default(""),
+  requestedByUserId: text("requested_by_user_id").notNull(),
+  requestedByName: text("requested_by_name").notNull(),
+  approvedByUserId: text("approved_by_user_id").notNull().default(""),
+  approvedByName: text("approved_by_name").notNull().default(""),
+  approvedAt: text("approved_at").notNull().default(""),
+  buyerUserId: text("buyer_user_id").notNull().default(""),
+  buyerName: text("buyer_name").notNull().default(""),
+  purchasedAt: text("purchased_at").notNull().default(""),
+  receivedAt: text("received_at").notNull().default(""),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_purchase_requests_status_created").on(table.status, table.createdAt),
+]);

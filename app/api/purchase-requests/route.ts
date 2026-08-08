@@ -1,0 +1,146 @@
+import { getD1 } from "../../../db";
+import { canCreatePurchaseRequest, isProductionManager, isPurchaser, requireSessionUser } from "../../../db/auth";
+
+const selectFields = `SELECT id, request_no as requestNo, status, subject, warehouse_id as warehouseId,
+  supplier_name as supplierName, priority, items, notes, attachment_url as attachmentUrl,
+  requested_by_user_id as requestedByUserId, requested_by_name as requestedByName,
+  approved_by_user_id as approvedByUserId, approved_by_name as approvedByName, approved_at as approvedAt,
+  buyer_user_id as buyerUserId, buyer_name as buyerName, purchased_at as purchasedAt,
+  received_at as receivedAt, created_at as createdAt FROM purchase_requests`;
+
+async function ensureSchema() {
+  const d1 = getD1();
+  await d1.batch([
+    d1.prepare(`CREATE TABLE IF NOT EXISTS warehouses (
+      id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+      warehouse_type TEXT NOT NULL DEFAULT 'general', keeper_user_id TEXT NOT NULL DEFAULT '',
+      keeper_name TEXT NOT NULL DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1,
+      created_by_user_id TEXT NOT NULL DEFAULT 'system', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS inventory_items (
+      id TEXT PRIMARY KEY NOT NULL, warehouse_id TEXT NOT NULL, item_name TEXT NOT NULL,
+      item_category TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT 'عدد', supplier TEXT NOT NULL DEFAULT '',
+      lot_number TEXT NOT NULL DEFAULT '', current_qty REAL NOT NULL DEFAULT 0, min_qty REAL NOT NULL DEFAULT 0,
+      last_movement_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS inventory_movements (
+      id TEXT PRIMARY KEY NOT NULL, movement_type TEXT NOT NULL, warehouse_id TEXT NOT NULL,
+      item_id TEXT NOT NULL DEFAULT '', item_name TEXT NOT NULL, unit TEXT NOT NULL, quantity REAL NOT NULL,
+      supplier TEXT NOT NULL DEFAULT '', lot_number TEXT NOT NULL DEFAULT '', movement_date TEXT NOT NULL,
+      requester_user_id TEXT NOT NULL DEFAULT '', requester_name TEXT NOT NULL DEFAULT '',
+      deliverer_user_id TEXT NOT NULL DEFAULT '', deliverer_name TEXT NOT NULL DEFAULT '',
+      keeper_user_id TEXT NOT NULL DEFAULT '', keeper_name TEXT NOT NULL DEFAULT '',
+      reference_no TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS purchase_requests (
+      id TEXT PRIMARY KEY NOT NULL, request_no TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'pending',
+      subject TEXT NOT NULL, warehouse_id TEXT NOT NULL DEFAULT '', supplier_name TEXT NOT NULL DEFAULT '',
+      priority TEXT NOT NULL DEFAULT 'normal', items TEXT NOT NULL DEFAULT '[]', notes TEXT NOT NULL DEFAULT '',
+      attachment_url TEXT NOT NULL DEFAULT '', requested_by_user_id TEXT NOT NULL, requested_by_name TEXT NOT NULL,
+      approved_by_user_id TEXT NOT NULL DEFAULT '', approved_by_name TEXT NOT NULL DEFAULT '', approved_at TEXT NOT NULL DEFAULT '',
+      buyer_user_id TEXT NOT NULL DEFAULT '', buyer_name TEXT NOT NULL DEFAULT '', purchased_at TEXT NOT NULL DEFAULT '',
+      received_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_purchase_requests_status_created ON purchase_requests(status, created_at DESC)"),
+  ]);
+  return d1;
+}
+
+const text = (payload: Record<string, unknown>, key: string) => String(payload[key] ?? "").trim();
+
+type PurchaseItem = { itemName: string; quantity: number; unit: string; description: string };
+
+function readItems(value: string): PurchaseItem[] {
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((row) => {
+      const item = row as Record<string, unknown>;
+      return { itemName: String(item.itemName ?? "").trim(), quantity: Number(item.quantity) || 0, unit: String(item.unit ?? "عدد").trim() || "عدد", description: String(item.description ?? "").trim() };
+    }).filter((item) => item.itemName && item.quantity > 0);
+  } catch { return []; }
+}
+
+function todayJalali() {
+  const parts = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+  const value = (type: string) => parts.find((part) => part.type === type)?.value.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit))) || "";
+  return `${value("year")}/${value("month")}/${value("day")}`;
+}
+
+export async function GET(request: Request) {
+  try {
+    await requireSessionUser(request);
+    const d1 = await ensureSchema();
+    const requests = await d1.prepare(`${selectFields} ORDER BY created_at DESC LIMIT 200`).all();
+    return Response.json({ requests: requests.results });
+  } catch (error) {
+    if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
+    return Response.json({ error: error instanceof Error ? error.message : "دریافت درخواست‌های خرید انجام نشد." }, { status: 500 });
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const user = await requireSessionUser(request);
+    const payload = await request.json() as Record<string, unknown>;
+    const action = text(payload, "action");
+    const d1 = await ensureSchema();
+    if (action === "create") {
+      if (!canCreatePurchaseRequest(user)) return Response.json({ error: "ثبت درخواست خرید فقط برای سرپرست انبارها فعال است." }, { status: 403 });
+      const items = Array.isArray(payload.items) ? payload.items.filter((item) => typeof item === "object") : [];
+      if (!text(payload, "subject") || !text(payload, "warehouseId") || !items.length) return Response.json({ error: "موضوع، انبار مقصد و حداقل یک قلم کالا الزامی است." }, { status: 400 });
+      const id = `PR-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+      const requestNo = `DRK-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
+      await d1.prepare(`INSERT INTO purchase_requests (id, request_no, status, subject, warehouse_id, supplier_name, priority, items, notes, attachment_url, requested_by_user_id, requested_by_name)
+        VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, requestNo, text(payload, "subject"), text(payload, "warehouseId"), text(payload, "supplierName"), text(payload, "priority") || "normal", JSON.stringify(items), text(payload, "notes"), text(payload, "attachmentUrl"), user.id, user.displayName).run();
+      const purchaseRequest = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
+      return Response.json({ purchaseRequest }, { status: 201 });
+    }
+    const id = text(payload, "id");
+    const current = id ? await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first<{ status: string; warehouseId: string; items: string; supplierName: string; requestNo: string; notes: string; requestedByUserId: string; requestedByName: string; buyerUserId: string; buyerName: string }>() : null;
+    if (!current) return Response.json({ error: "درخواست خرید پیدا نشد." }, { status: 404 });
+    if (action === "approve" || action === "reject") {
+      if (!isProductionManager(user)) return Response.json({ error: "تأیید یا رد خرید فقط برای مدیر تولید فعال است." }, { status: 403 });
+      if (current.status !== "pending") return Response.json({ error: "این درخواست قبلاً تعیین تکلیف شده است." }, { status: 400 });
+      const status = action === "approve" ? "approved" : "rejected";
+      await d1.prepare("UPDATE purchase_requests SET status = ?, approved_by_user_id = ?, approved_by_name = ?, approved_at = CURRENT_TIMESTAMP WHERE id = ?").bind(status, user.id, user.displayName, id).run();
+    } else if (action === "mark-purchased") {
+      if (!isPurchaser(user)) return Response.json({ error: "ثبت خرید فقط برای مسئول خرید فعال است." }, { status: 403 });
+      if (current.status !== "approved") return Response.json({ error: "فقط درخواست تأییدشده قابل ثبت به‌عنوان خریداری‌شده است." }, { status: 400 });
+      await d1.prepare("UPDATE purchase_requests SET status = 'purchased', buyer_user_id = ?, buyer_name = ?, purchased_at = CURRENT_TIMESTAMP WHERE id = ?").bind(user.id, user.displayName, id).run();
+    } else if (action === "mark-received") {
+      if (!canCreatePurchaseRequest(user)) return Response.json({ error: "ثبت رسید خرید فقط برای سرپرست انبارها فعال است." }, { status: 403 });
+      if (current.status !== "purchased") return Response.json({ error: "فقط خرید انجام‌شده قابل تحویل به انبار است." }, { status: 400 });
+      const warehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE id = ? AND is_active = 1").bind(current.warehouseId).first<{ id: string; keeperUserId: string; keeperName: string }>();
+      if (!warehouse) return Response.json({ error: "انبار مقصدِ فعال برای ثبت رسید پیدا نشد." }, { status: 400 });
+      const items = readItems(current.items);
+      if (!items.length) return Response.json({ error: "اقلام درخواست خرید قابل ثبت در انبار نیستند." }, { status: 400 });
+      const date = todayJalali();
+      const statements: D1PreparedStatement[] = [];
+      for (const line of items) {
+        const existing = await d1.prepare("SELECT id FROM inventory_items WHERE warehouse_id = ? AND item_name = ? AND lot_number = '' LIMIT 1").bind(current.warehouseId, line.itemName).first<{ id: string }>();
+        const itemId = existing?.id || `ITEM-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
+        if (!existing) statements.push(d1.prepare(`INSERT INTO inventory_items (id, warehouse_id, item_name, item_category, unit, supplier, lot_number, current_qty, min_qty, last_movement_at)
+          VALUES (?, ?, ?, 'purchase', ?, ?, '', 0, 0, ?)`).bind(itemId, current.warehouseId, line.itemName, line.unit, current.supplierName, date));
+        statements.push(
+          d1.prepare("UPDATE inventory_items SET current_qty = current_qty + ?, unit = ?, supplier = CASE WHEN ? <> '' THEN ? ELSE supplier END, last_movement_at = ? WHERE id = ?").bind(line.quantity, line.unit, current.supplierName, current.supplierName, date, itemId),
+          d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, supplier, lot_number, movement_date,
+            requester_user_id, requester_name, deliverer_user_id, deliverer_name, keeper_user_id, keeper_name, reference_no, notes, created_by_user_id, created_by_name)
+            VALUES (?, 'in', ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+            `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`, current.warehouseId, itemId, line.itemName, line.unit, line.quantity, current.supplierName, date,
+            current.requestedByUserId || user.id, current.requestedByName || user.displayName, current.buyerUserId || "", current.buyerName || "",
+            warehouse.keeperUserId || user.id, warehouse.keeperName || user.displayName, current.requestNo, line.description || current.notes || "رسید خرید", user.id, user.displayName,
+          ),
+        );
+      }
+      statements.push(d1.prepare("UPDATE purchase_requests SET status = 'received', received_at = CURRENT_TIMESTAMP WHERE id = ?").bind(id));
+      await d1.batch(statements);
+    } else return Response.json({ error: "عملیات خرید شناخته نشد." }, { status: 400 });
+    const purchaseRequest = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
+    return Response.json({ purchaseRequest });
+  } catch (error) {
+    if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
+    return Response.json({ error: error instanceof Error ? error.message : "ثبت گردش خرید انجام نشد." }, { status: 500 });
+  }
+}
