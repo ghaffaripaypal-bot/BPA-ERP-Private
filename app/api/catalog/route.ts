@@ -1,0 +1,85 @@
+import { getD1 } from "../../../db";
+import { requireSessionUser } from "../../../db/auth";
+
+type SeedLine = [string, string, string, string];
+type SeedProduct = { code: string; name: string; variant: string; source?: string; lines?: SeedLine[] };
+
+const seedProducts: SeedProduct[] = [
+  { code: "BPD-5", name: "تروکار 5 دوقلو", variant: "دوقلو", source: "کاردکس تیر اصلاح‌شده · تروکار 5 دوقلو", lines: [["ماندرین 5", "شفت سایز 5", "AL-LY12", "1 عدد"],["ماندرین 5", "تیغ سایز 5", "420J2", "1 عدد"],["ماندرین 5", "پین", "SS303", "2 عدد"],["ماندرین 5", "فنر پین", "/", "2 عدد"],["ماندرین 5", "فنر وسط", "/", "1 عدد"],["ماندرین 5", "فنر کلید", "/", "1 عدد"],["کانولا 5", "سیلیکون کوچک 5", "Valve 5", "2 عدد"],["کانولا 5", "سیلیکون بزرگ 5", "Valve 6", "2 عدد"],["مواد اولیه", "ABS", "757K", "26.16 گرم"],["مواد اولیه", "PC121", "121R", "50.58 گرم"],["مواد اولیه", "TPE", "/", "6.4 گرم"],["موارد مصرفی", "روغن سیلیکون", "/", "0.2 گرم"],["موارد مصرفی", "حلال پلی‌کربنات", "/", "0.1 گرم"],["بسته‌بندی", "پاکت چاپدار سایز 5", "15cm", "1 عدد"],["بسته‌بندی", "جعبه سایز 5", "/", "1/6"],["بسته‌بندی", "کارتن مادر سایز 5", "/", "1/72"],["بسته‌بندی", "لیبل 4 تکه", "/", "1 عدد"],["بسته‌بندی", "لیبل اصالت کالا", "/", "1 عدد"]] },
+  { code: "BPS-5", name: "تروکار 5 سینگل", variant: "سینگل", source: "کاردکس اردیبهشت اصلاح‌شده · تروکار 5 سینگل", lines: [["ماندرین 5", "شفت سایز 5", "AL-LY12", "1 عدد"],["ماندرین 5", "تیغ سایز 5", "420J2", "1 عدد"],["ماندرین 5", "پین", "SS303", "2 عدد"],["ماندرین 5", "فنر پین", "/", "2 عدد"],["ماندرین 5", "فنر وسط", "/", "1 عدد"],["ماندرین 5", "فنر کلید", "/", "1 عدد"],["کانولا 5", "سیلیکون کوچک 5", "Valve 5", "1 عدد"],["کانولا 5", "سیلیکون بزرگ 5", "Valve 6", "1 عدد"],["مواد اولیه", "ABS", "757K", "17.2 گرم"],["مواد اولیه", "PC121", "121R", "33.61 گرم"],["مواد اولیه", "TPE", "/", "8.29 گرم"],["موارد مصرفی", "روغن سیلیکون", "/", "0.2 گرم"],["موارد مصرفی", "حلال پلی‌کربنات", "/", "0.1 گرم"],["بسته‌بندی", "تایوک سایز 5", "15cm", "1/200 رول"],["بسته‌بندی", "لیبل محصول سایز 5", "/", "1/400 رول"],["بسته‌بندی", "جعبه سایز 5", "/", "1/6"],["بسته‌بندی", "کارتن مادر سایز 5", "/", "1/72"],["بسته‌بندی", "لیبل 4 تکه", "/", "1 عدد"],["بسته‌بندی", "لیبل اصالت کالا", "/", "1 عدد"]] },
+  { code: "BPD-10", name: "تروکار 10 دوقلو", variant: "دوقلو", source: "کاردکس تیر اصلاح‌شده · تروکار 10 دوقلو", lines: [["ماندرین 10", "شفت سایز 10", "AL-LY12", "1 عدد"],["ماندرین 10", "تیغ سایز 10", "420J2", "1 عدد"],["ماندرین 10", "پین", "SS303", "2 عدد"],["ماندرین 10", "فنر پین", "/", "2 عدد"],["ماندرین 10", "فنر وسط", "/", "1 عدد"],["ماندرین 10", "فنر کلید", "/", "1 عدد"],["کانولا 10", "فنر قفل کانولا", "/", "8 عدد"],["کانولا 10", "سیلیکون 10", "LSR Valve 1", "2 عدد"],["التراسونیک 10", "سیلیکون 4 تکه", "Valve 3", "8 عدد"],["التراسونیک 10", "سیلیکون کف", "Valve 2", "2 عدد"],["التراسونیک 10", "سیلیکون کامل کوچک", "Valve 4", "2 عدد"],["مواد اولیه", "ABS", "757K", "46 گرم"],["مواد اولیه", "PC121", "121R", "68.06 گرم"],["مواد اولیه", "PE", "LDPE-MG70", "3.81 گرم"],["مواد اولیه", "TPE", "/", "16.3 گرم"],["مواد اولیه", "مستربچ", "/", "29.11 گرم"],["موارد مصرفی", "روغن سیلیکون", "/", "0.4 گرم"],["موارد مصرفی", "حلال پلی‌کربنات", "/", "0.19 cc"],["بسته‌بندی", "پاکت چاپدار سایز 10", "عرض 20", "1 عدد"],["بسته‌بندی", "جعبه سایز 10", "/", "1/6"],["بسته‌بندی", "کارتن مادر سایز 10", "/", "1/72"],["بسته‌بندی", "لیبل اصالت کالا", "/", "1 عدد"],["بسته‌بندی", "لیبل سایز کارتن مادر", "/", "1 عدد"],["بسته‌بندی", "لیبل 4 تکه", "/", "1 عدد"]] },
+  { code: "BPS-10", name: "تروکار 10 سینگل", variant: "سینگل", source: "کاردکس اردیبهشت اصلاح‌شده · تروکار 10 سینگل", lines: [["ماندرین 10", "شفت سایز 10", "AL-LY12", "1 عدد"],["ماندرین 10", "تیغ سایز 10", "420J2", "1 عدد"],["ماندرین 10", "پین", "SS303", "2 عدد"],["ماندرین 10", "فنر پین", "/", "2 عدد"],["ماندرین 10", "فنر وسط", "/", "1 عدد"],["ماندرین 10", "فنر کلید", "/", "1 عدد"],["کانولا 10", "فنر قفل کانولا", "/", "4 عدد"],["کانولا 10", "سیلیکون 10", "LSR Valve 1", "1 عدد"],["التراسونیک 10", "سیلیکون 4 تکه", "Valve 3", "4 عدد"],["التراسونیک 10", "سیلیکون کف", "Valve 2", "1 عدد"],["التراسونیک 10", "سیلیکون کامل کوچک", "Valve 4", "1 عدد"],["مواد اولیه", "ABS", "757K", "32.53 گرم"],["مواد اولیه", "PC121", "121R", "41.2 گرم"],["مواد اولیه", "PE", "LDPE-MG70", "1.7 گرم"],["مواد اولیه", "TPE", "/", "15.99 گرم"],["موارد مصرفی", "روغن سیلیکون", "/", "0.4 گرم"],["موارد مصرفی", "حلال پلی‌کربنات", "/", "0.19 cc"],["بسته‌بندی", "تایوک سایز 10", "15cm", "1 عدد"],["بسته‌بندی", "جعبه سایز 10", "/", "1/6"],["بسته‌بندی", "کارتن مادر سایز 10", "/", "1/72"],["بسته‌بندی", "لیبل 4 تکه", "/", "1 عدد"],["بسته‌بندی", "لیبل اصالت کالا", "/", "1 عدد"]] },
+  { code: "BPD-12", name: "تروکار 12 دوقلو", variant: "دوقلو", source: "کاردکس تیر اصلاح‌شده · تروکار 12 دوقلو", lines: [["ماندرین 12", "شفت سایز 12", "AL-LY12", "1 عدد"],["ماندرین 12", "تیغ سایز 12", "420J2", "1 عدد"],["ماندرین 12", "پین", "SS303", "2 عدد"],["ماندرین 12", "فنر پین", "/", "2 عدد"],["ماندرین 12", "فنر وسط", "/", "1 عدد"],["ماندرین 12", "فنر کلید", "/", "1 عدد"],["کانولا 12", "فنر قفل کانولا", "/", "8 عدد"],["کانولا 12", "سیلیکون 12", "LSR Valve 1", "2 عدد"],["التراسونیک 12", "سیلیکون 4 تکه", "Valve 3", "8 عدد"],["التراسونیک 12", "سیلیکون کف", "Valve 2", "2 عدد"],["التراسونیک 12", "سیلیکون کامل کوچک", "Valve 4", "2 عدد"],["مواد اولیه", "ABS", "757K", "48.31 گرم"],["مواد اولیه", "PC121", "121R", "68.72 گرم"],["مواد اولیه", "PE", "LDPE-MG70", "3.41 گرم"],["مواد اولیه", "TPE", "/", "15.99 گرم"],["موارد مصرفی", "روغن سیلیکون", "/", "0.2 گرم"],["موارد مصرفی", "حلال پلی‌کربنات", "/", "0.2 گرم"],["بسته‌بندی", "پاکت چاپدار سایز 12", "20cm", "0.28/200m رول"],["بسته‌بندی", "جعبه سایز 12", "/", "1/6"],["بسته‌بندی", "کارتن مادر سایز 12", "/", "1/72"],["بسته‌بندی", "لیبل 4 تکه", "/", "1 عدد"],["بسته‌بندی", "لیبل اصالت کالا", "/", "1 عدد"]] },
+  { code: "BPS-12", name: "تروکار 12 سینگل", variant: "سینگل", source: "کاردکس اردیبهشت اصلاح‌شده · تروکار 12 سینگل", lines: [["ماندرین 12", "شفت سایز 12", "AL-LY12", "1 عدد"],["ماندرین 12", "تیغ سایز 12", "420J2", "1 عدد"],["ماندرین 12", "پین", "SS303", "2 عدد"],["ماندرین 12", "فنر پین", "/", "2 عدد"],["ماندرین 12", "فنر وسط", "/", "1 عدد"],["ماندرین 12", "فنر کلید", "/", "1 عدد"],["کانولا 12", "فنر قفل کانولا", "/", "4 عدد"],["کانولا 12", "سیلیکون 12", "LSR Valve 1", "1 عدد"],["التراسونیک 12", "سیلیکون 4 تکه", "Valve 3", "4 عدد"],["التراسونیک 12", "سیلیکون کف", "Valve 2", "1 عدد"],["التراسونیک 12", "سیلیکون کامل کوچک", "Valve 4", "1 عدد"],["مواد اولیه", "ABS", "757K", "33.9 گرم"],["مواد اولیه", "PC121", "121R", "41.55 گرم"],["مواد اولیه", "TPE", "/", "15.99 گرم"],["مواد اولیه", "PE", "LDPE-MG70", "1.7 گرم"],["موارد مصرفی", "روغن سیلیکون", "/", "0.2 گرم"],["موارد مصرفی", "حلال پلی‌کربنات", "/", "2.81 cc"],["بسته‌بندی", "تایوک سایز 12", "15cm", "1 عدد"],["بسته‌بندی", "جعبه سایز 12", "/", "1/6"],["بسته‌بندی", "کارتن مادر سایز 12", "/", "1/72"],["بسته‌بندی", "لیبل 4 تکه", "/", "1 عدد"],["بسته‌بندی", "لیبل اصالت کالا", "/", "1 عدد"]] },
+  ...[5, 10, 12].map((size) => ({ code: `BPO-${size}`, name: `تروکار ${size} اپتیک`, variant: "اپتیک" })),
+];
+
+const isManager = (roleTitle: string) => roleTitle.includes("مدیر تولید");
+const asText = (payload: Record<string, unknown>, key: string) => String(payload[key] ?? "").trim();
+
+async function ensureSchema() {
+  const d1 = getD1();
+  await d1.batch([
+    d1.prepare("CREATE TABLE IF NOT EXISTS products (id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, family TEXT NOT NULL DEFAULT 'تروکار', variant TEXT NOT NULL DEFAULT '', bom_status TEXT NOT NULL DEFAULT 'ready', is_active INTEGER NOT NULL DEFAULT 1, created_by_user_id TEXT NOT NULL DEFAULT 'system', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"),
+    d1.prepare("CREATE TABLE IF NOT EXISTS bom_revisions (id TEXT PRIMARY KEY NOT NULL, product_id TEXT NOT NULL, revision_no INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'active', source_name TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', created_by_user_id TEXT NOT NULL DEFAULT 'system', created_by_name TEXT NOT NULL DEFAULT 'سیستم', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"),
+    d1.prepare("CREATE TABLE IF NOT EXISTS bom_lines (id TEXT PRIMARY KEY NOT NULL, bom_revision_id TEXT NOT NULL, section TEXT NOT NULL DEFAULT '', item_name TEXT NOT NULL, item_code TEXT NOT NULL DEFAULT '', quantity TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '')"),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_bom_revisions_product_revision ON bom_revisions(product_id, revision_no DESC)"),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_bom_lines_revision ON bom_lines(bom_revision_id)"),
+  ]);
+  const existing = await d1.prepare("SELECT count(*) as total FROM products").first<{ total: number }>();
+  if (!Number(existing?.total)) {
+    for (const source of seedProducts) {
+      const productId = `PRD-${source.code}`;
+      await d1.prepare("INSERT INTO products (id, code, name, family, variant, bom_status, created_by_user_id) VALUES (?, ?, ?, 'تروکار', ?, ?, 'system')").bind(productId, source.code, source.name, source.variant, source.lines ? "ready" : "needs_source").run();
+      if (source.lines) {
+        const revisionId = `BOM-${source.code}-1`;
+        await d1.prepare("INSERT INTO bom_revisions (id, product_id, revision_no, status, source_name, notes) VALUES (?, ?, 1, 'active', ?, 'ورود اولیه از کاردکس‌های ارسالی')").bind(revisionId, productId, source.source || "").run();
+        await d1.batch(source.lines.map(([section, itemName, itemCode, quantity], index) => d1.prepare("INSERT INTO bom_lines (id, bom_revision_id, section, item_name, item_code, quantity, unit) VALUES (?, ?, ?, ?, ?, ?, '')").bind(`LINE-${source.code}-${index + 1}`, revisionId, section, itemName, itemCode, quantity)));
+      }
+    }
+  }
+  return d1;
+}
+
+async function readCatalog(d1: D1Database) {
+  const [products, revisions, lines] = await Promise.all([
+    d1.prepare("SELECT id, code, name, family, variant, bom_status as bomStatus, is_active as isActive, created_at as createdAt FROM products ORDER BY is_active DESC, code").all(),
+    d1.prepare("SELECT id, product_id as productId, revision_no as revisionNo, status, source_name as sourceName, notes, created_by_name as createdByName, created_at as createdAt FROM bom_revisions ORDER BY product_id, revision_no DESC").all(),
+    d1.prepare("SELECT id, bom_revision_id as bomRevisionId, section, item_name as itemName, item_code as itemCode, quantity, unit, notes FROM bom_lines ORDER BY section, item_name").all(),
+  ]);
+  return { products: products.results, revisions: revisions.results, lines: lines.results };
+}
+
+export async function GET(request: Request) {
+  try { await requireSessionUser(request); return Response.json(await readCatalog(await ensureSchema())); }
+  catch (error) { return Response.json({ error: error instanceof Error ? error.message : "دریافت فهرست محصولات انجام نشد." }, { status: error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500 }); }
+}
+
+export async function POST(request: Request) {
+  try {
+    const user = await requireSessionUser(request);
+    if (!isManager(user.roleTitle)) return Response.json({ error: "مدیریت محصول و BOM فقط برای مدیر تولید فعال است." }, { status: 403 });
+    const payload = await request.json() as Record<string, unknown>;
+    const d1 = await ensureSchema();
+    const action = asText(payload, "action");
+    if (action === "create-product") {
+      const code = asText(payload, "code").toUpperCase().replace(/[^A-Z0-9-]/g, ""); const name = asText(payload, "name");
+      if (!code || !name) return Response.json({ error: "کد و نام محصول الزامی است." }, { status: 400 });
+      await d1.prepare("INSERT INTO products (id, code, name, family, variant, bom_status, created_by_user_id) VALUES (?, ?, ?, ?, ?, 'needs_source', ?)").bind(`PRD-${crypto.randomUUID().slice(0, 8)}`, code, name, asText(payload, "family") || "تروکار", asText(payload, "variant"), user.id).run();
+    } else if (action === "create-revision") {
+      const productId = asText(payload, "productId"); if (!productId) return Response.json({ error: "محصول را انتخاب کنید." }, { status: 400 });
+      const current = await d1.prepare("SELECT max(revision_no) as revisionNo FROM bom_revisions WHERE product_id = ?").bind(productId).first<{ revisionNo: number | null }>();
+      const revisionNo = Number(current?.revisionNo || 0) + 1;
+      await d1.batch([
+        d1.prepare("UPDATE bom_revisions SET status = 'archived' WHERE product_id = ? AND status = 'active'").bind(productId),
+        d1.prepare("INSERT INTO bom_revisions (id, product_id, revision_no, status, source_name, notes, created_by_user_id, created_by_name) VALUES (?, ?, ?, 'active', ?, ?, ?, ?)").bind(`BOM-${crypto.randomUUID().slice(0, 8)}`, productId, revisionNo, asText(payload, "sourceName"), asText(payload, "notes"), user.id, user.displayName),
+        d1.prepare("UPDATE products SET bom_status = 'ready' WHERE id = ?").bind(productId),
+      ]);
+    } else if (action === "add-line") {
+      const bomRevisionId = asText(payload, "bomRevisionId"); const itemName = asText(payload, "itemName");
+      if (!bomRevisionId || !itemName) return Response.json({ error: "نسخه BOM و شرح قلم الزامی است." }, { status: 400 });
+      await d1.prepare("INSERT INTO bom_lines (id, bom_revision_id, section, item_name, item_code, quantity, unit, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(`LINE-${crypto.randomUUID().slice(0, 8)}`, bomRevisionId, asText(payload, "section"), itemName, asText(payload, "itemCode"), asText(payload, "quantity"), asText(payload, "unit"), asText(payload, "notes")).run();
+    } else return Response.json({ error: "عملیات کاتالوگ شناخته نشد." }, { status: 400 });
+    return Response.json(await readCatalog(d1), { status: 201 });
+  } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "ذخیره کاتالوگ انجام نشد." }, { status: 500 }); }
+}

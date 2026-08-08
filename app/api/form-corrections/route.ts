@@ -1,0 +1,42 @@
+import { getD1 } from "../../../db";
+import { requireSessionUser } from "../../../db/auth";
+
+const allowedSourceTypes = new Set(["module", "workflow"]);
+const asText = (payload: Record<string, unknown>, key: string) => String(payload[key] ?? "").trim();
+
+async function ensureSchema() {
+  const d1 = getD1();
+  await d1.batch([
+    d1.prepare("CREATE TABLE IF NOT EXISTS form_corrections (id TEXT PRIMARY KEY NOT NULL, source_type TEXT NOT NULL, source_id TEXT NOT NULL, reason TEXT NOT NULL, correction_data TEXT NOT NULL DEFAULT '{}', created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_form_corrections_source ON form_corrections(source_type, source_id, created_at DESC)"),
+  ]);
+  return d1;
+}
+
+export async function GET(request: Request) {
+  try {
+    await requireSessionUser(request);
+    const d1 = await ensureSchema();
+    const rows = await d1.prepare("SELECT id, source_type as sourceType, source_id as sourceId, reason, correction_data as correctionData, created_by_name as createdByName, created_at as createdAt FROM form_corrections ORDER BY created_at DESC LIMIT 250").all();
+    return Response.json({ corrections: rows.results });
+  } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "دریافت اصلاحیه‌ها انجام نشد." }, { status: error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500 }); }
+}
+
+export async function POST(request: Request) {
+  try {
+    const user = await requireSessionUser(request);
+    const payload = await request.json() as Record<string, unknown>;
+    const sourceType = asText(payload, "sourceType"); const sourceId = asText(payload, "sourceId"); const reason = asText(payload, "reason");
+    if (!allowedSourceTypes.has(sourceType) || !sourceId || !reason) return Response.json({ error: "فرم مرجع و علت اصلاح الزامی است." }, { status: 400 });
+    const d1 = await ensureSchema();
+    const table = sourceType === "module" ? "module_records" : "workflow_records";
+    const original = await d1.prepare(`SELECT created_by_user_id as createdByUserId FROM ${table} WHERE id = ?`).bind(sourceId).first<{ createdByUserId: string }>();
+    if (!original) return Response.json({ error: "فرم مرجع پیدا نشد." }, { status: 404 });
+    const isManager = user.roleTitle.includes("مدیر تولید");
+    if (!isManager && original.createdByUserId !== user.id) return Response.json({ error: "فقط ثبت‌کننده فرم یا مدیر تولید می‌تواند اصلاحیه ثبت کند." }, { status: 403 });
+    const correctionData = typeof payload.correctionData === "object" && payload.correctionData ? JSON.stringify(payload.correctionData) : "{}";
+    await d1.prepare("INSERT INTO form_corrections (id, source_type, source_id, reason, correction_data, created_by_user_id, created_by_name) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(`COR-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`, sourceType, sourceId, reason, correctionData, user.id, user.displayName).run();
+    const rows = await d1.prepare("SELECT id, source_type as sourceType, source_id as sourceId, reason, correction_data as correctionData, created_by_name as createdByName, created_at as createdAt FROM form_corrections ORDER BY created_at DESC LIMIT 250").all();
+    return Response.json({ corrections: rows.results }, { status: 201 });
+  } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "ثبت اصلاحیه انجام نشد." }, { status: 500 }); }
+}

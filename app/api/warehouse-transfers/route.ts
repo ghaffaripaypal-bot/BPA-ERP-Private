@@ -26,6 +26,7 @@ async function ensureSchema() {
       requested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, dispatched_at TEXT NOT NULL DEFAULT '', received_at TEXT NOT NULL DEFAULT ''
     )`),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_warehouse_transfers_status_created ON warehouse_transfers(status, requested_at DESC)"),
+    d1.prepare("CREATE TABLE IF NOT EXISTS warehouse_user_access (id TEXT PRIMARY KEY NOT NULL, warehouse_id TEXT NOT NULL, user_id TEXT NOT NULL, can_view INTEGER NOT NULL DEFAULT 1, can_record INTEGER NOT NULL DEFAULT 0, can_edit INTEGER NOT NULL DEFAULT 0, can_approve INTEGER NOT NULL DEFAULT 0, updated_by_user_id TEXT NOT NULL DEFAULT 'system', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"),
   ]);
   return d1;
 }
@@ -35,13 +36,25 @@ async function warehouse(d1: D1Database, id: string) {
 }
 
 const canAct = (user: AuthUser, current: { keeperUserId: string } | null) => isManager(user) || current?.keeperUserId === user.id;
+async function hasWarehouseAccess(d1: D1Database, user: AuthUser, warehouseId: string, approval = false) {
+  if (isManager(user)) return true;
+  const current = await warehouse(d1, warehouseId);
+  if (current?.keeperUserId === user.id) return true;
+  const access = await d1.prepare("SELECT can_record as canRecord, can_edit as canEdit, can_approve as canApprove FROM warehouse_user_access WHERE warehouse_id = ? AND user_id = ? LIMIT 1").bind(warehouseId, user.id).first<{ canRecord: number; canEdit: number; canApprove: number }>();
+  return approval ? Boolean(access?.canApprove) : Boolean(access?.canRecord || access?.canEdit);
+}
 
 export async function GET(request: Request) {
   try {
-    await requireSessionUser(request);
+    const user = await requireSessionUser(request);
     const d1 = await ensureSchema();
     const transfers = await d1.prepare(`${transferFields} ORDER BY t.requested_at DESC LIMIT 200`).all();
-    return Response.json({ transfers: transfers.results });
+    if (isManager(user)) return Response.json({ transfers: transfers.results });
+    const access = await d1.prepare("SELECT warehouse_id as warehouseId FROM warehouse_user_access WHERE user_id = ? AND can_view = 1").bind(user.id).all<{ warehouseId: string }>();
+    const allowed = new Set(access.results.map((row) => row.warehouseId));
+    const kept = await d1.prepare("SELECT id FROM warehouses WHERE keeper_user_id = ?").bind(user.id).all<{ id: string }>();
+    kept.results.forEach((row) => allowed.add(row.id));
+    return Response.json({ transfers: (transfers.results as Array<{ sourceWarehouseId: string; targetWarehouseId: string }>).filter((transfer) => allowed.has(transfer.sourceWarehouseId) || allowed.has(transfer.targetWarehouseId)) });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json({ error: "دریافت حواله های انتقال انجام نشد." }, { status: 500 });
@@ -61,6 +74,7 @@ export async function POST(request: Request) {
       const quantity = amount(payload, "quantity");
       const movementDate = text(payload, "movementDate");
       if (!sourceWarehouseId || !targetWarehouseId || sourceWarehouseId === targetWarehouseId || !itemId || quantity <= 0 || !movementDate) return Response.json({ error: "مبدا، مقصد، کالا، مقدار و تاریخ حواله الزامی است." }, { status: 400 });
+      if (!await hasWarehouseAccess(d1, user, sourceWarehouseId)) return Response.json({ error: "برای درخواست حواله از این انبار دسترسی ندارید." }, { status: 403 });
       const item = await d1.prepare("SELECT id, item_name as itemName, unit, lot_number as lotNumber, supplier, current_qty as currentQty FROM inventory_items WHERE id = ? AND warehouse_id = ?").bind(itemId, sourceWarehouseId).first<{ id: string; itemName: string; unit: string; lotNumber: string; supplier: string; currentQty: number }>();
       if (!item || Number(item.currentQty) < quantity) return Response.json({ error: "کالای انتخابی یا موجودی آن در انبار مبدا کافی نیست." }, { status: 400 });
       const target = await warehouse(d1, targetWarehouseId);
@@ -76,7 +90,7 @@ export async function POST(request: Request) {
       const movementDate = text(payload, "movementDate") || new Intl.DateTimeFormat("fa-IR-u-ca-persian", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()).replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)));
       if (action === "dispatch") {
         const source = await warehouse(d1, current.sourceWarehouseId);
-        if (!canAct(user, source)) return Response.json({ error: "ارسال حواله فقط برای انباردار مبدا یا مدیر فعال است." }, { status: 403 });
+        if (!canAct(user, source) && !await hasWarehouseAccess(d1, user, current.sourceWarehouseId, true)) return Response.json({ error: "ارسال حواله فقط برای انباردار مبدا یا کاربر تأییدکننده این انبار فعال است." }, { status: 403 });
         if (current.status !== "requested") return Response.json({ error: "این حواله قبلا ارسال یا تعیین تکلیف شده است." }, { status: 400 });
         const item = await d1.prepare("SELECT id, current_qty as currentQty FROM inventory_items WHERE id = ? AND warehouse_id = ?").bind(current.itemId, current.sourceWarehouseId).first<{ id: string; currentQty: number }>();
         if (!item || Number(item.currentQty) < Number(current.quantity)) return Response.json({ error: "موجودی مبدا برای ارسال این حواله کافی نیست." }, { status: 400 });
@@ -88,7 +102,7 @@ export async function POST(request: Request) {
         ]);
       } else if (action === "receive") {
         const target = await warehouse(d1, current.targetWarehouseId);
-        if (!canAct(user, target)) return Response.json({ error: "تایید دریافت فقط برای انباردار مقصد یا مدیر فعال است." }, { status: 403 });
+        if (!canAct(user, target) && !await hasWarehouseAccess(d1, user, current.targetWarehouseId, true)) return Response.json({ error: "تأیید دریافت فقط برای انباردار مقصد یا کاربر تأییدکننده این انبار فعال است." }, { status: 403 });
         if (current.status !== "dispatched") return Response.json({ error: "فقط حواله ارسال شده قابل تایید دریافت است." }, { status: 400 });
         const existing = await d1.prepare("SELECT id FROM inventory_items WHERE warehouse_id = ? AND item_name = ? AND lot_number = ? LIMIT 1").bind(current.targetWarehouseId, current.itemName, current.lotNumber).first<{ id: string }>();
         const itemId = existing?.id || `ITEM-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;

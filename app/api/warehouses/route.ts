@@ -31,10 +31,6 @@ function isWarehouseManager(user: AuthUser) {
   return user.roleTitle.includes("مدیر تولید") || user.roleTitle.includes("سرپرست انبارها");
 }
 
-function canMoveInventory(user: AuthUser) {
-  return isWarehouseManager(user) || /انبار|بسته.?بندی/.test(user.roleTitle);
-}
-
 async function ensureSchema() {
   const d1 = getD1();
   await d1.batch([
@@ -63,6 +59,13 @@ async function ensureSchema() {
     )`),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_inventory_items_warehouse_lot ON inventory_items(warehouse_id, item_name, lot_number)"),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_inventory_movements_warehouse_created ON inventory_movements(warehouse_id, created_at DESC)"),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS warehouse_user_access (
+      id TEXT PRIMARY KEY NOT NULL, warehouse_id TEXT NOT NULL, user_id TEXT NOT NULL,
+      can_view INTEGER NOT NULL DEFAULT 1, can_record INTEGER NOT NULL DEFAULT 0,
+      can_edit INTEGER NOT NULL DEFAULT 0, can_approve INTEGER NOT NULL DEFAULT 0,
+      updated_by_user_id TEXT NOT NULL DEFAULT 'system', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_warehouse_user_access_warehouse_user ON warehouse_user_access(warehouse_id, user_id)"),
   ]);
   const count = await d1.prepare("SELECT count(*) as total FROM warehouses").first<{ total: number }>();
   if (!Number(count?.total)) {
@@ -71,6 +74,9 @@ async function ensureSchema() {
       VALUES (?, ?, ?, ?, 'usr-ghavamzadeh', 'خانم قوام‌زاده', 'system')`)
       .bind(`WHS-${code}`, code, name, type)));
   }
+  await d1.prepare(`INSERT OR IGNORE INTO warehouse_user_access (id, warehouse_id, user_id, can_view, can_record, can_edit, can_approve, updated_by_user_id)
+    SELECT 'ACCESS-' || w.id || '-' || w.keeper_user_id, w.id, w.keeper_user_id, 1, 1, 1, 1, 'system'
+    FROM warehouses w WHERE w.keeper_user_id <> ''`).run();
   return d1;
 }
 
@@ -88,21 +94,38 @@ async function person(d1: D1Database, id: string) {
   return user ? { id: user.id, name: user.displayName } : { id: "", name: "" };
 }
 
-async function readData(d1: D1Database) {
-  const [warehouses, items, movements] = await Promise.all([
+async function accessFor(d1: D1Database, user: AuthUser) {
+  const accesses = await d1.prepare("SELECT warehouse_id as warehouseId, user_id as userId, can_view as canView, can_record as canRecord, can_edit as canEdit, can_approve as canApprove, updated_at as updatedAt FROM warehouse_user_access WHERE user_id = ?").bind(user.id).all();
+  return accesses.results as Array<{ warehouseId: string; userId: string; canView: number; canRecord: number; canEdit: number; canApprove: number; updatedAt: string }>;
+}
+
+async function readData(d1: D1Database, user?: AuthUser) {
+  const [warehouses, items, movements, allAccesses] = await Promise.all([
     d1.prepare(`${selectWarehouses} ORDER BY is_active DESC, name`).all(),
     d1.prepare(`${selectItems} ORDER BY item_name, lot_number`).all(),
     d1.prepare(`${selectMovements} ORDER BY m.created_at DESC LIMIT 250`).all(),
+    d1.prepare("SELECT warehouse_id as warehouseId, user_id as userId, can_view as canView, can_record as canRecord, can_edit as canEdit, can_approve as canApprove, updated_at as updatedAt FROM warehouse_user_access").all(),
   ]);
-  return { warehouses: warehouses.results, items: items.results, movements: movements.results };
+  if (!user || isWarehouseManager(user)) return { warehouses: warehouses.results, items: items.results, movements: movements.results, accesses: allAccesses.results };
+  const own = (allAccesses.results as Array<{ warehouseId: string; userId: string; canView: number }>).filter((access) => access.userId === user.id && Number(access.canView));
+  const allowedIds = new Set(own.map((access) => access.warehouseId));
+  for (const warehouse of warehouses.results as Array<{ id: string; keeperUserId: string }>) if (warehouse.keeperUserId === user.id) allowedIds.add(warehouse.id);
+  return {
+    warehouses: (warehouses.results as Array<{ id: string }>).filter((warehouse) => allowedIds.has(warehouse.id)),
+    items: (items.results as Array<{ warehouseId: string }>).filter((item) => allowedIds.has(item.warehouseId)),
+    movements: (movements.results as Array<{ warehouseId: string }>).filter((movement) => allowedIds.has(movement.warehouseId)),
+    accesses: own,
+  };
 }
 
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     const d1 = await ensureSchema();
-    const data = await readData(d1);
-    return Response.json({ ...data, permissions: { canManage: isWarehouseManager(user), canMove: canMoveInventory(user) } });
+    const data = await readData(d1, user);
+    const ownAccess = await accessFor(d1, user);
+    const canMove = isWarehouseManager(user) || ownAccess.some((access) => Number(access.canRecord) || Number(access.canEdit));
+    return Response.json({ ...data, permissions: { canManage: isWarehouseManager(user), canMove, access: ownAccess } });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json({ error: error instanceof Error ? error.message : "دریافت اطلاعات انبار انجام نشد." }, { status: 500 });
@@ -133,11 +156,21 @@ export async function POST(request: Request) {
         await d1.prepare(`INSERT INTO warehouses (id, code, name, warehouse_type, keeper_user_id, keeper_name, is_active, created_by_user_id)
           VALUES (?, ?, ?, ?, ?, ?, 1, ?)`).bind(id, code, name, text(payload, "warehouseType") || "general", keeper.id, keeper.name, user.id).run();
       }
-      return Response.json(await readData(d1));
+      return Response.json(await readData(d1, user));
+    }
+
+    if (action === "set-access") {
+      if (!isWarehouseManager(user)) return Response.json({ error: "تنظیم سطح دسترسی انبار فقط برای مدیر تولید و سرپرست انبارها فعال است." }, { status: 403 });
+      const warehouseId = text(payload, "warehouseId"); const userId = text(payload, "userId");
+      if (!warehouseId || !userId) return Response.json({ error: "انبار و کاربر را انتخاب کنید." }, { status: 400 });
+      const canView = payload.canView === false ? 0 : 1;
+      const existing = await d1.prepare("SELECT id FROM warehouse_user_access WHERE warehouse_id = ? AND user_id = ? LIMIT 1").bind(warehouseId, userId).first<{ id: string }>();
+      if (existing) await d1.prepare("UPDATE warehouse_user_access SET can_view = ?, can_record = ?, can_edit = ?, can_approve = ?, updated_by_user_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(canView, payload.canRecord ? 1 : 0, payload.canEdit ? 1 : 0, payload.canApprove ? 1 : 0, user.id, existing.id).run();
+      else await d1.prepare("INSERT INTO warehouse_user_access (id, warehouse_id, user_id, can_view, can_record, can_edit, can_approve, updated_by_user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(`ACCESS-${crypto.randomUUID().slice(0, 10)}`, warehouseId, userId, canView, payload.canRecord ? 1 : 0, payload.canEdit ? 1 : 0, payload.canApprove ? 1 : 0, user.id).run();
+      return Response.json(await readData(d1, user));
     }
 
     if (action === "record-movement") {
-      if (!canMoveInventory(user)) return Response.json({ error: "ثبت گردش کالا فقط برای واحدهای انبار و بسته‌بندی فعال است." }, { status: 403 });
       const warehouseId = text(payload, "warehouseId");
       const movementType = text(payload, "movementType");
       const qty = amount(payload, "quantity");
@@ -150,6 +183,9 @@ export async function POST(request: Request) {
       }
       const warehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE id = ? AND is_active = 1").bind(warehouseId).first<{ id: string; keeperUserId: string; keeperName: string }>();
       if (!warehouse) return Response.json({ error: "انبار فعال پیدا نشد." }, { status: 404 });
+      const ownAccess = await accessFor(d1, user);
+      const access = ownAccess.find((item) => item.warehouseId === warehouseId);
+      if (!isWarehouseManager(user) && warehouse.keeperUserId !== user.id && !Number(access?.canRecord) && !Number(access?.canEdit)) return Response.json({ error: "برای ثبت گردش در این انبار دسترسی ندارید." }, { status: 403 });
       let lot = text(payload, "lotNumber");
       let item = requestedItemId
         ? await d1.prepare(`${selectItems} WHERE id = ? AND warehouse_id = ? LIMIT 1`).bind(requestedItemId, warehouseId).first<{ id: string; itemName: string; lotNumber: string; currentQty: number; unit: string }>()
@@ -178,7 +214,7 @@ export async function POST(request: Request) {
           text(payload, "referenceNo"), text(payload, "notes"), user.id, user.displayName,
         ),
       ]);
-      return Response.json(await readData(d1), { status: 201 });
+      return Response.json(await readData(d1, user), { status: 201 });
     }
 
     if (action === "import-initial") {
@@ -219,7 +255,7 @@ export async function POST(request: Request) {
       }
       if (!accepted) return Response.json({ error: "هیچ ردیف معتبر دارای نام کالا و مقدار بیشتر از صفر پیدا نشد." }, { status: 400 });
       await d1.batch(statements);
-      return Response.json({ ...(await readData(d1)), imported: accepted, referenceNo }, { status: 201 });
+      return Response.json({ ...(await readData(d1, user)), imported: accepted, referenceNo }, { status: 201 });
     }
 
     return Response.json({ error: "عملیات انبار شناخته نشد." }, { status: 400 });

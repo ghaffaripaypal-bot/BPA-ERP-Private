@@ -218,3 +218,69 @@ export const warehouseTransfers = sqliteTable("warehouse_transfers", {
 }, (table) => [
   index("idx_warehouse_transfers_status_created").on(table.status, table.requestedAt),
 ]);
+
+export const warehouseUserAccess = sqliteTable("warehouse_user_access", {
+  id: text("id").primaryKey(),
+  warehouseId: text("warehouse_id").notNull(),
+  userId: text("user_id").notNull(),
+  canView: integer("can_view", { mode: "boolean" }).notNull().default(true),
+  canRecord: integer("can_record", { mode: "boolean" }).notNull().default(false),
+  canEdit: integer("can_edit", { mode: "boolean" }).notNull().default(false),
+  canApprove: integer("can_approve", { mode: "boolean" }).notNull().default(false),
+  updatedByUserId: text("updated_by_user_id").notNull().default("system"),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_warehouse_user_access_warehouse_user").on(table.warehouseId, table.userId),
+]);
+
+export const products = sqliteTable("products", {
+  id: text("id").primaryKey(),
+  code: text("code").notNull().unique(),
+  name: text("name").notNull(),
+  family: text("family").notNull().default("تروکار"),
+  variant: text("variant").notNull().default(""),
+  bomStatus: text("bom_status").notNull().default("ready"),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  createdByUserId: text("created_by_user_id").notNull().default("system"),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const bomRevisions = sqliteTable("bom_revisions", {
+  id: text("id").primaryKey(),
+  productId: text("product_id").notNull(),
+  revisionNo: integer("revision_no").notNull(),
+  status: text("status").notNull().default("active"),
+  sourceName: text("source_name").notNull().default(""),
+  notes: text("notes").notNull().default(""),
+  createdByUserId: text("created_by_user_id").notNull().default("system"),
+  createdByName: text("created_by_name").notNull().default("سیستم"),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_bom_revisions_product_revision").on(table.productId, table.revisionNo),
+]);
+
+export const bomLines = sqliteTable("bom_lines", {
+  id: text("id").primaryKey(),
+  bomRevisionId: text("bom_revision_id").notNull(),
+  section: text("section").notNull().default(""),
+  itemName: text("item_name").notNull(),
+  itemCode: text("item_code").notNull().default(""),
+  quantity: text("quantity").notNull().default(""),
+  unit: text("unit").notNull().default(""),
+  notes: text("notes").notNull().default(""),
+}, (table) => [
+  index("idx_bom_lines_revision").on(table.bomRevisionId),
+]);
+
+export const formCorrections = sqliteTable("form_corrections", {
+  id: text("id").primaryKey(),
+  sourceType: text("source_type").notNull(),
+  sourceId: text("source_id").notNull(),
+  reason: text("reason").notNull(),
+  correctionData: text("correction_data").notNull().default("{}"),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_form_corrections_source").on(table.sourceType, table.sourceId, table.createdAt),
+]);
