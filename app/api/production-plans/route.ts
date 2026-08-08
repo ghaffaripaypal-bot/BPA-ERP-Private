@@ -74,10 +74,11 @@ export async function POST(request: Request) {
     }
     const bomRevisionId = text("bomRevisionId");
     const bomRevisionNo = Math.max(0, Math.trunc(Number(payload.bomRevisionNo) || 0));
-    if (!bomRevisionId || !bomRevisionNo) return Response.json({ error: "نسخه BOM مرتبط با برنامه تولید را انتخاب کنید." }, { status: 400 });
-    const revision = await d1.prepare(`SELECT r.id FROM bom_revisions r
-      JOIN products p ON p.id = r.product_id WHERE r.id = ? AND r.revision_no = ? AND p.name = ?`).bind(bomRevisionId, bomRevisionNo, text("productName")).first<{ id: string }>();
-    if (!revision) return Response.json({ error: "نسخه BOM انتخاب‌شده معتبر نیست." }, { status: 400 });
+    if (bomRevisionId || bomRevisionNo) {
+      const revision = await d1.prepare(`SELECT r.id FROM bom_revisions r
+        JOIN products p ON p.id = r.product_id WHERE r.id = ? AND r.revision_no = ? AND p.name = ?`).bind(bomRevisionId, bomRevisionNo, text("productName")).first<{ id: string }>();
+      if (!revision) return Response.json({ error: "نسخه BOM انتخاب‌شده معتبر نیست." }, { status: 400 });
+    }
 
     const id = `PLAN-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
     const planCode = `PP-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;

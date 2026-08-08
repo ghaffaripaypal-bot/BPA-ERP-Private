@@ -3,7 +3,7 @@
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 
-type View = "dashboard" | "module" | "plan" | "bom" | "warehouse" | "transfer" | "purchase" | "forms" | "reports" | "admin" | "profile";
+type View = "dashboard" | "module" | "plan" | "progress" | "bom" | "warehouse" | "transfer" | "purchase" | "forms" | "reports" | "admin" | "profile";
 
 type ModuleRecord = {
   id: string;
@@ -103,6 +103,7 @@ const navItems: { id: View; label: string; icon: string }[] = [
   { id: "dashboard", label: "داشبورد", icon: "⌂" },
   { id: "module", label: "ثبت آمار ماژول", icon: "＋" },
   { id: "plan", label: "برنامه تولید", icon: "▦" },
+  { id: "progress", label: "پیشرفت برنامه", icon: "◔" },
   { id: "bom", label: "BOM و کاردکس", icon: "⌘" },
   { id: "warehouse", label: "انبار و موجودی", icon: "▣" },
   { id: "transfer", label: "انتقال بین انبارها", icon: "⇄" },
@@ -518,8 +519,8 @@ function ProductionPlan({ plans, loading, currentUser, products, revisions, onCh
           action: "create",
           planMonth: form.get("planMonth"),
           productName: selectedProduct?.name,
-          bomRevisionId: selectedRevision?.id,
-          bomRevisionNo: selectedRevision?.revisionNo,
+          bomRevisionId: "",
+          bomRevisionNo: 0,
           targetCount: form.get("targetCount"),
           startDate: form.get("startDate"),
           dueDate: form.get("dueDate"),
@@ -568,7 +569,7 @@ function ProductionPlan({ plans, loading, currentUser, products, revisions, onCh
         <div className="fields four">
           <label>ماه برنامه<input name="planMonth" defaultValue={defaultMonth} placeholder="مثلاً مرداد ۱۴۰۵" required /></label>
           <label>محصول<select value={selectedProduct?.id || ""} onChange={(event) => setSelectedProductId(event.target.value)} required><option value="">انتخاب محصول</option>{readyProducts.map((product) => <option key={product.id} value={product.id}>{product.name} · {product.code}</option>)}</select></label>
-          <label>نسخه BOM<select value={selectedRevision?.id || ""} onChange={(event) => setSelectedBomRevisionId(event.target.value)} required><option value="">انتخاب نسخه</option>{productRevisions.map((revision) => <option key={revision.id} value={revision.id}>BOM {revision.revisionNo} · {revision.status === "active" ? "فعال" : "بایگانی"} · {revision.sourceName || "بدون مرجع"}</option>)}</select></label>
+          <label>مبنای برنامه<input value="برنامه کلی محصول؛ BOM در این مرحله انتخاب نمی‌شود" readOnly /></label>
           <label>تعداد هدف<input name="targetCount" type="number" min="1" placeholder="مثلاً ۲۵۰۰" required /></label>
           <label>اولویت<select name="priority" defaultValue="normal"><option value="normal">عادی</option><option value="high">بالا</option><option value="urgent">فوری</option></select></label>
         </div>
@@ -700,7 +701,7 @@ function FormsView({ plans, currentUser, records, onChanged }: { plans: Producti
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           formType, planId: selectedPlan.id, planCode: selectedPlan.planCode, workOrderCode,
-          productName: "تروکار 10D", workDate: form.get("workDate"), shift: form.get("shift"),
+          productName: selectedPlan.productName, workDate: form.get("workDate"), shift: form.get("shift"),
           moduleName: form.get("moduleName"), machineCode: form.get("machineCode"), moldCode: form.get("moldCode"),
           materialName: form.get("materialName"), colorName: form.get("colorName"), materialLot: form.get("materialLot"), qcStage,
           plannedCount: form.get("plannedCount"), totalCount: total, acceptedCount: accepted,
@@ -725,7 +726,7 @@ function FormsView({ plans, currentUser, records, onChanged }: { plans: Producti
     <div className="workflow-tabs">{workflowTabs.filter((tab) => allowedFormTypes.includes(tab.id)).map((tab, index, tabs) => <Fragment key={tab.id}><button className={formType === tab.id ? "active" : ""} onClick={() => setFormType(tab.id)}><b>{tab.step}</b><span>{tab.label}</span></button>{index < tabs.length - 1 && <i>←</i>}</Fragment>)}</div>
     {!plans.length ? <div className="notice"><div className="pulse" /><b>ابتدا برنامه تولید ثبت کنید</b><span>بدون برنامه فعال، فرم‌های واحدها قابل ثبت نیستند.</span></div> : <form key={formType} className="panel workflow-form" onSubmit={submit}>
       <div className="panel-head"><div><h3>فرم روزانه {labels[formType]}</h3><p>ثبت‌کننده: {currentUser.displayName} · {currentUser.roleTitle}</p></div><span className="badge blue">{workOrderCode}</span></div>
-      <div className="workflow-link-strip"><div><span>برنامه تولید</span><b>{selectedPlan?.planCode}</b></div><div><span>محصول</span><b>تروکار 10D</b></div><div><span>دستور تولید</span><b>{workOrderCode}</b></div></div>
+      <div className="workflow-link-strip"><div><span>برنامه تولید</span><b>{selectedPlan?.planCode}</b></div><div><span>محصول</span><b>{selectedPlan?.productName}</b></div><div><span>دستور تولید</span><b>{workOrderCode}</b></div></div>
       <div className="fields three"><label>برنامه مرتبط<select value={selectedPlanId} onChange={(event) => setSelectedPlanId(event.target.value)}>{plans.map((plan) => <option value={plan.id} key={plan.id}>{plan.planCode} · {plan.planMonth} · {formatNumber(plan.targetCount)} عدد</option>)}</select></label><JalaliDatePicker label="تاریخ" name="workDate" defaultValue={toJalaliString(new Date())} /><label>شیفت<select name="shift" defaultValue="1"><option value="1">شیفت ۱ · ۰۷ تا ۱۷</option></select></label></div>
       {formType === "production" && <><div className="fields three"><label>ماژول<select name="moduleName" defaultValue={modules[0]}>{modules.map((item) => <option key={item}>{item}</option>)}</select></label><label>هدف روزانه<input name="plannedCount" type="number" min="0" placeholder="تعداد برنامه امروز" /></label><label>بازه کار<div className="inline-inputs"><input name="startTime" type="time" defaultValue="07:00" /><input name="endTime" type="time" defaultValue="17:00" /></div></label></div></>}
       {formType === "injection" && <><div className="fields three"><label>دستگاه<select name="machineCode"><option>60 تن</option><option>120-1</option><option>120-2</option></select></label><label>قالب / قطعه<select name="moldCode" required><option value="">انتخاب قالب</option>{moldOptions.map(([code, name]) => <option key={code} value={code}>{code} — {name}</option>)}</select></label><label>هدف تزریق<input name="plannedCount" type="number" min="0" placeholder="تعداد برنامه امروز" /></label></div><div className="fields four"><label>ماده اولیه<select name="materialName" defaultValue="پلی‌کربنات PC 121R">{injectionMaterials.map((item) => <option key={item}>{item}</option>)}</select></label><label>رنگ / مستربچ<select name="colorName" defaultValue="بدون رنگ">{colorOptions.map((item) => <option key={item}>{item}</option>)}</select></label><label>Lot ماده<input name="materialLot" required /></label><label>سیکل تزریق (ثانیه)<input name="cycleSeconds" type="number" min="0" step="0.1" /></label></div><div className="fields two"><label>مصرف ماده (kg)<input name="materialKg" type="number" min="0" step="0.001" /></label><p className="form-hint">ماشین، ماده، رنگ و زمان استاندارد هر قالب پس از دریافت جدول تنظیمات قالب‌ها خودکار می‌شود.</p></div></>}
@@ -950,6 +951,21 @@ function ProfileView({ currentUser, onChanged }: { currentUser: FactoryUser; onC
     </div></section>;
 }
 
+function ProgressView({ plans, records }: { plans: ProductionPlanRecord[]; records: WorkflowRecord[] }) {
+  const today = toJalaliString(new Date());
+  const rows = plans.map((plan) => {
+    const planRecords = records.filter((record) => record.formType === "production" && record.planId === plan.id);
+    const completed = planRecords.reduce((sum, record) => sum + Number(record.acceptedCount) + Number(record.repairedCount), 0);
+    const scrap = planRecords.reduce((sum, record) => sum + Number(record.scrapCount), 0);
+    const todayCompleted = planRecords.filter((record) => record.workDate === today).reduce((sum, record) => sum + Number(record.acceptedCount) + Number(record.repairedCount), 0);
+    const percent = plan.targetCount ? Math.min(100, Math.round((completed / plan.targetCount) * 1000) / 10) : 0;
+    return { plan, completed, scrap, todayCompleted, percent, remaining: Math.max(0, plan.targetCount - completed) };
+  });
+  const totalTarget = rows.reduce((sum, item) => sum + item.plan.targetCount, 0);
+  const totalCompleted = rows.reduce((sum, item) => sum + item.completed, 0);
+  return <section><div className="welcome-row compact"><div><p className="eyebrow">ثبت آقای یزدان در برابر هدف مدیر کارخانه</p><h1>پیشرفت برنامه‌های تولید</h1><p className="muted">فقط فرم «تولید و مونتاژ» در این گزارش جمع می‌شود؛ BOM در این مرحله دخالتی ندارد.</p></div><span className="revision-chip">تا امروز: {normalizeJalaliDate(today)}</span></div><div className="warehouse-kpis"><article className="panel"><span>هدف برنامه‌ها</span><strong>{formatNumber(totalTarget)}</strong><small>جمع برنامه‌های فعال</small></article><article className="panel"><span>تولید قابل قبول تجمعی</span><strong>{formatNumber(totalCompleted)}</strong><small>{totalTarget ? `${Math.round((totalCompleted / totalTarget) * 100)}٪ تحقق کل` : "بدون برنامه"}</small></article><article className="panel"><span>مانده کل برنامه</span><strong>{formatNumber(Math.max(0, totalTarget - totalCompleted))}</strong><small>براساس ثبت‌های روزانه سرپرست تولید</small></article></div><article className="panel table-panel"><div className="panel-head"><div><h3>مقایسه هر محصول با برنامه اصلی</h3><p>هر ردیف برنامه مستقلاً جمع می‌شود و پایان ماه قابل مقایسه است.</p></div></div><div className="responsive-table"><table><thead><tr><th>برنامه / محصول</th><th>هدف</th><th>امروز</th><th>تجمعی قابل قبول</th><th>مانده</th><th>ضایعات</th><th>تحقق</th></tr></thead><tbody>{rows.length ? rows.map(({ plan, completed, scrap, todayCompleted, remaining, percent }) => <tr key={plan.id}><td><b>{plan.productName}</b><small className="table-subline">{plan.planCode} · {plan.planMonth}</small></td><td>{formatNumber(plan.targetCount)}</td><td className="green-text">{formatNumber(todayCompleted)}</td><td className="green-text">{formatNumber(completed)}</td><td>{formatNumber(remaining)}</td><td className="red-text">{formatNumber(scrap)}</td><td><div className="progress"><i style={{ width: `${percent}%` }} /></div><small>{percent.toLocaleString("fa-IR")}٪</small></td></tr>) : <tr><td colSpan={7} className="empty-cell">ابتدا برنامه ماهانه ثبت کنید؛ سپس ثبت‌های روزانه آقای یزدان این جدول را تکمیل می‌کند.</td></tr>}</tbody></table></div></article></section>;
+}
+
 function ReportsView({ records, plans, workflowRecords, items, movements, purchaseRequests }: { records: ModuleRecord[]; plans: ProductionPlanRecord[]; workflowRecords: WorkflowRecord[]; items: InventoryItem[]; movements: InventoryMovement[]; purchaseRequests: PurchaseRequest[] }) {
   const latestPlan = plans[0];
   const totals = records.reduce((sum, record) => ({ total: sum.total + record.totalCount, healthy: sum.healthy + record.healthyCount, repaired: sum.repaired + record.repairedCount, scrap: sum.scrap + record.scrapCount, minutes: sum.minutes + record.actualMinutes }), { total: 0, healthy: 0, repaired: 0, scrap: 0, minutes: 0 });
@@ -1143,7 +1159,7 @@ export default function Home() {
     .map((item) => item.id === "forms" ? { ...item, label: roleFormLabel } : item);
   const activeView: View = (view === "forms" && !canUseForms) || (view === "module" && !canRecordModule) ? "dashboard" : view;
 
-  const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} loading={recordsLoading || plansLoading} canRecordModule={canRecordModule} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} onChanged={refreshPlans} />, bom: <BomView currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} lines={bomLines} onChanged={refreshCatalog} />, warehouse: <WarehouseView currentUser={currentUser} users={users} warehouses={warehouses} items={inventoryItems} movements={inventoryMovements} accesses={warehouseAccesses} permissions={warehousePermissions} onChanged={(data) => { setWarehouses(data.warehouses ?? warehouses); setInventoryItems(data.items ?? inventoryItems); setInventoryMovements(data.movements ?? inventoryMovements); if (data.accesses) setWarehouseAccesses(data.accesses); }} />, transfer: <TransfersView currentUser={currentUser} warehouses={warehouses} items={inventoryItems} transfers={warehouseTransfers} onChanged={async () => { await Promise.all([refreshWarehouseTransfers(), refreshWarehouses()]); }} />, purchase: <PurchaseView currentUser={currentUser} warehouses={warehouses} requests={purchaseRequests} onChanged={async () => { await Promise.all([refreshPurchaseRequests(), refreshWarehouses()]); }} />, forms: <FormsView plans={plans} currentUser={currentUser} records={workflowRecords} onChanged={refreshWorkflowRecords} />, reports: <ReportsView records={records} plans={plans} workflowRecords={workflowRecords} items={inventoryItems} movements={inventoryMovements} purchaseRequests={purchaseRequests} />, admin: <UserAdminView users={users} onChanged={setUsers} />, profile: <ProfileView currentUser={currentUser} onChanged={setCurrentUser} /> }[activeView];
+  const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} loading={recordsLoading || plansLoading} canRecordModule={canRecordModule} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} onChanged={refreshPlans} />, progress: <ProgressView plans={plans} records={workflowRecords} />, bom: <BomView currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} lines={bomLines} onChanged={refreshCatalog} />, warehouse: <WarehouseView currentUser={currentUser} users={users} warehouses={warehouses} items={inventoryItems} movements={inventoryMovements} accesses={warehouseAccesses} permissions={warehousePermissions} onChanged={(data) => { setWarehouses(data.warehouses ?? warehouses); setInventoryItems(data.items ?? inventoryItems); setInventoryMovements(data.movements ?? inventoryMovements); if (data.accesses) setWarehouseAccesses(data.accesses); }} />, transfer: <TransfersView currentUser={currentUser} warehouses={warehouses} items={inventoryItems} transfers={warehouseTransfers} onChanged={async () => { await Promise.all([refreshWarehouseTransfers(), refreshWarehouses()]); }} />, purchase: <PurchaseView currentUser={currentUser} warehouses={warehouses} requests={purchaseRequests} onChanged={async () => { await Promise.all([refreshPurchaseRequests(), refreshWarehouses()]); }} />, forms: <FormsView plans={plans} currentUser={currentUser} records={workflowRecords} onChanged={refreshWorkflowRecords} />, reports: <ReportsView records={records} plans={plans} workflowRecords={workflowRecords} items={inventoryItems} movements={inventoryMovements} purchaseRequests={purchaseRequests} />, admin: <UserAdminView users={users} onChanged={setUsers} />, profile: <ProfileView currentUser={currentUser} onChanged={setCurrentUser} /> }[activeView];
   return (
     <main className="app-shell" dir="rtl">
       <aside className={menuOpen ? "sidebar open" : "sidebar"}>
