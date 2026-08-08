@@ -1,0 +1,43 @@
+import { getD1 } from "../../../db";
+import { isProductionManager, requireSessionUser } from "../../../db/auth";
+
+const selectFields = `SELECT id, week_label as weekLabel, plan_id as planId, product_name as productName,
+  target_count as targetCount, status, notes, announced_by_user_id as announcedByUserId,
+  announced_by_name as announcedByName, created_at as createdAt FROM injection_weekly_plans`;
+
+async function ensureSchema() {
+  const d1 = getD1();
+  await d1.batch([
+    d1.prepare(`CREATE TABLE IF NOT EXISTS injection_weekly_plans (
+      id TEXT PRIMARY KEY NOT NULL, week_label TEXT NOT NULL, plan_id TEXT NOT NULL DEFAULT '',
+      product_name TEXT NOT NULL, target_count INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'announced',
+      notes TEXT NOT NULL DEFAULT '', announced_by_user_id TEXT NOT NULL, announced_by_name TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_injection_weekly_plans_week ON injection_weekly_plans(week_label, created_at DESC)"),
+  ]);
+  return d1;
+}
+
+const canAnnounce = (user: { id: string; roleTitle: string }) => isProductionManager(user) || user.id === "usr-vahedi";
+
+export async function GET(request: Request) {
+  try { await requireSessionUser(request); const d1 = await ensureSchema(); const plans = await d1.prepare(`${selectFields} ORDER BY created_at DESC LIMIT 150`).all(); return Response.json({ plans: plans.results }); }
+  catch (error) { return Response.json({ error: error instanceof Error ? error.message : "دریافت برنامه تزریق انجام نشد." }, { status: error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500 }); }
+}
+
+export async function POST(request: Request) {
+  try {
+    const user = await requireSessionUser(request);
+    if (!canAnnounce(user)) return Response.json({ error: "اعلام برنامه هفتگی تزریق فقط برای خانم واحدی و مدیر تولید فعال است." }, { status: 403 });
+    const payload = await request.json() as Record<string, unknown>;
+    const text = (key: string) => String(payload[key] ?? "").trim();
+    const targetCount = Math.max(0, Math.trunc(Number(payload.targetCount) || 0));
+    if (!text("weekLabel") || !text("productName") || targetCount <= 0) return Response.json({ error: "هفته، محصول و تعداد هدف الزامی است." }, { status: 400 });
+    const d1 = await ensureSchema();
+    await d1.prepare(`INSERT INTO injection_weekly_plans (id, week_label, plan_id, product_name, target_count, status, notes, announced_by_user_id, announced_by_name)
+      VALUES (?, ?, ?, ?, ?, 'announced', ?, ?, ?)`).bind(`IWP-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`, text("weekLabel"), text("planId"), text("productName"), targetCount, text("notes"), user.id, user.displayName).run();
+    const plans = await d1.prepare(`${selectFields} ORDER BY created_at DESC LIMIT 150`).all();
+    return Response.json({ plans: plans.results }, { status: 201 });
+  } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "اعلام برنامه تزریق انجام نشد." }, { status: 500 }); }
+}

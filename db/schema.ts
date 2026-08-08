@@ -287,3 +287,18 @@ export const formCorrections = sqliteTable("form_corrections", {
 }, (table) => [
   index("idx_form_corrections_source").on(table.sourceType, table.sourceId, table.createdAt),
 ]);
+
+export const injectionWeeklyPlans = sqliteTable("injection_weekly_plans", {
+  id: text("id").primaryKey(),
+  weekLabel: text("week_label").notNull(),
+  planId: text("plan_id").notNull().default(""),
+  productName: text("product_name").notNull(),
+  targetCount: integer("target_count").notNull(),
+  status: text("status").notNull().default("announced"),
+  notes: text("notes").notNull().default(""),
+  announcedByUserId: text("announced_by_user_id").notNull(),
+  announcedByName: text("announced_by_name").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_injection_weekly_plans_week").on(table.weekLabel, table.createdAt),
+]);

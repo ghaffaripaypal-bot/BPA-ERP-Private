@@ -3,7 +3,7 @@
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 
-type View = "dashboard" | "module" | "plan" | "progress" | "bom" | "warehouse" | "transfer" | "purchase" | "forms" | "reports" | "admin" | "profile";
+type View = "dashboard" | "module" | "plan" | "progress" | "injection-plan" | "bom" | "warehouse" | "transfer" | "purchase" | "forms" | "reports" | "admin" | "profile";
 
 type ModuleRecord = {
   id: string;
@@ -46,6 +46,7 @@ type BomLine = { id: string; bomRevisionId: string; section: string; itemName: s
 type FormCorrection = { id: string; sourceType: string; sourceId: string; reason: string; correctionData: string; createdByName: string; createdAt: string };
 type PurchaseRequest = { id: string; requestNo: string; status: "pending" | "approved" | "rejected" | "purchased" | "received"; subject: string; warehouseId: string; supplierName: string; priority: string; items: string; notes: string; attachmentUrl: string; requestedByName: string; approvedByName: string; approvedAt: string; buyerName: string; purchasedAt: string; receivedAt: string; createdAt: string };
 type WarehouseTransfer = { id: string; transferNo: string; status: "requested" | "dispatched" | "received"; sourceWarehouseId: string; targetWarehouseId: string; itemId: string; itemName: string; unit: string; quantity: number; lotNumber: string; supplier: string; notes: string; requestedByName: string; dispatchedByName: string; receivedByName: string; requestedAt: string; dispatchedAt: string; receivedAt: string; sourceWarehouseName: string; targetWarehouseName: string };
+type InjectionWeeklyPlan = { id: string; weekLabel: string; planId: string; productName: string; targetCount: number; status: string; notes: string; announcedByUserId: string; announcedByName: string; createdAt: string };
 
 type ProductionPlanRecord = {
   id: string;
@@ -104,6 +105,7 @@ const navItems: { id: View; label: string; icon: string }[] = [
   { id: "module", label: "ثبت آمار ماژول", icon: "＋" },
   { id: "plan", label: "برنامه تولید", icon: "▦" },
   { id: "progress", label: "پیشرفت برنامه", icon: "◔" },
+  { id: "injection-plan", label: "برنامه هفتگی تزریق", icon: "◫" },
   { id: "bom", label: "BOM و کاردکس", icon: "⌘" },
   { id: "warehouse", label: "انبار و موجودی", icon: "▣" },
   { id: "transfer", label: "انتقال بین انبارها", icon: "⇄" },
@@ -951,6 +953,17 @@ function ProfileView({ currentUser, onChanged }: { currentUser: FactoryUser; onC
     </div></section>;
 }
 
+function InjectionWeeklyView({ currentUser, productionPlans, notices, onChanged }: { currentUser: FactoryUser; productionPlans: ProductionPlanRecord[]; notices: InjectionWeeklyPlan[]; onChanged: () => Promise<void> }) {
+  const [selectedPlanId, setSelectedPlanId] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const canAnnounce = currentUser.id === "usr-vahedi" || currentUser.roleTitle.includes("مدیر تولید");
+  const selectedPlan = productionPlans.find((plan) => plan.id === selectedPlanId) || productionPlans[0];
+  useEffect(() => { if (!selectedPlanId && selectedPlan) setSelectedPlanId(selectedPlan.id); }, [selectedPlan, selectedPlanId]);
+  const submit = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); if (!selectedPlan) return; const form = new FormData(event.currentTarget); setSaving(true); setError(""); try { const response = await fetch("/api/injection-weekly-plans", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ weekLabel: form.get("weekLabel"), planId: selectedPlan.id, productName: selectedPlan.productName, targetCount: form.get("targetCount"), notes: form.get("notes") }) }); const data = await response.json() as { error?: string }; if (!response.ok) throw new Error(data.error || "اعلام برنامه تزریق انجام نشد."); await onChanged(); event.currentTarget.reset(); } catch (submitError) { setError(submitError instanceof Error ? submitError.message : "اعلام برنامه تزریق انجام نشد."); } finally { setSaving(false); } };
+  return <section><div className="welcome-row compact"><div><p className="eyebrow">اعلام نیاز هفتگی برای واحد تزریق</p><h1>برنامه هفتگی تزریق</h1><p className="muted">خانم واحدی برنامه تزریق را اعلام می‌کند؛ سرپرست تزریق و مدیر تولید همه موارد را می‌بینند.</p></div><span className="revision-chip">{canAnnounce ? "ثبت اعلام فعال" : "مشاهده اعلام‌ها"}</span></div>{canAnnounce && <form className="panel production-plan-form" onSubmit={submit}><div className="panel-head"><div><h3>اعلام برنامه تزریق</h3><p>مبنای این اعلام، برنامه کلی تولید ماهانه است.</p></div></div><div className="fields three"><label>برنامه تولید<select value={selectedPlan?.id || ""} onChange={(event) => setSelectedPlanId(event.target.value)} required>{productionPlans.map((plan) => <option key={plan.id} value={plan.id}>{plan.productName} · هدف ماه: {formatNumber(plan.targetCount)}</option>)}</select></label><label>هفته<input name="weekLabel" placeholder="مثلاً هفته اول مرداد ۱۴۰۵" required /></label><label>تعداد هدف تزریق<input name="targetCount" type="number" min="1" required /></label></div><label className="full-field note-field">توضیحات / پروتکل<textarea name="notes" placeholder="قالب، ماده، رنگ، اولویت یا نکات پروتکل تزریق" /></label>{error && <div className="form-error">{error}</div>}<div className="form-actions"><button className="primary" disabled={saving || !selectedPlan}>{saving ? "در حال اعلام…" : "اعلام به تزریق"}</button></div></form>}<article className="panel table-panel"><div className="panel-head"><div><h3>اعلام‌های هفتگی ثبت‌شده</h3><p>برای هماهنگی واحد کلین‌روم، تزریق و مدیریت.</p></div><span className="badge blue">{formatNumber(notices.length)} اعلام</span></div><div className="responsive-table"><table><thead><tr><th>هفته</th><th>محصول</th><th>هدف تزریق</th><th>اعلام‌کننده</th><th>توضیحات</th></tr></thead><tbody>{notices.length ? notices.map((notice) => <tr key={notice.id}><td><b>{notice.weekLabel}</b></td><td>{notice.productName}</td><td>{formatNumber(notice.targetCount)}</td><td>{notice.announcedByName}</td><td>{notice.notes || "—"}</td></tr>) : <tr><td colSpan={5} className="empty-cell">هنوز اعلام هفتگی ثبت نشده است.</td></tr>}</tbody></table></div></article></section>;
+}
+
 function ProgressView({ plans, records }: { plans: ProductionPlanRecord[]; records: WorkflowRecord[] }) {
   const today = toJalaliString(new Date());
   const rows = plans.map((plan) => {
@@ -1038,6 +1051,7 @@ export default function Home() {
   const [inventoryMovements, setInventoryMovements] = useState<InventoryMovement[]>([]);
   const [purchaseRequests, setPurchaseRequests] = useState<PurchaseRequest[]>([]);
   const [warehouseTransfers, setWarehouseTransfers] = useState<WarehouseTransfer[]>([]);
+  const [injectionWeeklyPlans, setInjectionWeeklyPlans] = useState<InjectionWeeklyPlan[]>([]);
   const [warehousePermissions, setWarehousePermissions] = useState<WarehousePermissions>({ canManage: false, canMove: false });
   const [warehouseAccesses, setWarehouseAccesses] = useState<WarehouseAccess[]>([]);
   const [catalogProducts, setCatalogProducts] = useState<CatalogProduct[]>([]);
@@ -1122,6 +1136,12 @@ export default function Home() {
     if (response.ok) setWarehouseTransfers(data.transfers ?? []);
   }, []);
 
+  const refreshInjectionWeeklyPlans = useCallback(async () => {
+    const response = await fetch("/api/injection-weekly-plans", { cache: "no-store" });
+    const data = await response.json() as { plans?: InjectionWeeklyPlan[] };
+    if (response.ok) setInjectionWeeklyPlans(data.plans ?? []);
+  }, []);
+
   useEffect(() => {
     if (loggedIn) {
       void refreshRecords();
@@ -1130,9 +1150,10 @@ export default function Home() {
       void refreshWarehouses();
       void refreshPurchaseRequests();
       void refreshWarehouseTransfers();
+      void refreshInjectionWeeklyPlans();
       void refreshCatalog();
     }
-  }, [loggedIn, refreshCatalog, refreshPlans, refreshPurchaseRequests, refreshRecords, refreshWarehouseTransfers, refreshWorkflowRecords, refreshWarehouses]);
+  }, [loggedIn, refreshCatalog, refreshInjectionWeeklyPlans, refreshPlans, refreshPurchaseRequests, refreshRecords, refreshWarehouseTransfers, refreshWorkflowRecords, refreshWarehouses]);
 
   if (!loggedIn || !currentUser) return <Login users={users} loading={usersLoading} onLogin={async (user, pin) => {
     try {
@@ -1159,7 +1180,7 @@ export default function Home() {
     .map((item) => item.id === "forms" ? { ...item, label: roleFormLabel } : item);
   const activeView: View = (view === "forms" && !canUseForms) || (view === "module" && !canRecordModule) ? "dashboard" : view;
 
-  const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} loading={recordsLoading || plansLoading} canRecordModule={canRecordModule} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} onChanged={refreshPlans} />, progress: <ProgressView plans={plans} records={workflowRecords} />, bom: <BomView currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} lines={bomLines} onChanged={refreshCatalog} />, warehouse: <WarehouseView currentUser={currentUser} users={users} warehouses={warehouses} items={inventoryItems} movements={inventoryMovements} accesses={warehouseAccesses} permissions={warehousePermissions} onChanged={(data) => { setWarehouses(data.warehouses ?? warehouses); setInventoryItems(data.items ?? inventoryItems); setInventoryMovements(data.movements ?? inventoryMovements); if (data.accesses) setWarehouseAccesses(data.accesses); }} />, transfer: <TransfersView currentUser={currentUser} warehouses={warehouses} items={inventoryItems} transfers={warehouseTransfers} onChanged={async () => { await Promise.all([refreshWarehouseTransfers(), refreshWarehouses()]); }} />, purchase: <PurchaseView currentUser={currentUser} warehouses={warehouses} requests={purchaseRequests} onChanged={async () => { await Promise.all([refreshPurchaseRequests(), refreshWarehouses()]); }} />, forms: <FormsView plans={plans} currentUser={currentUser} records={workflowRecords} onChanged={refreshWorkflowRecords} />, reports: <ReportsView records={records} plans={plans} workflowRecords={workflowRecords} items={inventoryItems} movements={inventoryMovements} purchaseRequests={purchaseRequests} />, admin: <UserAdminView users={users} onChanged={setUsers} />, profile: <ProfileView currentUser={currentUser} onChanged={setCurrentUser} /> }[activeView];
+  const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} loading={recordsLoading || plansLoading} canRecordModule={canRecordModule} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} onChanged={refreshPlans} />, progress: <ProgressView plans={plans} records={workflowRecords} />, "injection-plan": <InjectionWeeklyView currentUser={currentUser} productionPlans={plans} notices={injectionWeeklyPlans} onChanged={refreshInjectionWeeklyPlans} />, bom: <BomView currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} lines={bomLines} onChanged={refreshCatalog} />, warehouse: <WarehouseView currentUser={currentUser} users={users} warehouses={warehouses} items={inventoryItems} movements={inventoryMovements} accesses={warehouseAccesses} permissions={warehousePermissions} onChanged={(data) => { setWarehouses(data.warehouses ?? warehouses); setInventoryItems(data.items ?? inventoryItems); setInventoryMovements(data.movements ?? inventoryMovements); if (data.accesses) setWarehouseAccesses(data.accesses); }} />, transfer: <TransfersView currentUser={currentUser} warehouses={warehouses} items={inventoryItems} transfers={warehouseTransfers} onChanged={async () => { await Promise.all([refreshWarehouseTransfers(), refreshWarehouses()]); }} />, purchase: <PurchaseView currentUser={currentUser} warehouses={warehouses} requests={purchaseRequests} onChanged={async () => { await Promise.all([refreshPurchaseRequests(), refreshWarehouses()]); }} />, forms: <FormsView plans={plans} currentUser={currentUser} records={workflowRecords} onChanged={refreshWorkflowRecords} />, reports: <ReportsView records={records} plans={plans} workflowRecords={workflowRecords} items={inventoryItems} movements={inventoryMovements} purchaseRequests={purchaseRequests} />, admin: <UserAdminView users={users} onChanged={setUsers} />, profile: <ProfileView currentUser={currentUser} onChanged={setCurrentUser} /> }[activeView];
   return (
     <main className="app-shell" dir="rtl">
       <aside className={menuOpen ? "sidebar open" : "sidebar"}>
