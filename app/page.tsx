@@ -3,7 +3,7 @@
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 
-type View = "dashboard" | "module" | "plan" | "work-orders" | "progress" | "injection-plan" | "bom" | "material-needs" | "warehouse" | "cleanroom-requests" | "packaging" | "transfer" | "purchase" | "forms" | "reports" | "performance" | "admin" | "profile";
+type View = "dashboard" | "module" | "plan" | "work-orders" | "progress" | "injection-plan" | "bom" | "material-needs" | "warehouse" | "cleanroom-requests" | "packaging" | "sterile-dispatch" | "transfer" | "purchase" | "forms" | "reports" | "performance" | "admin" | "profile";
 
 type ModuleRecord = {
   id: string;
@@ -84,6 +84,7 @@ type CleanroomRequestHistory = { id: string; requestId: string; action: string; 
 type PackagingSource = { id: string; releaseNo: string; sourceWorkflowRecordId: string; productName: string; quantity: number; lotNumber: string; receivedAt: string; warehouseId: string; warehouseName: string; bomRevisionId: string; bomRevisionNo: number; sourceInventoryItemId: string; currentQty: number; remainingReleaseQty: number };
 type PackagingConsumption = { id: string; packagingBatchId: string; bomLineId: string; inventoryItemId: string; itemName: string; lotNumber: string; unit: string; quantity: number };
 type PackagingBatch = { id: string; batchNo: string; sourceReleaseId: string; productName: string; bomRevisionId: string; bomRevisionNo: number; sourceLot: string; finalLot: string; packedQty: number; scrapQty: number; packagingDate: string; status: string; notes: string; createdByName: string; createdAt: string; consumptions: PackagingConsumption[] };
+type SterileDispatch = { id: string; dispatchNo: string; warehouseId: string; inventoryItemId: string; itemName: string; unit: string; quantity: number; lotNumber: string; dispatchDate: string; dispatchTime: string; destinationName: string; waybillNo: string; recipientName: string; driverName: string; vehiclePlate: string; notes: string; status: string; createdByName: string; createdAt: string };
 
 type WorkflowRecord = {
   id: string;
@@ -133,6 +134,7 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
   { id: "warehouse", label: "انبار و موجودی", icon: "▣", group: "کالا و انبار" },
   { id: "cleanroom-requests", label: "درخواست قطعات کلین‌روم", icon: "☑", group: "کالا و انبار" },
   { id: "packaging", label: "ثبت بسته‌بندی", icon: "▤", group: "کالا و انبار" },
+  { id: "sterile-dispatch", label: "خروج برای استریل", icon: "↗", group: "کالا و انبار" },
   { id: "transfer", label: "انتقال بین انبارها", icon: "⇄", group: "کالا و انبار" },
   { id: "bom", label: "BOM و کاردکس", icon: "⌘", group: "کالا و انبار" },
   { id: "material-needs", label: "کسری مواد و خرید", icon: "!", group: "کالا و انبار" },
@@ -148,7 +150,7 @@ function roleVisibleViews(roleTitle: string): Set<View> {
   if (/سرپرست تولید|کمک.?سرپرست تولید/.test(roleTitle)) return new Set([...base, "module", "plan", "work-orders", "progress", "forms", "bom", "material-needs", "cleanroom-requests", "transfer", "reports", "performance", "profile"]);
   if (roleTitle.includes("تزریق")) return new Set([...base, "injection-plan", "forms", "profile"]);
   if (roleTitle.includes("QC")) return new Set([...base, "forms", "transfer", "profile"]);
-  if (roleTitle.includes("سرپرست انبارها")) return new Set([...base, "warehouse", "cleanroom-requests", "packaging", "transfer", "material-needs", "purchase", "profile"]);
+  if (roleTitle.includes("سرپرست انبارها")) return new Set([...base, "warehouse", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "material-needs", "purchase", "profile"]);
   if (roleTitle.includes("کلین‌روم")) return new Set([...base, "injection-plan", "warehouse", "cleanroom-requests", "transfer", "profile"]);
   if (roleTitle.includes("بسته‌بندی")) return new Set([...base, "module", "forms", "warehouse", "packaging", "transfer", "profile"]);
   if (roleTitle.includes("کارمند اداری")) return new Set([...base, "purchase", "profile"]);
@@ -911,6 +913,42 @@ function PackagingView({ currentUser, sources, batches, bomLines, warehouses, in
   </section>;
 }
 
+function SterileDispatchView({ items, dispatches, canCreate, onChanged }: {
+  items: InventoryItem[]; dispatches: SterileDispatch[]; canCreate: boolean; onChanged: () => Promise<void>;
+}) {
+  const [itemId, setItemId] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const selectedItem = items.find((item) => item.id === itemId);
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); setSaving(true); setError(""); setMessage("");
+    const form = new FormData(event.currentTarget);
+    try {
+      const response = await fetch("/api/sterile-dispatches", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+        inventoryItemId: itemId, quantity: form.get("quantity"), dispatchDate: form.get("dispatchDate"),
+        dispatchTime: form.get("dispatchTime"), destinationName: form.get("destinationName"),
+        waybillNo: form.get("waybillNo"), recipientName: form.get("recipientName"),
+        driverName: form.get("driverName"), vehiclePlate: form.get("vehiclePlate"), notes: form.get("notes"),
+      }) });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || "ثبت خروج از کارخانه انجام نشد.");
+      event.currentTarget.reset(); setItemId(""); setMessage("حواله خروج ثبت شد؛ موجودی محصول نهایی کاهش یافت و گردش کارخانه برای این مقدار پایان یافت."); await onChanged();
+    } catch (submitError) { setError(submitError instanceof Error ? submitError.message : "ثبت خروج از کارخانه انجام نشد."); }
+    finally { setSaving(false); }
+  };
+  return <section>
+    <div className="welcome-row compact"><div><p className="eyebrow">آخرین مرحله گردش داخل کارخانه</p><h1>خروج محصول نهایی برای استریل</h1><p className="muted">این فرم فقط خروج از کارخانه را ثبت می‌کند. پیگیری، برگشت و نتیجه استریل در دفتر مرکزی انجام می‌شود.</p></div><span className="revision-chip">پایان گردش کارخانه</span></div>
+    {canCreate && <form className="panel production-plan-form" onSubmit={submit}><div className="panel-head"><div><h3>حواله خروج جدید</h3><p>محصول فقط از موجودی تأییدشده انبار محصول نهایی و بر اساس Lot انتخاب می‌شود.</p></div></div>
+      <div className="fields three"><label>محصول و Lot<select value={itemId} onChange={(event) => setItemId(event.target.value)} required><option value="">انتخاب موجودی محصول نهایی</option>{items.map((item) => <option key={item.id} value={item.id}>{item.itemName} · Lot {item.lotNumber || "—"} · موجودی {formatNumber(item.currentQty)} {item.unit}</option>)}</select></label><label>تعداد خروج<input name="quantity" type="number" min="0.001" max={selectedItem?.currentQty} step="0.001" required /></label><JalaliDatePicker label="تاریخ خروج" name="dispatchDate" defaultValue={toJalaliString(new Date())} /><label>ساعت خروج<input name="dispatchTime" type="time" /></label><label>مقصد استریل<input name="destinationName" placeholder="نام مرکز استریل" required /></label><label>تحویل‌گیرنده<input name="recipientName" placeholder="نام شخص یا شرکت حمل" required /></label></div>
+      <div className="fields three"><label>شماره حواله / بارنامه<input name="waybillNo" /></label><label>نام راننده<input name="driverName" /></label><label>پلاک خودرو<input name="vehiclePlate" /></label></div>
+      <label className="full-field note-field">توضیحات<textarea name="notes" placeholder="شرایط تحویل، تعداد کارتن یا توضیح تکمیلی" /></label>{error && <div className="form-error">{error}</div>}<div className="form-actions"><button className="primary" disabled={saving || !selectedItem}>{saving ? "در حال ثبت…" : "ثبت خروج و کسر موجودی"}</button></div>
+    </form>}
+    {error && !canCreate && <div className="form-error">{error}</div>}{message && <div className="profile-success">{message}</div>}
+    <article className="panel table-panel"><div className="panel-head"><div><h3>دفتر حواله‌های خروج برای استریل</h3><p>سوابق ثبت‌شده حذف نمی‌شوند و برای دفتر مرکزی قابل گزارش‌گیری هستند.</p></div><span className="badge blue">{formatNumber(dispatches.length)} حواله</span></div><div className="responsive-table"><table><thead><tr><th>حواله</th><th>تاریخ و ساعت</th><th>محصول / Lot</th><th>مقدار</th><th>مقصد / تحویل‌گیرنده</th><th>حمل</th><th>ثبت‌کننده</th><th>وضعیت</th></tr></thead><tbody>{dispatches.length ? dispatches.map((dispatch) => <tr key={dispatch.id}><td><b>{dispatch.dispatchNo}</b><small className="table-subline">{dispatch.waybillNo ? `بارنامه ${dispatch.waybillNo}` : "بدون بارنامه"}</small></td><td>{dispatch.dispatchDate}<small className="table-subline">{dispatch.dispatchTime || "ساعت ثبت نشده"}</small></td><td><b>{dispatch.itemName}</b><small className="table-subline">Lot: {dispatch.lotNumber || "—"}</small></td><td>{formatNumber(dispatch.quantity)} {dispatch.unit}</td><td>{dispatch.destinationName}<small className="table-subline">تحویل: {dispatch.recipientName}</small></td><td>{dispatch.driverName || "—"}<small className="table-subline">{dispatch.vehiclePlate || "پلاک ثبت نشده"}</small></td><td>{dispatch.createdByName}</td><td><span className="status done">خارج‌شده؛ پایان کارخانه</span></td></tr>) : <tr><td colSpan={8} className="empty-cell">هنوز خروجی برای استریل ثبت نشده است.</td></tr>}</tbody></table></div></article>
+  </section>;
+}
+
 function LegacyBomView({ currentUser, products, revisions, lines, onChanged }: { currentUser: FactoryUser; products: CatalogProduct[]; revisions: BomRevision[]; lines: BomLine[]; onChanged: () => Promise<void> }) {
   const [query, setQuery] = useState("");
   const [selectedProductId, setSelectedProductId] = useState("");
@@ -1618,6 +1656,9 @@ export default function Home() {
   const [qualityReleases, setQualityReleases] = useState<QualityRelease[]>([]);
   const [packagingSources, setPackagingSources] = useState<PackagingSource[]>([]);
   const [packagingBatches, setPackagingBatches] = useState<PackagingBatch[]>([]);
+  const [sterileDispatchItems, setSterileDispatchItems] = useState<InventoryItem[]>([]);
+  const [sterileDispatches, setSterileDispatches] = useState<SterileDispatch[]>([]);
+  const [canCreateSterileDispatch, setCanCreateSterileDispatch] = useState(false);
   const [userNotifications, setUserNotifications] = useState<UserNotification[]>([]);
   const [injectionWeeklyPlans, setInjectionWeeklyPlans] = useState<InjectionWeeklyPlan[]>([]);
   const [warehousePermissions, setWarehousePermissions] = useState<WarehousePermissions>({ canManage: false, canMove: false });
@@ -1735,6 +1776,16 @@ export default function Home() {
     if (response.ok) { setPackagingSources(data.sources ?? []); setPackagingBatches(data.batches ?? []); }
   }, []);
 
+  const refreshSterileDispatches = useCallback(async () => {
+    const response = await fetch("/api/sterile-dispatches", { cache: "no-store" });
+    const data = await response.json() as { items?: InventoryItem[]; dispatches?: SterileDispatch[]; permissions?: { canCreate?: boolean } };
+    if (response.ok) {
+      setSterileDispatchItems(data.items ?? []);
+      setSterileDispatches(data.dispatches ?? []);
+      setCanCreateSterileDispatch(Boolean(data.permissions?.canCreate));
+    }
+  }, []);
+
   const refreshNotifications = useCallback(async () => {
     const response = await fetch("/api/notifications", { cache: "no-store" });
     const data = await response.json() as { notifications?: UserNotification[] };
@@ -1760,12 +1811,13 @@ export default function Home() {
       void refreshWarehouseTransfers();
       void refreshQualityReleases();
       void refreshPackaging();
+      void refreshSterileDispatches();
       void refreshNotifications();
       void refreshInjectionWeeklyPlans();
       void refreshCatalog();
       if (currentUser?.roleTitle.includes("مدیر تولید")) void refreshUsers();
     }
-  }, [currentUser, loggedIn, refreshCatalog, refreshCleanroomRequests, refreshCorrections, refreshInjectionWeeklyPlans, refreshNotifications, refreshPackaging, refreshPlans, refreshProductionOrders, refreshPurchaseRequests, refreshQualityReleases, refreshRecords, refreshUsers, refreshWarehouseTransfers, refreshWorkflowRecords, refreshWarehouses]);
+  }, [currentUser, loggedIn, refreshCatalog, refreshCleanroomRequests, refreshCorrections, refreshInjectionWeeklyPlans, refreshNotifications, refreshPackaging, refreshPlans, refreshProductionOrders, refreshPurchaseRequests, refreshQualityReleases, refreshRecords, refreshSterileDispatches, refreshUsers, refreshWarehouseTransfers, refreshWorkflowRecords, refreshWarehouses]);
 
   if (!loggedIn || !currentUser) return <Login onLogin={async (identity, pin) => {
     try {
@@ -1823,6 +1875,7 @@ export default function Home() {
     warehouse: <WarehouseView currentUser={currentUser} users={users} warehouses={warehouses} items={inventoryItems} movements={inventoryMovements} workflowRecords={workflowRecords} accesses={warehouseAccesses} permissions={warehousePermissions} onChanged={(data) => { setWarehouses(data.warehouses ?? warehouses); setInventoryItems(data.items ?? inventoryItems); setInventoryMovements(data.movements ?? inventoryMovements); if (data.accesses) setWarehouseAccesses(data.accesses); }} />,
     "cleanroom-requests": <CleanroomRequestsView currentUser={currentUser} orders={productionOrders} bomLines={bomLines} warehouses={warehouses} inventoryItems={inventoryItems} requests={cleanroomRequests} history={cleanroomRequestHistory} onChanged={async () => { await Promise.all([refreshCleanroomRequests(), refreshWarehouses(), refreshNotifications()]); }} />,
     packaging: <PackagingView currentUser={currentUser} sources={packagingSources} batches={packagingBatches} bomLines={bomLines} warehouses={warehouses} inventoryItems={inventoryItems} onChanged={async () => { await Promise.all([refreshPackaging(), refreshWarehouses(), refreshQualityReleases(), refreshNotifications()]); }} />,
+    "sterile-dispatch": <SterileDispatchView items={sterileDispatchItems} dispatches={sterileDispatches} canCreate={canCreateSterileDispatch} onChanged={async () => { await Promise.all([refreshSterileDispatches(), refreshWarehouses()]); }} />,
     transfer: <TransfersView currentUser={currentUser} warehouses={warehouses} items={inventoryItems} transfers={warehouseTransfers} releases={qualityReleases} onChanged={async () => { await Promise.all([refreshWarehouseTransfers(), refreshQualityReleases(), refreshWarehouses(), refreshNotifications()]); }} />,
     purchase: <PurchaseView currentUser={currentUser} warehouses={warehouses} requests={purchaseRequests} history={purchaseHistory} onChanged={async () => { await Promise.all([refreshPurchaseRequests(), refreshWarehouses(), refreshNotifications()]); }} />,
     forms: <FormsView plans={plans} productionOrders={productionOrders} cleanroomRequests={cleanroomRequests} currentUser={currentUser} records={workflowRecords} products={catalogProducts} revisions={bomRevisions} warehouses={warehouses} items={inventoryItems} onChanged={async () => { await Promise.all([refreshWorkflowRecords(), refreshProductionOrders(), refreshCleanroomRequests(), refreshQualityReleases(), refreshWarehouses(), refreshNotifications()]); }} />,

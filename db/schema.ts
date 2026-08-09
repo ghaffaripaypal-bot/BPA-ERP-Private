@@ -185,6 +185,32 @@ export const packagingConsumptions = sqliteTable("packaging_consumptions", {
   index("idx_packaging_consumptions_batch").on(table.packagingBatchId),
 ]);
 
+export const sterileDispatches = sqliteTable("sterile_dispatches", {
+  id: text("id").primaryKey(),
+  dispatchNo: text("dispatch_no").notNull().unique(),
+  warehouseId: text("warehouse_id").notNull(),
+  inventoryItemId: text("inventory_item_id").notNull(),
+  itemName: text("item_name").notNull(),
+  unit: text("unit").notNull().default("عدد"),
+  quantity: real("quantity").notNull(),
+  lotNumber: text("lot_number").notNull(),
+  dispatchDate: text("dispatch_date").notNull(),
+  dispatchTime: text("dispatch_time").notNull().default(""),
+  destinationName: text("destination_name").notNull(),
+  waybillNo: text("waybill_no").notNull().default(""),
+  recipientName: text("recipient_name").notNull(),
+  driverName: text("driver_name").notNull().default(""),
+  vehiclePlate: text("vehicle_plate").notNull().default(""),
+  notes: text("notes").notNull().default(""),
+  status: text("status").notNull().default("dispatched_closed"),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_sterile_dispatches_date_created").on(table.dispatchDate, table.createdAt),
+  index("idx_sterile_dispatches_item_lot").on(table.inventoryItemId, table.lotNumber),
+]);
+
 export const warehouses = sqliteTable("warehouses", {
   id: text("id").primaryKey(),
   code: text("code").notNull().unique(),

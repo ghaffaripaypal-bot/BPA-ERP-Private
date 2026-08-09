@@ -105,3 +105,21 @@ test("tracks packaging BOM consumption through final QC and finished-goods recei
   assert.match(migration, /CREATE TABLE `packaging_batches`/);
   assert.match(migration, /CREATE TABLE `packaging_consumptions`/);
 });
+
+test("closes the factory workflow with finished-goods dispatch to sterilization", async () => {
+  const [page, route, schema, migration] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/sterile-dispatches/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
+    readFile(new URL("../drizzle/0025_common_dreaming_celestial.sql", import.meta.url), "utf8"),
+  ]);
+  assert.match(page, /خروج محصول نهایی برای استریل/);
+  assert.match(page, /پیگیری، برگشت و نتیجه استریل در دفتر مرکزی انجام می‌شود/);
+  assert.match(route, /code = 'WH-FIN'/);
+  assert.match(route, /موجودی Lot انتخاب‌شده/);
+  assert.match(route, /current_qty = current_qty -/);
+  assert.match(route, /'dispatched_closed'/);
+  assert.match(route, /خروج از کارخانه برای استریل/);
+  assert.match(schema, /sterileDispatches/);
+  assert.match(migration, /CREATE TABLE `sterile_dispatches`/);
+});
