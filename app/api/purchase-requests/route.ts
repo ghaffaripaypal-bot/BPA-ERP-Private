@@ -2,7 +2,7 @@ import { getD1 } from "../../../db";
 import { canCreatePurchaseRequest, isProductionManager, isPurchaser, requireSessionUser } from "../../../db/auth";
 
 const selectFields = `SELECT id, request_no as requestNo, status, subject, warehouse_id as warehouseId,
-  supplier_name as supplierName, priority, items, notes, attachment_url as attachmentUrl,
+  supplier_name as supplierName, priority, items, notes, approval_comment as approvalComment, attachment_url as attachmentUrl,
   requested_by_user_id as requestedByUserId, requested_by_name as requestedByName,
   approved_by_user_id as approvedByUserId, approved_by_name as approvedByName, approved_at as approvedAt,
   buyer_user_id as buyerUserId, buyer_name as buyerName, purchased_at as purchasedAt,
@@ -36,7 +36,7 @@ async function ensureSchema() {
     d1.prepare(`CREATE TABLE IF NOT EXISTS purchase_requests (
       id TEXT PRIMARY KEY NOT NULL, request_no TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'pending',
       subject TEXT NOT NULL, warehouse_id TEXT NOT NULL DEFAULT '', supplier_name TEXT NOT NULL DEFAULT '',
-      priority TEXT NOT NULL DEFAULT 'normal', items TEXT NOT NULL DEFAULT '[]', notes TEXT NOT NULL DEFAULT '',
+      priority TEXT NOT NULL DEFAULT 'normal', items TEXT NOT NULL DEFAULT '[]', notes TEXT NOT NULL DEFAULT '', approval_comment TEXT NOT NULL DEFAULT '',
       attachment_url TEXT NOT NULL DEFAULT '', requested_by_user_id TEXT NOT NULL, requested_by_name TEXT NOT NULL,
       approved_by_user_id TEXT NOT NULL DEFAULT '', approved_by_name TEXT NOT NULL DEFAULT '', approved_at TEXT NOT NULL DEFAULT '',
       buyer_user_id TEXT NOT NULL DEFAULT '', buyer_name TEXT NOT NULL DEFAULT '', purchased_at TEXT NOT NULL DEFAULT '',
@@ -44,6 +44,10 @@ async function ensureSchema() {
     )`),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_purchase_requests_status_created ON purchase_requests(status, created_at DESC)"),
   ]);
+  const purchaseColumns = await d1.prepare("PRAGMA table_info(purchase_requests)").all<{ name: string }>();
+  if (!purchaseColumns.results.some((column) => column.name === "approval_comment")) {
+    await d1.prepare("ALTER TABLE purchase_requests ADD COLUMN approval_comment TEXT NOT NULL DEFAULT ''").run();
+  }
   return d1;
 }
 
@@ -100,11 +104,18 @@ export async function POST(request: Request) {
     const id = text(payload, "id");
     const current = id ? await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first<{ status: string; warehouseId: string; items: string; supplierName: string; requestNo: string; notes: string; requestedByUserId: string; requestedByName: string; buyerUserId: string; buyerName: string }>() : null;
     if (!current) return Response.json({ error: "درخواست خرید پیدا نشد." }, { status: 404 });
-    if (action === "approve" || action === "reject") {
+    if (action === "edit-request") {
+      if (!isProductionManager(user)) return Response.json({ error: "ویرایش درخواست خرید فقط برای مدیر تولید فعال است." }, { status: 403 });
+      if (current.status !== "pending") return Response.json({ error: "فقط درخواست در انتظار تأیید قابل ویرایش است." }, { status: 400 });
+      const items = Array.isArray(payload.items) ? payload.items.filter((item) => typeof item === "object") : [];
+      if (!text(payload, "subject") || !text(payload, "warehouseId") || !items.length) return Response.json({ error: "موضوع، انبار مقصد و حداقل یک قلم کالا الزامی است." }, { status: 400 });
+      await d1.prepare("UPDATE purchase_requests SET subject = ?, warehouse_id = ?, supplier_name = ?, priority = ?, items = ?, notes = ? WHERE id = ?")
+        .bind(text(payload, "subject"), text(payload, "warehouseId"), text(payload, "supplierName"), text(payload, "priority") || "normal", JSON.stringify(items), text(payload, "notes"), id).run();
+    } else if (action === "approve" || action === "reject") {
       if (!isProductionManager(user)) return Response.json({ error: "تأیید یا رد خرید فقط برای مدیر تولید فعال است." }, { status: 403 });
       if (current.status !== "pending") return Response.json({ error: "این درخواست قبلاً تعیین تکلیف شده است." }, { status: 400 });
       const status = action === "approve" ? "approved" : "rejected";
-      await d1.prepare("UPDATE purchase_requests SET status = ?, approved_by_user_id = ?, approved_by_name = ?, approved_at = CURRENT_TIMESTAMP WHERE id = ?").bind(status, user.id, user.displayName, id).run();
+      await d1.prepare("UPDATE purchase_requests SET status = ?, approval_comment = ?, approved_by_user_id = ?, approved_by_name = ?, approved_at = CURRENT_TIMESTAMP WHERE id = ?").bind(status, text(payload, "approvalComment"), user.id, user.displayName, id).run();
     } else if (action === "mark-purchased") {
       if (!isPurchaser(user)) return Response.json({ error: "ثبت خرید فقط برای مسئول خرید فعال است." }, { status: 403 });
       if (current.status !== "approved") return Response.json({ error: "فقط درخواست تأییدشده قابل ثبت به‌عنوان خریداری‌شده است." }, { status: 400 });

@@ -190,6 +190,7 @@ export const purchaseRequests = sqliteTable("purchase_requests", {
   priority: text("priority").notNull().default("normal"),
   items: text("items").notNull().default("[]"),
   notes: text("notes").notNull().default(""),
+  approvalComment: text("approval_comment").notNull().default(""),
   attachmentUrl: text("attachment_url").notNull().default(""),
   requestedByUserId: text("requested_by_user_id").notNull(),
   requestedByName: text("requested_by_name").notNull(),
