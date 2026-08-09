@@ -141,6 +141,20 @@
       "when": 1786263162632,
       "tag": "0019_magenta_abomination",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1786284102148,
+      "tag": "0020_lovely_namorita",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1786284130720,
+      "tag": "0021_young_nebula",
+      "breakpoints": true
     }
   ]
 }

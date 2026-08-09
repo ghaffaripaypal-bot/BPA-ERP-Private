@@ -1,5 +1,5 @@
 import { getD1 } from "../../../db";
-import { canCreatePurchaseRequest, isProductionManager, isPurchaser, requireSessionUser } from "../../../db/auth";
+import { canCreatePurchaseRequest, canViewPurchasing, isProductionManager, isPurchaser, requireSessionUser } from "../../../db/auth";
 
 const selectFields = `SELECT id, request_no as requestNo, status, subject, warehouse_id as warehouseId,
   supplier_name as supplierName, priority, items, notes, approval_comment as approvalComment, attachment_url as attachmentUrl,
@@ -85,7 +85,8 @@ function todayJalali() {
 
 export async function GET(request: Request) {
   try {
-    await requireSessionUser(request);
+    const user = await requireSessionUser(request);
+    if (!canViewPurchasing(user)) return Response.json({ error: "مشاهده خرید و تدارکات برای نقش شما فعال نیست." }, { status: 403 });
     const d1 = await ensureSchema();
     const requests = await d1.prepare(`${selectFields} ORDER BY created_at DESC LIMIT 200`).all();
     const history = await d1.prepare(`SELECT id, purchase_request_id as purchaseRequestId, request_no as requestNo, action, comment,

@@ -1,5 +1,5 @@
 import { getD1 } from "../../../db";
-import { requireSessionUser } from "../../../db/auth";
+import { canViewManagementReports, requireSessionUser } from "../../../db/auth";
 
 const allowedSourceTypes = new Set(["module", "workflow"]);
 const asText = (payload: Record<string, unknown>, key: string) => String(payload[key] ?? "").trim();
@@ -15,9 +15,11 @@ async function ensureSchema() {
 
 export async function GET(request: Request) {
   try {
-    await requireSessionUser(request);
+    const user = await requireSessionUser(request);
     const d1 = await ensureSchema();
-    const rows = await d1.prepare("SELECT id, source_type as sourceType, source_id as sourceId, reason, correction_data as correctionData, created_by_name as createdByName, created_at as createdAt FROM form_corrections ORDER BY created_at DESC LIMIT 250").all();
+    const rows = canViewManagementReports(user)
+      ? await d1.prepare("SELECT id, source_type as sourceType, source_id as sourceId, reason, correction_data as correctionData, created_by_name as createdByName, created_at as createdAt FROM form_corrections ORDER BY created_at DESC LIMIT 250").all()
+      : await d1.prepare("SELECT id, source_type as sourceType, source_id as sourceId, reason, correction_data as correctionData, created_by_name as createdByName, created_at as createdAt FROM form_corrections WHERE created_by_user_id = ? ORDER BY created_at DESC LIMIT 100").bind(user.id).all();
     return Response.json({ corrections: rows.results });
   } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "دریافت اصلاحیه‌ها انجام نشد." }, { status: error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500 }); }
 }

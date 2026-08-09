@@ -137,10 +137,21 @@ export async function POST(request: Request) {
     if (!roleAllowsWorkflow(user, formType)) return Response.json({ error: "دسترسی شما به این فرم مجاز نیست." }, { status: 403 });
     const bomRevisionId = text("bomRevisionId");
     const bomRevisionNo = Math.max(0, Math.trunc(Number(payload.bomRevisionNo) || 0));
+    let actualWorkOrderCode = text("workOrderCode");
     if (formType === "production") {
       if (!bomRevisionId || !bomRevisionNo) return Response.json({ error: "در فرم تولید، نسخه BOM مصرف‌شده را مشخص کنید." }, { status: 400 });
       const revision = await d1.prepare(`SELECT r.id FROM bom_revisions r JOIN products p ON p.id = r.product_id WHERE r.id = ? AND r.revision_no = ? AND p.name = ?`).bind(bomRevisionId, bomRevisionNo, text("productName")).first<{ id: string }>();
       if (!revision) return Response.json({ error: "BOM انتخاب‌شده با محصول برنامه مطابقت ندارد." }, { status: 400 });
+      const productionOrderId = text("productionOrderId");
+      if (!productionOrderId) return Response.json({ error: "فرم تولید باید از یک دستور تولید روزانه باز ثبت شود." }, { status: 400 });
+      const order = await d1.prepare(`SELECT order_code as orderCode, plan_id as planId, product_name as productName,
+        bom_revision_id as bomRevisionId, bom_revision_no as bomRevisionNo, target_count as targetCount
+        FROM production_orders WHERE id = ? AND status = 'released' LIMIT 1`).bind(productionOrderId)
+        .first<{ orderCode: string; planId: string; productName: string; bomRevisionId: string; bomRevisionNo: number; targetCount: number }>();
+      if (!order || order.planId !== text("planId") || order.productName !== text("productName") || order.bomRevisionId !== bomRevisionId || Number(order.bomRevisionNo) !== bomRevisionNo) {
+        return Response.json({ error: "دستور تولید، برنامه، محصول و BOM با یکدیگر تطابق ندارند." }, { status: 400 });
+      }
+      actualWorkOrderCode = order.orderCode;
     }
     const totalCount = integer("totalCount");
     const acceptedCount = integer("acceptedCount");
@@ -203,7 +214,7 @@ export async function POST(request: Request) {
       planned_count, total_count, accepted_count, repaired_count, scrap_count, rejected_count,
       cycle_seconds, material_kg, start_time, end_time, result, inspection_details, notes, created_by_user_id, created_by_name
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
-      id, formType, text("planId"), text("planCode"), text("workOrderCode"), text("productName") || "تروکار 10D", bomRevisionId, bomRevisionNo,
+      id, formType, text("planId"), text("planCode"), actualWorkOrderCode, text("productName") || "تروکار 10D", bomRevisionId, bomRevisionNo,
       text("workDate"), text("shift") || "1", text("moduleName"), text("machineCode"), text("moldCode"),
       actualMaterialName, text("colorName"), actualMaterialLot, text("qcStage"), integer("plannedCount"), totalCount,
       acceptedCount, repairedCount, scrapCount, rejectedCount, number("cycleSeconds"), number("materialKg"),

@@ -39,6 +39,11 @@ export const factoryUsers = sqliteTable("factory_users", {
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
   email: text("email").notNull().default(""),
   pinHash: text("pin_hash").notNull().default(""),
+  pinSalt: text("pin_salt").notNull().default(""),
+  pinIterations: integer("pin_iterations").notNull().default(0),
+  mustChangePin: integer("must_change_pin", { mode: "boolean" }).notNull().default(true),
+  failedLoginCount: integer("failed_login_count").notNull().default(0),
+  lockedUntil: text("locked_until").notNull().default(""),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 
@@ -135,6 +140,26 @@ export const warehouses = sqliteTable("warehouses", {
   createdByUserId: text("created_by_user_id").notNull().default("system"),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
+
+export const productionOrders = sqliteTable("production_orders", {
+  id: text("id").primaryKey(),
+  orderCode: text("order_code").notNull().unique(),
+  planId: text("plan_id").notNull(),
+  planCode: text("plan_code").notNull(),
+  productName: text("product_name").notNull(),
+  bomRevisionId: text("bom_revision_id").notNull(),
+  bomRevisionNo: integer("bom_revision_no").notNull(),
+  workDate: text("work_date").notNull(),
+  targetCount: integer("target_count").notNull(),
+  responsibleName: text("responsible_name").notNull(),
+  status: text("status").notNull().default("released"),
+  notes: text("notes").notNull().default(""),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_production_orders_plan_date").on(table.planId, table.workDate, table.createdAt),
+]);
 
 export const inventoryItems = sqliteTable("inventory_items", {
   id: text("id").primaryKey(),

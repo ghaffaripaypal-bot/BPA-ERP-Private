@@ -1,5 +1,5 @@
 import { getD1 } from "../../../db";
-import { isProductionManager, requireSessionUser } from "../../../db/auth";
+import { canViewProductionData, isProductionManager, requireSessionUser } from "../../../db/auth";
 
 const createTableSql = `CREATE TABLE IF NOT EXISTS production_plans (
   id TEXT PRIMARY KEY NOT NULL,
@@ -45,7 +45,8 @@ const selectFields = `SELECT id, plan_code as planCode, plan_batch_code as planB
 
 export async function GET(request: Request) {
   try {
-    await requireSessionUser(request);
+    const user = await requireSessionUser(request);
+    if (!canViewProductionData(user)) return Response.json({ error: "مشاهده برنامه تولید برای نقش شما فعال نیست." }, { status: 403 });
     const d1 = await ensureSchema();
     const plans = await d1.prepare(`${selectFields} ORDER BY created_at DESC`).all();
     return Response.json({ plans: plans.results });

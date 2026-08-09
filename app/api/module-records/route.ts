@@ -1,6 +1,6 @@
 import { getD1 } from "../../../db";
 import { env } from "cloudflare:workers";
-import { isProductionManager, requireSessionUser, roleAllowsModuleRecord } from "../../../db/auth";
+import { canViewModuleRecords, isProductionManager, requireSessionUser, roleAllowsModuleRecord } from "../../../db/auth";
 
 const createTableSql = `CREATE TABLE IF NOT EXISTS module_records (
   id TEXT PRIMARY KEY NOT NULL,
@@ -71,7 +71,8 @@ async function ensureSchema() {
 
 export async function GET(request: Request) {
   try {
-    await requireSessionUser(request);
+    const user = await requireSessionUser(request);
+    if (!canViewModuleRecords(user)) return Response.json({ error: "مشاهده آمار ماژول برای نقش شما فعال نیست." }, { status: 403 });
     const d1 = await ensureSchema();
     const records = await d1.prepare(`SELECT
       id, work_date as workDate, operator_user_id as operatorUserId, operator_name as operatorName, shift,

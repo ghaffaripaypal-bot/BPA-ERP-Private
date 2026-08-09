@@ -1,5 +1,5 @@
 import { getD1 } from "../../../db";
-import { isProductionManager, requireSessionUser } from "../../../db/auth";
+import { requireSessionUser } from "../../../db/auth";
 
 const selectFields = `SELECT id, week_label as weekLabel, plan_id as planId, product_name as productName,
   target_count as targetCount, machine_code as machineCode, replacement_mold_code as replacementMoldCode, mold_code as moldCode, part_name as partName,
@@ -39,10 +39,10 @@ async function ensureSchema() {
   return d1;
 }
 
-const canAnnounce = (user: { id: string; roleTitle: string }) => isProductionManager(user) || user.id === "usr-vahedi";
+const canAnnounce = (user: { id: string; roleTitle: string }) => user.roleTitle.includes("مدیر تولید") || user.id === "usr-vahedi";
 
 export async function GET(request: Request) {
-  try { await requireSessionUser(request); const d1 = await ensureSchema(); const plans = await d1.prepare(`${selectFields} ORDER BY created_at DESC LIMIT 150`).all(); return Response.json({ plans: plans.results }); }
+  try { const user = await requireSessionUser(request); if (!canAnnounce(user) && !user.roleTitle.includes("تزریق")) return Response.json({ error: "مشاهده برنامه هفتگی تزریق برای نقش شما فعال نیست." }, { status: 403 }); const d1 = await ensureSchema(); const plans = await d1.prepare(`${selectFields} ORDER BY created_at DESC LIMIT 150`).all(); return Response.json({ plans: plans.results }); }
   catch (error) { return Response.json({ error: error instanceof Error ? error.message : "دریافت برنامه تزریق انجام نشد." }, { status: error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500 }); }
 }
 
