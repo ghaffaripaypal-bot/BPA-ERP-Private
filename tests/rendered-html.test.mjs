@@ -169,3 +169,25 @@ test("keeps incomplete product families in the master catalog without inventing 
   assert.match(catalog, /pendingMasterProducts/);
   assert.match(catalog, /'needs_source'/);
 });
+
+test("routes failed QC through NCR, rework, reinspection, and warehouse disposal", async () => {
+  const [page, qcRoute, ncrRoute, qualityRoute, schema, migration] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/qc-inspections/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/nonconformities/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/quality-releases/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
+    readFile(new URL("../drizzle/0027_marvelous_sabretooth.sql", import.meta.url), "utf8"),
+  ]);
+  assert.match(page, /عدم انطباق، اصلاح و ضایعات/);
+  assert.match(page, /ارجاع برای اصلاح/);
+  assert.match(qcRoute, /awaiting_disposition/);
+  assert.match(qcRoute, /reinspection/);
+  assert.match(ncrRoute, /complete-rework/);
+  assert.match(ncrRoute, /WH-SCRAP/);
+  assert.match(ncrRoute, /WH-MILL/);
+  assert.match(ncrRoute, /awaiting_warehouse/);
+  assert.match(qualityRoute, /closed_disposed/);
+  assert.match(schema, /qualityNonconformityHistory/);
+  assert.match(migration, /CREATE TABLE `quality_nonconformities`/);
+});

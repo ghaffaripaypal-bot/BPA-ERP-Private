@@ -231,6 +231,7 @@ table { width:100%; border-collapse:collapse; min-width:700px; } th { text-align
 .mobile-nav { display:none; }
 .qc-form { margin-bottom:16px; }.qc-form .qc-checklist { margin-bottom:18px; }.qc-form .qc-checklist input,.qc-form .qc-checklist select { min-width:115px; margin:0; }
 .qc-template-admin { margin:16px 0; }.qc-template-admin summary { display:flex; justify-content:space-between; cursor:pointer; color:var(--green); }.qc-template-admin summary span { color:var(--muted); font-size:10px; }.qc-admin-grid { display:grid; grid-template-columns:1fr 1fr; gap:24px; margin-top:20px; padding-top:18px; border-top:1px solid var(--line); }.qc-admin-grid form h3 { margin-top:0; }.qc-result-list { min-width:260px; margin:8px 0; padding-right:18px; line-height:1.9; font-size:10px; }
+.ncr-action-form { margin:16px 0; border-top:3px solid #b9832f; }.ncr-history { min-width:300px; margin:8px 0; padding:0; list-style:none; }.ncr-history li { display:grid; gap:4px; padding:8px 0; border-bottom:1px solid var(--line); }.ncr-history b { font-size:9px; color:var(--muted); }.ncr-history span { font-size:10px; line-height:1.7; }
 
 @media print {
   .sidebar,.topbar,.mobile-nav,.no-print,.form-actions,.warehouse-switch { display:none!important; }

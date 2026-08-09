@@ -3,7 +3,7 @@
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 
-type View = "dashboard" | "module" | "plan" | "work-orders" | "progress" | "injection-plan" | "qc-inspections" | "bom" | "material-needs" | "warehouse" | "cleanroom-requests" | "packaging" | "sterile-dispatch" | "transfer" | "purchase" | "forms" | "reports" | "lot-traceability" | "performance" | "admin" | "profile";
+type View = "dashboard" | "module" | "plan" | "work-orders" | "progress" | "injection-plan" | "qc-inspections" | "nonconformities" | "bom" | "material-needs" | "warehouse" | "cleanroom-requests" | "packaging" | "sterile-dispatch" | "transfer" | "purchase" | "forms" | "reports" | "lot-traceability" | "performance" | "admin" | "profile";
 
 type ModuleRecord = {
   id: string;
@@ -58,6 +58,9 @@ type QcTemplateItem = { id: string; templateId: string; sortOrder: number; categ
 type QcTemplate = { id: string; name: string; stage: "incoming" | "injection" | "in_process" | "final"; productPattern: string; sourceType: string; isActive: number | boolean; items: QcTemplateItem[] };
 type QcInspectionResult = { id: string; inspectionId: string; templateItemId: string; criterion: string; specification: string; resultValue: string; status: "pass" | "fail"; notes: string };
 type QcInspection = { id: string; inspectionNo: string; templateId: string; templateName: string; stage: string; sourceReleaseId: string; productName: string; lotNumber: string; supplierName: string; receivedQty: number; sampleSize: number; acceptedQty: number; rejectedQty: number; result: "pass" | "fail"; notes: string; inspectedByName: string; inspectedAt: string; results: QcInspectionResult[] };
+type NonconformityHistory = { id: string; ncrId: string; action: string; detail: string; createdByName: string; createdAt: string };
+type Nonconformity = { id: string; ncrNo: string; inspectionId: string; sourceReleaseId: string; productName: string; lotNumber: string; sourceType: string; unit: string; rejectedQty: number; status: string; disposition: string; reason: string; assignedToUserId: string; assignedToName: string; dueDate: string; dispositionNotes: string; followupReleaseId: string; createdByName: string; createdAt: string; updatedAt: string; closedByName: string; closedAt: string; history: NonconformityHistory[] };
+type NcrPerson = { id: string; displayName: string; roleTitle: string };
 type UserNotification = { id: string; title: string; detail: string; targetView: View; isRead: number | boolean; readAt: string; createdAt: string };
 type InjectionWeeklyPlan = { id: string; weekLabel: string; planId: string; productName: string; targetCount: number; machineCode: string; replacementMoldCode: string; moldCode: string; partName: string; startDate: string; endDate: string; materialName: string; colorName: string; protocolNotes: string; status: string; notes: string; announcedByUserId: string; announcedByName: string; createdAt: string };
 
@@ -136,6 +139,7 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
   { id: "progress", label: "پیشرفت برنامه", icon: "◔", group: "تولید و کنترل کیفیت" },
   { id: "injection-plan", label: "برنامه هفتگی تزریق", icon: "◫", group: "تولید و کنترل کیفیت" },
   { id: "qc-inspections", label: "کنترل کیفیت تخصصی", icon: "✓", group: "تولید و کنترل کیفیت" },
+  { id: "nonconformities", label: "عدم انطباق و اصلاح", icon: "!", group: "تولید و کنترل کیفیت" },
   { id: "forms", label: "فرم‌های واحدها", icon: "□", group: "تولید و کنترل کیفیت" },
   { id: "module", label: "ثبت آمار ماژول", icon: "＋", group: "تولید و کنترل کیفیت" },
   { id: "warehouse", label: "انبار و موجودی", icon: "▣", group: "کالا و انبار" },
@@ -155,9 +159,9 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
 function roleVisibleViews(roleTitle: string): Set<View> {
   const base: View[] = ["dashboard"];
   if (roleTitle.includes("مدیر تولید")) return new Set([...navItems.map((item) => item.id), "profile"].filter((view) => !["forms", "module"].includes(view)) as View[]);
-  if (/سرپرست تولید|کمک.?سرپرست تولید/.test(roleTitle)) return new Set([...base, "module", "plan", "work-orders", "progress", "forms", "qc-inspections", "bom", "material-needs", "cleanroom-requests", "transfer", "reports", "lot-traceability", "performance", "profile"]);
-  if (roleTitle.includes("تزریق")) return new Set([...base, "injection-plan", "forms", "profile"]);
-  if (roleTitle.includes("QC")) return new Set([...base, "forms", "qc-inspections", "transfer", "profile"]);
+  if (/سرپرست تولید|کمک.?سرپرست تولید/.test(roleTitle)) return new Set([...base, "module", "plan", "work-orders", "progress", "forms", "qc-inspections", "nonconformities", "bom", "material-needs", "cleanroom-requests", "transfer", "reports", "lot-traceability", "performance", "profile"]);
+  if (roleTitle.includes("تزریق")) return new Set([...base, "injection-plan", "forms", "nonconformities", "profile"]);
+  if (roleTitle.includes("QC")) return new Set([...base, "forms", "qc-inspections", "nonconformities", "transfer", "profile"]);
   if (roleTitle.includes("سرپرست انبارها")) return new Set([...base, "warehouse", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "material-needs", "purchase", "profile"]);
   if (roleTitle.includes("کلین‌روم")) return new Set([...base, "injection-plan", "warehouse", "cleanroom-requests", "transfer", "profile"]);
   if (roleTitle.includes("بسته‌بندی")) return new Set([...base, "module", "forms", "warehouse", "packaging", "transfer", "profile"]);
@@ -1481,6 +1485,48 @@ function QcInspectionsView({ onChanged }: { onChanged: () => Promise<void> }) {
   </section>;
 }
 
+function NonconformitiesView({ onChanged }: { onChanged: () => Promise<void> }) {
+  const [ncrs, setNcrs] = useState<Nonconformity[]>([]); const [people, setPeople] = useState<NcrPerson[]>([]);
+  const [permissions, setPermissions] = useState({ canDisposition: false, currentUserId: "", canCompleteAny: false });
+  const [selected, setSelected] = useState<Nonconformity | null>(null); const [disposition, setDisposition] = useState("quarantine");
+  const [error, setError] = useState(""); const [message, setMessage] = useState(""); const [saving, setSaving] = useState(false);
+  const load = useCallback(async () => {
+    const response = await fetch("/api/nonconformities", { cache: "no-store" });
+    const data = await response.json() as { ncrs?: Nonconformity[]; people?: NcrPerson[]; permissions?: { canDisposition: boolean; currentUserId: string; canCompleteAny: boolean }; error?: string };
+    if (!response.ok) { setError(data.error || "دریافت عدم انطباق‌ها انجام نشد."); return; }
+    setNcrs(data.ncrs || []); setPeople(data.people || []); setPermissions(data.permissions || { canDisposition: false, currentUserId: "", canCompleteAny: false });
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  const statusLabels: Record<string, string> = { awaiting_disposition: "در انتظار تعیین تکلیف", quarantined: "قرنطینه", rework_assigned: "در حال اصلاح", awaiting_reinspection: "در انتظار کنترل مجدد", awaiting_warehouse: "در انتظار دریافت انبار", reopened: "مردود در کنترل مجدد", closed_released: "بسته؛ قبول مجدد", closed_disposed: "بسته؛ تحویل ضایعات/آسیاب" };
+  const dispositionLabels: Record<string, string> = { quarantine: "قرنطینه", rework: "اصلاح", scrap: "ضایعات", mill: "آسیاب" };
+  const submitDisposition = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); if (!selected) return; setSaving(true); setError(""); setMessage(""); const form = new FormData(event.currentTarget);
+    try {
+      const response = await fetch("/api/nonconformities", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "set-disposition", id: selected.id, disposition, reason: form.get("reason"), assignedToUserId: form.get("assignedToUserId"), dueDate: form.get("dueDate"), notes: form.get("notes") }) });
+      const data = await response.json() as { ncrs?: Nonconformity[]; people?: NcrPerson[]; permissions?: typeof permissions; error?: string };
+      if (!response.ok) throw new Error(data.error || "تعیین تکلیف انجام نشد."); setNcrs(data.ncrs || []); setPeople(data.people || []); if (data.permissions) setPermissions(data.permissions); setSelected(null); setMessage("تعیین تکلیف ثبت و به کارپوشه مسئول بعدی ارسال شد."); await onChanged();
+    } catch (submitError) { setError(submitError instanceof Error ? submitError.message : "تعیین تکلیف انجام نشد."); } finally { setSaving(false); }
+  };
+  const completeRework = async (ncr: Nonconformity) => {
+    const quantity = window.prompt(`تعداد اصلاح‌شده «${ncr.productName}» برای کنترل مجدد:`, String(ncr.rejectedQty)); if (quantity === null) return;
+    const notes = window.prompt("توضیحات اقدام اصلاحی انجام‌شده:", "") ?? ""; setError("");
+    const response = await fetch("/api/nonconformities", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "complete-rework", id: ncr.id, quantity, notes }) });
+    const data = await response.json() as { ncrs?: Nonconformity[]; people?: NcrPerson[]; permissions?: typeof permissions; error?: string };
+    if (!response.ok) { setError(data.error || "ثبت پایان اصلاح انجام نشد."); return; } setNcrs(data.ncrs || []); setPeople(data.people || []); if (data.permissions) setPermissions(data.permissions); setMessage("بچ اصلاح‌شده برای کنترل مجدد QC ساخته شد."); await onChanged();
+  };
+  const exportNcr = () => {
+    const rows = ncrs.map((ncr) => ({ شماره: ncr.ncrNo, تاریخ: normalizeJalaliDate(ncr.createdAt), محصول: ncr.productName, Lot: ncr.lotNumber, تعداد_مردود: ncr.rejectedQty, واحد: ncr.unit, وضعیت: statusLabels[ncr.status] || ncr.status, تعیین_تکلیف: dispositionLabels[ncr.disposition] || ncr.disposition, علت: ncr.reason, مسئول: ncr.assignedToName, مهلت: ncr.dueDate, توضیحات: ncr.dispositionNotes, بسته_توسط: ncr.closedByName }));
+    const workbook = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows), "عدم انطباق"); XLSX.writeFile(workbook, `BPA-NCR-${toJalaliString(new Date()).replaceAll("/", "-")}.xlsx`);
+  };
+  const openCount = ncrs.filter((ncr) => !ncr.status.startsWith("closed_")).length;
+  return <section className="ncr-page"><div className="welcome-row compact"><div><p className="eyebrow">از رد QC تا تعیین تکلیف نهایی</p><h1>عدم انطباق، اصلاح و ضایعات</h1><p className="muted">هر رد QC پرونده مستقل می‌سازد؛ هیچ موردی بدون تعیین تکلیف، کنترل مجدد یا دریافت انبار بسته نمی‌شود.</p></div><div className="row-actions no-print"><button className="secondary" onClick={exportNcr}>خروجی Excel</button><button className="secondary" onClick={() => window.print()}>چاپ / ذخیره PDF</button></div></div>
+    <div className="warehouse-kpis"><article className="panel"><span>پرونده باز</span><strong>{formatNumber(openCount)}</strong><small>نیازمند اقدام</small></article><article className="panel"><span>در حال اصلاح</span><strong>{formatNumber(ncrs.filter((ncr) => ncr.status === "rework_assigned").length)}</strong><small>در کارپوشه تولید یا تزریق</small></article><article className="panel"><span>بسته‌شده</span><strong>{formatNumber(ncrs.filter((ncr) => ncr.status.startsWith("closed_")).length)}</strong><small>قبول مجدد یا تحویل انبار مقصد</small></article></div>
+    {permissions.canDisposition && selected && <form className="panel ncr-action-form" onSubmit={submitDisposition}><div className="panel-head"><div><h3>تعیین تکلیف {selected.ncrNo}</h3><p>{selected.productName} · Lot {selected.lotNumber || "—"} · {formatNumber(selected.rejectedQty)} {selected.unit}</p></div><button type="button" className="row-delete" onClick={() => setSelected(null)}>بستن</button></div><div className="fields four"><label>تصمیم<select value={disposition} onChange={(event) => setDisposition(event.target.value)}><option value="quarantine">قرنطینه</option>{selected.sourceType !== "incoming" && !selected.sourceType.startsWith("injection") && <option value="rework">ارجاع برای اصلاح</option>}<option value="scrap">انبار ضایعات</option>{selected.sourceType.startsWith("injection") && <option value="mill">انبار آسیاب</option>}</select></label><label>علت<input name="reason" placeholder="علت عدم انطباق / تصمیم" required /></label>{disposition === "rework" && <><label>مسئول اصلاح<select name="assignedToUserId" required><option value="">انتخاب مسئول</option>{people.map((person) => <option value={person.id} key={person.id}>{person.displayName} · {person.roleTitle}</option>)}</select></label><JalaliDatePicker label="مهلت اصلاح" name="dueDate" defaultValue={toJalaliString(new Date())} /></>}</div><label className="full-field">توضیحات تصمیم<textarea name="notes" placeholder="اقدام مورد انتظار، شرایط قرنطینه یا توضیحات تحویل" /></label><div className="form-actions"><button className="primary" disabled={saving}>{saving ? "در حال ثبت…" : "ثبت تعیین تکلیف"}</button></div></form>}
+    {(error || message) && <div className={error ? "form-error" : "profile-success"}>{error || message}</div>}
+    <article className="panel table-panel"><div className="panel-head"><div><h3>کارپوشه عدم انطباق‌ها</h3><p>تاریخچه تصمیم و اقدام هر پرونده حفظ می‌شود.</p></div><span className="badge amber">{formatNumber(ncrs.length)} پرونده</span></div><div className="responsive-table"><table><thead><tr><th>پرونده / تاریخ</th><th>محصول / Lot</th><th>مقدار مردود</th><th>وضعیت</th><th>تصمیم / مسئول</th><th>علت</th><th>عملیات</th><th>تاریخچه</th></tr></thead><tbody>{ncrs.length ? ncrs.map((ncr) => { const canComplete = ncr.status === "rework_assigned" && (permissions.canCompleteAny || permissions.currentUserId === ncr.assignedToUserId); const canDecide = permissions.canDisposition && ["awaiting_disposition", "quarantined", "reopened"].includes(ncr.status); return <tr key={ncr.id}><td><b>{ncr.ncrNo}</b><small className="table-subline">{normalizeJalaliDate(ncr.createdAt)}</small></td><td><b>{ncr.productName}</b><small className="table-subline">Lot: {ncr.lotNumber || "—"}</small></td><td>{formatNumber(ncr.rejectedQty)} {ncr.unit}</td><td><span className={`status ${ncr.status.startsWith("closed_") ? "done" : ncr.status === "reopened" ? "pending" : "active"}`}>{statusLabels[ncr.status] || ncr.status}</span></td><td>{dispositionLabels[ncr.disposition] || "—"}<small className="table-subline">{ncr.assignedToName || (ncr.status === "awaiting_warehouse" ? "مسئول انبار مقصد" : "—")}</small></td><td>{ncr.reason || "—"}</td><td><div className="row-actions">{canDecide && <button type="button" className="row-edit" onClick={() => { setSelected(ncr); setDisposition(ncr.disposition || "quarantine"); }}>تعیین تکلیف</button>}{canComplete && <button type="button" className="row-edit" onClick={() => void completeRework(ncr)}>پایان اصلاح</button>}{ncr.status === "awaiting_reinspection" && <span className="muted">در کارپوشه QC</span>}{ncr.status === "awaiting_warehouse" && <span className="muted">دریافت از منوی انتقال</span>}</div></td><td><details><summary>مشاهده</summary><ul className="ncr-history">{ncr.history.map((row) => <li key={row.id}><b>{normalizeJalaliDate(row.createdAt)} · {row.createdByName}</b><span>{row.detail}</span></li>)}</ul></details></td></tr>; }) : <tr><td colSpan={8} className="empty-cell">عدم انطباقی ثبت نشده است.</td></tr>}</tbody></table></div></article>
+  </section>;
+}
+
 function TransfersView({ currentUser, warehouses, items, transfers, releases, onChanged }: { currentUser: FactoryUser; warehouses: Warehouse[]; items: InventoryItem[]; transfers: WarehouseTransfer[]; releases: QualityRelease[]; onChanged: () => Promise<void> }) {
   const [sourceWarehouseId, setSourceWarehouseId] = useState(""); const [targetWarehouseId, setTargetWarehouseId] = useState(""); const [error, setError] = useState(""); const [saving, setSaving] = useState(false); const [qcComments, setQcComments] = useState<Record<string, string>>({});
   const activeWarehouses = warehouses.filter((warehouse) => warehouse.isActive);
@@ -2007,6 +2053,7 @@ export default function Home() {
     progress: <ProgressView plans={plans} records={workflowRecords} />,
     "injection-plan": <InjectionWeeklyView currentUser={currentUser} notices={injectionWeeklyPlans} onChanged={refreshInjectionWeeklyPlans} />,
     "qc-inspections": <QcInspectionsView onChanged={async () => { await Promise.all([refreshQualityReleases(), refreshWarehouses(), refreshNotifications()]); }} />,
+    nonconformities: <NonconformitiesView onChanged={async () => { await Promise.all([refreshQualityReleases(), refreshWarehouses(), refreshNotifications()]); }} />,
     bom: <BomView currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} lines={bomLines} onChanged={refreshCatalog} />,
     "material-needs": <MaterialNeedsView plans={plans} products={catalogProducts} revisions={bomRevisions} lines={bomLines} items={inventoryItems} onOpenPurchase={() => setView("purchase")} />,
     warehouse: <WarehouseView currentUser={currentUser} users={users} warehouses={warehouses} items={inventoryItems} movements={inventoryMovements} workflowRecords={workflowRecords} accesses={warehouseAccesses} permissions={warehousePermissions} onChanged={(data) => { setWarehouses(data.warehouses ?? warehouses); setInventoryItems(data.items ?? inventoryItems); setInventoryMovements(data.movements ?? inventoryMovements); if (data.accesses) setWarehouseAccesses(data.accesses); }} />,

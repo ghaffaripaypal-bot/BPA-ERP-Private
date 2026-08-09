@@ -81,11 +81,25 @@ async function ensureSchema() {
       inspection_id TEXT NOT NULL, template_item_id TEXT NOT NULL, criterion TEXT NOT NULL,
       specification TEXT NOT NULL DEFAULT '', result_value TEXT NOT NULL DEFAULT '', status TEXT NOT NULL,
       notes TEXT NOT NULL DEFAULT '')`),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS quality_nonconformities (
+      id TEXT PRIMARY KEY NOT NULL, ncr_no TEXT NOT NULL UNIQUE, inspection_id TEXT NOT NULL,
+      source_release_id TEXT NOT NULL, product_name TEXT NOT NULL, lot_number TEXT NOT NULL DEFAULT '',
+      source_type TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT 'عدد', rejected_qty REAL NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'awaiting_disposition', disposition TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '',
+      assigned_to_user_id TEXT NOT NULL DEFAULT '', assigned_to_name TEXT NOT NULL DEFAULT '', due_date TEXT NOT NULL DEFAULT '',
+      disposition_notes TEXT NOT NULL DEFAULT '', followup_release_id TEXT NOT NULL DEFAULT '',
+      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, closed_by_name TEXT NOT NULL DEFAULT '', closed_at TEXT NOT NULL DEFAULT '')`),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS quality_nonconformity_history (
+      id TEXT PRIMARY KEY NOT NULL, ncr_id TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '',
+      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_qc_templates_stage_active ON qc_templates(stage, is_active)"),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_qc_template_items_template_sort ON qc_template_items(template_id, sort_order)"),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_qc_inspections_release_created ON qc_inspections(source_release_id, inspected_at DESC)"),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_qc_inspections_lot_created ON qc_inspections(lot_number, inspected_at DESC)"),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_qc_inspection_results_inspection ON qc_inspection_results(inspection_id)"),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_quality_ncr_status_created ON quality_nonconformities(status, created_at DESC)"),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_quality_ncr_followup_release ON quality_nonconformities(followup_release_id)"),
   ]);
   for (const template of seeds) {
     await d1.prepare(`INSERT OR IGNORE INTO qc_templates (id, name, stage, product_pattern, source_type)
@@ -182,14 +196,14 @@ export async function POST(request: Request) {
       FROM qc_templates WHERE id = ? AND is_active = 1`).bind(templateId).first<Record<string, unknown>>();
     if (!template) return Response.json({ error: "قالب فعال QC پیدا نشد." }, { status: 400 });
     let sourceReleaseId = ""; let productName = text(payload, "productName"); let lotNumber = text(payload, "lotNumber");
-    let receivedQty = Number(payload.receivedQty || 0); let sourceType = "";
+    let receivedQty = Number(payload.receivedQty || 0); let sourceType = "incoming"; let unit = text(payload, "unit") || "عدد";
     if (action === "inspect-release") {
       sourceReleaseId = text(payload, "sourceReleaseId");
-      const release = await d1.prepare(`SELECT id, source_type as sourceType, item_name as itemName, quantity,
+      const release = await d1.prepare(`SELECT id, source_type as sourceType, item_name as itemName, unit, quantity,
         lot_number as lotNumber, status FROM quality_releases WHERE id = ?`).bind(sourceReleaseId)
-        .first<{ id: string; sourceType: string; itemName: string; quantity: number; lotNumber: string; status: string }>();
+        .first<{ id: string; sourceType: string; itemName: string; unit: string; quantity: number; lotNumber: string; status: string }>();
       if (!release || release.status !== "pending_qc") return Response.json({ error: "بچ در انتظار QC پیدا نشد یا قبلاً تعیین تکلیف شده است." }, { status: 400 });
-      productName = release.itemName; lotNumber = release.lotNumber; receivedQty = Number(release.quantity); sourceType = release.sourceType;
+      productName = release.itemName; lotNumber = release.lotNumber; receivedQty = Number(release.quantity); sourceType = release.sourceType; unit = release.unit;
       if (!templateMatches(template, releaseStage(sourceType), sourceType, productName)) return Response.json({ error: "قالب انتخابی با نوع بچ یا محصول تطابق ندارد." }, { status: 400 });
     } else if (String(template.stage) !== "incoming" || !productName) return Response.json({ error: "برای کنترل ورودی، شرح کالا و قالب ورودی الزامی است." }, { status: 400 });
     const itemRows = await d1.prepare(`SELECT id, criterion, specification, result_type as resultType,
@@ -211,6 +225,7 @@ export async function POST(request: Request) {
     const rejectedQty = Math.max(0, Number(payload.rejectedQty || 0));
     const acceptedQty = Math.max(0, Number(payload.acceptedQty ?? Math.max(0, receivedQty - rejectedQty)));
     const overall = normalized.some((row) => row.status === "fail") || rejectedQty > 0 ? "fail" : "pass";
+    if (overall === "fail" && rejectedQty <= 0) return Response.json({ error: "برای نتیجه مردود، تعداد ردشده باید بیشتر از صفر باشد." }, { status: 400 });
     const inspectionId = `QIN-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
     const inspectionNo = `QI-${String(Date.now()).slice(-9)}`;
     const notes = text(payload, "notes");
@@ -228,6 +243,33 @@ export async function POST(request: Request) {
       qc_by_name = ?, qc_comment = ?, qc_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending_qc'`)
       .bind(overall === "pass" ? "qc_approved" : "qc_rejected", user.id, user.displayName,
         `${inspectionNo} · ${String(template.name)}${notes ? ` · ${notes}` : ""}`, sourceReleaseId));
+    const existingNcr = sourceReleaseId ? await d1.prepare(`SELECT id, ncr_no as ncrNo FROM quality_nonconformities
+      WHERE followup_release_id = ? LIMIT 1`).bind(sourceReleaseId).first<{ id: string; ncrNo: string }>() : null;
+    if (existingNcr) {
+      statements.push(
+        d1.prepare(`UPDATE quality_nonconformities SET status = ?, inspection_id = ?, rejected_qty = ?, updated_at = CURRENT_TIMESTAMP,
+          closed_by_name = ?, closed_at = CASE WHEN ? = 'pass' THEN CURRENT_TIMESTAMP ELSE '' END WHERE id = ?`)
+          .bind(overall === "pass" ? "closed_released" : "reopened", inspectionId, rejectedQty, overall === "pass" ? user.displayName : "", overall, existingNcr.id),
+        d1.prepare(`INSERT INTO quality_nonconformity_history (id, ncr_id, action, detail, created_by_user_id, created_by_name)
+          VALUES (?, ?, 'reinspection', ?, ?, ?)`).bind(`NCH-${crypto.randomUUID().slice(0, 10)}`, existingNcr.id,
+            `${inspectionNo} · کنترل مجدد ${overall === "pass" ? "قبول و پرونده بسته شد" : "مردود و برای تعیین تکلیف برگشت"}`, user.id, user.displayName),
+      );
+    } else if (overall === "fail") {
+      const ncrId = `NCR-${crypto.randomUUID().slice(0, 10).toUpperCase()}`; const ncrNo = `NC-${String(Date.now()).slice(-9)}`;
+      statements.push(
+        d1.prepare(`INSERT INTO quality_nonconformities (id, ncr_no, inspection_id, source_release_id, product_name,
+          lot_number, source_type, unit, rejected_qty, status, created_by_user_id, created_by_name)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'awaiting_disposition', ?, ?)`).bind(ncrId, ncrNo, inspectionId,
+            sourceReleaseId, productName, lotNumber, sourceType, unit, rejectedQty, user.id, user.displayName),
+        d1.prepare(`INSERT INTO quality_nonconformity_history (id, ncr_id, action, detail, created_by_user_id, created_by_name)
+          VALUES (?, ?, 'created', ?, ?, ?)`).bind(`NCH-${crypto.randomUUID().slice(0, 10)}`, ncrId,
+            `${inspectionNo} · ${rejectedQty} ${unit} مردود · ${notes || "بدون توضیح تکمیلی"}`, user.id, user.displayName),
+        d1.prepare(`INSERT OR IGNORE INTO user_notifications (id, dedupe_key, user_id, title, detail, target_view)
+          SELECT 'NOT-' || lower(hex(randomblob(8))), 'ncr-created:' || ? || ':' || id, id, ?, ?, 'nonconformities'
+          FROM factory_users WHERE is_active = 1 AND role_title LIKE '%سرپرست QC%'`).bind(ncrId,
+            `عدم انطباق جدید ${ncrNo}`, `${productName} · Lot ${lotNumber || "—"} · ${rejectedQty} ${unit}`),
+      );
+    }
     await d1.batch(statements);
     return Response.json(await loadData(d1), { status: 201 });
   } catch (error) {

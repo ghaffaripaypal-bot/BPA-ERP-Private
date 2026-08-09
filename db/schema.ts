@@ -505,6 +505,48 @@ export const qcInspectionResults = sqliteTable("qc_inspection_results", {
   index("idx_qc_inspection_results_inspection").on(table.inspectionId),
 ]);
 
+export const qualityNonconformities = sqliteTable("quality_nonconformities", {
+  id: text("id").primaryKey(),
+  ncrNo: text("ncr_no").notNull().unique(),
+  inspectionId: text("inspection_id").notNull(),
+  sourceReleaseId: text("source_release_id").notNull(),
+  productName: text("product_name").notNull(),
+  lotNumber: text("lot_number").notNull().default(""),
+  sourceType: text("source_type").notNull().default(""),
+  unit: text("unit").notNull().default("عدد"),
+  rejectedQty: real("rejected_qty").notNull().default(0),
+  status: text("status").notNull().default("awaiting_disposition"),
+  disposition: text("disposition").notNull().default(""),
+  reason: text("reason").notNull().default(""),
+  assignedToUserId: text("assigned_to_user_id").notNull().default(""),
+  assignedToName: text("assigned_to_name").notNull().default(""),
+  dueDate: text("due_date").notNull().default(""),
+  dispositionNotes: text("disposition_notes").notNull().default(""),
+  followupReleaseId: text("followup_release_id").notNull().default(""),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  closedByName: text("closed_by_name").notNull().default(""),
+  closedAt: text("closed_at").notNull().default(""),
+}, (table) => [
+  index("idx_quality_ncr_status_created").on(table.status, table.createdAt),
+  index("idx_quality_ncr_release").on(table.sourceReleaseId),
+  index("idx_quality_ncr_followup_release").on(table.followupReleaseId),
+]);
+
+export const qualityNonconformityHistory = sqliteTable("quality_nonconformity_history", {
+  id: text("id").primaryKey(),
+  ncrId: text("ncr_id").notNull(),
+  action: text("action").notNull(),
+  detail: text("detail").notNull().default(""),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_quality_ncr_history_ncr_created").on(table.ncrId, table.createdAt),
+]);
+
 export const userNotifications = sqliteTable("user_notifications", {
   id: text("id").primaryKey(),
   dedupeKey: text("dedupe_key").notNull().unique(),

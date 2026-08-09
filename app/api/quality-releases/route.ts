@@ -1,7 +1,7 @@
 import { getD1 } from "../../../db";
 import { requireSessionUser } from "../../../db/auth";
 
-const fields = `SELECT q.id, q.release_no as releaseNo, CASE WHEN q.source_type LIKE 'injection%' THEN 'injection' WHEN q.source_type LIKE 'packaging%' THEN 'packaging' ELSE 'production' END as sourceType, q.source_record_id as sourceRecordId,
+const fields = `SELECT q.id, q.release_no as releaseNo, CASE WHEN q.source_type LIKE 'injection%' THEN 'injection' WHEN q.source_type LIKE 'packaging%' THEN 'packaging' ELSE 'production' END as sourceType, q.source_type as rawSourceType, q.source_record_id as sourceRecordId,
   q.target_warehouse_id as targetWarehouseId, q.item_name as itemName, q.unit, q.quantity, q.lot_number as lotNumber,
   q.status, q.qc_by_name as qcByName, q.qc_comment as qcComment, q.qc_at as qcAt,
   q.received_by_name as receivedByName, q.received_at as receivedAt, q.created_by_user_id as createdByUserId,
@@ -70,7 +70,7 @@ export async function POST(request: Request) {
     const id = String(payload.id ?? "");
     const comment = String(payload.comment ?? "").trim();
     const d1 = await ensureSchema();
-    const current = id ? await d1.prepare(`${fields} WHERE q.id = ?`).bind(id).first<{ id: string; releaseNo: string; status: string; targetWarehouseId: string; targetKeeperUserId: string; itemName: string; unit: string; quantity: number; lotNumber: string; createdByUserId: string; createdByName: string }>() : null;
+    const current = id ? await d1.prepare(`${fields} WHERE q.id = ?`).bind(id).first<{ id: string; releaseNo: string; status: string; rawSourceType: string; sourceRecordId: string; targetWarehouseId: string; targetKeeperUserId: string; itemName: string; unit: string; quantity: number; lotNumber: string; createdByUserId: string; createdByName: string }>() : null;
     if (!current) return Response.json({ error: "بچ کنترل کیفیت پیدا نشد." }, { status: 404 });
     if (action === "approve" || action === "reject") {
       const inspection = await d1.prepare("SELECT result FROM qc_inspections WHERE source_release_id = ? ORDER BY inspected_at DESC LIMIT 1").bind(id).first<{ result: string }>();
@@ -101,6 +101,14 @@ export async function POST(request: Request) {
           current.releaseNo, `ورود پس از تأیید QC${comment ? `؛ ${comment}` : ""}`, user.id, user.displayName,
         ),
         d1.prepare("UPDATE quality_releases SET status = 'received', received_by_user_id = ?, received_by_name = ?, received_at = CURRENT_TIMESTAMP WHERE id = ?").bind(user.id, user.displayName, id),
+      );
+      if (current.rawSourceType === "ncr_disposal") statements.push(
+        d1.prepare(`UPDATE quality_nonconformities SET status = 'closed_disposed', closed_by_name = ?,
+          closed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND followup_release_id = ?`)
+          .bind(user.displayName, current.sourceRecordId, id),
+        d1.prepare(`INSERT INTO quality_nonconformity_history (id, ncr_id, action, detail, created_by_user_id, created_by_name)
+          VALUES (?, ?, 'warehouse_received', ?, ?, ?)`).bind(`NCH-${crypto.randomUUID().slice(0, 10)}`, current.sourceRecordId,
+            `${current.quantity} ${current.unit} در انبار مقصد دریافت و پرونده بسته شد.`, user.id, user.displayName),
       );
       await d1.batch(statements);
     } else return Response.json({ error: "عملیات بچ کنترل کیفیت شناخته نشد." }, { status: 400 });
