@@ -3,7 +3,7 @@
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 
-type View = "dashboard" | "module" | "plan" | "work-orders" | "progress" | "injection-plan" | "bom" | "material-needs" | "warehouse" | "transfer" | "purchase" | "forms" | "reports" | "performance" | "admin" | "profile";
+type View = "dashboard" | "module" | "plan" | "work-orders" | "progress" | "injection-plan" | "bom" | "material-needs" | "warehouse" | "cleanroom-requests" | "transfer" | "purchase" | "forms" | "reports" | "performance" | "admin" | "profile";
 
 type ModuleRecord = {
   id: string;
@@ -78,6 +78,9 @@ type ProductionPlanRecord = {
 };
 
 type ProductionOrder = { id: string; orderCode: string; planId: string; planCode: string; productName: string; bomRevisionId: string; bomRevisionNo: number; workDate: string; targetCount: number; responsibleName: string; status: "released" | "closed" | "cancelled"; notes: string; createdByUserId: string; createdByName: string; createdAt: string };
+type CleanroomRequestLine = { id: string; requestId: string; bomLineId: string; section: string; itemName: string; itemCode: string; unit: string; perProductQty: number; requestedQty: number; deliveredQty: number; inventoryItemId: string; lotNumber: string; updatedAt: string };
+type CleanroomMaterialRequest = { id: string; requestNo: string; productionOrderId: string; orderCode: string; productName: string; bomRevisionId: string; bomRevisionNo: number; cleanroomWarehouseId: string; status: "requested" | "partially_delivered" | "delivered" | "cancelled"; neededDate: string; notes: string; requestedByUserId: string; requestedByName: string; completedByName: string; completedAt: string; createdAt: string; lines: CleanroomRequestLine[] };
+type CleanroomRequestHistory = { id: string; requestId: string; action: string; detail: string; createdByName: string; createdAt: string };
 
 type WorkflowRecord = {
   id: string;
@@ -124,6 +127,7 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
   { id: "forms", label: "فرم‌های واحدها", icon: "□", group: "تولید و کنترل کیفیت" },
   { id: "module", label: "ثبت آمار ماژول", icon: "＋", group: "تولید و کنترل کیفیت" },
   { id: "warehouse", label: "انبار و موجودی", icon: "▣", group: "کالا و انبار" },
+  { id: "cleanroom-requests", label: "درخواست قطعات کلین‌روم", icon: "☑", group: "کالا و انبار" },
   { id: "transfer", label: "انتقال بین انبارها", icon: "⇄", group: "کالا و انبار" },
   { id: "bom", label: "BOM و کاردکس", icon: "⌘", group: "کالا و انبار" },
   { id: "material-needs", label: "کسری مواد و خرید", icon: "!", group: "کالا و انبار" },
@@ -136,11 +140,11 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
 function roleVisibleViews(roleTitle: string): Set<View> {
   const base: View[] = ["dashboard"];
   if (roleTitle.includes("مدیر تولید")) return new Set([...navItems.map((item) => item.id), "profile"].filter((view) => !["forms", "module"].includes(view)) as View[]);
-  if (/سرپرست تولید|کمک.?سرپرست تولید/.test(roleTitle)) return new Set([...base, "module", "plan", "work-orders", "progress", "forms", "bom", "material-needs", "transfer", "reports", "performance", "profile"]);
+  if (/سرپرست تولید|کمک.?سرپرست تولید/.test(roleTitle)) return new Set([...base, "module", "plan", "work-orders", "progress", "forms", "bom", "material-needs", "cleanroom-requests", "transfer", "reports", "performance", "profile"]);
   if (roleTitle.includes("تزریق")) return new Set([...base, "injection-plan", "forms", "profile"]);
   if (roleTitle.includes("QC")) return new Set([...base, "forms", "transfer", "profile"]);
-  if (roleTitle.includes("سرپرست انبارها")) return new Set([...base, "warehouse", "transfer", "material-needs", "purchase", "profile"]);
-  if (roleTitle.includes("کلین‌روم")) return new Set([...base, "injection-plan", "warehouse", "transfer", "profile"]);
+  if (roleTitle.includes("سرپرست انبارها")) return new Set([...base, "warehouse", "cleanroom-requests", "transfer", "material-needs", "purchase", "profile"]);
+  if (roleTitle.includes("کلین‌روم")) return new Set([...base, "injection-plan", "warehouse", "cleanroom-requests", "transfer", "profile"]);
   if (roleTitle.includes("بسته‌بندی")) return new Set([...base, "module", "forms", "warehouse", "transfer", "profile"]);
   if (roleTitle.includes("کارمند اداری")) return new Set([...base, "purchase", "profile"]);
   return new Set([...base, "profile"]);
@@ -779,6 +783,80 @@ function ProductionOrdersView({ currentUser, plans, products, revisions, orders,
   return <section><div className="welcome-row compact"><div><p className="eyebrow">اجرای روزانه برنامه ماهانه</p><h1>دستور تولید روزانه</h1><p className="muted">سرپرست تولید محصول، تعداد، مسئول و BOM مصرفی همان روز را مشخص می‌کند؛ مدیر تولید همه دستورها را مشاهده می‌کند.</p></div><span className="revision-chip">{canCreate ? "ثبت دستور فعال" : "مشاهده مدیریتی"}</span></div>
     {canCreate && <form className="panel production-plan-form" onSubmit={submit}><div className="panel-head"><div><h3>دستور جدید</h3><p>جمع دستورهای باز و بسته نمی‌تواند از هدف برنامه ماهانه بیشتر شود.</p></div></div><div className="fields three"><label>محصول از برنامه ماهانه<select value={selectedPlan?.id || ""} onChange={(event) => setSelectedPlanId(event.target.value)} required><option value="">انتخاب برنامه</option>{activePlans.map((plan) => <option value={plan.id} key={plan.id}>{plan.productName} · {plan.planMonth} · هدف {formatNumber(plan.targetCount)}</option>)}</select></label><label>BOM مصرفی<select name="bomRevisionId" required disabled={!matchingRevisions.length}><option value="">{matchingRevisions.length ? "انتخاب BOM" : "BOM تعریف نشده"}</option>{matchingRevisions.map((revision) => <option value={revision.id} key={revision.id}>{revision.bomName || `BOM ${revision.revisionNo}`}</option>)}</select></label><JalaliDatePicker label="تاریخ اجرا" name="workDate" defaultValue={toJalaliString(new Date())} /></div><div className="fields two"><label>تعداد دستور<input name="targetCount" type="number" min="1" required /></label><label>مسئول اجرا<select name="responsibleName" required><option value="">انتخاب مسئول</option>{assemblyPersonnel.map((name) => <option key={name}>{name}</option>)}</select></label></div><label className="full-field note-field">توضیحات<textarea name="notes" placeholder="اولویت، شیفت یا توضیح اجرایی" /></label>{error && <div className="form-error">{error}</div>}{message && <div className="profile-success">{message}</div>}<div className="form-actions"><button className="primary" disabled={saving || !activePlans.length || !matchingRevisions.length}>{saving ? "در حال ثبت…" : "ثبت دستور تولید"}</button></div></form>}
     <article className="panel table-panel"><div className="panel-head"><div><h3>دستورهای ثبت‌شده</h3><p>برای هر دستور، برنامه مرجع و نسخه BOM ثابت می‌ماند.</p></div><span className="badge blue">{formatNumber(orders.length)} دستور</span></div><div className="responsive-table"><table><thead><tr><th>کد دستور</th><th>تاریخ</th><th>محصول</th><th>BOM</th><th>تعداد</th><th>مسئول</th><th>ثبت‌کننده</th><th>وضعیت</th></tr></thead><tbody>{orders.length ? orders.map((order) => <tr key={order.id}><td><b>{order.orderCode}</b><small className="table-subline">{order.planCode}</small></td><td>{order.workDate}</td><td>{order.productName}</td><td>BOM {order.bomRevisionNo}</td><td>{formatNumber(order.targetCount)}</td><td>{order.responsibleName}</td><td>{order.createdByName}</td><td>{order.status === "released" ? <button type="button" className="row-edit" onClick={() => void closeOrder(order.id)}>بستن دستور</button> : <span className="status done">بسته</span>}</td></tr>) : <tr><td colSpan={8} className="empty-cell">هنوز دستور روزانه‌ای ثبت نشده است.</td></tr>}</tbody></table></div></article>
+  </section>;
+}
+
+function parseBomQuantity(value: string) {
+  const normalized = value.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit))).replace(/[٫,]/g, ".").trim();
+  if (normalized.includes("/")) {
+    const [numerator, denominator] = normalized.split("/").map(Number);
+    return denominator ? numerator / denominator : 0;
+  }
+  return Number(normalized) || 0;
+}
+
+function isAssemblyBomLine(line: BomLine) {
+  const value = `${line.section} ${line.itemName}`;
+  return !/مواد اولیه|تزریق|پلیمر|گرانول|مستربچ|پیگمنت|مصرفی|بسته.?بندی|لیبل|جعبه|کارتن|تایوک|Tyvek/i.test(value);
+}
+
+function CleanroomRequestsView({ currentUser, orders, bomLines, warehouses, inventoryItems, requests, history, onChanged }: {
+  currentUser: FactoryUser; orders: ProductionOrder[]; bomLines: BomLine[]; warehouses: Warehouse[]; inventoryItems: InventoryItem[];
+  requests: CleanroomMaterialRequest[]; history: CleanroomRequestHistory[]; onChanged: () => Promise<void>;
+}) {
+  const openOrders = orders.filter((order) => order.status === "released" && !requests.some((request) => request.productionOrderId === order.id && request.status !== "cancelled"));
+  const [orderId, setOrderId] = useState("");
+  const [selectedLineIds, setSelectedLineIds] = useState<string[]>([]);
+  const [quantities, setQuantities] = useState<Record<string, string>>({});
+  const [deliveryDraft, setDeliveryDraft] = useState<Record<string, { inventoryItemId: string; quantity: string }>>({});
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const selectedOrder = openOrders.find((order) => order.id === orderId);
+  const suggestedLines = bomLines.filter((line) => line.bomRevisionId === selectedOrder?.bomRevisionId && isAssemblyBomLine(line));
+  const cleanroom = warehouses.find((warehouse) => warehouse.code === "WH-CLEAN") || warehouses.find((warehouse) => warehouse.warehouseType === "cleanroom");
+  const cleanroomItems = inventoryItems.filter((item) => item.warehouseId === cleanroom?.id);
+  const canCreate = /سرپرست تولید|کمک.?سرپرست تولید/.test(currentUser.roleTitle);
+  const canDeliver = currentUser.roleTitle.includes("انبار کلین‌روم") || currentUser.roleTitle.includes("سرپرست انبارها");
+
+  const chooseOrder = (id: string) => {
+    setOrderId(id);
+    const order = openOrders.find((item) => item.id === id);
+    const lines = bomLines.filter((line) => line.bomRevisionId === order?.bomRevisionId && isAssemblyBomLine(line));
+    setSelectedLineIds(lines.map((line) => line.id));
+    setQuantities(Object.fromEntries(lines.map((line) => [line.id, String(Math.round(parseBomQuantity(line.quantity) * Number(order?.targetCount || 0) * 1000) / 1000)])));
+  };
+
+  const createRequest = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); setSaving(true); setError(""); setMessage("");
+    const form = new FormData(event.currentTarget);
+    try {
+      const response = await fetch("/api/cleanroom-material-requests", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create", productionOrderId: orderId, neededDate: form.get("neededDate"), notes: form.get("notes"), lines: selectedLineIds.map((bomLineId) => ({ bomLineId, requestedQty: quantities[bomLineId] })) }) });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || "ثبت درخواست انجام نشد.");
+      setMessage("درخواست قطعات کلین‌روم ثبت و برای مسئول انبار ارسال شد."); setOrderId(""); await onChanged();
+    } catch (requestError) { setError(requestError instanceof Error ? requestError.message : "ثبت درخواست انجام نشد."); }
+    finally { setSaving(false); }
+  };
+
+  const deliver = async (request: CleanroomMaterialRequest) => {
+    setSaving(true); setError(""); setMessage("");
+    try {
+      const fulfillments = request.lines.map((line) => ({ lineId: line.id, inventoryItemId: deliveryDraft[line.id]?.inventoryItemId || "", quantity: deliveryDraft[line.id]?.quantity || "" }));
+      const response = await fetch("/api/cleanroom-material-requests", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "deliver", requestId: request.id, deliveryDate: toJalaliString(new Date()), fulfillments, comment: "تحویل دستی قطعات به مونتاژ" }) });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || "ثبت تحویل انجام نشد.");
+      setMessage("مقدار تحویل ثبت و موجودی کلین‌روم به‌روزرسانی شد."); setDeliveryDraft({}); await onChanged();
+    } catch (deliveryError) { setError(deliveryError instanceof Error ? deliveryError.message : "ثبت تحویل انجام نشد."); }
+    finally { setSaving(false); }
+  };
+
+  const statusLabel: Record<string, string> = { requested: "در انتظار تحویل", partially_delivered: "تحویل ناقص", delivered: "تحویل کامل", cancelled: "لغو شده" };
+  return <section><div className="welcome-row compact"><div><p className="eyebrow">اتصال BOM، دستور تولید و موجودی</p><h1>درخواست قطعات از انبار کلین‌روم</h1><p className="muted">سرپرست تولید درخواست را از روی BOM می‌سازد؛ مسئول کلین‌روم قلم واقعی موجودی و تعداد تحویلی را دستی ثبت می‌کند.</p></div><span className="revision-chip">{canCreate ? "ثبت درخواست" : canDeliver ? "کارپوشه تحویل" : "مشاهده مدیریتی"}</span></div>
+    {canCreate && <form className="panel production-plan-form" onSubmit={createRequest}><div className="panel-head"><div><h3>درخواست جدید مونتاژ</h3><p>اقلام غیرمونتاژی مثل پلیمر، مواد تزریق و بسته‌بندی از پیشنهاد خودکار کنار گذاشته شده‌اند.</p></div></div><div className="fields two"><label>دستور تولید<select value={orderId} onChange={(event) => chooseOrder(event.target.value)} required><option value="">انتخاب دستور باز</option>{openOrders.map((order) => <option key={order.id} value={order.id}>{order.orderCode} · {order.productName} · {formatNumber(order.targetCount)} عدد · BOM {order.bomRevisionNo}</option>)}</select></label><JalaliDatePicker label="تاریخ نیاز" name="neededDate" defaultValue={toJalaliString(new Date())} /></div>{selectedOrder && <div className="responsive-table"><table><thead><tr><th>انتخاب</th><th>ماژول / گروه</th><th>قطعه</th><th>کد</th><th>مصرف BOM</th><th>تعداد درخواستی</th></tr></thead><tbody>{suggestedLines.length ? suggestedLines.map((line) => <tr key={line.id}><td><input type="checkbox" checked={selectedLineIds.includes(line.id)} onChange={(event) => setSelectedLineIds((ids) => event.target.checked ? [...ids, line.id] : ids.filter((id) => id !== line.id))} /></td><td>{line.section || "—"}</td><td><b>{line.itemName}</b></td><td>{line.itemCode || "—"}</td><td>{line.quantity} {line.unit}</td><td><input className="table-input" type="number" min="0.001" step="0.001" value={quantities[line.id] || ""} onChange={(event) => setQuantities((values) => ({ ...values, [line.id]: event.target.value }))} disabled={!selectedLineIds.includes(line.id)} /></td></tr>) : <tr><td colSpan={6} className="empty-cell">در BOM این دستور، ردیف مونتاژی قابل پیشنهاد پیدا نشد.</td></tr>}</tbody></table></div>}<label className="full-field note-field">توضیحات درخواست<textarea name="notes" placeholder="اولویت یا توضیح مونتاژ" /></label><div className="form-actions"><button className="primary" disabled={saving || !selectedLineIds.length}>{saving ? "در حال ثبت…" : "ارسال درخواست به کلین‌روم"}</button></div></form>}
+    {error && <div className="form-error">{error}</div>}{message && <div className="profile-success">{message}</div>}
+    <div className="request-board">{requests.map((request) => <article className="panel table-panel" key={request.id}><div className="panel-head"><div><h3>{request.requestNo} · {request.productName}</h3><p>{request.orderCode} · نیاز: {request.neededDate} · درخواست‌کننده: {request.requestedByName}</p></div><span className={`status ${request.status === "delivered" ? "done" : "active"}`}>{statusLabel[request.status]}</span></div><div className="responsive-table"><table><thead><tr><th>گروه</th><th>قطعه</th><th>درخواست</th><th>تحویل‌شده</th>{canDeliver && request.status !== "delivered" && <><th>قلم موجودی کلین‌روم</th><th>تحویل جدید</th></>}</tr></thead><tbody>{request.lines.map((line) => { const remaining = Math.max(0, Number(line.requestedQty) - Number(line.deliveredQty)); const automaticItem = cleanroomItems.find((item) => item.itemName.includes(line.itemName) || line.itemName.includes(item.itemName)); const draft = deliveryDraft[line.id] || { inventoryItemId: automaticItem?.id || "", quantity: "" }; return <tr key={line.id}><td>{line.section || "—"}</td><td><b>{line.itemName}</b><small className="table-subline">{line.itemCode || "بدون کد"}</small></td><td>{formatNumber(line.requestedQty)} {line.unit}</td><td>{formatNumber(line.deliveredQty)}<small className="table-subline">مانده: {formatNumber(remaining)}</small></td>{canDeliver && request.status !== "delivered" && <><td><select value={draft.inventoryItemId} onChange={(event) => setDeliveryDraft((all) => ({ ...all, [line.id]: { ...draft, inventoryItemId: event.target.value } }))}><option value="">انتخاب قلم واقعی</option>{cleanroomItems.map((item) => <option key={item.id} value={item.id}>{item.itemName} · موجودی {formatNumber(item.currentQty)} {item.unit} · Lot {item.lotNumber || "—"}</option>)}</select></td><td><input className="table-input" type="number" min="0" max={remaining} step="0.001" value={draft.quantity} onChange={(event) => setDeliveryDraft((all) => ({ ...all, [line.id]: { ...draft, quantity: event.target.value } }))} placeholder={String(remaining)} /></td></>}</tr>; })}</tbody></table></div>{canDeliver && request.status !== "delivered" && <div className="form-actions"><button type="button" className="primary" disabled={saving} onClick={() => void deliver(request)}>ثبت تحویل دستی</button></div>}</article>)}</div>
+    <article className="panel table-panel"><div className="panel-head"><div><h3>تاریخچه درخواست و تحویل</h3><p>هر ثبت و تحویل با کاربر و زمان نگهداری می‌شود.</p></div><span className="badge blue">{formatNumber(history.length)} رویداد</span></div><div className="responsive-table"><table><thead><tr><th>زمان</th><th>درخواست</th><th>عملیات</th><th>شرح</th><th>کاربر</th></tr></thead><tbody>{history.length ? history.slice(0, 100).map((entry) => <tr key={entry.id}><td>{normalizeJalaliDate(entry.createdAt)}</td><td>{requests.find((request) => request.id === entry.requestId)?.requestNo || "—"}</td><td>{entry.action === "created" ? "ثبت درخواست" : entry.action === "delivered" ? "تحویل کامل" : "تحویل ناقص"}</td><td>{entry.detail}</td><td>{entry.createdByName}</td></tr>) : <tr><td colSpan={5} className="empty-cell">هنوز رویدادی ثبت نشده است.</td></tr>}</tbody></table></div></article>
   </section>;
 }
 
@@ -1472,6 +1550,8 @@ export default function Home() {
   const [recordsLoading, setRecordsLoading] = useState(false);
   const [plans, setPlans] = useState<ProductionPlanRecord[]>([]);
   const [productionOrders, setProductionOrders] = useState<ProductionOrder[]>([]);
+  const [cleanroomRequests, setCleanroomRequests] = useState<CleanroomMaterialRequest[]>([]);
+  const [cleanroomRequestHistory, setCleanroomRequestHistory] = useState<CleanroomRequestHistory[]>([]);
   const [plansLoading, setPlansLoading] = useState(false);
   const [workflowRecords, setWorkflowRecords] = useState<WorkflowRecord[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
@@ -1539,6 +1619,12 @@ export default function Home() {
     if (response.ok) setProductionOrders(data.orders ?? []);
   }, []);
 
+  const refreshCleanroomRequests = useCallback(async () => {
+    const response = await fetch("/api/cleanroom-material-requests", { cache: "no-store" });
+    const data = await response.json() as { requests?: CleanroomMaterialRequest[]; history?: CleanroomRequestHistory[] };
+    if (response.ok) { setCleanroomRequests(data.requests ?? []); setCleanroomRequestHistory(data.history ?? []); }
+  }, []);
+
   const refreshWorkflowRecords = useCallback(async () => {
     const response = await fetch("/api/workflow-records", { cache: "no-store" });
     const data = await response.json() as { records?: WorkflowRecord[] };
@@ -1604,6 +1690,7 @@ export default function Home() {
       void refreshRecords();
       void refreshPlans();
       void refreshProductionOrders();
+      void refreshCleanroomRequests();
       void refreshWorkflowRecords();
       void refreshWarehouses();
       void refreshPurchaseRequests();
@@ -1615,7 +1702,7 @@ export default function Home() {
       void refreshCatalog();
       if (currentUser?.roleTitle.includes("مدیر تولید")) void refreshUsers();
     }
-  }, [currentUser, loggedIn, refreshCatalog, refreshCorrections, refreshInjectionWeeklyPlans, refreshNotifications, refreshPlans, refreshProductionOrders, refreshPurchaseRequests, refreshQualityReleases, refreshRecords, refreshUsers, refreshWarehouseTransfers, refreshWorkflowRecords, refreshWarehouses]);
+  }, [currentUser, loggedIn, refreshCatalog, refreshCleanroomRequests, refreshCorrections, refreshInjectionWeeklyPlans, refreshNotifications, refreshPlans, refreshProductionOrders, refreshPurchaseRequests, refreshQualityReleases, refreshRecords, refreshUsers, refreshWarehouseTransfers, refreshWorkflowRecords, refreshWarehouses]);
 
   if (!loggedIn || !currentUser) return <Login onLogin={async (identity, pin) => {
     try {
@@ -1661,7 +1748,7 @@ export default function Home() {
     if (response.ok) setUserNotifications(data.notifications ?? []);
   };
 
-  const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} inventoryItems={inventoryItems} transfers={warehouseTransfers} loading={recordsLoading || plansLoading} canRecordModule={canRecordModule} canReviewPerformance={canReviewPerformance} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} products={catalogProducts} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} onChanged={refreshPlans} />, "work-orders": <ProductionOrdersView currentUser={currentUser} plans={plans} products={catalogProducts} revisions={bomRevisions} orders={productionOrders} onChanged={refreshProductionOrders} />, progress: <ProgressView plans={plans} records={workflowRecords} />, "injection-plan": <InjectionWeeklyView currentUser={currentUser} notices={injectionWeeklyPlans} onChanged={refreshInjectionWeeklyPlans} />, bom: <BomView currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} lines={bomLines} onChanged={refreshCatalog} />, "material-needs": <MaterialNeedsView plans={plans} products={catalogProducts} revisions={bomRevisions} lines={bomLines} items={inventoryItems} onOpenPurchase={() => setView("purchase")} />, warehouse: <WarehouseView currentUser={currentUser} users={users} warehouses={warehouses} items={inventoryItems} movements={inventoryMovements} workflowRecords={workflowRecords} accesses={warehouseAccesses} permissions={warehousePermissions} onChanged={(data) => { setWarehouses(data.warehouses ?? warehouses); setInventoryItems(data.items ?? inventoryItems); setInventoryMovements(data.movements ?? inventoryMovements); if (data.accesses) setWarehouseAccesses(data.accesses); }} />, transfer: <TransfersView currentUser={currentUser} warehouses={warehouses} items={inventoryItems} transfers={warehouseTransfers} releases={qualityReleases} onChanged={async () => { await Promise.all([refreshWarehouseTransfers(), refreshQualityReleases(), refreshWarehouses(), refreshNotifications()]); }} />, purchase: <PurchaseView currentUser={currentUser} warehouses={warehouses} requests={purchaseRequests} history={purchaseHistory} onChanged={async () => { await Promise.all([refreshPurchaseRequests(), refreshWarehouses(), refreshNotifications()]); }} />, forms: <FormsView plans={plans} productionOrders={productionOrders} currentUser={currentUser} records={workflowRecords} products={catalogProducts} revisions={bomRevisions} warehouses={warehouses} items={inventoryItems} onChanged={async () => { await Promise.all([refreshWorkflowRecords(), refreshQualityReleases(), refreshWarehouses(), refreshNotifications()]); }} />, reports: <ReportsView records={records} plans={plans} workflowRecords={workflowRecords} items={inventoryItems} movements={inventoryMovements} purchaseRequests={purchaseRequests} corrections={formCorrections} currentUser={currentUser} onPlansChanged={refreshPlans} />, performance: <PerformanceReviewView records={records} currentUser={currentUser} onChanged={refreshRecords} />, admin: <UserAdminView users={users} onChanged={setUsers} />, profile: <ProfileView currentUser={currentUser} onChanged={setCurrentUser} /> }[activeView];
+  const content = { dashboard: <Dashboard setView={setView} records={records} plans={plans} inventoryItems={inventoryItems} transfers={warehouseTransfers} loading={recordsLoading || plansLoading} canRecordModule={canRecordModule} canReviewPerformance={canReviewPerformance} />, module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} products={catalogProducts} />, plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} onChanged={refreshPlans} />, "work-orders": <ProductionOrdersView currentUser={currentUser} plans={plans} products={catalogProducts} revisions={bomRevisions} orders={productionOrders} onChanged={refreshProductionOrders} />, progress: <ProgressView plans={plans} records={workflowRecords} />, "injection-plan": <InjectionWeeklyView currentUser={currentUser} notices={injectionWeeklyPlans} onChanged={refreshInjectionWeeklyPlans} />, bom: <BomView currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} lines={bomLines} onChanged={refreshCatalog} />, "material-needs": <MaterialNeedsView plans={plans} products={catalogProducts} revisions={bomRevisions} lines={bomLines} items={inventoryItems} onOpenPurchase={() => setView("purchase")} />, warehouse: <WarehouseView currentUser={currentUser} users={users} warehouses={warehouses} items={inventoryItems} movements={inventoryMovements} workflowRecords={workflowRecords} accesses={warehouseAccesses} permissions={warehousePermissions} onChanged={(data) => { setWarehouses(data.warehouses ?? warehouses); setInventoryItems(data.items ?? inventoryItems); setInventoryMovements(data.movements ?? inventoryMovements); if (data.accesses) setWarehouseAccesses(data.accesses); }} />, "cleanroom-requests": <CleanroomRequestsView currentUser={currentUser} orders={productionOrders} bomLines={bomLines} warehouses={warehouses} inventoryItems={inventoryItems} requests={cleanroomRequests} history={cleanroomRequestHistory} onChanged={async () => { await Promise.all([refreshCleanroomRequests(), refreshWarehouses(), refreshNotifications()]); }} />, transfer: <TransfersView currentUser={currentUser} warehouses={warehouses} items={inventoryItems} transfers={warehouseTransfers} releases={qualityReleases} onChanged={async () => { await Promise.all([refreshWarehouseTransfers(), refreshQualityReleases(), refreshWarehouses(), refreshNotifications()]); }} />, purchase: <PurchaseView currentUser={currentUser} warehouses={warehouses} requests={purchaseRequests} history={purchaseHistory} onChanged={async () => { await Promise.all([refreshPurchaseRequests(), refreshWarehouses(), refreshNotifications()]); }} />, forms: <FormsView plans={plans} productionOrders={productionOrders} currentUser={currentUser} records={workflowRecords} products={catalogProducts} revisions={bomRevisions} warehouses={warehouses} items={inventoryItems} onChanged={async () => { await Promise.all([refreshWorkflowRecords(), refreshQualityReleases(), refreshWarehouses(), refreshNotifications()]); }} />, reports: <ReportsView records={records} plans={plans} workflowRecords={workflowRecords} items={inventoryItems} movements={inventoryMovements} purchaseRequests={purchaseRequests} corrections={formCorrections} currentUser={currentUser} onPlansChanged={refreshPlans} />, performance: <PerformanceReviewView records={records} currentUser={currentUser} onChanged={refreshRecords} />, admin: <UserAdminView users={users} onChanged={setUsers} />, profile: <ProfileView currentUser={currentUser} onChanged={setCurrentUser} /> }[activeView];
   return (
     <main className="app-shell" dir="rtl">
       <aside className={menuOpen ? "sidebar open" : "sidebar"}>

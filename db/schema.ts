@@ -161,6 +161,59 @@ export const productionOrders = sqliteTable("production_orders", {
   index("idx_production_orders_plan_date").on(table.planId, table.workDate, table.createdAt),
 ]);
 
+export const cleanroomMaterialRequests = sqliteTable("cleanroom_material_requests", {
+  id: text("id").primaryKey(),
+  requestNo: text("request_no").notNull().unique(),
+  productionOrderId: text("production_order_id").notNull(),
+  orderCode: text("order_code").notNull(),
+  productName: text("product_name").notNull(),
+  bomRevisionId: text("bom_revision_id").notNull(),
+  bomRevisionNo: integer("bom_revision_no").notNull(),
+  cleanroomWarehouseId: text("cleanroom_warehouse_id").notNull(),
+  status: text("status").notNull().default("requested"),
+  neededDate: text("needed_date").notNull(),
+  notes: text("notes").notNull().default(""),
+  requestedByUserId: text("requested_by_user_id").notNull(),
+  requestedByName: text("requested_by_name").notNull(),
+  completedByUserId: text("completed_by_user_id").notNull().default(""),
+  completedByName: text("completed_by_name").notNull().default(""),
+  completedAt: text("completed_at").notNull().default(""),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_cleanroom_requests_status_created").on(table.status, table.createdAt),
+  index("idx_cleanroom_requests_order").on(table.productionOrderId),
+]);
+
+export const cleanroomMaterialRequestLines = sqliteTable("cleanroom_material_request_lines", {
+  id: text("id").primaryKey(),
+  requestId: text("request_id").notNull(),
+  bomLineId: text("bom_line_id").notNull(),
+  section: text("section").notNull().default(""),
+  itemName: text("item_name").notNull(),
+  itemCode: text("item_code").notNull().default(""),
+  unit: text("unit").notNull(),
+  perProductQty: real("per_product_qty").notNull().default(0),
+  requestedQty: real("requested_qty").notNull(),
+  deliveredQty: real("delivered_qty").notNull().default(0),
+  inventoryItemId: text("inventory_item_id").notNull().default(""),
+  lotNumber: text("lot_number").notNull().default(""),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_cleanroom_request_lines_request").on(table.requestId),
+]);
+
+export const cleanroomMaterialRequestHistory = sqliteTable("cleanroom_material_request_history", {
+  id: text("id").primaryKey(),
+  requestId: text("request_id").notNull(),
+  action: text("action").notNull(),
+  detail: text("detail").notNull().default(""),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_cleanroom_request_history_request").on(table.requestId, table.createdAt),
+]);
+
 export const inventoryItems = sqliteTable("inventory_items", {
   id: text("id").primaryKey(),
   warehouseId: text("warehouse_id").notNull(),

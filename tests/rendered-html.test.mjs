@@ -46,3 +46,22 @@ test("protects identity data and connects daily orders to production", async () 
   assert.match(workflowRoute, /productionOrderId/);
   assert.match(workflowRoute, /دستور تولید، برنامه، محصول و BOM با یکدیگر تطابق ندارند/);
 });
+
+test("connects cleanroom part requests to BOM, inventory, audit history, and notifications", async () => {
+  const [page, route, schema, migration] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/cleanroom-material-requests/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
+    readFile(new URL("../drizzle/0022_chunky_freak.sql", import.meta.url), "utf8"),
+  ]);
+  assert.match(page, /درخواست قطعات از انبار کلین‌روم/);
+  assert.match(page, /قلم واقعی موجودی/);
+  assert.match(route, /production_orders/);
+  assert.match(route, /bom_lines/);
+  assert.match(route, /current_qty = current_qty -/);
+  assert.match(route, /partially_delivered/);
+  assert.match(route, /cleanroom_material_request_history/);
+  assert.match(route, /user_notifications/);
+  assert.match(schema, /cleanroomMaterialRequestLines/);
+  assert.match(migration, /CREATE TABLE `cleanroom_material_requests`/);
+});
