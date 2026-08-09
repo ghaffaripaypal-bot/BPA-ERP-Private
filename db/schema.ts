@@ -578,6 +578,57 @@ export const monthlyClosingHistory = sqliteTable("monthly_closing_history", {
   index("idx_monthly_closing_history_closing").on(table.closingId, table.createdAt),
 ]);
 
+export const inventoryCounts = sqliteTable("inventory_counts", {
+  id: text("id").primaryKey(),
+  countNo: text("count_no").notNull().unique(),
+  warehouseId: text("warehouse_id").notNull(),
+  warehouseName: text("warehouse_name").notNull(),
+  countDate: text("count_date").notNull(),
+  status: text("status").notNull().default("draft"),
+  notes: text("notes").notNull().default(""),
+  approvalComment: text("approval_comment").notNull().default(""),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  submittedByName: text("submitted_by_name").notNull().default(""),
+  submittedAt: text("submitted_at").notNull().default(""),
+  approvedByName: text("approved_by_name").notNull().default(""),
+  approvedAt: text("approved_at").notNull().default(""),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_inventory_counts_warehouse_status").on(table.warehouseId, table.status, table.countDate),
+]);
+
+export const inventoryCountLines = sqliteTable("inventory_count_lines", {
+  id: text("id").primaryKey(),
+  countId: text("count_id").notNull(),
+  inventoryItemId: text("inventory_item_id").notNull(),
+  itemName: text("item_name").notNull(),
+  barcode: text("barcode").notNull().default(""),
+  lotNumber: text("lot_number").notNull().default(""),
+  unit: text("unit").notNull(),
+  systemQty: real("system_qty").notNull().default(0),
+  actualQty: real("actual_qty"),
+  varianceQty: real("variance_qty").notNull().default(0),
+  notes: text("notes").notNull().default(""),
+  countedByUserId: text("counted_by_user_id").notNull().default(""),
+  countedByName: text("counted_by_name").notNull().default(""),
+  countedAt: text("counted_at").notNull().default(""),
+}, (table) => [
+  index("idx_inventory_count_lines_count").on(table.countId, table.itemName),
+]);
+
+export const inventoryCountHistory = sqliteTable("inventory_count_history", {
+  id: text("id").primaryKey(),
+  countId: text("count_id").notNull(),
+  action: text("action").notNull(),
+  detail: text("detail").notNull().default(""),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_inventory_count_history_count").on(table.countId, table.createdAt),
+]);
+
 export const userNotifications = sqliteTable("user_notifications", {
   id: text("id").primaryKey(),
   dedupeKey: text("dedupe_key").notNull().unique(),

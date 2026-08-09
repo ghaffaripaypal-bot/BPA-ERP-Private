@@ -212,3 +212,25 @@ test("closes production months only after reconciliation blockers are cleared", 
   assert.match(schema, /monthlyClosingHistory/);
   assert.match(migration, /CREATE TABLE `monthly_closings`/);
 });
+
+test("reconciles physical inventory through counted, approved, and audited adjustments", async () => {
+  const [page, route, schema, migration] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/inventory-counts/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
+    readFile(new URL("../drizzle/0029_overrated_darwin.sql", import.meta.url), "utf8"),
+  ]);
+  assert.match(page, /شمارش فیزیکی، تأیید مغایرت و اصلاح کنترل‌شده/);
+  assert.match(page, /برای موجودی صفر نیز عدد ۰ وارد کنید/);
+  assert.match(page, /count_adjustment_in/);
+  assert.match(route, /status IN \('draft','returned','submitted'\)/);
+  assert.match(route, /همه ردیف‌ها باید شمارش شده باشند/);
+  assert.match(route, /count_adjustment_out/);
+  assert.match(route, /UPDATE inventory_items SET current_qty = \?/);
+  assert.match(route, /پس از ایجاد فرم برای/);
+  assert.match(route, /baseline_refreshed/);
+  assert.match(route, /inventory_count_history/);
+  assert.match(route, /انبارگردانی در انتظار تأیید/);
+  assert.match(schema, /inventoryCountLines/);
+  assert.match(migration, /CREATE TABLE `inventory_counts`/);
+});

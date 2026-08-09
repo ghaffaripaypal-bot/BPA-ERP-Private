@@ -3,7 +3,7 @@
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 
-type View = "dashboard" | "module" | "plan" | "work-orders" | "progress" | "injection-plan" | "qc-inspections" | "nonconformities" | "bom" | "material-needs" | "warehouse" | "cleanroom-requests" | "packaging" | "sterile-dispatch" | "transfer" | "purchase" | "forms" | "reports" | "monthly-closing" | "lot-traceability" | "performance" | "admin" | "profile";
+type View = "dashboard" | "module" | "plan" | "work-orders" | "progress" | "injection-plan" | "qc-inspections" | "nonconformities" | "bom" | "material-needs" | "warehouse" | "inventory-counts" | "cleanroom-requests" | "packaging" | "sterile-dispatch" | "transfer" | "purchase" | "forms" | "reports" | "monthly-closing" | "lot-traceability" | "performance" | "admin" | "profile";
 
 type ModuleRecord = {
   id: string;
@@ -43,9 +43,12 @@ type ApiToken = { id: string; label: string; prefix: string; lastUsedAt: string;
 
 type Warehouse = { id: string; code: string; name: string; warehouseType: string; keeperUserId: string; keeperName: string; isActive: number | boolean };
 type InventoryItem = { id: string; warehouseId: string; itemName: string; barcode: string; itemCategory: string; unit: string; supplier: string; lotNumber: string; currentQty: number; minQty: number; reorderQty: number; lastMovementAt: string };
-type InventoryMovement = { id: string; movementType: "in" | "out" | "return" | "initial_import"; warehouseId: string; warehouseName: string; itemId: string; itemName: string; unit: string; quantity: number; supplier: string; lotNumber: string; movementDate: string; requesterName: string; delivererName: string; keeperName: string; referenceNo: string; notes: string; createdByName: string; createdAt: string };
-type WarehousePermissions = { canManage: boolean; canMove: boolean };
+type InventoryMovement = { id: string; movementType: "in" | "out" | "return" | "initial_import" | "count_adjustment_in" | "count_adjustment_out"; warehouseId: string; warehouseName: string; itemId: string; itemName: string; unit: string; quantity: number; supplier: string; lotNumber: string; movementDate: string; requesterName: string; delivererName: string; keeperName: string; referenceNo: string; notes: string; createdByName: string; createdAt: string };
+type WarehousePermissions = { canManage: boolean; canMove: boolean; access?: WarehouseAccess[] };
 type WarehouseAccess = { warehouseId: string; userId: string; canView: number | boolean; canRecord: number | boolean; canEdit: number | boolean; canApprove: number | boolean; updatedAt?: string };
+type InventoryCount = { id: string; countNo: string; warehouseId: string; warehouseName: string; countDate: string; status: "draft" | "submitted" | "returned" | "approved"; notes: string; approvalComment: string; createdByUserId: string; createdByName: string; submittedByName: string; submittedAt: string; approvedByName: string; approvedAt: string; updatedAt: string };
+type InventoryCountLine = { id: string; countId: string; inventoryItemId: string; itemName: string; barcode: string; lotNumber: string; unit: string; systemQty: number; actualQty: number | null; varianceQty: number; notes: string; countedByName: string; countedAt: string };
+type InventoryCountHistory = { id: string; countId: string; action: string; detail: string; createdByName: string; createdAt: string };
 type CatalogProduct = { id: string; code: string; name: string; family: string; variant: string; bomStatus: "ready" | "needs_source"; isActive: number | boolean; createdAt: string };
 type BomRevision = { id: string; productId: string; revisionNo: number; status: string; bomName: string; sourceName: string; notes: string; createdByName: string; createdAt: string };
 type BomLine = { id: string; bomRevisionId: string; section: string; itemName: string; itemCode: string; quantity: string; unit: string; notes: string };
@@ -147,6 +150,7 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
   { id: "forms", label: "فرم‌های واحدها", icon: "□", group: "تولید و کنترل کیفیت" },
   { id: "module", label: "ثبت آمار ماژول", icon: "＋", group: "تولید و کنترل کیفیت" },
   { id: "warehouse", label: "انبار و موجودی", icon: "▣", group: "کالا و انبار" },
+  { id: "inventory-counts", label: "انبارگردانی", icon: "#", group: "کالا و انبار" },
   { id: "cleanroom-requests", label: "درخواست قطعات کلین‌روم", icon: "☑", group: "کالا و انبار" },
   { id: "packaging", label: "ثبت بسته‌بندی", icon: "▤", group: "کالا و انبار" },
   { id: "sterile-dispatch", label: "خروج برای استریل", icon: "↗", group: "کالا و انبار" },
@@ -167,9 +171,9 @@ function roleVisibleViews(roleTitle: string): Set<View> {
   if (/سرپرست تولید|کمک.?سرپرست تولید/.test(roleTitle)) return new Set([...base, "module", "plan", "work-orders", "progress", "forms", "qc-inspections", "nonconformities", "bom", "material-needs", "cleanroom-requests", "transfer", "reports", "monthly-closing", "lot-traceability", "performance", "profile"]);
   if (roleTitle.includes("تزریق")) return new Set([...base, "injection-plan", "forms", "nonconformities", "profile"]);
   if (roleTitle.includes("QC")) return new Set([...base, "forms", "qc-inspections", "nonconformities", "transfer", "profile"]);
-  if (roleTitle.includes("سرپرست انبارها")) return new Set([...base, "warehouse", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "material-needs", "purchase", "profile"]);
-  if (roleTitle.includes("کلین‌روم")) return new Set([...base, "injection-plan", "warehouse", "cleanroom-requests", "transfer", "profile"]);
-  if (roleTitle.includes("بسته‌بندی")) return new Set([...base, "module", "forms", "warehouse", "packaging", "transfer", "profile"]);
+  if (roleTitle.includes("سرپرست انبارها")) return new Set([...base, "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "material-needs", "purchase", "profile"]);
+  if (roleTitle.includes("کلین‌روم")) return new Set([...base, "injection-plan", "warehouse", "inventory-counts", "cleanroom-requests", "transfer", "profile"]);
+  if (roleTitle.includes("بسته‌بندی")) return new Set([...base, "module", "forms", "warehouse", "inventory-counts", "packaging", "transfer", "profile"]);
   if (roleTitle.includes("کارمند اداری")) return new Set([...base, "purchase", "profile"]);
   return new Set([...base, "profile"]);
 }
@@ -1287,7 +1291,7 @@ function WarehouseView({ currentUser, users, warehouses, items, movements, workf
   }).slice(0, 30);
   const stockForMovement = items.filter((item) => item.warehouseId === selectedWarehouseId && Number(item.currentQty) > 0);
   const movementLabel = movementType === "in" ? "ورود کالا" : movementType === "out" ? "خروج / تحویل کالا" : "برگشت به انبار";
-  const movementLabels: Record<InventoryMovement["movementType"], string> = { in: "ورود", out: "خروج", return: "برگشت", initial_import: "موجودی اولیه" };
+  const movementLabels: Record<InventoryMovement["movementType"], string> = { in: "ورود", out: "خروج", return: "برگشت", initial_import: "موجودی اولیه", count_adjustment_in: "اصلاح افزایشی انبارگردانی", count_adjustment_out: "اصلاح کاهشی انبارگردانی" };
 
   useEffect(() => {
     if (!selectedWarehouseId && activeWarehouses.length) setSelectedWarehouseId(activeWarehouses[0].id);
@@ -1749,6 +1753,111 @@ function LotTraceabilityView() {
   </section>;
 }
 
+function InventoryCountsView({ warehouses, onChanged }: { warehouses: Warehouse[]; onChanged: () => Promise<void> }) {
+  const [counts, setCounts] = useState<InventoryCount[]>([]);
+  const [lines, setLines] = useState<InventoryCountLine[]>([]);
+  const [history, setHistory] = useState<InventoryCountHistory[]>([]);
+  const [recordWarehouseIds, setRecordWarehouseIds] = useState<string[]>([]);
+  const [approveWarehouseIds, setApproveWarehouseIds] = useState<string[]>([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [draft, setDraft] = useState<Record<string, { actualQty: string; notes: string }>>({});
+  const [error, setError] = useState(""); const [message, setMessage] = useState("");
+  const [loading, setLoading] = useState(false); const [saving, setSaving] = useState(false);
+  const load = useCallback(async () => {
+    setLoading(true); setError("");
+    try {
+      const response = await fetch("/api/inventory-counts", { cache: "no-store" });
+      const data = await response.json() as { counts?: InventoryCount[]; lines?: InventoryCountLine[]; history?: InventoryCountHistory[]; permissions?: { recordWarehouseIds?: string[]; approveWarehouseIds?: string[] }; error?: string };
+      if (!response.ok) throw new Error(data.error || "اطلاعات انبارگردانی دریافت نشد.");
+      setCounts(data.counts || []); setLines(data.lines || []); setHistory(data.history || []);
+      setRecordWarehouseIds(data.permissions?.recordWarehouseIds || []); setApproveWarehouseIds(data.permissions?.approveWarehouseIds || []);
+      setSelectedId((current) => current && (data.counts || []).some((row) => row.id === current) ? current : data.counts?.[0]?.id || "");
+    } catch (loadError) { setError(loadError instanceof Error ? loadError.message : "اطلاعات انبارگردانی دریافت نشد."); }
+    finally { setLoading(false); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  const selected = counts.find((row) => row.id === selectedId);
+  const selectedLines = lines.filter((row) => row.countId === selectedId);
+  const canRecord = Boolean(selected && recordWarehouseIds.includes(selected.warehouseId));
+  const canApprove = Boolean(selected && approveWarehouseIds.includes(selected.warehouseId));
+  const editable = Boolean(selected && canRecord && ["draft", "returned"].includes(selected.status));
+  const showComparison = Boolean(selected && (canApprove || ["submitted", "approved"].includes(selected.status)));
+  useEffect(() => {
+    setDraft(Object.fromEntries(selectedLines.map((line) => [line.id, { actualQty: line.actualQty === null ? "" : String(line.actualQty), notes: line.notes || "" }])));
+  }, [selectedId, lines]);
+  const counted = selectedLines.filter((line) => draft[line.id]?.actualQty !== "").length;
+  const varianceLines = selectedLines.filter((line) => line.actualQty !== null && Number(line.varianceQty) !== 0);
+  const varianceIncrease = varianceLines.filter((line) => Number(line.varianceQty) > 0).reduce((sum, line) => sum + Number(line.varianceQty), 0);
+  const varianceDecrease = varianceLines.filter((line) => Number(line.varianceQty) < 0).reduce((sum, line) => sum + Math.abs(Number(line.varianceQty)), 0);
+  const statusLabel = (status: InventoryCount["status"]) => status === "draft" ? "پیش‌نویس شمارش" : status === "submitted" ? "در انتظار تأیید" : status === "returned" ? "برگشت برای اصلاح" : "تأیید و اعمال‌شده";
+  const applyData = (data: { counts?: InventoryCount[]; lines?: InventoryCountLine[]; history?: InventoryCountHistory[]; permissions?: { recordWarehouseIds?: string[]; approveWarehouseIds?: string[] } }) => {
+    setCounts(data.counts || []); setLines(data.lines || []); setHistory(data.history || []);
+    if (data.permissions) { setRecordWarehouseIds(data.permissions.recordWarehouseIds || []); setApproveWarehouseIds(data.permissions.approveWarehouseIds || []); }
+  };
+  const createCount = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); setSaving(true); setError(""); setMessage(""); const form = new FormData(event.currentTarget);
+    try {
+      const response = await fetch("/api/inventory-counts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create", warehouseId: form.get("warehouseId"), countDate: form.get("countDate"), notes: form.get("notes") }) });
+      const data = await response.json() as { counts?: InventoryCount[]; lines?: InventoryCountLine[]; history?: InventoryCountHistory[]; permissions?: { recordWarehouseIds?: string[]; approveWarehouseIds?: string[] }; error?: string };
+      if (!response.ok) throw new Error(data.error || "ایجاد انبارگردانی انجام نشد.");
+      applyData(data); setSelectedId(data.counts?.[0]?.id || ""); setMessage("سند انبارگردانی ایجاد شد؛ شمارش واقعی ردیف‌ها را ثبت کنید.");
+    } catch (createError) { setError(createError instanceof Error ? createError.message : "ایجاد انبارگردانی انجام نشد."); }
+    finally { setSaving(false); }
+  };
+  const save = async (submit: boolean) => {
+    if (!selected) return; setSaving(true); setError(""); setMessage("");
+    try {
+      const response = await fetch("/api/inventory-counts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: submit ? "submit" : "save", countId: selected.id, notes: selected.notes, rows: selectedLines.map((line) => ({ id: line.id, actualQty: draft[line.id]?.actualQty ?? "", notes: draft[line.id]?.notes ?? "" })) }) });
+      const data = await response.json() as { counts?: InventoryCount[]; lines?: InventoryCountLine[]; history?: InventoryCountHistory[]; permissions?: { recordWarehouseIds?: string[]; approveWarehouseIds?: string[] }; error?: string };
+      if (!response.ok) throw new Error(data.error || "ثبت شمارش انجام نشد."); applyData(data);
+      setMessage(submit ? "شمارش برای تأیید نهایی ارسال شد." : "پیش‌نویس شمارش ذخیره شد."); await onChanged();
+    } catch (saveError) { setError(saveError instanceof Error ? saveError.message : "ثبت شمارش انجام نشد."); }
+    finally { setSaving(false); }
+  };
+  const refreshBaseline = async () => {
+    if (!selected || !window.confirm("موجودی سیستمِ مبنا با مانده فعلی انبار به‌روزرسانی شود؟ شمارش واقعی شما حذف نمی‌شود.")) return;
+    setSaving(true); setError(""); setMessage("");
+    try {
+      const response = await fetch("/api/inventory-counts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "refresh", countId: selected.id }) });
+      const data = await response.json() as { counts?: InventoryCount[]; lines?: InventoryCountLine[]; history?: InventoryCountHistory[]; permissions?: { recordWarehouseIds?: string[]; approveWarehouseIds?: string[] }; error?: string };
+      if (!response.ok) throw new Error(data.error || "به‌روزرسانی مبنا انجام نشد."); applyData(data); setMessage("موجودی مبنا با مانده فعلی سیستم به‌روزرسانی شد.");
+    } catch (refreshError) { setError(refreshError instanceof Error ? refreshError.message : "به‌روزرسانی مبنا انجام نشد."); }
+    finally { setSaving(false); }
+  };
+  const review = async (action: "approve" | "return") => {
+    if (!selected) return; const comment = window.prompt(action === "approve" ? "توضیح تأیید مغایرت‌ها (اگر مغایرت وجود دارد الزامی است):" : "علت برگشت برای اصلاح:", "");
+    if (comment === null || (action === "return" && !comment.trim())) return; if (action === "approve" && !window.confirm("پس از تأیید، موجودی واقعی جایگزین موجودی سیستم و اسناد اصلاحی ثبت می‌شود. ادامه می‌دهید؟")) return;
+    setSaving(true); setError(""); setMessage("");
+    try {
+      const response = await fetch("/api/inventory-counts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, countId: selected.id, comment }) });
+      const data = await response.json() as { counts?: InventoryCount[]; lines?: InventoryCountLine[]; history?: InventoryCountHistory[]; permissions?: { recordWarehouseIds?: string[]; approveWarehouseIds?: string[] }; error?: string };
+      if (!response.ok) throw new Error(data.error || "بررسی انبارگردانی انجام نشد."); applyData(data);
+      setMessage(action === "approve" ? "انبارگردانی تأیید و مغایرت موجودی اعمال شد." : "سند برای اصلاح به شمارش‌کننده برگشت داده شد."); await onChanged();
+    } catch (reviewError) { setError(reviewError instanceof Error ? reviewError.message : "بررسی انبارگردانی انجام نشد."); }
+    finally { setSaving(false); }
+  };
+  const exportExcel = () => {
+    if (!selected) return; const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(selectedLines.map((line) => ({ انبار: selected.warehouseName, سند: selected.countNo, تاریخ: selected.countDate, کالا: line.itemName, بارکد: line.barcode, Lot: line.lotNumber, واحد: line.unit, موجودی_سیستم: line.systemQty, شمارش_واقعی: line.actualQty, مغایرت: line.actualQty === null ? "" : line.varianceQty, توضیح: line.notes }))), "انبارگردانی");
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(history.filter((row) => row.countId === selected.id).map((row) => ({ زمان: row.createdAt, عملیات: row.action, کاربر: row.createdByName, توضیح: row.detail }))), "تاریخچه");
+    XLSX.writeFile(workbook, `BPA-Inventory-Count-${selected.countNo}.xlsx`);
+  };
+  const creatableWarehouses = warehouses.filter((warehouse) => Boolean(warehouse.isActive) && recordWarehouseIds.includes(warehouse.id));
+  return <section className="inventory-count-page"><div className="welcome-row compact"><div><p className="eyebrow">شمارش فیزیکی، تأیید مغایرت و اصلاح کنترل‌شده</p><h1>انبارگردانی</h1><p className="muted">موجودی سیستم هنگام ایجاد سند ثابت می‌شود؛ انباردار مقدار واقعی را ثبت می‌کند و اصلاح موجودی فقط پس از تأیید مجاز انجام می‌شود.</p></div><div className="row-actions no-print"><button className="secondary" onClick={exportExcel} disabled={!selected}>خروجی Excel</button><button className="secondary" onClick={() => window.print()} disabled={!selected}>چاپ / ذخیره PDF</button></div></div>
+    {creatableWarehouses.length > 0 && <form className="panel inventory-count-create no-print" onSubmit={createCount}><div className="panel-head"><div><h3>ایجاد شمارش جدید</h3><p>برای هر انبار فقط یک سند باز می‌تواند وجود داشته باشد.</p></div></div><div className="fields three"><label>انبار<select name="warehouseId" required><option value="">انتخاب انبار</option>{creatableWarehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></label><JalaliDatePicker label="تاریخ شمارش" name="countDate" defaultValue={toJalaliString(new Date())} /><label>توضیح دوره<input name="notes" placeholder="مثلاً انبارگردانی پایان مرداد" /></label></div><div className="form-actions"><button className="primary" disabled={saving}>ایجاد فرم از موجودی فعلی</button></div></form>}
+    <article className="panel inventory-count-selector"><label>سند انبارگردانی<select value={selectedId} onChange={(event) => setSelectedId(event.target.value)}><option value="">انتخاب سند</option>{counts.map((row) => <option key={row.id} value={row.id}>{row.countNo} · {row.warehouseName} · {statusLabel(row.status)}</option>)}</select></label>{selected && <div><span>وضعیت</span><b className={`status ${selected.status === "approved" ? "done" : selected.status === "returned" ? "danger" : "active"}`}>{statusLabel(selected.status)}</b></div>}</article>
+    {loading && <div className="panel">در حال دریافت فرم‌های انبارگردانی…</div>}
+    {selected && <><div className="report-kpis"><article className="panel"><span>ردیف‌های فرم</span><strong>{formatNumber(selectedLines.length)}</strong><small>{selected.warehouseName}</small></article><article className="panel"><span>شمارش‌شده</span><strong>{formatNumber(counted)}</strong><small>از {formatNumber(selectedLines.length)} ردیف</small></article><article className="panel"><span>مغایرت افزایشی</span><strong className="green-text">{showComparison ? formatNumber(varianceIncrease) : "—"}</strong><small>پس از ارسال قابل مشاهده است</small></article><article className="panel"><span>مغایرت کاهشی</span><strong className="red-text">{showComparison ? formatNumber(varianceDecrease) : "—"}</strong><small>پس از ارسال قابل مشاهده است</small></article></div>
+      {selected.status === "returned" && <div className="form-error">علت برگشت: {selected.approvalComment}</div>}
+      <article className="panel table-panel"><div className="panel-head"><div><h3>{selected.countNo} · {selected.warehouseName}</h3><p>{selected.countDate} · ایجادکننده: {selected.createdByName} · برای موجودی صفر نیز عدد ۰ وارد کنید.</p></div><span className={`badge ${selected.status === "approved" ? "green" : selected.status === "returned" ? "red" : "blue"}`}>{statusLabel(selected.status)}</span></div><div className="responsive-table"><table><thead><tr><th>کالا / کد</th><th>Lot</th><th>واحد</th><th>موجودی سیستم</th><th>شمارش واقعی</th><th>مغایرت</th><th>توضیح ردیف</th></tr></thead><tbody>{selectedLines.map((line) => { const actual = draft[line.id]?.actualQty ?? ""; const liveVariance = actual === "" ? null : Number(actual) - Number(line.systemQty); return <tr key={line.id}><td><b>{line.itemName}</b><small className="table-subline">{line.barcode || "بدون کد"}</small></td><td>{line.lotNumber || "—"}</td><td>{line.unit}</td><td>{showComparison ? formatNumber(line.systemQty) : <span className="muted">پس از ارسال</span>}</td><td>{editable ? <input className="count-input" type="number" min="0" step="any" value={actual} onChange={(event) => setDraft((current) => ({ ...current, [line.id]: { actualQty: event.target.value, notes: current[line.id]?.notes || "" } }))} aria-label={`موجودی واقعی ${line.itemName}`} /> : line.actualQty === null ? "ثبت نشده" : formatNumber(line.actualQty)}</td><td className={Number(liveVariance ?? line.varianceQty) < 0 ? "red-text" : Number(liveVariance ?? line.varianceQty) > 0 ? "green-text" : ""}>{showComparison && (line.actualQty !== null || liveVariance !== null) ? formatNumber(liveVariance ?? line.varianceQty) : "—"}</td><td>{editable ? <input value={draft[line.id]?.notes || ""} onChange={(event) => setDraft((current) => ({ ...current, [line.id]: { actualQty: current[line.id]?.actualQty || "", notes: event.target.value } }))} placeholder="اختیاری" /> : line.notes || "—"}</td></tr>; })}</tbody></table></div>
+        {editable && <div className="inventory-count-actions no-print"><button className="secondary" onClick={() => void refreshBaseline()} disabled={saving}>به‌روزرسانی مبنا</button><button className="secondary" onClick={() => void save(false)} disabled={saving}>ذخیره پیش‌نویس</button><button className="primary" onClick={() => void save(true)} disabled={saving || counted !== selectedLines.length}>ارسال برای تأیید ({formatNumber(counted)}/{formatNumber(selectedLines.length)})</button></div>}
+        {selected.status === "submitted" && canApprove && <div className="inventory-count-actions no-print"><button className="row-delete" onClick={() => void review("return")} disabled={saving}>برگشت برای اصلاح</button><button className="primary" onClick={() => void review("approve")} disabled={saving}>تأیید و اعمال مغایرت</button></div>}
+      </article>
+      <article className="panel table-panel warehouse-history"><div className="panel-head"><div><h3>تاریخچه غیرقابل حذف</h3><p>ایجاد، ذخیره، ارسال، برگشت و تأیید با نام کاربر و زمان ثبت می‌شود.</p></div></div><div className="responsive-table"><table><thead><tr><th>زمان</th><th>عملیات</th><th>کاربر</th><th>توضیح</th></tr></thead><tbody>{history.filter((row) => row.countId === selected.id).map((row) => <tr key={row.id}><td>{normalizeJalaliDate(row.createdAt)}</td><td>{row.action}</td><td>{row.createdByName}</td><td>{row.detail}</td></tr>)}</tbody></table></div></article>
+    </>}{(error || message) && <div className={error ? "form-error" : "profile-success"}>{error || message}</div>}
+  </section>;
+}
+
 function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<void> }) {
   const [months, setMonths] = useState<string[]>([]); const [selectedMonth, setSelectedMonth] = useState("");
   const [report, setReport] = useState<MonthlyReport | null>(null); const [closings, setClosings] = useState<MonthlyClosing[]>([]);
@@ -2051,6 +2160,7 @@ export default function Home() {
   const canRecordModule = canRecordModuleStats(currentUser.roleTitle);
   const canUseForms = allowedForms.length > 0;
   const allowedViews = roleVisibleViews(currentUser.roleTitle);
+  if (warehousePermissions.canManage || warehousePermissions.canMove || warehousePermissions.access?.some((access) => Boolean(access.canView) || Boolean(access.canApprove))) allowedViews.add("inventory-counts");
   const roleFormLabel = allowedForms[0] === "injection" ? "فرم روزانه تزریق" : allowedForms[0] === "qc" ? "فرم‌های کنترل کیفیت" : "فرم تولید و مونتاژ";
   const visibleNavItems = navItems
     .filter((item) => allowedViews.has(item.id) && (item.id !== "module" || canRecordModule) && (item.id !== "forms" || canUseForms) && (item.id !== "performance" || canReviewPerformance) && (item.id !== "admin" || isManager))
@@ -2086,6 +2196,7 @@ export default function Home() {
     bom: <BomView currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} lines={bomLines} onChanged={refreshCatalog} />,
     "material-needs": <MaterialNeedsView plans={plans} products={catalogProducts} revisions={bomRevisions} lines={bomLines} items={inventoryItems} onOpenPurchase={() => setView("purchase")} />,
     warehouse: <WarehouseView currentUser={currentUser} users={users} warehouses={warehouses} items={inventoryItems} movements={inventoryMovements} workflowRecords={workflowRecords} accesses={warehouseAccesses} permissions={warehousePermissions} onChanged={(data) => { setWarehouses(data.warehouses ?? warehouses); setInventoryItems(data.items ?? inventoryItems); setInventoryMovements(data.movements ?? inventoryMovements); if (data.accesses) setWarehouseAccesses(data.accesses); }} />,
+    "inventory-counts": <InventoryCountsView warehouses={warehouses} onChanged={async () => { await Promise.all([refreshWarehouses(), refreshNotifications()]); }} />,
     "cleanroom-requests": <CleanroomRequestsView currentUser={currentUser} orders={productionOrders} bomLines={bomLines} warehouses={warehouses} inventoryItems={inventoryItems} requests={cleanroomRequests} history={cleanroomRequestHistory} onChanged={async () => { await Promise.all([refreshCleanroomRequests(), refreshWarehouses(), refreshNotifications()]); }} />,
     packaging: <PackagingView currentUser={currentUser} sources={packagingSources} batches={packagingBatches} bomLines={bomLines} warehouses={warehouses} inventoryItems={inventoryItems} onChanged={async () => { await Promise.all([refreshPackaging(), refreshWarehouses(), refreshQualityReleases(), refreshNotifications()]); }} />,
     "sterile-dispatch": <SterileDispatchView items={sterileDispatchItems} dispatches={sterileDispatches} canCreate={canCreateSterileDispatch} onChanged={async () => { await Promise.all([refreshSterileDispatches(), refreshWarehouses()]); }} />,
