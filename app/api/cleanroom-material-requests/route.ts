@@ -48,10 +48,17 @@ async function ensureSchema() {
       detail TEXT NOT NULL DEFAULT '', created_by_user_id TEXT NOT NULL,
       created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS assembly_consumptions (
+      id TEXT PRIMARY KEY NOT NULL, workflow_record_id TEXT NOT NULL, production_order_id TEXT NOT NULL,
+      cleanroom_request_id TEXT NOT NULL, request_line_id TEXT NOT NULL, item_name TEXT NOT NULL,
+      unit TEXT NOT NULL, quantity REAL NOT NULL, created_by_user_id TEXT NOT NULL,
+      created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_cleanroom_requests_status_created ON cleanroom_material_requests(status, created_at DESC)"),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_cleanroom_requests_order ON cleanroom_material_requests(production_order_id)"),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_cleanroom_request_lines_request ON cleanroom_material_request_lines(request_id)"),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_cleanroom_request_history_request ON cleanroom_material_request_history(request_id, created_at DESC)"),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_assembly_consumptions_request_line ON assembly_consumptions(cleanroom_request_id, request_line_id)"),
     d1.prepare(`CREATE TABLE IF NOT EXISTS user_notifications (
       id TEXT PRIMARY KEY NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL,
       title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', target_view TEXT NOT NULL DEFAULT 'dashboard',
@@ -65,7 +72,9 @@ async function loadRequests(d1: D1Database) {
   const requests = await d1.prepare(`${requestFields} ORDER BY r.created_at DESC LIMIT 200`).all<Record<string, unknown>>();
   const lines = await d1.prepare(`SELECT id, request_id as requestId, bom_line_id as bomLineId, section,
     item_name as itemName, item_code as itemCode, unit, per_product_qty as perProductQty,
-    requested_qty as requestedQty, delivered_qty as deliveredQty, inventory_item_id as inventoryItemId,
+    requested_qty as requestedQty, delivered_qty as deliveredQty,
+    COALESCE((SELECT SUM(c.quantity) FROM assembly_consumptions c WHERE c.request_line_id = cleanroom_material_request_lines.id), 0) as consumedQty,
+    inventory_item_id as inventoryItemId,
     lot_number as lotNumber, updated_at as updatedAt FROM cleanroom_material_request_lines
     ORDER BY request_id, section, item_name`).all<Record<string, unknown>>();
   const history = await d1.prepare(`SELECT id, request_id as requestId, action, detail,

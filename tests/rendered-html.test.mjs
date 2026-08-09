@@ -65,3 +65,21 @@ test("connects cleanroom part requests to BOM, inventory, audit history, and not
   assert.match(schema, /cleanroomMaterialRequestLines/);
   assert.match(migration, /CREATE TABLE `cleanroom_material_requests`/);
 });
+
+test("tracks assembly consumption and keeps packaging behind QC", async () => {
+  const [page, workflowRoute, cleanroomRoute, migration] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/workflow-records/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/cleanroom-material-requests/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../drizzle/0023_typical_kid_colt.sql", import.meta.url), "utf8"),
+  ]);
+  assert.match(page, /درخواست قطعات کلین‌روم/);
+  assert.match(page, /مصرف هر قطعه متناسب با تعداد کل تولید/);
+  assert.match(workflowRoute, /assembly_consumptions/);
+  assert.match(workflowRoute, /مانده قابل مصرف/);
+  assert.match(workflowRoute, /status = 'closed'/);
+  assert.match(workflowRoute, /INSERT INTO quality_releases/);
+  assert.match(cleanroomRoute, /consumedQty/);
+  assert.match(migration, /CREATE TABLE `assembly_consumptions`/);
+  assert.match(migration, /ADD `cleanroom_request_id`/);
+});

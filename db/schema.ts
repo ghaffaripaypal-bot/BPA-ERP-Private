@@ -97,6 +97,7 @@ export const workflowRecords = sqliteTable("workflow_records", {
   planId: text("plan_id").notNull(),
   planCode: text("plan_code").notNull(),
   workOrderCode: text("work_order_code").notNull(),
+  cleanroomRequestId: text("cleanroom_request_id").notNull().default(""),
   productName: text("product_name").notNull(),
   bomRevisionId: text("bom_revision_id").notNull().default(""),
   bomRevisionNo: integer("bom_revision_no").notNull().default(0),
@@ -127,6 +128,23 @@ export const workflowRecords = sqliteTable("workflow_records", {
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, (table) => [
   index("idx_workflow_records_plan_type").on(table.planId, table.formType, table.createdAt),
+]);
+
+export const assemblyConsumptions = sqliteTable("assembly_consumptions", {
+  id: text("id").primaryKey(),
+  workflowRecordId: text("workflow_record_id").notNull(),
+  productionOrderId: text("production_order_id").notNull(),
+  cleanroomRequestId: text("cleanroom_request_id").notNull(),
+  requestLineId: text("request_line_id").notNull(),
+  itemName: text("item_name").notNull(),
+  unit: text("unit").notNull(),
+  quantity: real("quantity").notNull(),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_assembly_consumptions_request_line").on(table.cleanroomRequestId, table.requestLineId),
+  index("idx_assembly_consumptions_workflow").on(table.workflowRecordId),
 ]);
 
 export const warehouses = sqliteTable("warehouses", {

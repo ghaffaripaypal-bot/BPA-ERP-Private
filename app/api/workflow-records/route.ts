@@ -7,6 +7,7 @@ const createTableSql = `CREATE TABLE IF NOT EXISTS workflow_records (
   plan_id TEXT NOT NULL,
   plan_code TEXT NOT NULL,
   work_order_code TEXT NOT NULL,
+  cleanroom_request_id TEXT NOT NULL DEFAULT '',
   product_name TEXT NOT NULL,
   bom_revision_id TEXT NOT NULL DEFAULT '',
   bom_revision_no INTEGER NOT NULL DEFAULT 0,
@@ -72,12 +73,20 @@ const createWarehouseTablesSql = [
     received_by_user_id TEXT NOT NULL DEFAULT '', received_by_name TEXT NOT NULL DEFAULT '', received_at TEXT NOT NULL DEFAULT '',
     created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
+  `CREATE TABLE IF NOT EXISTS assembly_consumptions (
+    id TEXT PRIMARY KEY NOT NULL, workflow_record_id TEXT NOT NULL, production_order_id TEXT NOT NULL,
+    cleanroom_request_id TEXT NOT NULL, request_line_id TEXT NOT NULL, item_name TEXT NOT NULL,
+    unit TEXT NOT NULL, quantity REAL NOT NULL, created_by_user_id TEXT NOT NULL,
+    created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
   "CREATE INDEX IF NOT EXISTS idx_inventory_items_warehouse_lot ON inventory_items(warehouse_id, item_name, lot_number)",
   "CREATE INDEX IF NOT EXISTS idx_quality_releases_status_created ON quality_releases(status, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_assembly_consumptions_request_line ON assembly_consumptions(cleanroom_request_id, request_line_id)",
+  "CREATE INDEX IF NOT EXISTS idx_assembly_consumptions_workflow ON assembly_consumptions(workflow_record_id)",
 ];
 
 const selectFields = `SELECT id, form_type as formType, plan_id as planId,
-  plan_code as planCode, work_order_code as workOrderCode, product_name as productName,
+  plan_code as planCode, work_order_code as workOrderCode, cleanroom_request_id as cleanroomRequestId, product_name as productName,
   bom_revision_id as bomRevisionId, bom_revision_no as bomRevisionNo,
   work_date as workDate, shift, module_name as moduleName, machine_code as machineCode,
   mold_code as moldCode, material_name as materialName, material_lot as materialLot,
@@ -98,6 +107,7 @@ async function ensureSchema() {
   if (!columns.results.some((column) => column.name === "inspection_details")) statements.push(d1.prepare("ALTER TABLE workflow_records ADD COLUMN inspection_details TEXT NOT NULL DEFAULT '[]'"));
   if (!columns.results.some((column) => column.name === "bom_revision_id")) statements.push(d1.prepare("ALTER TABLE workflow_records ADD COLUMN bom_revision_id TEXT NOT NULL DEFAULT ''"));
   if (!columns.results.some((column) => column.name === "bom_revision_no")) statements.push(d1.prepare("ALTER TABLE workflow_records ADD COLUMN bom_revision_no INTEGER NOT NULL DEFAULT 0"));
+  if (!columns.results.some((column) => column.name === "cleanroom_request_id")) statements.push(d1.prepare("ALTER TABLE workflow_records ADD COLUMN cleanroom_request_id TEXT NOT NULL DEFAULT ''"));
   if (statements.length) await d1.batch(statements);
   return d1;
 }
@@ -138,11 +148,13 @@ export async function POST(request: Request) {
     const bomRevisionId = text("bomRevisionId");
     const bomRevisionNo = Math.max(0, Math.trunc(Number(payload.bomRevisionNo) || 0));
     let actualWorkOrderCode = text("workOrderCode");
+    let productionOrderId = "";
+    let productionOrderTarget = 0;
     if (formType === "production") {
       if (!bomRevisionId || !bomRevisionNo) return Response.json({ error: "در فرم تولید، نسخه BOM مصرف‌شده را مشخص کنید." }, { status: 400 });
       const revision = await d1.prepare(`SELECT r.id FROM bom_revisions r JOIN products p ON p.id = r.product_id WHERE r.id = ? AND r.revision_no = ? AND p.name = ?`).bind(bomRevisionId, bomRevisionNo, text("productName")).first<{ id: string }>();
       if (!revision) return Response.json({ error: "BOM انتخاب‌شده با محصول برنامه مطابقت ندارد." }, { status: 400 });
-      const productionOrderId = text("productionOrderId");
+      productionOrderId = text("productionOrderId");
       if (!productionOrderId) return Response.json({ error: "فرم تولید باید از یک دستور تولید روزانه باز ثبت شود." }, { status: 400 });
       const order = await d1.prepare(`SELECT order_code as orderCode, plan_id as planId, product_name as productName,
         bom_revision_id as bomRevisionId, bom_revision_no as bomRevisionNo, target_count as targetCount
@@ -152,6 +164,7 @@ export async function POST(request: Request) {
         return Response.json({ error: "دستور تولید، برنامه، محصول و BOM با یکدیگر تطابق ندارند." }, { status: 400 });
       }
       actualWorkOrderCode = order.orderCode;
+      productionOrderTarget = Number(order.targetCount);
     }
     const totalCount = integer("totalCount");
     const acceptedCount = integer("acceptedCount");
@@ -167,6 +180,29 @@ export async function POST(request: Request) {
     }
     if (formType === "qc" && acceptedCount + rejectedCount !== totalCount) {
       return Response.json({ error: "در فرم QC، جمع قبول و رد باید با تعداد نمونه برابر باشد." }, { status: 400 });
+    }
+
+    type AssemblyRequestLine = { id: string; itemName: string; unit: string; requestedQty: number; deliveredQty: number; consumedQty: number };
+    let cleanroomRequestId = "";
+    let assemblyRequestLines: AssemblyRequestLine[] = [];
+    if (formType === "production") {
+      cleanroomRequestId = text("cleanroomRequestId");
+      if (!cleanroomRequestId) return Response.json({ error: "در فرم تولید، درخواست قطعات کلین‌روم را انتخاب کنید." }, { status: 400 });
+      const requestRecord = await d1.prepare(`SELECT id, status FROM cleanroom_material_requests
+        WHERE id = ? AND production_order_id = ? AND status IN ('partially_delivered', 'delivered') LIMIT 1`)
+        .bind(cleanroomRequestId, productionOrderId).first<{ id: string; status: string }>();
+      if (!requestRecord) return Response.json({ error: "درخواست کلین‌روم تحویل‌شده با این دستور تولید مطابقت ندارد." }, { status: 400 });
+      const requestLines = await d1.prepare(`SELECT l.id, l.item_name as itemName, l.unit,
+        l.requested_qty as requestedQty, l.delivered_qty as deliveredQty,
+        COALESCE((SELECT SUM(c.quantity) FROM assembly_consumptions c WHERE c.request_line_id = l.id), 0) as consumedQty
+        FROM cleanroom_material_request_lines l WHERE l.request_id = ?`).bind(cleanroomRequestId).all<AssemblyRequestLine>();
+      assemblyRequestLines = requestLines.results;
+      if (!assemblyRequestLines.length || productionOrderTarget <= 0) return Response.json({ error: "اقلام قابل مصرف برای این درخواست کلین‌روم پیدا نشد." }, { status: 400 });
+      for (const line of assemblyRequestLines) {
+        const required = Math.round((totalCount * Number(line.requestedQty) / productionOrderTarget) * 1000) / 1000;
+        const available = Number(line.deliveredQty) - Number(line.consumedQty);
+        if (required > available + 0.0001) return Response.json({ error: `قطعه «${line.itemName}» برای ثبت ${totalCount} محصول کافی نیست؛ مانده قابل مصرف ${available} ${line.unit} است.` }, { status: 400 });
+      }
     }
 
     type InjectionMaterial = { id: string; warehouseId: string; itemName: string; unit: string; supplier: string; lotNumber: string; currentQty: number; keeperUserId: string; keeperName: string };
@@ -209,17 +245,27 @@ export async function POST(request: Request) {
     const actualMaterialName = injectionMaterial?.itemName || text("materialName");
     const actualMaterialLot = injectionMaterial?.lotNumber || text("materialLot");
     const statements: D1PreparedStatement[] = [d1.prepare(`INSERT INTO workflow_records (
-      id, form_type, plan_id, plan_code, work_order_code, product_name, bom_revision_id, bom_revision_no, work_date, shift,
+      id, form_type, plan_id, plan_code, work_order_code, cleanroom_request_id, product_name, bom_revision_id, bom_revision_no, work_date, shift,
       module_name, machine_code, mold_code, material_name, color_name, material_lot, qc_stage,
       planned_count, total_count, accepted_count, repaired_count, scrap_count, rejected_count,
       cycle_seconds, material_kg, start_time, end_time, result, inspection_details, notes, created_by_user_id, created_by_name
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
-      id, formType, text("planId"), text("planCode"), actualWorkOrderCode, text("productName") || "تروکار 10D", bomRevisionId, bomRevisionNo,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+      id, formType, text("planId"), text("planCode"), actualWorkOrderCode, cleanroomRequestId, text("productName") || "تروکار 10D", bomRevisionId, bomRevisionNo,
       text("workDate"), text("shift") || "1", text("moduleName"), text("machineCode"), text("moldCode"),
       actualMaterialName, text("colorName"), actualMaterialLot, text("qcStage"), integer("plannedCount"), totalCount,
       acceptedCount, repairedCount, scrapCount, rejectedCount, number("cycleSeconds"), number("materialKg"),
       text("startTime"), text("endTime"), text("result"), text("inspectionDetails") || "[]", text("notes"), user.id, user.displayName,
     )];
+    if (formType === "production") {
+      for (const line of assemblyRequestLines) {
+        const consumptionQty = Math.round((totalCount * Number(line.requestedQty) / productionOrderTarget) * 1000) / 1000;
+        if (consumptionQty <= 0) continue;
+        statements.push(d1.prepare(`INSERT INTO assembly_consumptions (id, workflow_record_id, production_order_id,
+          cleanroom_request_id, request_line_id, item_name, unit, quantity, created_by_user_id, created_by_name)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          .bind(`ASC-${crypto.randomUUID()}`, id, productionOrderId, cleanroomRequestId, line.id, line.itemName, line.unit, consumptionQty, user.id, user.displayName));
+      }
+    }
     if (formType === "injection" && injectionMaterial) {
       const workDate = text("workDate");
       const referenceNo = `INJ-${id}`;
@@ -254,6 +300,13 @@ export async function POST(request: Request) {
         formType === "injection" ? "injection_scrap" : "production_scrap", id, scrapWarehouse.id,
         `${text("outputItemName") || text("productName")} - ضایعات`, scrapCount, outputLotNumber || actualMaterialLot, user.id, user.displayName,
       ));
+    }
+    if (formType === "production") {
+      statements.push(d1.prepare(`UPDATE production_orders SET status = 'closed'
+        WHERE id = ? AND target_count <= (
+          SELECT COALESCE(SUM(accepted_count + repaired_count), 0) FROM workflow_records
+          WHERE form_type = 'production' AND work_order_code = ?
+        )`).bind(productionOrderId, actualWorkOrderCode));
     }
     await d1.batch(statements);
     const record = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
