@@ -83,3 +83,25 @@ test("tracks assembly consumption and keeps packaging behind QC", async () => {
   assert.match(migration, /CREATE TABLE `assembly_consumptions`/);
   assert.match(migration, /ADD `cleanroom_request_id`/);
 });
+
+test("tracks packaging BOM consumption through final QC and finished-goods receipt", async () => {
+  const [page, packagingRoute, qualityRoute, schema, migration] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/packaging-batches/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/quality-releases/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
+    readFile(new URL("../drizzle/0024_fuzzy_the_enforcers.sql", import.meta.url), "utf8"),
+  ]);
+  assert.match(page, /ثبت بسته‌بندی محصول/);
+  assert.match(page, /قلم واقعی انبار بسته‌بندی/);
+  assert.match(packagingRoute, /q\.source_type = 'production' AND q\.status = 'received'/);
+  assert.match(packagingRoute, /requiredPackagingLines/);
+  assert.match(packagingRoute, /current_qty = current_qty -/);
+  assert.match(packagingRoute, /INSERT INTO packaging_consumptions/);
+  assert.match(packagingRoute, /'packaging'/);
+  assert.match(packagingRoute, /WH-FIN/);
+  assert.match(qualityRoute, /packaging/);
+  assert.match(schema, /packagingBatches/);
+  assert.match(migration, /CREATE TABLE `packaging_batches`/);
+  assert.match(migration, /CREATE TABLE `packaging_consumptions`/);
+});

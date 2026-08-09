@@ -1,7 +1,7 @@
 import { getD1 } from "../../../db";
 import { requireSessionUser } from "../../../db/auth";
 
-const fields = `SELECT q.id, q.release_no as releaseNo, CASE WHEN q.source_type LIKE 'injection%' THEN 'injection' ELSE 'production' END as sourceType, q.source_record_id as sourceRecordId,
+const fields = `SELECT q.id, q.release_no as releaseNo, CASE WHEN q.source_type LIKE 'injection%' THEN 'injection' WHEN q.source_type LIKE 'packaging%' THEN 'packaging' ELSE 'production' END as sourceType, q.source_record_id as sourceRecordId,
   q.target_warehouse_id as targetWarehouseId, q.item_name as itemName, q.unit, q.quantity, q.lot_number as lotNumber,
   q.status, q.qc_by_name as qcByName, q.qc_comment as qcComment, q.qc_at as qcAt,
   q.received_by_name as receivedByName, q.received_at as receivedAt, q.created_by_user_id as createdByUserId,

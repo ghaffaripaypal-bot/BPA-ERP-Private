@@ -147,6 +147,44 @@ export const assemblyConsumptions = sqliteTable("assembly_consumptions", {
   index("idx_assembly_consumptions_workflow").on(table.workflowRecordId),
 ]);
 
+export const packagingBatches = sqliteTable("packaging_batches", {
+  id: text("id").primaryKey(),
+  batchNo: text("batch_no").notNull().unique(),
+  sourceReleaseId: text("source_release_id").notNull(),
+  sourceWorkflowRecordId: text("source_workflow_record_id").notNull(),
+  sourceInventoryItemId: text("source_inventory_item_id").notNull(),
+  productName: text("product_name").notNull(),
+  bomRevisionId: text("bom_revision_id").notNull(),
+  bomRevisionNo: integer("bom_revision_no").notNull(),
+  sourceLot: text("source_lot").notNull(),
+  finalLot: text("final_lot").notNull(),
+  packedQty: integer("packed_qty").notNull(),
+  scrapQty: integer("scrap_qty").notNull().default(0),
+  packagingDate: text("packaging_date").notNull(),
+  status: text("status").notNull().default("pending_final_qc"),
+  notes: text("notes").notNull().default(""),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_packaging_batches_source_created").on(table.sourceReleaseId, table.createdAt),
+  index("idx_packaging_batches_status_created").on(table.status, table.createdAt),
+]);
+
+export const packagingConsumptions = sqliteTable("packaging_consumptions", {
+  id: text("id").primaryKey(),
+  packagingBatchId: text("packaging_batch_id").notNull(),
+  bomLineId: text("bom_line_id").notNull(),
+  inventoryItemId: text("inventory_item_id").notNull(),
+  itemName: text("item_name").notNull(),
+  lotNumber: text("lot_number").notNull().default(""),
+  unit: text("unit").notNull(),
+  quantity: real("quantity").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_packaging_consumptions_batch").on(table.packagingBatchId),
+]);
+
 export const warehouses = sqliteTable("warehouses", {
   id: text("id").primaryKey(),
   code: text("code").notNull().unique(),

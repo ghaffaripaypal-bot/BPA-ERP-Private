@@ -1,0 +1,186 @@
+import { getD1 } from "../../../db";
+import { AuthUser, isProductionManager, requireSessionUser } from "../../../db/auth";
+
+type ConsumptionInput = { bomLineId?: unknown; inventoryItemId?: unknown; quantity?: unknown };
+
+function canView(user: AuthUser) {
+  return isProductionManager(user) || user.roleTitle.includes("بسته‌بندی") || user.roleTitle.includes("QC") || user.roleTitle.includes("سرپرست انبارها");
+}
+
+function canCreate(user: AuthUser) {
+  return user.roleTitle.includes("بسته‌بندی");
+}
+
+function amount(value: unknown) {
+  return Math.round((Number(value) || 0) * 1000) / 1000;
+}
+
+function isPackagingBomLine(line: { section: string; itemName: string }) {
+  return /بسته.?بندی|لیبل|جعبه|کارتن|تایوک|Tyvek|پاکت/i.test(`${line.section} ${line.itemName}`);
+}
+
+async function ensureSchema() {
+  const d1 = getD1();
+  await d1.batch([
+    d1.prepare(`CREATE TABLE IF NOT EXISTS packaging_batches (
+      id TEXT PRIMARY KEY NOT NULL, batch_no TEXT NOT NULL UNIQUE, source_release_id TEXT NOT NULL,
+      source_workflow_record_id TEXT NOT NULL, source_inventory_item_id TEXT NOT NULL,
+      product_name TEXT NOT NULL, bom_revision_id TEXT NOT NULL, bom_revision_no INTEGER NOT NULL,
+      source_lot TEXT NOT NULL, final_lot TEXT NOT NULL, packed_qty INTEGER NOT NULL,
+      scrap_qty INTEGER NOT NULL DEFAULT 0, packaging_date TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending_final_qc', notes TEXT NOT NULL DEFAULT '',
+      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS packaging_consumptions (
+      id TEXT PRIMARY KEY NOT NULL, packaging_batch_id TEXT NOT NULL, bom_line_id TEXT NOT NULL,
+      inventory_item_id TEXT NOT NULL, item_name TEXT NOT NULL, lot_number TEXT NOT NULL DEFAULT '',
+      unit TEXT NOT NULL, quantity REAL NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_packaging_batches_source_created ON packaging_batches(source_release_id, created_at DESC)"),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_packaging_batches_status_created ON packaging_batches(status, created_at DESC)"),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_packaging_consumptions_batch ON packaging_consumptions(packaging_batch_id)"),
+  ]);
+  return d1;
+}
+
+async function loadData(d1: D1Database) {
+  const sources = await d1.prepare(`SELECT q.id, q.release_no as releaseNo, q.source_record_id as sourceWorkflowRecordId,
+    q.item_name as productName, q.quantity, q.lot_number as lotNumber, q.received_at as receivedAt,
+    w.id as warehouseId, w.name as warehouseName,
+    wf.bom_revision_id as bomRevisionId, wf.bom_revision_no as bomRevisionNo,
+    (SELECT i.id FROM inventory_items i WHERE i.warehouse_id = q.target_warehouse_id
+      AND i.item_name = q.item_name AND i.lot_number = q.lot_number LIMIT 1) as sourceInventoryItemId,
+    COALESCE((SELECT i.current_qty FROM inventory_items i WHERE i.warehouse_id = q.target_warehouse_id
+      AND i.item_name = q.item_name AND i.lot_number = q.lot_number LIMIT 1), 0) as currentQty,
+    q.quantity - COALESCE((SELECT SUM(pb.packed_qty + pb.scrap_qty) FROM packaging_batches pb WHERE pb.source_release_id = q.id), 0) as remainingReleaseQty
+    FROM quality_releases q JOIN warehouses w ON w.id = q.target_warehouse_id
+    JOIN workflow_records wf ON wf.id = q.source_record_id
+    WHERE q.source_type = 'production' AND q.status = 'received' AND w.code = 'WH-PACK'
+    ORDER BY q.received_at DESC`).all();
+  const batches = await d1.prepare(`SELECT b.id, b.batch_no as batchNo, b.source_release_id as sourceReleaseId,
+    b.product_name as productName, b.bom_revision_id as bomRevisionId, b.bom_revision_no as bomRevisionNo,
+    b.source_lot as sourceLot, b.final_lot as finalLot, b.packed_qty as packedQty, b.scrap_qty as scrapQty,
+    b.packaging_date as packagingDate, COALESCE((SELECT q.status FROM quality_releases q
+      WHERE q.source_type = 'packaging' AND q.source_record_id = b.id LIMIT 1), b.status) as status,
+    b.notes, b.created_by_name as createdByName, b.created_at as createdAt
+    FROM packaging_batches b ORDER BY b.created_at DESC LIMIT 200`).all<Record<string, unknown>>();
+  const consumptions = await d1.prepare(`SELECT id, packaging_batch_id as packagingBatchId, bom_line_id as bomLineId,
+    inventory_item_id as inventoryItemId, item_name as itemName, lot_number as lotNumber, unit, quantity
+    FROM packaging_consumptions ORDER BY created_at`).all<Record<string, unknown>>();
+  const grouped = new Map<string, Record<string, unknown>[]>();
+  for (const row of consumptions.results) grouped.set(String(row.packagingBatchId), [...(grouped.get(String(row.packagingBatchId)) || []), row]);
+  return { sources: sources.results, batches: batches.results.map((batch) => ({ ...batch, consumptions: grouped.get(String(batch.id)) || [] })) };
+}
+
+export async function GET(request: Request) {
+  try {
+    const user = await requireSessionUser(request);
+    if (!canView(user)) return Response.json({ error: "مشاهده بچ‌های بسته‌بندی برای نقش شما فعال نیست." }, { status: 403 });
+    const d1 = await ensureSchema();
+    return Response.json(await loadData(d1));
+  } catch (error) {
+    const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
+    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت بچ‌های بسته‌بندی انجام نشد." }, { status });
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const user = await requireSessionUser(request);
+    if (!canCreate(user)) return Response.json({ error: "ثبت بسته‌بندی فقط برای مسئول واحد بسته‌بندی فعال است." }, { status: 403 });
+    const payload = await request.json() as Record<string, unknown>;
+    const sourceReleaseId = String(payload.sourceReleaseId || "").trim();
+    const packagingDate = String(payload.packagingDate || "").trim();
+    const finalLot = String(payload.finalLot || "").trim();
+    const packedQty = Math.max(0, Math.trunc(Number(payload.packedQty) || 0));
+    const scrapQty = Math.max(0, Math.trunc(Number(payload.scrapQty) || 0));
+    const inputConsumptions = Array.isArray(payload.consumptions) ? payload.consumptions as ConsumptionInput[] : [];
+    if (!sourceReleaseId || !packagingDate || !finalLot || packedQty <= 0 || !inputConsumptions.length) return Response.json({ error: "بچ مونتاژ، تاریخ، Lot نهایی، تعداد بسته‌بندی و اقلام مصرفی الزامی است." }, { status: 400 });
+    const d1 = await ensureSchema();
+    const source = await d1.prepare(`SELECT q.id, q.release_no as releaseNo, q.source_record_id as sourceWorkflowRecordId,
+      q.item_name as productName, q.quantity, q.lot_number as sourceLot, q.target_warehouse_id as warehouseId,
+      wf.bom_revision_id as bomRevisionId, wf.bom_revision_no as bomRevisionNo,
+      (SELECT i.id FROM inventory_items i WHERE i.warehouse_id = q.target_warehouse_id AND i.item_name = q.item_name AND i.lot_number = q.lot_number LIMIT 1) as sourceInventoryItemId,
+      COALESCE((SELECT i.current_qty FROM inventory_items i WHERE i.warehouse_id = q.target_warehouse_id AND i.item_name = q.item_name AND i.lot_number = q.lot_number LIMIT 1), 0) as currentQty,
+      q.quantity - COALESCE((SELECT SUM(pb.packed_qty + pb.scrap_qty) FROM packaging_batches pb WHERE pb.source_release_id = q.id), 0) as remainingReleaseQty
+      FROM quality_releases q JOIN warehouses w ON w.id = q.target_warehouse_id
+      JOIN workflow_records wf ON wf.id = q.source_record_id
+      WHERE q.id = ? AND q.source_type = 'production' AND q.status = 'received' AND w.code = 'WH-PACK' LIMIT 1`)
+      .bind(sourceReleaseId).first<{ id: string; releaseNo: string; sourceWorkflowRecordId: string; productName: string; quantity: number; sourceLot: string; warehouseId: string; bomRevisionId: string; bomRevisionNo: number; sourceInventoryItemId: string; currentQty: number; remainingReleaseQty: number }>();
+    const inputQty = packedQty + scrapQty;
+    if (!source?.sourceInventoryItemId || inputQty > Number(source.currentQty) || inputQty > Number(source.remainingReleaseQty)) return Response.json({ error: "موجودی یا مانده بچ مونتاژ برای این تعداد بسته‌بندی کافی نیست." }, { status: 400 });
+    const finalWarehouse = await d1.prepare("SELECT id FROM warehouses WHERE code = 'WH-FIN' AND is_active = 1 LIMIT 1").first<{ id: string }>();
+    if (!finalWarehouse) return Response.json({ error: "انبار محصول نهایی فعال تعریف نشده است." }, { status: 400 });
+    const scrapWarehouse = await d1.prepare("SELECT id FROM warehouses WHERE code = 'WH-SCRAP' AND is_active = 1 LIMIT 1").first<{ id: string }>();
+    const bomLines = await d1.prepare("SELECT id, section, item_name as itemName, item_code as itemCode, unit FROM bom_lines WHERE bom_revision_id = ?").bind(source.bomRevisionId).all<{ id: string; section: string; itemName: string; itemCode: string; unit: string }>();
+    const requiredPackagingLines = bomLines.results.filter(isPackagingBomLine);
+    if (!requiredPackagingLines.length) return Response.json({ error: "برای BOM این محصول هیچ قلم بسته‌بندی تعریف نشده است." }, { status: 400 });
+    const bomById = new Map(bomLines.results.map((line) => [line.id, line]));
+    const selected: Array<{ bom: { id: string; section: string; itemName: string; itemCode: string; unit: string }; item: { id: string; itemName: string; unit: string; lotNumber: string; currentQty: number }; quantity: number }> = [];
+    for (const input of inputConsumptions) {
+      const bom = bomById.get(String(input.bomLineId || ""));
+      const quantity = amount(input.quantity);
+      if (!bom || !isPackagingBomLine(bom) || quantity <= 0) continue;
+      const item = await d1.prepare(`SELECT i.id, i.item_name as itemName, i.unit, i.lot_number as lotNumber, i.current_qty as currentQty
+        FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id
+        WHERE i.id = ? AND i.warehouse_id = ? AND w.code = 'WH-PACK'`).bind(String(input.inventoryItemId || ""), source.warehouseId)
+        .first<{ id: string; itemName: string; unit: string; lotNumber: string; currentQty: number }>();
+      if (!item || item.id === source.sourceInventoryItemId || quantity > Number(item.currentQty)) return Response.json({ error: `موجودی قلم بسته‌بندی «${bom.itemName}» کافی یا معتبر نیست.` }, { status: 400 });
+      selected.push({ bom, item, quantity });
+    }
+    if (!selected.length) return Response.json({ error: "حداقل یک قلم بسته‌بندی معتبر ثبت کنید." }, { status: 400 });
+    const selectedIds = new Set(selected.map((row) => row.bom.id));
+    const missingLines = requiredPackagingLines.filter((line) => !selectedIds.has(line.id));
+    if (missingLines.length) return Response.json({ error: `قلم بسته‌بندی «${missingLines[0].itemName}» باید به موجودی واقعی متصل و مقدار مصرف آن ثبت شود.` }, { status: 400 });
+    const id = `PKB-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
+    const batchNo = `PK-${String(Date.now()).slice(-9)}`;
+    const statements: D1PreparedStatement[] = [
+      d1.prepare(`INSERT INTO packaging_batches (id, batch_no, source_release_id, source_workflow_record_id,
+        source_inventory_item_id, product_name, bom_revision_id, bom_revision_no, source_lot, final_lot,
+        packed_qty, scrap_qty, packaging_date, notes, created_by_user_id, created_by_name)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .bind(id, batchNo, source.id, source.sourceWorkflowRecordId, source.sourceInventoryItemId, source.productName,
+          source.bomRevisionId, source.bomRevisionNo, source.sourceLot, finalLot, packedQty, scrapQty, packagingDate,
+          String(payload.notes || "").trim(), user.id, user.displayName),
+      d1.prepare("UPDATE inventory_items SET current_qty = current_qty - ?, last_movement_at = ? WHERE id = ?").bind(inputQty, packagingDate, source.sourceInventoryItemId),
+      d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit,
+        quantity, lot_number, movement_date, requester_name, deliverer_user_id, deliverer_name,
+        keeper_user_id, keeper_name, reference_no, notes, created_by_user_id, created_by_name)
+        VALUES (?, 'out', ?, ?, ?, 'عدد', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .bind(`MOV-${crypto.randomUUID()}`, source.warehouseId, source.sourceInventoryItemId, source.productName, inputQty,
+          source.sourceLot, packagingDate, user.displayName, user.id, user.displayName, user.id, user.displayName,
+          batchNo, "مصرف محصول مونتاژشده در بسته‌بندی", user.id, user.displayName),
+      d1.prepare(`INSERT INTO quality_releases (id, release_no, source_type, source_record_id, target_warehouse_id,
+        item_name, unit, quantity, lot_number, created_by_user_id, created_by_name)
+        VALUES (?, ?, 'packaging', ?, ?, ?, 'عدد', ?, ?, ?, ?)`)
+        .bind(`QRL-${crypto.randomUUID()}`, `QC-${String(Date.now()).slice(-8)}-P`, id, finalWarehouse.id,
+          source.productName, packedQty, finalLot, user.id, user.displayName),
+    ];
+    for (const row of selected) {
+      statements.push(
+        d1.prepare("UPDATE inventory_items SET current_qty = current_qty - ?, last_movement_at = ? WHERE id = ?").bind(row.quantity, packagingDate, row.item.id),
+        d1.prepare(`INSERT INTO packaging_consumptions (id, packaging_batch_id, bom_line_id, inventory_item_id,
+          item_name, lot_number, unit, quantity) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+          .bind(`PKC-${crypto.randomUUID()}`, id, row.bom.id, row.item.id, row.item.itemName, row.item.lotNumber, row.item.unit, row.quantity),
+        d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit,
+          quantity, lot_number, movement_date, requester_name, deliverer_user_id, deliverer_name,
+          keeper_user_id, keeper_name, reference_no, notes, created_by_user_id, created_by_name)
+          VALUES (?, 'out', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          .bind(`MOV-${crypto.randomUUID()}`, source.warehouseId, row.item.id, row.item.itemName, row.item.unit, row.quantity,
+            row.item.lotNumber, packagingDate, user.displayName, user.id, user.displayName, user.id, user.displayName,
+            batchNo, `مصرف بسته‌بندی برای ${source.productName}`, user.id, user.displayName),
+      );
+    }
+    if (scrapQty > 0 && scrapWarehouse) statements.push(d1.prepare(`INSERT INTO quality_releases (id, release_no,
+      source_type, source_record_id, target_warehouse_id, item_name, unit, quantity, lot_number,
+      created_by_user_id, created_by_name) VALUES (?, ?, 'packaging_scrap', ?, ?, ?, 'عدد', ?, ?, ?, ?)`)
+      .bind(`QRL-${crypto.randomUUID()}`, `QC-${String(Date.now()).slice(-8)}-S`, id, scrapWarehouse.id,
+        `${source.productName} - ضایعات بسته‌بندی`, scrapQty, finalLot, user.id, user.displayName));
+    await d1.batch(statements);
+    return Response.json(await loadData(d1), { status: 201 });
+  } catch (error) {
+    const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
+    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : error instanceof Error ? error.message : "ثبت بچ بسته‌بندی انجام نشد." }, { status });
+  }
+}
