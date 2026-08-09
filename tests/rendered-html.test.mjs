@@ -140,3 +140,32 @@ test("traces a finished-product Lot back through QC, assembly, injection, and ma
   assert.match(route, /w\.code = 'WH-FIN'/);
   assert.match(route, /sterile_dispatches/);
 });
+
+test("uses product-specific QC templates to gate warehouse receipt", async () => {
+  const [page, qcRoute, qualityRoute, schema, migration] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/qc-inspections/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/quality-releases/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
+    readFile(new URL("../drizzle/0026_windy_nebula.sql", import.meta.url), "utf8"),
+  ]);
+  assert.match(page, /کنترل کیفیت تخصصی/);
+  assert.match(page, /چاپ \/ ذخیره PDF/);
+  assert.match(qcRoute, /QCT-TROCAR-FINAL-10/);
+  assert.match(qcRoute, /QCT-TROCAR-FINAL-12/);
+  assert.match(qcRoute, /min_value as minValue/);
+  assert.match(qcRoute, /UPDATE quality_releases SET status/);
+  assert.match(qualityRoute, /تکمیل فرم کنترل کیفیت تخصصی/);
+  assert.match(schema, /qcInspectionResults/);
+  assert.match(migration, /CREATE TABLE `qc_inspections`/);
+});
+
+test("keeps incomplete product families in the master catalog without inventing BOM lines", async () => {
+  const catalog = await readFile(new URL("../app/api/catalog/route.ts", import.meta.url), "utf8");
+  assert.match(catalog, /HMC-M/);
+  assert.match(catalog, /HMC-L/);
+  assert.match(catalog, /HMC-XL/);
+  assert.match(catalog, /STP-60P/);
+  assert.match(catalog, /pendingMasterProducts/);
+  assert.match(catalog, /'needs_source'/);
+});

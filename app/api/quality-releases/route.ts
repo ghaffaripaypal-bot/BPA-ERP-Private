@@ -20,6 +20,13 @@ async function ensureSchema() {
       created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_quality_releases_status_created ON quality_releases(status, created_at DESC)"),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS qc_inspections (
+      id TEXT PRIMARY KEY NOT NULL, inspection_no TEXT NOT NULL UNIQUE, template_id TEXT NOT NULL, template_name TEXT NOT NULL,
+      stage TEXT NOT NULL, source_release_id TEXT NOT NULL DEFAULT '', product_name TEXT NOT NULL, lot_number TEXT NOT NULL DEFAULT '',
+      supplier_name TEXT NOT NULL DEFAULT '', received_qty REAL NOT NULL DEFAULT 0, sample_size INTEGER NOT NULL DEFAULT 0,
+      accepted_qty REAL NOT NULL DEFAULT 0, rejected_qty REAL NOT NULL DEFAULT 0, result TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '',
+      inspected_by_user_id TEXT NOT NULL, inspected_by_name TEXT NOT NULL, inspected_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
     d1.prepare(`CREATE TABLE IF NOT EXISTS inventory_items (
       id TEXT PRIMARY KEY NOT NULL, warehouse_id TEXT NOT NULL, item_name TEXT NOT NULL, barcode TEXT NOT NULL DEFAULT '',
       item_category TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT 'عدد', supplier TEXT NOT NULL DEFAULT '', lot_number TEXT NOT NULL DEFAULT '',
@@ -66,6 +73,9 @@ export async function POST(request: Request) {
     const current = id ? await d1.prepare(`${fields} WHERE q.id = ?`).bind(id).first<{ id: string; releaseNo: string; status: string; targetWarehouseId: string; targetKeeperUserId: string; itemName: string; unit: string; quantity: number; lotNumber: string; createdByUserId: string; createdByName: string }>() : null;
     if (!current) return Response.json({ error: "بچ کنترل کیفیت پیدا نشد." }, { status: 404 });
     if (action === "approve" || action === "reject") {
+      const inspection = await d1.prepare("SELECT result FROM qc_inspections WHERE source_release_id = ? ORDER BY inspected_at DESC LIMIT 1").bind(id).first<{ result: string }>();
+      if (!inspection) return Response.json({ error: "تأیید یا رد بچ فقط با تکمیل فرم کنترل کیفیت تخصصی انجام می‌شود." }, { status: 400 });
+      if ((action === "approve") !== (inspection.result === "pass")) return Response.json({ error: "عملیات با نتیجه آخرین بازرسی تخصصی QC تطابق ندارد." }, { status: 400 });
       if (!user.roleTitle.includes("QC")) return Response.json({ error: "تأیید یا رد این بچ فقط برای کاربران QC فعال است." }, { status: 403 });
       if (current.status !== "pending_qc") return Response.json({ error: "این بچ قبلاً توسط QC تعیین تکلیف شده است." }, { status: 400 });
       if (action === "reject" && !comment) return Response.json({ error: "علت رد QC را در توضیحات ثبت کنید." }, { status: 400 });

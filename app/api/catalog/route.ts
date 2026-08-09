@@ -14,6 +14,16 @@ const seedProducts: SeedProduct[] = [
   ...[5, 10, 12].map((size) => ({ code: `BPO-${size}`, name: `تروکار ${size} اپتیک`, variant: "اپتیک" })),
 ];
 
+const pendingMasterProducts = [
+  { code: "BPO-5", name: "تروکار 5 اپتیک", family: "تروکار", variant: "اپتیک" },
+  { code: "BPO-10", name: "تروکار 10 اپتیک", family: "تروکار", variant: "اپتیک" },
+  { code: "BPO-12", name: "تروکار 12 اپتیک", family: "تروکار", variant: "اپتیک" },
+  { code: "HMC-M", name: "هموکلیپس Medium", family: "هموکلیپس", variant: "Medium" },
+  { code: "HMC-L", name: "هموکلیپس Large", family: "هموکلیپس", variant: "Large" },
+  { code: "HMC-XL", name: "هموکلیپس XLarge", family: "هموکلیپس", variant: "XLarge" },
+  { code: "STP-60P", name: "استپلر 60P", family: "استپلر", variant: "60P" },
+] as const;
+
 const isManager = (roleTitle: string) => roleTitle.includes("مدیر تولید");
 const asText = (payload: Record<string, unknown>, key: string) => String(payload[key] ?? "").trim();
 
@@ -41,6 +51,12 @@ async function ensureSchema() {
         await d1.batch(source.lines.map(([section, itemName, itemCode, quantity], index) => d1.prepare("INSERT INTO bom_lines (id, bom_revision_id, section, item_name, item_code, quantity, unit) VALUES (?, ?, ?, ?, ?, ?, '')").bind(`LINE-${source.code}-${index + 1}`, revisionId, section, itemName, itemCode, quantity)));
       }
     }
+  }
+  for (const product of pendingMasterProducts) {
+    await d1.prepare(`INSERT OR IGNORE INTO products
+      (id, code, name, family, variant, bom_status, created_by_user_id)
+      VALUES (?, ?, ?, ?, ?, 'needs_source', 'system')`)
+      .bind(`PRD-${product.code}`, product.code, product.name, product.family, product.variant).run();
   }
   return d1;
 }

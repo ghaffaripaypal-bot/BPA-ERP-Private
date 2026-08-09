@@ -437,6 +437,74 @@ export const qualityReleases = sqliteTable("quality_releases", {
   index("idx_quality_releases_status_created").on(table.status, table.createdAt),
 ]);
 
+export const qcTemplates = sqliteTable("qc_templates", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  stage: text("stage").notNull(),
+  productPattern: text("product_pattern").notNull().default("*"),
+  sourceType: text("source_type").notNull().default(""),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  createdByUserId: text("created_by_user_id").notNull().default("system"),
+  createdByName: text("created_by_name").notNull().default("سیستم"),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_qc_templates_stage_active").on(table.stage, table.isActive),
+]);
+
+export const qcTemplateItems = sqliteTable("qc_template_items", {
+  id: text("id").primaryKey(),
+  templateId: text("template_id").notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  category: text("category").notNull().default(""),
+  criterion: text("criterion").notNull(),
+  specification: text("specification").notNull().default(""),
+  resultType: text("result_type").notNull().default("pass_fail"),
+  optionsJson: text("options_json").notNull().default("[]"),
+  minValue: real("min_value"),
+  maxValue: real("max_value"),
+  unit: text("unit").notNull().default(""),
+  isRequired: integer("is_required", { mode: "boolean" }).notNull().default(true),
+}, (table) => [
+  index("idx_qc_template_items_template_sort").on(table.templateId, table.sortOrder),
+]);
+
+export const qcInspections = sqliteTable("qc_inspections", {
+  id: text("id").primaryKey(),
+  inspectionNo: text("inspection_no").notNull().unique(),
+  templateId: text("template_id").notNull(),
+  templateName: text("template_name").notNull(),
+  stage: text("stage").notNull(),
+  sourceReleaseId: text("source_release_id").notNull().default(""),
+  productName: text("product_name").notNull(),
+  lotNumber: text("lot_number").notNull().default(""),
+  supplierName: text("supplier_name").notNull().default(""),
+  receivedQty: real("received_qty").notNull().default(0),
+  sampleSize: integer("sample_size").notNull().default(0),
+  acceptedQty: real("accepted_qty").notNull().default(0),
+  rejectedQty: real("rejected_qty").notNull().default(0),
+  result: text("result").notNull(),
+  notes: text("notes").notNull().default(""),
+  inspectedByUserId: text("inspected_by_user_id").notNull(),
+  inspectedByName: text("inspected_by_name").notNull(),
+  inspectedAt: text("inspected_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_qc_inspections_release_created").on(table.sourceReleaseId, table.inspectedAt),
+  index("idx_qc_inspections_lot_created").on(table.lotNumber, table.inspectedAt),
+]);
+
+export const qcInspectionResults = sqliteTable("qc_inspection_results", {
+  id: text("id").primaryKey(),
+  inspectionId: text("inspection_id").notNull(),
+  templateItemId: text("template_item_id").notNull(),
+  criterion: text("criterion").notNull(),
+  specification: text("specification").notNull().default(""),
+  resultValue: text("result_value").notNull().default(""),
+  status: text("status").notNull(),
+  notes: text("notes").notNull().default(""),
+}, (table) => [
+  index("idx_qc_inspection_results_inspection").on(table.inspectionId),
+]);
+
 export const userNotifications = sqliteTable("user_notifications", {
   id: text("id").primaryKey(),
   dedupeKey: text("dedupe_key").notNull().unique(),
