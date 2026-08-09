@@ -3,7 +3,7 @@
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 
-type View = "dashboard" | "module" | "plan" | "work-orders" | "progress" | "injection-plan" | "bom" | "material-needs" | "warehouse" | "cleanroom-requests" | "packaging" | "sterile-dispatch" | "transfer" | "purchase" | "forms" | "reports" | "performance" | "admin" | "profile";
+type View = "dashboard" | "module" | "plan" | "work-orders" | "progress" | "injection-plan" | "bom" | "material-needs" | "warehouse" | "cleanroom-requests" | "packaging" | "sterile-dispatch" | "transfer" | "purchase" | "forms" | "reports" | "lot-traceability" | "performance" | "admin" | "profile";
 
 type ModuleRecord = {
   id: string;
@@ -85,6 +85,8 @@ type PackagingSource = { id: string; releaseNo: string; sourceWorkflowRecordId: 
 type PackagingConsumption = { id: string; packagingBatchId: string; bomLineId: string; inventoryItemId: string; itemName: string; lotNumber: string; unit: string; quantity: number };
 type PackagingBatch = { id: string; batchNo: string; sourceReleaseId: string; productName: string; bomRevisionId: string; bomRevisionNo: number; sourceLot: string; finalLot: string; packedQty: number; scrapQty: number; packagingDate: string; status: string; notes: string; createdByName: string; createdAt: string; consumptions: PackagingConsumption[] };
 type SterileDispatch = { id: string; dispatchNo: string; warehouseId: string; inventoryItemId: string; itemName: string; unit: string; quantity: number; lotNumber: string; dispatchDate: string; dispatchTime: string; destinationName: string; waybillNo: string; recipientName: string; driverName: string; vehiclePlate: string; notes: string; status: string; createdByName: string; createdAt: string };
+type LotTraceEvent = { id: string; stage: string; title: string; date: string; detail: string; user: string; quantity: number; unit: string; lot: string; rank: number };
+type LotTrace = { requestedLot: string; relatedLots: string[]; productName: string; events: LotTraceEvent[]; inputs: { injectionMaterials: Array<{ itemName: string; lotNumber: string }>; assemblyParts: Array<{ itemName: string; lotNumber: string; quantity: number; unit: string }>; packagingMaterials: Array<{ itemName: string; lotNumber: string; quantity: number; unit: string }> }; totals: { packed: number; finishedStock: number; dispatched: number } };
 
 type WorkflowRecord = {
   id: string;
@@ -140,6 +142,7 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
   { id: "material-needs", label: "کسری مواد و خرید", icon: "!", group: "کالا و انبار" },
   { id: "purchase", label: "خرید و تدارکات", icon: "▤", group: "تدارکات" },
   { id: "reports", label: "گزارش‌ها", icon: "↗", group: "گزارش و مدیریت" },
+  { id: "lot-traceability", label: "ردیابی Lot", icon: "⌕", group: "گزارش و مدیریت" },
   { id: "performance", label: "عملکرد پرسنل", icon: "◷", group: "گزارش و مدیریت" },
   { id: "admin", label: "کاربران و دسترسی", icon: "⚙", group: "گزارش و مدیریت" },
 ];
@@ -147,7 +150,7 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
 function roleVisibleViews(roleTitle: string): Set<View> {
   const base: View[] = ["dashboard"];
   if (roleTitle.includes("مدیر تولید")) return new Set([...navItems.map((item) => item.id), "profile"].filter((view) => !["forms", "module"].includes(view)) as View[]);
-  if (/سرپرست تولید|کمک.?سرپرست تولید/.test(roleTitle)) return new Set([...base, "module", "plan", "work-orders", "progress", "forms", "bom", "material-needs", "cleanroom-requests", "transfer", "reports", "performance", "profile"]);
+  if (/سرپرست تولید|کمک.?سرپرست تولید/.test(roleTitle)) return new Set([...base, "module", "plan", "work-orders", "progress", "forms", "bom", "material-needs", "cleanroom-requests", "transfer", "reports", "lot-traceability", "performance", "profile"]);
   if (roleTitle.includes("تزریق")) return new Set([...base, "injection-plan", "forms", "profile"]);
   if (roleTitle.includes("QC")) return new Set([...base, "forms", "transfer", "profile"]);
   if (roleTitle.includes("سرپرست انبارها")) return new Set([...base, "warehouse", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "material-needs", "purchase", "profile"]);
@@ -1562,6 +1565,52 @@ function PerformanceReviewView({ records, currentUser, onChanged }: { records: M
   </section>;
 }
 
+function LotTraceabilityView() {
+  const [query, setQuery] = useState("");
+  const [recentLots, setRecentLots] = useState<Array<{ lot: string; lastDate: string }>>([]);
+  const [trace, setTrace] = useState<LotTrace | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const load = useCallback(async (lot = "") => {
+    setLoading(true); setError("");
+    try {
+      const response = await fetch(`/api/lot-traceability${lot ? `?lot=${encodeURIComponent(lot)}` : ""}`, { cache: "no-store" });
+      const data = await response.json() as { recentLots?: Array<{ lot: string; lastDate: string }>; trace?: LotTrace | null; error?: string };
+      if (!response.ok) throw new Error(data.error || "گزارش Lot دریافت نشد.");
+      setRecentLots(data.recentLots ?? []); setTrace(data.trace ?? null);
+    } catch (loadError) { setError(loadError instanceof Error ? loadError.message : "گزارش Lot دریافت نشد."); }
+    finally { setLoading(false); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  const search = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); if (query.trim()) await load(query.trim()); };
+  const exportExcel = () => {
+    if (!trace) return;
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(trace.events.map((event) => ({ مرحله: event.stage, تاریخ: event.date, شرح: event.title, جزئیات: event.detail, کاربر: event.user, تعداد: event.quantity, واحد: event.unit, Lot: event.lot }))), "مسیر Lot");
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet([
+      ...trace.inputs.injectionMaterials.map((row) => ({ گروه: "مواد تزریق", قلم: row.itemName, Lot: row.lotNumber, مقدار: "", واحد: "" })),
+      ...trace.inputs.assemblyParts.map((row) => ({ گروه: "قطعات مونتاژ", قلم: row.itemName, Lot: row.lotNumber, مقدار: row.quantity, واحد: row.unit })),
+      ...trace.inputs.packagingMaterials.map((row) => ({ گروه: "اقلام بسته‌بندی", قلم: row.itemName, Lot: row.lotNumber, مقدار: row.quantity, واحد: row.unit })),
+    ]), "مواد و قطعات");
+    XLSX.writeFile(workbook, `BPA-Lot-${trace.requestedLot}.xlsx`);
+  };
+  const inputRows = trace ? [
+    ...trace.inputs.injectionMaterials.map((row) => ({ group: "مواد تزریق", ...row, quantity: 0, unit: "" })),
+    ...trace.inputs.assemblyParts.map((row) => ({ group: "قطعات مونتاژ", ...row })),
+    ...trace.inputs.packagingMaterials.map((row) => ({ group: "اقلام بسته‌بندی", ...row })),
+  ] : [];
+  return <section>
+    <div className="welcome-row compact"><div><p className="eyebrow">شناسنامه کامل ساخت تا خروج</p><h1>ردیابی یکپارچه Lot</h1><p className="muted">Lot محصول را جستجو کنید تا برنامه، تزریق، مونتاژ، QC، بسته‌بندی، موجودی نهایی و خروج از کارخانه یکجا نمایش داده شود.</p></div>{trace && <button type="button" className="secondary" onClick={exportExcel}>خروجی Excel</button>}</div>
+    <form className="panel report-product-filter" onSubmit={search}><label>شماره Lot<input value={query} onChange={(event) => setQuery(event.target.value)} list="recent-lots" placeholder="Lot محصول یا بچ مونتاژ" required /><datalist id="recent-lots">{recentLots.map((row) => <option key={row.lot} value={row.lot} />)}</datalist></label><button className="primary" disabled={loading}>{loading ? "در حال ردیابی…" : "جستجوی Lot"}</button><small>آخرین Lotها: {recentLots.slice(0, 6).map((row) => row.lot).join("، ") || "هنوز Lot ثبت نشده است."}</small></form>
+    {error && <div className="form-error">{error}</div>}
+    {trace && <>
+      <div className="report-kpis"><article className="panel"><span>محصول</span><strong>{trace.productName}</strong><small>{trace.relatedLots.length > 1 ? `Lotهای متصل: ${trace.relatedLots.join(" ← ")}` : `Lot: ${trace.requestedLot}`}</small></article><article className="panel"><span>بسته‌بندی‌شده</span><strong>{formatNumber(trace.totals.packed)}</strong><small>عدد ثبت‌شده برای Lot</small></article><article className="panel"><span>موجودی محصول نهایی</span><strong>{formatNumber(trace.totals.finishedStock)}</strong><small>موجودی فعلی همین Lot</small></article><article className="panel"><span>خارج‌شده از کارخانه</span><strong>{formatNumber(trace.totals.dispatched)}</strong><small>ارسال برای استریل</small></article></div>
+      <article className="panel table-panel"><div className="panel-head"><div><h3>مسیر گردش Lot</h3><p>رویدادها بر اساس مرحله واقعی کارخانه مرتب شده‌اند.</p></div><span className="badge blue">{formatNumber(trace.events.length)} رویداد</span></div><div className="responsive-table"><table><thead><tr><th>مرحله</th><th>تاریخ</th><th>سند / شرح</th><th>تعداد</th><th>Lot</th><th>کاربر</th></tr></thead><tbody>{trace.events.length ? trace.events.map((event) => <tr key={event.id}><td><span className="status active">{event.stage}</span></td><td>{normalizeJalaliDate(event.date)}</td><td><b>{event.title}</b><small className="table-subline">{event.detail}</small></td><td>{formatNumber(event.quantity)} {event.unit}</td><td>{event.lot || "—"}</td><td>{event.user || "—"}</td></tr>) : <tr><td colSpan={6} className="empty-cell">برای این Lot رویداد متصلی پیدا نشد.</td></tr>}</tbody></table></div></article>
+      <article className="panel table-panel"><div className="panel-head"><div><h3>مواد و قطعات مصرف‌شده</h3><p>ردیابی رو به عقب مواد تزریق، قطعات مونتاژ و اقلام بسته‌بندی.</p></div><span className="badge amber">{formatNumber(inputRows.length)} قلم</span></div><div className="responsive-table"><table><thead><tr><th>گروه</th><th>قلم</th><th>Lot ورودی</th><th>مقدار مصرف</th></tr></thead><tbody>{inputRows.length ? inputRows.map((row, index) => <tr key={`${row.group}-${row.itemName}-${row.lotNumber}-${index}`}><td>{row.group}</td><td><b>{row.itemName || "—"}</b></td><td>{row.lotNumber || "ثبت نشده"}</td><td>{row.quantity ? `${formatNumber(row.quantity)} ${row.unit}` : "—"}</td></tr>) : <tr><td colSpan={4} className="empty-cell">برای این Lot هنوز جزئیات مصرف متصل ثبت نشده است.</td></tr>}</tbody></table></div></article>
+    </>}
+  </section>;
+}
+
 function ReportsView({ records, plans, workflowRecords, items, movements, purchaseRequests, corrections, currentUser, onPlansChanged }: { records: ModuleRecord[]; plans: ProductionPlanRecord[]; workflowRecords: WorkflowRecord[]; items: InventoryItem[]; movements: InventoryMovement[]; purchaseRequests: PurchaseRequest[]; corrections: FormCorrection[]; currentUser: FactoryUser; onPlansChanged: () => Promise<void> }) {
   const [reportProduct, setReportProduct] = useState("");
   const reportProducts = Array.from(new Set([...plans.map((plan) => plan.productName), ...records.map((record) => record.productName), ...workflowRecords.map((record) => record.productName)].filter(Boolean))).sort((a, b) => a.localeCompare(b, "fa"));
@@ -1880,6 +1929,7 @@ export default function Home() {
     purchase: <PurchaseView currentUser={currentUser} warehouses={warehouses} requests={purchaseRequests} history={purchaseHistory} onChanged={async () => { await Promise.all([refreshPurchaseRequests(), refreshWarehouses(), refreshNotifications()]); }} />,
     forms: <FormsView plans={plans} productionOrders={productionOrders} cleanroomRequests={cleanroomRequests} currentUser={currentUser} records={workflowRecords} products={catalogProducts} revisions={bomRevisions} warehouses={warehouses} items={inventoryItems} onChanged={async () => { await Promise.all([refreshWorkflowRecords(), refreshProductionOrders(), refreshCleanroomRequests(), refreshQualityReleases(), refreshWarehouses(), refreshNotifications()]); }} />,
     reports: <ReportsView records={records} plans={plans} workflowRecords={workflowRecords} items={inventoryItems} movements={inventoryMovements} purchaseRequests={purchaseRequests} corrections={formCorrections} currentUser={currentUser} onPlansChanged={refreshPlans} />,
+    "lot-traceability": <LotTraceabilityView />,
     performance: <PerformanceReviewView records={records} currentUser={currentUser} onChanged={refreshRecords} />,
     admin: <UserAdminView users={users} onChanged={setUsers} />,
     profile: <ProfileView currentUser={currentUser} onChanged={setCurrentUser} />,

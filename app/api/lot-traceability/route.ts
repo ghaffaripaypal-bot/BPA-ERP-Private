@@ -1,0 +1,123 @@
+import { getD1 } from "../../../db";
+import { isProductionManager, requireSessionUser } from "../../../db/auth";
+
+type TraceEvent = { id: string; stage: string; title: string; date: string; detail: string; user: string; quantity: number; unit: string; lot: string; rank: number };
+
+function placeholders(values: string[]) {
+  return values.map(() => "?").join(", ");
+}
+
+export async function GET(request: Request) {
+  try {
+    const user = await requireSessionUser(request);
+    if (!isProductionManager(user) && !user.roleTitle.includes("سرپرست تولید")) {
+      return Response.json({ error: "گزارش ردیابی Lot فقط برای مدیر و سرپرست تولید فعال است." }, { status: 403 });
+    }
+    const d1 = getD1();
+    const url = new URL(request.url);
+    const requestedLot = String(url.searchParams.get("lot") || "").trim();
+    const recent = await d1.prepare(`SELECT lot, MAX(lastDate) as lastDate FROM (
+      SELECT lot_number as lot, created_at as lastDate FROM quality_releases WHERE lot_number <> ''
+      UNION ALL SELECT final_lot as lot, created_at as lastDate FROM packaging_batches WHERE final_lot <> ''
+      UNION ALL SELECT lot_number as lot, created_at as lastDate FROM sterile_dispatches WHERE lot_number <> ''
+    ) GROUP BY lot ORDER BY lastDate DESC LIMIT 40`).all<{ lot: string; lastDate: string }>();
+    if (!requestedLot) return Response.json({ recentLots: recent.results, trace: null });
+
+    const directlyRelated = await d1.prepare(`SELECT id, batch_no as batchNo, source_workflow_record_id as sourceWorkflowRecordId,
+      product_name as productName, bom_revision_no as bomRevisionNo, source_lot as sourceLot, final_lot as finalLot,
+      packed_qty as packedQty, scrap_qty as scrapQty, packaging_date as packagingDate, created_by_name as createdByName,
+      created_at as createdAt FROM packaging_batches WHERE source_lot = ? OR final_lot = ? ORDER BY created_at`)
+      .bind(requestedLot, requestedLot).all<Record<string, unknown>>();
+    const relatedLots = new Set<string>([requestedLot]);
+    for (const row of directlyRelated.results) { relatedLots.add(String(row.sourceLot)); relatedLots.add(String(row.finalLot)); }
+    const lots = [...relatedLots].filter(Boolean);
+    const marks = placeholders(lots);
+    const [plans, releases, movements, dispatches, finishedItems] = await Promise.all([
+      d1.prepare(`SELECT id, plan_code as planCode, product_name as productName, bom_revision_no as bomRevisionNo,
+        target_count as targetCount, start_date as startDate, due_date as dueDate, lot_number as lotNumber,
+        status, created_by_name as createdByName, created_at as createdAt FROM production_plans
+        WHERE lot_number IN (${marks}) ORDER BY created_at`).bind(...lots).all<Record<string, unknown>>(),
+      d1.prepare(`SELECT id, release_no as releaseNo, source_type as sourceType, source_record_id as sourceRecordId,
+        item_name as itemName, unit, quantity, lot_number as lotNumber, status, qc_by_name as qcByName,
+        qc_comment as qcComment, qc_at as qcAt, received_by_name as receivedByName, received_at as receivedAt,
+        created_by_name as createdByName, created_at as createdAt FROM quality_releases
+        WHERE lot_number IN (${marks}) ORDER BY created_at`).bind(...lots).all<Record<string, unknown>>(),
+      d1.prepare(`SELECT id, movement_type as movementType, item_name as itemName, unit, quantity,
+        lot_number as lotNumber, movement_date as movementDate, reference_no as referenceNo, notes,
+        created_by_name as createdByName, created_at as createdAt FROM inventory_movements
+        WHERE lot_number IN (${marks}) ORDER BY created_at`).bind(...lots).all<Record<string, unknown>>(),
+      d1.prepare(`SELECT id, dispatch_no as dispatchNo, item_name as itemName, unit, quantity,
+        lot_number as lotNumber, dispatch_date as dispatchDate, dispatch_time as dispatchTime,
+        destination_name as destinationName, waybill_no as waybillNo, recipient_name as recipientName,
+        driver_name as driverName, vehicle_plate as vehiclePlate, created_by_name as createdByName,
+        created_at as createdAt FROM sterile_dispatches WHERE lot_number IN (${marks}) ORDER BY created_at`)
+        .bind(...lots).all<Record<string, unknown>>(),
+      d1.prepare(`SELECT i.current_qty as currentQty FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id
+        WHERE w.code = 'WH-FIN' AND i.lot_number IN (${marks})`).bind(...lots).all<{ currentQty: number }>(),
+    ]);
+
+    const workflowIds = [...new Set([
+      ...directlyRelated.results.map((row) => String(row.sourceWorkflowRecordId || "")),
+      ...releases.results.filter((row) => String(row.sourceType).startsWith("production") || String(row.sourceType).startsWith("injection")).map((row) => String(row.sourceRecordId || "")),
+    ].filter(Boolean))];
+    const workflows = workflowIds.length ? await d1.prepare(`SELECT id, form_type as formType, plan_id as planId,
+      plan_code as planCode, work_order_code as workOrderCode, product_name as productName,
+      bom_revision_no as bomRevisionNo, work_date as workDate, module_name as moduleName,
+      machine_code as machineCode, mold_code as moldCode, material_name as materialName,
+      material_lot as materialLot, total_count as totalCount, accepted_count as acceptedCount,
+      repaired_count as repairedCount, scrap_count as scrapCount, rejected_count as rejectedCount,
+      created_by_name as createdByName, created_at as createdAt FROM workflow_records
+      WHERE id IN (${placeholders(workflowIds)}) ORDER BY created_at`).bind(...workflowIds).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
+    const batchIds = directlyRelated.results.map((row) => String(row.id));
+    const packagingConsumptions = batchIds.length ? await d1.prepare(`SELECT packaging_batch_id as packagingBatchId,
+      item_name as itemName, lot_number as lotNumber, unit, quantity FROM packaging_consumptions
+      WHERE packaging_batch_id IN (${placeholders(batchIds)}) ORDER BY created_at`).bind(...batchIds).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
+    const assemblyConsumptions = workflowIds.length ? await d1.prepare(`SELECT a.workflow_record_id as workflowRecordId,
+      a.item_name as itemName, a.unit, a.quantity, l.lot_number as lotNumber
+      FROM assembly_consumptions a LEFT JOIN cleanroom_material_request_lines l ON l.id = a.request_line_id
+      WHERE a.workflow_record_id IN (${placeholders(workflowIds)}) ORDER BY a.created_at`).bind(...workflowIds).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
+    const componentLots = [...new Set(assemblyConsumptions.results.map((row) => String(row.lotNumber || "")).filter(Boolean))];
+    const componentReleases = componentLots.length ? await d1.prepare(`SELECT id, release_no as releaseNo,
+      source_type as sourceType, source_record_id as sourceRecordId, item_name as itemName, unit, quantity,
+      lot_number as lotNumber, status, qc_by_name as qcByName, qc_comment as qcComment, qc_at as qcAt,
+      received_by_name as receivedByName, received_at as receivedAt, created_by_name as createdByName,
+      created_at as createdAt FROM quality_releases WHERE lot_number IN (${placeholders(componentLots)})
+      ORDER BY created_at`).bind(...componentLots).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
+    const injectionWorkflowIds = [...new Set(componentReleases.results.filter((row) => String(row.sourceType).startsWith("injection")).map((row) => String(row.sourceRecordId || "")).filter(Boolean))];
+    const injectionWorkflows = injectionWorkflowIds.length ? await d1.prepare(`SELECT id, form_type as formType,
+      plan_id as planId, plan_code as planCode, work_order_code as workOrderCode, product_name as productName,
+      bom_revision_no as bomRevisionNo, work_date as workDate, module_name as moduleName,
+      machine_code as machineCode, mold_code as moldCode, material_name as materialName,
+      material_lot as materialLot, total_count as totalCount, accepted_count as acceptedCount,
+      repaired_count as repairedCount, scrap_count as scrapCount, rejected_count as rejectedCount,
+      created_by_name as createdByName, created_at as createdAt FROM workflow_records
+      WHERE id IN (${placeholders(injectionWorkflowIds)}) ORDER BY created_at`).bind(...injectionWorkflowIds).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
+    const allWorkflows = [...injectionWorkflows.results, ...workflows.results].filter((row, index, rows) => rows.findIndex((item) => item.id === row.id) === index);
+    const allReleases = [...componentReleases.results, ...releases.results].filter((row, index, rows) => rows.findIndex((item) => item.id === row.id) === index);
+
+    const events: TraceEvent[] = [];
+    for (const row of plans.results) events.push({ id: `plan-${row.id}`, stage: "برنامه", title: `${row.planCode} · ${row.productName}`, date: String(row.startDate), detail: `هدف ${row.targetCount} عدد · BOM ${row.bomRevisionNo} · وضعیت ${row.status}`, user: String(row.createdByName), quantity: Number(row.targetCount), unit: "عدد", lot: String(row.lotNumber), rank: 10 });
+    for (const row of allWorkflows) events.push({ id: `workflow-${row.id}`, stage: String(row.formType) === "injection" ? "تزریق" : "مونتاژ", title: `${row.workOrderCode || row.planCode} · ${row.productName}`, date: String(row.workDate), detail: `${row.moduleName || row.moldCode || "ثبت تولید"} · سالم ${row.acceptedCount} · تعمیری ${row.repairedCount} · ضایعات ${row.scrapCount}${row.materialLot ? ` · Lot ماده ${row.materialLot}` : ""}`, user: String(row.createdByName), quantity: Number(row.acceptedCount) + Number(row.repairedCount), unit: "عدد", lot: String(row.materialLot || requestedLot), rank: String(row.formType) === "injection" ? 20 : 40 });
+    for (const row of allReleases) events.push({ id: `qc-${row.id}`, stage: "QC و تحویل انبار", title: `${row.releaseNo} · ${row.itemName}`, date: String(row.qcAt || row.receivedAt || row.createdAt), detail: `وضعیت ${row.status}${row.qcByName ? ` · QC: ${row.qcByName}` : ""}${row.receivedByName ? ` · دریافت: ${row.receivedByName}` : ""}${row.qcComment ? ` · ${row.qcComment}` : ""}`, user: String(row.createdByName), quantity: Number(row.quantity), unit: String(row.unit), lot: String(row.lotNumber), rank: String(row.sourceType).startsWith("injection") ? 30 : String(row.sourceType).startsWith("packaging") ? 70 : 50 });
+    for (const row of directlyRelated.results) events.push({ id: `pack-${row.id}`, stage: "بسته‌بندی", title: `${row.batchNo} · ${row.productName}`, date: String(row.packagingDate), detail: `BOM ${row.bomRevisionNo} · Lot ${row.sourceLot} ← ورودی | خروجی → ${row.finalLot} · ضایعات ${row.scrapQty}`, user: String(row.createdByName), quantity: Number(row.packedQty), unit: "عدد", lot: String(row.finalLot), rank: 60 });
+    for (const row of dispatches.results) events.push({ id: `dispatch-${row.id}`, stage: "خروج از کارخانه", title: `${row.dispatchNo} · ${row.itemName}`, date: `${row.dispatchDate}${row.dispatchTime ? ` ${row.dispatchTime}` : ""}`, detail: `${row.destinationName} · تحویل ${row.recipientName}${row.waybillNo ? ` · بارنامه ${row.waybillNo}` : ""}${row.driverName ? ` · راننده ${row.driverName}` : ""}${row.vehiclePlate ? ` · پلاک ${row.vehiclePlate}` : ""}`, user: String(row.createdByName), quantity: Number(row.quantity), unit: String(row.unit), lot: String(row.lotNumber), rank: 90 });
+    events.sort((a, b) => a.rank - b.rank || a.date.localeCompare(b.date));
+    const productName = String(directlyRelated.results[0]?.productName || releases.results.find((row) => !String(row.itemName).includes("ضایعات"))?.itemName || plans.results[0]?.productName || "نامشخص");
+    return Response.json({ recentLots: recent.results, trace: {
+      requestedLot, relatedLots: lots, productName, events,
+      inputs: {
+        injectionMaterials: allWorkflows.filter((row) => row.materialLot).map((row) => ({ itemName: row.materialName, lotNumber: row.materialLot })),
+        assemblyParts: assemblyConsumptions.results,
+        packagingMaterials: packagingConsumptions.results,
+      },
+      totals: {
+        packed: directlyRelated.results.reduce((sum, row) => sum + Number(row.packedQty || 0), 0),
+        finishedStock: finishedItems.results.reduce((sum, row) => sum + Number(row.currentQty || 0), 0),
+        dispatched: dispatches.results.reduce((sum, row) => sum + Number(row.quantity || 0), 0),
+      },
+    } });
+  } catch (error) {
+    const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
+    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : error instanceof Error ? error.message : "گزارش ردیابی Lot ساخته نشد." }, { status });
+  }
+}

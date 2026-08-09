@@ -123,3 +123,20 @@ test("closes the factory workflow with finished-goods dispatch to sterilization"
   assert.match(schema, /sterileDispatches/);
   assert.match(migration, /CREATE TABLE `sterile_dispatches`/);
 });
+
+test("traces a finished-product Lot back through QC, assembly, injection, and materials", async () => {
+  const [page, route] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/lot-traceability/route.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(page, /ردیابی یکپارچه Lot/);
+  assert.match(page, /خروجی Excel/);
+  assert.match(page, /مواد و قطعات مصرف‌شده/);
+  assert.match(route, /source_lot = \? OR final_lot = \?/);
+  assert.match(route, /assembly_consumptions/);
+  assert.match(route, /packaging_consumptions/);
+  assert.match(route, /componentReleases/);
+  assert.match(route, /injectionWorkflows/);
+  assert.match(route, /w\.code = 'WH-FIN'/);
+  assert.match(route, /sterile_dispatches/);
+});
