@@ -134,13 +134,6 @@
       "when": 1786229508843,
       "tag": "0018_careless_hercules",
       "breakpoints": true
-    },
-    {
-      "idx": 19,
-      "version": "6",
-      "when": 1786237423587,
-      "tag": "0019_ambitious_champions",
-      "breakpoints": true
     }
   ]
 }
