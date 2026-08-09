@@ -43,12 +43,23 @@ async function ensureSchema() {
       received_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_purchase_requests_status_created ON purchase_requests(status, created_at DESC)"),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS purchase_request_history (
+      id TEXT PRIMARY KEY NOT NULL, purchase_request_id TEXT NOT NULL, request_no TEXT NOT NULL,
+      action TEXT NOT NULL, comment TEXT NOT NULL DEFAULT '', before_data TEXT NOT NULL DEFAULT '{}', after_data TEXT NOT NULL DEFAULT '{}',
+      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_purchase_history_request_created ON purchase_request_history(purchase_request_id, created_at DESC)"),
   ]);
   const purchaseColumns = await d1.prepare("PRAGMA table_info(purchase_requests)").all<{ name: string }>();
   if (!purchaseColumns.results.some((column) => column.name === "approval_comment")) {
     await d1.prepare("ALTER TABLE purchase_requests ADD COLUMN approval_comment TEXT NOT NULL DEFAULT ''").run();
   }
   return d1;
+}
+
+async function addHistory(d1: D1Database, requestId: string, requestNo: string, action: string, comment: string, before: unknown, after: unknown, user: { id: string; displayName: string }) {
+  await d1.prepare(`INSERT INTO purchase_request_history (id, purchase_request_id, request_no, action, comment, before_data, after_data, created_by_user_id, created_by_name)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(`PRH-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`, requestId, requestNo, action, comment, JSON.stringify(before ?? {}), JSON.stringify(after ?? {}), user.id, user.displayName).run();
 }
 
 const text = (payload: Record<string, unknown>, key: string) => String(payload[key] ?? "").trim();
@@ -77,7 +88,10 @@ export async function GET(request: Request) {
     await requireSessionUser(request);
     const d1 = await ensureSchema();
     const requests = await d1.prepare(`${selectFields} ORDER BY created_at DESC LIMIT 200`).all();
-    return Response.json({ requests: requests.results });
+    const history = await d1.prepare(`SELECT id, purchase_request_id as purchaseRequestId, request_no as requestNo, action, comment,
+      before_data as beforeData, after_data as afterData, created_by_name as createdByName, created_at as createdAt
+      FROM purchase_request_history ORDER BY created_at DESC LIMIT 300`).all();
+    return Response.json({ requests: requests.results, history: history.results });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json({ error: error instanceof Error ? error.message : "دریافت درخواست‌های خرید انجام نشد." }, { status: 500 });
@@ -99,6 +113,7 @@ export async function POST(request: Request) {
       await d1.prepare(`INSERT INTO purchase_requests (id, request_no, status, subject, warehouse_id, supplier_name, priority, items, notes, attachment_url, requested_by_user_id, requested_by_name)
         VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, requestNo, text(payload, "subject"), text(payload, "warehouseId"), text(payload, "supplierName"), text(payload, "priority") || "normal", JSON.stringify(items), text(payload, "notes"), text(payload, "attachmentUrl"), user.id, user.displayName).run();
       const purchaseRequest = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
+      await addHistory(d1, id, requestNo, "create", "ثبت درخواست خرید", {}, purchaseRequest, user);
       return Response.json({ purchaseRequest }, { status: 201 });
     }
     const id = text(payload, "id");
@@ -111,15 +126,21 @@ export async function POST(request: Request) {
       if (!text(payload, "subject") || !text(payload, "warehouseId") || !items.length) return Response.json({ error: "موضوع، انبار مقصد و حداقل یک قلم کالا الزامی است." }, { status: 400 });
       await d1.prepare("UPDATE purchase_requests SET subject = ?, warehouse_id = ?, supplier_name = ?, priority = ?, items = ?, notes = ? WHERE id = ?")
         .bind(text(payload, "subject"), text(payload, "warehouseId"), text(payload, "supplierName"), text(payload, "priority") || "normal", JSON.stringify(items), text(payload, "notes"), id).run();
+      const after = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
+      await addHistory(d1, id, current.requestNo, "edit", text(payload, "editComment") || "ویرایش درخواست پیش از تأیید", current, after, user);
     } else if (action === "approve" || action === "reject") {
       if (!isProductionManager(user)) return Response.json({ error: "تأیید یا رد خرید فقط برای مدیر تولید فعال است." }, { status: 403 });
       if (current.status !== "pending") return Response.json({ error: "این درخواست قبلاً تعیین تکلیف شده است." }, { status: 400 });
       const status = action === "approve" ? "approved" : "rejected";
       await d1.prepare("UPDATE purchase_requests SET status = ?, approval_comment = ?, approved_by_user_id = ?, approved_by_name = ?, approved_at = CURRENT_TIMESTAMP WHERE id = ?").bind(status, text(payload, "approvalComment"), user.id, user.displayName, id).run();
+      const after = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
+      await addHistory(d1, id, current.requestNo, action, text(payload, "approvalComment"), current, after, user);
     } else if (action === "mark-purchased") {
       if (!isPurchaser(user)) return Response.json({ error: "ثبت خرید فقط برای مسئول خرید فعال است." }, { status: 403 });
       if (current.status !== "approved") return Response.json({ error: "فقط درخواست تأییدشده قابل ثبت به‌عنوان خریداری‌شده است." }, { status: 400 });
       await d1.prepare("UPDATE purchase_requests SET status = 'purchased', buyer_user_id = ?, buyer_name = ?, purchased_at = CURRENT_TIMESTAMP WHERE id = ?").bind(user.id, user.displayName, id).run();
+      const after = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
+      await addHistory(d1, id, current.requestNo, "mark-purchased", "ثبت انجام خرید", current, after, user);
     } else if (action === "mark-received") {
       if (!canCreatePurchaseRequest(user)) return Response.json({ error: "ثبت رسید خرید فقط برای سرپرست انبارها فعال است." }, { status: 403 });
       if (current.status !== "purchased") return Response.json({ error: "فقط خرید انجام‌شده قابل تحویل به انبار است." }, { status: 400 });
@@ -150,6 +171,8 @@ export async function POST(request: Request) {
       }
       statements.push(d1.prepare("UPDATE purchase_requests SET status = 'received', received_at = CURRENT_TIMESTAMP WHERE id = ?").bind(id));
       await d1.batch(statements);
+      const after = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
+      await addHistory(d1, id, current.requestNo, "mark-received", "تحویل اقلام خرید به انبار", current, after, user);
     } else return Response.json({ error: "عملیات خرید شناخته نشد." }, { status: 400 });
     const purchaseRequest = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
     return Response.json({ purchaseRequest });

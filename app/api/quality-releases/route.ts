@@ -1,0 +1,103 @@
+import { getD1 } from "../../../db";
+import { requireSessionUser } from "../../../db/auth";
+
+const fields = `SELECT q.id, q.release_no as releaseNo, CASE WHEN q.source_type LIKE 'injection%' THEN 'injection' ELSE 'production' END as sourceType, q.source_record_id as sourceRecordId,
+  q.target_warehouse_id as targetWarehouseId, q.item_name as itemName, q.unit, q.quantity, q.lot_number as lotNumber,
+  q.status, q.qc_by_name as qcByName, q.qc_comment as qcComment, q.qc_at as qcAt,
+  q.received_by_name as receivedByName, q.received_at as receivedAt, q.created_by_user_id as createdByUserId,
+  q.created_by_name as createdByName, q.created_at as createdAt, w.name as targetWarehouseName, w.keeper_user_id as targetKeeperUserId
+  FROM quality_releases q JOIN warehouses w ON w.id = q.target_warehouse_id`;
+
+async function ensureSchema() {
+  const d1 = getD1();
+  await d1.batch([
+    d1.prepare(`CREATE TABLE IF NOT EXISTS quality_releases (
+      id TEXT PRIMARY KEY NOT NULL, release_no TEXT NOT NULL UNIQUE, source_type TEXT NOT NULL, source_record_id TEXT NOT NULL,
+      target_warehouse_id TEXT NOT NULL, item_name TEXT NOT NULL, unit TEXT NOT NULL DEFAULT 'عدد', quantity REAL NOT NULL,
+      lot_number TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending_qc', qc_by_user_id TEXT NOT NULL DEFAULT '',
+      qc_by_name TEXT NOT NULL DEFAULT '', qc_comment TEXT NOT NULL DEFAULT '', qc_at TEXT NOT NULL DEFAULT '',
+      received_by_user_id TEXT NOT NULL DEFAULT '', received_by_name TEXT NOT NULL DEFAULT '', received_at TEXT NOT NULL DEFAULT '',
+      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_quality_releases_status_created ON quality_releases(status, created_at DESC)"),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS inventory_items (
+      id TEXT PRIMARY KEY NOT NULL, warehouse_id TEXT NOT NULL, item_name TEXT NOT NULL, barcode TEXT NOT NULL DEFAULT '',
+      item_category TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT 'عدد', supplier TEXT NOT NULL DEFAULT '', lot_number TEXT NOT NULL DEFAULT '',
+      current_qty REAL NOT NULL DEFAULT 0, min_qty REAL NOT NULL DEFAULT 0, reorder_qty REAL NOT NULL DEFAULT 0,
+      last_movement_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS inventory_movements (
+      id TEXT PRIMARY KEY NOT NULL, movement_type TEXT NOT NULL, warehouse_id TEXT NOT NULL, item_id TEXT NOT NULL DEFAULT '',
+      item_name TEXT NOT NULL, unit TEXT NOT NULL, quantity REAL NOT NULL, supplier TEXT NOT NULL DEFAULT '', lot_number TEXT NOT NULL DEFAULT '', movement_date TEXT NOT NULL,
+      requester_user_id TEXT NOT NULL DEFAULT '', requester_name TEXT NOT NULL DEFAULT '', deliverer_user_id TEXT NOT NULL DEFAULT '', deliverer_name TEXT NOT NULL DEFAULT '',
+      keeper_user_id TEXT NOT NULL DEFAULT '', keeper_name TEXT NOT NULL DEFAULT '', reference_no TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
+  ]);
+  return d1;
+}
+
+function jalaliToday() {
+  return new Intl.DateTimeFormat("fa-IR-u-ca-persian", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()).replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)));
+}
+
+export async function GET(request: Request) {
+  try {
+    const user = await requireSessionUser(request);
+    const d1 = await ensureSchema();
+    const result = await d1.prepare(`${fields} ORDER BY q.created_at DESC LIMIT 250`).all();
+    const canSeeAll = user.roleTitle.includes("مدیر تولید") || user.roleTitle.includes("QC") || user.roleTitle.includes("سرپرست انبارها");
+    const releases = canSeeAll ? result.results : (result.results as Array<{ targetKeeperUserId: string; createdByUserId: string }>).filter((row) => row.targetKeeperUserId === user.id || row.createdByUserId === user.id);
+    return Response.json({ releases });
+  } catch (error) {
+    if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
+    return Response.json({ error: error instanceof Error ? error.message : "دریافت بچ‌های کنترل کیفیت انجام نشد." }, { status: 500 });
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const user = await requireSessionUser(request);
+    const payload = await request.json() as Record<string, unknown>;
+    const action = String(payload.action ?? "");
+    const id = String(payload.id ?? "");
+    const comment = String(payload.comment ?? "").trim();
+    const d1 = await ensureSchema();
+    const current = id ? await d1.prepare(`${fields} WHERE q.id = ?`).bind(id).first<{ id: string; releaseNo: string; status: string; targetWarehouseId: string; targetKeeperUserId: string; itemName: string; unit: string; quantity: number; lotNumber: string; createdByUserId: string; createdByName: string }>() : null;
+    if (!current) return Response.json({ error: "بچ کنترل کیفیت پیدا نشد." }, { status: 404 });
+    if (action === "approve" || action === "reject") {
+      if (!user.roleTitle.includes("QC")) return Response.json({ error: "تأیید یا رد این بچ فقط برای کاربران QC فعال است." }, { status: 403 });
+      if (current.status !== "pending_qc") return Response.json({ error: "این بچ قبلاً توسط QC تعیین تکلیف شده است." }, { status: 400 });
+      if (action === "reject" && !comment) return Response.json({ error: "علت رد QC را در توضیحات ثبت کنید." }, { status: 400 });
+      await d1.prepare("UPDATE quality_releases SET status = ?, qc_by_user_id = ?, qc_by_name = ?, qc_comment = ?, qc_at = CURRENT_TIMESTAMP WHERE id = ?")
+        .bind(action === "approve" ? "qc_approved" : "qc_rejected", user.id, user.displayName, comment, id).run();
+    } else if (action === "receive") {
+      const canReceive = user.roleTitle.includes("سرپرست انبارها") || current.targetKeeperUserId === user.id;
+      if (!canReceive) return Response.json({ error: "ثبت دریافت فقط برای مسئول انبار مقصد فعال است." }, { status: 403 });
+      if (current.status !== "qc_approved") return Response.json({ error: "فقط بچ تأییدشده توسط QC قابل ورود به انبار است." }, { status: 400 });
+      const existing = await d1.prepare("SELECT id FROM inventory_items WHERE warehouse_id = ? AND item_name = ? AND lot_number = ? LIMIT 1").bind(current.targetWarehouseId, current.itemName, current.lotNumber).first<{ id: string }>();
+      const itemId = existing?.id || `ITEM-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
+      const date = jalaliToday();
+      const statements: D1PreparedStatement[] = [];
+      if (!existing) statements.push(d1.prepare(`INSERT INTO inventory_items (id, warehouse_id, item_name, item_category, unit, lot_number, current_qty, min_qty, reorder_qty, last_movement_at)
+        VALUES (?, ?, ?, 'qc_release', ?, ?, 0, 0, 0, ?)`).bind(itemId, current.targetWarehouseId, current.itemName, current.unit, current.lotNumber, date));
+      statements.push(
+        d1.prepare("UPDATE inventory_items SET current_qty = current_qty + ?, last_movement_at = ? WHERE id = ?").bind(current.quantity, date, itemId),
+        d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, lot_number, movement_date,
+          requester_user_id, requester_name, deliverer_user_id, deliverer_name, keeper_user_id, keeper_name, reference_no, notes, created_by_user_id, created_by_name)
+          VALUES (?, 'in', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+          `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`, current.targetWarehouseId, itemId, current.itemName, current.unit, current.quantity, current.lotNumber, date,
+          current.createdByUserId, current.createdByName, current.createdByUserId, current.createdByName, user.id, user.displayName,
+          current.releaseNo, `ورود پس از تأیید QC${comment ? `؛ ${comment}` : ""}`, user.id, user.displayName,
+        ),
+        d1.prepare("UPDATE quality_releases SET status = 'received', received_by_user_id = ?, received_by_name = ?, received_at = CURRENT_TIMESTAMP WHERE id = ?").bind(user.id, user.displayName, id),
+      );
+      await d1.batch(statements);
+    } else return Response.json({ error: "عملیات بچ کنترل کیفیت شناخته نشد." }, { status: 400 });
+    const release = await d1.prepare(`${fields} WHERE q.id = ?`).bind(id).first();
+    return Response.json({ release });
+  } catch (error) {
+    if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
+    return Response.json({ error: error instanceof Error ? error.message : "ثبت عملیات کنترل کیفیت انجام نشد." }, { status: 500 });
+  }
+}

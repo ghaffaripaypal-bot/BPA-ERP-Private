@@ -64,7 +64,16 @@ const createWarehouseTablesSql = [
     created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
+  `CREATE TABLE IF NOT EXISTS quality_releases (
+    id TEXT PRIMARY KEY NOT NULL, release_no TEXT NOT NULL UNIQUE, source_type TEXT NOT NULL, source_record_id TEXT NOT NULL,
+    target_warehouse_id TEXT NOT NULL, item_name TEXT NOT NULL, unit TEXT NOT NULL DEFAULT 'عدد', quantity REAL NOT NULL,
+    lot_number TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending_qc', qc_by_user_id TEXT NOT NULL DEFAULT '',
+    qc_by_name TEXT NOT NULL DEFAULT '', qc_comment TEXT NOT NULL DEFAULT '', qc_at TEXT NOT NULL DEFAULT '',
+    received_by_user_id TEXT NOT NULL DEFAULT '', received_by_name TEXT NOT NULL DEFAULT '', received_at TEXT NOT NULL DEFAULT '',
+    created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
   "CREATE INDEX IF NOT EXISTS idx_inventory_items_warehouse_lot ON inventory_items(warehouse_id, item_name, lot_number)",
+  "CREATE INDEX IF NOT EXISTS idx_quality_releases_status_created ON quality_releases(status, created_at DESC)",
 ];
 
 const selectFields = `SELECT id, form_type as formType, plan_id as planId,
@@ -153,7 +162,6 @@ export async function POST(request: Request) {
     type OutputWarehouse = { id: string; keeperUserId: string; keeperName: string };
     let injectionMaterial: InjectionMaterial | null = null;
     let outputWarehouse: OutputWarehouse | null = null;
-    let outputItemId = "";
     let outputLotNumber = "";
     const materialItemId = text("materialItemId");
 
@@ -171,6 +179,8 @@ export async function POST(request: Request) {
       if (!injectionMaterial || Number(injectionMaterial.currentQty) < materialKg) {
         return Response.json({ error: "ماده اولیه انتخاب‌شده در انبار مواد اولیه موجودی کافی ندارد." }, { status: 400 });
       }
+      outputWarehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE code = 'WH-CLEAN' AND is_active = 1").first<OutputWarehouse>();
+      if (!outputWarehouse) return Response.json({ error: "انبار کلین‌روم فعال برای تحویل قطعات تزریق پیدا نشد." }, { status: 400 });
     }
 
     if (formType === "production") {
@@ -182,8 +192,6 @@ export async function POST(request: Request) {
       }
       outputWarehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE id = ? AND code = 'WH-PACK' AND is_active = 1").bind(outputWarehouseId).first<OutputWarehouse>();
       if (!outputWarehouse) return Response.json({ error: "انبار بسته‌بندی فعال برای تحویل خروجی تولید پیدا نشد." }, { status: 400 });
-      const existingOutput = await d1.prepare("SELECT id FROM inventory_items WHERE warehouse_id = ? AND item_name = ? AND lot_number = ? LIMIT 1").bind(outputWarehouse.id, outputItemName, outputLotNumber).first<{ id: string }>();
-      outputItemId = existingOutput?.id || `ITEM-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
     }
 
     const id = `WF-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
@@ -215,26 +223,26 @@ export async function POST(request: Request) {
         ),
       );
     }
-    if (formType === "production" && outputWarehouse) {
+    if ((formType === "injection" || formType === "production") && outputWarehouse) {
       const outputItemName = text("outputItemName");
-      const workDate = text("workDate");
-      const outputQuantity = acceptedCount + repairedCount;
-      const referenceNo = `PRD-${id}`;
-      const existingOutput = await d1.prepare("SELECT id FROM inventory_items WHERE id = ?").bind(outputItemId).first<{ id: string }>();
+      const outputQuantity = formType === "injection" ? acceptedCount : acceptedCount + repairedCount;
       if (outputQuantity > 0) {
-        if (!existingOutput) statements.push(d1.prepare(`INSERT INTO inventory_items (id, warehouse_id, item_name, item_category, unit, supplier, lot_number, current_qty, min_qty, reorder_qty, last_movement_at)
-          VALUES (?, ?, ?, 'assembly_output', 'عدد', '', ?, 0, 0, 0, ?)`).bind(outputItemId, outputWarehouse.id, outputItemName, outputLotNumber, workDate));
-        statements.push(
-          d1.prepare("UPDATE inventory_items SET current_qty = current_qty + ?, last_movement_at = ? WHERE id = ?").bind(outputQuantity, workDate, outputItemId),
-          d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, supplier, lot_number, movement_date,
-            requester_user_id, requester_name, deliverer_user_id, deliverer_name, keeper_user_id, keeper_name, reference_no, notes, created_by_user_id, created_by_name)
-            VALUES (?, 'in', ?, ?, ?, 'عدد', ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
-            `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`, outputWarehouse.id, outputItemId, outputItemName, outputQuantity, outputLotNumber, workDate,
-            user.id, user.displayName, user.id, user.displayName, outputWarehouse.keeperUserId || user.id, outputWarehouse.keeperName || user.displayName,
-            referenceNo, "تحویل خروجی قابل قبول مونتاژ به انبار بسته‌بندی", user.id, user.displayName,
-          ),
-        );
+        statements.push(d1.prepare(`INSERT INTO quality_releases (id, release_no, source_type, source_record_id, target_warehouse_id, item_name, unit, quantity, lot_number, created_by_user_id, created_by_name)
+          VALUES (?, ?, ?, ?, ?, ?, 'عدد', ?, ?, ?, ?)`).bind(
+          `QRL-${crypto.randomUUID().slice(0, 10).toUpperCase()}`, `QC-${String(Date.now()).slice(-8)}-${crypto.randomUUID().slice(0, 3).toUpperCase()}`,
+          formType, id, outputWarehouse.id, outputItemName, outputQuantity, outputLotNumber, user.id, user.displayName,
+        ));
       }
+    }
+    if ((formType === "injection" || formType === "production") && scrapCount > 0) {
+      const scrapCode = formType === "injection" ? "WH-MILL" : "WH-SCRAP";
+      const scrapWarehouse = await d1.prepare("SELECT id FROM warehouses WHERE code = ? AND is_active = 1").bind(scrapCode).first<{ id: string }>();
+      if (scrapWarehouse) statements.push(d1.prepare(`INSERT INTO quality_releases (id, release_no, source_type, source_record_id, target_warehouse_id, item_name, unit, quantity, lot_number, created_by_user_id, created_by_name)
+        VALUES (?, ?, ?, ?, ?, ?, 'عدد', ?, ?, ?, ?)`).bind(
+        `QRL-${crypto.randomUUID().slice(0, 10).toUpperCase()}`, `QC-${String(Date.now()).slice(-8)}-${crypto.randomUUID().slice(0, 3).toUpperCase()}`,
+        formType === "injection" ? "injection_scrap" : "production_scrap", id, scrapWarehouse.id,
+        `${text("outputItemName") || text("productName")} - ضایعات`, scrapCount, outputLotNumber || actualMaterialLot, user.id, user.displayName,
+      ));
     }
     await d1.batch(statements);
     const record = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();

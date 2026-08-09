@@ -1,0 +1,114 @@
+import { getD1 } from "../../../db";
+import { requireSessionUser } from "../../../db/auth";
+
+async function ensureSchema() {
+  const d1 = getD1();
+  await d1.batch([
+    d1.prepare(`CREATE TABLE IF NOT EXISTS user_notifications (
+      id TEXT PRIMARY KEY NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL,
+      title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', target_view TEXT NOT NULL DEFAULT 'dashboard',
+      is_read INTEGER NOT NULL DEFAULT 0, read_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_user_notifications_user_created ON user_notifications(user_id, created_at DESC)"),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS quality_releases (
+      id TEXT PRIMARY KEY NOT NULL, release_no TEXT NOT NULL UNIQUE, source_type TEXT NOT NULL, source_record_id TEXT NOT NULL,
+      target_warehouse_id TEXT NOT NULL, item_name TEXT NOT NULL, unit TEXT NOT NULL DEFAULT 'عدد', quantity REAL NOT NULL,
+      lot_number TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending_qc', qc_by_user_id TEXT NOT NULL DEFAULT '',
+      qc_by_name TEXT NOT NULL DEFAULT '', qc_comment TEXT NOT NULL DEFAULT '', qc_at TEXT NOT NULL DEFAULT '',
+      received_by_user_id TEXT NOT NULL DEFAULT '', received_by_name TEXT NOT NULL DEFAULT '', received_at TEXT NOT NULL DEFAULT '',
+      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
+  ]);
+  return d1;
+}
+
+async function insertNotification(d1: D1Database, userId: string, dedupeKey: string, title: string, detail: string, targetView: string) {
+  if (!userId) return;
+  await d1.prepare(`INSERT OR IGNORE INTO user_notifications (id, dedupe_key, user_id, title, detail, target_view)
+    VALUES (?, ?, ?, ?, ?, ?)`).bind(`NTF-${crypto.randomUUID().slice(0, 12)}`, dedupeKey, userId, title, detail, targetView).run();
+}
+
+function jalaliToday() {
+  return new Intl.DateTimeFormat("fa-IR-u-ca-persian", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()).replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)));
+}
+
+async function syncActionableNotifications(d1: D1Database, user: { id: string; username: string; roleTitle: string }) {
+  if (user.roleTitle.includes("مدیر تولید")) {
+    const rows = await d1.prepare("SELECT id, request_no as requestNo, subject FROM purchase_requests WHERE status = 'pending'").all<{ id: string; requestNo: string; subject: string }>();
+    for (const row of rows.results) await insertNotification(d1, user.id, `purchase-approve-${row.id}-${user.id}`, "تأیید درخواست خرید", `${row.requestNo} · ${row.subject}`, "purchase");
+    const delayed = await d1.prepare("SELECT id, plan_code as planCode, product_name as productName, due_date as dueDate FROM production_plans WHERE status = 'active' AND due_date <> '' AND due_date < ?").bind(jalaliToday()).all<{ id: string; planCode: string; productName: string; dueDate: string }>();
+    for (const row of delayed.results) await insertNotification(d1, user.id, `plan-overdue-${row.id}-${user.id}-${jalaliToday()}`, "برنامه تولید عقب‌افتاده", `${row.planCode} · ${row.productName} · سررسید ${row.dueDate}`, "progress");
+  }
+  if (user.id === "usr-saghian" || user.username === "saghian" || user.roleTitle.includes("مسئول خرید")) {
+    const rows = await d1.prepare("SELECT id, request_no as requestNo, subject FROM purchase_requests WHERE status = 'approved'").all<{ id: string; requestNo: string; subject: string }>();
+    for (const row of rows.results) await insertNotification(d1, user.id, `purchase-buy-${row.id}-${user.id}`, "درخواست آماده خرید", `${row.requestNo} · ${row.subject}`, "purchase");
+  }
+  const purchased = await d1.prepare("SELECT id, request_no as requestNo, subject FROM purchase_requests WHERE status = 'purchased' AND requested_by_user_id = ?").bind(user.id).all<{ id: string; requestNo: string; subject: string }>();
+  for (const row of purchased.results) await insertNotification(d1, user.id, `purchase-receive-${row.id}-${user.id}`, "خرید آماده تحویل به انبار", `${row.requestNo} · ${row.subject}`, "purchase");
+  const rejectedPurchases = await d1.prepare("SELECT id, request_no as requestNo, subject, approval_comment as approvalComment FROM purchase_requests WHERE status = 'rejected' AND requested_by_user_id = ?").bind(user.id).all<{ id: string; requestNo: string; subject: string; approvalComment: string }>();
+  for (const row of rejectedPurchases.results) await insertNotification(d1, user.id, `purchase-rejected-${row.id}-${user.id}`, "درخواست خرید رد شد", `${row.requestNo} · ${row.approvalComment || row.subject}`, "purchase");
+
+  const transfers = user.roleTitle.includes("سرپرست انبارها")
+    ? await d1.prepare(`SELECT t.id, t.transfer_no as transferNo, t.status, t.item_name as itemName FROM warehouse_transfers t
+        WHERE t.status = 'requested' OR (t.status = 'dispatched' AND t.qc_status IN ('approved', 'not_required'))`).all<{ id: string; transferNo: string; status: string; itemName: string }>()
+    : await d1.prepare(`SELECT t.id, t.transfer_no as transferNo, t.status, t.item_name as itemName,
+        s.keeper_user_id as sourceKeeperId, d.keeper_user_id as targetKeeperId
+        FROM warehouse_transfers t JOIN warehouses s ON s.id = t.source_warehouse_id JOIN warehouses d ON d.id = t.target_warehouse_id
+        WHERE (t.status = 'requested' AND s.keeper_user_id = ?) OR (t.status = 'dispatched' AND t.qc_status IN ('approved', 'not_required') AND d.keeper_user_id = ?)`)
+        .bind(user.id, user.id).all<{ id: string; transferNo: string; status: string; itemName: string }>();
+  for (const row of transfers.results) await insertNotification(d1, user.id, `transfer-${row.status}-${row.id}-${user.id}`, row.status === "requested" ? "درخواست خروج از انبار" : "محموله در انتظار اقدام", `${row.transferNo} · ${row.itemName}`, "transfer");
+  const rejectedTransfers = await d1.prepare("SELECT id, transfer_no as transferNo, item_name as itemName, qc_comment as qcComment FROM warehouse_transfers WHERE qc_status = 'rejected' AND requested_by_user_id = ?").bind(user.id).all<{ id: string; transferNo: string; itemName: string; qcComment: string }>();
+  for (const row of rejectedTransfers.results) await insertNotification(d1, user.id, `transfer-rejected-${row.id}-${user.id}`, "حواله توسط QC رد شد", `${row.transferNo} · ${row.itemName}${row.qcComment ? ` · ${row.qcComment}` : ""}`, "transfer");
+
+  if (user.roleTitle.includes("QC")) {
+    const releases = await d1.prepare("SELECT id, release_no as releaseNo, item_name as itemName, quantity FROM quality_releases WHERE status = 'pending_qc'").all<{ id: string; releaseNo: string; itemName: string; quantity: number }>();
+    for (const row of releases.results) await insertNotification(d1, user.id, `quality-review-${row.id}-${user.id}`, "بچ در انتظار تأیید QC", `${row.releaseNo} · ${row.itemName} · ${row.quantity} عدد`, "transfer");
+    const transferQc = await d1.prepare("SELECT id, transfer_no as transferNo, item_name as itemName FROM warehouse_transfers WHERE status = 'dispatched' AND qc_status = 'pending'").all<{ id: string; transferNo: string; itemName: string }>();
+    for (const row of transferQc.results) await insertNotification(d1, user.id, `transfer-quality-${row.id}-${user.id}`, "حواله در انتظار QC", `${row.transferNo} · ${row.itemName}`, "transfer");
+  }
+  const ready = user.roleTitle.includes("سرپرست انبارها")
+    ? await d1.prepare("SELECT id, release_no as releaseNo, item_name as itemName FROM quality_releases WHERE status = 'qc_approved'").all<{ id: string; releaseNo: string; itemName: string }>()
+    : await d1.prepare(`SELECT q.id, q.release_no as releaseNo, q.item_name as itemName FROM quality_releases q
+        JOIN warehouses w ON w.id = q.target_warehouse_id WHERE q.status = 'qc_approved' AND w.keeper_user_id = ?`).bind(user.id).all<{ id: string; releaseNo: string; itemName: string }>();
+  for (const row of ready.results) await insertNotification(d1, user.id, `quality-receive-${row.id}-${user.id}`, "بچ QC شده آماده دریافت", `${row.releaseNo} · ${row.itemName}`, "transfer");
+  const rejectedReleases = await d1.prepare("SELECT id, release_no as releaseNo, item_name as itemName, qc_comment as qcComment FROM quality_releases WHERE status = 'qc_rejected' AND created_by_user_id = ?").bind(user.id).all<{ id: string; releaseNo: string; itemName: string; qcComment: string }>();
+  for (const row of rejectedReleases.results) await insertNotification(d1, user.id, `quality-rejected-${row.id}-${user.id}`, "خروجی تولید توسط QC رد شد", `${row.releaseNo} · ${row.itemName}${row.qcComment ? ` · ${row.qcComment}` : ""}`, "transfer");
+
+  const lowStock = user.roleTitle.includes("سرپرست انبارها")
+    ? await d1.prepare(`SELECT i.id, i.item_name as itemName, i.current_qty as currentQty, i.min_qty as minQty, i.unit, w.name as warehouseName
+        FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id WHERE i.min_qty > 0 AND i.current_qty <= i.min_qty`).all<{ id: string; itemName: string; currentQty: number; minQty: number; unit: string; warehouseName: string }>()
+    : await d1.prepare(`SELECT i.id, i.item_name as itemName, i.current_qty as currentQty, i.min_qty as minQty, i.unit, w.name as warehouseName
+        FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id WHERE i.min_qty > 0 AND i.current_qty <= i.min_qty AND w.keeper_user_id = ?`).bind(user.id).all<{ id: string; itemName: string; currentQty: number; minQty: number; unit: string; warehouseName: string }>();
+  for (const row of lowStock.results) await insertNotification(d1, user.id, `low-stock-${row.id}-${user.id}-${jalaliToday()}`, "هشدار حداقل موجودی", `${row.warehouseName} · ${row.itemName} · مانده ${row.currentQty} ${row.unit}`, "warehouse");
+}
+
+export async function GET(request: Request) {
+  try {
+    const user = await requireSessionUser(request);
+    const d1 = await ensureSchema();
+    await syncActionableNotifications(d1, user);
+    const notifications = await d1.prepare(`SELECT id, title, detail, target_view as targetView, is_read as isRead,
+      read_at as readAt, created_at as createdAt FROM user_notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 100`).bind(user.id).all();
+    return Response.json({ notifications: notifications.results });
+  } catch (error) {
+    if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
+    return Response.json({ error: error instanceof Error ? error.message : "دریافت اعلان‌ها انجام نشد." }, { status: 500 });
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const user = await requireSessionUser(request);
+    const payload = await request.json() as Record<string, unknown>;
+    const d1 = await ensureSchema();
+    if (payload.action === "read-all") await d1.prepare("UPDATE user_notifications SET is_read = 1, read_at = CURRENT_TIMESTAMP WHERE user_id = ? AND is_read = 0").bind(user.id).run();
+    else if (payload.action === "read" && String(payload.id ?? "")) await d1.prepare("UPDATE user_notifications SET is_read = 1, read_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?").bind(String(payload.id), user.id).run();
+    else return Response.json({ error: "عملیات اعلان شناخته نشد." }, { status: 400 });
+    const notifications = await d1.prepare(`SELECT id, title, detail, target_view as targetView, is_read as isRead,
+      read_at as readAt, created_at as createdAt FROM user_notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 100`).bind(user.id).all();
+    return Response.json({ notifications: notifications.results });
+  } catch (error) {
+    if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
+    return Response.json({ error: error instanceof Error ? error.message : "ثبت وضعیت اعلان انجام نشد." }, { status: 500 });
+  }
+}

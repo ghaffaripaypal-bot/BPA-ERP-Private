@@ -134,6 +134,13 @@
       "when": 1786229508843,
       "tag": "0018_careless_hercules",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1786263162632,
+      "tag": "0019_magenta_abomination",
+      "breakpoints": true
     }
   ]
 }

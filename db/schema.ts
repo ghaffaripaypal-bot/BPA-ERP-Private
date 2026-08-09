@@ -206,6 +206,21 @@ export const purchaseRequests = sqliteTable("purchase_requests", {
   index("idx_purchase_requests_status_created").on(table.status, table.createdAt),
 ]);
 
+export const purchaseRequestHistory = sqliteTable("purchase_request_history", {
+  id: text("id").primaryKey(),
+  purchaseRequestId: text("purchase_request_id").notNull(),
+  requestNo: text("request_no").notNull(),
+  action: text("action").notNull(),
+  comment: text("comment").notNull().default(""),
+  beforeData: text("before_data").notNull().default("{}"),
+  afterData: text("after_data").notNull().default("{}"),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_purchase_history_request_created").on(table.purchaseRequestId, table.createdAt),
+]);
+
 export const warehouseTransfers = sqliteTable("warehouse_transfers", {
   id: text("id").primaryKey(),
   transferNo: text("transfer_no").notNull().unique(),
@@ -228,8 +243,52 @@ export const warehouseTransfers = sqliteTable("warehouse_transfers", {
   requestedAt: text("requested_at").notNull().default(sql`CURRENT_TIMESTAMP`),
   dispatchedAt: text("dispatched_at").notNull().default(""),
   receivedAt: text("received_at").notNull().default(""),
+  qcStatus: text("qc_status").notNull().default("not_required"),
+  qcByUserId: text("qc_by_user_id").notNull().default(""),
+  qcByName: text("qc_by_name").notNull().default(""),
+  qcComment: text("qc_comment").notNull().default(""),
+  qcAt: text("qc_at").notNull().default(""),
 }, (table) => [
   index("idx_warehouse_transfers_status_created").on(table.status, table.requestedAt),
+]);
+
+export const qualityReleases = sqliteTable("quality_releases", {
+  id: text("id").primaryKey(),
+  releaseNo: text("release_no").notNull().unique(),
+  sourceType: text("source_type").notNull(),
+  sourceRecordId: text("source_record_id").notNull(),
+  targetWarehouseId: text("target_warehouse_id").notNull(),
+  itemName: text("item_name").notNull(),
+  unit: text("unit").notNull().default("عدد"),
+  quantity: real("quantity").notNull(),
+  lotNumber: text("lot_number").notNull().default(""),
+  status: text("status").notNull().default("pending_qc"),
+  qcByUserId: text("qc_by_user_id").notNull().default(""),
+  qcByName: text("qc_by_name").notNull().default(""),
+  qcComment: text("qc_comment").notNull().default(""),
+  qcAt: text("qc_at").notNull().default(""),
+  receivedByUserId: text("received_by_user_id").notNull().default(""),
+  receivedByName: text("received_by_name").notNull().default(""),
+  receivedAt: text("received_at").notNull().default(""),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_quality_releases_status_created").on(table.status, table.createdAt),
+]);
+
+export const userNotifications = sqliteTable("user_notifications", {
+  id: text("id").primaryKey(),
+  dedupeKey: text("dedupe_key").notNull().unique(),
+  userId: text("user_id").notNull(),
+  title: text("title").notNull(),
+  detail: text("detail").notNull().default(""),
+  targetView: text("target_view").notNull().default("dashboard"),
+  isRead: integer("is_read", { mode: "boolean" }).notNull().default(false),
+  readAt: text("read_at").notNull().default(""),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_user_notifications_user_created").on(table.userId, table.createdAt),
 ]);
 
 export const warehouseUserAccess = sqliteTable("warehouse_user_access", {
