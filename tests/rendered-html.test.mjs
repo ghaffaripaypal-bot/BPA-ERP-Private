@@ -191,3 +191,24 @@ test("routes failed QC through NCR, rework, reinspection, and warehouse disposal
   assert.match(schema, /qualityNonconformityHistory/);
   assert.match(migration, /CREATE TABLE `quality_nonconformities`/);
 });
+
+test("closes production months only after reconciliation blockers are cleared", async () => {
+  const [page, route, schema, migration] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/monthly-closing/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
+    readFile(new URL("../drizzle/0028_clumsy_valkyrie.sql", import.meta.url), "utf8"),
+  ]);
+  assert.match(page, /MonthlyClosingView/);
+  assert.match(page, /monthly-closing/);
+  assert.match(route, /readyToClose/);
+  assert.match(route, /pendingQc/);
+  assert.match(route, /openNcr/);
+  assert.match(route, /openCleanroom/);
+  assert.match(route, /snapshot_json/);
+  assert.match(route, /varianceNotes/);
+  assert.match(route, /reopen/);
+  assert.match(route, /UPDATE production_plans SET status = 'closed'/);
+  assert.match(schema, /monthlyClosingHistory/);
+  assert.match(migration, /CREATE TABLE `monthly_closings`/);
+});

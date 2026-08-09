@@ -547,6 +547,37 @@ export const qualityNonconformityHistory = sqliteTable("quality_nonconformity_hi
   index("idx_quality_ncr_history_ncr_created").on(table.ncrId, table.createdAt),
 ]);
 
+export const monthlyClosings = sqliteTable("monthly_closings", {
+  id: text("id").primaryKey(),
+  closeNo: text("close_no").notNull().unique(),
+  planMonth: text("plan_month").notNull().unique(),
+  status: text("status").notNull().default("closed"),
+  snapshotJson: text("snapshot_json").notNull().default("{}"),
+  notes: text("notes").notNull().default(""),
+  varianceNotes: text("variance_notes").notNull().default(""),
+  closedByUserId: text("closed_by_user_id").notNull(),
+  closedByName: text("closed_by_name").notNull(),
+  closedAt: text("closed_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  reopenedByName: text("reopened_by_name").notNull().default(""),
+  reopenedAt: text("reopened_at").notNull().default(""),
+  reopenReason: text("reopen_reason").notNull().default(""),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_monthly_closings_status_month").on(table.status, table.planMonth),
+]);
+
+export const monthlyClosingHistory = sqliteTable("monthly_closing_history", {
+  id: text("id").primaryKey(),
+  closingId: text("closing_id").notNull(),
+  action: text("action").notNull(),
+  detail: text("detail").notNull().default(""),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_monthly_closing_history_closing").on(table.closingId, table.createdAt),
+]);
+
 export const userNotifications = sqliteTable("user_notifications", {
   id: text("id").primaryKey(),
   dedupeKey: text("dedupe_key").notNull().unique(),
