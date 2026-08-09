@@ -1,0 +1,1 @@
+ALTER TABLE `bom_revisions` ADD `bom_name` text DEFAULT '' NOT NULL;

@@ -262,6 +262,7 @@ export const bomRevisions = sqliteTable("bom_revisions", {
   productId: text("product_id").notNull(),
   revisionNo: integer("revision_no").notNull(),
   status: text("status").notNull().default("active"),
+  bomName: text("bom_name").notNull().default(""),
   sourceName: text("source_name").notNull().default(""),
   notes: text("notes").notNull().default(""),
   createdByUserId: text("created_by_user_id").notNull().default("system"),
