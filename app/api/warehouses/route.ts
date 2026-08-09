@@ -24,6 +24,7 @@ const defaultWarehouses = [
   ["WH-CONS", "انبار مصرفی", "consumable"],
   ["WH-LABEL", "انبار لیبل", "label"],
   ["WH-SCRAP", "انبار ضایعات", "scrap"],
+  ["WH-MILL", "انبار آسیاب", "scrap"],
   ["WH-CLEAN", "انبار کلین‌روم", "cleanroom"],
   ["WH-PACK", "انبار بسته‌بندی", "packaging"],
 ] as const;
