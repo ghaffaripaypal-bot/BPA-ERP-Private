@@ -1048,7 +1048,10 @@ function WarehouseView({ currentUser, users, warehouses, items, movements, workf
   const warehouseSuggestions = workflowRecords.filter((record) => record.formType === "injection" && (record.acceptedCount > 0 || record.scrapCount > 0)).flatMap((record) => [
     ...(record.acceptedCount > 0 ? [{ id: `${record.id}-clean`, itemName: record.moduleName || record.moldCode || record.productName, quantity: record.acceptedCount, unit: "عدد", target: "انبار کلین‌روم", reason: "قطعه سالم تزریق پس از تأیید QC", lotNumber: record.materialLot, workDate: record.workDate }] : []),
     ...(record.scrapCount > 0 ? [{ id: `${record.id}-mill`, itemName: record.moduleName || record.moldCode || record.productName, quantity: record.scrapCount, unit: "عدد", target: "انبار آسیاب", reason: "ضایعات پلیمری تزریق", lotNumber: record.materialLot, workDate: record.workDate }] : []),
-  ]).slice(0, 30);
+  ]).filter((suggestion) => {
+    const targetId = activeWarehouses.find((warehouse) => warehouse.name === suggestion.target)?.id;
+    return !movements.some((movement) => movement.warehouseId === targetId && movement.itemName === suggestion.itemName && Number(movement.quantity) >= Number(suggestion.quantity));
+  }).slice(0, 30);
   const stockForMovement = items.filter((item) => item.warehouseId === selectedWarehouseId && Number(item.currentQty) > 0);
   const movementLabel = movementType === "in" ? "ورود کالا" : movementType === "out" ? "خروج / تحویل کالا" : "برگشت به انبار";
   const movementLabels: Record<InventoryMovement["movementType"], string> = { in: "ورود", out: "خروج", return: "برگشت", initial_import: "موجودی اولیه" };
