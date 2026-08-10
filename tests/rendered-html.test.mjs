@@ -56,6 +56,9 @@ test("manages menu permissions by role and keeps product deletion recoverable", 
     readFile(new URL("../drizzle/0030_curvy_jack_flag.sql", import.meta.url), "utf8"),
   ]);
   assert.match(page, /تعریف نقش و سطح دسترسی/);
+  assert.match(page, /تعریف نقش و دسترسی/);
+  assert.match(page, /مدیریت کاربران/);
+  assert.match(page, /admin-section-tabs/);
   assert.match(page, /ثبت نقش/);
   assert.match(page, /انتخاب همه زیرمنوها/);
   assert.match(page, /افزودن محصول/);
