@@ -19,6 +19,8 @@ export type RolePermission = {
   canApprove: number;
 };
 
+export type PermissionAction = "view" | "record" | "edit" | "approve";
+
 const permissionViews = ["dashboard", "module", "plan", "work-orders", "progress", "injection-plan", "qc-inspections", "nonconformities", "bom", "material-needs", "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "purchase", "forms", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance", "admin"] as const;
 
 function defaultVisibleViews(roleTitle: string) {
@@ -169,6 +171,20 @@ export async function permissionsForRole(roleTitle: string) {
       FROM role_permissions WHERE role_title = ? ORDER BY view_id`).bind(roleTitle).all<RolePermission>();
   }
   return result.results;
+}
+
+export async function hasRolePermission(user: AuthUser, viewId: string, action: PermissionAction = "view") {
+  const permissions = user.permissions?.length ? user.permissions : await permissionsForRole(user.roleTitle);
+  const permission = permissions.find((row) => row.viewId === viewId);
+  if (!permission) return false;
+  if (action === "record") return Boolean(permission.canView) && Boolean(permission.canRecord);
+  if (action === "edit") return Boolean(permission.canView) && Boolean(permission.canEdit);
+  if (action === "approve") return Boolean(permission.canView) && Boolean(permission.canApprove);
+  return Boolean(permission.canView);
+}
+
+export async function requireRolePermission(user: AuthUser, viewId: string, action: PermissionAction = "view") {
+  if (!await hasRolePermission(user, viewId, action)) throw new Error("ROLE_PERMISSION_DENIED");
 }
 
 export async function listRoleAccess(manager: AuthUser) {

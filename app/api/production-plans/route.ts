@@ -1,5 +1,5 @@
 import { getD1 } from "../../../db";
-import { canViewProductionData, isProductionManager, requireSessionUser } from "../../../db/auth";
+import { canViewProductionData, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 
 const createTableSql = `CREATE TABLE IF NOT EXISTS production_plans (
   id TEXT PRIMARY KEY NOT NULL,
@@ -62,6 +62,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
+    await requireRolePermission(user, "plan", "record");
     if (!isProductionManager(user)) return Response.json({ error: "ثبت و ویرایش برنامه تولید فقط برای مدیر تولید فعال است." }, { status: 403 });
     const payload = (await request.json()) as Record<string, unknown>;
     const text = (key: string) => String(payload[key] ?? "").trim();

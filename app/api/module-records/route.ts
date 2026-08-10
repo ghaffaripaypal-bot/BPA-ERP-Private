@@ -1,6 +1,6 @@
 import { getD1 } from "../../../db";
 import { env } from "cloudflare:workers";
-import { canViewModuleRecords, isProductionManager, requireSessionUser, roleAllowsModuleRecord } from "../../../db/auth";
+import { canViewModuleRecords, isProductionManager, requireRolePermission, requireSessionUser, roleAllowsModuleRecord } from "../../../db/auth";
 
 const createTableSql = `CREATE TABLE IF NOT EXISTS module_records (
   id TEXT PRIMARY KEY NOT NULL,
@@ -14,6 +14,9 @@ const createTableSql = `CREATE TABLE IF NOT EXISTS module_records (
   total_count INTEGER NOT NULL,
   healthy_count INTEGER NOT NULL,
   repaired_count INTEGER NOT NULL DEFAULT 0,
+  repair_pending_count INTEGER NOT NULL DEFAULT 0,
+  washing_count INTEGER NOT NULL DEFAULT 0,
+  returned_count INTEGER NOT NULL DEFAULT 0,
   scrap_count INTEGER NOT NULL DEFAULT 0,
   start_time TEXT NOT NULL,
   end_time TEXT NOT NULL,
@@ -62,6 +65,9 @@ async function ensureSchema() {
     ["performance_state", "ALTER TABLE module_records ADD COLUMN performance_state TEXT NOT NULL DEFAULT 'not_applicable'"],
     ["supervisor_review_name", "ALTER TABLE module_records ADD COLUMN supervisor_review_name TEXT NOT NULL DEFAULT ''"],
     ["supervisor_review_at", "ALTER TABLE module_records ADD COLUMN supervisor_review_at TEXT NOT NULL DEFAULT ''"],
+    ["repair_pending_count", "ALTER TABLE module_records ADD COLUMN repair_pending_count INTEGER NOT NULL DEFAULT 0"],
+    ["washing_count", "ALTER TABLE module_records ADD COLUMN washing_count INTEGER NOT NULL DEFAULT 0"],
+    ["returned_count", "ALTER TABLE module_records ADD COLUMN returned_count INTEGER NOT NULL DEFAULT 0"],
   ] as const;
   const existingColumns = new Set(columns.results.map((column) => column.name));
   const missingAdditions = additions.filter(([name]) => !existingColumns.has(name));
@@ -78,7 +84,8 @@ export async function GET(request: Request) {
       id, work_date as workDate, operator_user_id as operatorUserId, operator_name as operatorName, shift,
       module_name as moduleName, product_name as productName, work_order as workOrder,
       total_count as totalCount, healthy_count as healthyCount,
-      repaired_count as repairedCount, scrap_count as scrapCount,
+      repaired_count as repairedCount, repair_pending_count as repairPendingCount,
+      washing_count as washingCount, returned_count as returnedCount, scrap_count as scrapCount,
       start_time as startTime, end_time as endTime, actual_minutes as actualMinutes,
       downtime_minutes as downtimeMinutes, downtime_reason as downtimeReason,
       scrap_details as scrapDetails,
@@ -106,6 +113,7 @@ export async function POST(request: Request) {
       return resetModuleRecords(String(payload.resetKey ?? ""));
     }
     if (payload.action === "review-performance") {
+      await requireRolePermission(user, "performance", "approve");
       const canReview = isProductionManager(user) || user.roleTitle.includes("سرپرست تولید");
       if (!canReview) return Response.json({ error: "تأیید عملکرد فقط برای سرپرست یا مدیر تولید مجاز است." }, { status: 403 });
       const recordId = String(payload.recordId ?? "").trim();
@@ -119,12 +127,16 @@ export async function POST(request: Request) {
         WHERE id = ?`).bind(state, user.displayName, recordId).run();
       return Response.json({ ok: true });
     }
+    await requireRolePermission(user, "module", "record");
 
     const number = (key: string) => Math.max(0, Math.trunc(Number(payload[key]) || 0));
     const text = (key: string) => String(payload[key] ?? "").trim();
     const totalCount = number("totalCount");
     const healthyCount = number("healthyCount");
     const repairedCount = number("repairedCount");
+    const repairPendingCount = number("repairPendingCount");
+    const washingCount = number("washingCount");
+    const returnedCount = number("returnedCount");
     const scrapCount = number("scrapCount");
     const startTime = text("startTime");
     const endTime = text("endTime");
@@ -134,8 +146,8 @@ export async function POST(request: Request) {
     if (!text("productName") || !text("moduleName") || !text("operatorName") || totalCount <= 0) {
       return Response.json({ error: "محصول، نام ماژول، اپراتور و تعداد کل الزامی است." }, { status: 400 });
     }
-    if (healthyCount + repairedCount + scrapCount !== totalCount) {
-      return Response.json({ error: "جمع سالم، تعمیری اصلاح‌شده و ضایعات باید با تعداد کل برابر باشد." }, { status: 400 });
+    if (healthyCount + repairPendingCount + repairedCount + scrapCount !== totalCount) {
+      return Response.json({ error: "جمع سالم، نیازمند تعمیر، تعمیری اصلاح‌شده و ضایعات باید با تعداد کل برابر باشد." }, { status: 400 });
     }
     if (!startTime || !endTime || actualMinutes <= 0) {
       return Response.json({ error: "ساعت شروع، پایان و مدت توقف باید کارکرد مفید بیشتر از صفر ایجاد کنند." }, { status: 400 });
@@ -146,10 +158,10 @@ export async function POST(request: Request) {
     const d1 = await ensureSchema();
     await d1.prepare(`INSERT INTO module_records (
       id, work_date, operator_user_id, operator_name, shift, module_name, product_name, work_order,
-      total_count, healthy_count, repaired_count, scrap_count, start_time, end_time,
+      total_count, healthy_count, repaired_count, repair_pending_count, washing_count, returned_count, scrap_count, start_time, end_time,
       actual_minutes, downtime_minutes, downtime_reason, scrap_details,
       performance_min_per_hour, performance_max_per_hour, performance_state, notes
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
       id,
       text("workDate") || new Date().toISOString().slice(0, 10),
       user.id,
@@ -161,6 +173,9 @@ export async function POST(request: Request) {
       totalCount,
       healthyCount,
       repairedCount,
+      repairPendingCount,
+      washingCount,
+      returnedCount,
       scrapCount,
       startTime,
       endTime,

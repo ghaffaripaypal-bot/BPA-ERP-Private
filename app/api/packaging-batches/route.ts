@@ -1,5 +1,5 @@
 import { getD1 } from "../../../db";
-import { AuthUser, isProductionManager, requireSessionUser } from "../../../db/auth";
+import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 
 type ConsumptionInput = { bomLineId?: unknown; inventoryItemId?: unknown; quantity?: unknown };
 
@@ -27,7 +27,10 @@ async function ensureSchema() {
       source_workflow_record_id TEXT NOT NULL, source_inventory_item_id TEXT NOT NULL,
       product_name TEXT NOT NULL, bom_revision_id TEXT NOT NULL, bom_revision_no INTEGER NOT NULL,
       source_lot TEXT NOT NULL, final_lot TEXT NOT NULL, packed_qty INTEGER NOT NULL,
-      scrap_qty INTEGER NOT NULL DEFAULT 0, packaging_date TEXT NOT NULL,
+      scrap_qty INTEGER NOT NULL DEFAULT 0, packaging_counter TEXT NOT NULL DEFAULT '', delivered_qty INTEGER NOT NULL DEFAULT 0,
+      box_consumed_qty INTEGER NOT NULL DEFAULT 0, box_scrap_qty INTEGER NOT NULL DEFAULT 0,
+      carton_consumed_qty INTEGER NOT NULL DEFAULT 0, carton_scrap_qty INTEGER NOT NULL DEFAULT 0,
+      discrepancy_qty INTEGER NOT NULL DEFAULT 0, packaging_date TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'pending_final_qc', notes TEXT NOT NULL DEFAULT '',
       created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -41,6 +44,18 @@ async function ensureSchema() {
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_packaging_batches_status_created ON packaging_batches(status, created_at DESC)"),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_packaging_consumptions_batch ON packaging_consumptions(packaging_batch_id)"),
   ]);
+  const columns = await d1.prepare("PRAGMA table_info(packaging_batches)").all<{ name: string }>();
+  const additions = [
+    ["packaging_counter", "ALTER TABLE packaging_batches ADD COLUMN packaging_counter TEXT NOT NULL DEFAULT ''"],
+    ["delivered_qty", "ALTER TABLE packaging_batches ADD COLUMN delivered_qty INTEGER NOT NULL DEFAULT 0"],
+    ["box_consumed_qty", "ALTER TABLE packaging_batches ADD COLUMN box_consumed_qty INTEGER NOT NULL DEFAULT 0"],
+    ["box_scrap_qty", "ALTER TABLE packaging_batches ADD COLUMN box_scrap_qty INTEGER NOT NULL DEFAULT 0"],
+    ["carton_consumed_qty", "ALTER TABLE packaging_batches ADD COLUMN carton_consumed_qty INTEGER NOT NULL DEFAULT 0"],
+    ["carton_scrap_qty", "ALTER TABLE packaging_batches ADD COLUMN carton_scrap_qty INTEGER NOT NULL DEFAULT 0"],
+    ["discrepancy_qty", "ALTER TABLE packaging_batches ADD COLUMN discrepancy_qty INTEGER NOT NULL DEFAULT 0"],
+  ] as const;
+  const missing = additions.filter(([name]) => !columns.results.some((column) => column.name === name));
+  if (missing.length) await d1.batch(missing.map(([, sql]) => d1.prepare(sql)));
   return d1;
 }
 
@@ -61,6 +76,9 @@ async function loadData(d1: D1Database) {
   const batches = await d1.prepare(`SELECT b.id, b.batch_no as batchNo, b.source_release_id as sourceReleaseId,
     b.product_name as productName, b.bom_revision_id as bomRevisionId, b.bom_revision_no as bomRevisionNo,
     b.source_lot as sourceLot, b.final_lot as finalLot, b.packed_qty as packedQty, b.scrap_qty as scrapQty,
+    b.packaging_counter as packagingCounter, b.delivered_qty as deliveredQty, b.box_consumed_qty as boxConsumedQty,
+    b.box_scrap_qty as boxScrapQty, b.carton_consumed_qty as cartonConsumedQty,
+    b.carton_scrap_qty as cartonScrapQty, b.discrepancy_qty as discrepancyQty,
     b.packaging_date as packagingDate, COALESCE((SELECT q.status FROM quality_releases q
       WHERE q.source_type = 'packaging' AND q.source_record_id = b.id LIMIT 1), b.status) as status,
     b.notes, b.created_by_name as createdByName, b.created_at as createdAt
@@ -88,6 +106,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
+    await requireRolePermission(user, "packaging", "record");
     if (!canCreate(user)) return Response.json({ error: "ثبت بسته‌بندی فقط برای مسئول واحد بسته‌بندی فعال است." }, { status: 403 });
     const payload = await request.json() as Record<string, unknown>;
     const sourceReleaseId = String(payload.sourceReleaseId || "").trim();
@@ -95,6 +114,8 @@ export async function POST(request: Request) {
     const finalLot = String(payload.finalLot || "").trim();
     const packedQty = Math.max(0, Math.trunc(Number(payload.packedQty) || 0));
     const scrapQty = Math.max(0, Math.trunc(Number(payload.scrapQty) || 0));
+    const deliveredQty = Math.max(0, Math.trunc(Number(payload.deliveredQty) || packedQty + scrapQty));
+    const discrepancyQty = deliveredQty - packedQty - scrapQty;
     const inputConsumptions = Array.isArray(payload.consumptions) ? payload.consumptions as ConsumptionInput[] : [];
     if (!sourceReleaseId || !packagingDate || !finalLot || packedQty <= 0 || !inputConsumptions.length) return Response.json({ error: "بچ مونتاژ، تاریخ، Lot نهایی، تعداد بسته‌بندی و اقلام مصرفی الزامی است." }, { status: 400 });
     const d1 = await ensureSchema();
@@ -138,10 +159,14 @@ export async function POST(request: Request) {
     const statements: D1PreparedStatement[] = [
       d1.prepare(`INSERT INTO packaging_batches (id, batch_no, source_release_id, source_workflow_record_id,
         source_inventory_item_id, product_name, bom_revision_id, bom_revision_no, source_lot, final_lot,
-        packed_qty, scrap_qty, packaging_date, notes, created_by_user_id, created_by_name)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        packed_qty, scrap_qty, packaging_counter, delivered_qty, box_consumed_qty, box_scrap_qty,
+        carton_consumed_qty, carton_scrap_qty, discrepancy_qty, packaging_date, notes, created_by_user_id, created_by_name)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .bind(id, batchNo, source.id, source.sourceWorkflowRecordId, source.sourceInventoryItemId, source.productName,
-          source.bomRevisionId, source.bomRevisionNo, source.sourceLot, finalLot, packedQty, scrapQty, packagingDate,
+          source.bomRevisionId, source.bomRevisionNo, source.sourceLot, finalLot, packedQty, scrapQty,
+          String(payload.packagingCounter || "").trim(), deliveredQty, Math.max(0, Math.trunc(Number(payload.boxConsumedQty) || 0)),
+          Math.max(0, Math.trunc(Number(payload.boxScrapQty) || 0)), Math.max(0, Math.trunc(Number(payload.cartonConsumedQty) || 0)),
+          Math.max(0, Math.trunc(Number(payload.cartonScrapQty) || 0)), discrepancyQty, packagingDate,
           String(payload.notes || "").trim(), user.id, user.displayName),
       d1.prepare("UPDATE inventory_items SET current_qty = current_qty - ?, last_movement_at = ? WHERE id = ?").bind(inputQty, packagingDate, source.sourceInventoryItemId),
       d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit,

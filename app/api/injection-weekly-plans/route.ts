@@ -1,5 +1,5 @@
 import { getD1 } from "../../../db";
-import { requireSessionUser } from "../../../db/auth";
+import { requireRolePermission, requireSessionUser } from "../../../db/auth";
 
 const selectFields = `SELECT id, week_label as weekLabel, plan_id as planId, product_name as productName,
   target_count as targetCount, machine_code as machineCode, replacement_mold_code as replacementMoldCode, mold_code as moldCode, part_name as partName,
@@ -49,6 +49,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
+    await requireRolePermission(user, "injection-plan", "record");
     if (!canAnnounce(user)) return Response.json({ error: "اعلام برنامه هفتگی تزریق فقط برای خانم واحدی و مدیر تولید فعال است." }, { status: 403 });
     const payload = await request.json() as Record<string, unknown>;
     const text = (key: string) => String(payload[key] ?? "").trim();

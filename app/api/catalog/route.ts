@@ -1,5 +1,5 @@
 import { getD1 } from "../../../db";
-import { requireSessionUser } from "../../../db/auth";
+import { requireRolePermission, requireSessionUser } from "../../../db/auth";
 
 type SeedLine = [string, string, string, string];
 type SeedProduct = { code: string; name: string; variant: string; source?: string; lines?: SeedLine[] };
@@ -82,6 +82,7 @@ export async function POST(request: Request) {
     const payload = await request.json() as Record<string, unknown>;
     const d1 = await ensureSchema();
     const action = asText(payload, "action");
+    await requireRolePermission(user, "bom", action === "create-product" || action === "create-revision" || action === "add-line" ? "record" : "edit");
     if (action === "create-product") {
       const code = asText(payload, "code").toUpperCase().replace(/[^A-Z0-9-]/g, ""); const name = asText(payload, "name");
       if (!code || !name) return Response.json({ error: "کد و نام محصول الزامی است." }, { status: 400 });

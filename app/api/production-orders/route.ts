@@ -1,5 +1,5 @@
 import { getD1 } from "../../../db";
-import { isProductionManager, requireSessionUser } from "../../../db/auth";
+import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 
 const fields = `SELECT id, order_code as orderCode, plan_id as planId, plan_code as planCode,
   product_name as productName, bom_revision_id as bomRevisionId, bom_revision_no as bomRevisionNo,
@@ -51,6 +51,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
+    await requireRolePermission(user, "work-orders", "record");
     const payload = await request.json() as Record<string, unknown>;
     const d1 = await ensureSchema();
     const action = String(payload.action ?? "create");

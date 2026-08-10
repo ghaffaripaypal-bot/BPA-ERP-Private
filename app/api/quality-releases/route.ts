@@ -1,5 +1,5 @@
 import { getD1 } from "../../../db";
-import { requireSessionUser } from "../../../db/auth";
+import { requireRolePermission, requireSessionUser } from "../../../db/auth";
 
 const fields = `SELECT q.id, q.release_no as releaseNo, CASE WHEN q.source_type LIKE 'injection%' THEN 'injection' WHEN q.source_type LIKE 'packaging%' THEN 'packaging' ELSE 'production' END as sourceType, q.source_type as rawSourceType, q.source_record_id as sourceRecordId,
   q.target_warehouse_id as targetWarehouseId, q.item_name as itemName, q.unit, q.quantity, q.lot_number as lotNumber,
@@ -67,6 +67,7 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = String(payload.action ?? "");
+    await requireRolePermission(user, action === "receive" ? "transfer" : "qc-inspections", action === "receive" ? "record" : "approve");
     const id = String(payload.id ?? "");
     const comment = String(payload.comment ?? "").trim();
     const d1 = await ensureSchema();

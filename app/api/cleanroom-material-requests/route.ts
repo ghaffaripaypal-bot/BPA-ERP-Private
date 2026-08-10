@@ -1,5 +1,5 @@
 import { getD1 } from "../../../db";
-import { AuthUser, isProductionManager, requireSessionUser } from "../../../db/auth";
+import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 
 type RequestLineInput = { bomLineId?: unknown; requestedQty?: unknown };
 type FulfillmentInput = { lineId?: unknown; inventoryItemId?: unknown; quantity?: unknown };
@@ -120,6 +120,7 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = String(payload.action || "create");
+    await requireRolePermission(user, "cleanroom-requests", action === "deliver" ? "approve" : "record");
     const d1 = await ensureSchema();
     const cleanroom = await cleanroomWarehouse(d1);
     if (!cleanroom) return Response.json({ error: "انبار کلین‌روم فعال تعریف نشده است." }, { status: 400 });

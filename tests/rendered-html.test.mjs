@@ -66,6 +66,31 @@ test("manages menu permissions by role and keeps product deletion recoverable", 
   assert.match(migration, /CREATE TABLE `role_permissions`/);
 });
 
+test("enforces role actions and links injection, QC, module, packaging, and lot trace data", async () => {
+  const [page, auth, injection, workflow, qc, moduleRoute, packaging, trace, migration] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/injection-material-requests/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/workflow-records/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/qc-inspections/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/module-records/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/packaging-batches/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/lot-traceability/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../drizzle/0031_stormy_sauron.sql", import.meta.url), "utf8"),
+  ]);
+  assert.match(auth, /requireRolePermission/);
+  assert.match(injection, /return-remainder/);
+  assert.match(workflow, /injection_material_request_id/);
+  assert.match(page, /درخواست روزانه مواد تزریق/);
+  assert.match(qc, /method_tool/);
+  assert.match(qc, /check_frequency/);
+  assert.match(qc, /QCT-STAPLER-FINAL/);
+  assert.match(moduleRoute, /repair_pending_count/);
+  assert.match(packaging, /discrepancy_qty/);
+  assert.match(trace, /qc_inspections/);
+  assert.match(migration, /CREATE TABLE `injection_material_requests`/);
+});
+
 test("connects cleanroom part requests to BOM, inventory, audit history, and notifications", async () => {
   const [page, route, schema, migration] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),

@@ -1,5 +1,5 @@
 import { getD1 } from "../../../db";
-import { AuthUser, isProductionManager, requireSessionUser } from "../../../db/auth";
+import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 
 function isWarehouseManager(user: AuthUser) {
   return isProductionManager(user) || user.roleTitle.includes("سرپرست انبارها");
@@ -69,6 +69,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
+    await requireRolePermission(user, "sterile-dispatch", "record");
     const payload = await request.json() as Record<string, unknown>;
     const d1 = await ensureSchema();
     const access = await finalWarehouseAccess(d1, user);

@@ -1,5 +1,5 @@
 import { getD1 } from "../../../db";
-import { canCreatePurchaseRequest, canViewPurchasing, isProductionManager, isPurchaser, requireSessionUser } from "../../../db/auth";
+import { canCreatePurchaseRequest, canViewPurchasing, isProductionManager, isPurchaser, requireRolePermission, requireSessionUser } from "../../../db/auth";
 
 const selectFields = `SELECT id, request_no as requestNo, status, subject, warehouse_id as warehouseId,
   supplier_name as supplierName, priority, items, notes, approval_comment as approvalComment, attachment_url as attachmentUrl,
@@ -104,6 +104,7 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = text(payload, "action");
+    await requireRolePermission(user, "purchase", action === "approve" || action === "reject" || action === "mark-received" ? "approve" : action === "edit-request" ? "edit" : "record");
     const d1 = await ensureSchema();
     if (action === "create") {
       if (!canCreatePurchaseRequest(user)) return Response.json({ error: "ثبت درخواست خرید فقط برای سرپرست انبارها فعال است." }, { status: 403 });

@@ -1,5 +1,5 @@
 import { getD1 } from "../../../db";
-import { AuthUser, requireSessionUser } from "../../../db/auth";
+import { AuthUser, requireRolePermission, requireSessionUser } from "../../../db/auth";
 
 const transferFields = `SELECT t.id, t.transfer_no as transferNo, t.status, t.source_warehouse_id as sourceWarehouseId,
   t.target_warehouse_id as targetWarehouseId, t.item_id as itemId, t.item_name as itemName, t.unit, t.quantity,
@@ -79,6 +79,7 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = text(payload, "action");
+    await requireRolePermission(user, "transfer", action === "qc-approve" || action === "qc-reject" || action === "receive" ? "approve" : "record");
     const d1 = await ensureSchema();
     if (action === "create") {
       const sourceWarehouseId = text(payload, "sourceWarehouseId");

@@ -1,5 +1,5 @@
 import { getD1 } from "../../../db";
-import { isProductionManager, requireSessionUser, roleAllowsWorkflow } from "../../../db/auth";
+import { isProductionManager, requireRolePermission, requireSessionUser, roleAllowsWorkflow } from "../../../db/auth";
 
 const createTableSql = `CREATE TABLE IF NOT EXISTS workflow_records (
   id TEXT PRIMARY KEY NOT NULL,
@@ -8,6 +8,7 @@ const createTableSql = `CREATE TABLE IF NOT EXISTS workflow_records (
   plan_code TEXT NOT NULL,
   work_order_code TEXT NOT NULL,
   cleanroom_request_id TEXT NOT NULL DEFAULT '',
+  injection_material_request_id TEXT NOT NULL DEFAULT '',
   product_name TEXT NOT NULL,
   bom_revision_id TEXT NOT NULL DEFAULT '',
   bom_revision_no INTEGER NOT NULL DEFAULT 0,
@@ -42,6 +43,18 @@ const createIndexSql = `CREATE INDEX IF NOT EXISTS idx_workflow_records_plan_typ
 ON workflow_records(plan_id, form_type, created_at DESC)`;
 
 const createWarehouseTablesSql = [
+  `CREATE TABLE IF NOT EXISTS injection_material_requests (
+    id TEXT PRIMARY KEY NOT NULL, request_no TEXT NOT NULL UNIQUE, request_date TEXT NOT NULL,
+    machine_code TEXT NOT NULL, mold_code TEXT NOT NULL DEFAULT '', part_name TEXT NOT NULL DEFAULT '',
+    material_item_id TEXT NOT NULL, material_name TEXT NOT NULL, material_lot TEXT NOT NULL DEFAULT '',
+    requested_kg REAL NOT NULL, approved_kg REAL NOT NULL DEFAULT 0, delivered_kg REAL NOT NULL DEFAULT 0,
+    consumed_kg REAL NOT NULL DEFAULT 0, color_type TEXT NOT NULL DEFAULT '', color_name TEXT NOT NULL DEFAULT '',
+    color_code TEXT NOT NULL DEFAULT '', color_weight_kg REAL NOT NULL DEFAULT 0, color_percent REAL NOT NULL DEFAULT 0,
+    drying_temperature REAL NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'requested', notes TEXT NOT NULL DEFAULT '',
+    requested_by_user_id TEXT NOT NULL, requested_by_name TEXT NOT NULL, approved_by_name TEXT NOT NULL DEFAULT '',
+    approved_at TEXT NOT NULL DEFAULT '', delivered_by_name TEXT NOT NULL DEFAULT '', delivered_at TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
   `CREATE TABLE IF NOT EXISTS warehouses (
     id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
     warehouse_type TEXT NOT NULL DEFAULT 'general', keeper_user_id TEXT NOT NULL DEFAULT '',
@@ -86,7 +99,8 @@ const createWarehouseTablesSql = [
 ];
 
 const selectFields = `SELECT id, form_type as formType, plan_id as planId,
-  plan_code as planCode, work_order_code as workOrderCode, cleanroom_request_id as cleanroomRequestId, product_name as productName,
+  plan_code as planCode, work_order_code as workOrderCode, cleanroom_request_id as cleanroomRequestId,
+  injection_material_request_id as injectionMaterialRequestId, product_name as productName,
   bom_revision_id as bomRevisionId, bom_revision_no as bomRevisionNo,
   work_date as workDate, shift, module_name as moduleName, machine_code as machineCode,
   mold_code as moldCode, material_name as materialName, material_lot as materialLot,
@@ -108,6 +122,7 @@ async function ensureSchema() {
   if (!columns.results.some((column) => column.name === "bom_revision_id")) statements.push(d1.prepare("ALTER TABLE workflow_records ADD COLUMN bom_revision_id TEXT NOT NULL DEFAULT ''"));
   if (!columns.results.some((column) => column.name === "bom_revision_no")) statements.push(d1.prepare("ALTER TABLE workflow_records ADD COLUMN bom_revision_no INTEGER NOT NULL DEFAULT 0"));
   if (!columns.results.some((column) => column.name === "cleanroom_request_id")) statements.push(d1.prepare("ALTER TABLE workflow_records ADD COLUMN cleanroom_request_id TEXT NOT NULL DEFAULT ''"));
+  if (!columns.results.some((column) => column.name === "injection_material_request_id")) statements.push(d1.prepare("ALTER TABLE workflow_records ADD COLUMN injection_material_request_id TEXT NOT NULL DEFAULT ''"));
   if (statements.length) await d1.batch(statements);
   return d1;
 }
@@ -131,6 +146,7 @@ export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
     const payload = (await request.json()) as Record<string, unknown>;
+    await requireRolePermission(user, "forms", payload.action === "update" || payload.action === "delete" ? "edit" : "record");
     const text = (key: string) => String(payload[key] ?? "").trim();
     const number = (key: string) => Math.max(0, Number(payload[key]) || 0);
     const integer = (key: string) => Math.trunc(number(key));
@@ -141,8 +157,8 @@ export async function POST(request: Request) {
     }
 
     const formType = text("formType");
-    if (!['production', 'injection', 'qc'].includes(formType) || !text("planId") || !text("workDate")) {
-      return Response.json({ error: "نوع فرم، برنامه تولید و تاریخ الزامی است." }, { status: 400 });
+    if (!['production', 'injection', 'qc'].includes(formType) || (formType !== "injection" && !text("planId")) || !text("workDate")) {
+      return Response.json({ error: "نوع فرم و تاریخ الزامی است؛ برنامه تولید برای مونتاژ و QC لازم است." }, { status: 400 });
     }
     if (!roleAllowsWorkflow(user, formType)) return Response.json({ error: "دسترسی شما به این فرم مجاز نیست." }, { status: 403 });
     const bomRevisionId = text("bomRevisionId");
@@ -208,6 +224,7 @@ export async function POST(request: Request) {
     type InjectionMaterial = { id: string; warehouseId: string; itemName: string; unit: string; supplier: string; lotNumber: string; currentQty: number; keeperUserId: string; keeperName: string };
     type OutputWarehouse = { id: string; keeperUserId: string; keeperName: string };
     let injectionMaterial: InjectionMaterial | null = null;
+    let injectionMaterialRequestId = "";
     let outputWarehouse: OutputWarehouse | null = null;
     let outputLotNumber = "";
     const materialItemId = text("materialItemId");
@@ -216,15 +233,18 @@ export async function POST(request: Request) {
       const materialKg = number("materialKg");
       const outputItemName = text("outputItemName");
       outputLotNumber = text("outputLotNumber");
-      if (!materialItemId || materialKg <= 0 || !outputItemName || !outputLotNumber) {
-        return Response.json({ error: "برای ثبت تزریق، ماده اولیه از موجودی، مقدار مصرف، قطعه سالم و Lot خروجی الزامی است." }, { status: 400 });
+      injectionMaterialRequestId = text("injectionMaterialRequestId");
+      if (!injectionMaterialRequestId || materialKg <= 0 || !outputItemName || !outputLotNumber) {
+        return Response.json({ error: "برای ثبت تزریق، درخواست مواد تحویل‌شده، مقدار مصرف، قطعه سالم و Lot خروجی الزامی است." }, { status: 400 });
       }
       injectionMaterial = await d1.prepare(`SELECT i.id, i.warehouse_id as warehouseId, i.item_name as itemName, i.unit, i.supplier,
-        i.lot_number as lotNumber, i.current_qty as currentQty, w.keeper_user_id as keeperUserId, w.keeper_name as keeperName
-        FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id
-        WHERE i.id = ? AND w.code = 'WH-RAW' AND w.is_active = 1`).bind(materialItemId).first<InjectionMaterial>();
+        i.lot_number as lotNumber, (r.delivered_kg - r.consumed_kg) as currentQty,
+        w.keeper_user_id as keeperUserId, w.keeper_name as keeperName
+        FROM injection_material_requests r JOIN inventory_items i ON i.id = r.material_item_id
+        JOIN warehouses w ON w.id = i.warehouse_id
+        WHERE r.id = ? AND r.status IN ('delivered', 'in_use') AND w.code = 'WH-RAW'`).bind(injectionMaterialRequestId).first<InjectionMaterial>();
       if (!injectionMaterial || Number(injectionMaterial.currentQty) < materialKg) {
-        return Response.json({ error: "ماده اولیه انتخاب‌شده در انبار مواد اولیه موجودی کافی ندارد." }, { status: 400 });
+        return Response.json({ error: "مانده ماده تحویل‌شده در درخواست تزریق کافی نیست." }, { status: 400 });
       }
       outputWarehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE code = 'WH-CLEAN' AND is_active = 1").first<OutputWarehouse>();
       if (!outputWarehouse) return Response.json({ error: "انبار کلین‌روم فعال برای تحویل قطعات تزریق پیدا نشد." }, { status: 400 });
@@ -245,12 +265,12 @@ export async function POST(request: Request) {
     const actualMaterialName = injectionMaterial?.itemName || text("materialName");
     const actualMaterialLot = injectionMaterial?.lotNumber || text("materialLot");
     const statements: D1PreparedStatement[] = [d1.prepare(`INSERT INTO workflow_records (
-      id, form_type, plan_id, plan_code, work_order_code, cleanroom_request_id, product_name, bom_revision_id, bom_revision_no, work_date, shift,
+      id, form_type, plan_id, plan_code, work_order_code, cleanroom_request_id, injection_material_request_id, product_name, bom_revision_id, bom_revision_no, work_date, shift,
       module_name, machine_code, mold_code, material_name, color_name, material_lot, qc_stage,
       planned_count, total_count, accepted_count, repaired_count, scrap_count, rejected_count,
       cycle_seconds, material_kg, start_time, end_time, result, inspection_details, notes, created_by_user_id, created_by_name
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
-      id, formType, text("planId"), text("planCode"), actualWorkOrderCode, cleanroomRequestId, text("productName") || "تروکار 10D", bomRevisionId, bomRevisionNo,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+      id, formType, text("planId"), text("planCode"), actualWorkOrderCode, cleanroomRequestId, injectionMaterialRequestId, text("productName") || "تروکار 10D", bomRevisionId, bomRevisionNo,
       text("workDate"), text("shift") || "1", text("moduleName"), text("machineCode"), text("moldCode"),
       actualMaterialName, text("colorName"), actualMaterialLot, text("qcStage"), integer("plannedCount"), totalCount,
       acceptedCount, repairedCount, scrapCount, rejectedCount, number("cycleSeconds"), number("materialKg"),
@@ -267,17 +287,10 @@ export async function POST(request: Request) {
       }
     }
     if (formType === "injection" && injectionMaterial) {
-      const workDate = text("workDate");
-      const referenceNo = `INJ-${id}`;
       statements.push(
-        d1.prepare("UPDATE inventory_items SET current_qty = current_qty - ?, last_movement_at = ? WHERE id = ?").bind(number("materialKg"), workDate, injectionMaterial.id),
-        d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, supplier, lot_number, movement_date,
-          requester_user_id, requester_name, deliverer_user_id, deliverer_name, keeper_user_id, keeper_name, reference_no, notes, created_by_user_id, created_by_name)
-          VALUES (?, 'out', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
-          `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`, injectionMaterial.warehouseId, injectionMaterial.id, injectionMaterial.itemName, injectionMaterial.unit, number("materialKg"), injectionMaterial.supplier, injectionMaterial.lotNumber, workDate,
-          user.id, user.displayName, user.id, user.displayName, injectionMaterial.keeperUserId || user.id, injectionMaterial.keeperName || user.displayName,
-          referenceNo, "مصرف واقعی ماده اولیه در ثبت فرم تزریق", user.id, user.displayName,
-        ),
+        d1.prepare(`UPDATE injection_material_requests SET consumed_kg = consumed_kg + ?,
+          status = CASE WHEN consumed_kg + ? >= delivered_kg THEN 'consumed' ELSE 'in_use' END WHERE id = ?`)
+          .bind(number("materialKg"), number("materialKg"), injectionMaterialRequestId),
       );
     }
     if ((formType === "injection" || formType === "production") && outputWarehouse) {
