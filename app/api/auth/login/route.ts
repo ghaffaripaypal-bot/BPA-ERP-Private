@@ -10,7 +10,8 @@ export async function POST(request: Request) {
     return Response.json({ user: session.user }, {
       headers: { "Set-Cookie": `bpa_session=${session.id}; Path=/; HttpOnly; SameSite=Strict${secure}; Max-Age=43200` },
     });
-  } catch {
+  } catch (error) {
+    console.error("AUTH_LOGIN_FAILED", error);
     return Response.json({ error: "ورود انجام نشد. دوباره تلاش کنید." }, { status: 400 });
   }
 }
