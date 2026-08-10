@@ -515,6 +515,7 @@ export const qcInspections = sqliteTable("qc_inspections", {
   acceptedQty: real("accepted_qty").notNull().default(0),
   rejectedQty: real("rejected_qty").notNull().default(0),
   result: text("result").notNull(),
+  finalizedRelease: integer("finalized_release", { mode: "boolean" }).notNull().default(false),
   notes: text("notes").notNull().default(""),
   inspectedByUserId: text("inspected_by_user_id").notNull(),
   inspectedByName: text("inspected_by_name").notNull(),

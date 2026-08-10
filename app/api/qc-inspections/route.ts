@@ -101,6 +101,80 @@ const seeds: TemplateSeed[] = [
   ]},
 ];
 
+const hourly = "هر ساعت / نمونه ۱۰ عددی";
+const trocarSharedModules: Array<{ modulePattern: string; title: string; items: TemplateSeed["items"] }> = [
+  { modulePattern: "ماژول ۱", title: "تیغ و شفت", items: [
+    ["مونتاژ", "قرار دادن تیغ در شفت", "تیغ درست در شفت قرار گرفته باشد", "pass_fail", null, null, "", "بازرسی چشمی", hourly],
+    ["مونتاژ", "جاگذاری محافظ تیغ در محافظ شفت", "هنگام جاگذاری شکستگی ایجاد نشود", "pass_fail", null, null, "", "بازرسی چشمی", hourly],
+    ["مونتاژ", "جاگذاری درب آپرکپ روی محافظ شفت", "درب آپرکپ روی محافظ شفت روان باشد", "pass_fail", null, null, "", "تست دستی", hourly],
+    ["مونتاژ", "مونتاژ تیغ و شفت درون محافظ", "تیغ و شفت درون محافظ شفت روان باشد", "pass_fail", null, null, "", "تست دستی", hourly],
+    ["پرس", "پرس قطعه H روی شفت", "جاگذاری صحیح؛ H شل یا دفرمه نشود", "pass_fail", null, null, "", "بازرسی چشمی و تست دستی", hourly],
+  ]},
+  { modulePattern: "ماژول ۲", title: "ماندرن", items: [
+    ["مونتاژ", "مونتاژ کلید روی آپرکپ", "کلید هرز نباشد و تأخیر نداشته باشد", "pass_fail", null, null, "", "تست دستی", hourly],
+    ["پرس", "پرس درب آپرکپ روی آپرکپ", "درب کامل و بدون درز بسته شود؛ قطعات دفرمه نشوند و پرس و فیکسچر تنظیم باشد", "pass_fail", null, null, "", "بازرسی چشمی و فیکسچر", hourly],
+    ["عملکرد", "تست ماندرن", "ماندرن داخل کانولا روان حرکت کند", "pass_fail", null, null, "", "تست دستی", hourly],
+    ["ظاهری", "چاپ سایز", "چاپ سایز موجود و خوانا باشد", "pass_fail", null, null, "", "بازرسی چشمی", hourly],
+  ]},
+  { modulePattern: "ماژول ۳", title: "شیر و مغزی", items: [
+    ["مونتاژ", "نصب شیر روی کانولا", "شیر به‌صورت صحیح روی کانولا نصب شده باشد", "pass_fail", null, null, "", "بازرسی چشمی", hourly],
+    ["مونتاژ", "نصب مغزی شیر", "مغزی شیر به‌صورت صحیح نصب و روان باشد", "pass_fail", null, null, "", "بازرسی چشمی و تست دستی", hourly],
+  ]},
+  { modulePattern: "ماژول ۴", title: "فنر و درب کانولا", items: [
+    ["مونتاژ", "جاگذاری فنرها درون درب کانولا", "فنرها در محل و جهت صحیح قرار گرفته و دفرمه نباشند", "pass_fail", null, null, "", "بازرسی چشمی", hourly],
+  ]},
+  { modulePattern: "ماژول ۵", title: "کانولا", items: [
+    ["مونتاژ", "جاگذاری قفل‌های کانولا روی فنرها", "قفل‌ها و فنرها صحیح و بدون گیر جاگذاری شوند", "pass_fail", null, null, "", "بازرسی چشمی و تست دستی", hourly],
+    ["مونتاژ", "قرارگیری سیلیکون", "سیلیکون صحیح و بدون پارگی یا آلودگی قرار گیرد", "pass_fail", null, null, "", "بازرسی چشمی", hourly],
+    ["پرس", "پرس کانولا", "پرس کامل باشد؛ درب باز نشود و قطعات دفرمه نشوند", "pass_fail", null, null, "", "پرس و فیکسچر", hourly],
+  ]},
+  { modulePattern: "ماژول ۶", title: "ولو", items: [
+    ["مونتاژ", "مونتاژ ناخنی و سیلیکون کف روی هولدر", "قطعات تمیز و بدون پلیسه یا شکستگی؛ سیلیکون بدون پارگی باشد", "pass_fail", null, null, "", "بازرسی چشمی", hourly],
+    ["مونتاژ", "مونتاژ سیلیکون ۴تکه روی هولدر", "چیدمان صحیح و بدون پارگی، آلودگی یا شکستگی هولدر باشد", "pass_fail", null, null, "", "بازرسی چشمی", hourly],
+  ]},
+  { modulePattern: "ماژول ۷", title: "التراسونیک", items: [
+    ["پرس", "پرس التراسونیک ۴تکه و ناخنی", "قطعات و سیلیکون هنگام پرس دفرمه نشوند", "pass_fail", null, null, "", "بازرسی چشمی و تست دستی", hourly],
+    ["پرس", "پرس التراسونیک یک‌تکه و ناخنی", "قطعات و سیلیکون هنگام پرس دفرمه نشوند", "pass_fail", null, null, "", "بازرسی چشمی و تست دستی", hourly],
+    ["پرس", "پرس التراسونیک پایین و بالا", "جوش صحیح و بدون درز باشد و ولو روان حرکت کند", "pass_fail", null, null, "", "بازرسی و تست عملکرد", hourly],
+  ]},
+  { modulePattern: "ماژول ۸", title: "تست عملکرد", items: [
+    ["ظاهری", "چک ظاهری", "محصول تمیز، بدون زدگی یا پلیسه و مونتاژ نهایی صحیح باشد", "pass_fail", null, null, "", "بازرسی چشمی", hourly],
+    ["عملکرد", "چک عملکرد تروکار", "کلید هرز نباشد؛ ماندرن روان باشد؛ درب کانولا باز و ماندرن خارج نشود؛ سیلیکون‌ها سالم باشند", "pass_fail", null, null, "", "تست دستی", hourly],
+  ]},
+  { modulePattern: "ماژول ۹", title: "تست نشتی", items: [
+    ["نشتی", "تست نشتی", "کانولا، شیر، مغزی و محل‌های التراسونیک نشتی نداشته باشند", "pass_fail", null, null, "", "دستگاه تست نشتی", "ابتدای کار و هر ساعت / نمونه ۱۰ عددی"],
+    ["نشتی", "فشار آزمون", "فشار ۱۰ تا ۶۰ Pa به مدت ۱۲ ثانیه، با شفت ۵ میلی‌متر و در چهار جهت", "number", 10, 60, "Pa", "دستگاه تست نشتی", "ابتدای کار و هر ساعت / نمونه ۱۰ عددی"],
+    ["نهایی", "روغن نهایی", "روغن‌کاری به اندازه و صحیح انجام شود", "pass_fail", null, null, "", "بازرسی چشمی", hourly],
+  ]},
+];
+
+for (const size of [10, 12]) {
+  for (const [index, module] of trocarSharedModules.entries()) {
+    seeds.push({
+      id: `QCT-FR-QC-02-TROCAR-${size}-M${String(index + 1).padStart(2, "0")}`,
+      name: `FR-QC-02 · بازنگری 02 · تروکار سایز ${size} · ${module.title}`,
+      stage: "in_process", productPattern: `تروکار ${size}`, modulePattern: module.modulePattern,
+      sourceType: "production", items: module.items,
+    });
+  }
+}
+
+const trocar5Modules: Array<{ modulePattern: string; title: string; items: TemplateSeed["items"] }> = [
+  ...trocarSharedModules.slice(0, 3),
+  { modulePattern: "ماژول ۴", title: "سیلیکون و پرس کانولا", items: [
+    ["مونتاژ", "قرارگیری صحیح سیلیکون‌ها", "سیلیکون‌ها در محل صحیح و بدون پارگی یا آلودگی قرار گیرند", "pass_fail", null, null, "", "بازرسی چشمی", hourly],
+    ["پرس", "جاگذاری درب و پرس کانولا", "درب صحیح جاگذاری و پرس کامل و بدون دفرمگی باشد", "pass_fail", null, null, "", "پرس و فیکسچر", hourly],
+  ]},
+  { modulePattern: "ماژول ۵", title: "تست عملکرد", items: trocarSharedModules[7].items },
+  { modulePattern: "ماژول ۶", title: "تست نشتی", items: trocarSharedModules[8].items },
+];
+for (const [index, module] of trocar5Modules.entries()) {
+  seeds.push({ id: `QCT-FR-QC-02-TROCAR-5-M${String(index + 1).padStart(2, "0")}`,
+    name: `FR-QC-02 · بازنگری 02 · تروکار سایز 5 · ${module.title}`,
+    stage: "in_process", productPattern: "تروکار 5", modulePattern: module.modulePattern,
+    sourceType: "production", items: module.items });
+}
+
 function canInspect(user: AuthUser) { return user.roleTitle.includes("QC"); }
 function canManage(user: AuthUser) { return isProductionManager(user) || /سرپرست.*QC/.test(user.roleTitle); }
 function text(payload: Record<string, unknown>, key: string) { return String(payload[key] ?? "").trim(); }
@@ -124,7 +198,7 @@ async function ensureSchema() {
       lot_number TEXT NOT NULL DEFAULT '', supplier_name TEXT NOT NULL DEFAULT '', module_name TEXT NOT NULL DEFAULT '',
       production_date TEXT NOT NULL DEFAULT '', batch_counter TEXT NOT NULL DEFAULT '', inspection_time TEXT NOT NULL DEFAULT '', received_qty REAL NOT NULL DEFAULT 0,
       sample_size INTEGER NOT NULL DEFAULT 0, accepted_qty REAL NOT NULL DEFAULT 0, rejected_qty REAL NOT NULL DEFAULT 0,
-      result TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', inspected_by_user_id TEXT NOT NULL,
+      result TEXT NOT NULL, finalized_release INTEGER NOT NULL DEFAULT 0, notes TEXT NOT NULL DEFAULT '', inspected_by_user_id TEXT NOT NULL,
       inspected_by_name TEXT NOT NULL, inspected_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
     d1.prepare(`CREATE TABLE IF NOT EXISTS qc_inspection_results (id TEXT PRIMARY KEY NOT NULL,
       inspection_id TEXT NOT NULL, template_item_id TEXT NOT NULL, criterion TEXT NOT NULL,
@@ -165,6 +239,7 @@ async function ensureSchema() {
     ["production_date", "ALTER TABLE qc_inspections ADD COLUMN production_date TEXT NOT NULL DEFAULT ''"],
     ["batch_counter", "ALTER TABLE qc_inspections ADD COLUMN batch_counter TEXT NOT NULL DEFAULT ''"],
     ["inspection_time", "ALTER TABLE qc_inspections ADD COLUMN inspection_time TEXT NOT NULL DEFAULT ''"],
+    ["finalized_release", "ALTER TABLE qc_inspections ADD COLUMN finalized_release INTEGER NOT NULL DEFAULT 0"],
   ] as const;
   const missingInspectionAdditions = inspectionAdditions.filter(([name]) => !inspectionColumns.results.some((column) => column.name === name));
   if (missingInspectionAdditions.length) await d1.batch(missingInspectionAdditions.map(([, sql]) => d1.prepare(sql)));
@@ -204,7 +279,7 @@ async function loadData(d1: D1Database) {
       stage, source_release_id as sourceReleaseId, product_name as productName, lot_number as lotNumber,
       supplier_name as supplierName, module_name as moduleName, production_date as productionDate,
       batch_counter as batchCounter, inspection_time as inspectionTime, received_qty as receivedQty, sample_size as sampleSize,
-      accepted_qty as acceptedQty, rejected_qty as rejectedQty, result, notes,
+      accepted_qty as acceptedQty, rejected_qty as rejectedQty, result, finalized_release as finalizedRelease, notes,
       inspected_by_name as inspectedByName, inspected_at as inspectedAt
       FROM qc_inspections ORDER BY inspected_at DESC LIMIT 300`).all<Record<string, unknown>>(),
     d1.prepare(`SELECT id, inspection_id as inspectionId, template_item_id as templateItemId, criterion,
@@ -320,28 +395,29 @@ export async function POST(request: Request) {
     const rejectedQty = Math.max(0, Number(payload.rejectedQty || 0));
     const acceptedQty = Math.max(0, Number(payload.acceptedQty ?? Math.max(0, receivedQty - rejectedQty)));
     const overall = normalized.some((row) => row.status === "fail") || rejectedQty > 0 ? "fail" : "pass";
+    const finalizeRelease = payload.finalizeRelease === true || text(payload, "finalizeRelease") === "true";
     if (overall === "fail" && rejectedQty <= 0) return Response.json({ error: "برای نتیجه مردود، تعداد ردشده باید بیشتر از صفر باشد." }, { status: 400 });
     const inspectionId = `QIN-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
     const inspectionNo = `QI-${String(Date.now()).slice(-9)}`;
     const notes = text(payload, "notes");
     const statements: D1PreparedStatement[] = [d1.prepare(`INSERT INTO qc_inspections (id, inspection_no,
       template_id, template_name, stage, source_release_id, product_name, lot_number, supplier_name, module_name,
-      production_date, batch_counter, inspection_time, received_qty, sample_size, accepted_qty, rejected_qty, result, notes, inspected_by_user_id, inspected_by_name)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      production_date, batch_counter, inspection_time, received_qty, sample_size, accepted_qty, rejected_qty, result, finalized_release, notes, inspected_by_user_id, inspected_by_name)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(inspectionId, inspectionNo, templateId, String(template.name), String(template.stage), sourceReleaseId,
         productName, lotNumber, text(payload, "supplierName"), moduleName, text(payload, "productionDate"), text(payload, "batchCounter"), text(payload, "inspectionTime"),
         receivedQty, Math.max(0, Math.trunc(Number(payload.sampleSize || 0))),
-        acceptedQty, rejectedQty, overall, notes, user.id, user.displayName)];
+        acceptedQty, rejectedQty, overall, finalizeRelease ? 1 : 0, notes, user.id, user.displayName)];
     for (const row of normalized) statements.push(d1.prepare(`INSERT INTO qc_inspection_results (id, inspection_id,
       template_item_id, criterion, specification, result_value, status, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(`QIR-${crypto.randomUUID().slice(0, 10)}`, inspectionId, row.item.id, row.item.criterion, row.item.specification, row.value, row.status, row.notes));
-    if (sourceReleaseId) statements.push(d1.prepare(`UPDATE quality_releases SET status = ?, qc_by_user_id = ?,
+    if (sourceReleaseId && (overall === "fail" || finalizeRelease)) statements.push(d1.prepare(`UPDATE quality_releases SET status = ?, qc_by_user_id = ?,
       qc_by_name = ?, qc_comment = ?, qc_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending_qc'`)
       .bind(overall === "pass" ? "qc_approved" : "qc_rejected", user.id, user.displayName,
         `${inspectionNo} · ${String(template.name)}${notes ? ` · ${notes}` : ""}`, sourceReleaseId));
     const existingNcr = sourceReleaseId ? await d1.prepare(`SELECT id, ncr_no as ncrNo FROM quality_nonconformities
       WHERE followup_release_id = ? LIMIT 1`).bind(sourceReleaseId).first<{ id: string; ncrNo: string }>() : null;
-    if (existingNcr) {
+    if (existingNcr && (overall === "fail" || finalizeRelease)) {
       statements.push(
         d1.prepare(`UPDATE quality_nonconformities SET status = ?, inspection_id = ?, rejected_qty = ?, updated_at = CURRENT_TIMESTAMP,
           closed_by_name = ?, closed_at = CASE WHEN ? = 'pass' THEN CURRENT_TIMESTAMP ELSE '' END WHERE id = ?`)

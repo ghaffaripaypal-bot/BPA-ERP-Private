@@ -225,6 +225,13 @@
       "when": 1786373652310,
       "tag": "0031_stormy_sauron",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1786380000000,
+      "tag": "0032_qc_hourly_visits",
+      "breakpoints": true
     }
   ]
 }

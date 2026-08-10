@@ -198,8 +198,13 @@ test("uses product-specific QC templates to gate warehouse receipt", async () =>
   ]);
   assert.match(page, /کنترل کیفیت تخصصی/);
   assert.match(page, /چاپ \/ ذخیره PDF/);
+  assert.match(page, /پایان کنترل این بچ و تعیین تکلیف انبار/);
+  assert.match(page, /finalizeRelease/);
   assert.match(qcRoute, /QCT-TROCAR-FINAL-10/);
   assert.match(qcRoute, /QCT-TROCAR-FINAL-12/);
+  assert.match(qcRoute, /QCT-FR-QC-02-TROCAR/);
+  assert.match(qcRoute, /هر ساعت \/ نمونه ۱۰ عددی/);
+  assert.match(qcRoute, /finalized_release/);
   assert.match(qcRoute, /min_value as minValue/);
   assert.match(qcRoute, /UPDATE quality_releases SET status/);
   assert.match(qualityRoute, /تکمیل فرم کنترل کیفیت تخصصی/);
