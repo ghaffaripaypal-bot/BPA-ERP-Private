@@ -7,7 +7,38 @@ export type AuthUser = {
   roleTitle: string;
   email: string;
   mustChangePin: number;
+  permissions?: RolePermission[];
 };
+
+export type RolePermission = {
+  roleTitle: string;
+  viewId: string;
+  canView: number;
+  canRecord: number;
+  canEdit: number;
+  canApprove: number;
+};
+
+const permissionViews = ["dashboard", "module", "plan", "work-orders", "progress", "injection-plan", "qc-inspections", "nonconformities", "bom", "material-needs", "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "purchase", "forms", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance", "admin"] as const;
+
+function defaultVisibleViews(roleTitle: string) {
+  const base = ["dashboard"];
+  if (roleTitle.includes("مدیر تولید")) return permissionViews.filter((view) => !["forms", "module"].includes(view));
+  if (/سرپرست تولید|کمک.?سرپرست تولید/.test(roleTitle)) return [...base, "module", "plan", "work-orders", "progress", "forms", "qc-inspections", "nonconformities", "bom", "material-needs", "cleanroom-requests", "transfer", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance"];
+  if (roleTitle.includes("تزریق")) return [...base, "forms", "injection-plan", "qc-inspections", "warehouse", "transfer"];
+  if (roleTitle.includes("QC")) return [...base, "forms", "qc-inspections", "nonconformities", "transfer", "lot-traceability"];
+  if (roleTitle.includes("سرپرست انبارها")) return [...base, "warehouse", "inventory-counts", "cleanroom-requests", "sterile-dispatch", "transfer", "purchase", "material-needs", "lot-traceability"];
+  if (roleTitle.includes("انبار کلین")) return [...base, "warehouse", "inventory-counts", "cleanroom-requests", "transfer"];
+  if (roleTitle.includes("بسته‌بندی")) return [...base, "forms", "module", "packaging", "warehouse", "transfer"];
+  if (roleTitle.includes("اداری")) return [...base, "purchase"];
+  return base;
+}
+
+function defaultPermission(roleTitle: string, viewId: string): RolePermission {
+  const visible = defaultVisibleViews(roleTitle).includes(viewId);
+  const supervisor = /مدیر تولید|سرپرست تولید|سرپرست QC|سرپرست انبارها/.test(roleTitle);
+  return { roleTitle, viewId, canView: visible ? 1 : 0, canRecord: visible ? 1 : 0, canEdit: visible ? 1 : 0, canApprove: visible && supervisor ? 1 : 0 };
+}
 
 const users = [
   ["usr-milad-zamani", "milad.zamani", "میلاد زمانی", "مدیر تولید"],
@@ -68,6 +99,18 @@ export async function ensureAuthSchema() {
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_app_sessions_expiry ON app_sessions(expires_at)"),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS role_permissions (
+      id TEXT PRIMARY KEY NOT NULL,
+      role_title TEXT NOT NULL,
+      view_id TEXT NOT NULL,
+      can_view INTEGER NOT NULL DEFAULT 0,
+      can_record INTEGER NOT NULL DEFAULT 0,
+      can_edit INTEGER NOT NULL DEFAULT 0,
+      can_approve INTEGER NOT NULL DEFAULT 0,
+      updated_by_user_id TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
+    d1.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_role_permissions_role_view ON role_permissions(role_title, view_id)"),
   ]);
 
   const columns = await d1.prepare("PRAGMA table_info(factory_users)").all<{ name: string }>();
@@ -94,7 +137,70 @@ export async function ensureAuthSchema() {
     .bind(...user, defaultPinHash)));
   await d1.prepare("UPDATE factory_users SET display_name = 'خانم سقاییان', role_title = 'کارمند اداری' WHERE id = 'usr-saghian'").run();
   await d1.prepare("UPDATE factory_users SET pin_hash = ? WHERE pin_hash = ''").bind(defaultPinHash).run();
+  const roles = await d1.prepare("SELECT DISTINCT role_title as roleTitle FROM factory_users WHERE role_title <> ''").all<{ roleTitle: string }>();
+  const permissionCount = await d1.prepare("SELECT count(*) as total FROM role_permissions").first<{ total: number }>();
+  if (!Number(permissionCount?.total)) {
+    await d1.batch(roles.results.flatMap(({ roleTitle }) => permissionViews.map((viewId) => {
+      const permission = defaultPermission(roleTitle, viewId);
+      return d1.prepare(`INSERT OR IGNORE INTO role_permissions
+        (id, role_title, view_id, can_view, can_record, can_edit, can_approve)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`)
+        .bind(`RPERM-${crypto.randomUUID()}`, roleTitle, viewId, permission.canView, permission.canRecord, permission.canEdit, permission.canApprove);
+    })));
+  }
   return d1;
+}
+
+export async function permissionsForRole(roleTitle: string) {
+  const d1 = await ensureAuthSchema();
+  let result = await d1.prepare(`SELECT role_title as roleTitle, view_id as viewId, can_view as canView,
+    can_record as canRecord, can_edit as canEdit, can_approve as canApprove
+    FROM role_permissions WHERE role_title = ? ORDER BY view_id`).bind(roleTitle).all<RolePermission>();
+  if (!result.results.length) {
+    await d1.batch(permissionViews.map((viewId) => {
+      const permission = defaultPermission(roleTitle, viewId);
+      return d1.prepare(`INSERT OR IGNORE INTO role_permissions
+        (id, role_title, view_id, can_view, can_record, can_edit, can_approve)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`)
+        .bind(`RPERM-${crypto.randomUUID()}`, roleTitle, viewId, permission.canView, permission.canRecord, permission.canEdit, permission.canApprove);
+    }));
+    result = await d1.prepare(`SELECT role_title as roleTitle, view_id as viewId, can_view as canView,
+      can_record as canRecord, can_edit as canEdit, can_approve as canApprove
+      FROM role_permissions WHERE role_title = ? ORDER BY view_id`).bind(roleTitle).all<RolePermission>();
+  }
+  return result.results;
+}
+
+export async function listRoleAccess(manager: AuthUser) {
+  if (!isProductionManager(manager)) throw new Error("FORBIDDEN");
+  const d1 = await ensureAuthSchema();
+  const roles = await d1.prepare("SELECT DISTINCT role_title as roleTitle FROM factory_users WHERE role_title <> '' ORDER BY role_title").all<{ roleTitle: string }>();
+  for (const { roleTitle } of roles.results) await permissionsForRole(roleTitle);
+  const permissions = await d1.prepare(`SELECT role_title as roleTitle, view_id as viewId, can_view as canView,
+    can_record as canRecord, can_edit as canEdit, can_approve as canApprove
+    FROM role_permissions ORDER BY role_title, view_id`).all<RolePermission>();
+  return { roles: roles.results.map((row) => row.roleTitle), permissions: permissions.results };
+}
+
+export async function saveRoleAccess(manager: AuthUser, roleTitle: string, permissions: RolePermission[]) {
+  if (!isProductionManager(manager)) throw new Error("FORBIDDEN");
+  const normalizedRole = roleTitle.trim();
+  if (!normalizedRole) throw new Error("ROLE_REQUIRED");
+  const d1 = await ensureAuthSchema();
+  const byView = new Map(permissions.map((permission) => [permission.viewId, permission]));
+  await d1.batch(permissionViews.map((viewId) => {
+    const permission = byView.get(viewId) ?? defaultPermission(normalizedRole, viewId);
+    const protectManager = normalizedRole.includes("مدیر تولید") && (viewId === "dashboard" || viewId === "admin");
+    const canView = protectManager ? 1 : Number(Boolean(permission.canView));
+    return d1.prepare(`INSERT INTO role_permissions
+      (id, role_title, view_id, can_view, can_record, can_edit, can_approve, updated_by_user_id, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT(role_title, view_id) DO UPDATE SET can_view = excluded.can_view,
+      can_record = excluded.can_record, can_edit = excluded.can_edit, can_approve = excluded.can_approve,
+      updated_by_user_id = excluded.updated_by_user_id, updated_at = CURRENT_TIMESTAMP`)
+      .bind(`RPERM-${crypto.randomUUID()}`, normalizedRole, viewId, canView, Number(Boolean(permission.canRecord)), Number(Boolean(permission.canEdit)), Number(Boolean(permission.canApprove)), manager.id);
+  }));
+  return listRoleAccess(manager);
 }
 
 export async function listUsers() {
@@ -114,10 +220,10 @@ export async function getSessionUser(request: Request): Promise<AuthUser | null>
   if (!id) return null;
   const d1 = await ensureAuthSchema();
   const user = await d1.prepare(`SELECT u.id as id, u.username as username,
-    u.display_name as displayName, u.role_title as roleTitle, u.email as email FROM app_sessions s
+    u.display_name as displayName, u.role_title as roleTitle, u.email as email, u.must_change_pin as mustChangePin FROM app_sessions s
     JOIN factory_users u ON u.id = s.user_id
     WHERE s.id = ? AND s.expires_at > CURRENT_TIMESTAMP AND u.is_active = 1`).bind(id).first<AuthUser>();
-  return user ?? null;
+  return user ? { ...user, permissions: await permissionsForRole(user.roleTitle) } : null;
 }
 
 export async function requireSessionUser(request: Request) {
@@ -170,7 +276,7 @@ export async function startSession(identity: string, pin: string) {
   } catch (cause) {
     throw new Error("AUTH_SESSION_CREATE_FAILED", { cause });
   }
-  return { id, user: { id: user.id, username: user.username, displayName: user.displayName, roleTitle: user.roleTitle, email: user.email, mustChangePin: user.mustChangePin } };
+  return { id, user: { id: user.id, username: user.username, displayName: user.displayName, roleTitle: user.roleTitle, email: user.email, mustChangePin: user.mustChangePin, permissions: await permissionsForRole(user.roleTitle) } };
 }
 
 export async function endSession(request: Request) {

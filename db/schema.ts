@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 export const moduleRecords = sqliteTable("module_records", {
   id: text("id").primaryKey(),
@@ -54,6 +54,20 @@ export const appSessions = sqliteTable("app_sessions", {
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, (table) => [
   index("idx_app_sessions_expiry").on(table.expiresAt),
+]);
+
+export const rolePermissions = sqliteTable("role_permissions", {
+  id: text("id").primaryKey(),
+  roleTitle: text("role_title").notNull(),
+  viewId: text("view_id").notNull(),
+  canView: integer("can_view", { mode: "boolean" }).notNull().default(false),
+  canRecord: integer("can_record", { mode: "boolean" }).notNull().default(false),
+  canEdit: integer("can_edit", { mode: "boolean" }).notNull().default(false),
+  canApprove: integer("can_approve", { mode: "boolean" }).notNull().default(false),
+  updatedByUserId: text("updated_by_user_id").notNull().default(""),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  uniqueIndex("idx_role_permissions_role_view").on(table.roleTitle, table.viewId),
 ]);
 
 export const apiAccessTokens = sqliteTable("api_access_tokens", {

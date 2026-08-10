@@ -123,6 +123,10 @@ export async function POST(request: Request) {
         d1.prepare("DELETE FROM bom_revisions WHERE product_id = ?").bind(productId),
         d1.prepare("DELETE FROM products WHERE id = ?").bind(productId),
       ]);
+    } else if (action === "deactivate-product" || action === "restore-product") {
+      const productId = asText(payload, "productId");
+      if (!productId) return Response.json({ error: "محصول مشخص نیست." }, { status: 400 });
+      await d1.prepare("UPDATE products SET is_active = ? WHERE id = ?").bind(action === "restore-product" ? 1 : 0, productId).run();
     } else if (action === "add-line") {
       const bomRevisionId = asText(payload, "bomRevisionId"); const itemName = asText(payload, "itemName");
       if (!bomRevisionId || !itemName) return Response.json({ error: "نسخه BOM و شرح قلم الزامی است." }, { status: 400 });

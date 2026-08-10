@@ -37,7 +37,7 @@ test("protects identity data and connects daily orders to production", async () 
   assert.match(usersRoute, /requireSessionUser/);
   assert.match(usersRoute, /isProductionManager/);
   assert.match(auth, /PBKDF2/);
-  assert.match(auth, /120_000/);
+  assert.match(auth, /100_000/);
   assert.match(auth, /failed_login_count/);
   assert.match(auth, /\+15 minutes/);
   assert.match(page, /دستور تولید روزانه/);
@@ -45,6 +45,24 @@ test("protects identity data and connects daily orders to production", async () 
   assert.match(orderRoute, /جمع دستورهای روزانه از تعداد برنامه ماهانه بیشتر می‌شود/);
   assert.match(workflowRoute, /productionOrderId/);
   assert.match(workflowRoute, /دستور تولید، برنامه، محصول و BOM با یکدیگر تطابق ندارند/);
+});
+
+test("manages menu permissions by role and keeps product deletion recoverable", async () => {
+  const [page, auth, rolesRoute, catalogRoute, migration] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/admin/roles/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/catalog/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../drizzle/0030_curvy_jack_flag.sql", import.meta.url), "utf8"),
+  ]);
+  assert.match(page, /سطح دسترسی نقش‌ها/);
+  assert.match(page, /انتخاب همه زیرمنوها/);
+  assert.match(page, /افزودن محصول/);
+  assert.match(auth, /saveRoleAccess/);
+  assert.match(rolesRoute, /listRoleAccess/);
+  assert.match(catalogRoute, /deactivate-product/);
+  assert.match(catalogRoute, /restore-product/);
+  assert.match(migration, /CREATE TABLE `role_permissions`/);
 });
 
 test("connects cleanroom part requests to BOM, inventory, audit history, and notifications", async () => {
