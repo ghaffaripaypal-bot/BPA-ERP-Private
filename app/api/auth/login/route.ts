@@ -12,6 +12,6 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     console.error("AUTH_LOGIN_FAILED", error);
-    throw error;
+    return Response.json({ error: "ورود انجام نشد. دوباره تلاش کنید." }, { status: 400 });
   }
 }

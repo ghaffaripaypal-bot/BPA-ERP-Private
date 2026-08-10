@@ -29,7 +29,8 @@ async function pinHash(pin: string) {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-const PIN_ITERATIONS = 120_000;
+// Cloudflare Workers currently reject PBKDF2 iteration counts above 100,000.
+const PIN_ITERATIONS = 100_000;
 
 function randomSalt() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
