@@ -232,6 +232,13 @@
       "when": 1786380000000,
       "tag": "0032_qc_hourly_visits",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1786383600000,
+      "tag": "0033_incoming_qc_source_fields",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,3201 @@
+[
+  {
+    "id": "QCT-FR-QC-01-ET015-64F03EA8",
+    "name": "FR-QC-01 · بازنگری 02 · آپرکپ سایز 10- 12",
+    "productPattern": "آپرکپ سایز 10- 12",
+    "itemCode": "ET015",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "تست عملکردی",
+        "specification": "مونتاژ صحیح عدم شکستگی بعد از پرس",
+        "methodTool": "مونتاژ چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET014-C6CE682A",
+    "name": "FR-QC-01 · بازنگری 02 · آپرکپ سایز 5",
+    "productPattern": "آپرکپ سایز 5",
+    "itemCode": "ET014",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "تست عملکردی",
+        "specification": "مونتاژ صحیح- عدم شکستگی بعد از پرس",
+        "methodTool": "مونتاژ چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ITEM-3576A75C",
+    "name": "FR-QC-01 · بازنگری 02 · اتصال رابط فک فلزی",
+    "productPattern": "اتصال رابط فک فلزی",
+    "itemCode": "",
+    "items": [
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "مطابق نمونه شاهد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "عملکردی",
+        "specification": "نحوه صحیح جاگذاری و مونتاژ با قطعات",
+        "methodTool": "چشمی هندل",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET013-E758DF37",
+    "name": "FR-QC-01 · بازنگری 02 · اچ سایز 5- 10 -12",
+    "productPattern": "اچ سایز 5- 10 -12",
+    "itemCode": "ET013",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ آبی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ITEM-D3E86416",
+    "name": "FR-QC-01 · بازنگری 02 · اچ سایز بزرگ",
+    "productPattern": "اچ سایز بزرگ",
+    "itemCode": "",
+    "items": [
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "مطابق نمونه شاهد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ مشکی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "عملکردی",
+        "specification": "نحوه صحیح جاگذاری و مونتاژ با قطعات",
+        "methodTool": "چشمی هندل",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ITEM-2DBA8AC",
+    "name": "FR-QC-01 · بازنگری 02 · اچ سایز کوچک",
+    "productPattern": "اچ سایز کوچک",
+    "itemCode": "",
+    "items": [
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "مطابق نمونه شاهد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ مشکی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "عملکردی",
+        "specification": "نحوه صحیح جاگذاری و مونتاژ با قطعات",
+        "methodTool": "چشمی هندل",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ES013-92A9325F",
+    "name": "FR-QC-01 · بازنگری 02 · اسلایدر استپلر",
+    "productPattern": "اسلایدر استپلر",
+    "itemCode": "ES013",
+    "items": [
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل و عاری از پلیسه",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ آبی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "عملکردی",
+        "specification": "مونتاژ و تست حرکتی روی کارتریج",
+        "methodTool": "هندل",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET015-60BBD3C5",
+    "name": "FR-QC-01 · بازنگری 02 · التراسونیک بالا سایز 10",
+    "productPattern": "التراسونیک بالا سایز 10",
+    "itemCode": "ET015",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ سفید",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "قطر داخلی محل قرارگیری U",
+        "specification": "5.71 mm± 0.2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "قطر محل قرارگیری U راست",
+        "specification": "3.57 mm± 0.2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET045-5EBBD09F",
+    "name": "FR-QC-01 · بازنگری 02 · التراسونیک بالا سایز 12",
+    "productPattern": "التراسونیک بالا سایز 12",
+    "itemCode": "ET045",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی / آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ سفید",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "قطر داخلی محل قرارگیری U به همراه شیار",
+        "specification": "5.71 mm± 0.2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "قطر محل قرارگیری U راست",
+        "specification": "3.57 mm± 0.2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET042-A401B566",
+    "name": "FR-QC-01 · بازنگری 02 · التراسونیک پایین سایز 10",
+    "productPattern": "التراسونیک پایین سایز 10",
+    "itemCode": "ET042",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ سبز",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "عملکردی",
+        "specification": "پرس روی التراسونیک بالا و مقاومت پایه‌های التراسونیک کف",
+        "methodTool": "مونتاژ",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET044-A201B240",
+    "name": "FR-QC-01 · بازنگری 02 · التراسونیک پایین سایز 12",
+    "productPattern": "التراسونیک پایین سایز 12",
+    "itemCode": "ET044",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ سبز",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "عملکردی",
+        "specification": "پرس روی التراسونیک بالا و مقاومت پایه‌های التراسونیک کف",
+        "methodTool": "مونتاژ",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ITEM-65BA3228",
+    "name": "FR-QC-01 · بازنگری 02 · انویل",
+    "productPattern": "انویل",
+    "itemCode": "",
+    "items": [
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل و عاری از پلیسه",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "حفره‌های یکدست",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "عملکردی",
+        "specification": "تست حرکتی تیغ و انویل",
+        "methodTool": "چشمی دوربین",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-EC010-51B47C5A",
+    "name": "FR-QC-01 · بازنگری 02 · بلیستر کلیپس مدیوم",
+    "productPattern": "بلیستر کلیپس مدیوم",
+    "itemCode": "EC010",
+    "items": [
+      {
+        "category": "اقلام ورودی بسته‌بندی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی و رطوبت",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی بسته‌بندی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق سایز با مشخصات محصول",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی بسته‌بندی",
+        "criterion": "شکل ظاهری",
+        "specification": "بررسی سلامت بسته‌‎بندی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی بسته‌بندی",
+        "criterion": "شکل ظاهری",
+        "specification": "شفافیت مناسب بلیستر برای مشاهده محصول",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی بسته‌بندی",
+        "criterion": "عملکردی",
+        "specification": "تست از نظر دوخت و حفظ استحکام بسته‌بندی",
+        "methodTool": "دوخت",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ITEM-798DE21C",
+    "name": "FR-QC-01 · بازنگری 02 · پرچ بغل",
+    "productPattern": "پرچ بغل",
+    "itemCode": "",
+    "items": [
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "مطابق نمونه شاهد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "عملکردی",
+        "specification": "نحوه صحیح جاگذاری و مونتاژ با قطعات",
+        "methodTool": "چشمی دوربین",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ITEM-46B240E4",
+    "name": "FR-QC-01 · بازنگری 02 · پرچ وسط",
+    "productPattern": "پرچ وسط",
+    "itemCode": "",
+    "items": [
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "مطابق نمونه شاهد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "عملکردی",
+        "specification": "نحوه صحیح جاگذاری و مونتاژ با قطعات",
+        "methodTool": "چشمی دوربین",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ES012-ACC869F0",
+    "name": "FR-QC-01 · بازنگری 02 · پوشر چپ",
+    "productPattern": "پوشر چپ",
+    "itemCode": "ES012",
+    "items": [
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل و عاری از پلیسه",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ زرد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "عملکردی",
+        "specification": "نحوه صحیح جاگذاری روی کارتریج",
+        "methodTool": "هندل",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ES011-2D463249",
+    "name": "FR-QC-01 · بازنگری 02 · پوشر راست",
+    "productPattern": "پوشر راست",
+    "itemCode": "ES011",
+    "items": [
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل و عاری از پلیسه",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ نارنجی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "عملکردی",
+        "specification": "نحوه صحیح جاگذاری روی کارتریج",
+        "methodTool": "هندل",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET053-7113F90",
+    "name": "FR-QC-01 · بازنگری 02 · پین پلی‌کربنات تروکار",
+    "productPattern": "پین پلی‌کربنات تروکار",
+    "itemCode": "ET053",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "ارتفاع پین",
+        "specification": "26mm±0/5",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "قطر سر پین",
+        "specification": "2/46mm±0/2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "قطر ته پین",
+        "specification": "1/97mm±0/2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET018-FBEB1F5A",
+    "name": "FR-QC-01 · بازنگری 02 · پین تروکار سایز 5- 10 -12",
+    "productPattern": "پین تروکار سایز 5- 10 -12",
+    "itemCode": "ET018",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "مطابق نمونه شاهد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "ارتفاع پین",
+        "specification": "26mm±0/5",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "قطر سر پین",
+        "specification": "2/46mm±0/2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "قطر ته پین",
+        "specification": "1/97mm±0/2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ES029-93D9A3A2",
+    "name": "FR-QC-01 · بازنگری 02 · تایوک استپلر",
+    "productPattern": "تایوک استپلر",
+    "itemCode": "ES029",
+    "items": [
+      {
+        "category": "اقلام ورودی بسته‌بندی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی و رطوبت",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی بسته‌بندی",
+        "criterion": "شکل ظاهری",
+        "specification": "دوخت صحیح کناره تایوک",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی بسته‌بندی",
+        "criterion": "شکل ظاهری",
+        "specification": "بررسی سلامت بسته‌‎بندی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی بسته‌بندی",
+        "criterion": "عملکردی",
+        "specification": "تست از نظر دوخت و حفظ استحکام بسته‌بندی",
+        "methodTool": "دوخت",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-EHL002-97432020",
+    "name": "FR-QC-01 · بازنگری 02 · تایوک هندل کارتریج استپلر",
+    "productPattern": "تایوک هندل کارتریج استپلر",
+    "itemCode": "EHL002",
+    "items": [
+      {
+        "category": "اقلام ورودی بسته‌بندی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی و رطوبت",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی بسته‌بندی",
+        "criterion": "شکل ظاهری",
+        "specification": "دوخت صحیح کناره تایوک",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی بسته‌بندی",
+        "criterion": "شکل ظاهری",
+        "specification": "بررسی سلامت بسته‌‎بندی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی بسته‌بندی",
+        "criterion": "عملکردی",
+        "specification": "تست از نظر دوخت و حفظ استحکام بسته‌بندی",
+        "methodTool": "دوخت",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ITEM-C413A850",
+    "name": "FR-QC-01 · بازنگری 02 · تیغ استپلر",
+    "productPattern": "تیغ استپلر",
+    "itemCode": "",
+    "items": [
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "مطابق نمونه شاهد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "عملکردی",
+        "specification": "نحوه صحیح جاگذاری و مونتاژ با قطعات",
+        "methodTool": "چشمی دوربین",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET002-F7428FC2",
+    "name": "FR-QC-01 · بازنگری 02 · تیغ تروکار سایز 10",
+    "productPattern": "تیغ تروکار سایز 10",
+    "itemCode": "ET002",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "مطابق نمونه شاهد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "ارتفاع",
+        "specification": "23/24mm± 0/2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "ضخامت",
+        "specification": "0/42mm± 0/1",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET003-F5428C9C",
+    "name": "FR-QC-01 · بازنگری 02 · تیغ تروکار سایز 12",
+    "productPattern": "تیغ تروکار سایز 12",
+    "itemCode": "ET003",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "مطابق نمونه شاهد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "ارتفاع",
+        "specification": "23.10mm±0.2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "ضخامت",
+        "specification": "0.44mm±0.1",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET001-2BB49892",
+    "name": "FR-QC-01 · بازنگری 02 · تیغ تروکار سایز 5",
+    "productPattern": "تیغ تروکار سایز 5",
+    "itemCode": "ET001",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "مطابق نمونه شاهد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "ارتفاع",
+        "specification": "18/25mm ±0/2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "ضخامت",
+        "specification": "0/41 mm ±0/1",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET012-4F7A7EE0",
+    "name": "FR-QC-01 · بازنگری 02 · درب آپرکپ سایز 10- 12",
+    "productPattern": "درب آپرکپ سایز 10- 12",
+    "itemCode": "ET012",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی/ تزریق کامل",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "نداشتن پلیسه",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تظابق رنگ",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "خالی‌بودن جای حفره‌های پین",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET027-ABEAB782",
+    "name": "FR-QC-01 · بازنگری 02 · درب آپرکپ سایز 5",
+    "productPattern": "درب آپرکپ سایز 5",
+    "itemCode": "ET027",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی/ تزریق کامل",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "نداشتن پلیسه",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تظابق رنگ",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "خالی‌بودن جای حفره‌های پین",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET029-9085A933",
+    "name": "FR-QC-01 · بازنگری 02 · درب کانولا سایز 10 - 12",
+    "productPattern": "درب کانولا سایز 10 - 12",
+    "itemCode": "ET029",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی/ نداشتن پلیسه",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "قطر داخلی جای U سمت چپ",
+        "specification": "3.45mm± 0/2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "قطر داخلی جای U سمت راست",
+        "specification": "3.45mm± 0/2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET028-671215D9",
+    "name": "FR-QC-01 · بازنگری 02 · درب کانولا سایز 5",
+    "productPattern": "درب کانولا سایز 5",
+    "itemCode": "ET028",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی/ نداشتن پلیسه",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "قطر داخلی جای U سمت چپ",
+        "specification": "3.45mm± 0/2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "قطر داخلی جای U سمت راست",
+        "specification": "3.45mm± 0/2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ITEM-897F9E14",
+    "name": "FR-QC-01 · بازنگری 02 · رابط فک بزرگ",
+    "productPattern": "رابط فک بزرگ",
+    "itemCode": "",
+    "items": [
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "مطابق نمونه شاهد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "عملکردی",
+        "specification": "نحوه صحیح جاگذاری و مونتاژ با قطعات",
+        "methodTool": "چشمی دوربین",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ITEM-59F7A9AE",
+    "name": "FR-QC-01 · بازنگری 02 · رابط فک کوچک",
+    "productPattern": "رابط فک کوچک",
+    "itemCode": "",
+    "items": [
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "مطابق نمونه شاهد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "عملکردی",
+        "specification": "نحوه صحیح جاگذاری و مونتاژ با قطعات",
+        "methodTool": "چشمی دوربین",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET036-87CD83B8",
+    "name": "FR-QC-01 · بازنگری 02 · سیلیکون 4 تیکه سایز 10- 12",
+    "productPattern": "سیلیکون 4 تیکه سایز 10- 12",
+    "itemCode": "ET036",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم پارگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق با نمونه شاهد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "رنگ سفید- طوسی- مشکی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "مونتاژ",
+        "specification": "چیدمان با هولدر و سیلیکون کف",
+        "methodTool": "مونتاژ",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET033-552DAEDA",
+    "name": "FR-QC-01 · بازنگری 02 · سیلیکون بزرگ سایز 5",
+    "productPattern": "سیلیکون بزرگ سایز 5",
+    "itemCode": "ET033",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم پارگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق با نمونه شاهد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "بازبودن خط برش",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET036-E0D10E5C",
+    "name": "FR-QC-01 · بازنگری 02 · سیلیکون چهارتکه",
+    "productPattern": "سیلیکون چهارتکه",
+    "itemCode": "ET036",
+    "items": [
+      {
+        "category": "اقلام ورودی سیلیکون",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم وجود پارگی، رطوبت، ترک و سوراخ",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی سیلیکون",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم وجود آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی سیلیکون",
+        "criterion": "شکل ظاهری",
+        "specification": "مطابق نمونه شاهد (از لحاظ ابعادی)",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی سیلیکون",
+        "criterion": "عملکردی",
+        "specification": "استحکام کششی",
+        "methodTool": "کشش",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET037-8A878A7E",
+    "name": "FR-QC-01 · بازنگری 02 · سیلیکون ساپورت",
+    "productPattern": "سیلیکون ساپورت",
+    "itemCode": "ET037",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم پارگی",
+        "methodTool": "",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق با نمونه شاهد",
+        "methodTool": "",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "بازبودن خط برش",
+        "methodTool": "",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET032-9FAA2998",
+    "name": "FR-QC-01 · بازنگری 02 · سیلیکون کوچک سایز 5",
+    "productPattern": "سیلیکون کوچک سایز 5",
+    "itemCode": "ET032",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم پارگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق با نمونه شاهد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "بازبودن خط برش",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET035-4856D925",
+    "name": "FR-QC-01 · بازنگری 02 · سیلیکون ناخنی سایز 10- 12",
+    "productPattern": "سیلیکون ناخنی سایز 10- 12",
+    "itemCode": "ET035",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم پارگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق با نمونه شاهد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "رنگ سفید- طوسی- مشکی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "مونتاژ",
+        "specification": "چیدمان با هولدر و سیلیکون کف",
+        "methodTool": "مونتاژ",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET049-CFFE3608",
+    "name": "FR-QC-01 · بازنگری 02 · سیلیکون یک‌تکه",
+    "productPattern": "سیلیکون یک‌تکه",
+    "itemCode": "ET049",
+    "items": [
+      {
+        "category": "اقلام ورودی سیلیکون",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم وجود پارگی، رطوبت، ترک و سوراخ",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی سیلیکون",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم وجود آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی سیلیکون",
+        "criterion": "شکل ظاهری",
+        "specification": "مطابق نمونه شاهد (از لحاظ ابعادی)",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی سیلیکون",
+        "criterion": "عملکردی",
+        "specification": "استحکام کششی",
+        "methodTool": "کشش",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ITEM-E8B7151D",
+    "name": "FR-QC-01 · بازنگری 02 · شفت استپلر",
+    "productPattern": "شفت استپلر",
+    "itemCode": "",
+    "items": [
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "مطابق نمونه شاهد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "عملکردی",
+        "specification": "نحوه صحیح جاگذاری و مونتاژ با قطعات",
+        "methodTool": "چشمی دوربین",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET005-94A1B463",
+    "name": "FR-QC-01 · بازنگری 02 · شفت سایز 10- 12",
+    "productPattern": "شفت سایز 10- 12",
+    "itemCode": "ET005",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "مطابق نمونه شاهد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "ارتفاع",
+        "specification": "19cm ±0.2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "ضخامت پایه شفت",
+        "specification": "1.64mm ±0.2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "ضخامت بدنه شفت",
+        "specification": "2.95mm ±0.2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "عملکرد",
+        "specification": "مونتاژ تیغ روی شفت",
+        "methodTool": "مونتاژ",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET004-97AF303",
+    "name": "FR-QC-01 · بازنگری 02 · شفت سایز 5",
+    "productPattern": "شفت سایز 5",
+    "itemCode": "ET004",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "مطابق نمونه شاهد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "ارتفاع",
+        "specification": "17.60 cm ±0.2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "ضخامت پایه شفت",
+        "specification": "1.64mm± 0.1",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "ضخامت بدنه شفت",
+        "specification": "2.95 mm ± 0.2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "عملکرد",
+        "specification": "مونتاژ تیغ روی شفت",
+        "methodTool": "مونتاژ",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET026-98779EEB",
+    "name": "FR-QC-01 · بازنگری 02 · شیر سایز 5- 10 -12",
+    "productPattern": "شیر سایز 5- 10 -12",
+    "itemCode": "ET026",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "ظاهری",
+        "specification": "خالی‌بودن دهانه و وردی شیر",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "مونتاژ",
+        "specification": "عدم شکنندگی در حین مونتاژ با حلال بر روی کانولا",
+        "methodTool": "مونتاز",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET019-66D04D50",
+    "name": "FR-QC-01 · بازنگری 02 · فنر پین سایز 5- 10 -12",
+    "productPattern": "فنر پین سایز 5- 10 -12",
+    "itemCode": "ET019",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "عملکردی",
+        "specification": "حالت کشسانی فنر",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "ارتفاع پین",
+        "specification": "19.84 mm± 2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "ارتفاع فنر",
+        "specification": "3.87 mm ± 0.2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "قطر ته پین",
+        "specification": "4.7 mm ± 0.2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "مونتاژ",
+        "specification": "تست عملکردی",
+        "methodTool": "مونتاژ",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ITEM-90A47C70",
+    "name": "FR-QC-01 · بازنگری 02 · فنر کارتریج استپلر",
+    "productPattern": "فنر کارتریج استپلر",
+    "itemCode": "",
+    "items": [
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "مطابق نمونه شاهد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "عملکردی",
+        "specification": "نحوه صحیح جاگذاری و مونتاژ با قطعات",
+        "methodTool": "چشمی دوربین",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET030-BB6C7DB7",
+    "name": "FR-QC-01 · بازنگری 02 · فنر کانولا سایز 10-12",
+    "productPattern": "فنر کانولا سایز 10-12",
+    "itemCode": "ET030",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "عملکردی",
+        "specification": "حالت کشسانی فنر",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "ارتفاع فنر",
+        "specification": "5.07 mm ± 0.2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "قطر داخلی فنر",
+        "specification": "1.60 mm ± 0.2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "قطر خارجی فنر",
+        "specification": "2 mm ± 0.2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET022-20F6B50C",
+    "name": "FR-QC-01 · بازنگری 02 · فنر کلید سایز 5- 10- 12",
+    "productPattern": "فنر کلید سایز 5- 10- 12",
+    "itemCode": "ET022",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "عملکردی",
+        "specification": "حالت کشسانی فنر",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "عملکردی",
+        "specification": "مونتاژ روی قطعات ماندرن",
+        "methodTool": "مونتاژ",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "ارتفاع فنر",
+        "specification": "23.5 mm ± 2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "قطر داخلی فنر",
+        "specification": "2.30 mm ± 0.2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "قطر خارجی فنر",
+        "specification": "3.11 mm ± 0.2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET020-81843432",
+    "name": "FR-QC-01 · بازنگری 02 · فنر وسط سایز 5- 10 -12",
+    "productPattern": "فنر وسط سایز 5- 10 -12",
+    "itemCode": "ET020",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "عملکردی",
+        "specification": "حالت کشسانی فنر",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "عملکردی",
+        "specification": "مونتاژ روی آپرکپ",
+        "methodTool": "مونتاژ",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "ارتفاع فنر",
+        "specification": "9.80 mm± 2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "قطر داخلی فنر",
+        "specification": "3.46 mm± 0.2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام وارداتی",
+        "criterion": "قطر خارجی فنر",
+        "specification": "4.29 mm± 0.2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ITEM-B9D9B051",
+    "name": "FR-QC-01 · بازنگری 02 · قفل استپلر",
+    "productPattern": "قفل استپلر",
+    "itemCode": "",
+    "items": [
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "مطابق نمونه شاهد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "عملکردی",
+        "specification": "نحوه صحیح جاگذاری و مونتاژ با قطعات",
+        "methodTool": "چشمی دوربین",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ES060-DEC62DE",
+    "name": "FR-QC-01 · بازنگری 02 · کارتریج استپلر",
+    "productPattern": "کارتریج استپلر",
+    "itemCode": "ES060",
+    "items": [
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل و عاری از پلیسه",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "عملکردی",
+        "specification": "مونتاژ صحیح با پوشر و اسلایدر",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-EC005-A750B0C1",
+    "name": "FR-QC-01 · بازنگری 02 · کارتریج کلیپس L",
+    "productPattern": "کارتریج کلیپس L",
+    "itemCode": "EC005",
+    "items": [
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل/ نبود پلیسه",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ بنفش",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "تست عملکردی",
+        "specification": "پرس صحیح پایه‌‌ها با کاور",
+        "methodTool": "مونتاژ",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-EC004-A650AF2E",
+    "name": "FR-QC-01 · بازنگری 02 · کارتریج کلیپس M",
+    "productPattern": "کارتریج کلیپس M",
+    "itemCode": "EC004",
+    "items": [
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل/ نبود پلیسه",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ سبز",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "تست عملکردی",
+        "specification": "پرس صحیح پایه‌‌ها با کاور",
+        "methodTool": "مونتاژ",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-EC006-10E80B43",
+    "name": "FR-QC-01 · بازنگری 02 · کارتریج کلیپس XL",
+    "productPattern": "کارتریج کلیپس XL",
+    "itemCode": "EC006",
+    "items": [
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل/ نبود پلیسه",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ طلایی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "تست عملکردی",
+        "specification": "پرس صحیح پایه‌‌ها با کاور",
+        "methodTool": "مونتاژ",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET024-6F423507",
+    "name": "FR-QC-01 · بازنگری 02 · کانولا سایز 10",
+    "productPattern": "کانولا سایز 10",
+    "itemCode": "ET024",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "بازبودن ورودی جای شیر کانولا",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "عملکردی",
+        "specification": "پرس تست نشتی",
+        "methodTool": "تست نشتی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET025-7142382D",
+    "name": "FR-QC-01 · بازنگری 02 · کانولا سایز 12",
+    "productPattern": "کانولا سایز 12",
+    "itemCode": "ET025",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "بازبودن ورودی جای شیر کانولا",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "عملکردی",
+        "specification": "پرس تست نشتی",
+        "methodTool": "تست نشتی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET023-B26FF0C1",
+    "name": "FR-QC-01 · بازنگری 02 · کانولا سایز 5",
+    "productPattern": "کانولا سایز 5",
+    "itemCode": "ET023",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "بازبودن ورودی جای شیر کانولا",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "عملکردی",
+        "specification": "پرس تست نشتی",
+        "methodTool": "تست نشتی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-EC008-EE67D47E",
+    "name": "FR-QC-01 · بازنگری 02 · کاور کلیپس L",
+    "productPattern": "کاور کلیپس L",
+    "itemCode": "EC008",
+    "items": [
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل/ نبود پلیسه",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ بی‌رنگ",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "تست عملکردی",
+        "specification": "پرس صحیح روی کارتریج",
+        "methodTool": "مونتاژ",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-EC007-EF67D611",
+    "name": "FR-QC-01 · بازنگری 02 · کاور کلیپس M",
+    "productPattern": "کاور کلیپس M",
+    "itemCode": "EC007",
+    "items": [
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل/ نبود پلیسه",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ بی‌رنگ",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "تست عملکردی",
+        "specification": "پرس صحیح روی کارتریج",
+        "methodTool": "مونتاژ",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-EC009-7FA4A782",
+    "name": "FR-QC-01 · بازنگری 02 · کاور کلیپس XL",
+    "productPattern": "کاور کلیپس XL",
+    "itemCode": "EC009",
+    "items": [
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل/ نبود پلیسه",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ بی‌رنگ",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "تست عملکردی",
+        "specification": "پرس صحیح روی کارتریج",
+        "methodTool": "مونتاژ",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ES025-B2E03F7A",
+    "name": "FR-QC-01 · بازنگری 02 · کلاهک قفل ایمنی",
+    "productPattern": "کلاهک قفل ایمنی",
+    "itemCode": "ES025",
+    "items": [
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل و عاری از پلیسه",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ/ مشکی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "عملکردی",
+        "specification": "مونتاژ روی محافظ شفت",
+        "methodTool": "چشمی دوربین",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-EC002-D156CC8D",
+    "name": "FR-QC-01 · بازنگری 02 · کلیپس سایز L",
+    "productPattern": "کلیپس سایز L",
+    "itemCode": "EC002",
+    "items": [
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل/ نداشتن پلیسه",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی از وسط",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "تست عملکردی",
+        "specification": "قفل‌شدن کلیپس با ابزار اپلایر",
+        "methodTool": "تست با اپلایر",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-EC001-D056CAFA",
+    "name": "FR-QC-01 · بازنگری 02 · کلیپس سایز M",
+    "productPattern": "کلیپس سایز M",
+    "itemCode": "EC001",
+    "items": [
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل/ نداشتن پلیسه",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی از وسط",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "تست عملکردی",
+        "specification": "قفل‌شدن کلیپس با ابزار اپلایر",
+        "methodTool": "تست با اپلایر",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-EC003-6C72E967",
+    "name": "FR-QC-01 · بازنگری 02 · کلیپس سایز XL",
+    "productPattern": "کلیپس سایز XL",
+    "itemCode": "EC003",
+    "items": [
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل/ نداشتن پلیسه",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی از وسط",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی هموکلیپس / اقلام تزریقی",
+        "criterion": "تست عملکردی",
+        "specification": "قفل‌شدن کلیپس با ابزار اپلایر",
+        "methodTool": "تست با اپلایر",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET021-369C6B82",
+    "name": "FR-QC-01 · بازنگری 02 · کلید قرمز سایز 5- 10 - 12",
+    "productPattern": "کلید قرمز سایز 5- 10 - 12",
+    "itemCode": "ET021",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ قرمز",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل(خالی‌بودن حفره فنر)",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "عملکردی",
+        "specification": "چک حرکتی کلید روی ریل آپرکپ و U",
+        "methodTool": "مونتاژ",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-EC015-2E732B4B",
+    "name": "FR-QC-01 · بازنگری 02 · گرید پیپر کلیپس",
+    "productPattern": "گرید پیپر کلیپس",
+    "itemCode": "EC015",
+    "items": [
+      {
+        "category": "اقلام ورودی بسته‌بندی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی و رطوبت",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی بسته‌بندی",
+        "criterion": "شکل ظاهری",
+        "specification": "دوخت صحیح کناره کاغذ",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی بسته‌بندی",
+        "criterion": "شکل ظاهری",
+        "specification": "بررسی سلامت بسته‌‎بندی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی بسته‌بندی",
+        "criterion": "عملکردی",
+        "specification": "تست از نظر دوخت و حفظ استحکام بسته‌بندی",
+        "methodTool": "دوخت",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ITEM-9A6D4941",
+    "name": "FR-QC-01 · بازنگری 02 · لوله استپلر",
+    "productPattern": "لوله استپلر",
+    "itemCode": "",
+    "items": [
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "مطابق نمونه شاهد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "عملکردی",
+        "specification": "نحوه صحیح جاگذاری و مونتاژ با قطعات",
+        "methodTool": "چشمی دوربین",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET010-7C72C652",
+    "name": "FR-QC-01 · بازنگری 02 · محافظ تیغ سایز 12",
+    "productPattern": "محافظ تیغ سایز 12",
+    "itemCode": "ET010",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ زرد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "تست عملکردی",
+        "specification": "روان بودن تیغ روی محافظ تیغ",
+        "methodTool": "مونتاژ",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ES017-F1D1AC0C",
+    "name": "FR-QC-01 · بازنگری 02 · محافظ شفت بزرگ",
+    "productPattern": "محافظ شفت بزرگ",
+    "itemCode": "ES017",
+    "items": [
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل و عاری از پلیسه",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "رنگ مشکی/ چاپ صحیح LOAD",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "عملکردی",
+        "specification": "نحوه صحیح جاگذاری قطعات",
+        "methodTool": "چشمی هندل",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "عملکردی",
+        "specification": "مونتاژ روی قطعات مربوطه",
+        "methodTool": "چشمی هندل",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET007-E644FD4F",
+    "name": "FR-QC-01 · بازنگری 02 · محافظ شفت تروکار سایز 10- 12",
+    "productPattern": "محافظ شفت تروکار سایز 10- 12",
+    "itemCode": "ET007",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ مشکی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "عملکردی",
+        "specification": "عدم گیرکردن شفت",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "مونتاژ با محافظ تیغ",
+        "specification": "قفل‌شدن محافظ تیغ روی محافظ شفت",
+        "methodTool": "مونتاژ",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET006-13445777",
+    "name": "FR-QC-01 · بازنگری 02 · محافظ شفت تروکار سایز 5",
+    "productPattern": "محافظ شفت تروکار سایز 5",
+    "itemCode": "ET006",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ مشکی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "عملکردی",
+        "specification": "عدم گیرکردن شفت",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "مونتاژ با محافظ تیغ",
+        "specification": "قفل‌شدن محافظ تیغ روی محافظ شفت",
+        "methodTool": "مونتاژ",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ES016-A7C8D616",
+    "name": "FR-QC-01 · بازنگری 02 · محافظ شفت کوچک",
+    "productPattern": "محافظ شفت کوچک",
+    "itemCode": "ES016",
+    "items": [
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل و عاری از پلیسه",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "رنگ مشکی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "عملکردی",
+        "specification": "نحوه صحیح جاگذاری قطعات",
+        "methodTool": "چشمی هندل",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "عملکردی",
+        "specification": "مونتاژ روی قطعات مربوطه",
+        "methodTool": "چشمی هندل",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ES024-7709DD06",
+    "name": "FR-QC-01 · بازنگری 02 · محافظ قفل",
+    "productPattern": "محافظ قفل",
+    "itemCode": "ES024",
+    "items": [
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل و عاری از پلیسه",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام تزریقی",
+        "criterion": "عملکردی",
+        "specification": "مونتاژ روی فک فلزی",
+        "methodTool": "چشمی هندل",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET027-CF59A146",
+    "name": "FR-QC-01 · بازنگری 02 · مغزی شیر سایز 5- 10 -12",
+    "productPattern": "مغزی شیر سایز 5- 10 -12",
+    "itemCode": "ET027",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی/ تزریق کامل",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "نداشتن پلیسه",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تظابق رنگ مشکی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "عملکردی",
+        "specification": "عدم نشتی هنگام مونتاژ روی شیر",
+        "methodTool": "مونتاژ",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "عملکردی",
+        "specification": "حرکت روان مغزی درون شیر",
+        "methodTool": "مونتاژ",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ITEM-F094E865",
+    "name": "FR-QC-01 · بازنگری 02 · منگنه استپلر C سایز 3",
+    "productPattern": "منگنه استپلر C سایز 3",
+    "itemCode": "",
+    "items": [
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "مطابق نمونه شاهد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ مشکی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "عملکردی",
+        "specification": "نحوه صحیح جاگذاری و مونتاژ با قطعات",
+        "methodTool": "چشمی دوربین",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ITEM-A95D22AC",
+    "name": "FR-QC-01 · بازنگری 02 · منگنه استپلر C سایز 3.5",
+    "productPattern": "منگنه استپلر C سایز 3.5",
+    "itemCode": "",
+    "items": [
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "مطابق نمونه شاهد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ مشکی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "عملکردی",
+        "specification": "نحوه صحیح جاگذاری و مونتاژ با قطعات",
+        "methodTool": "چشمی دوربین",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ITEM-E994DD60",
+    "name": "FR-QC-01 · بازنگری 02 · منگنه استپلر C سایز 4",
+    "productPattern": "منگنه استپلر C سایز 4",
+    "itemCode": "",
+    "items": [
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "مطابق نمونه شاهد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ مشکی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "عملکردی",
+        "specification": "نحوه صحیح جاگذاری و مونتاژ با قطعات",
+        "methodTool": "چشمی دوربین",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ITEM-42766645",
+    "name": "FR-QC-01 · بازنگری 02 · هولدر کارتریج استپلر",
+    "productPattern": "هولدر کارتریج استپلر",
+    "itemCode": "",
+    "items": [
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "شکل ظاهری",
+        "specification": "مطابق نمونه شاهد",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی استپلر / اقلام وارداتی",
+        "criterion": "عملکردی",
+        "specification": "نحوه صحیح جاگذاری و مونتاژ با قطعات",
+        "methodTool": "چشمی دوربین",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET041-B99339BB",
+    "name": "FR-QC-01 · بازنگری 02 · هولدر کف سایز 10- 12",
+    "productPattern": "هولدر کف سایز 10- 12",
+    "itemCode": "ET041",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی / آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ سفید- مشکی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "تست با پرس التراسو.نیک",
+        "specification": "عدم شکستگی بعد از پرس",
+        "methodTool": "پرس التراسونیک",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET039-71649531",
+    "name": "FR-QC-01 · بازنگری 02 · هولدر میانی سایز 10- 12",
+    "productPattern": "هولدر میانی سایز 10- 12",
+    "itemCode": "ET039",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی / آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ سفید- مشکی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "تست با پرس التراسو.نیک",
+        "specification": "عدم شکستگی بعد از پرس",
+        "methodTool": "پرس التراسونیک",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET047-D398CEB0",
+    "name": "FR-QC-01 · بازنگری 02 · هولدر نگهدارنده سایز 10",
+    "productPattern": "هولدر نگهدارنده سایز 10",
+    "itemCode": "ET047",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی / آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ آبی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "ارتفاع هولدر",
+        "specification": "43.24 mm± 2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "قطر داخلی حفره ماندرن",
+        "specification": "11.20 mm± 0.2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "قطر داخلی حفره کانولا",
+        "specification": "13.48 mm± 0.2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET048-D598D1D6",
+    "name": "FR-QC-01 · بازنگری 02 · هولدر نگهدارنده سایز 12",
+    "productPattern": "هولدر نگهدارنده سایز 12",
+    "itemCode": "ET048",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی / آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ آبی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "ارتفاع هولدر",
+        "specification": "42.71 mm± 2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "قطر داخلی حفره ماندرن",
+        "specification": "12.58 mm± 0.2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "قطر داخلی حفره کانولا",
+        "specification": "15.80 mm± 0.2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET046-1BABEAEC",
+    "name": "FR-QC-01 · بازنگری 02 · هولدر نگهدارنده سایز 5",
+    "productPattern": "هولدر نگهدارنده سایز 5",
+    "itemCode": "ET046",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی / آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ آبی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "ارتفاع هولدر",
+        "specification": "40 mm ± 2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "قطر داخلی حفره ماندرن",
+        "specification": "5.56 mm ± 0.2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "قطر داخلی حفره کانولا",
+        "specification": "7.74 mm ± 0.2",
+        "methodTool": "کولیس",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET040-8756216D",
+    "name": "FR-QC-01 · بازنگری 02 · هولدر نهایی سایز 10- 12",
+    "productPattern": "هولدر نهایی سایز 10- 12",
+    "itemCode": "ET040",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی / آلودگی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تزریق کامل",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ سفید- مشکی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "تست با پرس التراسو.نیک",
+        "specification": "عدم شکستگی بعد از پرس",
+        "methodTool": "پرس التراسونیک",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET017-FD9C8D37",
+    "name": "FR-QC-01 · بازنگری 02 · U سایز 10- 12",
+    "productPattern": "U سایز 10- 12",
+    "itemCode": "ET017",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی/ تزریق کامل",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ مشکی- طوسی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "بازبودن جای پین",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "عملکردی",
+        "specification": "عدم شکستگی زبانه U",
+        "methodTool": "مونتاژ",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "عملکردی",
+        "specification": "روان‌بودن کلید روی زبانه U",
+        "methodTool": "مونتاژ",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  },
+  {
+    "id": "QCT-FR-QC-01-ET016-4939C9FF",
+    "name": "FR-QC-01 · بازنگری 02 · U سایز 5",
+    "productPattern": "U سایز 5",
+    "itemCode": "ET016",
+    "items": [
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "عدم شکستگی/ تزریق کامل",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "تطابق رنگ مشکی- طوسی",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "شکل ظاهری",
+        "specification": "بازبودن جای پین",
+        "methodTool": "چشمی",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "عملکردی",
+        "specification": "عدم شکستگی زبانه U",
+        "methodTool": "مونتاژ",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      },
+      {
+        "category": "اقلام ورودی تروکار / اقلام تزریقی",
+        "criterion": "عملکردی",
+        "specification": "روان‌بودن کلید روی زبانه U",
+        "methodTool": "مونتاژ",
+        "checkFrequency": "هر ساعت / نمونه ۱۰ عددی"
+      }
+    ]
+  }
+]

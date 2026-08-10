@@ -1,5 +1,6 @@
 import { getD1 } from "../../../db";
 import { AuthUser, hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import incomingSeedData from "./incoming-seeds.generated.json";
 
 type TemplateSeed = { id: string; name: string; stage: string; productPattern: string; modulePattern?: string; sourceType: string; items: Array<[string, string, string, string, number | null, number | null, string, string?, string?]> };
 
@@ -101,6 +102,16 @@ const seeds: TemplateSeed[] = [
   ]},
 ];
 
+seeds.push(...incomingSeedData.map((template) => ({
+  id: template.id,
+  name: template.name,
+  stage: "incoming",
+  productPattern: template.productPattern,
+  modulePattern: "*",
+  sourceType: "",
+  items: template.items.map((item) => [item.category, item.criterion, item.specification, "pass_fail", null, null, "", item.methodTool, item.checkFrequency]),
+} satisfies TemplateSeed)));
+
 const hourly = "هر ساعت / نمونه ۱۰ عددی";
 const trocarSharedModules: Array<{ modulePattern: string; title: string; items: TemplateSeed["items"] }> = [
   { modulePattern: "ماژول ۱", title: "تیغ و شفت", items: [
@@ -196,6 +207,7 @@ async function ensureSchema() {
       inspection_no TEXT NOT NULL UNIQUE, template_id TEXT NOT NULL, template_name TEXT NOT NULL,
       stage TEXT NOT NULL, source_release_id TEXT NOT NULL DEFAULT '', product_name TEXT NOT NULL,
       lot_number TEXT NOT NULL DEFAULT '', supplier_name TEXT NOT NULL DEFAULT '', module_name TEXT NOT NULL DEFAULT '',
+      source_machine TEXT NOT NULL DEFAULT '', source_material TEXT NOT NULL DEFAULT '', source_operator TEXT NOT NULL DEFAULT '', stop_form_no TEXT NOT NULL DEFAULT '',
       production_date TEXT NOT NULL DEFAULT '', batch_counter TEXT NOT NULL DEFAULT '', inspection_time TEXT NOT NULL DEFAULT '', received_qty REAL NOT NULL DEFAULT 0,
       sample_size INTEGER NOT NULL DEFAULT 0, accepted_qty REAL NOT NULL DEFAULT 0, rejected_qty REAL NOT NULL DEFAULT 0,
       result TEXT NOT NULL, finalized_release INTEGER NOT NULL DEFAULT 0, notes TEXT NOT NULL DEFAULT '', inspected_by_user_id TEXT NOT NULL,
@@ -204,6 +216,7 @@ async function ensureSchema() {
       inspection_id TEXT NOT NULL, template_item_id TEXT NOT NULL, criterion TEXT NOT NULL,
       specification TEXT NOT NULL DEFAULT '', result_value TEXT NOT NULL DEFAULT '', status TEXT NOT NULL,
       notes TEXT NOT NULL DEFAULT '')`),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS qc_seed_versions (seed_key TEXT PRIMARY KEY NOT NULL, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
     d1.prepare(`CREATE TABLE IF NOT EXISTS quality_nonconformities (
       id TEXT PRIMARY KEY NOT NULL, ncr_no TEXT NOT NULL UNIQUE, inspection_id TEXT NOT NULL,
       source_release_id TEXT NOT NULL, product_name TEXT NOT NULL, lot_number TEXT NOT NULL DEFAULT '',
@@ -240,25 +253,36 @@ async function ensureSchema() {
     ["batch_counter", "ALTER TABLE qc_inspections ADD COLUMN batch_counter TEXT NOT NULL DEFAULT ''"],
     ["inspection_time", "ALTER TABLE qc_inspections ADD COLUMN inspection_time TEXT NOT NULL DEFAULT ''"],
     ["finalized_release", "ALTER TABLE qc_inspections ADD COLUMN finalized_release INTEGER NOT NULL DEFAULT 0"],
+    ["source_machine", "ALTER TABLE qc_inspections ADD COLUMN source_machine TEXT NOT NULL DEFAULT ''"],
+    ["source_material", "ALTER TABLE qc_inspections ADD COLUMN source_material TEXT NOT NULL DEFAULT ''"],
+    ["source_operator", "ALTER TABLE qc_inspections ADD COLUMN source_operator TEXT NOT NULL DEFAULT ''"],
+    ["stop_form_no", "ALTER TABLE qc_inspections ADD COLUMN stop_form_no TEXT NOT NULL DEFAULT ''"],
   ] as const;
   const missingInspectionAdditions = inspectionAdditions.filter(([name]) => !inspectionColumns.results.some((column) => column.name === name));
   if (missingInspectionAdditions.length) await d1.batch(missingInspectionAdditions.map(([, sql]) => d1.prepare(sql)));
-  for (const template of seeds) {
-    await d1.prepare(`INSERT OR IGNORE INTO qc_templates (id, name, stage, product_pattern, module_pattern, source_type)
-      VALUES (?, ?, ?, ?, ?, ?)`).bind(template.id, template.name, template.stage, template.productPattern, template.modulePattern || "*", template.sourceType).run();
-    await d1.batch(template.items.map((item, index) => {
-      const [category, criterion, specification, resultType, minValue, maxValue, unit, methodTool = "", checkFrequency = ""] = item;
-      return d1.prepare(`INSERT OR IGNORE INTO qc_template_items
-        (id, template_id, sort_order, category, criterion, specification, result_type, min_value, max_value, unit, method_tool, check_frequency)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(`${template.id}-${index + 1}`, template.id, index + 1,
-          category, criterion, specification, resultType, minValue, maxValue, unit, methodTool, checkFrequency);
-    }));
+  const seedKey = "qc-form-seeds-fr01-fr02-v1";
+  const seeded = await d1.prepare("SELECT seed_key FROM qc_seed_versions WHERE seed_key = ?").bind(seedKey).first();
+  if (!seeded) {
+    const seedStatements: D1PreparedStatement[] = [];
+    for (const template of seeds) {
+      seedStatements.push(d1.prepare(`INSERT OR IGNORE INTO qc_templates (id, name, stage, product_pattern, module_pattern, source_type)
+        VALUES (?, ?, ?, ?, ?, ?)`).bind(template.id, template.name, template.stage, template.productPattern, template.modulePattern || "*", template.sourceType));
+      seedStatements.push(...template.items.map((item, index) => {
+        const [category, criterion, specification, resultType, minValue, maxValue, unit, methodTool = "", checkFrequency = ""] = item;
+        return d1.prepare(`INSERT OR IGNORE INTO qc_template_items
+          (id, template_id, sort_order, category, criterion, specification, result_type, min_value, max_value, unit, method_tool, check_frequency)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(`${template.id}-${index + 1}`, template.id, index + 1,
+            category, criterion, specification, resultType, minValue, maxValue, unit, methodTool, checkFrequency);
+      }));
+    }
+    for (let index = 0; index < seedStatements.length; index += 75) await d1.batch(seedStatements.slice(index, index + 75));
+    await d1.batch([
+      d1.prepare("UPDATE qc_template_items SET specification = '910 ± 20 گرم', min_value = 890, max_value = 930 WHERE id = 'QCT-TROCAR-FINAL-10-5'"),
+      d1.prepare(`INSERT OR IGNORE INTO qc_template_items (id, template_id, sort_order, category, criterion, specification, result_type, min_value, max_value, unit, method_tool, check_frequency)
+        VALUES ('QCT-TROCAR-FINAL-10-10', 'QCT-TROCAR-FINAL-10', 10, 'کارتن مادر', 'وزن کارتن مادر', '11000 ± 20 گرم', 'number', 10980, 11020, 'گرم', 'ترازو', 'هر کارتن')`),
+      d1.prepare("INSERT OR IGNORE INTO qc_seed_versions (seed_key) VALUES (?)").bind(seedKey),
+    ]);
   }
-  await d1.batch([
-    d1.prepare("UPDATE qc_template_items SET specification = '910 ± 20 گرم', min_value = 890, max_value = 930 WHERE id = 'QCT-TROCAR-FINAL-10-5'"),
-    d1.prepare(`INSERT OR IGNORE INTO qc_template_items (id, template_id, sort_order, category, criterion, specification, result_type, min_value, max_value, unit, method_tool, check_frequency)
-      VALUES ('QCT-TROCAR-FINAL-10-10', 'QCT-TROCAR-FINAL-10', 10, 'کارتن مادر', 'وزن کارتن مادر', '11000 ± 20 گرم', 'number', 10980, 11020, 'گرم', 'ترازو', 'هر کارتن')`),
-  ]);
   return d1;
 }
 
@@ -277,7 +301,8 @@ async function loadData(d1: D1Database) {
       q.created_at as createdAt FROM quality_releases q WHERE q.status = 'pending_qc' ORDER BY q.created_at`).all<Record<string, unknown>>(),
     d1.prepare(`SELECT id, inspection_no as inspectionNo, template_id as templateId, template_name as templateName,
       stage, source_release_id as sourceReleaseId, product_name as productName, lot_number as lotNumber,
-      supplier_name as supplierName, module_name as moduleName, production_date as productionDate,
+      supplier_name as supplierName, module_name as moduleName, source_machine as sourceMachine,
+      source_material as sourceMaterial, source_operator as sourceOperator, stop_form_no as stopFormNo, production_date as productionDate,
       batch_counter as batchCounter, inspection_time as inspectionTime, received_qty as receivedQty, sample_size as sampleSize,
       accepted_qty as acceptedQty, rejected_qty as rejectedQty, result, finalized_release as finalizedRelease, notes,
       inspected_by_name as inspectedByName, inspected_at as inspectedAt
@@ -301,6 +326,8 @@ async function loadData(d1: D1Database) {
     releases: releases.results,
     inspections: inspections.results.map((row) => ({ ...row, results: groupedResults.get(String(row.id)) || [] })),
     referenceItems,
+    incomingItems: templates.results.filter((row) => row.stage === "incoming" && row.productPattern !== "*")
+      .map((row) => String(row.productPattern)).sort((a, b) => a.localeCompare(b, "fa")),
   };
 }
 
@@ -375,7 +402,10 @@ export async function POST(request: Request) {
       if (!release || release.status !== "pending_qc") return Response.json({ error: "بچ در انتظار QC پیدا نشد یا قبلاً تعیین تکلیف شده است." }, { status: 400 });
       productName = release.itemName; lotNumber = release.lotNumber; receivedQty = Number(release.quantity); sourceType = release.sourceType; unit = release.unit; moduleName = release.moduleName;
       if (!templateMatches(template, releaseStage(sourceType), sourceType, productName, moduleName)) return Response.json({ error: "قالب انتخابی با نوع بچ، محصول یا ماژول تطابق ندارد." }, { status: 400 });
-    } else if (String(template.stage) !== "incoming" || !productName) return Response.json({ error: "برای کنترل ورودی، شرح کالا و قالب ورودی الزامی است." }, { status: 400 });
+    } else {
+      if (String(template.stage) !== "incoming" || !productName) return Response.json({ error: "برای کنترل ورودی، شرح کالا و قالب ورودی الزامی است." }, { status: 400 });
+      if (!templateMatches(template, "incoming", "incoming", productName)) return Response.json({ error: "قالب انتخابی با کالای ورودی تطابق ندارد." }, { status: 400 });
+    }
     const itemRows = await d1.prepare(`SELECT id, criterion, specification, result_type as resultType,
       min_value as minValue, max_value as maxValue, is_required as isRequired FROM qc_template_items
       WHERE template_id = ? ORDER BY sort_order`).bind(templateId).all<{ id: string; criterion: string; specification: string; resultType: string; minValue: number | null; maxValue: number | null; isRequired: number }>();
@@ -402,10 +432,12 @@ export async function POST(request: Request) {
     const notes = text(payload, "notes");
     const statements: D1PreparedStatement[] = [d1.prepare(`INSERT INTO qc_inspections (id, inspection_no,
       template_id, template_name, stage, source_release_id, product_name, lot_number, supplier_name, module_name,
-      production_date, batch_counter, inspection_time, received_qty, sample_size, accepted_qty, rejected_qty, result, finalized_release, notes, inspected_by_user_id, inspected_by_name)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      source_machine, source_material, source_operator, stop_form_no, production_date, batch_counter, inspection_time,
+      received_qty, sample_size, accepted_qty, rejected_qty, result, finalized_release, notes, inspected_by_user_id, inspected_by_name)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(inspectionId, inspectionNo, templateId, String(template.name), String(template.stage), sourceReleaseId,
-        productName, lotNumber, text(payload, "supplierName"), moduleName, text(payload, "productionDate"), text(payload, "batchCounter"), text(payload, "inspectionTime"),
+        productName, lotNumber, text(payload, "supplierName"), moduleName, text(payload, "sourceMachine"), text(payload, "sourceMaterial"),
+        text(payload, "sourceOperator"), text(payload, "stopFormNo"), text(payload, "productionDate"), text(payload, "batchCounter"), text(payload, "inspectionTime"),
         receivedQty, Math.max(0, Math.trunc(Number(payload.sampleSize || 0))),
         acceptedQty, rejectedQty, overall, finalizeRelease ? 1 : 0, notes, user.id, user.displayName)];
     for (const row of normalized) statements.push(d1.prepare(`INSERT INTO qc_inspection_results (id, inspection_id,

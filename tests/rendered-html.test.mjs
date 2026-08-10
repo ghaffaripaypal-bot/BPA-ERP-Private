@@ -189,13 +189,15 @@ test("traces a finished-product Lot back through QC, assembly, injection, and ma
 });
 
 test("uses product-specific QC templates to gate warehouse receipt", async () => {
-  const [page, qcRoute, qualityRoute, schema, migration] = await Promise.all([
+  const [page, qcRoute, qualityRoute, schema, migration, incomingSeedFile] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/api/qc-inspections/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/quality-releases/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
     readFile(new URL("../drizzle/0026_windy_nebula.sql", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/qc-inspections/incoming-seeds.generated.json", import.meta.url), "utf8"),
   ]);
+  const incomingSeeds = JSON.parse(incomingSeedFile);
   assert.match(page, /کنترل کیفیت تخصصی/);
   assert.match(page, /چاپ \/ ذخیره PDF/);
   assert.match(page, /پایان کنترل این بچ و تعیین تکلیف انبار/);
@@ -205,6 +207,10 @@ test("uses product-specific QC templates to gate warehouse receipt", async () =>
   assert.match(qcRoute, /QCT-FR-QC-02-TROCAR/);
   assert.match(qcRoute, /هر ساعت \/ نمونه ۱۰ عددی/);
   assert.match(qcRoute, /finalized_release/);
+  assert.match(qcRoute, /incomingItems/);
+  assert.match(qcRoute, /source_machine/);
+  assert.ok(incomingSeeds.length >= 80);
+  assert.ok(incomingSeeds.reduce((sum, template) => sum + template.items.length, 0) >= 350);
   assert.match(qcRoute, /min_value as minValue/);
   assert.match(qcRoute, /UPDATE quality_releases SET status/);
   assert.match(qualityRoute, /تکمیل فرم کنترل کیفیت تخصصی/);
