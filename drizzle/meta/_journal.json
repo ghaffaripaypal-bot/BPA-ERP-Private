@@ -239,6 +239,13 @@
       "when": 1786383600000,
       "tag": "0033_incoming_qc_source_fields",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1786466400000,
+      "tag": "0034_inventory_catalog_audit_maintenance",
+      "breakpoints": true
     }
   ]
 }

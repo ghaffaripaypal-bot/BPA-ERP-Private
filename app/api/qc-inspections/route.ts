@@ -1,4 +1,5 @@
 import { getD1 } from "../../../db";
+import { writeAudit } from "../../../db/audit";
 import { AuthUser, hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import incomingSeedData from "./incoming-seeds.generated.json";
 
@@ -362,27 +363,73 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = text(payload, "action");
-    await requireRolePermission(user, "qc-inspections", action === "create-template" || action === "add-template-item" ? "edit" : "record");
+    const templateActions = ["create-template", "update-template", "set-template-active", "delete-template", "add-template-item", "update-template-item", "delete-template-item"];
+    await requireRolePermission(user, "qc-inspections", templateActions.includes(action) ? "edit" : "record");
     const d1 = await ensureSchema();
-    if (action === "create-template" || action === "add-template-item") {
+    if (templateActions.includes(action)) {
       if (!canManage(user)) return Response.json({ error: "تعریف قالب QC فقط برای سرپرست QC و مدیر تولید فعال است." }, { status: 403 });
       if (action === "create-template") {
         const name = text(payload, "name"); const stage = text(payload, "stage");
         if (!name || !["incoming", "injection", "in_process", "final"].includes(stage)) return Response.json({ error: "نام و مرحله معتبر قالب الزامی است." }, { status: 400 });
+        const id = `QCT-${crypto.randomUUID().slice(0, 10)}`;
         await d1.prepare(`INSERT INTO qc_templates (id, name, stage, product_pattern, module_pattern, source_type, created_by_user_id, created_by_name)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(`QCT-${crypto.randomUUID().slice(0, 10)}`, name, stage,
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, name, stage,
             text(payload, "productPattern") || "*", text(payload, "modulePattern") || "*", text(payload, "sourceType"), user.id, user.displayName).run();
-      } else {
+        await writeAudit(user, { area: "qc", action: "create_template", entityType: "qc_template", entityId: id, summary: `قالب QC «${name}» ساخته شد`, after: payload });
+      } else if (action === "add-template-item") {
         const templateId = text(payload, "templateId"); const criterion = text(payload, "criterion");
         if (!templateId || !criterion) return Response.json({ error: "قالب و مشخصه کنترلی الزامی است." }, { status: 400 });
         const maxOrder = await d1.prepare("SELECT COALESCE(MAX(sort_order), 0) as maxOrder FROM qc_template_items WHERE template_id = ?").bind(templateId).first<{ maxOrder: number }>();
+        const id = `QCI-${crypto.randomUUID().slice(0, 10)}`;
         await d1.prepare(`INSERT INTO qc_template_items (id, template_id, sort_order, category, criterion,
           specification, result_type, min_value, max_value, unit, method_tool, check_frequency) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-          .bind(`QCI-${crypto.randomUUID().slice(0, 10)}`, templateId, Number(maxOrder?.maxOrder || 0) + 1,
+          .bind(id, templateId, Number(maxOrder?.maxOrder || 0) + 1,
             text(payload, "category"), criterion, text(payload, "specification"), text(payload, "resultType") || "pass_fail",
             payload.minValue === "" || payload.minValue == null ? null : Number(payload.minValue),
             payload.maxValue === "" || payload.maxValue == null ? null : Number(payload.maxValue), text(payload, "unit"),
             text(payload, "methodTool"), text(payload, "checkFrequency")).run();
+        await writeAudit(user, { area: "qc", action: "add_criterion", entityType: "qc_template_item", entityId: id, summary: `مشخصه «${criterion}» به قالب QC اضافه شد`, after: payload });
+      } else if (action === "update-template") {
+        const id = text(payload, "templateId"); const name = text(payload, "name"); const stage = text(payload, "stage");
+        if (!id || !name || !["incoming", "injection", "in_process", "final"].includes(stage)) return Response.json({ error: "قالب، نام و مرحله معتبر الزامی است." }, { status: 400 });
+        const before = await d1.prepare("SELECT * FROM qc_templates WHERE id = ?").bind(id).first();
+        if (!before) return Response.json({ error: "قالب QC پیدا نشد." }, { status: 404 });
+        await d1.prepare(`UPDATE qc_templates SET name = ?, stage = ?, product_pattern = ?, module_pattern = ?, source_type = ? WHERE id = ?`)
+          .bind(name, stage, text(payload, "productPattern") || "*", text(payload, "modulePattern") || "*", text(payload, "sourceType"), id).run();
+        await writeAudit(user, { area: "qc", action: "update_template", entityType: "qc_template", entityId: id, summary: `قالب QC «${name}» ویرایش شد`, before, after: payload });
+      } else if (action === "set-template-active") {
+        const id = text(payload, "templateId"); const active = payload.isActive === true;
+        const before = await d1.prepare("SELECT id, name, is_active as isActive FROM qc_templates WHERE id = ?").bind(id).first<{ id: string; name: string; isActive: number }>();
+        if (!before) return Response.json({ error: "قالب QC پیدا نشد." }, { status: 404 });
+        await d1.prepare("UPDATE qc_templates SET is_active = ? WHERE id = ?").bind(active ? 1 : 0, id).run();
+        await writeAudit(user, { area: "qc", action: active ? "activate_template" : "deactivate_template", entityType: "qc_template", entityId: id, summary: `${active ? "فعال‌سازی" : "غیرفعال‌سازی"} قالب QC «${before.name}»`, before, after: { isActive: active } });
+      } else if (action === "delete-template") {
+        const id = text(payload, "templateId");
+        const before = await d1.prepare("SELECT id, name FROM qc_templates WHERE id = ?").bind(id).first<{ id: string; name: string }>();
+        if (!before) return Response.json({ error: "قالب QC پیدا نشد." }, { status: 404 });
+        const used = await d1.prepare("SELECT COUNT(*) as total FROM qc_inspections WHERE template_id = ?").bind(id).first<{ total: number }>();
+        if (Number(used?.total)) return Response.json({ error: "این قالب سابقه بازرسی دارد و قابل حذف نیست؛ آن را غیرفعال کنید." }, { status: 409 });
+        await d1.batch([d1.prepare("DELETE FROM qc_template_items WHERE template_id = ?").bind(id), d1.prepare("DELETE FROM qc_templates WHERE id = ?").bind(id)]);
+        await writeAudit(user, { area: "qc", action: "delete_template", entityType: "qc_template", entityId: id, summary: `قالب QC «${before.name}» حذف شد`, before });
+      } else if (action === "update-template-item") {
+        const id = text(payload, "itemId"); const criterion = text(payload, "criterion");
+        if (!id || !criterion) return Response.json({ error: "مشخصه و عنوان آن الزامی است." }, { status: 400 });
+        const before = await d1.prepare("SELECT * FROM qc_template_items WHERE id = ?").bind(id).first();
+        if (!before) return Response.json({ error: "مشخصه QC پیدا نشد." }, { status: 404 });
+        await d1.prepare(`UPDATE qc_template_items SET category = ?, criterion = ?, specification = ?, result_type = ?,
+          min_value = ?, max_value = ?, unit = ?, method_tool = ?, check_frequency = ?, is_required = ? WHERE id = ?`)
+          .bind(text(payload, "category"), criterion, text(payload, "specification"), text(payload, "resultType") || "pass_fail",
+            payload.minValue === "" || payload.minValue == null ? null : Number(payload.minValue), payload.maxValue === "" || payload.maxValue == null ? null : Number(payload.maxValue),
+            text(payload, "unit"), text(payload, "methodTool"), text(payload, "checkFrequency"), payload.isRequired === false ? 0 : 1, id).run();
+        await writeAudit(user, { area: "qc", action: "update_criterion", entityType: "qc_template_item", entityId: id, summary: `مشخصه QC «${criterion}» ویرایش شد`, before, after: payload });
+      } else if (action === "delete-template-item") {
+        const id = text(payload, "itemId");
+        const before = await d1.prepare("SELECT id, criterion FROM qc_template_items WHERE id = ?").bind(id).first<{ id: string; criterion: string }>();
+        if (!before) return Response.json({ error: "مشخصه QC پیدا نشد." }, { status: 404 });
+        const used = await d1.prepare("SELECT COUNT(*) as total FROM qc_inspection_results WHERE template_item_id = ?").bind(id).first<{ total: number }>();
+        if (Number(used?.total)) return Response.json({ error: "این مشخصه سابقه بازرسی دارد و قابل حذف نیست." }, { status: 409 });
+        await d1.prepare("DELETE FROM qc_template_items WHERE id = ?").bind(id).run();
+        await writeAudit(user, { area: "qc", action: "delete_criterion", entityType: "qc_template_item", entityId: id, summary: `مشخصه QC «${before.criterion}» حذف شد`, before });
       }
       return Response.json(await loadData(d1), { status: 201 });
     }

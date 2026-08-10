@@ -1,4 +1,5 @@
 import { getD1 } from "../../../db";
+import { writeAudit } from "../../../db/audit";
 import { requireRolePermission, requireSessionUser } from "../../../db/auth";
 
 type SeedLine = [string, string, string, string];
@@ -106,6 +107,14 @@ export async function POST(request: Request) {
       const revisionId = asText(payload, "revisionId");
       const revision = await d1.prepare("SELECT product_id as productId FROM bom_revisions WHERE id = ?").bind(revisionId).first<{ productId: string }>();
       if (!revision) return Response.json({ error: "نسخه BOM پیدا نشد." }, { status: 404 });
+      const references = await d1.batch([
+        d1.prepare("SELECT COUNT(*) as total FROM production_plans WHERE bom_revision_id = ?").bind(revisionId),
+        d1.prepare("SELECT COUNT(*) as total FROM production_orders WHERE bom_revision_id = ?").bind(revisionId),
+        d1.prepare("SELECT COUNT(*) as total FROM cleanroom_material_requests WHERE bom_revision_id = ?").bind(revisionId),
+        d1.prepare("SELECT COUNT(*) as total FROM packaging_batches WHERE bom_revision_id = ?").bind(revisionId),
+      ]);
+      const used = references.reduce((sum, result) => sum + Number((result.results?.[0] as { total?: number } | undefined)?.total || 0), 0);
+      if (used) return Response.json({ error: "این BOM در گردش تولید استفاده شده و قابل حذف نیست؛ نسخه جدید بسازید یا آن را بایگانی کنید." }, { status: 409 });
       await d1.batch([
         d1.prepare("DELETE FROM bom_lines WHERE bom_revision_id = ?").bind(revisionId),
         d1.prepare("DELETE FROM bom_revisions WHERE id = ?").bind(revisionId),
@@ -119,6 +128,16 @@ export async function POST(request: Request) {
     } else if (action === "delete-product") {
       const productId = asText(payload, "productId");
       if (!productId) return Response.json({ error: "محصول مشخص نیست." }, { status: 400 });
+      const product = await d1.prepare("SELECT name FROM products WHERE id = ?").bind(productId).first<{ name: string }>();
+      if (!product) return Response.json({ error: "محصول پیدا نشد." }, { status: 404 });
+      const references = await d1.batch([
+        d1.prepare("SELECT COUNT(*) as total FROM production_plans WHERE product_name = ?").bind(product.name),
+        d1.prepare("SELECT COUNT(*) as total FROM production_orders WHERE product_name = ?").bind(product.name),
+        d1.prepare("SELECT COUNT(*) as total FROM workflow_records WHERE product_name = ?").bind(product.name),
+        d1.prepare("SELECT COUNT(*) as total FROM qc_inspections WHERE product_name = ?").bind(product.name),
+      ]);
+      const used = references.reduce((sum, result) => sum + Number((result.results?.[0] as { total?: number } | undefined)?.total || 0), 0);
+      if (used) return Response.json({ error: "این محصول سابقه عملیاتی دارد و قابل حذف دائمی نیست؛ آن را غیرفعال کنید." }, { status: 409 });
       await d1.batch([
         d1.prepare("DELETE FROM bom_lines WHERE bom_revision_id IN (SELECT id FROM bom_revisions WHERE product_id = ?)").bind(productId),
         d1.prepare("DELETE FROM bom_revisions WHERE product_id = ?").bind(productId),
@@ -140,6 +159,14 @@ export async function POST(request: Request) {
       const lineId = asText(payload, "lineId"); if (!lineId) return Response.json({ error: "ردیف BOM مشخص نیست." }, { status: 400 });
       await d1.prepare("DELETE FROM bom_lines WHERE id = ?").bind(lineId).run();
     } else return Response.json({ error: "عملیات کاتالوگ شناخته نشد." }, { status: 400 });
+    const entityType = action.includes("product") ? "product" : action.includes("revision") ? "bom_revision" : "bom_line";
+    const entityId = asText(payload, entityType === "product" ? "productId" : entityType === "bom_revision" ? "revisionId" : "lineId");
+    const summaries: Record<string, string> = {
+      "create-product": "محصول جدید تعریف شد", "delete-product": "محصول بدون سابقه حذف شد", "deactivate-product": "محصول غیرفعال شد", "restore-product": "محصول فعال شد",
+      "create-revision": "نسخه جدید BOM ساخته شد", "update-revision": "مشخصات BOM ویرایش شد", "delete-revision": "BOM بدون سابقه حذف شد",
+      "add-line": "ردیف BOM اضافه شد", "update-line": "ردیف BOM ویرایش شد", "delete-line": "ردیف BOM حذف شد",
+    };
+    await writeAudit(user, { area: "catalog", action, entityType, entityId, summary: summaries[action] || "تعاریف کالا تغییر کرد", after: payload });
     return Response.json(await readCatalog(d1), { status: 201 });
   } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "ذخیره کاتالوگ انجام نشد." }, { status: 500 }); }
 }

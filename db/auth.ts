@@ -1,4 +1,5 @@
 import { getD1 } from ".";
+import { writeAudit } from "./audit";
 
 export type AuthUser = {
   id: string;
@@ -219,6 +220,7 @@ export async function saveRoleAccess(manager: AuthUser, roleTitle: string, permi
       updated_by_user_id = excluded.updated_by_user_id, updated_at = CURRENT_TIMESTAMP`)
       .bind(`RPERM-${crypto.randomUUID()}`, normalizedRole, viewId, canView, Number(Boolean(permission.canRecord)), Number(Boolean(permission.canEdit)), Number(Boolean(permission.canApprove)), manager.id);
   }));
+  await writeAudit(manager, { area: "access", action: "update_role_permissions", entityType: "role", entityId: normalizedRole, summary: `سطح دسترسی نقش «${normalizedRole}» ویرایش شد`, after: permissions });
   return listRoleAccess(manager);
 }
 
@@ -369,6 +371,7 @@ export async function adminSaveUser(manager: AuthUser, payload: Record<string, u
     await d1.prepare("INSERT INTO factory_users (id, username, display_name, role_title, email, is_active, pin_hash, pin_salt, pin_iterations, must_change_pin) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, 1)")
       .bind(newId, username, displayName, roleTitle, email, await strongPinHash(newPin, salt), salt, PIN_ITERATIONS).run();
   }
+  await writeAudit(manager, { area: "access", action: id ? "update_user" : "create_user", entityType: "user", entityId: id || username, summary: `${id ? "کاربر ویرایش شد" : "کاربر جدید ساخته شد"}: ${displayName}`, after: { username, displayName, roleTitle, email, isActive: payload.isActive !== false, pinReset: Boolean(newPin) } });
   return d1.prepare("SELECT id, username, display_name as displayName, role_title as roleTitle, email, is_active as isActive, must_change_pin as mustChangePin FROM factory_users ORDER BY rowid").all();
 }
 

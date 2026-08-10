@@ -324,6 +324,7 @@ export const cleanroomMaterialRequestHistory = sqliteTable("cleanroom_material_r
 export const inventoryItems = sqliteTable("inventory_items", {
   id: text("id").primaryKey(),
   warehouseId: text("warehouse_id").notNull(),
+  catalogItemId: text("catalog_item_id").notNull().default(""),
   itemName: text("item_name").notNull(),
   barcode: text("barcode").notNull().default(""),
   itemCategory: text("item_category").notNull().default(""),
@@ -337,6 +338,46 @@ export const inventoryItems = sqliteTable("inventory_items", {
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, (table) => [
   index("idx_inventory_items_warehouse_lot").on(table.warehouseId, table.itemName, table.lotNumber),
+  index("idx_inventory_items_catalog_warehouse").on(table.catalogItemId, table.warehouseId),
+]);
+
+export const inventoryCatalog = sqliteTable("inventory_catalog", {
+  id: text("id").primaryKey(),
+  code: text("code").notNull().default(""),
+  name: text("name").notNull().unique(),
+  category: text("category").notNull().default(""),
+  baseUnit: text("base_unit").notNull().default("عدد"),
+  barcode: text("barcode").notNull().default(""),
+  description: text("description").notNull().default(""),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  createdByUserId: text("created_by_user_id").notNull().default("system"),
+  createdByName: text("created_by_name").notNull().default("سیستم"),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  uniqueIndex("idx_inventory_catalog_code").on(table.code),
+  index("idx_inventory_catalog_active_name").on(table.isActive, table.name),
+]);
+
+export const stockReservations = sqliteTable("stock_reservations", {
+  id: text("id").primaryKey(),
+  warehouseId: text("warehouse_id").notNull(),
+  catalogItemId: text("catalog_item_id").notNull().default(""),
+  itemName: text("item_name").notNull(),
+  sourceType: text("source_type").notNull(),
+  sourceId: text("source_id").notNull(),
+  sourceLineId: text("source_line_id").notNull(),
+  quantity: real("quantity").notNull(),
+  fulfilledQty: real("fulfilled_qty").notNull().default(0),
+  status: text("status").notNull().default("active"),
+  neededDate: text("needed_date").notNull().default(""),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_stock_reservations_item_status").on(table.warehouseId, table.itemName, table.status),
+  uniqueIndex("idx_stock_reservations_source_line").on(table.sourceType, table.sourceLineId),
 ]);
 
 export const inventoryMovements = sqliteTable("inventory_movements", {
@@ -746,6 +787,32 @@ export const formCorrections = sqliteTable("form_corrections", {
 }, (table) => [
   index("idx_form_corrections_source").on(table.sourceType, table.sourceId, table.createdAt),
 ]);
+
+export const auditEvents = sqliteTable("audit_events", {
+  id: text("id").primaryKey(),
+  area: text("area").notNull(),
+  action: text("action").notNull(),
+  entityType: text("entity_type").notNull(),
+  entityId: text("entity_id").notNull().default(""),
+  summary: text("summary").notNull(),
+  beforeData: text("before_data").notNull().default("{}"),
+  afterData: text("after_data").notNull().default("{}"),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_audit_events_area_created").on(table.area, table.createdAt),
+  index("idx_audit_events_entity_created").on(table.entityType, table.entityId, table.createdAt),
+]);
+
+export const maintenanceResetTokens = sqliteTable("maintenance_reset_tokens", {
+  id: text("id").primaryKey(),
+  tokenHash: text("token_hash").notNull().unique(),
+  requestedByUserId: text("requested_by_user_id").notNull(),
+  expiresAt: text("expires_at").notNull(),
+  usedAt: text("used_at").notNull().default(""),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
 
 export const injectionWeeklyPlans = sqliteTable("injection_weekly_plans", {
   id: text("id").primaryKey(),

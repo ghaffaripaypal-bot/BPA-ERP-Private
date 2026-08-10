@@ -59,6 +59,21 @@ async function ensureSchema() {
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_cleanroom_request_lines_request ON cleanroom_material_request_lines(request_id)"),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_cleanroom_request_history_request ON cleanroom_material_request_history(request_id, created_at DESC)"),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_assembly_consumptions_request_line ON assembly_consumptions(cleanroom_request_id, request_line_id)"),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS inventory_catalog (
+      id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL UNIQUE,
+      category TEXT NOT NULL DEFAULT '', base_unit TEXT NOT NULL DEFAULT 'عدد', barcode TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1,
+      created_by_user_id TEXT NOT NULL DEFAULT 'system', created_by_name TEXT NOT NULL DEFAULT 'سیستم',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS stock_reservations (
+      id TEXT PRIMARY KEY NOT NULL, warehouse_id TEXT NOT NULL, catalog_item_id TEXT NOT NULL DEFAULT '', item_name TEXT NOT NULL,
+      source_type TEXT NOT NULL, source_id TEXT NOT NULL, source_line_id TEXT NOT NULL,
+      quantity REAL NOT NULL, fulfilled_qty REAL NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active',
+      needed_date TEXT NOT NULL DEFAULT '', created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
+    d1.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_stock_reservations_source_line ON stock_reservations(source_type, source_line_id)"),
     d1.prepare(`CREATE TABLE IF NOT EXISTS user_notifications (
       id TEXT PRIMARY KEY NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL,
       title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', target_view TEXT NOT NULL DEFAULT 'dashboard',
@@ -154,11 +169,24 @@ export async function POST(request: Request) {
           created_by_user_id, created_by_name) VALUES (?, ?, 'created', ?, ?, ?)`)
           .bind(`CRH-${crypto.randomUUID()}`, id, `درخواست ${selected.length} قلم بر اساس ${order.orderCode}`, user.id, user.displayName),
       ];
+      const catalogRows = await d1.prepare("SELECT id, name FROM inventory_catalog").all<{ id: string; name: string }>();
+      const catalogByName = new Map(catalogRows.results.map((row) => [row.name, row.id]));
       for (const line of selected) {
+        const lineId = `CRL-${crypto.randomUUID()}`;
+        let catalogItemId = catalogByName.get(line.source.itemName);
+        if (!catalogItemId) {
+          catalogItemId = `CAT-${crypto.randomUUID().slice(0, 10).toUpperCase()}`; catalogByName.set(line.source.itemName, catalogItemId);
+          statements.push(d1.prepare(`INSERT INTO inventory_catalog (id, code, name, category, base_unit, created_by_user_id, created_by_name)
+            VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(catalogItemId, `ITM-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, line.source.itemName, line.source.section, line.source.unit || "عدد", user.id, user.displayName));
+        }
         statements.push(d1.prepare(`INSERT INTO cleanroom_material_request_lines (id, request_id, bom_line_id,
           section, item_name, item_code, unit, per_product_qty, requested_qty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-          .bind(`CRL-${crypto.randomUUID()}`, id, line.source.id, line.source.section, line.source.itemName,
+          .bind(lineId, id, line.source.id, line.source.section, line.source.itemName,
             line.source.itemCode, line.source.unit || "عدد", positiveNumber(line.source.quantity), line.requestedQty));
+        statements.push(d1.prepare(`INSERT INTO stock_reservations (id, warehouse_id, catalog_item_id, item_name, source_type,
+          source_id, source_line_id, quantity, needed_date, created_by_user_id, created_by_name)
+          VALUES (?, ?, ?, ?, 'cleanroom_request', ?, ?, ?, ?, ?, ?)`)
+          .bind(`RSV-${crypto.randomUUID()}`, cleanroom.id, catalogItemId, line.source.itemName, id, lineId, line.requestedQty, neededDate, user.id, user.displayName));
       }
       await d1.batch(statements);
       await notify(d1, cleanroom.keeperUserId, `cleanroom-request:${id}`, "درخواست جدید قطعات مونتاژ", `${requestNo} برای ${order.productName} ثبت شد.`);
@@ -188,6 +216,9 @@ export async function POST(request: Request) {
         statements.push(
           d1.prepare("UPDATE inventory_items SET current_qty = current_qty - ?, last_movement_at = ? WHERE id = ?").bind(quantity, String(payload.deliveryDate || ""), item.id),
           d1.prepare("UPDATE cleanroom_material_request_lines SET delivered_qty = delivered_qty + ?, inventory_item_id = ?, lot_number = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(quantity, item.id, item.lotNumber, line.id),
+          d1.prepare(`UPDATE stock_reservations SET fulfilled_qty = MIN(quantity, fulfilled_qty + ?),
+            status = CASE WHEN fulfilled_qty + ? + 0.0001 >= quantity THEN 'fulfilled' ELSE 'active' END,
+            updated_at = CURRENT_TIMESTAMP WHERE source_type = 'cleanroom_request' AND source_line_id = ?`).bind(quantity, quantity, line.id),
           d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit,
             quantity, lot_number, movement_date, requester_name, deliverer_user_id, deliverer_name,
             keeper_user_id, keeper_name, reference_no, notes, created_by_user_id, created_by_name)

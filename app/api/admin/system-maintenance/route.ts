@@ -1,0 +1,88 @@
+import { getD1 } from "../../../../db";
+import { writeAudit } from "../../../../db/audit";
+import { isProductionManager, requireSessionUser } from "../../../../db/auth";
+
+const transactionTables = [
+  "module_records", "production_plans", "production_orders", "workflow_records",
+  "cleanroom_material_requests", "cleanroom_material_request_lines", "cleanroom_material_request_history", "assembly_consumptions",
+  "packaging_batches", "packaging_consumptions", "sterile_dispatches",
+  "inventory_items", "inventory_movements", "stock_reservations",
+  "purchase_requests", "purchase_request_history", "warehouse_transfers", "quality_releases",
+  "qc_inspections", "qc_inspection_results", "quality_nonconformities", "quality_nonconformity_history",
+  "monthly_closings", "monthly_closing_history", "inventory_counts", "inventory_count_lines", "inventory_count_history",
+  "user_notifications", "form_corrections", "injection_weekly_plans", "injection_material_requests",
+] as const;
+
+async function ensureSchema() {
+  const d1 = getD1();
+  await d1.prepare(`CREATE TABLE IF NOT EXISTS maintenance_reset_tokens (
+    id TEXT PRIMARY KEY NOT NULL, token_hash TEXT NOT NULL UNIQUE, requested_by_user_id TEXT NOT NULL,
+    expires_at TEXT NOT NULL, used_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`).run();
+  return d1;
+}
+
+async function digest(value: string) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function existingTables(d1: D1Database) {
+  const rows = await d1.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all<{ name: string }>();
+  const names = new Set(rows.results.map((row) => row.name));
+  return transactionTables.filter((table) => names.has(table));
+}
+
+async function counts(d1: D1Database) {
+  const tables = await existingTables(d1);
+  const results = await d1.batch(tables.map((table) => d1.prepare(`SELECT COUNT(*) as total FROM ${table}`)));
+  return tables.map((table, index) => ({ table, total: Number((results[index].results?.[0] as { total?: number } | undefined)?.total || 0) }));
+}
+
+export async function GET(request: Request) {
+  try {
+    const user = await requireSessionUser(request);
+    if (!isProductionManager(user)) return Response.json({ error: "آماده‌سازی بهره‌برداری فقط برای مدیر تولید فعال است." }, { status: 403 });
+    const d1 = await ensureSchema();
+    const url = new URL(request.url);
+    const tableCounts = await counts(d1);
+    if (url.searchParams.get("action") !== "backup") return Response.json({ counts: tableCounts, total: tableCounts.reduce((sum, row) => sum + row.total, 0) });
+    const tables = await existingTables(d1);
+    const results = await d1.batch(tables.map((table) => d1.prepare(`SELECT * FROM ${table}`)));
+    const token = `${crypto.randomUUID()}${crypto.randomUUID()}`;
+    await d1.prepare(`INSERT INTO maintenance_reset_tokens (id, token_hash, requested_by_user_id, expires_at)
+      VALUES (?, ?, ?, datetime('now', '+30 minutes'))`).bind(`RST-${crypto.randomUUID()}`, await digest(token), user.id).run();
+    const data = Object.fromEntries(tables.map((table, index) => [table, results[index].results || []]));
+    return Response.json({
+      backup: { system: "BPA ERP", exportedAt: new Date().toISOString(), exportedBy: user.displayName, schemaVersion: 34, data },
+      resetToken: token, counts: tableCounts,
+    });
+  } catch (error) {
+    const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
+    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "تهیه پشتیبان انجام نشد." }, { status });
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const user = await requireSessionUser(request);
+    if (!isProductionManager(user)) return Response.json({ error: "پاک‌سازی داده‌های تست فقط برای مدیر تولید فعال است." }, { status: 403 });
+    const payload = await request.json() as Record<string, unknown>;
+    if (String(payload.confirmation || "").trim() !== "شروع واقعی BPA") return Response.json({ error: "عبارت تأیید دقیق وارد نشده است." }, { status: 400 });
+    const token = String(payload.resetToken || "").trim();
+    if (!token) return Response.json({ error: "ابتدا فایل پشتیبان را دریافت کنید." }, { status: 400 });
+    const d1 = await ensureSchema();
+    const stored = await d1.prepare(`SELECT id FROM maintenance_reset_tokens WHERE token_hash = ? AND requested_by_user_id = ?
+      AND used_at = '' AND expires_at > CURRENT_TIMESTAMP LIMIT 1`).bind(await digest(token), user.id).first<{ id: string }>();
+    if (!stored) return Response.json({ error: "مجوز پاک‌سازی منقضی یا قبلاً استفاده شده است؛ دوباره پشتیبان بگیرید." }, { status: 400 });
+    const before = await counts(d1);
+    const tables = await existingTables(d1);
+    for (let start = 0; start < tables.length; start += 20) await d1.batch(tables.slice(start, start + 20).map((table) => d1.prepare(`DELETE FROM ${table}`)));
+    await d1.prepare("UPDATE maintenance_reset_tokens SET used_at = CURRENT_TIMESTAMP WHERE id = ?").bind(stored.id).run();
+    await writeAudit(user, { area: "system", action: "go_live_reset", entityType: "system", summary: "داده‌های آزمایشی پس از تهیه پشتیبان پاک‌سازی شد", before, after: { preserved: ["users", "roles", "warehouses", "products", "BOM", "QC templates", "inventory catalog"] } });
+    return Response.json({ reset: true, deleted: before.reduce((sum, row) => sum + row.total, 0) });
+  } catch (error) {
+    const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
+    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "پاک‌سازی داده‌های تست انجام نشد." }, { status });
+  }
+}
