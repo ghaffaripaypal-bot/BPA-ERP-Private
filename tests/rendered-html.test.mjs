@@ -234,3 +234,20 @@ test("reconciles physical inventory through counted, approved, and audited adjus
   assert.match(schema, /inventoryCountLines/);
   assert.match(migration, /CREATE TABLE `inventory_counts`/);
 });
+
+test("compares actual assembly and packaging consumption with the selected BOM", async () => {
+  const [page, route] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/consumption-variance/route.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(page, /مصرف استاندارد BOM در برابر مصرف ثبت‌شده/);
+  assert.match(page, /مصرف مربوط به ضایعات به‌صورت اضافه‌مصرف دیده خواهد شد/);
+  assert.match(page, /انحراف مصرف از BOM/);
+  assert.match(route, /assembly_consumptions/);
+  assert.match(route, /packaging_consumptions/);
+  assert.match(route, /bom_revision_id = \?/);
+  assert.match(route, /accepted_count \+ repaired_count/);
+  assert.match(route, /actualQty - standardQty/);
+  assert.match(route, /no_basis/);
+  assert.match(route, /مصرف تزریق به دستور مونتاژ متصل نیست/);
+});

@@ -3,7 +3,7 @@
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 
-type View = "dashboard" | "module" | "plan" | "work-orders" | "progress" | "injection-plan" | "qc-inspections" | "nonconformities" | "bom" | "material-needs" | "warehouse" | "inventory-counts" | "cleanroom-requests" | "packaging" | "sterile-dispatch" | "transfer" | "purchase" | "forms" | "reports" | "monthly-closing" | "lot-traceability" | "performance" | "admin" | "profile";
+type View = "dashboard" | "module" | "plan" | "work-orders" | "progress" | "injection-plan" | "qc-inspections" | "nonconformities" | "bom" | "material-needs" | "warehouse" | "inventory-counts" | "cleanroom-requests" | "packaging" | "sterile-dispatch" | "transfer" | "purchase" | "forms" | "reports" | "monthly-closing" | "consumption-variance" | "lot-traceability" | "performance" | "admin" | "profile";
 
 type ModuleRecord = {
   id: string;
@@ -49,6 +49,9 @@ type WarehouseAccess = { warehouseId: string; userId: string; canView: number | 
 type InventoryCount = { id: string; countNo: string; warehouseId: string; warehouseName: string; countDate: string; status: "draft" | "submitted" | "returned" | "approved"; notes: string; approvalComment: string; createdByUserId: string; createdByName: string; submittedByName: string; submittedAt: string; approvedByName: string; approvedAt: string; updatedAt: string };
 type InventoryCountLine = { id: string; countId: string; inventoryItemId: string; itemName: string; barcode: string; lotNumber: string; unit: string; systemQty: number; actualQty: number | null; varianceQty: number; notes: string; countedByName: string; countedAt: string };
 type InventoryCountHistory = { id: string; countId: string; action: string; detail: string; createdByName: string; createdAt: string };
+type ConsumptionVarianceOrder = { id: string; orderCode: string; planId: string; productName: string; bomRevisionId: string; bomRevisionNo: number; workDate: string; targetCount: number; responsibleName: string; status: string; planMonth: string };
+type ConsumptionVarianceRow = { bomLineId: string; stage: "assembly" | "packaging"; section: string; itemName: string; itemCode: string; bomQuantity: string; unit: string; perUnitQty: number; basisQty: number; standardQty: number; actualQty: number; varianceQty: number; variancePercent: number | null; actualItemName: string; status: "balanced" | "over" | "under" | "missing_actual" | "unconfigured" | "no_basis" };
+type ConsumptionVarianceReport = { order: ConsumptionVarianceOrder; rows: ConsumptionVarianceRow[]; excludedRows: Array<{ itemName: string; section: string; quantity: string; unit: string; reason: string }>; summary: { target: number; processed: number; accepted: number; productionScrap: number; packed: number; packagingScrap: number; balanced: number; over: number; under: number; unconfigured: number; noBasis: number }; generatedAt: string };
 type CatalogProduct = { id: string; code: string; name: string; family: string; variant: string; bomStatus: "ready" | "needs_source"; isActive: number | boolean; createdAt: string };
 type BomRevision = { id: string; productId: string; revisionNo: number; status: string; bomName: string; sourceName: string; notes: string; createdByName: string; createdAt: string };
 type BomLine = { id: string; bomRevisionId: string; section: string; itemName: string; itemCode: string; quantity: string; unit: string; notes: string };
@@ -160,6 +163,7 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
   { id: "purchase", label: "خرید و تدارکات", icon: "▤", group: "تدارکات" },
   { id: "reports", label: "گزارش‌ها", icon: "↗", group: "گزارش و مدیریت" },
   { id: "monthly-closing", label: "بستن ماه و مغایرت", icon: "✓", group: "گزارش و مدیریت" },
+  { id: "consumption-variance", label: "انحراف مصرف از BOM", icon: "≠", group: "گزارش و مدیریت" },
   { id: "lot-traceability", label: "ردیابی Lot", icon: "⌕", group: "گزارش و مدیریت" },
   { id: "performance", label: "عملکرد پرسنل", icon: "◷", group: "گزارش و مدیریت" },
   { id: "admin", label: "کاربران و دسترسی", icon: "⚙", group: "گزارش و مدیریت" },
@@ -168,10 +172,10 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
 function roleVisibleViews(roleTitle: string): Set<View> {
   const base: View[] = ["dashboard"];
   if (roleTitle.includes("مدیر تولید")) return new Set([...navItems.map((item) => item.id), "profile"].filter((view) => !["forms", "module"].includes(view)) as View[]);
-  if (/سرپرست تولید|کمک.?سرپرست تولید/.test(roleTitle)) return new Set([...base, "module", "plan", "work-orders", "progress", "forms", "qc-inspections", "nonconformities", "bom", "material-needs", "cleanroom-requests", "transfer", "reports", "monthly-closing", "lot-traceability", "performance", "profile"]);
+  if (/سرپرست تولید|کمک.?سرپرست تولید/.test(roleTitle)) return new Set([...base, "module", "plan", "work-orders", "progress", "forms", "qc-inspections", "nonconformities", "bom", "material-needs", "cleanroom-requests", "transfer", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance", "profile"]);
   if (roleTitle.includes("تزریق")) return new Set([...base, "injection-plan", "forms", "nonconformities", "profile"]);
   if (roleTitle.includes("QC")) return new Set([...base, "forms", "qc-inspections", "nonconformities", "transfer", "profile"]);
-  if (roleTitle.includes("سرپرست انبارها")) return new Set([...base, "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "material-needs", "purchase", "profile"]);
+  if (roleTitle.includes("سرپرست انبارها")) return new Set([...base, "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "material-needs", "consumption-variance", "purchase", "profile"]);
   if (roleTitle.includes("کلین‌روم")) return new Set([...base, "injection-plan", "warehouse", "inventory-counts", "cleanroom-requests", "transfer", "profile"]);
   if (roleTitle.includes("بسته‌بندی")) return new Set([...base, "module", "forms", "warehouse", "inventory-counts", "packaging", "transfer", "profile"]);
   if (roleTitle.includes("کارمند اداری")) return new Set([...base, "purchase", "profile"]);
@@ -1858,6 +1862,43 @@ function InventoryCountsView({ warehouses, onChanged }: { warehouses: Warehouse[
   </section>;
 }
 
+function ConsumptionVarianceView() {
+  const [orders, setOrders] = useState<ConsumptionVarianceOrder[]>([]); const [selectedId, setSelectedId] = useState("");
+  const [report, setReport] = useState<ConsumptionVarianceReport | null>(null); const [stage, setStage] = useState<"all" | "assembly" | "packaging">("all");
+  const [statusFilter, setStatusFilter] = useState("all"); const [query, setQuery] = useState("");
+  const [loading, setLoading] = useState(false); const [error, setError] = useState("");
+  const load = useCallback(async (orderId = "") => {
+    setLoading(true); setError("");
+    try {
+      const response = await fetch(`/api/consumption-variance${orderId ? `?orderId=${encodeURIComponent(orderId)}` : ""}`, { cache: "no-store" });
+      const data = await response.json() as { orders?: ConsumptionVarianceOrder[]; selectedId?: string; report?: ConsumptionVarianceReport | null; error?: string };
+      if (!response.ok) throw new Error(data.error || "گزارش انحراف مصرف دریافت نشد.");
+      setOrders(data.orders || []); setSelectedId(data.selectedId || ""); setReport(data.report || null);
+    } catch (loadError) { setError(loadError instanceof Error ? loadError.message : "گزارش انحراف مصرف دریافت نشد."); }
+    finally { setLoading(false); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  const statusLabel: Record<ConsumptionVarianceRow["status"], string> = { balanced: "مطابق استاندارد", over: "اضافه‌مصرف", under: "کمتر از استاندارد", missing_actual: "مصرف ثبت نشده", unconfigured: "استاندارد ناقص", no_basis: "هنوز خروجی ندارد" };
+  const stageLabel = (value: ConsumptionVarianceRow["stage"]) => value === "assembly" ? "مونتاژ" : "بسته‌بندی";
+  const visibleRows = (report?.rows || []).filter((row) => (stage === "all" || row.stage === stage) && (statusFilter === "all" || row.status === statusFilter) && (!query.trim() || `${row.itemName} ${row.itemCode} ${row.section}`.toLocaleLowerCase("fa-IR").includes(query.trim().toLocaleLowerCase("fa-IR"))));
+  const exportExcel = () => {
+    if (!report) return; const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(report.rows.map((row) => ({ دستور: report.order.orderCode, محصول: report.order.productName, BOM: report.order.bomRevisionNo, مرحله: stageLabel(row.stage), گروه: row.section, قلم: row.itemName, کد: row.itemCode, مصرف_هر_محصول_BOM: row.perUnitQty, مبنای_تولید: row.basisQty, مصرف_استاندارد: row.standardQty, مصرف_واقعی: row.actualQty, مغایرت: row.varianceQty, درصد_انحراف: row.variancePercent === null ? "" : row.variancePercent, واحد: row.unit, وضعیت: statusLabel[row.status] }))), "انحراف مصرف");
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(report.excludedRows.map((row) => ({ گروه: row.section, قلم: row.itemName, مقدار_BOM: row.quantity, واحد: row.unit, علت_عدم_محاسبه: row.reason }))), "موارد خارج گزارش");
+    XLSX.writeFile(workbook, `BPA-BOM-Variance-${report.order.orderCode}.xlsx`);
+  };
+  return <section className="consumption-variance-page"><div className="welcome-row compact"><div><p className="eyebrow">مصرف استاندارد BOM در برابر مصرف ثبت‌شده</p><h1>انحراف مصرف دستور تولید</h1><p className="muted">استاندارد مونتاژ بر مبنای محصول سالم و تعمیری و استاندارد بسته‌بندی بر مبنای تعداد بسته‌بندی‌شده محاسبه می‌شود؛ مصرف مربوط به ضایعات به‌صورت اضافه‌مصرف دیده خواهد شد.</p></div><div className="row-actions no-print"><button className="secondary" onClick={exportExcel} disabled={!report}>خروجی Excel</button><button className="secondary" onClick={() => window.print()} disabled={!report}>چاپ / ذخیره PDF</button></div></div>
+    <article className="panel variance-filter"><label>دستور تولید<select value={selectedId} onChange={(event) => { setSelectedId(event.target.value); void load(event.target.value); }}><option value="">انتخاب دستور تولید</option>{orders.map((order) => <option key={order.id} value={order.id}>{order.orderCode} · {order.productName} · BOM {order.bomRevisionNo} · {order.workDate}</option>)}</select></label><label>مرحله<select value={stage} onChange={(event) => setStage(event.target.value as typeof stage)}><option value="all">همه مراحل</option><option value="assembly">مونتاژ</option><option value="packaging">بسته‌بندی</option></select></label><label>وضعیت<select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">همه وضعیت‌ها</option><option value="over">اضافه‌مصرف</option><option value="under">کمتر از استاندارد</option><option value="missing_actual">مصرف ثبت نشده</option><option value="balanced">مطابق</option><option value="unconfigured">استاندارد ناقص</option><option value="no_basis">بدون خروجی</option></select></label><label>جستجوی قلم<input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="نام یا کد قطعه" /></label></article>
+    {loading && <div className="panel">در حال محاسبه مصرف استاندارد و واقعی…</div>}{error && <div className="form-error">{error}</div>}
+    {report && <><article className="panel variance-order"><div><span>دستور / محصول</span><b>{report.order.orderCode} · {report.order.productName}</b><small>{report.order.planMonth || "—"} · مسئول: {report.order.responsibleName} · BOM {report.order.bomRevisionNo}</small></div><div><span>روش محاسبه</span><b>واقعی منهای استاندارد</b><small>عدد مثبت = اضافه‌مصرف · عدد منفی = کمتر از استاندارد</small></div></article>
+      <div className="report-kpis"><article className="panel"><span>هدف دستور</span><strong>{formatNumber(report.summary.target)}</strong><small>پردازش‌شده: {formatNumber(report.summary.processed)}</small></article><article className="panel"><span>خروجی قابل قبول</span><strong>{formatNumber(report.summary.accepted)}</strong><small>ضایعات تولید: {formatNumber(report.summary.productionScrap)}</small></article><article className="panel"><span>بسته‌بندی‌شده</span><strong>{formatNumber(report.summary.packed)}</strong><small>ضایعات بسته‌بندی: {formatNumber(report.summary.packagingScrap)}</small></article><article className="panel"><span>اقلام دارای انحراف</span><strong className={report.summary.over || report.summary.under ? "red-text" : "green-text"}>{formatNumber(report.summary.over + report.summary.under)}</strong><small>{formatNumber(report.summary.over)} اضافه · {formatNumber(report.summary.under)} کسری</small></article></div>
+      <article className="panel table-panel"><div className="panel-head"><div><h3>ریز انحراف مواد و قطعات</h3><p>مقادیر مستقیماً از BOM انتخاب‌شده همان دستور و مصرف‌های متصل به آن خوانده می‌شوند.</p></div><span className={`badge ${report.summary.over || report.summary.under ? "amber" : "green"}`}>{formatNumber(visibleRows.length)} ردیف</span></div><div className="responsive-table"><table><thead><tr><th>مرحله / گروه</th><th>قلم BOM</th><th>استاندارد هر محصول</th><th>مبنای محاسبه</th><th>مصرف استاندارد</th><th>مصرف واقعی</th><th>مغایرت</th><th>درصد</th><th>وضعیت</th></tr></thead><tbody>{visibleRows.length ? visibleRows.map((row) => <tr key={row.bomLineId}><td><b>{stageLabel(row.stage)}</b><small className="table-subline">{row.section || "—"}</small></td><td><b>{row.itemName}</b><small className="table-subline">{row.itemCode || "بدون کد"}{row.actualItemName && row.actualItemName !== row.itemName ? ` · ثبت‌شده: ${row.actualItemName}` : ""}</small></td><td>{row.perUnitQty ? `${formatNumber(row.perUnitQty)} ${row.unit}` : row.bomQuantity || "تعریف نشده"}</td><td>{formatNumber(row.basisQty)} عدد</td><td>{row.status === "unconfigured" || row.status === "no_basis" ? "—" : `${formatNumber(row.standardQty)} ${row.unit}`}</td><td>{formatNumber(row.actualQty)} {row.unit}</td><td className={row.varianceQty > 0 ? "red-text" : row.varianceQty < 0 ? "green-text" : ""}>{row.status === "no_basis" ? "—" : formatNumber(row.varianceQty)}</td><td>{row.variancePercent === null ? "—" : `${row.variancePercent.toLocaleString("fa-IR")}٪`}</td><td><span className={`status ${row.status === "balanced" ? "done" : row.status === "over" || row.status === "missing_actual" ? "danger" : "pending"}`}>{statusLabel[row.status]}</span></td></tr>) : <tr><td colSpan={9} className="empty-cell">ردیفی با فیلتر انتخاب‌شده وجود ندارد.</td></tr>}</tbody></table></div></article>
+      {(report.summary.unconfigured > 0 || report.summary.noBasis > 0) && <div className="form-hint">{report.summary.unconfigured > 0 ? `${formatNumber(report.summary.unconfigured)} ردیف BOM مقدار عددی استاندارد ندارد. ` : ""}{report.summary.noBasis > 0 ? `${formatNumber(report.summary.noBasis)} ردیف هنوز خروجی تولید یا بسته‌بندی برای محاسبه ندارد.` : ""}</div>}
+      {report.excludedRows.length > 0 && <details className="panel variance-excluded"><summary>مواد تزریق و اقلام خارج از محاسبه این دستور ({formatNumber(report.excludedRows.length)} ردیف)</summary><p>برنامه تزریق مستقل از دستور مونتاژ ثبت می‌شود؛ تا وقتی استاندارد وزن ماده برای هر قطعه و اتصال آن به برنامه تزریق کامل نشود، این ردیف‌ها عمداً وارد مقایسه نمی‌شوند.</p><ul>{report.excludedRows.map((row, index) => <li key={`${row.itemName}-${index}`}><b>{row.itemName}</b><span>{row.quantity} {row.unit} · {row.section || "بدون گروه"}</span></li>)}</ul></details>}
+    </>}
+  </section>;
+}
+
 function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<void> }) {
   const [months, setMonths] = useState<string[]>([]); const [selectedMonth, setSelectedMonth] = useState("");
   const [report, setReport] = useState<MonthlyReport | null>(null); const [closings, setClosings] = useState<MonthlyClosing[]>([]);
@@ -2205,6 +2246,7 @@ export default function Home() {
     forms: <FormsView plans={plans} productionOrders={productionOrders} cleanroomRequests={cleanroomRequests} currentUser={currentUser} records={workflowRecords} products={catalogProducts} revisions={bomRevisions} warehouses={warehouses} items={inventoryItems} onChanged={async () => { await Promise.all([refreshWorkflowRecords(), refreshProductionOrders(), refreshCleanroomRequests(), refreshQualityReleases(), refreshWarehouses(), refreshNotifications()]); }} />,
     reports: <ReportsView records={records} plans={plans} workflowRecords={workflowRecords} items={inventoryItems} movements={inventoryMovements} purchaseRequests={purchaseRequests} corrections={formCorrections} currentUser={currentUser} onPlansChanged={refreshPlans} />,
     "monthly-closing": <MonthlyClosingView onChanged={async () => { await Promise.all([refreshPlans(), refreshWorkflowRecords(), refreshWarehouses(), refreshNotifications()]); }} />,
+    "consumption-variance": <ConsumptionVarianceView />,
     "lot-traceability": <LotTraceabilityView />,
     performance: <PerformanceReviewView records={records} currentUser={currentUser} onChanged={refreshRecords} />,
     admin: <UserAdminView users={users} onChanged={setUsers} />,
