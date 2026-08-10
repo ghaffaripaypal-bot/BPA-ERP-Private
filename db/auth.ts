@@ -149,13 +149,27 @@ export async function startSession(identity: string, pin: string) {
   const upgrades = [d1.prepare("UPDATE factory_users SET failed_login_count = 0, locked_until = '' WHERE id = ?").bind(user.id)];
   if (!Number(user.pinIterations) || !user.pinSalt) {
     const salt = randomSalt();
+    let upgradedHash: string;
+    try {
+      upgradedHash = await strongPinHash(pin, salt);
+    } catch (cause) {
+      throw new Error("AUTH_PIN_UPGRADE_HASH_FAILED", { cause });
+    }
     upgrades.push(d1.prepare("UPDATE factory_users SET pin_hash = ?, pin_salt = ?, pin_iterations = ? WHERE id = ?")
-      .bind(await strongPinHash(pin, salt), salt, PIN_ITERATIONS, user.id));
+      .bind(upgradedHash, salt, PIN_ITERATIONS, user.id));
   }
-  await d1.batch(upgrades);
+  try {
+    await d1.batch(upgrades);
+  } catch (cause) {
+    throw new Error("AUTH_ACCOUNT_UPDATE_FAILED", { cause });
+  }
   const id = `${crypto.randomUUID()}${crypto.randomUUID().replaceAll("-", "")}`;
-  await d1.prepare("DELETE FROM app_sessions WHERE expires_at <= CURRENT_TIMESTAMP").run();
-  await d1.prepare("INSERT INTO app_sessions (id, user_id, expires_at) VALUES (?, ?, datetime('now', '+12 hours'))").bind(id, user.id).run();
+  try {
+    await d1.prepare("DELETE FROM app_sessions WHERE expires_at <= CURRENT_TIMESTAMP").run();
+    await d1.prepare("INSERT INTO app_sessions (id, user_id, expires_at) VALUES (?, ?, datetime('now', '+12 hours'))").bind(id, user.id).run();
+  } catch (cause) {
+    throw new Error("AUTH_SESSION_CREATE_FAILED", { cause });
+  }
   return { id, user: { id: user.id, username: user.username, displayName: user.displayName, roleTitle: user.roleTitle, email: user.email, mustChangePin: user.mustChangePin } };
 }
 
