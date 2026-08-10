@@ -351,6 +351,7 @@ export async function GET(request: Request) {
       canManage: canManage(user) && await hasRolePermission(user, "qc-inspections", "edit"),
     } });
   } catch (error) {
+    console.error("QC_INSPECTIONS_GET_FAILED", error);
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت فرم‌های کنترل کیفیت انجام نشد." }, { status });
   }
@@ -477,6 +478,7 @@ export async function POST(request: Request) {
     await d1.batch(statements);
     return Response.json(await loadData(d1), { status: 201 });
   } catch (error) {
+    console.error("QC_INSPECTIONS_POST_FAILED", error);
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : error instanceof Error ? error.message : "ثبت کنترل کیفیت انجام نشد." }, { status });
   }
