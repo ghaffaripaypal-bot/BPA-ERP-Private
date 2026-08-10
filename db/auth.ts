@@ -174,7 +174,10 @@ export async function permissionsForRole(roleTitle: string) {
 export async function listRoleAccess(manager: AuthUser) {
   if (!isProductionManager(manager)) throw new Error("FORBIDDEN");
   const d1 = await ensureAuthSchema();
-  const roles = await d1.prepare("SELECT DISTINCT role_title as roleTitle FROM factory_users WHERE role_title <> '' ORDER BY role_title").all<{ roleTitle: string }>();
+  const roles = await d1.prepare(`SELECT roleTitle FROM (
+    SELECT DISTINCT role_title as roleTitle FROM factory_users WHERE role_title <> ''
+    UNION SELECT DISTINCT role_title as roleTitle FROM role_permissions WHERE role_title <> ''
+  ) ORDER BY roleTitle`).all<{ roleTitle: string }>();
   for (const { roleTitle } of roles.results) await permissionsForRole(roleTitle);
   const permissions = await d1.prepare(`SELECT role_title as roleTitle, view_id as viewId, can_view as canView,
     can_record as canRecord, can_edit as canEdit, can_approve as canApprove
