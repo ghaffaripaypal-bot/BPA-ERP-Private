@@ -2500,7 +2500,7 @@ export default function Home() {
   const [users, setUsers] = useState<FactoryUser[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({ "خانه": true, "ارتباطات": true, "تولید": true, "کنترل کیفیت": true, "انبار و لجستیک": true, "خرید و تدارکات": true, "تعاریف پایه": true, "گزارش‌ها": true, "تنظیمات": true });
   const [records, setRecords] = useState<ModuleRecord[]>([]);
   const [recordsLoading, setRecordsLoading] = useState(false);
   const [plans, setPlans] = useState<ProductionPlanRecord[]>([]);
@@ -2530,7 +2530,14 @@ export default function Home() {
   const [catalogProducts, setCatalogProducts] = useState<CatalogProduct[]>([]);
   const [bomRevisions, setBomRevisions] = useState<BomRevision[]>([]);
   const [bomLines, setBomLines] = useState<BomLine[]>([]);
-  const today = useMemo(() => new Intl.DateTimeFormat("fa-IR-u-ca-persian", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date()), []);
+  const [clock, setClock] = useState(() => new Date());
+  const today = useMemo(() => new Intl.DateTimeFormat("fa-IR-u-ca-persian", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(clock), [clock]);
+  const currentTime = useMemo(() => new Intl.DateTimeFormat("fa-IR", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(clock), [clock]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     void (async () => {
@@ -2779,7 +2786,7 @@ export default function Home() {
       <div className="main-area">
         <header className="topbar">
           <button className="menu-button" onClick={() => setMenuOpen(!menuOpen)}>☰</button>
-          <div className="top-date"><b>{today}</b><span>کارخانه تجهیزات پزشکی BPA</span></div>
+          <div className="top-date"><b>{today}</b><span>کارخانه تجهیزات پزشکی BPA</span><time dir="ltr">{currentTime}</time></div>
           <div className="top-actions">
             <div className="notification-center">
               <button type="button" className="notification-button" aria-label="اعلان‌ها" aria-expanded={notificationsOpen} onClick={() => setNotificationsOpen((open) => !open)}>
