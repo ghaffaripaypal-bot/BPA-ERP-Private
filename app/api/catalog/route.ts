@@ -89,11 +89,12 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    if (!isManager(user.roleTitle)) return Response.json({ error: "مدیریت محصول و BOM فقط برای مدیر تولید فعال است." }, { status: 403 });
+    const canManageCatalog = isManager(user.roleTitle) || user.id === "usr-ghavamzadeh" || user.username === "ghavamzadeh";
+    if (!canManageCatalog) return Response.json({ error: "مدیریت محصول و BOM فقط برای مدیر تولید و سرپرست انبارها فعال است." }, { status: 403 });
     const payload = await request.json() as Record<string, unknown>;
     const d1 = await ensureSchema();
     const action = asText(payload, "action");
-    await requireRolePermission(user, "bom", action === "create-product" || action === "create-revision" || action === "add-line" ? "record" : "edit");
+    if (isManager(user.roleTitle)) await requireRolePermission(user, "bom", action === "create-product" || action === "create-revision" || action === "add-line" ? "record" : "edit");
     if (action === "create-product") {
       const code = asText(payload, "code").toUpperCase().replace(/[^A-Z0-9-]/g, ""); const name = asText(payload, "name");
       if (!code || !name) return Response.json({ error: "کد و نام محصول الزامی است." }, { status: 400 });

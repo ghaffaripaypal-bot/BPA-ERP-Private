@@ -200,7 +200,7 @@ function roleVisibleViews(roleTitle: string): Set<View> {
   if (/سرپرست تولید|کمک.?سرپرست تولید/.test(roleTitle)) return new Set([...base, "module", "plan", "work-orders", "production-dossier", "progress", "forms", "qc-inspections", "nonconformities", "bom", "material-needs", "cleanroom-requests", "transfer", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance", "profile"]);
   if (roleTitle.includes("تزریق")) return new Set([...base, "injection-plan", "forms", "nonconformities", "profile"]);
   if (roleTitle.includes("QC")) return new Set([...base, "forms", "qc-inspections", "nonconformities", "transfer", "profile"]);
-  if (roleTitle.includes("سرپرست انبارها")) return new Set([...base, "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "material-needs", "consumption-variance", "purchase", "profile"]);
+  if (roleTitle.includes("سرپرست انبارها")) return new Set([...base, "bom", "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "material-needs", "consumption-variance", "purchase", "profile"]);
   if (roleTitle.includes("کلین‌روم")) return new Set([...base, "injection-plan", "warehouse", "inventory-counts", "cleanroom-requests", "transfer", "profile"]);
   if (roleTitle.includes("بسته‌بندی")) return new Set([...base, "module", "forms", "warehouse", "inventory-counts", "packaging", "transfer", "profile"]);
   if (roleTitle.includes("کارمند اداری")) return new Set([...base, "purchase", "profile"]);
@@ -211,6 +211,7 @@ function userVisibleViews(user: FactoryUser): Set<View> {
   if (user.permissions?.length) {
     const views = new Set(user.permissions.filter((permission) => Boolean(permission.canView)).map((permission) => permission.viewId as View));
     views.add("dashboard"); views.add("chat"); views.add("profile");
+    if (user.id === "usr-ghavamzadeh" || user.username === "ghavamzadeh") views.add("bom");
     return views;
   }
   return roleVisibleViews(user.roleTitle);
@@ -1075,7 +1076,7 @@ function BomView({ currentUser, products, revisions, lines, onChanged }: { curre
   const [query, setQuery] = useState("");
   const [selectedProductId, setSelectedProductId] = useState("");
   const [notice, setNotice] = useState("");
-  const isManager = currentUser.roleTitle.includes("مدیر تولید");
+  const isManager = currentUser.roleTitle.includes("مدیر تولید") || currentUser.id === "usr-ghavamzadeh" || currentUser.username === "ghavamzadeh";
   const selectedProduct = products.find((product) => product.id === selectedProductId) || products.find((product) => product.code === "BPD-10") || products[0];
   const productRevisions = revisions.filter((revision) => revision.productId === selectedProduct?.id);
   const activeRevision = productRevisions.find((revision) => revision.status === "active") || productRevisions[0];
