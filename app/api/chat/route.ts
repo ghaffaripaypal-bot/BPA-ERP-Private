@@ -52,7 +52,7 @@ async function listData(d1: D1Database, userId: string) {
       FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id
       WHERE cm.user_id = ? AND c.is_active = 1 ORDER BY c.updated_at DESC`).bind(userId, userId).all(),
     d1.prepare(`SELECT cm.conversation_id as conversationId, cm.user_id as userId, cm.role,
-      u.display_name as displayName, u.role_title as roleTitle
+      u.display_name as displayName, u.role_title as roleTitle, u.last_seen_at as lastSeenAt
       FROM conversation_members cm JOIN factory_users u ON u.id = cm.user_id
       WHERE u.is_active = 1 ORDER BY u.display_name`).all(),
     d1.prepare(`SELECT id, username, display_name as displayName, role_title as roleTitle
@@ -72,6 +72,7 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     await requireRolePermission(user, "chat", "view");
     const d1 = await ensureSchema();
+    await d1.prepare("UPDATE factory_users SET last_seen_at = CURRENT_TIMESTAMP WHERE id = ?").bind(user.id).run();
     const conversationId = new URL(request.url).searchParams.get("conversationId") || "";
     if (!conversationId) return Response.json(await listData(d1, user.id));
     const member = await membership(d1, conversationId, user.id);
@@ -95,6 +96,7 @@ export async function POST(request: Request) {
     const payload = await request.json() as Record<string, unknown>;
     const action = String(payload.action || "");
     const d1 = await ensureSchema();
+    await d1.prepare("UPDATE factory_users SET last_seen_at = CURRENT_TIMESTAMP WHERE id = ?").bind(user.id).run();
     if (action === "create-direct" || action === "create-space") {
       await requireRolePermission(user, "chat", "record");
       const type: ConversationType = action === "create-direct" ? "direct" : String(payload.type) === "channel" ? "channel" : "group";

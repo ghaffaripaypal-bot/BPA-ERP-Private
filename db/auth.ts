@@ -94,6 +94,7 @@ export async function ensureAuthSchema() {
       must_change_pin INTEGER NOT NULL DEFAULT 1,
       failed_login_count INTEGER NOT NULL DEFAULT 0,
       locked_until TEXT NOT NULL DEFAULT '',
+      last_seen_at TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`),
     d1.prepare(`CREATE TABLE IF NOT EXISTS app_sessions (
@@ -130,6 +131,7 @@ export async function ensureAuthSchema() {
     ["must_change_pin", "ALTER TABLE factory_users ADD COLUMN must_change_pin INTEGER NOT NULL DEFAULT 1"],
     ["failed_login_count", "ALTER TABLE factory_users ADD COLUMN failed_login_count INTEGER NOT NULL DEFAULT 0"],
     ["locked_until", "ALTER TABLE factory_users ADD COLUMN locked_until TEXT NOT NULL DEFAULT ''"],
+    ["last_seen_at", "ALTER TABLE factory_users ADD COLUMN last_seen_at TEXT NOT NULL DEFAULT ''"],
   ] as const;
   const existingColumns = new Set(columns.results.map((column) => column.name));
   const missingAuthAdditions = authAdditions.filter(([name]) => !existingColumns.has(name));
