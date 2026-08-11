@@ -12,12 +12,12 @@ export async function PATCH(request: Request) {
   try {
     const user = await getSessionUser(request);
     if (!user) return unauthorized();
-    const payload = await request.json() as { email?: string; currentPin?: string; newPin?: string };
+    const payload = await request.json() as { email?: string; mobile?: string; currentPin?: string; newPin?: string };
     const updatedUser = await updateUserProfile(user, payload);
     return Response.json({ user: updatedUser });
   } catch (error) {
     const message = error instanceof Error ? error.message : "PROFILE_UPDATE_FAILED";
-    const errors: Record<string, string> = { EMAIL_INVALID: "ایمیل معتبر نیست.", PIN_SHORT: "PIN جدید حداقل ۶ کاراکتر باشد.", PIN_CURRENT_INVALID: "PIN فعلی صحیح نیست." };
+    const errors: Record<string, string> = { EMAIL_INVALID: "ایمیل معتبر نیست.", MOBILE_INVALID: "شماره موبایل معتبر نیست.", PIN_SHORT: "PIN جدید حداقل ۶ کاراکتر باشد.", PIN_CURRENT_INVALID: "PIN فعلی صحیح نیست." };
     return Response.json({ error: errors[message] ?? "ذخیره تغییرات انجام نشد." }, { status: 400 });
   }
 }

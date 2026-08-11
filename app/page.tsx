@@ -38,6 +38,7 @@ type FactoryUser = {
   displayName: string;
   roleTitle: string;
   email: string;
+  mobile: string;
   isActive: number | boolean;
   mustChangePin?: number | boolean;
   permissions?: RolePermission[];
@@ -1799,6 +1800,7 @@ function UserAdminView({ users, products, currentUser, onChanged, onCatalogChang
 
 function ProfileView({ currentUser, onChanged }: { currentUser: FactoryUser; onChanged: (user: FactoryUser) => void }) {
   const [email, setEmail] = useState(currentUser.email || "");
+  const [mobile, setMobile] = useState(currentUser.mobile || "");
   const [currentPin, setCurrentPin] = useState("");
   const [newPin, setNewPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
@@ -1815,7 +1817,7 @@ function ProfileView({ currentUser, onChanged }: { currentUser: FactoryUser; onC
     const response = await fetch("/api/profile", { cache: "no-store" });
     const data = await response.json() as { user?: FactoryUser; apiTokens?: ApiToken[] };
     if (response.ok) {
-      if (data.user) { onChanged(data.user); setEmail(data.user.email || ""); }
+      if (data.user) { onChanged(data.user); setEmail(data.user.email || ""); setMobile(data.user.mobile || ""); }
       setTokens(data.apiTokens ?? []);
     }
   }, [onChanged]);
@@ -1827,7 +1829,7 @@ function ProfileView({ currentUser, onChanged }: { currentUser: FactoryUser; onC
     if (newPin && newPin !== confirmPin) { setError("PIN جدید و تکرار آن یکسان نیست."); return; }
     setSaving(true);
     try {
-      const response = await fetch("/api/profile", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, currentPin, newPin }) });
+      const response = await fetch("/api/profile", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, mobile, currentPin, newPin }) });
       const data = await response.json() as { user?: FactoryUser; error?: string };
       if (!response.ok || !data.user) throw new Error(data.error || "ذخیره تغییرات انجام نشد.");
       onChanged(data.user); setCurrentPin(""); setNewPin(""); setConfirmPin(""); setMessage("اطلاعات حساب شما ذخیره شد.");
@@ -1849,8 +1851,8 @@ function ProfileView({ currentUser, onChanged }: { currentUser: FactoryUser; onC
     await refresh();
   };
 
-  return <section>{currentUser.mustChangePin && <div className="notice"><div className="pulse" /><b>تغییر PIN الزامی است</b><span>برای ادامه کار در سامانه، PIN اولیه را همین حالا به PIN شخصی تغییر دهید.</span></div>}<div className="welcome-row compact"><div><p className="eyebrow">حساب کاربری و اتصال‌ها</p><h1>پروفایل {currentUser.displayName}</h1><p className="muted">ایمیل و PIN شخصی خود را مدیریت کنید. تغییر PIN فقط با واردکردن PIN فعلی انجام می‌شود.</p></div><span className="revision-chip">{currentUser.roleTitle}</span></div>
-    <div className="profile-layout"><form className="panel profile-form" onSubmit={saveProfile}><div className="panel-head"><div><h3>اطلاعات ورود</h3><p>این تنظیمات فقط مربوط به حساب خود شماست.</p></div></div><div className="fields two"><label>نام کاربری<input value={currentUser.username} disabled /></label><label>ایمیل<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@company.com" /></label></div><div className="form-section-head separated"><span>۱</span><div><h3>تغییر PIN</h3><p>اگر قصد تغییر PIN ندارید، این بخش را خالی بگذارید.</p></div></div><div className="fields three"><label>PIN فعلی<input type="password" value={currentPin} onChange={(event) => setCurrentPin(event.target.value)} /></label><label>PIN جدید<input type="password" minLength={6} value={newPin} onChange={(event) => setNewPin(event.target.value)} /></label><label>تکرار PIN جدید<input type="password" minLength={6} value={confirmPin} onChange={(event) => setConfirmPin(event.target.value)} /></label></div>{error && <div className="form-error">{error}</div>}{message && <div className="profile-success">{message}</div>}<div className="form-actions"><button className="primary" type="submit" disabled={saving}>{saving ? "در حال ذخیره…" : "ذخیره تغییرات"}</button></div></form>
+  return <section>{currentUser.mustChangePin && <div className="notice"><div className="pulse" /><b>تغییر PIN الزامی است</b><span>برای ادامه کار در سامانه، PIN اولیه را همین حالا به PIN شخصی تغییر دهید.</span></div>}<div className="welcome-row compact"><div><p className="eyebrow">حساب کاربری و اتصال‌ها</p><h1>پروفایل {currentUser.displayName}</h1><p className="muted">شماره موبایل، ایمیل و PIN شخصی خود را مدیریت کنید. تغییر PIN فقط با واردکردن PIN فعلی انجام می‌شود.</p></div><span className="revision-chip">{currentUser.roleTitle}</span></div>
+    <div className="profile-layout"><form className="panel profile-form" onSubmit={saveProfile}><div className="panel-head"><div><h3>اطلاعات ورود و تماس</h3><p>این تنظیمات فقط مربوط به حساب خود شماست.</p></div></div><div className="fields three"><label>نام کاربری<input value={currentUser.username} disabled /></label><label>شماره موبایل<input type="tel" inputMode="numeric" dir="ltr" value={mobile} onChange={(event) => setMobile(event.target.value)} placeholder="0912xxxxxxx" /></label><label>ایمیل<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@company.com" /></label></div><div className="form-section-head separated"><span>۱</span><div><h3>تغییر PIN</h3><p>اگر قصد تغییر PIN ندارید، این بخش را خالی بگذارید.</p></div></div><div className="fields three"><label>PIN فعلی<input type="password" value={currentPin} onChange={(event) => setCurrentPin(event.target.value)} /></label><label>PIN جدید<input type="password" minLength={6} value={newPin} onChange={(event) => setNewPin(event.target.value)} /></label><label>تکرار PIN جدید<input type="password" minLength={6} value={confirmPin} onChange={(event) => setConfirmPin(event.target.value)} /></label></div>{error && <div className="form-error">{error}</div>}{message && <div className="profile-success">{message}</div>}<div className="form-actions"><button className="primary" type="submit" disabled={saving}>{saving ? "در حال ذخیره…" : "ذخیره تغییرات"}</button></div></form>
       {isManager && <article className="panel api-panel"><div className="panel-head"><div><h3>اتصال API</h3><p>برای اتصال ابزار گزارش‌گیری یا نرم‌افزار دیگر به داده‌های BPA ERP.</p></div><span className="badge blue">v1</span></div><div className="fields two"><label>نام اتصال<input value={tokenLabel} onChange={(event) => setTokenLabel(event.target.value)} /></label><div className="api-create"><button className="secondary" type="button" onClick={() => void createToken()}>ساخت کلید API</button></div></div>{newApiToken && <div className="api-secret"><b>این کلید فقط همین یک‌بار نمایش داده می‌شود:</b><code>{newApiToken}</code><button type="button" className="row-edit" onClick={() => void navigator.clipboard?.writeText(newApiToken)}>کپی</button></div>}<div className="api-docs"><b>آدرس‌های اتصال</b><code>GET {apiBase}/health</code><code>GET {apiBase}/production-plans</code><code>GET {apiBase}/workflow-records?formType=qc&amp;from=1405/01/01</code><small>در هدر درخواست بفرستید: Authorization: Bearer کلید-API</small></div><div className="token-list">{tokens.length ? tokens.map((token) => <div key={token.id}><span><b>{token.label}</b><small>{token.prefix}… · آخرین استفاده: {token.lastUsedAt || "هنوز استفاده نشده"}</small></span><button type="button" className="row-delete" onClick={() => void revokeToken(token.id)}>غیرفعال‌کردن</button></div>) : <p className="muted">هنوز کلید API ساخته نشده است.</p>}</div></article>}
     </div></section>;
 }
@@ -2791,7 +2793,7 @@ export default function Home() {
   return (
     <main className={`app-shell ${sidebarCollapsed ? "sidebar-is-collapsed" : ""}`} dir="rtl">
       <aside className={`${menuOpen ? "sidebar open" : "sidebar"} ${sidebarCollapsed ? "collapsed" : ""}`}>
-        <div className="sidebar-brand"><div className="brand-mark"><span>B</span></div><div><b>BPA ERP</b><small>سامانه یکپارچه کارخانه</small></div><button type="button" className="sidebar-collapse-toggle" onClick={() => setSidebarCollapsed((value) => !value)} aria-label={sidebarCollapsed ? "باز کردن منوی سمت راست" : "بستن منوی سمت راست"} title={sidebarCollapsed ? "باز کردن منو" : "بستن منو"}>{sidebarCollapsed ? "‹" : "›"}</button></div>
+        <div className="sidebar-brand"><div className="brand-mark"><span>B</span></div><div><b>BPA ERP</b><small>سامانه یکپارچه کارخانه</small></div><button type="button" className="sidebar-collapse-toggle" onClick={() => setSidebarCollapsed((value) => !value)} aria-label={sidebarCollapsed ? "باز کردن منوی سمت راست" : "بستن منوی سمت راست"} title={sidebarCollapsed ? "باز کردن منو" : "بستن منو"}>{sidebarCollapsed ? "›" : "‹"}</button></div>
         <nav>{sidebarGroups.map((group) => { const collapsed = isGroupCollapsed(group.title); return <div className={`nav-group ${collapsed ? "collapsed" : ""}`} key={group.title}>
           <button type="button" className="nav-group-toggle" onClick={() => toggleSidebarGroup(group.title)} aria-expanded={!collapsed} aria-controls={`menu-${group.title}`}><span>{group.title}</span><b aria-hidden="true">{collapsed ? "＋" : "−"}</b></button>
           {!collapsed && <div className="nav-section-items" id={`menu-${group.title}`}>{group.items.map((item) => <button key={item.id} className={activeView === item.id ? "active" : ""} onClick={() => { setView(item.id); setMenuOpen(false); }}><span>{item.icon}</span>{item.label}{item.id === "forms" && !isManager && <i>فرم من</i>}</button>)}</div>}

@@ -7,6 +7,7 @@ export type AuthUser = {
   displayName: string;
   roleTitle: string;
   email: string;
+  mobile: string;
   mustChangePin: number;
   permissions?: RolePermission[];
 };
@@ -57,7 +58,7 @@ const users = [
   ["usr-saghian", "saghian", "خانم سقاییان", "کارمند اداری"],
 ] as const;
 
-const userFields = `id, username, display_name as displayName, role_title as roleTitle, email, must_change_pin as mustChangePin`;
+const userFields = `id, username, display_name as displayName, role_title as roleTitle, email, mobile, must_change_pin as mustChangePin`;
 
 async function pinHash(pin: string) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pin));
@@ -88,6 +89,7 @@ export async function ensureAuthSchema() {
       role_title TEXT NOT NULL,
       is_active INTEGER NOT NULL DEFAULT 1,
       email TEXT NOT NULL DEFAULT '',
+      mobile TEXT NOT NULL DEFAULT '',
       pin_hash TEXT NOT NULL DEFAULT '',
       pin_salt TEXT NOT NULL DEFAULT '',
       pin_iterations INTEGER NOT NULL DEFAULT 0,
@@ -126,6 +128,7 @@ export async function ensureAuthSchema() {
     await d1.prepare("ALTER TABLE factory_users ADD COLUMN email TEXT NOT NULL DEFAULT ''").run();
   }
   const authAdditions = [
+    ["mobile", "ALTER TABLE factory_users ADD COLUMN mobile TEXT NOT NULL DEFAULT ''"],
     ["pin_salt", "ALTER TABLE factory_users ADD COLUMN pin_salt TEXT NOT NULL DEFAULT ''"],
     ["pin_iterations", "ALTER TABLE factory_users ADD COLUMN pin_iterations INTEGER NOT NULL DEFAULT 0"],
     ["must_change_pin", "ALTER TABLE factory_users ADD COLUMN must_change_pin INTEGER NOT NULL DEFAULT 1"],
@@ -242,7 +245,7 @@ export async function getSessionUser(request: Request): Promise<AuthUser | null>
   if (!id) return null;
   const d1 = await ensureAuthSchema();
   const user = await d1.prepare(`SELECT u.id as id, u.username as username,
-    u.display_name as displayName, u.role_title as roleTitle, u.email as email, u.must_change_pin as mustChangePin FROM app_sessions s
+    u.display_name as displayName, u.role_title as roleTitle, u.email as email, u.mobile as mobile, u.must_change_pin as mustChangePin FROM app_sessions s
     JOIN factory_users u ON u.id = s.user_id
     WHERE s.id = ? AND s.expires_at > CURRENT_TIMESTAMP AND u.is_active = 1`).bind(id).first<AuthUser>();
   return user ? { ...user, permissions: await permissionsForRole(user.roleTitle) } : null;
@@ -298,7 +301,7 @@ export async function startSession(identity: string, pin: string) {
   } catch (cause) {
     throw new Error("AUTH_SESSION_CREATE_FAILED", { cause });
   }
-  return { id, user: { id: user.id, username: user.username, displayName: user.displayName, roleTitle: user.roleTitle, email: user.email, mustChangePin: user.mustChangePin, permissions: await permissionsForRole(user.roleTitle) } };
+  return { id, user: { id: user.id, username: user.username, displayName: user.displayName, roleTitle: user.roleTitle, email: user.email, mobile: user.mobile, mustChangePin: user.mustChangePin, permissions: await permissionsForRole(user.roleTitle) } };
 }
 
 export async function endSession(request: Request) {
@@ -380,10 +383,12 @@ export async function adminSaveUser(manager: AuthUser, payload: Record<string, u
   return d1.prepare("SELECT id, username, display_name as displayName, role_title as roleTitle, email, is_active as isActive, must_change_pin as mustChangePin FROM factory_users ORDER BY rowid").all();
 }
 
-export async function updateUserProfile(user: AuthUser, payload: { email?: string; currentPin?: string; newPin?: string }) {
+export async function updateUserProfile(user: AuthUser, payload: { email?: string; mobile?: string; currentPin?: string; newPin?: string }) {
   const d1 = await ensureAuthSchema();
   const email = String(payload.email ?? user.email).trim().toLowerCase();
+  const mobile = String(payload.mobile ?? user.mobile).trim().replace(/[\s-]/g, "");
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("EMAIL_INVALID");
+  if (mobile && !/^(?:\+98|0098|98|0)?9\d{9}$/.test(mobile)) throw new Error("MOBILE_INVALID");
   const newPin = String(payload.newPin ?? "");
   if (newPin && newPin.length < 6) throw new Error("PIN_SHORT");
   if (newPin) {
@@ -394,10 +399,10 @@ export async function updateUserProfile(user: AuthUser, payload: { email?: strin
       : current?.pinHash === await pinHash(currentPin);
     if (!valid) throw new Error("PIN_CURRENT_INVALID");
     const salt = randomSalt();
-    await d1.prepare("UPDATE factory_users SET email = ?, pin_hash = ?, pin_salt = ?, pin_iterations = ?, must_change_pin = 0 WHERE id = ?")
-      .bind(email, await strongPinHash(newPin, salt), salt, PIN_ITERATIONS, user.id).run();
+    await d1.prepare("UPDATE factory_users SET email = ?, mobile = ?, pin_hash = ?, pin_salt = ?, pin_iterations = ?, must_change_pin = 0 WHERE id = ?")
+      .bind(email, mobile, await strongPinHash(newPin, salt), salt, PIN_ITERATIONS, user.id).run();
   } else {
-    await d1.prepare("UPDATE factory_users SET email = ? WHERE id = ?").bind(email, user.id).run();
+    await d1.prepare("UPDATE factory_users SET email = ?, mobile = ? WHERE id = ?").bind(email, mobile, user.id).run();
   }
   return d1.prepare(`SELECT ${userFields} FROM factory_users WHERE id = ?`).bind(user.id).first<AuthUser>();
 }
