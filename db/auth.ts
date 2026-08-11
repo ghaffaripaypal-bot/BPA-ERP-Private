@@ -22,11 +22,12 @@ export type RolePermission = {
 
 export type PermissionAction = "view" | "record" | "edit" | "approve";
 
-const permissionViews = ["dashboard", "chat", "module", "plan", "work-orders", "production-dossier", "progress", "injection-plan", "qc-inspections", "nonconformities", "bom", "material-needs", "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "purchase", "forms", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance", "admin", "backup"] as const;
+const permissionViews = ["dashboard", "chat", "ppc", "module", "plan", "work-orders", "production-dossier", "progress", "injection-plan", "qc-inspections", "nonconformities", "bom", "material-needs", "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "purchase", "forms", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance", "admin", "backup"] as const;
 
 function defaultVisibleViews(roleTitle: string) {
   const base = ["dashboard", "chat"];
   if (roleTitle.includes("مدیر تولید")) return permissionViews.filter((view) => !["forms", "module"].includes(view));
+  if (/برنامه.?ریزی/.test(roleTitle)) return [...base, "ppc", "plan", "work-orders", "production-dossier", "progress", "injection-plan", "material-needs", "reports", "consumption-variance", "lot-traceability"];
   if (/سرپرست تولید|کمک.?سرپرست تولید/.test(roleTitle)) return [...base, "module", "plan", "work-orders", "production-dossier", "progress", "forms", "qc-inspections", "nonconformities", "bom", "material-needs", "cleanroom-requests", "transfer", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance"];
   if (roleTitle.includes("تزریق")) return [...base, "forms", "injection-plan", "qc-inspections", "warehouse", "transfer"];
   if (roleTitle.includes("QC")) return [...base, "forms", "qc-inspections", "nonconformities", "transfer", "lot-traceability"];
@@ -39,7 +40,7 @@ function defaultVisibleViews(roleTitle: string) {
 
 function defaultPermission(roleTitle: string, viewId: string): RolePermission {
   const visible = defaultVisibleViews(roleTitle).includes(viewId);
-  const supervisor = /مدیر تولید|سرپرست تولید|سرپرست QC|سرپرست انبارها/.test(roleTitle);
+  const supervisor = /مدیر تولید|برنامه.?ریزی|سرپرست تولید|سرپرست QC|سرپرست انبارها/.test(roleTitle);
   return { roleTitle, viewId, canView: visible ? 1 : 0, canRecord: visible ? 1 : 0, canEdit: visible ? 1 : 0, canApprove: visible && supervisor ? 1 : 0 };
 }
 
@@ -47,7 +48,7 @@ const users = [
   ["usr-milad-zamani", "milad.zamani", "میلاد زمانی", "مدیر تولید"],
   ["usr-yazdan", "yazdan", "آقای یزدان", "سرپرست تولید"],
   ["usr-arefnia", "arefnia", "آقای عارف‌نیا", "سرپرست تزریق"],
-  ["usr-abdoli", "abdoli", "خانم عبدلی", "سرپرست QC"],
+  ["usr-abdoli", "abdoli", "خانم عبدلی", "مسئول برنامه‌ریزی"],
   ["usr-karimi", "karimi", "خانم کریمی", "مسئول QC"],
   ["usr-ghavamzadeh", "ghavamzadeh", "خانم قوام‌زاده", "سرپرست انبارها"],
   ["usr-vahedi", "vahedi", "خانم واحدی", "مسئول انبار کلین‌روم"],
@@ -139,6 +140,7 @@ export async function ensureAuthSchema() {
     (id, username, display_name, role_title, is_active, pin_hash) VALUES (?, ?, ?, ?, 1, ?)`)
     .bind(...user, defaultPinHash)));
   await d1.prepare("UPDATE factory_users SET display_name = 'خانم سقاییان', role_title = 'کارمند اداری' WHERE id = 'usr-saghian'").run();
+  await d1.prepare("UPDATE factory_users SET display_name = 'خانم عبدلی', role_title = 'مسئول برنامه‌ریزی' WHERE id = 'usr-abdoli'").run();
   await d1.prepare("UPDATE factory_users SET pin_hash = ? WHERE pin_hash = ''").bind(defaultPinHash).run();
   const roles = await d1.prepare("SELECT DISTINCT role_title as roleTitle FROM factory_users WHERE role_title <> ''").all<{ roleTitle: string }>();
   await d1.batch(roles.results.flatMap(({ roleTitle }) => permissionViews.map((viewId) => {
@@ -326,8 +328,12 @@ export function isProductionManager(user: AuthUser) {
   return user.roleTitle.includes("مدیر تولید");
 }
 
+export function isProductionPlanner(user: AuthUser) {
+  return isProductionManager(user) || /برنامه.?ریزی/.test(user.roleTitle);
+}
+
 export function canViewProductionData(user: AuthUser) {
-  return isProductionManager(user) || /سرپرست تولید|کمک.?سرپرست تولید|تزریق|QC|بسته.?بندی/.test(user.roleTitle);
+  return isProductionPlanner(user) || /سرپرست تولید|کمک.?سرپرست تولید|تزریق|QC|بسته.?بندی/.test(user.roleTitle);
 }
 
 export function canViewPurchasing(user: AuthUser) {
@@ -339,7 +345,7 @@ export function canViewModuleRecords(user: AuthUser) {
 }
 
 export function canViewManagementReports(user: AuthUser) {
-  return isProductionManager(user) || user.roleTitle.includes("سرپرست تولید");
+  return isProductionPlanner(user) || user.roleTitle.includes("سرپرست تولید");
 }
 
 export async function adminSaveUser(manager: AuthUser, payload: Record<string, unknown>) {

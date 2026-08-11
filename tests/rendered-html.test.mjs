@@ -368,3 +368,19 @@ test("adds durable personal chat, groups, channels, and controlled backup restor
   assert.match(schema, /conversationMessages/); assert.match(schema, /maintenanceBackupHistory/);
   assert.match(migration, /CREATE TABLE `conversations`/); assert.match(migration, /CREATE TABLE `maintenance_backup_history`/);
 });
+
+test("adds PPC planning control and lets the planner revise active plans with audit history", async () => {
+  const [page, auth, plans] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/production-plans/route.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(page, /مرکز برنامه‌ریزی PPC/);
+  assert.match(page, /نیاز مواد MRP/);
+  assert.match(page, /ویرایش با سابقه/);
+  assert.match(auth, /مسئول برنامه‌ریزی/);
+  assert.match(auth, /isProductionPlanner/);
+  assert.match(plans, /action === "update"/);
+  assert.match(plans, /update_plan/);
+  assert.match(plans, /writeAudit/);
+});

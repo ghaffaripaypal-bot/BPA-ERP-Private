@@ -1,5 +1,6 @@
 import { getD1 } from "../../../db";
-import { canViewProductionData, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { canViewProductionData, isProductionPlanner, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { writeAudit } from "../../../db/audit";
 
 const createTableSql = `CREATE TABLE IF NOT EXISTS production_plans (
   id TEXT PRIMARY KEY NOT NULL,
@@ -62,9 +63,10 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    await requireRolePermission(user, "plan", "record");
-    if (!isProductionManager(user)) return Response.json({ error: "ثبت و ویرایش برنامه تولید فقط برای مدیر تولید فعال است." }, { status: 403 });
     const payload = (await request.json()) as Record<string, unknown>;
+    const action = String(payload.action ?? "");
+    await requireRolePermission(user, "plan", action === "update" || action === "close" ? "edit" : "record");
+    if (!isProductionPlanner(user)) return Response.json({ error: "ثبت و ویرایش برنامه تولید فقط برای مدیر تولید یا مسئول برنامه‌ریزی فعال است." }, { status: 403 });
     const text = (key: string) => String(payload[key] ?? "").trim();
     const d1 = await ensureSchema();
 
@@ -76,9 +78,20 @@ export async function POST(request: Request) {
       return Response.json({ plan });
     }
 
-    if (payload.action === "delete" || payload.action === "update") {
-      return Response.json({ error: "برنامه تولید پس از ثبت قابل ویرایش یا حذف نیست. برای اصلاح، برنامه جایگزین با مرجع برنامه قبلی ثبت می‌شود تا سابقه کامل بماند." }, { status: 403 });
+    if (payload.action === "update") {
+      const planId = text("planId");
+      const before = await d1.prepare(`${selectFields} WHERE id = ?`).bind(planId).first<Record<string, unknown>>();
+      if (!before) return Response.json({ error: "برنامه پیدا نشد." }, { status: 404 });
+      if (String(before.status) !== "active") return Response.json({ error: "فقط برنامه فعال قابل اصلاح است." }, { status: 409 });
+      const targetCount = Math.max(0, Math.trunc(Number(payload.targetCount) || 0));
+      if (targetCount <= 0 || !text("startDate") || !text("dueDate")) return Response.json({ error: "تعداد هدف و بازه برنامه الزامی است." }, { status: 400 });
+      if (text("dueDate") < text("startDate")) return Response.json({ error: "تاریخ پایان نمی‌تواند قبل از شروع باشد." }, { status: 400 });
+      await d1.prepare(`UPDATE production_plans SET target_count = ?, start_date = ?, due_date = ?, lot_number = ?, priority = ?, notes = ? WHERE id = ?`).bind(targetCount, text("startDate"), text("dueDate"), text("lotNumber"), text("priority") || "normal", text("notes"), planId).run();
+      const plan = await d1.prepare(`${selectFields} WHERE id = ?`).bind(planId).first();
+      await writeAudit(user, { area: "ppc", action: "update_plan", entityType: "production_plan", entityId: planId, summary: `برنامه ${String(before.planCode || "")} اصلاح شد`, before, after: plan });
+      return Response.json({ plan });
     }
+    if (payload.action === "delete") return Response.json({ error: "برنامه دارای سابقه حذف نمی‌شود؛ آن را ببندید یا اصلاح کنید." }, { status: 403 });
 
     const lines = Array.isArray(payload.lines) ? payload.lines as Record<string, unknown>[] : [];
     if (payload.action === "create-batch") {
