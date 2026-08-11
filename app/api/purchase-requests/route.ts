@@ -3,6 +3,7 @@ import { canCreatePurchaseRequest, canViewPurchasing, isProductionManager, isPur
 
 const selectFields = `SELECT id, request_no as requestNo, status, subject, warehouse_id as warehouseId,
   supplier_name as supplierName, priority, items, notes, approval_comment as approvalComment, attachment_url as attachmentUrl,
+  attachment_name as attachmentName, attachment_type as attachmentType, attachment_data as attachmentData,
   requested_by_user_id as requestedByUserId, requested_by_name as requestedByName,
   approved_by_user_id as approvedByUserId, approved_by_name as approvedByName, approved_at as approvedAt,
   buyer_user_id as buyerUserId, buyer_name as buyerName, purchased_at as purchasedAt,
@@ -54,6 +55,13 @@ async function ensureSchema() {
   if (!purchaseColumns.results.some((column) => column.name === "approval_comment")) {
     await d1.prepare("ALTER TABLE purchase_requests ADD COLUMN approval_comment TEXT NOT NULL DEFAULT ''").run();
   }
+  const attachmentColumns = [
+    ["attachment_name", "ALTER TABLE purchase_requests ADD COLUMN attachment_name TEXT NOT NULL DEFAULT ''"],
+    ["attachment_type", "ALTER TABLE purchase_requests ADD COLUMN attachment_type TEXT NOT NULL DEFAULT ''"],
+    ["attachment_data", "ALTER TABLE purchase_requests ADD COLUMN attachment_data TEXT NOT NULL DEFAULT ''"],
+  ] as const;
+  const missingAttachmentColumns = attachmentColumns.filter(([name]) => !purchaseColumns.results.some((column) => column.name === name));
+  if (missingAttachmentColumns.length) await d1.batch(missingAttachmentColumns.map(([, sql]) => d1.prepare(sql)));
   return d1;
 }
 
@@ -112,8 +120,13 @@ export async function POST(request: Request) {
       if (!text(payload, "subject") || !text(payload, "warehouseId") || !items.length) return Response.json({ error: "موضوع، انبار مقصد و حداقل یک قلم کالا الزامی است." }, { status: 400 });
       const id = `PR-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
       const requestNo = `DRK-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
-      await d1.prepare(`INSERT INTO purchase_requests (id, request_no, status, subject, warehouse_id, supplier_name, priority, items, notes, attachment_url, requested_by_user_id, requested_by_name)
-        VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, requestNo, text(payload, "subject"), text(payload, "warehouseId"), text(payload, "supplierName"), text(payload, "priority") || "normal", JSON.stringify(items), text(payload, "notes"), text(payload, "attachmentUrl"), user.id, user.displayName).run();
+      const attachment = payload.attachment && typeof payload.attachment === "object" ? payload.attachment as Record<string, unknown> : null;
+      const attachmentName = String(attachment?.name || "").trim().slice(0, 180);
+      const attachmentType = String(attachment?.type || "").trim().slice(0, 120);
+      const attachmentData = String(attachment?.data || "");
+      if (attachmentData && (!attachmentName || !attachmentData.startsWith("data:") || attachmentData.length > 2_800_000)) return Response.json({ error: "پیوست معتبر نیست یا حجم آن از ۲ مگابایت بیشتر است." }, { status: 400 });
+      await d1.prepare(`INSERT INTO purchase_requests (id, request_no, status, subject, warehouse_id, supplier_name, priority, items, notes, attachment_url, attachment_name, attachment_type, attachment_data, requested_by_user_id, requested_by_name)
+        VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, requestNo, text(payload, "subject"), text(payload, "warehouseId"), text(payload, "supplierName"), text(payload, "priority") || "normal", JSON.stringify(items), text(payload, "notes"), text(payload, "attachmentUrl"), attachmentName, attachmentType, attachmentData, user.id, user.displayName).run();
       const purchaseRequest = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
       await addHistory(d1, id, requestNo, "create", "ثبت درخواست خرید", {}, purchaseRequest, user);
       return Response.json({ purchaseRequest }, { status: 201 });
