@@ -36,8 +36,12 @@ async function existingTables(d1: D1Database) {
 
 async function counts(d1: D1Database) {
   const tables = await existingTables(d1);
-  const results = await d1.batch(tables.map((table) => d1.prepare(`SELECT COUNT(*) as total FROM ${table}`)));
-  return tables.map((table, index) => ({ table, total: Number((results[index].results?.[0] as { total?: number } | undefined)?.total || 0) }));
+  const rows: Array<{ table: string; total: number }> = [];
+  for (const table of tables) {
+    const result = await d1.prepare(`SELECT COUNT(*) as total FROM ${table}`).first<{ total?: number }>();
+    rows.push({ table, total: Number(result?.total || 0) });
+  }
+  return rows;
 }
 
 export async function GET(request: Request) {
@@ -49,7 +53,8 @@ export async function GET(request: Request) {
     const tableCounts = await counts(d1);
     if (url.searchParams.get("action") !== "backup") return Response.json({ counts: tableCounts, total: tableCounts.reduce((sum, row) => sum + row.total, 0) });
     const tables = await existingTables(d1);
-    const results = await d1.batch(tables.map((table) => d1.prepare(`SELECT * FROM ${table}`)));
+    const results: Array<{ results: unknown[] }> = [];
+    for (const table of tables) results.push(await d1.prepare(`SELECT * FROM ${table}`).all());
     const token = `${crypto.randomUUID()}${crypto.randomUUID()}`;
     await d1.prepare(`INSERT INTO maintenance_reset_tokens (id, token_hash, requested_by_user_id, expires_at)
       VALUES (?, ?, ?, datetime('now', '+30 minutes'))`).bind(`RST-${crypto.randomUUID()}`, await digest(token), user.id).run();

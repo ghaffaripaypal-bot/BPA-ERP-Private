@@ -48,7 +48,8 @@ export async function GET(request: Request) {
     const action = new URL(request.url).searchParams.get("action");
     if (action !== "export") return Response.json({ history: await history(d1) });
     const tables = await backupTables(d1);
-    const results = await d1.batch(tables.map((table) => d1.prepare(`SELECT * FROM ${table}`)));
+    const results: Array<{ results: unknown[] }> = [];
+    for (const table of tables) results.push(await d1.prepare(`SELECT * FROM ${table}`).all());
     const data = Object.fromEntries(tables.map((table, index) => [table, results[index].results || []]));
     const recordCount = Object.values(data).reduce((sum, rows) => sum + rows.length, 0);
     const token = `${crypto.randomUUID()}${crypto.randomUUID()}`;
