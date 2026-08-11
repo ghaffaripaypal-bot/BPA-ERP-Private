@@ -125,7 +125,7 @@ input:focus,select:focus,textarea:focus { border-color:#5e96c1; box-shadow:0 0 0
 .logout:hover { background:rgba(255,255,255,.15); }
 .main-area { margin-right:248px; min-height:100vh; }
 .topbar { height:72px; background:white; border-bottom:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; padding:0 30px; position:sticky; top:0; z-index:10; }
-.top-date { text-align:right; direction:rtl; min-width:230px; }
+.top-date { text-align:right; direction:rtl; min-width:230px; margin-inline-start:auto; }
 .top-date b,.top-date span,.top-date time { display:block; }
 .top-date b { font-size:13px; }
 .top-date span { margin-top:4px; color:var(--muted); font-size:10px; }

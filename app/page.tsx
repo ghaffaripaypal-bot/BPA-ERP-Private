@@ -2500,7 +2500,7 @@ export default function Home() {
   const [users, setUsers] = useState<FactoryUser[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({ "خانه": true, "ارتباطات": true, "تولید": true, "کنترل کیفیت": true, "انبار و لجستیک": true, "خرید و تدارکات": true, "تعاریف پایه": true, "گزارش‌ها": true, "تنظیمات": true });
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [records, setRecords] = useState<ModuleRecord[]>([]);
   const [recordsLoading, setRecordsLoading] = useState(false);
   const [plans, setPlans] = useState<ProductionPlanRecord[]>([]);
@@ -2531,7 +2531,11 @@ export default function Home() {
   const [bomRevisions, setBomRevisions] = useState<BomRevision[]>([]);
   const [bomLines, setBomLines] = useState<BomLine[]>([]);
   const [clock, setClock] = useState(() => new Date());
-  const today = useMemo(() => new Intl.DateTimeFormat("fa-IR-u-ca-persian", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(clock), [clock]);
+  const today = useMemo(() => {
+    const parts = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).formatToParts(clock);
+    const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value || "";
+    return `${part("year")} ${part("month")} ${part("day")}، ${part("weekday")}`;
+  }, [clock]);
   const currentTime = useMemo(() => new Intl.DateTimeFormat("fa-IR", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(clock), [clock]);
 
   useEffect(() => {
@@ -2719,6 +2723,8 @@ export default function Home() {
     .map((item) => item.id === "forms" ? { ...item, label: roleFormLabel } : item);
   const navGroups: NavGroup[] = ["خانه", "ارتباطات", "تولید", "کنترل کیفیت", "انبار و لجستیک", "خرید و تدارکات", "تعاریف پایه", "گزارش‌ها", "تنظیمات"];
   const sidebarGroups = navGroups.map((title) => ({ title, items: visibleNavItems.filter((item) => item.group === title) })).filter((group) => group.items.length > 0);
+  const isGroupCollapsed = (title: string) => collapsedGroups[title] !== false;
+  const toggleSidebarGroup = (title: string) => setCollapsedGroups((current) => ({ ...current, [title]: !(current[title] !== false) }));
   const activeView: View = currentUser.mustChangePin ? "profile" : !allowedViews.has(view) || (view === "forms" && !canUseForms) || (view === "module" && !canRecordModule) || (view === "performance" && !canReviewPerformance) ? "dashboard" : view;
   const unreadNotifications = userNotifications.filter((notification) => !notification.isRead);
   const markNotification = async (notification: UserNotification) => {
@@ -2777,10 +2783,10 @@ export default function Home() {
     <main className="app-shell" dir="rtl">
       <aside className={menuOpen ? "sidebar open" : "sidebar"}>
         <div className="sidebar-brand"><div className="brand-mark"><span>B</span></div><div><b>BPA ERP</b><small>سامانه یکپارچه کارخانه</small></div></div>
-        <nav>{sidebarGroups.map((group) => <div className={`nav-group ${collapsedGroups[group.title] ? "collapsed" : ""}`} key={group.title}>
-          <button type="button" className="nav-group-toggle" onClick={() => setCollapsedGroups((current) => ({ ...current, [group.title]: !current[group.title] }))} aria-expanded={!collapsedGroups[group.title]}><span>{group.title}</span><b>{collapsedGroups[group.title] ? "＋" : "−"}</b></button>
-          {!collapsedGroups[group.title] && <div className="nav-section-items">{group.items.map((item) => <button key={item.id} className={activeView === item.id ? "active" : ""} onClick={() => { setView(item.id); setMenuOpen(false); }}><span>{item.icon}</span>{item.label}{item.id === "forms" && !isManager && <i>فرم من</i>}</button>)}</div>}
-        </div>)}</nav>
+        <nav>{sidebarGroups.map((group) => { const collapsed = isGroupCollapsed(group.title); return <div className={`nav-group ${collapsed ? "collapsed" : ""}`} key={group.title}>
+          <button type="button" className="nav-group-toggle" onClick={() => toggleSidebarGroup(group.title)} aria-expanded={!collapsed} aria-controls={`menu-${group.title}`}><span>{group.title}</span><b aria-hidden="true">{collapsed ? "＋" : "−"}</b></button>
+          {!collapsed && <div className="nav-section-items" id={`menu-${group.title}`}>{group.items.map((item) => <button key={item.id} className={activeView === item.id ? "active" : ""} onClick={() => { setView(item.id); setMenuOpen(false); }}><span>{item.icon}</span>{item.label}{item.id === "forms" && !isManager && <i>فرم من</i>}</button>)}</div>}
+        </div>; })}</nav>
         <div className="sidebar-bottom"><div className="shift-card"><span>شیفت فعال</span><b>شیفت ۱</b><small>۰۷:۰۰ — ۱۷:۰۰</small><i><b style={{ width: "63%" }} /></i></div><button className="logout" onClick={() => { void fetch("/api/auth/logout", { method: "POST" }); setLoggedIn(false); setCurrentUser(null); }}>خروج از حساب <span>←</span></button></div>
       </aside>
       <div className="main-area">
