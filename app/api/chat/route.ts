@@ -1,0 +1,183 @@
+import { getD1 } from "../../../db";
+import { writeAudit } from "../../../db/audit";
+import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
+
+type ConversationType = "direct" | "group" | "channel";
+
+async function ensureSchema() {
+  const d1 = getD1();
+  await d1.batch([
+    d1.prepare(`CREATE TABLE IF NOT EXISTS conversations (
+      id TEXT PRIMARY KEY NOT NULL, type TEXT NOT NULL, direct_key TEXT NOT NULL DEFAULT '',
+      title TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '',
+      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,
+      is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
+    d1.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_conversations_direct_key ON conversations(direct_key) WHERE direct_key <> ''"),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_conversations_type_updated ON conversations(type, updated_at)"),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS conversation_members (
+      id TEXT PRIMARY KEY NOT NULL, conversation_id TEXT NOT NULL, user_id TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'member', last_read_at TEXT NOT NULL DEFAULT '',
+      joined_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
+    d1.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_conversation_members_conversation_user ON conversation_members(conversation_id, user_id)"),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_conversation_members_user ON conversation_members(user_id, conversation_id)"),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS conversation_messages (
+      id TEXT PRIMARY KEY NOT NULL, conversation_id TEXT NOT NULL, sender_user_id TEXT NOT NULL,
+      sender_name TEXT NOT NULL, body TEXT NOT NULL, edited_at TEXT NOT NULL DEFAULT '',
+      deleted_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_conversation_messages_conversation_created ON conversation_messages(conversation_id, created_at)"),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_conversation_messages_sender ON conversation_messages(sender_user_id, created_at)"),
+  ]);
+  return d1;
+}
+
+async function membership(d1: D1Database, conversationId: string, userId: string) {
+  return d1.prepare(`SELECT cm.role, c.type, c.title, c.is_active as isActive
+    FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id
+    WHERE cm.conversation_id = ? AND cm.user_id = ? LIMIT 1`).bind(conversationId, userId)
+    .first<{ role: string; type: ConversationType; title: string; isActive: number }>();
+}
+
+async function listData(d1: D1Database, userId: string) {
+  const [conversations, members, users] = await Promise.all([
+    d1.prepare(`SELECT c.id, c.type, c.title, c.description, c.created_by_user_id as createdByUserId,
+      c.created_by_name as createdByName, c.created_at as createdAt, c.updated_at as updatedAt, cm.role as currentRole,
+      COALESCE((SELECT body FROM conversation_messages x WHERE x.conversation_id = c.id ORDER BY x.created_at DESC LIMIT 1), '') as lastMessage,
+      COALESCE((SELECT sender_name FROM conversation_messages x WHERE x.conversation_id = c.id ORDER BY x.created_at DESC LIMIT 1), '') as lastSender,
+      (SELECT COUNT(*) FROM conversation_messages x WHERE x.conversation_id = c.id AND x.deleted_at = ''
+        AND x.sender_user_id <> ? AND (cm.last_read_at = '' OR x.created_at > cm.last_read_at)) as unreadCount
+      FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id
+      WHERE cm.user_id = ? AND c.is_active = 1 ORDER BY c.updated_at DESC`).bind(userId, userId).all(),
+    d1.prepare(`SELECT cm.conversation_id as conversationId, cm.user_id as userId, cm.role,
+      u.display_name as displayName, u.role_title as roleTitle
+      FROM conversation_members cm JOIN factory_users u ON u.id = cm.user_id
+      WHERE u.is_active = 1 ORDER BY u.display_name`).all(),
+    d1.prepare(`SELECT id, username, display_name as displayName, role_title as roleTitle
+      FROM factory_users WHERE is_active = 1 ORDER BY display_name`).all(),
+  ]);
+  const memberRows = members.results as Array<Record<string, unknown>>;
+  return {
+    conversations: (conversations.results as Array<Record<string, unknown>>).map((row) => ({
+      ...row, members: memberRows.filter((member) => member.conversationId === row.id),
+    })),
+    users: users.results,
+  };
+}
+
+export async function GET(request: Request) {
+  try {
+    const user = await requireSessionUser(request);
+    await requireRolePermission(user, "chat", "view");
+    const d1 = await ensureSchema();
+    const conversationId = new URL(request.url).searchParams.get("conversationId") || "";
+    if (!conversationId) return Response.json(await listData(d1, user.id));
+    const member = await membership(d1, conversationId, user.id);
+    if (!member) return Response.json({ error: "به این گفت‌وگو دسترسی ندارید." }, { status: 403 });
+    const messages = await d1.prepare(`SELECT id, conversation_id as conversationId, sender_user_id as senderUserId,
+      sender_name as senderName, body, edited_at as editedAt, deleted_at as deletedAt, created_at as createdAt
+      FROM conversation_messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 200`).bind(conversationId).all();
+    await d1.prepare("UPDATE conversation_members SET last_read_at = CURRENT_TIMESTAMP WHERE conversation_id = ? AND user_id = ?")
+      .bind(conversationId, user.id).run();
+    return Response.json({ messages: messages.results.reverse(), conversation: member });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    const status = message === "AUTH_REQUIRED" ? 401 : message === "ROLE_PERMISSION_DENIED" ? 403 : 500;
+    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : status === 403 ? "دسترسی گفت‌وگو برای نقش شما فعال نیست." : "دریافت گفت‌وگوها انجام نشد." }, { status });
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const user = await requireSessionUser(request);
+    const payload = await request.json() as Record<string, unknown>;
+    const action = String(payload.action || "");
+    const d1 = await ensureSchema();
+    if (action === "create-direct" || action === "create-space") {
+      await requireRolePermission(user, "chat", "record");
+      const type: ConversationType = action === "create-direct" ? "direct" : String(payload.type) === "channel" ? "channel" : "group";
+      const requestedIds = Array.isArray(payload.memberUserIds) ? payload.memberUserIds.map(String) : [];
+      if (type === "direct") {
+        const otherId = String(payload.otherUserId || "");
+        if (!otherId || otherId === user.id) return Response.json({ error: "یک همکار دیگر را انتخاب کنید." }, { status: 400 });
+        const other = await d1.prepare("SELECT id, display_name as displayName FROM factory_users WHERE id = ? AND is_active = 1")
+          .bind(otherId).first<{ id: string; displayName: string }>();
+        if (!other) return Response.json({ error: "کاربر انتخاب‌شده فعال نیست." }, { status: 400 });
+        const directKey = [user.id, otherId].sort().join("::");
+        let conversation = await d1.prepare("SELECT id FROM conversations WHERE direct_key = ? LIMIT 1").bind(directKey).first<{ id: string }>();
+        if (!conversation) {
+          conversation = { id: `CHAT-${crypto.randomUUID()}` };
+          await d1.prepare(`INSERT INTO conversations
+            (id, type, direct_key, title, created_by_user_id, created_by_name) VALUES (?, 'direct', ?, '', ?, ?)`)
+            .bind(conversation.id, directKey, user.id, user.displayName).run();
+          await d1.batch([user.id, otherId].map((id) => d1.prepare(`INSERT OR IGNORE INTO conversation_members
+            (id, conversation_id, user_id, role) VALUES (?, ?, ?, ?)`).bind(`CM-${crypto.randomUUID()}`, conversation!.id, id, id === user.id ? "owner" : "member")));
+        }
+        return Response.json({ ...(await listData(d1, user.id)), conversationId: conversation.id });
+      }
+      const title = String(payload.title || "").trim();
+      if (!title) return Response.json({ error: "نام گروه یا کانال را وارد کنید." }, { status: 400 });
+      const conversationId = `CHAT-${crypto.randomUUID()}`;
+      await d1.prepare(`INSERT INTO conversations
+        (id, type, title, description, created_by_user_id, created_by_name) VALUES (?, ?, ?, ?, ?, ?)`)
+        .bind(conversationId, type, title.slice(0, 120), String(payload.description || "").trim().slice(0, 500), user.id, user.displayName).run();
+      const memberIds = Array.from(new Set([user.id, ...requestedIds])).slice(0, 100);
+      if (memberIds.length) {
+        const active = await d1.prepare(`SELECT id FROM factory_users WHERE is_active = 1 AND id IN (${memberIds.map(() => "?").join(",")})`).bind(...memberIds).all<{ id: string }>();
+        await d1.batch(active.results.map(({ id }) => d1.prepare(`INSERT INTO conversation_members
+          (id, conversation_id, user_id, role) VALUES (?, ?, ?, ?)`).bind(`CM-${crypto.randomUUID()}`, conversationId, id, id === user.id ? "owner" : "member")));
+      }
+      await writeAudit(user, { area: "chat", action: "create", entityType: type, entityId: conversationId, summary: `${type === "channel" ? "کانال" : "گروه"} «${title}» ساخته شد` });
+      return Response.json({ ...(await listData(d1, user.id)), conversationId });
+    }
+
+    const conversationId = String(payload.conversationId || "");
+    const member = await membership(d1, conversationId, user.id);
+    if (!member) return Response.json({ error: "به این گفت‌وگو دسترسی ندارید." }, { status: 403 });
+    if (action === "send") {
+      await requireRolePermission(user, "chat", "record");
+      if (member.type === "channel" && !["owner", "admin"].includes(member.role)) return Response.json({ error: "ارسال پیام در این کانال فقط برای مدیران کانال فعال است." }, { status: 403 });
+      const body = String(payload.body || "").trim();
+      if (!body) return Response.json({ error: "متن پیام خالی است." }, { status: 400 });
+      if (body.length > 4000) return Response.json({ error: "پیام حداکثر ۴۰۰۰ نویسه می‌تواند باشد." }, { status: 400 });
+      const messageId = `MSG-${crypto.randomUUID()}`;
+      await d1.batch([
+        d1.prepare(`INSERT INTO conversation_messages
+          (id, conversation_id, sender_user_id, sender_name, body) VALUES (?, ?, ?, ?, ?)`)
+          .bind(messageId, conversationId, user.id, user.displayName, body),
+        d1.prepare("UPDATE conversations SET updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(conversationId),
+      ]);
+      const recipients = await d1.prepare("SELECT user_id as userId FROM conversation_members WHERE conversation_id = ? AND user_id <> ?")
+        .bind(conversationId, user.id).all<{ userId: string }>();
+      if (recipients.results.length) await d1.batch(recipients.results.map(({ userId }) => d1.prepare(`INSERT OR IGNORE INTO user_notifications
+        (id, dedupe_key, user_id, title, detail, target_view) VALUES (?, ?, ?, ?, ?, 'chat')`)
+        .bind(`NOTIF-${crypto.randomUUID()}`, `chat:${messageId}:${userId}`, userId, `پیام جدید از ${user.displayName}`, member.title || "گفت‌وگوی شخصی")));
+    } else if (action === "edit-message" || action === "delete-message") {
+      const messageId = String(payload.messageId || "");
+      const message = await d1.prepare("SELECT sender_user_id as senderUserId, body FROM conversation_messages WHERE id = ? AND conversation_id = ?")
+        .bind(messageId, conversationId).first<{ senderUserId: string; body: string }>();
+      if (!message || (message.senderUserId !== user.id && !isProductionManager(user))) return Response.json({ error: "اجازه تغییر این پیام را ندارید." }, { status: 403 });
+      if (action === "edit-message") {
+        const body = String(payload.body || "").trim();
+        if (!body) return Response.json({ error: "متن پیام خالی است." }, { status: 400 });
+        await d1.prepare("UPDATE conversation_messages SET body = ?, edited_at = CURRENT_TIMESTAMP WHERE id = ?").bind(body.slice(0, 4000), messageId).run();
+      } else {
+        await d1.prepare("UPDATE conversation_messages SET body = '', deleted_at = CURRENT_TIMESTAMP WHERE id = ?").bind(messageId).run();
+      }
+      await writeAudit(user, { area: "chat", action, entityType: "message", entityId: messageId, summary: action === "edit-message" ? "پیام گفت‌وگو ویرایش شد" : "پیام گفت‌وگو حذف شد" });
+    } else {
+      return Response.json({ error: "عملیات گفت‌وگو معتبر نیست." }, { status: 400 });
+    }
+    const messages = await d1.prepare(`SELECT id, conversation_id as conversationId, sender_user_id as senderUserId,
+      sender_name as senderName, body, edited_at as editedAt, deleted_at as deletedAt, created_at as createdAt
+      FROM conversation_messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 200`).bind(conversationId).all();
+    await d1.prepare("UPDATE conversation_members SET last_read_at = CURRENT_TIMESTAMP WHERE conversation_id = ? AND user_id = ?").bind(conversationId, user.id).run();
+    return Response.json({ messages: messages.results.reverse(), ...(await listData(d1, user.id)) });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    const status = message === "AUTH_REQUIRED" ? 401 : message === "ROLE_PERMISSION_DENIED" ? 403 : 500;
+    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : status === 403 ? "دسترسی لازم برای این عملیات را ندارید." : "عملیات گفت‌وگو انجام نشد." }, { status });
+  }
+}

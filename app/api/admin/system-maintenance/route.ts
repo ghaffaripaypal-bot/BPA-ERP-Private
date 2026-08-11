@@ -11,6 +11,7 @@ const transactionTables = [
   "qc_inspections", "qc_inspection_results", "quality_nonconformities", "quality_nonconformity_history",
   "monthly_closings", "monthly_closing_history", "inventory_counts", "inventory_count_lines", "inventory_count_history",
   "user_notifications", "form_corrections", "injection_weekly_plans", "injection_material_requests",
+  "conversation_messages", "conversation_members", "conversations",
 ] as const;
 
 async function ensureSchema() {

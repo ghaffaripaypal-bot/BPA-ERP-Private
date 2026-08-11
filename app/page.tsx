@@ -3,7 +3,7 @@
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 
-type View = "dashboard" | "module" | "plan" | "work-orders" | "progress" | "injection-plan" | "qc-inspections" | "nonconformities" | "bom" | "material-needs" | "warehouse" | "inventory-counts" | "cleanroom-requests" | "packaging" | "sterile-dispatch" | "transfer" | "purchase" | "forms" | "reports" | "monthly-closing" | "consumption-variance" | "lot-traceability" | "performance" | "admin" | "profile";
+type View = "dashboard" | "chat" | "module" | "plan" | "work-orders" | "progress" | "injection-plan" | "qc-inspections" | "nonconformities" | "bom" | "material-needs" | "warehouse" | "inventory-counts" | "cleanroom-requests" | "packaging" | "sterile-dispatch" | "transfer" | "purchase" | "forms" | "reports" | "monthly-closing" | "consumption-variance" | "lot-traceability" | "performance" | "admin" | "backup" | "profile";
 
 type ModuleRecord = {
   id: string;
@@ -44,6 +44,12 @@ type FactoryUser = {
 };
 
 type RolePermission = { roleTitle: string; viewId: string; canView: number | boolean; canRecord: number | boolean; canEdit: number | boolean; canApprove: number | boolean };
+
+type ChatMode = "direct" | "group" | "channel";
+type ChatMember = { userId: string; displayName: string; roleTitle: string; role: string };
+type ChatConversation = { id: string; type: ChatMode; title: string; description: string; currentRole: string; lastMessage: string; lastSender: string; unreadCount: number; updatedAt: string; members: ChatMember[] };
+type ChatMessage = { id: string; conversationId: string; senderUserId: string; senderName: string; body: string; editedAt: string; deletedAt: string; createdAt: string };
+type BackupHistory = { id: string; action: string; fileName: string; schemaVersion: number; tableCount: number; recordCount: number; detail: string; createdByName: string; createdAt: string };
 
 type ApiToken = { id: string; label: string; prefix: string; lastUsedAt: string; createdAt: string };
 type AuditEvent = { id: string; area: string; action: string; entityType: string; entityId: string; summary: string; beforeData: string; afterData: string; createdByName: string; createdAt: string };
@@ -153,9 +159,10 @@ type WorkflowRecord = {
   createdAt: string;
 };
 
-type NavGroup = "خانه" | "تولید" | "کنترل کیفیت" | "انبار و لجستیک" | "خرید و تعاریف" | "گزارش‌ها" | "تنظیمات";
+type NavGroup = "خانه" | "ارتباطات" | "تولید" | "کنترل کیفیت" | "انبار و لجستیک" | "خرید و تعاریف" | "گزارش‌ها" | "تنظیمات";
 const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
   { id: "dashboard", label: "داشبورد و کارهای من", icon: "⌂", group: "خانه" },
+  { id: "chat", label: "گفت‌وگوی سازمانی", icon: "◌", group: "ارتباطات" },
   { id: "plan", label: "برنامه تولید ماهانه", icon: "▦", group: "تولید" },
   { id: "work-orders", label: "دستور تولید روزانه", icon: "☷", group: "تولید" },
   { id: "progress", label: "پیشرفت برنامه", icon: "◔", group: "تولید" },
@@ -179,10 +186,12 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
   { id: "lot-traceability", label: "ردیابی Lot", icon: "⌕", group: "گزارش‌ها" },
   { id: "performance", label: "عملکرد پرسنل", icon: "◷", group: "گزارش‌ها" },
   { id: "admin", label: "کاربران، دسترسی و سامانه", icon: "⚙", group: "تنظیمات" },
+  { id: "backup", label: "پشتیبان‌گیری و بازیابی", icon: "⇩", group: "تنظیمات" },
 ];
 
 const navSectionByView: Partial<Record<View, string>> = {
   dashboard: "نمای کلی",
+  chat: "پیام‌ها و همکاری",
   plan: "برنامه‌ریزی تولید", "work-orders": "برنامه‌ریزی تولید", progress: "برنامه‌ریزی تولید",
   "injection-plan": "واحد تزریق",
   "qc-inspections": "بازرسی‌ها", nonconformities: "عدم انطباق",
@@ -194,10 +203,11 @@ const navSectionByView: Partial<Record<View, string>> = {
   reports: "گزارش‌های مدیریتی", "monthly-closing": "گزارش‌های مدیریتی", "consumption-variance": "گزارش‌های مدیریتی",
   "lot-traceability": "ردیابی و ممیزی", performance: "ردیابی و ممیزی",
   admin: "مدیریت سامانه",
+  backup: "نگهداری و ایمنی داده",
 };
 
 function roleVisibleViews(roleTitle: string): Set<View> {
-  const base: View[] = ["dashboard"];
+  const base: View[] = ["dashboard", "chat"];
   if (roleTitle.includes("مدیر تولید")) return new Set([...navItems.map((item) => item.id), "profile"].filter((view) => !["forms", "module"].includes(view)) as View[]);
   if (/سرپرست تولید|کمک.?سرپرست تولید/.test(roleTitle)) return new Set([...base, "module", "plan", "work-orders", "progress", "forms", "qc-inspections", "nonconformities", "bom", "material-needs", "cleanroom-requests", "transfer", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance", "profile"]);
   if (roleTitle.includes("تزریق")) return new Set([...base, "injection-plan", "forms", "nonconformities", "profile"]);
@@ -1760,7 +1770,7 @@ function UserAdminView({ users, products, currentUser, onChanged, onCatalogChang
     } catch (resetError) { setError(resetError instanceof Error ? resetError.message : "پاک‌سازی انجام نشد."); } finally { setSaving(false); }
   };
   useEffect(() => { if (adminTab === "audit") void loadAudit(); if (adminTab === "maintenance") void loadMaintenance(); }, [adminTab]);
-  const navGroups: NavGroup[] = ["خانه", "تولید", "کنترل کیفیت", "انبار و لجستیک", "خرید و تعاریف", "گزارش‌ها", "تنظیمات"];
+  const navGroups: NavGroup[] = ["خانه", "ارتباطات", "تولید", "کنترل کیفیت", "انبار و لجستیک", "خرید و تعاریف", "گزارش‌ها", "تنظیمات"];
 
   return <section><div className="welcome-row compact"><div><p className="eyebrow">مدیریت توسط مدیر تولید</p><h1>کاربران، نقش‌ها و محصولات</h1><p className="muted">هر بخش مستقل است؛ ابتدا نقش و سطح دسترسی را تعریف کنید و سپس آن نقش را به کاربر اختصاص دهید.</p></div>{adminTab === "users" && <button type="button" className="secondary" onClick={() => { setSelected(null); setError(""); }}>＋ کاربر جدید</button>}</div>
     <div className="admin-section-tabs" role="tablist" aria-label="بخش مدیریت"><button type="button" role="tab" aria-selected={adminTab === "roles"} className={adminTab === "roles" ? "active" : ""} onClick={() => setAdminTab("roles")}><b>۱</b><span>تعریف نقش و دسترسی</span><small>{formatNumber(roles.length)} نقش</small></button><button type="button" role="tab" aria-selected={adminTab === "users"} className={adminTab === "users" ? "active" : ""} onClick={() => setAdminTab("users")}><b>۲</b><span>مدیریت کاربران</span><small>{formatNumber(users.length)} کاربر</small></button><button type="button" role="tab" aria-selected={adminTab === "products"} className={adminTab === "products" ? "active" : ""} onClick={() => setAdminTab("products")}><b>۳</b><span>مدیریت محصولات</span><small>{formatNumber(products.filter((product) => product.isActive).length)} محصول</small></button><button type="button" role="tab" aria-selected={adminTab === "audit"} className={adminTab === "audit" ? "active" : ""} onClick={() => setAdminTab("audit")}><b>۴</b><span>تاریخچه ممیزی</span><small>کاربر و زمان</small></button><button type="button" role="tab" aria-selected={adminTab === "maintenance"} className={adminTab === "maintenance" ? "active" : ""} onClick={() => setAdminTab("maintenance")}><b>۵</b><span>شروع بهره‌برداری</span><small>پشتیبان و پاک‌سازی</small></button></div>
@@ -2244,12 +2254,167 @@ function ManagementReportsView({ records, plans, workflowRecords, items, movemen
   </section>;
 }
 
+function BackupRestoreView() {
+  const [history, setHistory] = useState<BackupHistory[]>([]);
+  const [backupFile, setBackupFile] = useState<{ name: string; data: unknown } | null>(null);
+  const [resetToken, setResetToken] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const load = useCallback(async () => {
+    const response = await fetch("/api/admin/backups", { cache: "no-store" });
+    const data = await response.json() as { history?: BackupHistory[]; error?: string };
+    if (response.ok) setHistory(data.history || []); else setError(data.error || "دریافت تاریخچه انجام نشد.");
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  const download = async () => {
+    setSaving(true); setError(""); setMessage("");
+    try {
+      const response = await fetch("/api/admin/backups?action=export", { cache: "no-store" });
+      const data = await response.json() as { backup?: unknown; fileName?: string; resetToken?: string; history?: BackupHistory[]; error?: string };
+      if (!response.ok || !data.backup || !data.resetToken) throw new Error(data.error || "تهیه پشتیبان انجام نشد.");
+      const fileName = data.fileName || `BPA-ERP-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data.backup, null, 2)], { type: "application/json;charset=utf-8" }));
+      const link = document.createElement("a"); link.href = url; link.download = fileName; link.click(); URL.revokeObjectURL(url);
+      setResetToken(data.resetToken); setHistory(data.history || []); setMessage("پشتیبان فعلی دانلود شد؛ مجوز بازیابی تا ۳۰ دقیقه فعال است.");
+    } catch (downloadError) { setError(downloadError instanceof Error ? downloadError.message : "تهیه پشتیبان انجام نشد."); }
+    finally { setSaving(false); }
+  };
+  const chooseFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]; setError(""); setMessage(""); setBackupFile(null);
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text()) as { system?: string; format?: string };
+      if (parsed.system !== "BPA ERP" || parsed.format !== "bpa-backup-v1") throw new Error("این فایل پشتیبان معتبر BPA ERP نیست.");
+      setBackupFile({ name: file.name, data: parsed }); setMessage("فایل معتبر است؛ قبل از بازیابی از وضعیت فعلی پشتیبان بگیرید.");
+    } catch (fileError) { setError(fileError instanceof Error ? fileError.message : "خواندن فایل انجام نشد."); }
+  };
+  const restore = async () => {
+    if (!backupFile) return;
+    if (!resetToken) { setError("ابتدا دکمه «پشتیبان‌گیری از وضعیت فعلی» را بزنید."); return; }
+    const confirmation = window.prompt("برای بازیابی عبارت «بازیابی BPA» را دقیق وارد کنید."); if (confirmation === null) return;
+    if (!window.confirm("داده‌های فعلی با محتوای فایل جایگزین می‌شوند. ادامه می‌دهید؟")) return;
+    setSaving(true); setError(""); setMessage("");
+    try {
+      const response = await fetch("/api/admin/backups", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "restore", confirmation, resetToken, fileName: backupFile.name, backup: backupFile.data }) });
+      const data = await response.json() as { restored?: boolean; tableCount?: number; recordCount?: number; history?: BackupHistory[]; error?: string };
+      if (!response.ok || !data.restored) throw new Error(data.error || "بازیابی انجام نشد.");
+      setHistory(data.history || []); setResetToken(""); setBackupFile(null); setMessage(`${formatNumber(data.recordCount || 0)} رکورد از ${formatNumber(data.tableCount || 0)} جدول بازیابی شد.`);
+    } catch (restoreError) { setError(restoreError instanceof Error ? restoreError.message : "بازیابی انجام نشد."); }
+    finally { setSaving(false); }
+  };
+  return <section className="backup-page"><div className="welcome-row compact"><div><p className="eyebrow">تنظیمات · نگهداری اطلاعات</p><h1>پشتیبان‌گیری و بازیابی</h1><p className="muted">تعاریف و داده‌های عملیاتی در فایل JSON ذخیره می‌شوند؛ حساب کاربران، PIN و نشست‌های ورود وارد فایل نمی‌شوند.</p></div><span className="revision-chip">بازیابی کنترل‌شده</span></div>
+    {(error || message) && <div className={error ? "form-error" : "notice"}>{!error && <div className="pulse" />}<span>{error || message}</span></div>}
+    <div className="backup-actions"><article className="panel"><span>۱</span><div><h3>پشتیبان‌گیری</h3><p>نسخه کامل تعاریف و داده‌های عملیاتی را روی کامپیوتر ذخیره کنید.</p><button type="button" className="primary" disabled={saving} onClick={() => void download()}>⇩ پشتیبان‌گیری از وضعیت فعلی</button></div></article><article className="panel"><span>۲</span><div><h3>انتخاب فایل بازیابی</h3><p>فقط فایل‌های ساخته‌شده توسط همین بخش پذیرفته می‌شوند.</p><label className="backup-file">انتخاب فایل JSON<input type="file" accept=".json,application/json" onChange={(event) => void chooseFile(event)} /></label>{backupFile && <small>{backupFile.name}</small>}</div></article><article className="panel danger"><span>۳</span><div><h3>بازیابی امن</h3><p>ابتدا پشتیبان فعلی بگیرید؛ سپس فایل با دو تأیید جایگزین می‌شود.</p><button type="button" className="row-delete" disabled={saving || !backupFile || !resetToken} onClick={() => void restore()}>بازیابی فایل انتخاب‌شده</button></div></article></div>
+    <article className="panel table-panel"><div className="panel-head"><div><h3>تاریخچه پشتیبان و بازیابی</h3><p>نام کاربر، زمان، تعداد جدول و رکورد ثبت می‌شود.</p></div><button type="button" className="secondary" onClick={() => void load()}>به‌روزرسانی</button></div><div className="responsive-table"><table><thead><tr><th>زمان</th><th>عملیات</th><th>فایل</th><th>جدول</th><th>رکورد</th><th>کاربر</th><th>شرح</th></tr></thead><tbody>{history.length ? history.map((row) => <tr key={row.id}><td>{normalizeJalaliDate(row.createdAt)}</td><td><span className={`status ${row.action === "restore" ? "pending" : "done"}`}>{row.action === "restore" ? "بازیابی" : "پشتیبان"}</span></td><td>{row.fileName || "—"}</td><td>{formatNumber(row.tableCount)}</td><td>{formatNumber(row.recordCount)}</td><td>{row.createdByName}</td><td>{row.detail}</td></tr>) : <tr><td colSpan={7} className="empty-cell">هنوز پشتیبان ثبت‌شده‌ای وجود ندارد.</td></tr>}</tbody></table></div></article>
+  </section>;
+}
+
+function ChatView({ currentUser, users, initialMode }: { currentUser: FactoryUser; users: FactoryUser[]; initialMode: ChatMode }) {
+  const [mode, setMode] = useState<ChatMode>(initialMode);
+  const [conversations, setConversations] = useState<ChatConversation[]>([]);
+  const [availableUsers, setAvailableUsers] = useState<FactoryUser[]>(users);
+  const [selectedId, setSelectedId] = useState("");
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [draft, setDraft] = useState("");
+  const [search, setSearch] = useState("");
+  const [showCreate, setShowCreate] = useState(false);
+  const [spaceTitle, setSpaceTitle] = useState("");
+  const [spaceDescription, setSpaceDescription] = useState("");
+  const [selectedMembers, setSelectedMembers] = useState<string[]>([]);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const labels: Record<ChatMode, string> = { direct: "چت شخصی", group: "گروه‌ها", channel: "کانال‌ها" };
+  const filtered = conversations.filter((item) => item.type === mode && (!search.trim() || conversationTitle(item).includes(search.trim())));
+  const selected = conversations.find((item) => item.id === selectedId);
+
+  function conversationTitle(item: ChatConversation) {
+    if (item.type !== "direct") return item.title;
+    return item.members.find((member) => member.userId !== currentUser.id)?.displayName || "گفت‌وگوی شخصی";
+  }
+
+  const loadList = useCallback(async () => {
+    const response = await fetch("/api/chat", { cache: "no-store" });
+    const data = await response.json() as { conversations?: ChatConversation[]; users?: FactoryUser[]; error?: string };
+    if (!response.ok) { setError(data.error || "دریافت گفت‌وگوها انجام نشد."); return; }
+    setConversations(data.conversations || []);
+    setAvailableUsers(data.users || users);
+  }, [users]);
+
+  const loadMessages = useCallback(async (conversationId: string, quiet = false) => {
+    if (!conversationId) { setMessages([]); return; }
+    const response = await fetch(`/api/chat?conversationId=${encodeURIComponent(conversationId)}`, { cache: "no-store" });
+    const data = await response.json() as { messages?: ChatMessage[]; error?: string };
+    if (!response.ok) { if (!quiet) setError(data.error || "دریافت پیام‌ها انجام نشد."); return; }
+    setMessages(data.messages || []);
+    if (!quiet) await loadList();
+  }, [loadList]);
+
+  useEffect(() => { setMode(initialMode); setSelectedId(""); setShowCreate(false); }, [initialMode]);
+  useEffect(() => { void loadList(); }, [loadList]);
+  useEffect(() => {
+    const first = conversations.find((item) => item.type === mode);
+    if (!conversations.some((item) => item.id === selectedId && item.type === mode)) setSelectedId(first?.id || "");
+  }, [conversations, mode, selectedId]);
+  useEffect(() => {
+    if (!selectedId) { setMessages([]); return; }
+    void loadMessages(selectedId);
+    const timer = window.setInterval(() => void loadMessages(selectedId, true), 12000);
+    return () => window.clearInterval(timer);
+  }, [loadMessages, selectedId]);
+
+  const post = async (body: Record<string, unknown>) => {
+    setSaving(true); setError("");
+    try {
+      const response = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const data = await response.json() as { conversations?: ChatConversation[]; messages?: ChatMessage[]; conversationId?: string; error?: string };
+      if (!response.ok) throw new Error(data.error || "عملیات گفت‌وگو انجام نشد.");
+      if (data.conversations) setConversations(data.conversations);
+      if (data.messages) setMessages(data.messages);
+      if (data.conversationId) setSelectedId(data.conversationId);
+      return true;
+    } catch (postError) { setError(postError instanceof Error ? postError.message : "عملیات گفت‌وگو انجام نشد."); return false; }
+    finally { setSaving(false); }
+  };
+
+  const send = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); if (!selectedId || !draft.trim()) return;
+    if (await post({ action: "send", conversationId: selectedId, body: draft })) { setDraft(""); await loadMessages(selectedId, true); }
+  };
+  const createDirect = async (userId: string) => {
+    if (!userId) return; if (await post({ action: "create-direct", otherUserId: userId })) setShowCreate(false);
+  };
+  const createSpace = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (await post({ action: "create-space", type: mode, title: spaceTitle, description: spaceDescription, memberUserIds: selectedMembers })) {
+      setSpaceTitle(""); setSpaceDescription(""); setSelectedMembers([]); setShowCreate(false);
+    }
+  };
+  const editMessage = async (message: ChatMessage) => {
+    const body = window.prompt("متن اصلاح‌شده پیام:", message.body); if (body === null || !body.trim()) return;
+    await post({ action: "edit-message", conversationId: selectedId, messageId: message.id, body });
+  };
+  const deleteMessage = async (message: ChatMessage) => {
+    if (!window.confirm("این پیام حذف شود؟ سابقه حذف با نام کاربر و زمان ثبت می‌شود.")) return;
+    await post({ action: "delete-message", conversationId: selectedId, messageId: message.id });
+  };
+
+  return <section className="chat-page"><div className="welcome-row compact"><div><p className="eyebrow">ارتباطات داخلی کارخانه</p><h1>گفت‌وگوی سازمانی</h1><p className="muted">پیام شخصی، هماهنگی گروهی و اطلاع‌رسانی کانال‌ها در یک فضای متمرکز و قابل‌کنترل.</p></div><button type="button" className="primary" onClick={() => setShowCreate((value) => !value)}>＋ {mode === "direct" ? "گفت‌وگوی جدید" : mode === "group" ? "گروه جدید" : "کانال جدید"}</button></div>
+    <div className="chat-mode-tabs">{(["direct", "group", "channel"] as ChatMode[]).map((item) => <button type="button" className={mode === item ? "active" : ""} key={item} onClick={() => { setMode(item); setShowCreate(false); }}>{labels[item]}<small>{formatNumber(conversations.filter((conversation) => conversation.type === item).length)}</small></button>)}</div>
+    {showCreate && <article className="panel chat-create-panel">{mode === "direct" ? <div className="fields two"><label>انتخاب همکار<select defaultValue="" onChange={(event) => void createDirect(event.target.value)}><option value="">نام همکار را انتخاب کنید</option>{availableUsers.filter((user) => user.id !== currentUser.id).map((user) => <option value={user.id} key={user.id}>{user.displayName} · {user.roleTitle}</option>)}</select></label><div className="chat-create-help"><b>چت شخصی</b><span>اگر قبلاً گفت‌وگویی وجود داشته باشد، همان سابقه باز می‌شود.</span></div></div> : <form onSubmit={createSpace}><div className="fields two"><label>نام {mode === "group" ? "گروه" : "کانال"}<input value={spaceTitle} onChange={(event) => setSpaceTitle(event.target.value)} required /></label><label>توضیحات<input value={spaceDescription} onChange={(event) => setSpaceDescription(event.target.value)} /></label></div><div className="chat-member-picker"><b>اعضا</b>{availableUsers.filter((user) => user.id !== currentUser.id).map((user) => <label key={user.id}><input type="checkbox" checked={selectedMembers.includes(user.id)} onChange={(event) => setSelectedMembers((current) => event.target.checked ? [...current, user.id] : current.filter((id) => id !== user.id))} /><span>{user.displayName}<small>{user.roleTitle}</small></span></label>)}</div><div className="form-actions"><button className="primary" disabled={saving}>ساخت {mode === "group" ? "گروه" : "کانال"}</button></div></form>}</article>}
+    {error && <div className="form-error">{error}</div>}
+    <div className="chat-layout panel"><aside className="chat-list"><label className="chat-search">جست‌وجو<input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="نام یا عنوان…" /></label><div>{filtered.length ? filtered.map((conversation) => <button type="button" className={selectedId === conversation.id ? "active" : ""} key={conversation.id} onClick={() => setSelectedId(conversation.id)}><span className="chat-avatar">{conversationTitle(conversation).slice(0, 1)}</span><span><b>{conversationTitle(conversation)}</b><small>{conversation.lastSender ? `${conversation.lastSender}: ${conversation.lastMessage || "پیام حذف‌شده"}` : conversation.description || "هنوز پیامی ثبت نشده"}</small></span>{Number(conversation.unreadCount) > 0 && <i>{formatNumber(conversation.unreadCount)}</i>}</button>) : <p className="chat-empty">در این بخش گفت‌وگویی ندارید.</p>}</div></aside>
+      <div className="chat-room">{selected ? <><header><div><span className="chat-avatar large">{conversationTitle(selected).slice(0, 1)}</span><span><b>{conversationTitle(selected)}</b><small>{selected.type === "direct" ? "گفت‌وگوی شخصی" : `${formatNumber(selected.members.length)} عضو · ${selected.type === "channel" ? "کانال اطلاع‌رسانی" : "گروه کاری"}`}</small></span></div><button type="button" className="secondary" onClick={() => void loadMessages(selected.id)}>به‌روزرسانی</button></header><div className="chat-messages">{messages.length ? messages.map((message) => <div className={`chat-bubble ${message.senderUserId === currentUser.id ? "mine" : ""} ${message.deletedAt ? "deleted" : ""}`} key={message.id}><div><b>{message.senderName}</b><time>{normalizeJalaliDate(message.createdAt)}</time></div><p>{message.deletedAt ? "این پیام حذف شده است." : message.body}</p>{message.editedAt && !message.deletedAt && <small>ویرایش‌شده</small>}{message.senderUserId === currentUser.id && !message.deletedAt && <span className="chat-message-actions"><button type="button" onClick={() => void editMessage(message)}>ویرایش</button><button type="button" onClick={() => void deleteMessage(message)}>حذف</button></span>}</div>) : <div className="chat-welcome"><b>شروع گفت‌وگو</b><span>اولین پیام را برای این {selected.type === "channel" ? "کانال" : "گفت‌وگو"} ارسال کنید.</span></div>}</div><form className="chat-compose" onSubmit={send}><textarea value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={selected.type === "channel" && !["owner", "admin"].includes(selected.currentRole) ? "این کانال فقط برای مطالعه است." : "پیام خود را بنویسید…"} disabled={selected.type === "channel" && !["owner", "admin"].includes(selected.currentRole)} /><button className="primary" disabled={saving || !draft.trim() || (selected.type === "channel" && !["owner", "admin"].includes(selected.currentRole))}>ارسال</button></form></> : <div className="chat-welcome"><b>{labels[mode]}</b><span>یک گفت‌وگو را انتخاب یا مورد جدید ایجاد کنید.</span></div>}</div>
+    </div></section>;
+}
+
 export default function Home() {
   const [loggedIn, setLoggedIn] = useState(false);
   const [view, setView] = useState<View>("dashboard");
   const [warehouseSection, setWarehouseSection] = useState("stock");
   const [purchaseSection, setPurchaseSection] = useState("requests");
   const [reportSection, setReportSection] = useState<ManagementReportTab>("production");
+  const [chatSection, setChatSection] = useState<ChatMode>("direct");
   const [currentUser, setCurrentUser] = useState<FactoryUser | null>(null);
   const [users, setUsers] = useState<FactoryUser[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -2465,13 +2630,14 @@ export default function Home() {
   const visibleNavItems = navItems
     .filter((item) => allowedViews.has(item.id) && (item.id !== "module" || canRecordModule) && (item.id !== "forms" || canUseForms) && (item.id !== "performance" || canReviewPerformance) && (item.id !== "admin" || isManager))
     .map((item) => item.id === "forms" ? { ...item, label: roleFormLabel } : item);
-  const navGroups: NavGroup[] = ["خانه", "تولید", "کنترل کیفیت", "انبار و لجستیک", "خرید و تعاریف", "گزارش‌ها", "تنظیمات"];
+  const navGroups: NavGroup[] = ["خانه", "ارتباطات", "تولید", "کنترل کیفیت", "انبار و لجستیک", "خرید و تعاریف", "گزارش‌ها", "تنظیمات"];
   const sidebarGroups = navGroups.map((title) => {
     const items = visibleNavItems.filter((item) => item.group === title);
     const sectionTitles = Array.from(new Set(items.map((item) => navSectionByView[item.id] || title)));
     return { title, sections: sectionTitles.map((sectionTitle) => ({ title: sectionTitle, items: items.filter((item) => (navSectionByView[item.id] || title) === sectionTitle) })) };
   }).filter((group) => group.sections.length > 0);
   const workspaceChildren: Partial<Record<View, Array<{ id: string; label: string }>>> = {
+    chat: [{ id: "direct", label: "چت شخصی" }, { id: "group", label: "گروه‌ها" }, { id: "channel", label: "کانال‌ها" }],
     warehouse: [
       { id: "stock", label: "موجودی فعلی" }, { id: "in", label: "ورود به انبار" }, { id: "out", label: "خروج از انبار" }, { id: "return", label: "برگشت به انبار" },
       { id: "injection", label: "مواد اولیه تزریق" }, { id: "suggestions", label: "پیشنهادهای تولید و QC" }, { id: "history", label: "گردش‌ها و سوابق" },
@@ -2480,8 +2646,9 @@ export default function Home() {
     purchase: [{ id: "requests", label: "درخواست‌های خرید" }, { id: "new", label: "درخواست جدید" }, { id: "history", label: "تاریخچه خرید" }],
     reports: [{ id: "production", label: "برنامه در مقابل تولید" }, { id: "injection", label: "گزارش تزریق" }, { id: "quality", label: "گزارش QC و NCR" }, { id: "inventory", label: "گزارش انبار و خرید" }, { id: "performance", label: "عملکرد پرسنل" }],
   };
-  const activeWorkspaceChild = (viewId: View) => viewId === "warehouse" ? warehouseSection : viewId === "purchase" ? purchaseSection : viewId === "reports" ? reportSection : "";
+  const activeWorkspaceChild = (viewId: View) => viewId === "chat" ? chatSection : viewId === "warehouse" ? warehouseSection : viewId === "purchase" ? purchaseSection : viewId === "reports" ? reportSection : "";
   const openWorkspaceChild = (viewId: View, childId: string) => {
+    if (viewId === "chat") setChatSection(childId as ChatMode);
     if (viewId === "warehouse") setWarehouseSection(childId);
     if (viewId === "purchase") setPurchaseSection(childId);
     if (viewId === "reports") setReportSection(childId as ManagementReportTab);
@@ -2506,6 +2673,7 @@ export default function Home() {
 
   const content = {
     dashboard: <Dashboard setView={setView} records={records} plans={plans} inventoryItems={inventoryItems} transfers={warehouseTransfers} loading={recordsLoading || plansLoading} canRecordModule={canRecordModule} canReviewPerformance={canReviewPerformance} />,
+    chat: <ChatView key={chatSection} currentUser={currentUser} users={users} initialMode={chatSection} />,
     module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} products={catalogProducts} />,
     plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} onChanged={refreshPlans} />,
     "work-orders": <ProductionOrdersView currentUser={currentUser} plans={plans} products={catalogProducts} revisions={bomRevisions} orders={productionOrders} onChanged={refreshProductionOrders} />,
@@ -2529,6 +2697,7 @@ export default function Home() {
     "lot-traceability": <LotTraceabilityView />,
     performance: <PerformanceReviewView records={records} currentUser={currentUser} onChanged={refreshRecords} />,
     admin: <UserAdminView users={users} products={catalogProducts} currentUser={currentUser} onChanged={setUsers} onCatalogChanged={refreshCatalog} onSessionChanged={setCurrentUser} />,
+    backup: <BackupRestoreView />,
     profile: <ProfileView currentUser={currentUser} onChanged={setCurrentUser} />,
   }[activeView];
   return (

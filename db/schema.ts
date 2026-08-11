@@ -814,6 +814,63 @@ export const maintenanceResetTokens = sqliteTable("maintenance_reset_tokens", {
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 
+export const conversations = sqliteTable("conversations", {
+  id: text("id").primaryKey(),
+  type: text("type").notNull(),
+  directKey: text("direct_key").notNull().default(""),
+  title: text("title").notNull().default(""),
+  description: text("description").notNull().default(""),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  uniqueIndex("idx_conversations_direct_key").on(table.directKey).where(sql`${table.directKey} <> ''`),
+  index("idx_conversations_type_updated").on(table.type, table.updatedAt),
+]);
+
+export const conversationMembers = sqliteTable("conversation_members", {
+  id: text("id").primaryKey(),
+  conversationId: text("conversation_id").notNull(),
+  userId: text("user_id").notNull(),
+  role: text("role").notNull().default("member"),
+  lastReadAt: text("last_read_at").notNull().default(""),
+  joinedAt: text("joined_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  uniqueIndex("idx_conversation_members_conversation_user").on(table.conversationId, table.userId),
+  index("idx_conversation_members_user").on(table.userId, table.conversationId),
+]);
+
+export const conversationMessages = sqliteTable("conversation_messages", {
+  id: text("id").primaryKey(),
+  conversationId: text("conversation_id").notNull(),
+  senderUserId: text("sender_user_id").notNull(),
+  senderName: text("sender_name").notNull(),
+  body: text("body").notNull(),
+  editedAt: text("edited_at").notNull().default(""),
+  deletedAt: text("deleted_at").notNull().default(""),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_conversation_messages_conversation_created").on(table.conversationId, table.createdAt),
+  index("idx_conversation_messages_sender").on(table.senderUserId, table.createdAt),
+]);
+
+export const maintenanceBackupHistory = sqliteTable("maintenance_backup_history", {
+  id: text("id").primaryKey(),
+  action: text("action").notNull(),
+  fileName: text("file_name").notNull().default(""),
+  schemaVersion: integer("schema_version").notNull().default(0),
+  tableCount: integer("table_count").notNull().default(0),
+  recordCount: integer("record_count").notNull().default(0),
+  detail: text("detail").notNull().default(""),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_maintenance_backup_history_created").on(table.createdAt),
+]);
+
 export const injectionWeeklyPlans = sqliteTable("injection_weekly_plans", {
   id: text("id").primaryKey(),
   weekLabel: text("week_label").notNull(),

@@ -22,10 +22,10 @@ export type RolePermission = {
 
 export type PermissionAction = "view" | "record" | "edit" | "approve";
 
-const permissionViews = ["dashboard", "module", "plan", "work-orders", "progress", "injection-plan", "qc-inspections", "nonconformities", "bom", "material-needs", "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "purchase", "forms", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance", "admin"] as const;
+const permissionViews = ["dashboard", "chat", "module", "plan", "work-orders", "progress", "injection-plan", "qc-inspections", "nonconformities", "bom", "material-needs", "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "purchase", "forms", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance", "admin", "backup"] as const;
 
 function defaultVisibleViews(roleTitle: string) {
-  const base = ["dashboard"];
+  const base = ["dashboard", "chat"];
   if (roleTitle.includes("مدیر تولید")) return permissionViews.filter((view) => !["forms", "module"].includes(view));
   if (/سرپرست تولید|کمک.?سرپرست تولید/.test(roleTitle)) return [...base, "module", "plan", "work-orders", "progress", "forms", "qc-inspections", "nonconformities", "bom", "material-needs", "cleanroom-requests", "transfer", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance"];
   if (roleTitle.includes("تزریق")) return [...base, "forms", "injection-plan", "qc-inspections", "warehouse", "transfer"];
@@ -141,16 +141,13 @@ export async function ensureAuthSchema() {
   await d1.prepare("UPDATE factory_users SET display_name = 'خانم سقاییان', role_title = 'کارمند اداری' WHERE id = 'usr-saghian'").run();
   await d1.prepare("UPDATE factory_users SET pin_hash = ? WHERE pin_hash = ''").bind(defaultPinHash).run();
   const roles = await d1.prepare("SELECT DISTINCT role_title as roleTitle FROM factory_users WHERE role_title <> ''").all<{ roleTitle: string }>();
-  const permissionCount = await d1.prepare("SELECT count(*) as total FROM role_permissions").first<{ total: number }>();
-  if (!Number(permissionCount?.total)) {
-    await d1.batch(roles.results.flatMap(({ roleTitle }) => permissionViews.map((viewId) => {
-      const permission = defaultPermission(roleTitle, viewId);
-      return d1.prepare(`INSERT OR IGNORE INTO role_permissions
-        (id, role_title, view_id, can_view, can_record, can_edit, can_approve)
-        VALUES (?, ?, ?, ?, ?, ?, ?)`)
-        .bind(`RPERM-${crypto.randomUUID()}`, roleTitle, viewId, permission.canView, permission.canRecord, permission.canEdit, permission.canApprove);
-    })));
-  }
+  await d1.batch(roles.results.flatMap(({ roleTitle }) => permissionViews.map((viewId) => {
+    const permission = defaultPermission(roleTitle, viewId);
+    return d1.prepare(`INSERT OR IGNORE INTO role_permissions
+      (id, role_title, view_id, can_view, can_record, can_edit, can_approve)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .bind(`RPERM-${crypto.randomUUID()}`, roleTitle, viewId, permission.canView, permission.canRecord, permission.canEdit, permission.canApprove);
+  })));
   return d1;
 }
 
