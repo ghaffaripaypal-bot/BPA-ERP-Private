@@ -31,6 +31,15 @@ async function ensureSchema() {
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_conversation_messages_conversation_created ON conversation_messages(conversation_id, created_at)"),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_conversation_messages_sender ON conversation_messages(sender_user_id, created_at)"),
   ]);
+  const columns = await d1.prepare("PRAGMA table_info(conversation_messages)").all<{ name: string }>();
+  const existing = new Set(columns.results.map((column) => column.name));
+  const additions = [
+    ["attachment_name", "ALTER TABLE conversation_messages ADD COLUMN attachment_name TEXT NOT NULL DEFAULT ''"],
+    ["attachment_type", "ALTER TABLE conversation_messages ADD COLUMN attachment_type TEXT NOT NULL DEFAULT ''"],
+    ["attachment_data", "ALTER TABLE conversation_messages ADD COLUMN attachment_data TEXT NOT NULL DEFAULT ''"],
+  ] as const;
+  const missing = additions.filter(([name]) => !existing.has(name));
+  if (missing.length) await d1.batch(missing.map(([, sql]) => d1.prepare(sql)));
   return d1;
 }
 
@@ -78,7 +87,7 @@ export async function GET(request: Request) {
     const member = await membership(d1, conversationId, user.id);
     if (!member) return Response.json({ error: "به این گفت‌وگو دسترسی ندارید." }, { status: 403 });
     const messages = await d1.prepare(`SELECT id, conversation_id as conversationId, sender_user_id as senderUserId,
-      sender_name as senderName, body, edited_at as editedAt, deleted_at as deletedAt, created_at as createdAt
+      sender_name as senderName, body, attachment_name as attachmentName, attachment_type as attachmentType, attachment_data as attachmentData, edited_at as editedAt, deleted_at as deletedAt, created_at as createdAt
       FROM conversation_messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 200`).bind(conversationId).all();
     await d1.prepare("UPDATE conversation_members SET last_read_at = CURRENT_TIMESTAMP WHERE conversation_id = ? AND user_id = ?")
       .bind(conversationId, user.id).run();
@@ -142,13 +151,18 @@ export async function POST(request: Request) {
       await requireRolePermission(user, "chat", "record");
       if (member.type === "channel" && !["owner", "admin"].includes(member.role)) return Response.json({ error: "ارسال پیام در این کانال فقط برای مدیران کانال فعال است." }, { status: 403 });
       const body = String(payload.body || "").trim();
-      if (!body) return Response.json({ error: "متن پیام خالی است." }, { status: 400 });
+      const rawAttachment = payload.attachment && typeof payload.attachment === "object" ? payload.attachment as Record<string, unknown> : null;
+      const attachmentName = String(rawAttachment?.name || "").trim().slice(0, 180);
+      const attachmentType = String(rawAttachment?.type || "").trim().slice(0, 120);
+      const attachmentData = String(rawAttachment?.data || "");
+      if (!body && !attachmentData) return Response.json({ error: "متن پیام یا پیوست لازم است." }, { status: 400 });
       if (body.length > 4000) return Response.json({ error: "پیام حداکثر ۴۰۰۰ نویسه می‌تواند باشد." }, { status: 400 });
+      if (attachmentData && (!attachmentName || !attachmentData.startsWith("data:") || attachmentData.length > 2_800_000)) return Response.json({ error: "پیوست معتبر نیست یا حجم آن از ۲ مگابایت بیشتر است." }, { status: 400 });
       const messageId = `MSG-${crypto.randomUUID()}`;
       await d1.batch([
         d1.prepare(`INSERT INTO conversation_messages
-          (id, conversation_id, sender_user_id, sender_name, body) VALUES (?, ?, ?, ?, ?)`)
-          .bind(messageId, conversationId, user.id, user.displayName, body),
+          (id, conversation_id, sender_user_id, sender_name, body, attachment_name, attachment_type, attachment_data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+          .bind(messageId, conversationId, user.id, user.displayName, body, attachmentName, attachmentType, attachmentData),
         d1.prepare("UPDATE conversations SET updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(conversationId),
       ]);
       const recipients = await d1.prepare("SELECT user_id as userId FROM conversation_members WHERE conversation_id = ? AND user_id <> ?")
@@ -173,7 +187,7 @@ export async function POST(request: Request) {
       return Response.json({ error: "عملیات گفت‌وگو معتبر نیست." }, { status: 400 });
     }
     const messages = await d1.prepare(`SELECT id, conversation_id as conversationId, sender_user_id as senderUserId,
-      sender_name as senderName, body, edited_at as editedAt, deleted_at as deletedAt, created_at as createdAt
+      sender_name as senderName, body, attachment_name as attachmentName, attachment_type as attachmentType, attachment_data as attachmentData, edited_at as editedAt, deleted_at as deletedAt, created_at as createdAt
       FROM conversation_messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 200`).bind(conversationId).all();
     await d1.prepare("UPDATE conversation_members SET last_read_at = CURRENT_TIMESTAMP WHERE conversation_id = ? AND user_id = ?").bind(conversationId, user.id).run();
     return Response.json({ messages: messages.results.reverse(), ...(await listData(d1, user.id)) });

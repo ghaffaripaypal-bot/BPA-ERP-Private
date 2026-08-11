@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as XLSX from "xlsx";
 
 type View = "dashboard" | "chat" | "ppc" | "module" | "plan" | "work-orders" | "production-dossier" | "progress" | "injection-plan" | "qc-inspections" | "nonconformities" | "bom" | "material-needs" | "warehouse" | "inventory-counts" | "cleanroom-requests" | "packaging" | "sterile-dispatch" | "transfer" | "purchase" | "forms" | "reports" | "monthly-closing" | "consumption-variance" | "lot-traceability" | "performance" | "admin" | "backup" | "profile";
@@ -49,7 +49,7 @@ type RolePermission = { roleTitle: string; viewId: string; canView: number | boo
 type ChatMode = "direct" | "group" | "channel";
 type ChatMember = { userId: string; displayName: string; roleTitle: string; role: string; lastSeenAt: string };
 type ChatConversation = { id: string; type: ChatMode; title: string; description: string; currentRole: string; lastMessage: string; lastSender: string; unreadCount: number; updatedAt: string; members: ChatMember[] };
-type ChatMessage = { id: string; conversationId: string; senderUserId: string; senderName: string; body: string; editedAt: string; deletedAt: string; createdAt: string };
+type ChatMessage = { id: string; conversationId: string; senderUserId: string; senderName: string; body: string; attachmentName: string; attachmentType: string; attachmentData: string; editedAt: string; deletedAt: string; createdAt: string };
 type BackupHistory = { id: string; action: string; fileName: string; schemaVersion: number; tableCount: number; recordCount: number; detail: string; createdByName: string; createdAt: string };
 
 type ApiToken = { id: string; label: string; prefix: string; lastUsedAt: string; createdAt: string };
@@ -160,12 +160,12 @@ type WorkflowRecord = {
   createdAt: string;
 };
 
-type NavGroup = "تولید" | "کنترل کیفیت" | "انبار و لجستیک" | "خرید و تدارکات" | "تعاریف پایه" | "گزارش‌ها" | "تنظیمات";
+type NavGroup = "داشبورد" | "گفت‌وگو" | "تولید" | "کنترل کیفیت" | "انبار و لجستیک" | "خرید و تدارکات" | "تعاریف پایه" | "گزارش‌ها" | "تنظیمات";
 const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
+  { id: "dashboard", label: "نمای کلی و کارهای من", icon: "⌂", group: "داشبورد" },
+  { id: "chat", label: "گفت‌وگوی سازمانی", icon: "◌", group: "گفت‌وگو" },
   { id: "plan", label: "برنامه تولید ماهانه", icon: "▦", group: "تولید" },
   { id: "ppc", label: "مرکز برنامه‌ریزی PPC", icon: "◎", group: "تولید" },
-  { id: "dashboard", label: "داشبورد و کارهای من", icon: "⌂", group: "تولید" },
-  { id: "chat", label: "گفت‌وگوی سازمانی", icon: "◌", group: "تولید" },
   { id: "work-orders", label: "دستور تولید روزانه", icon: "☷", group: "تولید" },
   { id: "production-dossier", label: "پرونده تولید", icon: "◉", group: "تولید" },
   { id: "progress", label: "پیشرفت برنامه", icon: "◔", group: "تولید" },
@@ -190,6 +190,7 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
   { id: "performance", label: "عملکرد پرسنل", icon: "◷", group: "گزارش‌ها" },
   { id: "admin", label: "کاربران، دسترسی و سامانه", icon: "⚙", group: "تنظیمات" },
   { id: "backup", label: "پشتیبان‌گیری و بازیابی", icon: "⇩", group: "تنظیمات" },
+  { id: "profile", label: "پروفایل من", icon: "◉", group: "تنظیمات" },
 ];
 
 function roleVisibleViews(roleTitle: string): Set<View> {
@@ -2411,6 +2412,8 @@ function ChatView({ currentUser, users, initialMode }: { currentUser: FactoryUse
   const [selectedMembers, setSelectedMembers] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [attachment, setAttachment] = useState<{ name: string; type: string; data: string } | null>(null);
+  const attachmentInputRef = useRef<HTMLInputElement>(null);
   const labels: Record<ChatMode, string> = { direct: "چت شخصی", group: "گروه‌ها", channel: "کانال‌ها" };
   const filtered = conversations.filter((item) => item.type === mode && (!search.trim() || conversationTitle(item).includes(search.trim())));
   const selected = conversations.find((item) => item.id === selectedId);
@@ -2468,9 +2471,17 @@ function ChatView({ currentUser, users, initialMode }: { currentUser: FactoryUse
     finally { setSaving(false); }
   };
 
+  const chooseAttachment = (file?: File) => {
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) { setError("حجم پیوست حداکثر ۲ مگابایت است."); return; }
+    const reader = new FileReader();
+    reader.onload = () => setAttachment({ name: file.name.slice(0, 180), type: file.type || "application/octet-stream", data: String(reader.result || "") });
+    reader.onerror = () => setError("خواندن فایل انجام نشد.");
+    reader.readAsDataURL(file);
+  };
   const send = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault(); if (!selectedId || !draft.trim()) return;
-    if (await post({ action: "send", conversationId: selectedId, body: draft })) { setDraft(""); await loadMessages(selectedId, true); }
+    event.preventDefault(); if (!selectedId || (!draft.trim() && !attachment)) return;
+    if (await post({ action: "send", conversationId: selectedId, body: draft, attachment })) { setDraft(""); setAttachment(null); if (attachmentInputRef.current) attachmentInputRef.current.value = ""; await loadMessages(selectedId, true); }
   };
   const createDirect = async (userId: string) => {
     if (!userId) return; if (await post({ action: "create-direct", otherUserId: userId })) setShowCreate(false);
@@ -2495,7 +2506,7 @@ function ChatView({ currentUser, users, initialMode }: { currentUser: FactoryUse
     {showCreate && <article className="panel chat-create-panel">{mode === "direct" ? <div className="fields two"><label>انتخاب همکار<select defaultValue="" onChange={(event) => void createDirect(event.target.value)}><option value="">نام همکار را انتخاب کنید</option>{availableUsers.filter((user) => user.id !== currentUser.id).map((user) => <option value={user.id} key={user.id}>{user.displayName} · {user.roleTitle}</option>)}</select></label><div className="chat-create-help"><b>چت شخصی</b><span>اگر قبلاً گفت‌وگویی وجود داشته باشد، همان سابقه باز می‌شود.</span></div></div> : <form onSubmit={createSpace}><div className="fields two"><label>نام {mode === "group" ? "گروه" : "کانال"}<input value={spaceTitle} onChange={(event) => setSpaceTitle(event.target.value)} required /></label><label>توضیحات<input value={spaceDescription} onChange={(event) => setSpaceDescription(event.target.value)} /></label></div><div className="chat-member-picker"><b>اعضا</b>{availableUsers.filter((user) => user.id !== currentUser.id).map((user) => <label key={user.id}><input type="checkbox" checked={selectedMembers.includes(user.id)} onChange={(event) => setSelectedMembers((current) => event.target.checked ? [...current, user.id] : current.filter((id) => id !== user.id))} /><span>{user.displayName}<small>{user.roleTitle}</small></span></label>)}</div><div className="form-actions"><button className="primary" disabled={saving}>ساخت {mode === "group" ? "گروه" : "کانال"}</button></div></form>}</article>}
     {error && <div className="form-error">{error}</div>}
     <div className="chat-layout panel"><aside className="chat-list"><label className="chat-search">جست‌وجو<input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="نام یا عنوان…" /></label><div>{filtered.length ? filtered.map((conversation) => <button type="button" className={selectedId === conversation.id ? "active" : ""} key={conversation.id} onClick={() => setSelectedId(conversation.id)}><span className="chat-avatar">{conversationTitle(conversation).slice(0, 1)}</span><span><b>{conversationTitle(conversation)}</b><small>{conversation.type === "direct" ? directLastSeen(conversation) : conversation.lastSender ? `${conversation.lastSender}: ${conversation.lastMessage || "پیام حذف‌شده"}` : conversation.description || "هنوز پیامی ثبت نشده"}</small></span>{Number(conversation.unreadCount) > 0 && <i>{formatNumber(conversation.unreadCount)}</i>}</button>) : <p className="chat-empty">در این بخش گفت‌وگویی ندارید.</p>}</div></aside>
-      <div className="chat-room">{selected ? <><header><div><span className="chat-avatar large">{conversationTitle(selected).slice(0, 1)}</span><span><b>{conversationTitle(selected)}</b><small>{selected.type === "direct" ? directLastSeen(selected) : `${formatNumber(selected.members.length)} عضو · ${selected.type === "channel" ? "کانال اطلاع‌رسانی" : "گروه کاری"}`}</small></span></div><button type="button" className="secondary" onClick={() => void loadMessages(selected.id)}>به‌روزرسانی</button></header><div className="chat-messages">{messages.length ? messages.map((message) => <div className={`chat-bubble ${message.senderUserId === currentUser.id ? "mine" : ""} ${message.deletedAt ? "deleted" : ""}`} key={message.id}><div><b>{message.senderName}</b><time>{normalizeJalaliDate(message.createdAt)}</time></div><p>{message.deletedAt ? "این پیام حذف شده است." : message.body}</p>{message.editedAt && !message.deletedAt && <small>ویرایش‌شده</small>}{message.senderUserId === currentUser.id && !message.deletedAt && <span className="chat-message-actions"><button type="button" onClick={() => void editMessage(message)}>ویرایش</button><button type="button" onClick={() => void deleteMessage(message)}>حذف</button></span>}</div>) : <div className="chat-welcome"><b>شروع گفت‌وگو</b><span>اولین پیام را برای این {selected.type === "channel" ? "کانال" : "گفت‌وگو"} ارسال کنید.</span></div>}</div><form className="chat-compose" onSubmit={send}><textarea value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={selected.type === "channel" && !["owner", "admin"].includes(selected.currentRole) ? "این کانال فقط برای مطالعه است." : "پیام خود را بنویسید…"} disabled={selected.type === "channel" && !["owner", "admin"].includes(selected.currentRole)} /><button className="primary" disabled={saving || !draft.trim() || (selected.type === "channel" && !["owner", "admin"].includes(selected.currentRole))}>ارسال</button></form></> : <div className="chat-welcome"><b>{labels[mode]}</b><span>یک گفت‌وگو را انتخاب یا مورد جدید ایجاد کنید.</span></div>}</div>
+      <div className="chat-room">{selected ? <><header><div><span className="chat-avatar large">{conversationTitle(selected).slice(0, 1)}</span><span><b>{conversationTitle(selected)}</b><small>{selected.type === "direct" ? directLastSeen(selected) : `${formatNumber(selected.members.length)} عضو · ${selected.type === "channel" ? "کانال اطلاع‌رسانی" : "گروه کاری"}`}</small></span></div><button type="button" className="secondary" onClick={() => void loadMessages(selected.id)}>به‌روزرسانی</button></header><div className="chat-messages">{messages.length ? messages.map((message) => <div className={`chat-bubble ${message.senderUserId === currentUser.id ? "mine" : ""} ${message.deletedAt ? "deleted" : ""}`} key={message.id}><div><b>{message.senderName}</b><time>{normalizeJalaliDate(message.createdAt)}</time></div><p>{message.deletedAt ? "این پیام حذف شده است." : message.body}</p>{!message.deletedAt && message.attachmentData && <a className="chat-attachment" href={message.attachmentData} download={message.attachmentName || "پیوست"}>📎 {message.attachmentName || "دانلود پیوست"}</a>}{message.editedAt && !message.deletedAt && <small>ویرایش‌شده</small>}{message.senderUserId === currentUser.id && !message.deletedAt && <span className="chat-message-actions"><button type="button" onClick={() => void editMessage(message)}>ویرایش</button><button type="button" onClick={() => void deleteMessage(message)}>حذف</button></span>}</div>) : <div className="chat-welcome"><b>شروع گفت‌وگو</b><span>اولین پیام را برای این {selected.type === "channel" ? "کانال" : "گفت‌وگو"} ارسال کنید.</span></div>}</div><form className="chat-compose" onSubmit={send}><textarea value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={selected.type === "channel" && !["owner", "admin"].includes(selected.currentRole) ? "این کانال فقط برای مطالعه است." : "پیام خود را بنویسید…"} disabled={selected.type === "channel" && !["owner", "admin"].includes(selected.currentRole)} /><input ref={attachmentInputRef} className="chat-file-input" type="file" onChange={(event) => chooseAttachment(event.target.files?.[0])} disabled={selected.type === "channel" && !["owner", "admin"].includes(selected.currentRole)} /><button type="button" className="chat-attachment-button" onClick={() => attachmentInputRef.current?.click()} disabled={selected.type === "channel" && !["owner", "admin"].includes(selected.currentRole)} title="پیوست فایل">📎</button>{attachment && <span className="chat-attachment-preview">📎 {attachment.name}<button type="button" onClick={() => { setAttachment(null); if (attachmentInputRef.current) attachmentInputRef.current.value = ""; }}>×</button></span>}<button className="primary" disabled={saving || (!draft.trim() && !attachment) || (selected.type === "channel" && !["owner", "admin"].includes(selected.currentRole))}>ارسال</button></form></> : <div className="chat-welcome"><b>{labels[mode]}</b><span>یک گفت‌وگو را انتخاب یا مورد جدید ایجاد کنید.</span></div>}</div>
     </div></section>;
 }
 
@@ -2732,7 +2743,7 @@ export default function Home() {
   const visibleNavItems = navItems
     .filter((item) => allowedViews.has(item.id) && (item.id !== "module" || canRecordModule) && (item.id !== "forms" || canUseForms) && (item.id !== "performance" || canReviewPerformance) && (item.id !== "admin" || isManager))
     .map((item) => item.id === "forms" ? { ...item, label: roleFormLabel } : item);
-  const navGroups: NavGroup[] = ["تولید", "کنترل کیفیت", "انبار و لجستیک", "خرید و تدارکات", "تعاریف پایه", "گزارش‌ها", "تنظیمات"];
+  const navGroups: NavGroup[] = ["داشبورد", "گفت‌وگو", "تولید", "کنترل کیفیت", "انبار و لجستیک", "خرید و تدارکات", "تعاریف پایه", "گزارش‌ها", "تنظیمات"];
   const sidebarGroups = navGroups.map((title) => ({ title, items: visibleNavItems.filter((item) => item.group === title) })).filter((group) => group.items.length > 0);
   const isGroupCollapsed = (title: string) => collapsedGroups[title] !== false;
   const toggleSidebarGroup = (title: string) => setCollapsedGroups((current) => ({ ...current, [title]: !(current[title] !== false) }));
@@ -2817,7 +2828,7 @@ export default function Home() {
             </div>
             {activeView === "reports" && <button type="button" className="header-report no-print" onClick={() => window.print()}>ذخیره PDF <span>⇩</span></button>}
             {allowedViews.has("reports") && <button type="button" aria-label="بازکردن گزارش‌ها" className="header-report" onClick={() => setView("reports")}>گزارش‌ها <span>↗</span></button>}
-            <button type="button" className="user-card user-card-button" onClick={() => setView("profile")} aria-label="بازکردن پروفایل"><span>{currentUser.displayName.slice(0, 1)}</span><div><b>{currentUser.displayName}</b><small>{currentUser.roleTitle}</small></div></button>
+            <button type="button" className="user-card user-card-button" onClick={() => { setNotificationsOpen(false); setView("profile"); }} aria-label="بازکردن پروفایل"><span>{currentUser.displayName.slice(0, 1)}</span><div><b>{currentUser.displayName}</b><small>{currentUser.roleTitle}</small></div></button>
           </div>
         </header>
         <div className="content">{content}</div>
