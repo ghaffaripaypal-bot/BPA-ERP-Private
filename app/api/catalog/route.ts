@@ -52,14 +52,24 @@ async function ensureSchema() {
         await d1.batch(source.lines.map(([section, itemName, itemCode, quantity], index) => d1.prepare("INSERT INTO bom_lines (id, bom_revision_id, section, item_name, item_code, quantity, unit) VALUES (?, ?, ?, ?, ?, ?, '')").bind(`LINE-${source.code}-${index + 1}`, revisionId, section, itemName, itemCode, quantity)));
       }
     }
-  }
-  for (const product of pendingMasterProducts) {
-    await d1.prepare(`INSERT OR IGNORE INTO products
-      (id, code, name, family, variant, bom_status, created_by_user_id)
-      VALUES (?, ?, ?, ?, ?, 'needs_source', 'system')`)
-      .bind(`PRD-${product.code}`, product.code, product.name, product.family, product.variant).run();
+    for (const product of pendingMasterProducts) {
+      await d1.prepare(`INSERT OR IGNORE INTO products
+        (id, code, name, family, variant, bom_status, created_by_user_id)
+        VALUES (?, ?, ?, ?, ?, 'needs_source', 'system')`)
+        .bind(`PRD-${product.code}`, product.code, product.name, product.family, product.variant).run();
+    }
   }
   return d1;
+}
+
+async function countProductReferences(d1: D1Database, productName: string) {
+  const candidates = ["production_plans", "production_orders", "workflow_records", "qc_inspections"];
+  const schema = await d1.prepare(`SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN (${candidates.map(() => "?").join(",")})`).bind(...candidates).all<{ name: string }>();
+  const existingTables = new Set(schema.results.map((row) => row.name));
+  const checks = candidates.filter((table) => existingTables.has(table)).map((table) => d1.prepare(`SELECT COUNT(*) as total FROM ${table} WHERE product_name = ?`).bind(productName));
+  if (!checks.length) return 0;
+  const results = await d1.batch(checks);
+  return results.reduce((sum, result) => sum + Number((result.results?.[0] as { total?: number } | undefined)?.total || 0), 0);
 }
 
 async function readCatalog(d1: D1Database) {
@@ -87,6 +97,8 @@ export async function POST(request: Request) {
     if (action === "create-product") {
       const code = asText(payload, "code").toUpperCase().replace(/[^A-Z0-9-]/g, ""); const name = asText(payload, "name");
       if (!code || !name) return Response.json({ error: "کد و نام محصول الزامی است." }, { status: 400 });
+      const duplicate = await d1.prepare("SELECT id FROM products WHERE code = ? OR name = ? LIMIT 1").bind(code, name).first<{ id: string }>();
+      if (duplicate) return Response.json({ error: "محصولی با این کد یا نام قبلاً ثبت شده است." }, { status: 409 });
       await d1.prepare("INSERT INTO products (id, code, name, family, variant, bom_status, created_by_user_id) VALUES (?, ?, ?, ?, ?, 'needs_source', ?)").bind(`PRD-${crypto.randomUUID().slice(0, 8)}`, code, name, asText(payload, "family") || "تروکار", asText(payload, "variant"), user.id).run();
     } else if (action === "create-revision") {
       const productId = asText(payload, "productId"); if (!productId) return Response.json({ error: "محصول را انتخاب کنید." }, { status: 400 });
@@ -130,13 +142,7 @@ export async function POST(request: Request) {
       if (!productId) return Response.json({ error: "محصول مشخص نیست." }, { status: 400 });
       const product = await d1.prepare("SELECT name FROM products WHERE id = ?").bind(productId).first<{ name: string }>();
       if (!product) return Response.json({ error: "محصول پیدا نشد." }, { status: 404 });
-      const references = await d1.batch([
-        d1.prepare("SELECT COUNT(*) as total FROM production_plans WHERE product_name = ?").bind(product.name),
-        d1.prepare("SELECT COUNT(*) as total FROM production_orders WHERE product_name = ?").bind(product.name),
-        d1.prepare("SELECT COUNT(*) as total FROM workflow_records WHERE product_name = ?").bind(product.name),
-        d1.prepare("SELECT COUNT(*) as total FROM qc_inspections WHERE product_name = ?").bind(product.name),
-      ]);
-      const used = references.reduce((sum, result) => sum + Number((result.results?.[0] as { total?: number } | undefined)?.total || 0), 0);
+      const used = await countProductReferences(d1, product.name);
       if (used) return Response.json({ error: "این محصول سابقه عملیاتی دارد و قابل حذف دائمی نیست؛ آن را غیرفعال کنید." }, { status: 409 });
       await d1.batch([
         d1.prepare("DELETE FROM bom_lines WHERE bom_revision_id IN (SELECT id FROM bom_revisions WHERE product_id = ?)").bind(productId),
@@ -168,5 +174,9 @@ export async function POST(request: Request) {
     };
     await writeAudit(user, { area: "catalog", action, entityType, entityId, summary: summaries[action] || "تعاریف کالا تغییر کرد", after: payload });
     return Response.json(await readCatalog(d1), { status: 201 });
-  } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "ذخیره کاتالوگ انجام نشد." }, { status: 500 }); }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "ذخیره کاتالوگ انجام نشد.";
+    const status = message === "AUTH_REQUIRED" ? 401 : message.includes("دسترسی") || message.includes("PERMISSION") ? 403 : 500;
+    return Response.json({ error: message }, { status });
+  }
 }

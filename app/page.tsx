@@ -3,7 +3,7 @@
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 
-type View = "dashboard" | "chat" | "module" | "plan" | "work-orders" | "progress" | "injection-plan" | "qc-inspections" | "nonconformities" | "bom" | "material-needs" | "warehouse" | "inventory-counts" | "cleanroom-requests" | "packaging" | "sterile-dispatch" | "transfer" | "purchase" | "forms" | "reports" | "monthly-closing" | "consumption-variance" | "lot-traceability" | "performance" | "admin" | "backup" | "profile";
+type View = "dashboard" | "chat" | "module" | "plan" | "work-orders" | "production-dossier" | "progress" | "injection-plan" | "qc-inspections" | "nonconformities" | "bom" | "material-needs" | "warehouse" | "inventory-counts" | "cleanroom-requests" | "packaging" | "sterile-dispatch" | "transfer" | "purchase" | "forms" | "reports" | "monthly-closing" | "consumption-variance" | "lot-traceability" | "performance" | "admin" | "backup" | "profile";
 
 type ModuleRecord = {
   id: string;
@@ -159,12 +159,13 @@ type WorkflowRecord = {
   createdAt: string;
 };
 
-type NavGroup = "خانه" | "ارتباطات" | "تولید" | "کنترل کیفیت" | "انبار و لجستیک" | "خرید و تعاریف" | "گزارش‌ها" | "تنظیمات";
+type NavGroup = "خانه" | "ارتباطات" | "تولید" | "کنترل کیفیت" | "انبار و لجستیک" | "خرید و تدارکات" | "تعاریف پایه" | "گزارش‌ها" | "تنظیمات";
 const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
   { id: "dashboard", label: "داشبورد و کارهای من", icon: "⌂", group: "خانه" },
   { id: "chat", label: "گفت‌وگوی سازمانی", icon: "◌", group: "ارتباطات" },
   { id: "plan", label: "برنامه تولید ماهانه", icon: "▦", group: "تولید" },
   { id: "work-orders", label: "دستور تولید روزانه", icon: "☷", group: "تولید" },
+  { id: "production-dossier", label: "پرونده تولید", icon: "◉", group: "تولید" },
   { id: "progress", label: "پیشرفت برنامه", icon: "◔", group: "تولید" },
   { id: "injection-plan", label: "برنامه و مواد تزریق", icon: "◫", group: "تولید" },
   { id: "forms", label: "ثبت روزانه واحد", icon: "□", group: "تولید" },
@@ -177,9 +178,9 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
   { id: "packaging", label: "بسته‌بندی و محصول نهایی", icon: "▤", group: "انبار و لجستیک" },
   { id: "sterile-dispatch", label: "خروج کارخانه برای استریل", icon: "↗", group: "انبار و لجستیک" },
   { id: "transfer", label: "انتقال بین انبارها", icon: "⇄", group: "انبار و لجستیک" },
-  { id: "purchase", label: "درخواست و پیگیری خرید", icon: "▤", group: "خرید و تعاریف" },
-  { id: "bom", label: "محصولات و BOM", icon: "⌘", group: "خرید و تعاریف" },
-  { id: "material-needs", label: "کسری مواد و پیشنهاد خرید", icon: "!", group: "خرید و تعاریف" },
+  { id: "purchase", label: "درخواست و پیگیری خرید", icon: "▤", group: "خرید و تدارکات" },
+  { id: "material-needs", label: "کسری مواد و پیشنهاد خرید", icon: "!", group: "خرید و تدارکات" },
+  { id: "bom", label: "محصولات و BOM", icon: "⌘", group: "تعاریف پایه" },
   { id: "reports", label: "گزارش‌های مدیریتی", icon: "↗", group: "گزارش‌ها" },
   { id: "monthly-closing", label: "بستن ماه و مغایرت", icon: "✓", group: "گزارش‌ها" },
   { id: "consumption-variance", label: "انحراف مصرف از BOM", icon: "≠", group: "گزارش‌ها" },
@@ -189,27 +190,10 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
   { id: "backup", label: "پشتیبان‌گیری و بازیابی", icon: "⇩", group: "تنظیمات" },
 ];
 
-const navSectionByView: Partial<Record<View, string>> = {
-  dashboard: "نمای کلی",
-  chat: "پیام‌ها و همکاری",
-  plan: "برنامه‌ریزی تولید", "work-orders": "برنامه‌ریزی تولید", progress: "برنامه‌ریزی تولید",
-  "injection-plan": "واحد تزریق",
-  "qc-inspections": "بازرسی‌ها", nonconformities: "عدم انطباق",
-  forms: "ثبت روزانه", module: "ثبت روزانه",
-  warehouse: "موجودی و گردش", "inventory-counts": "موجودی و گردش", transfer: "موجودی و گردش",
-  "cleanroom-requests": "کلین‌روم و مونتاژ", packaging: "کلین‌روم و مونتاژ", "sterile-dispatch": "کلین‌روم و مونتاژ",
-  bom: "تعاریف کالا و محصول", "material-needs": "تعاریف کالا و محصول",
-  purchase: "خرید و تدارکات",
-  reports: "گزارش‌های مدیریتی", "monthly-closing": "گزارش‌های مدیریتی", "consumption-variance": "گزارش‌های مدیریتی",
-  "lot-traceability": "ردیابی و ممیزی", performance: "ردیابی و ممیزی",
-  admin: "مدیریت سامانه",
-  backup: "نگهداری و ایمنی داده",
-};
-
 function roleVisibleViews(roleTitle: string): Set<View> {
   const base: View[] = ["dashboard", "chat"];
   if (roleTitle.includes("مدیر تولید")) return new Set([...navItems.map((item) => item.id), "profile"].filter((view) => !["forms", "module"].includes(view)) as View[]);
-  if (/سرپرست تولید|کمک.?سرپرست تولید/.test(roleTitle)) return new Set([...base, "module", "plan", "work-orders", "progress", "forms", "qc-inspections", "nonconformities", "bom", "material-needs", "cleanroom-requests", "transfer", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance", "profile"]);
+  if (/سرپرست تولید|کمک.?سرپرست تولید/.test(roleTitle)) return new Set([...base, "module", "plan", "work-orders", "production-dossier", "progress", "forms", "qc-inspections", "nonconformities", "bom", "material-needs", "cleanroom-requests", "transfer", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance", "profile"]);
   if (roleTitle.includes("تزریق")) return new Set([...base, "injection-plan", "forms", "nonconformities", "profile"]);
   if (roleTitle.includes("QC")) return new Set([...base, "forms", "qc-inspections", "nonconformities", "transfer", "profile"]);
   if (roleTitle.includes("سرپرست انبارها")) return new Set([...base, "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "material-needs", "consumption-variance", "purchase", "profile"]);
@@ -222,6 +206,10 @@ function roleVisibleViews(roleTitle: string): Set<View> {
 function userVisibleViews(user: FactoryUser): Set<View> {
   if (user.permissions?.length) return new Set(user.permissions.filter((permission) => Boolean(permission.canView)).map((permission) => permission.viewId as View));
   return roleVisibleViews(user.roleTitle);
+}
+
+function WorkspaceSubnav({ label, items, active, onChange }: { label: string; items: Array<{ id: string; label: string }>; active: string; onChange: (id: string) => void }) {
+  return <div className="workspace-subnav no-print" role="tablist" aria-label={label}>{items.map((item) => <button type="button" role="tab" aria-selected={active === item.id} className={active === item.id ? "active" : ""} key={item.id} onClick={() => onChange(item.id)}>{item.label}</button>)}</div>;
 }
 
 function userCan(user: FactoryUser, viewId: View, action: "record" | "edit" | "approve") {
@@ -1755,6 +1743,7 @@ function UserAdminView({ users, products, currentUser, onChanged, onCatalogChang
   const createRole = async () => { const roleTitle = newRoleName.trim(); if (!roleTitle) return; setSaving(true); setError(""); try { const response = await fetch("/api/admin/roles", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ roleTitle, permissions: [] }) }); const data = await response.json() as { roles?: string[]; permissions?: RolePermission[]; error?: string }; if (!response.ok) throw new Error(data.error || "تعریف نقش انجام نشد."); setRoles(data.roles ?? []); setPermissions(data.permissions ?? []); setSelectedRole(roleTitle); setNewRoleName(""); setMessage(`نقش «${roleTitle}» تعریف شد؛ اکنون دسترسی‌های آن را تنظیم کنید.`); } catch (e) { setError(e instanceof Error ? e.message : "تعریف نقش انجام نشد."); } finally { setSaving(false); } };
   const createProduct = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); setSaving(true); setError(""); const form = new FormData(event.currentTarget); try { const response = await fetch("/api/catalog", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create-product", code: form.get("code"), name: form.get("name"), family: form.get("family"), variant: form.get("variant") }) }); const data = await response.json() as { error?: string }; if (!response.ok) throw new Error(data.error || "افزودن محصول انجام نشد."); event.currentTarget.reset(); await onCatalogChanged(); setMessage("محصول جدید اضافه شد و اکنون می‌توانید BOM آن را تعریف کنید."); } catch (e) { setError(e instanceof Error ? e.message : "افزودن محصول انجام نشد."); } finally { setSaving(false); } };
   const changeProductStatus = async (product: CatalogProduct, restore: boolean) => { if (!restore && !window.confirm(`محصول «${product.name}» از فهرست فعال حذف شود؟ سوابق و BOM آن پاک نمی‌شود.`)) return; setSaving(true); setError(""); try { const response = await fetch("/api/catalog", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: restore ? "restore-product" : "deactivate-product", productId: product.id }) }); const data = await response.json() as { error?: string }; if (!response.ok) throw new Error(data.error || "تغییر وضعیت محصول انجام نشد."); await onCatalogChanged(); setMessage(restore ? "محصول به فهرست فعال برگشت." : "محصول از فهرست فعال حذف شد؛ سوابق آن محفوظ است."); } catch (e) { setError(e instanceof Error ? e.message : "تغییر وضعیت محصول انجام نشد."); } finally { setSaving(false); } };
+  const deleteProduct = async (product: CatalogProduct) => { if (!window.confirm(`محصول «${product.name}» و BOMهای بدون سابقه آن برای همیشه حذف شود؟`)) return; setSaving(true); setError(""); try { const response = await fetch("/api/catalog", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "delete-product", productId: product.id }) }); const data = await response.json() as { error?: string }; if (!response.ok) throw new Error(data.error || "حذف کامل محصول انجام نشد."); await onCatalogChanged(); setMessage("محصول و BOMهای بدون سابقه آن به‌طور کامل حذف شد."); } catch (e) { setError(e instanceof Error ? e.message : "حذف کامل محصول انجام نشد."); } finally { setSaving(false); } };
   const loadAudit = async () => { const response = await fetch("/api/audit-log", { cache: "no-store" }); const data = await response.json() as { events?: AuditEvent[]; error?: string }; if (!response.ok) { setError(data.error || "دریافت تاریخچه انجام نشد."); return; } setAuditEvents(data.events || []); };
   const loadMaintenance = async () => { const response = await fetch("/api/admin/system-maintenance", { cache: "no-store" }); const data = await response.json() as { counts?: MaintenanceCount[]; error?: string }; if (!response.ok) { setError(data.error || "بررسی داده‌های تست انجام نشد."); return; } setMaintenanceCounts(data.counts || []); };
   const downloadBackup = async () => {
@@ -1779,7 +1768,7 @@ function UserAdminView({ users, products, currentUser, onChanged, onCatalogChang
       <div className="permission-legend"><span>منو / زیرمنو</span><span>مشاهده</span><span>ثبت</span><span>ویرایش</span><span>تأیید</span></div>
       {navGroups.map((group) => { const groupItems = navItems.filter((item) => item.group === group); const allChecked = groupItems.every((item) => Boolean(rolePermissions.find((permission) => permission.viewId === item.id)?.canView)); return <div className="permission-group" key={group}><div className="permission-group-head"><label><input type="checkbox" checked={allChecked} onChange={(event) => toggleGroup(group, event.target.checked)} /> <b>{group}</b></label><small>انتخاب همه زیرمنوها</small></div>{groupItems.map((item) => { const permission = rolePermissions.find((row) => row.viewId === item.id)!; return <div className="permission-row" key={item.id}><span>{item.icon} {item.label}</span>{(["canView", "canRecord", "canEdit", "canApprove"] as const).map((field) => <label key={field}><input type="checkbox" checked={Boolean(permission[field])} disabled={selectedRole.includes("مدیر تولید") && field === "canView" && (item.id === "dashboard" || item.id === "admin")} onChange={(event) => setPermission(item.id, field, event.target.checked)} /></label>)}</div>; })}</div>; })}
       <div className="form-actions"><button type="button" className="primary" disabled={saving || !selectedRole} onClick={() => void savePermissions()}>{saving ? "در حال ذخیره…" : "ذخیره سطح دسترسی نقش"}</button></div></article>}
-    {adminTab === "products" && <article className="panel product-admin-panel"><div className="panel-head"><div><h3>مدیریت محصولات</h3><p>افزودن محصول جدید یا حذف ایمن از فهرست فعال؛ سوابق تولید و BOM پاک نمی‌شوند.</p></div><span className="badge green">{formatNumber(products.filter((product) => product.isActive).length)} محصول فعال</span></div><form className="fields four" onSubmit={createProduct}><label>کد محصول<input name="code" dir="ltr" placeholder="BPD-10" required /></label><label>نام محصول<input name="name" placeholder="تروکار 10D" required /></label><label>خانواده<input name="family" placeholder="تروکار" required /></label><label>مدل / واریانت<input name="variant" placeholder="Dual" /></label><div className="form-actions full-field"><button className="primary" disabled={saving}>＋ افزودن محصول</button></div></form><div className="responsive-table"><table><thead><tr><th>کد</th><th>محصول</th><th>خانواده / مدل</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>{products.map((product) => <tr key={product.id}><td><b>{product.code}</b></td><td>{product.name}</td><td>{product.family}<small className="table-subline">{product.variant || "—"}</small></td><td><span className={`status ${product.isActive ? "done" : "pending"}`}>{product.isActive ? "فعال" : "حذف‌شده از فهرست"}</span></td><td>{product.isActive ? <button type="button" className="row-delete" onClick={() => void changeProductStatus(product, false)}>حذف از فهرست</button> : <button type="button" className="row-edit" onClick={() => void changeProductStatus(product, true)}>بازگردانی</button>}</td></tr>)}</tbody></table></div></article>}
+    {adminTab === "products" && <article className="panel product-admin-panel"><div className="panel-head"><div><h3>مدیریت محصولات</h3><p>محصول دارای سابقه را غیرفعال کنید؛ حذف کامل فقط برای محصول و BOM بدون سابقه عملیاتی مجاز است.</p></div><span className="badge green">{formatNumber(products.filter((product) => product.isActive).length)} محصول فعال</span></div><form className="fields four" onSubmit={createProduct}><label>کد محصول<input name="code" dir="ltr" placeholder="BPD-10" required /></label><label>نام محصول<input name="name" placeholder="تروکار 10D" required /></label><label>خانواده<input name="family" placeholder="تروکار" required /></label><label>مدل / واریانت<input name="variant" placeholder="Dual" /></label><div className="form-actions full-field"><button className="primary" disabled={saving}>＋ افزودن محصول</button></div></form><div className="responsive-table"><table><thead><tr><th>کد</th><th>محصول</th><th>خانواده / مدل</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>{products.map((product) => <tr key={product.id}><td><b>{product.code}</b></td><td>{product.name}</td><td>{product.family}<small className="table-subline">{product.variant || "—"}</small></td><td><span className={`status ${product.isActive ? "done" : "pending"}`}>{product.isActive ? "فعال" : "غیرفعال"}</span></td><td><span className="row-actions">{product.isActive ? <button type="button" className="row-edit" onClick={() => void changeProductStatus(product, false)}>غیرفعال‌کردن</button> : <button type="button" className="row-edit" onClick={() => void changeProductStatus(product, true)}>بازگردانی</button>}<button type="button" className="row-delete" onClick={() => void deleteProduct(product)}>حذف کامل</button></span></td></tr>)}</tbody></table></div></article>}
     {adminTab === "users" && <><form key={selected?.id || "new-user"} className="panel user-admin-form" onSubmit={submit}><div className="panel-head"><div><h3>{selected ? `ویرایش ${selected.displayName}` : "تعریف کاربر جدید"}</h3><p>برای کاربر جدید PIN اولیه الزامی است و کاربر در اولین ورود باید آن را تغییر دهد.</p></div></div><div className="fields four"><label>نام و نام خانوادگی<input name="displayName" defaultValue={selected?.displayName || ""} required /></label><label>نام کاربری انگلیسی<input name="username" defaultValue={selected?.username || ""} required /></label><label>نقش<select name="roleTitle" defaultValue={selected?.roleTitle || "کارمند اداری"}>{(roles.length ? roles : ["مدیر تولید", "سرپرست تولید", "سرپرست تزریق", "سرپرست QC", "مسئول QC", "سرپرست انبارها", "مسئول انبار کلین‌روم", "مسئول واحد بسته‌بندی", "کمک‌سرپرست تولید", "کارمند اداری"]).map((role) => <option key={role}>{role}</option>)}</select></label><label>PIN جدید<input name="newPin" type="password" minLength={6} required={!selected} placeholder={selected ? "بدون تغییر" : "حداقل ۶ رقم"} /></label></div><div className="fields two"><label>ایمیل<input name="email" type="email" defaultValue={selected?.email || ""} /></label><label><span>وضعیت حساب</span><span className="checkbox-line"><input name="isActive" type="checkbox" defaultChecked={selected ? Boolean(selected.isActive) : true} /> فعال</span></label></div><div className="form-actions"><button className="primary" disabled={saving}>{saving ? "در حال ذخیره…" : "ذخیره کاربر"}</button></div></form><article className="panel table-panel"><div className="panel-head"><div><h3>فهرست کاربران</h3><p>برای ویرایش، روی دکمه همان ردیف بزنید.</p></div></div><div className="responsive-table"><table><thead><tr><th>نام</th><th>نام کاربری</th><th>نقش</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>{users.map((user) => <tr key={user.id}><td><b>{user.displayName}</b></td><td>{user.username}</td><td>{user.roleTitle}</td><td><span className={`status ${user.isActive ? "done" : "pending"}`}>{user.isActive ? "فعال" : "غیرفعال"}</span></td><td><button type="button" className="row-edit" onClick={() => { setSelected(user); setError(""); }}>ویرایش</button></td></tr>)}</tbody></table></div></article></>}
     {adminTab === "audit" && <article className="panel table-panel"><div className="panel-head"><div><h3>تاریخچه ممیزی سراسری</h3><p>تغییرات کاربران، دسترسی‌ها، انبار، کالا، BOM، قالب‌های QC و عملیات آماده‌سازی با کاربر و زمان ثبت می‌شوند.</p></div><button type="button" className="secondary" onClick={() => void loadAudit()}>به‌روزرسانی</button></div><div className="responsive-table"><table><thead><tr><th>تاریخ و ساعت</th><th>بخش</th><th>عملیات</th><th>شرح</th><th>کاربر</th><th>شناسه</th></tr></thead><tbody>{auditEvents.length ? auditEvents.map((event) => <tr key={event.id}><td>{normalizeJalaliDate(event.createdAt)}</td><td>{event.area}</td><td>{event.action}</td><td><b>{event.summary}</b></td><td>{event.createdByName}</td><td>{event.entityId || "—"}</td></tr>) : <tr><td colSpan={6} className="empty-cell">از این نسخه به بعد تغییرات اصلی سامانه در این بخش ثبت می‌شوند.</td></tr>}</tbody></table></div></article>}
     {adminTab === "maintenance" && <article className="panel maintenance-panel"><div className="panel-head"><div><h3>آماده‌سازی برای شروع واقعی</h3><p>ابتدا فایل پشتیبان JSON دانلود می‌شود؛ سپس با مجوز ۳۰ دقیقه‌ای فقط تراکنش‌های تست پاک می‌شوند.</p></div><span className="badge amber">عملیات حساس</span></div><div className="report-kpis"><article className="panel"><span>جداول تراکنشی</span><strong>{formatNumber(maintenanceCounts.length)}</strong><small>قابل پاک‌سازی</small></article><article className="panel"><span>رکوردهای تست</span><strong>{formatNumber(maintenanceCounts.reduce((sum, row) => sum + row.total, 0))}</strong><small>براساس شمارش فعلی</small></article><article className="panel"><span>اطلاعات پایه</span><strong>حفظ می‌شود</strong><small>کاربر، نقش، انبار، کالا، محصول، BOM و QC</small></article></div><div className="maintenance-steps"><div><b>۱. دریافت پشتیبان</b><p>نسخه کامل تراکنش‌های فعلی به‌صورت JSON روی کامپیوتر شما ذخیره می‌شود.</p><button type="button" className="secondary" disabled={saving} onClick={() => void downloadBackup()}>دریافت پشتیبان قبل از شروع</button></div><div><b>۲. پاک‌سازی داده تست</b><p>پس از پشتیبان، عبارت تأیید و هشدار نهایی نمایش داده می‌شود.</p><button type="button" className="row-delete" disabled={saving || !resetToken} onClick={() => void resetTestData()}>پاک‌سازی تراکنش‌های تست</button></div></div><div className="notice"><div className="pulse" /><span>این دکمه در پایان دیباگ استفاده می‌شود؛ الان هیچ داده‌ای خودکار پاک نمی‌شود.</span></div></article>}
@@ -1868,6 +1857,56 @@ function ProgressView({ plans, records }: { plans: ProductionPlanRecord[]; recor
   const totalTarget = rows.reduce((sum, item) => sum + item.plan.targetCount, 0);
   const totalCompleted = rows.reduce((sum, item) => sum + item.completed, 0);
   return <section><div className="welcome-row compact"><div><p className="eyebrow">ثبت آقای یزدان در برابر هدف مدیر کارخانه</p><h1>پیشرفت برنامه‌های تولید</h1><p className="muted">فقط فرم «تولید و مونتاژ» در این گزارش جمع می‌شود؛ BOM در این مرحله دخالتی ندارد.</p></div><span className="revision-chip">تا امروز: {normalizeJalaliDate(today)}</span></div><div className="warehouse-kpis"><article className="panel"><span>هدف برنامه‌ها</span><strong>{formatNumber(totalTarget)}</strong><small>جمع برنامه‌های فعال</small></article><article className="panel"><span>تولید قابل قبول تجمعی</span><strong>{formatNumber(totalCompleted)}</strong><small>{totalTarget ? `${Math.round((totalCompleted / totalTarget) * 100)}٪ تحقق کل` : "بدون برنامه"}</small></article><article className="panel"><span>مانده کل برنامه</span><strong>{formatNumber(Math.max(0, totalTarget - totalCompleted))}</strong><small>براساس ثبت‌های روزانه سرپرست تولید</small></article></div><article className="panel table-panel"><div className="panel-head"><div><h3>مقایسه هر محصول با برنامه اصلی</h3><p>هر ردیف برنامه مستقلاً جمع می‌شود و پایان ماه قابل مقایسه است.</p></div></div><div className="responsive-table"><table><thead><tr><th>برنامه / محصول</th><th>هدف</th><th>امروز</th><th>تجمعی قابل قبول</th><th>مانده</th><th>ضایعات</th><th>تحقق</th></tr></thead><tbody>{rows.length ? rows.map(({ plan, completed, scrap, todayCompleted, remaining, percent }) => <tr key={plan.id}><td><b>{plan.productName}</b><small className="table-subline">{plan.planCode} · {plan.planMonth}</small></td><td>{formatNumber(plan.targetCount)}</td><td className="green-text">{formatNumber(todayCompleted)}</td><td className="green-text">{formatNumber(completed)}</td><td>{formatNumber(remaining)}</td><td className="red-text">{formatNumber(scrap)}</td><td><div className="progress"><i style={{ width: `${percent}%` }} /></div><small>{percent.toLocaleString("fa-IR")}٪</small></td></tr>) : <tr><td colSpan={7} className="empty-cell">ابتدا برنامه ماهانه ثبت کنید؛ سپس ثبت‌های روزانه آقای یزدان این جدول را تکمیل می‌کند.</td></tr>}</tbody></table></div></article></section>;
+}
+
+function ProductionDossierView({ plans, orders, records, cleanroomRequests, qualityReleases, packagingBatches, sterileDispatches, products, revisions }: { plans: ProductionPlanRecord[]; orders: ProductionOrder[]; records: WorkflowRecord[]; cleanroomRequests: CleanroomMaterialRequest[]; qualityReleases: QualityRelease[]; packagingBatches: PackagingBatch[]; sterileDispatches: SterileDispatch[]; products: CatalogProduct[]; revisions: BomRevision[] }) {
+  const [selectedOrderId, setSelectedOrderId] = useState(orders[0]?.id || "");
+  const [query, setQuery] = useState("");
+  useEffect(() => { if (!orders.some((order) => order.id === selectedOrderId)) setSelectedOrderId(orders[0]?.id || ""); }, [orders, selectedOrderId]);
+  const filteredOrders = orders.filter((order) => `${order.orderCode} ${order.planCode} ${order.productName} ${order.responsibleName}`.includes(query.trim()));
+  const order = orders.find((item) => item.id === selectedOrderId) || filteredOrders[0] || orders[0];
+  if (!order) return <section><div className="welcome-row compact"><div><p className="eyebrow">زنجیره یکپارچه برنامه تا خروج کارخانه</p><h1>پرونده تولید</h1><p className="muted">برای تشکیل پرونده، ابتدا از برنامه ماهانه یک دستور تولید روزانه صادر کنید.</p></div><span className="revision-chip">بدون پرونده</span></div><article className="panel empty-state"><h3>دستور تولیدی وجود ندارد</h3><p>هر دستور تولید، شناسه مرکزی اتصال BOM، فرم‌های روزانه، QC، انبار، بسته‌بندی و خروج کارخانه است.</p></article></section>;
+  const plan = plans.find((item) => item.id === order.planId);
+  const product = products.find((item) => item.name === order.productName);
+  const revision = revisions.find((item) => item.id === order.bomRevisionId);
+  const orderRecords = records.filter((record) => record.workOrderCode === order.orderCode || (record.planId === order.planId && record.productName === order.productName));
+  const injectionRecords = orderRecords.filter((record) => record.formType === "injection");
+  const productionRecords = orderRecords.filter((record) => record.formType === "production");
+  const qcRecords = orderRecords.filter((record) => record.formType === "qc");
+  const cleanroom = cleanroomRequests.filter((request) => request.productionOrderId === order.id || request.orderCode === order.orderCode);
+  const recordIds = new Set(orderRecords.map((record) => record.id));
+  const releases = qualityReleases.filter((release) => recordIds.has(release.sourceRecordId) || release.itemName.includes(order.productName) || order.productName.includes(release.itemName));
+  const packages = packagingBatches.filter((batch) => batch.productName === order.productName && (!order.bomRevisionId || batch.bomRevisionId === order.bomRevisionId));
+  const finalLots = new Set(packages.map((batch) => batch.finalLot).filter(Boolean));
+  const dispatches = sterileDispatches.filter((dispatch) => finalLots.has(dispatch.lotNumber) || dispatch.itemName.includes(order.productName) || order.productName.includes(dispatch.itemName));
+  const accepted = productionRecords.reduce((sum, record) => sum + Number(record.acceptedCount || 0) + Number(record.repairedCount || 0), 0);
+  const scrap = orderRecords.reduce((sum, record) => sum + Number(record.scrapCount || 0), 0) + packages.reduce((sum, batch) => sum + Number(batch.scrapQty || 0), 0);
+  const packed = packages.reduce((sum, batch) => sum + Number(batch.packedQty || 0), 0);
+  const dispatched = dispatches.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
+  const stages = [
+    { label: "برنامه و دستور", done: Boolean(plan && order), detail: `${plan?.planCode || order.planCode} · ${formatNumber(order.targetCount)} عدد` },
+    { label: "BOM", done: Boolean(revision), detail: revision ? `${revision.bomName || `BOM ${revision.revisionNo}`} · نسخه ${revision.revisionNo}` : "BOM متصل نیست" },
+    { label: "تزریق و مواد", done: injectionRecords.length > 0, detail: injectionRecords.length ? `${formatNumber(injectionRecords.length)} ثبت تزریق` : "هنوز ثبت نشده" },
+    { label: "QC و کلین‌روم", done: qcRecords.length > 0 || releases.some((release) => release.status !== "pending_qc"), detail: `${formatNumber(qcRecords.length)} فرم QC · ${formatNumber(cleanroom.length)} درخواست قطعه` },
+    { label: "مونتاژ", done: productionRecords.length > 0, detail: `${formatNumber(accepted)} عدد قابل قبول` },
+    { label: "بسته‌بندی و نهایی", done: packages.length > 0, detail: `${formatNumber(packed)} عدد بسته‌بندی` },
+    { label: "خروج کارخانه", done: dispatches.length > 0, detail: `${formatNumber(dispatched)} عدد خارج‌شده` },
+  ];
+  const completedStages = stages.filter((stage) => stage.done).length;
+  const achievement = order.targetCount ? Math.min(100, Math.round((accepted / order.targetCount) * 1000) / 10) : 0;
+  const latestEvents = [
+    ...orderRecords.map((record) => ({ date: record.createdAt, title: record.formType === "injection" ? "ثبت تزریق" : record.formType === "qc" ? "ثبت QC" : "ثبت تولید و مونتاژ", detail: `${record.moduleName || record.productName} · ${formatNumber(record.totalCount)} عدد`, user: record.createdByName })),
+    ...cleanroom.map((request) => ({ date: request.createdAt, title: "درخواست قطعات کلین‌روم", detail: `${request.requestNo} · ${request.status}`, user: request.requestedByName })),
+    ...packages.map((batch) => ({ date: batch.createdAt, title: "ثبت بسته‌بندی", detail: `${batch.batchNo} · Lot ${batch.finalLot || "—"}`, user: batch.createdByName })),
+    ...dispatches.map((dispatch) => ({ date: dispatch.createdAt, title: "خروج از کارخانه", detail: `${dispatch.dispatchNo} · ${formatNumber(dispatch.quantity)} ${dispatch.unit}`, user: dispatch.createdByName })),
+  ].sort((a, b) => b.date.localeCompare(a.date));
+  return <section className="production-dossier-page"><div className="welcome-row compact"><div><p className="eyebrow">یک شناسه از برنامه تا پایان گردش کارخانه</p><h1>پرونده تولید {order.orderCode}</h1><p className="muted">تمام ثبت‌های مرتبط با این دستور بدون ورود دوباره اطلاعات در یک نمای مدیریتی جمع شده‌اند.</p></div><span className="revision-chip">{completedStages} از {stages.length} مرحله</span></div>
+    <div className="dossier-layout"><aside className="panel dossier-list"><div className="panel-head"><div><h3>دستورهای تولید</h3><p>یک پرونده را انتخاب کنید.</p></div></div><input className="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="جست‌وجوی محصول یا دستور…" />{filteredOrders.map((item) => <button type="button" key={item.id} className={item.id === order.id ? "active" : ""} onClick={() => setSelectedOrderId(item.id)}><b>{item.productName}</b><span>{item.orderCode}</span><small>{item.workDate} · {item.responsibleName}</small></button>)}</aside>
+      <div className="dossier-main"><div className="warehouse-kpis"><article className="panel"><span>هدف دستور</span><strong>{formatNumber(order.targetCount)}</strong><small>{plan?.planMonth || "ماه نامشخص"}</small></article><article className="panel"><span>تولید قابل قبول</span><strong>{formatNumber(accepted)}</strong><small>{achievement.toLocaleString("fa-IR")}٪ تحقق</small></article><article className="panel"><span>بسته‌بندی / خروج</span><strong>{formatNumber(packed)} / {formatNumber(dispatched)}</strong><small>تا پایان گردش کارخانه</small></article><article className="panel"><span>ضایعات ثبت‌شده</span><strong>{formatNumber(scrap)}</strong><small>تولید و بسته‌بندی</small></article></div>
+        <article className="panel dossier-header"><div><span>محصول</span><b>{order.productName}</b><small>{product?.code || "کد محصول نامشخص"}</small></div><div><span>نسخه ساخت</span><b>{revision?.bomName || `BOM ${order.bomRevisionNo || "—"}`}</b><small>{revision?.sourceName || "مرجع ثبت نشده"}</small></div><div><span>مسئول تولید</span><b>{order.responsibleName || "—"}</b><small>{order.workDate}</small></div><div><span>وضعیت دستور</span><b>{order.status === "closed" ? "بسته‌شده" : order.status === "cancelled" ? "لغوشده" : "در جریان"}</b><small>{order.notes || "بدون توضیح"}</small></div></article>
+        <article className="panel"><div className="panel-head"><div><h3>مسیر اجرای پرونده</h3><p>مرحله سبز یعنی حداقل یک سند مرتبط در سامانه ثبت شده است.</p></div></div><div className="dossier-stages">{stages.map((stage, index) => <div className={stage.done ? "done" : "pending"} key={stage.label}><i>{stage.done ? "✓" : index + 1}</i><b>{stage.label}</b><small>{stage.detail}</small></div>)}</div></article>
+        <article className="panel table-panel"><div className="panel-head"><div><h3>آخرین اسناد متصل</h3><p>کاربر، زمان و سند مبدأ برای پیگیری و ممیزی حفظ می‌شود.</p></div><span className="badge blue">{formatNumber(latestEvents.length)} رویداد</span></div><div className="responsive-table"><table><thead><tr><th>تاریخ</th><th>رویداد</th><th>جزئیات</th><th>ثبت‌کننده</th></tr></thead><tbody>{latestEvents.length ? latestEvents.slice(0, 40).map((event, index) => <tr key={`${event.date}-${index}`}><td>{normalizeJalaliDate(event.date)}</td><td><b>{event.title}</b></td><td>{event.detail}</td><td>{event.user || "—"}</td></tr>) : <tr><td colSpan={4} className="empty-cell">هنوز سند روزانه‌ای به این دستور متصل نشده است.</td></tr>}</tbody></table></div></article>
+      </div></div></section>;
 }
 
 function PerformanceReviewView({ records, currentUser, onChanged }: { records: ModuleRecord[]; currentUser: FactoryUser; onChanged: () => Promise<void> }) {
@@ -2420,7 +2459,6 @@ export default function Home() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
-  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
   const [records, setRecords] = useState<ModuleRecord[]>([]);
   const [recordsLoading, setRecordsLoading] = useState(false);
   const [plans, setPlans] = useState<ProductionPlanRecord[]>([]);
@@ -2630,30 +2668,8 @@ export default function Home() {
   const visibleNavItems = navItems
     .filter((item) => allowedViews.has(item.id) && (item.id !== "module" || canRecordModule) && (item.id !== "forms" || canUseForms) && (item.id !== "performance" || canReviewPerformance) && (item.id !== "admin" || isManager))
     .map((item) => item.id === "forms" ? { ...item, label: roleFormLabel } : item);
-  const navGroups: NavGroup[] = ["خانه", "ارتباطات", "تولید", "کنترل کیفیت", "انبار و لجستیک", "خرید و تعاریف", "گزارش‌ها", "تنظیمات"];
-  const sidebarGroups = navGroups.map((title) => {
-    const items = visibleNavItems.filter((item) => item.group === title);
-    const sectionTitles = Array.from(new Set(items.map((item) => navSectionByView[item.id] || title)));
-    return { title, sections: sectionTitles.map((sectionTitle) => ({ title: sectionTitle, items: items.filter((item) => (navSectionByView[item.id] || title) === sectionTitle) })) };
-  }).filter((group) => group.sections.length > 0);
-  const workspaceChildren: Partial<Record<View, Array<{ id: string; label: string }>>> = {
-    chat: [{ id: "direct", label: "چت شخصی" }, { id: "group", label: "گروه‌ها" }, { id: "channel", label: "کانال‌ها" }],
-    warehouse: [
-      { id: "stock", label: "موجودی فعلی" }, { id: "in", label: "ورود به انبار" }, { id: "out", label: "خروج از انبار" }, { id: "return", label: "برگشت به انبار" },
-      { id: "injection", label: "مواد اولیه تزریق" }, { id: "suggestions", label: "پیشنهادهای تولید و QC" }, { id: "history", label: "گردش‌ها و سوابق" },
-      { id: "catalog", label: "شناسنامه و رزرو کالا" }, { id: "define", label: "تعریف انبار" }, { id: "import", label: "ورود اولیه Excel" }, { id: "access", label: "دسترسی هر انبار" },
-    ],
-    purchase: [{ id: "requests", label: "درخواست‌های خرید" }, { id: "new", label: "درخواست جدید" }, { id: "history", label: "تاریخچه خرید" }],
-    reports: [{ id: "production", label: "برنامه در مقابل تولید" }, { id: "injection", label: "گزارش تزریق" }, { id: "quality", label: "گزارش QC و NCR" }, { id: "inventory", label: "گزارش انبار و خرید" }, { id: "performance", label: "عملکرد پرسنل" }],
-  };
-  const activeWorkspaceChild = (viewId: View) => viewId === "chat" ? chatSection : viewId === "warehouse" ? warehouseSection : viewId === "purchase" ? purchaseSection : viewId === "reports" ? reportSection : "";
-  const openWorkspaceChild = (viewId: View, childId: string) => {
-    if (viewId === "chat") setChatSection(childId as ChatMode);
-    if (viewId === "warehouse") setWarehouseSection(childId);
-    if (viewId === "purchase") setPurchaseSection(childId);
-    if (viewId === "reports") setReportSection(childId as ManagementReportTab);
-    setView(viewId); setMenuOpen(false);
-  };
+  const navGroups: NavGroup[] = ["خانه", "ارتباطات", "تولید", "کنترل کیفیت", "انبار و لجستیک", "خرید و تدارکات", "تعاریف پایه", "گزارش‌ها", "تنظیمات"];
+  const sidebarGroups = navGroups.map((title) => ({ title, items: visibleNavItems.filter((item) => item.group === title) })).filter((group) => group.items.length > 0);
   const activeView: View = currentUser.mustChangePin ? "profile" : !allowedViews.has(view) || (view === "forms" && !canUseForms) || (view === "module" && !canRecordModule) || (view === "performance" && !canReviewPerformance) ? "dashboard" : view;
   const unreadNotifications = userNotifications.filter((notification) => !notification.isRead);
   const markNotification = async (notification: UserNotification) => {
@@ -2670,6 +2686,12 @@ export default function Home() {
     const data = await response.json() as { notifications?: UserNotification[] };
     if (response.ok) setUserNotifications(data.notifications ?? []);
   };
+  const warehouseTabs = [
+    { id: "stock", label: "موجودی" }, { id: "in", label: "ورود" }, { id: "out", label: "خروج" }, { id: "return", label: "برگشت" },
+    { id: "injection", label: "مواد تزریق" }, { id: "suggestions", label: "پیشنهادهای تولید و QC" }, { id: "history", label: "سوابق" },
+    { id: "catalog", label: "شناسنامه کالا" }, { id: "define", label: "تعریف انبار" }, { id: "import", label: "ورود Excel" }, { id: "access", label: "دسترسی انبار" },
+  ];
+  const purchaseTabs = [{ id: "requests", label: "درخواست‌ها" }, ...(currentUser.roleTitle.includes("سرپرست انبارها") ? [{ id: "new", label: "درخواست جدید" }] : []), { id: "history", label: "تاریخچه" }];
 
   const content = {
     dashboard: <Dashboard setView={setView} records={records} plans={plans} inventoryItems={inventoryItems} transfers={warehouseTransfers} loading={recordsLoading || plansLoading} canRecordModule={canRecordModule} canReviewPerformance={canReviewPerformance} />,
@@ -2677,19 +2699,20 @@ export default function Home() {
     module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} products={catalogProducts} />,
     plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} onChanged={refreshPlans} />,
     "work-orders": <ProductionOrdersView currentUser={currentUser} plans={plans} products={catalogProducts} revisions={bomRevisions} orders={productionOrders} onChanged={refreshProductionOrders} />,
+    "production-dossier": <ProductionDossierView plans={plans} orders={productionOrders} records={workflowRecords} cleanroomRequests={cleanroomRequests} qualityReleases={qualityReleases} packagingBatches={packagingBatches} sterileDispatches={sterileDispatches} products={catalogProducts} revisions={bomRevisions} />,
     progress: <ProgressView plans={plans} records={workflowRecords} />,
     "injection-plan": <InjectionWeeklyView currentUser={currentUser} notices={injectionWeeklyPlans} onChanged={refreshInjectionWeeklyPlans} />,
     "qc-inspections": <QcInspectionsView onChanged={async () => { await Promise.all([refreshQualityReleases(), refreshWarehouses(), refreshNotifications()]); }} />,
     nonconformities: <NonconformitiesView onChanged={async () => { await Promise.all([refreshQualityReleases(), refreshWarehouses(), refreshNotifications()]); }} />,
     bom: <BomView currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} lines={bomLines} onChanged={refreshCatalog} />,
     "material-needs": <MaterialNeedsView plans={plans} products={catalogProducts} revisions={bomRevisions} lines={bomLines} items={inventoryItems} onOpenPurchase={() => setView("purchase")} />,
-    warehouse: <div className={`warehouse-workspace warehouse-mode-${warehouseSection}`}><WarehouseView key={warehouseSection} initialMovementType={warehouseSection === "out" ? "out" : warehouseSection === "return" ? "return" : "in"} currentUser={currentUser} users={users} warehouses={warehouses} items={inventoryItems} catalogItems={inventoryCatalogItems} movements={inventoryMovements} workflowRecords={workflowRecords} accesses={warehouseAccesses} permissions={warehousePermissions} onChanged={(data) => { setWarehouses(data.warehouses ?? warehouses); setInventoryItems(data.items ?? inventoryItems); setInventoryCatalogItems(data.catalogItems ?? inventoryCatalogItems); setInventoryMovements(data.movements ?? inventoryMovements); if (data.accesses) setWarehouseAccesses(data.accesses); }} /></div>,
+    warehouse: <div className={`warehouse-workspace warehouse-mode-${warehouseSection}`}><WorkspaceSubnav label="بخش‌های انبار" items={warehouseTabs} active={warehouseSection} onChange={setWarehouseSection} /><WarehouseView key={warehouseSection} initialMovementType={warehouseSection === "out" ? "out" : warehouseSection === "return" ? "return" : "in"} currentUser={currentUser} users={users} warehouses={warehouses} items={inventoryItems} catalogItems={inventoryCatalogItems} movements={inventoryMovements} workflowRecords={workflowRecords} accesses={warehouseAccesses} permissions={warehousePermissions} onChanged={(data) => { setWarehouses(data.warehouses ?? warehouses); setInventoryItems(data.items ?? inventoryItems); setInventoryCatalogItems(data.catalogItems ?? inventoryCatalogItems); setInventoryMovements(data.movements ?? inventoryMovements); if (data.accesses) setWarehouseAccesses(data.accesses); }} /></div>,
     "inventory-counts": <InventoryCountsView warehouses={warehouses} onChanged={async () => { await Promise.all([refreshWarehouses(), refreshNotifications()]); }} />,
     "cleanroom-requests": <CleanroomRequestsView currentUser={currentUser} orders={productionOrders} bomLines={bomLines} warehouses={warehouses} inventoryItems={inventoryItems} requests={cleanroomRequests} history={cleanroomRequestHistory} onChanged={async () => { await Promise.all([refreshCleanroomRequests(), refreshWarehouses(), refreshNotifications()]); }} />,
     packaging: <PackagingView currentUser={currentUser} sources={packagingSources} batches={packagingBatches} bomLines={bomLines} warehouses={warehouses} inventoryItems={inventoryItems} onChanged={async () => { await Promise.all([refreshPackaging(), refreshWarehouses(), refreshQualityReleases(), refreshNotifications()]); }} />,
     "sterile-dispatch": <SterileDispatchView items={sterileDispatchItems} dispatches={sterileDispatches} canCreate={canCreateSterileDispatch} onChanged={async () => { await Promise.all([refreshSterileDispatches(), refreshWarehouses()]); }} />,
     transfer: <TransfersView currentUser={currentUser} warehouses={warehouses} items={inventoryItems} transfers={warehouseTransfers} releases={qualityReleases} onChanged={async () => { await Promise.all([refreshWarehouseTransfers(), refreshQualityReleases(), refreshWarehouses(), refreshNotifications()]); }} />,
-    purchase: <div className={`purchase-workspace purchase-mode-${purchaseSection}`}><PurchaseView key={purchaseSection} initialShowForm={purchaseSection === "new"} currentUser={currentUser} warehouses={warehouses} requests={purchaseRequests} history={purchaseHistory} onChanged={async () => { await Promise.all([refreshPurchaseRequests(), refreshWarehouses(), refreshNotifications()]); }} /></div>,
+    purchase: <div className={`purchase-workspace purchase-mode-${purchaseSection}`}><WorkspaceSubnav label="بخش‌های خرید و تدارکات" items={purchaseTabs} active={purchaseSection} onChange={setPurchaseSection} /><PurchaseView key={purchaseSection} initialShowForm={purchaseSection === "new"} currentUser={currentUser} warehouses={warehouses} requests={purchaseRequests} history={purchaseHistory} onChanged={async () => { await Promise.all([refreshPurchaseRequests(), refreshWarehouses(), refreshNotifications()]); }} /></div>,
     forms: <FormsView plans={plans} productionOrders={productionOrders} cleanroomRequests={cleanroomRequests} currentUser={currentUser} records={workflowRecords} products={catalogProducts} revisions={bomRevisions} warehouses={warehouses} items={inventoryItems} onChanged={async () => { await Promise.all([refreshWorkflowRecords(), refreshProductionOrders(), refreshCleanroomRequests(), refreshQualityReleases(), refreshWarehouses(), refreshNotifications()]); }} />,
     reports: <ManagementReportsView key={reportSection} initialTab={reportSection} records={records} plans={plans} workflowRecords={workflowRecords} items={inventoryItems} movements={inventoryMovements} purchaseRequests={purchaseRequests} warehouses={warehouses} />,
     "monthly-closing": <MonthlyClosingView onChanged={async () => { await Promise.all([refreshPlans(), refreshWorkflowRecords(), refreshWarehouses(), refreshNotifications()]); }} />,
@@ -2706,10 +2729,7 @@ export default function Home() {
         <div className="sidebar-brand"><div className="brand-mark"><span>B</span></div><div><b>BPA ERP</b><small>سامانه یکپارچه کارخانه</small></div></div>
         <nav>{sidebarGroups.map((group) => <div className={`nav-group ${collapsedGroups[group.title] ? "collapsed" : ""}`} key={group.title}>
           <button type="button" className="nav-group-toggle" onClick={() => setCollapsedGroups((current) => ({ ...current, [group.title]: !current[group.title] }))} aria-expanded={!collapsedGroups[group.title]}><span>{group.title}</span><b>{collapsedGroups[group.title] ? "＋" : "−"}</b></button>
-          {!collapsedGroups[group.title] && <div className="nav-sections">{group.sections.map((section) => { const sectionKey = `${group.title}/${section.title}`; const sectionActive = section.items.some((item) => item.id === activeView); const closed = collapsedSections[sectionKey] ?? !sectionActive; return <div className={`nav-section ${sectionActive ? "active" : ""}`} key={sectionKey}>
-            <button type="button" className="nav-section-toggle" onClick={() => setCollapsedSections((current) => ({ ...current, [sectionKey]: !closed }))} aria-expanded={!closed}><span>{section.title}</span><b>{closed ? "＋" : "−"}</b></button>
-            {!closed && <div className="nav-section-items">{section.items.map((item) => { const children = workspaceChildren[item.id]; return children ? <div className="nav-workspace" key={item.id}><button type="button" className={`nav-workspace-title ${activeView === item.id ? "active" : ""}`} onClick={() => openWorkspaceChild(item.id, children[0].id)}><span>{item.icon}</span>{item.label}</button><div className="nav-workspace-children">{children.map((child) => <button type="button" key={`${item.id}-${child.id}`} className={activeView === item.id && activeWorkspaceChild(item.id) === child.id ? "active" : ""} onClick={() => openWorkspaceChild(item.id, child.id)}>{child.label}</button>)}</div></div> : <button key={item.id} className={activeView === item.id ? "active" : ""} onClick={() => { setView(item.id); setMenuOpen(false); }}><span>{item.icon}</span>{item.label}{item.id === "forms" && !isManager && <i>فرم من</i>}</button>; })}</div>}
-          </div>; })}</div>}
+          {!collapsedGroups[group.title] && <div className="nav-section-items">{group.items.map((item) => <button key={item.id} className={activeView === item.id ? "active" : ""} onClick={() => { setView(item.id); setMenuOpen(false); }}><span>{item.icon}</span>{item.label}{item.id === "forms" && !isManager && <i>فرم من</i>}</button>)}</div>}
         </div>)}</nav>
         <div className="sidebar-bottom"><div className="shift-card"><span>شیفت فعال</span><b>شیفت ۱</b><small>۰۷:۰۰ — ۱۷:۰۰</small><i><b style={{ width: "63%" }} /></i></div><button className="logout" onClick={() => { void fetch("/api/auth/logout", { method: "POST" }); setLoggedIn(false); setCurrentUser(null); }}>خروج از حساب <span>←</span></button></div>
       </aside>

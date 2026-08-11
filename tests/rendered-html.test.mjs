@@ -310,17 +310,22 @@ test("compares actual assembly and packaging consumption with the selected BOM",
   assert.match(route, /مصرف تزریق به دستور مونتاژ متصل نیست/);
 });
 
-test("separates warehouse, procurement, and management reports into nested workspaces", async () => {
-  const [page, css] = await Promise.all([
+test("keeps the sidebar two-level and separates procurement from master definitions", async () => {
+  const [page, css, catalog, auth] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/catalog/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
   ]);
-  for (const label of ["ورود به انبار", "خروج از انبار", "برگشت به انبار", "ورود اولیه Excel", "دسترسی هر انبار", "درخواست‌های خرید", "تاریخچه خرید", "برنامه در مقابل تولید", "گزارش QC و NCR", "عملکرد پرسنل"]) assert.match(page, new RegExp(label));
+  for (const label of ["انبار و لجستیک", "خرید و تدارکات", "تعاریف پایه", "پرونده تولید", "محصولات و BOM", "عملکرد پرسنل"]) assert.match(page, new RegExp(label));
   assert.match(page, /ManagementReportsView/);
   assert.match(page, /initialMovementType/);
-  assert.match(css, /nav-workspace-children/);
-  assert.match(css, /warehouse-mode-out/);
-  assert.match(css, /purchase-mode-history/);
+  assert.doesNotMatch(page, /navSectionByView/);
+  assert.doesNotMatch(page, /workspaceChildren/);
+  assert.match(css, /dossier-stages/);
+  assert.match(catalog, /countProductReferences/);
+  assert.match(catalog, /action === "delete-product"/);
+  assert.match(auth, /production-dossier/);
 });
 
 test("organizes the ERP and protects QC, inventory masters, audit history, and go-live reset", async () => {
