@@ -179,6 +179,7 @@ export async function permissionsForRole(roleTitle: string) {
 }
 
 export async function hasRolePermission(user: AuthUser, viewId: string, action: PermissionAction = "view") {
+  if (isProductionManager(user)) return true;
   const permissions = user.permissions?.length ? user.permissions : await permissionsForRole(user.roleTitle);
   const permission = permissions.find((row) => row.viewId === viewId);
   if (!permission) return false;

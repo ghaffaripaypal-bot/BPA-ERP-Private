@@ -208,7 +208,11 @@ function roleVisibleViews(roleTitle: string): Set<View> {
 }
 
 function userVisibleViews(user: FactoryUser): Set<View> {
-  if (user.permissions?.length) return new Set(user.permissions.filter((permission) => Boolean(permission.canView)).map((permission) => permission.viewId as View));
+  if (user.permissions?.length) {
+    const views = new Set(user.permissions.filter((permission) => Boolean(permission.canView)).map((permission) => permission.viewId as View));
+    views.add("dashboard"); views.add("chat"); views.add("profile");
+    return views;
+  }
   return roleVisibleViews(user.roleTitle);
 }
 
