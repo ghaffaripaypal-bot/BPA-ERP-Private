@@ -2499,6 +2499,7 @@ export default function Home() {
   const [currentUser, setCurrentUser] = useState<FactoryUser | null>(null);
   const [users, setUsers] = useState<FactoryUser[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [records, setRecords] = useState<ModuleRecord[]>([]);
@@ -2534,7 +2535,7 @@ export default function Home() {
   const today = useMemo(() => {
     const parts = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).formatToParts(clock);
     const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value || "";
-    return `${part("year")} ${part("month")} ${part("day")}، ${part("weekday")}`;
+    return `${part("weekday")} ${part("day")} ${part("month")} ${part("year")}`;
   }, [clock]);
   const currentTime = useMemo(() => new Intl.DateTimeFormat("fa-IR", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(clock), [clock]);
 
@@ -2780,9 +2781,9 @@ export default function Home() {
     profile: <ProfileView currentUser={currentUser} onChanged={setCurrentUser} />,
   }[activeView];
   return (
-    <main className="app-shell" dir="rtl">
-      <aside className={menuOpen ? "sidebar open" : "sidebar"}>
-        <div className="sidebar-brand"><div className="brand-mark"><span>B</span></div><div><b>BPA ERP</b><small>سامانه یکپارچه کارخانه</small></div></div>
+    <main className={`app-shell ${sidebarCollapsed ? "sidebar-is-collapsed" : ""}`} dir="rtl">
+      <aside className={`${menuOpen ? "sidebar open" : "sidebar"} ${sidebarCollapsed ? "collapsed" : ""}`}>
+        <div className="sidebar-brand"><div className="brand-mark"><span>B</span></div><div><b>BPA ERP</b><small>سامانه یکپارچه کارخانه</small></div><button type="button" className="sidebar-collapse-toggle" onClick={() => setSidebarCollapsed((value) => !value)} aria-label={sidebarCollapsed ? "باز کردن منوی سمت راست" : "بستن منوی سمت راست"} title={sidebarCollapsed ? "باز کردن منو" : "بستن منو"}>{sidebarCollapsed ? "‹" : "›"}</button></div>
         <nav>{sidebarGroups.map((group) => { const collapsed = isGroupCollapsed(group.title); return <div className={`nav-group ${collapsed ? "collapsed" : ""}`} key={group.title}>
           <button type="button" className="nav-group-toggle" onClick={() => toggleSidebarGroup(group.title)} aria-expanded={!collapsed} aria-controls={`menu-${group.title}`}><span>{group.title}</span><b aria-hidden="true">{collapsed ? "＋" : "−"}</b></button>
           {!collapsed && <div className="nav-section-items" id={`menu-${group.title}`}>{group.items.map((item) => <button key={item.id} className={activeView === item.id ? "active" : ""} onClick={() => { setView(item.id); setMenuOpen(false); }}><span>{item.icon}</span>{item.label}{item.id === "forms" && !isManager && <i>فرم من</i>}</button>)}</div>}
