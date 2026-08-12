@@ -1,6 +1,7 @@
 import { getD1 } from "../../../db";
 import { writeAudit } from "../../../db/audit";
 import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { storePrivateAttachment } from "../../../db/files";
 
 type ConversationType = "direct" | "group" | "channel";
 
@@ -159,10 +160,11 @@ export async function POST(request: Request) {
       if (body.length > 4000) return Response.json({ error: "پیام حداکثر ۴۰۰۰ نویسه می‌تواند باشد." }, { status: 400 });
       if (attachmentData && (!attachmentName || !attachmentData.startsWith("data:") || attachmentData.length > 2_800_000)) return Response.json({ error: "پیوست معتبر نیست یا حجم آن از ۲ مگابایت بیشتر است." }, { status: 400 });
       const messageId = `MSG-${crypto.randomUUID()}`;
+      const storedAttachment = attachmentData ? await storePrivateAttachment({ kind: "chat", ownerUserId: user.id, conversationId }, attachmentName, attachmentType, attachmentData) : "";
       await d1.batch([
         d1.prepare(`INSERT INTO conversation_messages
           (id, conversation_id, sender_user_id, sender_name, body, attachment_name, attachment_type, attachment_data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-          .bind(messageId, conversationId, user.id, user.displayName, body, attachmentName, attachmentType, attachmentData),
+          .bind(messageId, conversationId, user.id, user.displayName, body, attachmentName, attachmentType, storedAttachment),
         d1.prepare("UPDATE conversations SET updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(conversationId),
       ]);
       const recipients = await d1.prepare("SELECT user_id as userId FROM conversation_members WHERE conversation_id = ? AND user_id <> ?")

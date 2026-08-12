@@ -1,5 +1,6 @@
 import { getD1 } from "../../../db";
 import { canCreatePurchaseRequest, canViewPurchasing, isProductionManager, isPurchaser, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { storePrivateAttachment } from "../../../db/files";
 
 const selectFields = `SELECT id, request_no as requestNo, status, subject, warehouse_id as warehouseId,
   supplier_name as supplierName, priority, items, notes, approval_comment as approvalComment, attachment_url as attachmentUrl,
@@ -125,8 +126,9 @@ export async function POST(request: Request) {
       const attachmentType = String(attachment?.type || "").trim().slice(0, 120);
       const attachmentData = String(attachment?.data || "");
       if (attachmentData && (!attachmentName || !attachmentData.startsWith("data:") || attachmentData.length > 2_800_000)) return Response.json({ error: "پیوست معتبر نیست یا حجم آن از ۲ مگابایت بیشتر است." }, { status: 400 });
+      const storedAttachment = attachmentData ? await storePrivateAttachment({ kind: "purchase", ownerUserId: user.id, requestId: id }, attachmentName, attachmentType, attachmentData) : "";
       await d1.prepare(`INSERT INTO purchase_requests (id, request_no, status, subject, warehouse_id, supplier_name, priority, items, notes, attachment_url, attachment_name, attachment_type, attachment_data, requested_by_user_id, requested_by_name)
-        VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, requestNo, text(payload, "subject"), text(payload, "warehouseId"), text(payload, "supplierName"), text(payload, "priority") || "normal", JSON.stringify(items), text(payload, "notes"), text(payload, "attachmentUrl"), attachmentName, attachmentType, attachmentData, user.id, user.displayName).run();
+        VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, requestNo, text(payload, "subject"), text(payload, "warehouseId"), text(payload, "supplierName"), text(payload, "priority") || "normal", JSON.stringify(items), text(payload, "notes"), text(payload, "attachmentUrl"), attachmentName, attachmentType, storedAttachment, user.id, user.displayName).run();
       const purchaseRequest = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
       await addHistory(d1, id, requestNo, "create", "ثبت درخواست خرید", {}, purchaseRequest, user);
       return Response.json({ purchaseRequest }, { status: 201 });
