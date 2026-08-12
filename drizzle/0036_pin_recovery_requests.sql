@@ -1,13 +1,13 @@
-CREATE TABLE IF NOT EXISTS pin_recovery_requests (
+CREATE TABLE IF NOT EXISTS pin_reset_tokens (
   id TEXT PRIMARY KEY NOT NULL,
   user_id TEXT NOT NULL,
-  requested_contact TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'pending',
+  code_hash TEXT NOT NULL,
+  code_salt TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  attempt_count INTEGER NOT NULL DEFAULT 0,
+  used_at TEXT NOT NULL DEFAULT '',
   requested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  handled_at TEXT NOT NULL DEFAULT '',
-  handled_by_user_id TEXT NOT NULL DEFAULT '',
-  handled_by_name TEXT NOT NULL DEFAULT ''
 );
 
-CREATE INDEX IF NOT EXISTS idx_pin_recovery_requests_status
-  ON pin_recovery_requests(status, requested_at);
+CREATE INDEX IF NOT EXISTS idx_pin_reset_tokens_user
+  ON pin_reset_tokens(user_id, requested_at);

@@ -118,17 +118,17 @@ export async function ensureAuthSchema() {
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`),
     d1.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_role_permissions_role_view ON role_permissions(role_title, view_id)"),
-    d1.prepare(`CREATE TABLE IF NOT EXISTS pin_recovery_requests (
+    d1.prepare(`CREATE TABLE IF NOT EXISTS pin_reset_tokens (
       id TEXT PRIMARY KEY NOT NULL,
       user_id TEXT NOT NULL,
-      requested_contact TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'pending',
+      code_hash TEXT NOT NULL,
+      code_salt TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      attempt_count INTEGER NOT NULL DEFAULT 0,
+      used_at TEXT NOT NULL DEFAULT '',
       requested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      handled_at TEXT NOT NULL DEFAULT '',
-      handled_by_user_id TEXT NOT NULL DEFAULT '',
-      handled_by_name TEXT NOT NULL DEFAULT ''
     )`),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_pin_recovery_requests_status ON pin_recovery_requests(status, requested_at)"),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_pin_reset_tokens_user ON pin_reset_tokens(user_id, requested_at)"),
   ]);
 
   const columns = await d1.prepare("PRAGMA table_info(factory_users)").all<{ name: string }>();
@@ -419,17 +419,6 @@ export async function updateUserProfile(user: AuthUser, payload: { email?: strin
   return d1.prepare(`SELECT ${userFields} FROM factory_users WHERE id = ?`).bind(user.id).first<AuthUser>();
 }
 
-export type PinRecoveryRequest = {
-  id: string;
-  userId: string;
-  username: string;
-  displayName: string;
-  roleTitle: string;
-  requestedContact: string;
-  status: "pending" | "approved" | "rejected";
-  requestedAt: string;
-};
-
 function normalizedMobile(value: string) {
   return value.replace(/[\s-]/g, "").replace(/^0098/, "0").replace(/^\+98/, "0").replace(/^98(?=9)/, "0");
 }
@@ -438,51 +427,40 @@ export async function requestPinRecovery(identityValue: string, contactValue: st
   const d1 = await ensureAuthSchema();
   const identity = String(identityValue || "").trim().toLowerCase();
   const contact = String(contactValue || "").trim().toLowerCase();
-  if (!identity || !contact) return { accepted: true };
+  if (!identity || !contact) return { accepted: true, mobile: "", code: "" };
   const user = await d1.prepare(`SELECT ${userFields} FROM factory_users WHERE lower(username) = ? OR lower(email) = ? LIMIT 1`)
     .bind(identity, identity).first<AuthUser>();
-  const contactMatches = user && (contact === user.email.toLowerCase() || normalizedMobile(contact) === normalizedMobile(user.mobile));
-  if (!user || !contactMatches) return { accepted: true };
-  await d1.prepare("UPDATE pin_recovery_requests SET status = 'rejected', handled_at = CURRENT_TIMESTAMP WHERE user_id = ? AND status = 'pending'").bind(user.id).run();
-  await d1.prepare(`INSERT INTO pin_recovery_requests (id, user_id, requested_contact)
-    VALUES (?, ?, ?)`)
-    .bind(`PRR-${crypto.randomUUID()}`, user.id, contact).run();
-  return { accepted: true };
+  const contactMatches = user && normalizedMobile(contact) === normalizedMobile(user.mobile);
+  if (!user || !contactMatches || !user.mobile) return { accepted: true, mobile: "", code: "" };
+  const latest = await d1.prepare("SELECT requested_at as requestedAt FROM pin_reset_tokens WHERE user_id = ? ORDER BY requested_at DESC LIMIT 1").bind(user.id).first<{ requestedAt: string }>();
+  if (latest?.requestedAt && Date.now() - Date.parse(`${latest.requestedAt}Z`) < 60_000) throw new Error("RESET_RATE_LIMITED");
+  const code = temporaryPin(); const salt = randomSalt(); const expiresAt = new Date(Date.now() + 5 * 60_000).toISOString();
+  await d1.prepare(`INSERT INTO pin_reset_tokens (id, user_id, code_hash, code_salt, expires_at)
+    VALUES (?, ?, ?, ?, ?)`)
+    .bind(`PRT-${crypto.randomUUID()}`, user.id, await strongPinHash(code, salt), salt, expiresAt).run();
+  return { accepted: true, mobile: normalizedMobile(user.mobile), code };
 }
 
-export async function listPinRecoveryRequests(manager: AuthUser) {
-  if (!isProductionManager(manager)) throw new Error("FORBIDDEN");
+export async function resetPinWithSmsCode(identityValue: string, codeValue: string, newPinValue: string) {
   const d1 = await ensureAuthSchema();
-  const rows = await d1.prepare(`SELECT r.id, r.user_id as userId, u.username, u.display_name as displayName,
-    u.role_title as roleTitle, r.requested_contact as requestedContact, r.status, r.requested_at as requestedAt
-    FROM pin_recovery_requests r JOIN factory_users u ON u.id = r.user_id
-    ORDER BY CASE r.status WHEN 'pending' THEN 0 ELSE 1 END, r.requested_at DESC LIMIT 100`).all<PinRecoveryRequest>();
-  return rows.results;
+  const identity = String(identityValue || "").trim().toLowerCase(); const code = String(codeValue || "").trim(); const newPin = String(newPinValue || "").trim();
+  if (newPin.length < 6) throw new Error("PIN_SHORT");
+  const user = await d1.prepare(`SELECT ${userFields} FROM factory_users WHERE lower(username) = ? OR lower(email) = ? LIMIT 1`).bind(identity, identity).first<AuthUser>();
+  if (!user) throw new Error("RESET_CODE_INVALID");
+  const token = await d1.prepare(`SELECT id, code_hash as codeHash, code_salt as codeSalt, expires_at as expiresAt, attempt_count as attemptCount
+    FROM pin_reset_tokens WHERE user_id = ? AND used_at = '' ORDER BY requested_at DESC LIMIT 1`).bind(user.id).first<{ id: string; codeHash: string; codeSalt: string; expiresAt: string; attemptCount: number }>();
+  if (!token || Date.parse(token.expiresAt) < Date.now() || Number(token.attemptCount) >= 5) throw new Error("RESET_CODE_INVALID");
+  const valid = token.codeHash === await strongPinHash(code, token.codeSalt);
+  if (!valid) { await d1.prepare("UPDATE pin_reset_tokens SET attempt_count = attempt_count + 1 WHERE id = ?").bind(token.id).run(); throw new Error("RESET_CODE_INVALID"); }
+  const salt = randomSalt();
+  await d1.batch([
+    d1.prepare("UPDATE factory_users SET pin_hash = ?, pin_salt = ?, pin_iterations = ?, must_change_pin = 0, failed_login_count = 0, locked_until = '' WHERE id = ?").bind(await strongPinHash(newPin, salt), salt, PIN_ITERATIONS, user.id),
+    d1.prepare("UPDATE pin_reset_tokens SET used_at = CURRENT_TIMESTAMP WHERE id = ?").bind(token.id),
+  ]);
+  return { reset: true };
 }
 
-function temporaryPin() {
-  const value = crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000;
-  return String(value).padStart(6, "0");
-}
-
-export async function handlePinRecoveryRequest(manager: AuthUser, requestId: string, action: "approve" | "reject") {
-  if (!isProductionManager(manager)) throw new Error("FORBIDDEN");
-  const d1 = await ensureAuthSchema();
-  const request = await d1.prepare(`SELECT r.id, r.user_id as userId, r.status, u.username, u.display_name as displayName
-    FROM pin_recovery_requests r JOIN factory_users u ON u.id = r.user_id WHERE r.id = ?`).bind(requestId).first<{ id: string; userId: string; status: string; username: string; displayName: string }>();
-  if (!request || request.status !== "pending") throw new Error("RECOVERY_REQUEST_INVALID");
-  let resetPin = "";
-  if (action === "approve") {
-    resetPin = temporaryPin();
-    const salt = randomSalt();
-    await d1.prepare(`UPDATE factory_users SET pin_hash = ?, pin_salt = ?, pin_iterations = ?, must_change_pin = 1,
-      failed_login_count = 0, locked_until = '' WHERE id = ?`).bind(await strongPinHash(resetPin, salt), salt, PIN_ITERATIONS, request.userId).run();
-  }
-  await d1.prepare(`UPDATE pin_recovery_requests SET status = ?, handled_at = CURRENT_TIMESTAMP,
-    handled_by_user_id = ?, handled_by_name = ? WHERE id = ?`).bind(action === "approve" ? "approved" : "rejected", manager.id, manager.displayName, request.id).run();
-  await writeAudit(manager, { area: "access", action: action === "approve" ? "approve_pin_recovery" : "reject_pin_recovery", entityType: "user", entityId: request.userId, summary: `${action === "approve" ? "PIN موقت صادر شد" : "درخواست بازیابی رد شد"}: ${request.displayName}`, after: { recoveryRequestId: request.id } });
-  return { displayName: request.displayName, username: request.username, temporaryPin: resetPin };
-}
+function temporaryPin() { const value = crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000; return String(value).padStart(6, "0"); }
 
 function tokenHash(token: string) { return pinHash(token); }
 
