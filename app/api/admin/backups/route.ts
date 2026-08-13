@@ -1,8 +1,8 @@
+import { env } from "cloudflare:workers";
 import { getD1 } from "../../../../db";
 import { writeAudit } from "../../../../db/audit";
 import { isProductionManager, requireSessionUser } from "../../../../db/auth";
-
-const protectedTables = new Set(["factory_users", "app_sessions", "role_permissions", "api_tokens", "maintenance_reset_tokens", "maintenance_backup_history", "audit_events"]);
+import { backupRecordCount, createBackupSnapshot, listBackupTables, storeBackup } from "../../../../db/backups";
 
 async function ensureSchema() {
   const d1 = getD1();
@@ -28,11 +28,6 @@ async function digest(value: string) {
   return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function backupTables(d1: D1Database) {
-  const rows = await d1.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'd1_%'").all<{ name: string }>();
-  return rows.results.map((row) => row.name).filter((name) => !protectedTables.has(name));
-}
-
 async function history(d1: D1Database) {
   const result = await d1.prepare(`SELECT id, action, file_name as fileName, schema_version as schemaVersion,
     table_count as tableCount, record_count as recordCount, detail, created_by_name as createdByName,
@@ -47,25 +42,25 @@ export async function GET(request: Request) {
     const d1 = await ensureSchema();
     const action = new URL(request.url).searchParams.get("action");
     if (action !== "export") return Response.json({ history: await history(d1) });
-    const tables = await backupTables(d1);
-    const results: Array<{ results: unknown[] }> = [];
-    for (const table of tables) results.push(await d1.prepare(`SELECT * FROM ${table}`).all());
-    const data = Object.fromEntries(tables.map((table, index) => [table, results[index].results || []]));
-    const recordCount = Object.values(data).reduce((sum, rows) => sum + rows.length, 0);
+    const backup = await createBackupSnapshot(d1, user.displayName);
+    const recordCount = backupRecordCount(backup);
     const token = `${crypto.randomUUID()}${crypto.randomUUID()}`;
-    const fileName = `BPA-ERP-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    const fileName = `BPA-ERP-backup-${backup.exportedAt.slice(0, 10)}.json`;
+    let storedKey = "";
+    try { storedKey = await storeBackup((env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES, backup, "manual"); }
+    catch (storageError) { console.error("MANUAL_BACKUP_R2_FAILED", storageError); }
     await d1.batch([
       d1.prepare(`INSERT INTO maintenance_reset_tokens (id, token_hash, requested_by_user_id, expires_at)
         VALUES (?, ?, ?, datetime('now', '+30 minutes'))`).bind(`RST-${crypto.randomUUID()}`, await digest(token), user.id),
       d1.prepare(`INSERT INTO maintenance_backup_history
         (id, action, file_name, schema_version, table_count, record_count, detail, created_by_user_id, created_by_name)
         VALUES (?, 'export', ?, 35, ?, ?, 'پشتیبان کامل داده و تعاریف؛ بدون حساب‌ها و رمزها', ?, ?)`)
-        .bind(`BKH-${crypto.randomUUID()}`, fileName, tables.length, recordCount, user.id, user.displayName),
+        .bind(`BKH-${crypto.randomUUID()}`, storedKey || fileName, backup.tables.length, recordCount, user.id, user.displayName),
     ]);
-    const backup = { system: "BPA ERP", format: "bpa-backup-v1", schemaVersion: 35, exportedAt: new Date().toISOString(), exportedBy: user.displayName, tables, data };
     await writeAudit(user, { area: "system", action: "backup_export", entityType: "backup", summary: `پشتیبان شامل ${recordCount} رکورد دریافت شد` });
     return Response.json({ backup, fileName, resetToken: token, history: await history(d1) });
   } catch (error) {
+    console.error("MANUAL_BACKUP_FAILED", error);
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "تهیه پشتیبان انجام نشد." }, { status });
   }
@@ -85,7 +80,7 @@ export async function POST(request: Request) {
     const stored = await d1.prepare(`SELECT id FROM maintenance_reset_tokens WHERE token_hash = ? AND requested_by_user_id = ?
       AND used_at = '' AND expires_at > CURRENT_TIMESTAMP LIMIT 1`).bind(await digest(token), user.id).first<{ id: string }>();
     if (!stored) return Response.json({ error: "ابتدا از وضعیت فعلی پشتیبان بگیرید؛ مجوز بازیابی ۳۰ دقیقه اعتبار دارد." }, { status: 400 });
-    const allowed = new Set(await backupTables(d1));
+    const allowed = new Set(await listBackupTables(d1));
     const entries = Object.entries(backup.data).filter(([table, rows]) => allowed.has(table) && Array.isArray(rows));
     const totalRows = entries.reduce((sum, [, rows]) => sum + rows.length, 0);
     if (totalRows > 15000) return Response.json({ error: "فایل بیش از سقف ۱۵۰۰۰ رکورد این نسخه است." }, { status: 400 });

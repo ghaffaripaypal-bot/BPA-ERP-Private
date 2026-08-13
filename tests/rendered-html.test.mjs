@@ -363,10 +363,13 @@ test("organizes the ERP and protects QC, inventory masters, audit history, and g
 });
 
 test("adds durable personal chat, groups, channels, and controlled backup restore", async () => {
-  const [page, chat, backups, auth, schema, migration] = await Promise.all([
+  const [page, chat, backups, backupEngine, productionWorker, wranglerConfig, auth, schema, migration] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/api/chat/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/admin/backups/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../db/backups.ts", import.meta.url), "utf8"),
+    readFile(new URL("../worker/production.ts", import.meta.url), "utf8"),
+    readFile(new URL("../wrangler.production.jsonc", import.meta.url), "utf8"),
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
     readFile(new URL("../drizzle/0035_chat_backup_restore.sql", import.meta.url), "utf8"),
@@ -374,7 +377,9 @@ test("adds durable personal chat, groups, channels, and controlled backup restor
   for (const label of ["گفت‌وگوی سازمانی", "چت شخصی", "گروه‌ها", "کانال‌ها", "پشتیبان‌گیری و بازیابی"]) assert.match(page, new RegExp(label));
   assert.match(chat, /create-direct/); assert.match(chat, /create-space/); assert.match(chat, /edit-message/); assert.match(chat, /delete-message/);
   assert.match(chat, /conversation_members/); assert.match(chat, /target_view.*chat/);
-  assert.match(backups, /bpa-backup-v1/); assert.match(backups, /بازیابی BPA/); assert.match(backups, /protectedTables/);
+  assert.match(backups, /bpa-backup-v1/); assert.match(backups, /بازیابی BPA/); assert.match(backupEngine, /protectedTables/);
+  assert.match(backupEngine, /backups\/daily\//); assert.match(backupEngine, /retainLatestDailyBackups/); assert.match(backupEngine, /slice\(Math\.max\(1, keep\)\)/);
+  assert.match(productionWorker, /scheduled/); assert.match(productionWorker, /runDailyBackup/); assert.match(wranglerConfig, /"0 21 \* \* \*"/);
   assert.match(auth, /"chat"/); assert.match(auth, /"backup"/);
   assert.match(schema, /conversationMessages/); assert.match(schema, /maintenanceBackupHistory/);
   assert.match(migration, /CREATE TABLE `conversations`/); assert.match(migration, /CREATE TABLE `maintenance_backup_history`/);

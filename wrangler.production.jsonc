@@ -1,10 +1,13 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "bpa-erp",
-  "main": "./dist/server/index.js",
+  "main": "./worker/production.ts",
   "compatibility_date": "2026-08-12",
   "compatibility_flags": ["nodejs_compat"],
   "keep_vars": true,
+  "triggers": {
+    "crons": ["0 21 * * *"]
+  },
   "assets": {
     "directory": "./dist/client",
     "binding": "ASSETS"

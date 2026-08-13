@@ -1,0 +1,107 @@
+export type BackupBindings = { DB: D1Database; BPA_FILES?: R2Bucket };
+
+export type BackupSnapshot = {
+  system: "BPA ERP";
+  format: "bpa-backup-v1";
+  schemaVersion: number;
+  exportedAt: string;
+  exportedBy: string;
+  tables: string[];
+  data: Record<string, unknown[]>;
+};
+
+const protectedTables = new Set([
+  "factory_users",
+  "app_sessions",
+  "role_permissions",
+  "api_tokens",
+  "api_access_tokens",
+  "pin_reset_tokens",
+  "maintenance_reset_tokens",
+  "maintenance_backup_history",
+  "audit_events",
+]);
+
+function quotedIdentifier(value: string) {
+  if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(value)) throw new Error(`BACKUP_TABLE_INVALID:${value}`);
+  return `"${value}"`;
+}
+
+export async function listBackupTables(d1: D1Database) {
+  const rows = await d1.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'd1_%' ORDER BY name").all<{ name: string }>();
+  return rows.results.map((row) => row.name).filter((name) => !protectedTables.has(name));
+}
+
+export async function createBackupSnapshot(d1: D1Database, exportedBy: string): Promise<BackupSnapshot> {
+  const tables = await listBackupTables(d1);
+  const data: Record<string, unknown[]> = {};
+  for (const table of tables) {
+    try {
+      const result = await d1.prepare(`SELECT * FROM ${quotedIdentifier(table)}`).all();
+      data[table] = result.results || [];
+    } catch (error) {
+      console.error("BACKUP_TABLE_READ_FAILED", table, error);
+      throw new Error(`BACKUP_TABLE_READ_FAILED:${table}`);
+    }
+  }
+  return { system: "BPA ERP", format: "bpa-backup-v1", schemaVersion: 36, exportedAt: new Date().toISOString(), exportedBy, tables, data };
+}
+
+export function backupRecordCount(snapshot: BackupSnapshot) {
+  return Object.values(snapshot.data).reduce((sum, rows) => sum + rows.length, 0);
+}
+
+export async function storeBackup(files: R2Bucket | undefined, snapshot: BackupSnapshot, kind: "manual" | "daily") {
+  if (!files) throw new Error("BACKUP_R2_UNAVAILABLE");
+  const day = snapshot.exportedAt.slice(0, 10);
+  const suffix = kind === "daily" ? day : snapshot.exportedAt.replaceAll(":", "-").replace(".", "-");
+  const key = `backups/${kind}/${suffix}.json`;
+  await files.put(key, JSON.stringify(snapshot), {
+    httpMetadata: { contentType: "application/json; charset=utf-8", contentDisposition: `attachment; filename="BPA-ERP-${kind}-${day}.json"` },
+    customMetadata: { system: "BPA ERP", format: snapshot.format, kind, exportedAt: snapshot.exportedAt },
+  });
+  return key;
+}
+
+async function listAll(files: R2Bucket, prefix: string) {
+  const objects: R2Object[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await files.list({ prefix, cursor });
+    objects.push(...page.objects);
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  return objects;
+}
+
+export async function retainLatestDailyBackups(files: R2Bucket, keep = 7) {
+  const objects = (await listAll(files, "backups/daily/")).sort((a, b) => b.uploaded.getTime() - a.uploaded.getTime());
+  const expired = objects.slice(Math.max(1, keep));
+  if (expired.length) await files.delete(expired.map((object) => object.key));
+  return { kept: Math.min(objects.length, keep), deleted: expired.length };
+}
+
+async function ensureBackupHistory(d1: D1Database) {
+  await d1.batch([
+    d1.prepare(`CREATE TABLE IF NOT EXISTS maintenance_backup_history (
+      id TEXT PRIMARY KEY NOT NULL, action TEXT NOT NULL, file_name TEXT NOT NULL DEFAULT '',
+      schema_version INTEGER NOT NULL DEFAULT 0, table_count INTEGER NOT NULL DEFAULT 0,
+      record_count INTEGER NOT NULL DEFAULT 0, detail TEXT NOT NULL DEFAULT '',
+      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_maintenance_backup_history_created ON maintenance_backup_history(created_at)"),
+  ]);
+}
+
+export async function runDailyBackup(bindings: BackupBindings) {
+  await ensureBackupHistory(bindings.DB);
+  const snapshot = await createBackupSnapshot(bindings.DB, "سامانه خودکار");
+  const key = await storeBackup(bindings.BPA_FILES, snapshot, "daily");
+  const retention = await retainLatestDailyBackups(bindings.BPA_FILES!, 7);
+  await bindings.DB.prepare(`INSERT INTO maintenance_backup_history
+    (id, action, file_name, schema_version, table_count, record_count, detail, created_by_user_id, created_by_name)
+    VALUES (?, 'auto_export', ?, ?, ?, ?, ?, 'system', 'سامانه خودکار')`)
+    .bind(`BKH-${crypto.randomUUID()}`, key, snapshot.schemaVersion, snapshot.tables.length, backupRecordCount(snapshot), `پشتیبان روزانه R2؛ نگهداری ۷ نسخه آخر؛ حذف‌شده: ${retention.deleted}`).run();
+  return { key, ...retention };
+}
