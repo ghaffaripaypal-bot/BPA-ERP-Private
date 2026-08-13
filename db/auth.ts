@@ -126,7 +126,7 @@ export async function ensureAuthSchema() {
       expires_at TEXT NOT NULL,
       attempt_count INTEGER NOT NULL DEFAULT 0,
       used_at TEXT NOT NULL DEFAULT '',
-      requested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      requested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_pin_reset_tokens_user ON pin_reset_tokens(user_id, requested_at)"),
   ]);
