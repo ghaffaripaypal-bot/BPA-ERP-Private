@@ -1,14 +1,17 @@
 import { env } from "cloudflare:workers";
 import { requestPinRecovery, resetPinWithSmsCode } from "../../../../db/auth";
 
-type SmsEnv = { IP_PANEL_API_TOKEN?: string; IP_PANEL_SENDER?: string };
+type SmsEnv = { IP_PANEL_API_TOKEN?: string; IP_PANEL_SENDER?: string; IP_PANEL_PATTERN_CODE?: string };
 
 async function sendResetSms(mobile: string, code: string) {
   const settings = env as unknown as SmsEnv;
-  if (!settings.IP_PANEL_API_TOKEN || !settings.IP_PANEL_SENDER) throw new Error("SMS_NOT_CONFIGURED");
+  if (!settings.IP_PANEL_API_TOKEN || !settings.IP_PANEL_SENDER || !settings.IP_PANEL_PATTERN_CODE) throw new Error("SMS_NOT_CONFIGURED");
   const receiver = mobile.replace(/^0/, "+98");
-  const response = await fetch("https://edge.ippanel.com/v1/api/send", { method: "POST", headers: { "Content-Type": "application/json", Authorization: settings.IP_PANEL_API_TOKEN }, body: JSON.stringify({ sending_type: "webservice", from_number: settings.IP_PANEL_SENDER, message: `BPA ERP\nکد بازیابی PIN: ${code}\nاین کد تا ۵ دقیقه معتبر است.`, params: { recipients: [receiver] } }) });
-  if (!response.ok) throw new Error("SMS_DELIVERY_FAILED");
+  const response = await fetch("https://edge.ippanel.com/v1/api/send", { method: "POST", headers: { "Content-Type": "application/json", Authorization: settings.IP_PANEL_API_TOKEN }, body: JSON.stringify({ sending_type: "pattern", from_number: settings.IP_PANEL_SENDER, code: settings.IP_PANEL_PATTERN_CODE, recipients: [receiver], params: { code } }) });
+  if (!response.ok) {
+    console.error("IPPANEL_SEND_FAILED", response.status, (await response.text()).slice(0, 1000));
+    throw new Error("SMS_DELIVERY_FAILED");
+  }
 }
 
 export async function POST(request: Request) {
