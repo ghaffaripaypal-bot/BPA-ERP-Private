@@ -378,7 +378,8 @@ test("adds durable personal chat, groups, channels, and controlled backup restor
   assert.match(chat, /create-direct/); assert.match(chat, /create-space/); assert.match(chat, /edit-message/); assert.match(chat, /delete-message/);
   assert.match(chat, /conversation_members/); assert.match(chat, /target_view.*chat/);
   assert.match(backups, /bpa-backup-v1/); assert.match(backups, /بازیابی BPA/); assert.match(backupEngine, /protectedTables/);
-  assert.match(backupEngine, /backups\/daily\//); assert.match(backupEngine, /retainLatestDailyBackups/); assert.match(backupEngine, /slice\(Math\.max\(1, keep\)\)/);
+  assert.match(backupEngine, /backups\/daily\//); assert.match(backupEngine, /retainLatestDailyBackups/); assert.match(backupEngine, /slice\(Math\.max\(1, keep\)\)/); assert.match(backupEngine, /d1\.batch/);
+  assert.match(page, /در حال به‌روزرسانی/); assert.match(page, /refresh=\$\{Date\.now\(\)\}/);
   assert.match(productionWorker, /scheduled/); assert.match(productionWorker, /runDailyBackup/); assert.match(wranglerConfig, /"0 21 \* \* \*"/);
   assert.match(auth, /"chat"/); assert.match(auth, /"backup"/);
   assert.match(schema, /conversationMessages/); assert.match(schema, /maintenanceBackupHistory/);

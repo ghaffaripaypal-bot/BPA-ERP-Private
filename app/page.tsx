@@ -2374,14 +2374,21 @@ function BackupRestoreView() {
   const [backupFile, setBackupFile] = useState<{ name: string; data: unknown } | null>(null);
   const [resetToken, setResetToken] = useState("");
   const [saving, setSaving] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const load = useCallback(async () => {
-    const response = await fetch("/api/admin/backups", { cache: "no-store" });
-    const data = await response.json() as { history?: BackupHistory[]; error?: string };
-    if (response.ok) setHistory(data.history || []); else setError(data.error || "دریافت تاریخچه انجام نشد.");
+  const load = useCallback(async (announce = false) => {
+    setRefreshing(true); setError(""); if (announce) setMessage("");
+    try {
+      const response = await fetch(`/api/admin/backups?refresh=${Date.now()}`, { cache: "no-store", headers: { Accept: "application/json" } });
+      const data = await response.json() as { history?: BackupHistory[]; error?: string };
+      if (!response.ok) throw new Error(data.error || "دریافت تاریخچه انجام نشد.");
+      setHistory(data.history || []);
+      if (announce) setMessage(`تاریخچه به‌روز شد؛ ${formatNumber(data.history?.length || 0)} رویداد نمایش داده می‌شود.`);
+    } catch (loadError) { setError(loadError instanceof Error ? loadError.message : "دریافت تاریخچه انجام نشد."); }
+    finally { setRefreshing(false); }
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(false); }, [load]);
   const download = async () => {
     setSaving(true); setError(""); setMessage("");
     try {
@@ -2422,7 +2429,7 @@ function BackupRestoreView() {
     {(error || message) && <div className={error ? "form-error" : "notice"}>{!error && <div className="pulse" />}<span>{error || message}</span></div>}
     <div className="notice"><span>✓</span><b>پشتیبان خودکار هر روز ساعت ۰۰:۳۰ به وقت ایران در فضای خصوصی R2 ذخیره می‌شود و فقط ۷ نسخه روزانه آخر باقی می‌ماند.</b></div>
     <div className="backup-actions"><article className="panel"><span>۱</span><div><h3>پشتیبان‌گیری دستی</h3><p>نسخه کامل تعاریف و داده‌های عملیاتی هم دانلود و هم در فضای خصوصی ذخیره می‌شود.</p><button type="button" className="primary" disabled={saving} onClick={() => void download()}>⇩ پشتیبان‌گیری از وضعیت فعلی</button></div></article><article className="panel"><span>۲</span><div><h3>انتخاب فایل بازیابی</h3><p>فقط فایل‌های ساخته‌شده توسط همین بخش پذیرفته می‌شوند.</p><label className="backup-file">انتخاب فایل JSON<input type="file" accept=".json,application/json" onChange={(event) => void chooseFile(event)} /></label>{backupFile && <small>{backupFile.name}</small>}</div></article><article className="panel danger"><span>۳</span><div><h3>بازیابی امن</h3><p>ابتدا پشتیبان فعلی بگیرید؛ سپس فایل با دو تأیید جایگزین می‌شود.</p><button type="button" className="row-delete" disabled={saving || !backupFile || !resetToken} onClick={() => void restore()}>بازیابی فایل انتخاب‌شده</button></div></article></div>
-    <article className="panel table-panel"><div className="panel-head"><div><h3>تاریخچه پشتیبان و بازیابی</h3><p>نام کاربر، زمان، تعداد جدول و رکورد ثبت می‌شود.</p></div><button type="button" className="secondary" onClick={() => void load()}>به‌روزرسانی</button></div><div className="responsive-table"><table><thead><tr><th>زمان</th><th>عملیات</th><th>فایل</th><th>جدول</th><th>رکورد</th><th>کاربر</th><th>شرح</th></tr></thead><tbody>{history.length ? history.map((row) => <tr key={row.id}><td>{normalizeJalaliDate(row.createdAt)}</td><td><span className={`status ${row.action === "restore" ? "pending" : "done"}`}>{row.action === "restore" ? "بازیابی" : row.action === "auto_export" ? "خودکار روزانه" : "پشتیبان دستی"}</span></td><td>{row.fileName || "—"}</td><td>{formatNumber(row.tableCount)}</td><td>{formatNumber(row.recordCount)}</td><td>{row.createdByName}</td><td>{row.detail}</td></tr>) : <tr><td colSpan={7} className="empty-cell">هنوز پشتیبان ثبت‌شده‌ای وجود ندارد.</td></tr>}</tbody></table></div></article>
+    <article className="panel table-panel"><div className="panel-head"><div><h3>تاریخچه پشتیبان و بازیابی</h3><p>نام کاربر، زمان، تعداد جدول و رکورد ثبت می‌شود.</p></div><button type="button" className="secondary" disabled={refreshing} onClick={() => void load(true)}>{refreshing ? "در حال به‌روزرسانی…" : "↻ به‌روزرسانی"}</button></div><div className="responsive-table"><table><thead><tr><th>زمان</th><th>عملیات</th><th>فایل</th><th>جدول</th><th>رکورد</th><th>کاربر</th><th>شرح</th></tr></thead><tbody>{history.length ? history.map((row) => <tr key={row.id}><td>{normalizeJalaliDate(row.createdAt)}</td><td><span className={`status ${row.action === "restore" ? "pending" : "done"}`}>{row.action === "restore" ? "بازیابی" : row.action === "auto_export" ? "خودکار روزانه" : "پشتیبان دستی"}</span></td><td>{row.fileName || "—"}</td><td>{formatNumber(row.tableCount)}</td><td>{formatNumber(row.recordCount)}</td><td>{row.createdByName}</td><td>{row.detail}</td></tr>) : <tr><td colSpan={7} className="empty-cell">هنوز پشتیبان ثبت‌شده‌ای وجود ندارد.</td></tr>}</tbody></table></div></article>
   </section>;
 }
 
