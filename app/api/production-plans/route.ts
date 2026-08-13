@@ -86,7 +86,7 @@ export async function POST(request: Request) {
       const targetCount = Math.max(0, Math.trunc(Number(payload.targetCount) || 0));
       if (targetCount <= 0 || !text("startDate") || !text("dueDate")) return Response.json({ error: "تعداد هدف و بازه برنامه الزامی است." }, { status: 400 });
       if (text("dueDate") < text("startDate")) return Response.json({ error: "تاریخ پایان نمی‌تواند قبل از شروع باشد." }, { status: 400 });
-      await d1.prepare(`UPDATE production_plans SET target_count = ?, start_date = ?, due_date = ?, lot_number = ?, priority = ?, notes = ? WHERE id = ?`).bind(targetCount, text("startDate"), text("dueDate"), text("lotNumber"), text("priority") || "normal", text("notes"), planId).run();
+      await d1.prepare(`UPDATE production_plans SET target_count = ?, start_date = ?, due_date = ?, lot_number = '', priority = ?, notes = ? WHERE id = ?`).bind(targetCount, text("startDate"), text("dueDate"), text("priority") || "normal", text("notes"), planId).run();
       const plan = await d1.prepare(`${selectFields} WHERE id = ?`).bind(planId).first();
       await writeAudit(user, { area: "ppc", action: "update_plan", entityType: "production_plan", entityId: planId, summary: `برنامه ${String(before.planCode || "")} اصلاح شد`, before, after: plan });
       return Response.json({ plan });
@@ -102,16 +102,15 @@ export async function POST(request: Request) {
         productName: String(line.productName ?? "").trim(),
         targetCount: Math.max(0, Math.trunc(Number(line.targetCount) || 0)),
         priority: String(line.priority ?? "normal").trim() || "normal",
-        lotNumber: String(line.lotNumber ?? "").trim(),
       }));
       if (preparedLines.some((line) => !line.productName || line.targetCount <= 0)) return Response.json({ error: "برای همه ردیف‌ها محصول و تعداد هدف را وارد کنید." }, { status: 400 });
       const createdIds = preparedLines.map((_, index) => `PLAN-${Date.now()}-${index + 1}-${crypto.randomUUID().slice(0, 5).toUpperCase()}`);
       await d1.batch(preparedLines.map((line, index) => d1.prepare(`INSERT INTO production_plans (
         id, plan_code, plan_batch_code, plan_month, product_name, bom_revision_id, bom_revision_no, target_count, start_date, due_date,
         lot_number, priority, status, notes, created_by_user_id, created_by_name
-      ) VALUES (?, ?, ?, ?, ?, '', 0, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`).bind(
+      ) VALUES (?, ?, ?, ?, ?, '', 0, ?, ?, ?, '', ?, 'active', ?, ?, ?)`).bind(
         createdIds[index], `${batchCode}-${String(index + 1).padStart(2, "0")}`, batchCode, text("planMonth"), line.productName,
-        line.targetCount, text("startDate"), text("dueDate"), line.lotNumber, line.priority, text("notes"), user.id, user.displayName,
+        line.targetCount, text("startDate"), text("dueDate"), line.priority, text("notes"), user.id, user.displayName,
       )));
       const plans = await d1.prepare(`${selectFields} WHERE plan_batch_code = ? ORDER BY plan_code`).bind(batchCode).all();
       return Response.json({ plans: plans.results, batchCode }, { status: 201 });

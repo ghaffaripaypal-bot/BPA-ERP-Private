@@ -47,6 +47,17 @@ test("protects identity data and connects daily orders to production", async () 
   assert.match(workflowRoute, /دستور تولید، برنامه، محصول و BOM با یکدیگر تطابق ندارند/);
 });
 
+test("keeps monthly planning independent from BOM and Lot", async () => {
+  const [page, planRoute] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/production-plans/route.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(page, /const activeProducts = products\.filter/);
+  assert.match(page, /BOM و Lot در گردش تولید و بسته‌بندی تعیین می‌شوند/);
+  assert.doesNotMatch(page, /<label>Lot محصول<input value=\{line\.lotNumber\}/);
+  assert.match(planRoute, /lot_number = ''/);
+});
+
 test("manages menu permissions by role and keeps product deletion recoverable", async () => {
   const [page, auth, rolesRoute, catalogRoute, migration] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),

@@ -752,13 +752,13 @@ function ProductionPlan({ plans, loading, currentUser, products, revisions, onCh
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [savedCode, setSavedCode] = useState("");
-  const [planLines, setPlanLines] = useState([{ key: "line-1", productId: "", targetCount: "", lotNumber: "", priority: "normal" }]);
+  const [planLines, setPlanLines] = useState([{ key: "line-1", productId: "", targetCount: "", priority: "normal" }]);
   const latestPlan = plans[0];
   const today = new Date();
   const due = new Date(today);
   due.setDate(due.getDate() + 30);
   const defaultMonth = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { month: "long", year: "numeric" }).format(today);
-  const readyProducts = products.filter((product) => product.bomStatus === "ready" && Boolean(product.isActive));
+  const activeProducts = products.filter((product) => Boolean(product.isActive));
   const canEditPlan = (currentUser.roleTitle.includes("مدیر تولید") || /برنامه.?ریزی/.test(currentUser.roleTitle)) && userCan(currentUser, "plan", "edit");
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -776,7 +776,7 @@ function ProductionPlan({ plans, loading, currentUser, products, revisions, onCh
           planMonth: form.get("planMonth"),
           startDate: form.get("startDate"),
           dueDate: form.get("dueDate"),
-          lines: planLines.map((line) => ({ productName: readyProducts.find((product) => product.id === line.productId)?.name || "", targetCount: line.targetCount, lotNumber: line.lotNumber, priority: line.priority })),
+          lines: planLines.map((line) => ({ productName: activeProducts.find((product) => product.id === line.productId)?.name || "", targetCount: line.targetCount, priority: line.priority })),
           notes: form.get("notes"),
           createdByUserId: currentUser.id,
           createdByName: currentUser.displayName,
@@ -786,7 +786,7 @@ function ProductionPlan({ plans, loading, currentUser, products, revisions, onCh
       if (!response.ok) throw new Error(data.error || "ثبت برنامه انجام نشد.");
       setSavedCode(data.batchCode || "برنامه جدید");
       formElement.reset();
-      setPlanLines([{ key: `line-${Date.now()}`, productId: readyProducts[0]?.id || "", targetCount: "", lotNumber: "", priority: "normal" }]);
+      setPlanLines([{ key: `line-${Date.now()}`, productId: activeProducts[0]?.id || "", targetCount: "", priority: "normal" }]);
       setShowForm(false);
       await onChanged();
       window.setTimeout(() => setSavedCode(""), 4000);
@@ -808,7 +808,7 @@ function ProductionPlan({ plans, loading, currentUser, products, revisions, onCh
     if (notes === null) return;
     setSaving(true); setError("");
     try {
-      const response = await fetch("/api/production-plans", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "update", planId: plan.id, targetCount, startDate, dueDate, lotNumber: plan.lotNumber, priority: plan.priority, notes }) });
+      const response = await fetch("/api/production-plans", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "update", planId: plan.id, targetCount, startDate, dueDate, priority: plan.priority, notes }) });
       const data = await response.json() as { error?: string };
       if (!response.ok) throw new Error(data.error || "اصلاح برنامه انجام نشد.");
       setSavedCode(`اصلاح ${plan.planCode}`); await onChanged(); window.setTimeout(() => setSavedCode(""), 4000);
@@ -819,8 +819,8 @@ function ProductionPlan({ plans, loading, currentUser, products, revisions, onCh
   const exportPlans = () => {
     const escape = (value: string | number) => `"${String(value ?? "").replaceAll('"', '""')}"`;
     const rows = [
-      ["کد برنامه", "ماه", "محصول", "نسخه BOM", "تعداد هدف", "تاریخ شروع شمسی", "مهلت پایان شمسی", "Lot", "اولویت", "ثبت‌کننده", "وضعیت"],
-      ...plans.map((plan) => [plan.planCode, plan.planMonth, plan.productName, `BOM ${plan.bomRevisionNo || "—"}`, plan.targetCount, normalizeJalaliDate(plan.startDate), normalizeJalaliDate(plan.dueDate), plan.lotNumber, plan.priority, plan.createdByName, plan.status]),
+      ["کد برنامه", "ماه", "محصول", "تعداد هدف", "تاریخ شروع شمسی", "مهلت پایان شمسی", "اولویت", "ثبت‌کننده", "وضعیت"],
+      ...plans.map((plan) => [plan.planCode, plan.planMonth, plan.productName, plan.targetCount, normalizeJalaliDate(plan.startDate), normalizeJalaliDate(plan.dueDate), plan.priority, plan.createdByName, plan.status]),
     ];
     const csv = `\uFEFF${rows.map((row) => row.map(escape).join(",")).join("\r\n")}`;
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
@@ -842,7 +842,7 @@ function ProductionPlan({ plans, loading, currentUser, products, revisions, onCh
           <JalaliDatePicker label="تاریخ شروع" name="startDate" defaultValue={toJalaliString(today)} />
           <JalaliDatePicker label="مهلت پایان" name="dueDate" defaultValue={toJalaliString(due)} />
         </div>
-        <div className="plan-lines"><div className="plan-lines-head"><b>ردیف‌های محصولات برنامه</b><small>BOM در زمان ثبت تولید روزانه توسط سرپرست تولید انتخاب می‌شود.</small></div>{planLines.map((line, index) => <div className="plan-product-row" key={line.key}><b>{index + 1}</b><label>محصول<select value={line.productId} onChange={(event) => setPlanLines((current) => current.map((item) => item.key === line.key ? { ...item, productId: event.target.value } : item))} required><option value="">انتخاب محصول</option>{readyProducts.map((product) => <option key={product.id} value={product.id}>{product.name} · {product.code}</option>)}</select></label><label>تعداد هدف<input type="number" min="1" value={line.targetCount} onChange={(event) => setPlanLines((current) => current.map((item) => item.key === line.key ? { ...item, targetCount: event.target.value } : item))} placeholder="مثلاً ۲۵۰۰" required /></label><label>Lot محصول<input value={line.lotNumber} onChange={(event) => setPlanLines((current) => current.map((item) => item.key === line.key ? { ...item, lotNumber: event.target.value } : item))} placeholder="اختیاری" /></label><label>اولویت<select value={line.priority} onChange={(event) => setPlanLines((current) => current.map((item) => item.key === line.key ? { ...item, priority: event.target.value } : item))}><option value="normal">عادی</option><option value="high">بالا</option><option value="urgent">فوری</option></select></label><button type="button" className="row-delete" disabled={planLines.length === 1} onClick={() => setPlanLines((current) => current.filter((item) => item.key !== line.key))}>حذف</button></div>)}<button type="button" className="add-row" onClick={() => setPlanLines((current) => [...current, { key: `line-${Date.now()}`, productId: "", targetCount: "", lotNumber: "", priority: "normal" }])}>＋ افزودن محصول به برنامه</button></div>
+        <div className="plan-lines"><div className="plan-lines-head"><b>ردیف‌های محصولات برنامه</b><small>در این مرحله فقط محصول و تعداد برنامه ثبت می‌شود؛ BOM و Lot در گردش تولید و بسته‌بندی تعیین می‌شوند.</small></div>{planLines.map((line, index) => <div className="plan-product-row" key={line.key}><b>{index + 1}</b><label>محصول<select value={line.productId} onChange={(event) => setPlanLines((current) => current.map((item) => item.key === line.key ? { ...item, productId: event.target.value } : item))} required><option value="">انتخاب محصول</option>{activeProducts.map((product) => <option key={product.id} value={product.id}>{product.name} · {product.code}</option>)}</select></label><label>تعداد هدف<input type="number" min="1" value={line.targetCount} onChange={(event) => setPlanLines((current) => current.map((item) => item.key === line.key ? { ...item, targetCount: event.target.value } : item))} placeholder="مثلاً ۲۵۰۰" required /></label><label>اولویت<select value={line.priority} onChange={(event) => setPlanLines((current) => current.map((item) => item.key === line.key ? { ...item, priority: event.target.value } : item))}><option value="normal">عادی</option><option value="high">بالا</option><option value="urgent">فوری</option></select></label><button type="button" className="row-delete" disabled={planLines.length === 1} onClick={() => setPlanLines((current) => current.filter((item) => item.key !== line.key))}>حذف</button></div>)}<button type="button" className="add-row" onClick={() => setPlanLines((current) => [...current, { key: `line-${Date.now()}`, productId: "", targetCount: "", priority: "normal" }])}>＋ افزودن محصول به برنامه</button></div>
         <label className="full-field note-field">توضیحات برنامه<textarea name="notes" placeholder="توضیح، اولویت مشتری یا نکته مدیریتی…" /></label>
         {error && <div className="form-error">{error}</div>}
         <div className="form-actions"><button type="button" className="secondary" onClick={() => setShowForm(false)}>انصراف</button><button type="submit" className="primary" disabled={saving}>{saving ? "در حال ذخیره…" : "ثبت برنامه تولید"}</button></div>
@@ -855,7 +855,7 @@ function ProductionPlan({ plans, loading, currentUser, products, revisions, onCh
         <article className="kpi-card"><span>مهلت پایان</span><strong className="plan-text-value">{latestPlan ? normalizeJalaliDate(latestPlan.dueDate) : "—"}</strong><small>{latestPlan ? "در انتظار ساخت دستور تولید" : "—"}</small></article>
       </section>
 
-      <article className="panel table-panel"><div className="panel-head"><div><h3>برنامه‌های تولید ثبت‌شده</h3><p>یک کد برنامه می‌تواند چند محصول داشته باشد؛ BOM هر محصول فقط هنگام ثبت تولید روزانه انتخاب می‌شود.</p></div><span className={`badge ${plans.length ? "green" : "neutral"}`}>{loading ? "در حال دریافت…" : `${formatNumber(plans.length)} ردیف`}</span></div><div className="responsive-table"><table><thead><tr><th>کد برنامه / ردیف</th><th>ماه / محصول</th><th>نسخه BOM</th><th>تعداد هدف</th><th>بازه برنامه</th><th>Lot</th><th>ثبت‌کننده</th><th>وضعیت</th>{canEditPlan && <th>اصلاح</th>}</tr></thead><tbody>{plans.length ? plans.map((plan) => <tr key={plan.id}><td><b>{plan.planBatchCode || plan.planCode}</b><small className="table-subline">{plan.planBatchCode ? `ردیف: ${plan.planCode.slice(-2)}` : "برنامه تک‌محصولی"}</small></td><td><b>{plan.productName}</b><small className="table-subline">{plan.planMonth}</small></td><td><span className="status active">انتخاب روزانه</span></td><td>{formatNumber(plan.targetCount)}</td><td>{normalizeJalaliDate(plan.startDate)}<small className="table-subline">تا {normalizeJalaliDate(plan.dueDate)}</small></td><td>{plan.lotNumber || "—"}</td><td>{plan.createdByName}</td><td><span className="status active">فعال</span></td>{canEditPlan && <td><button type="button" className="row-edit" onClick={() => void editPlan(plan)}>ویرایش با سابقه</button></td>}</tr>) : <tr><td colSpan={canEditPlan ? 9 : 8} className="empty-cell">هیچ برنامه‌ای ثبت نشده است. روی «برنامه جدید» بزنید.</td></tr>}</tbody></table></div></article>
+      <article className="panel table-panel"><div className="panel-head"><div><h3>برنامه‌های تولید ثبت‌شده</h3><p>یک کد برنامه می‌تواند چند محصول داشته باشد؛ BOM و Lot جزو برنامه ماهانه مدیر نیستند.</p></div><span className={`badge ${plans.length ? "green" : "neutral"}`}>{loading ? "در حال دریافت…" : `${formatNumber(plans.length)} ردیف`}</span></div><div className="responsive-table"><table><thead><tr><th>کد برنامه / ردیف</th><th>ماه / محصول</th><th>تعداد هدف</th><th>بازه برنامه</th><th>ثبت‌کننده</th><th>وضعیت</th>{canEditPlan && <th>اصلاح</th>}</tr></thead><tbody>{plans.length ? plans.map((plan) => <tr key={plan.id}><td><b>{plan.planBatchCode || plan.planCode}</b><small className="table-subline">{plan.planBatchCode ? `ردیف: ${plan.planCode.slice(-2)}` : "برنامه تک‌محصولی"}</small></td><td><b>{plan.productName}</b><small className="table-subline">{plan.planMonth}</small></td><td>{formatNumber(plan.targetCount)}</td><td>{normalizeJalaliDate(plan.startDate)}<small className="table-subline">تا {normalizeJalaliDate(plan.dueDate)}</small></td><td>{plan.createdByName}</td><td><span className="status active">فعال</span></td>{canEditPlan && <td><button type="button" className="row-edit" onClick={() => void editPlan(plan)}>ویرایش با سابقه</button></td>}</tr>) : <tr><td colSpan={canEditPlan ? 7 : 6} className="empty-cell">هیچ برنامه‌ای ثبت نشده است. روی «برنامه جدید» بزنید.</td></tr>}</tbody></table></div></article>
       {error && !showForm && <div className="form-error">{error}</div>}
       {savedCode && <div className="toast"><span>✓</span><div><b>برنامه تولید ذخیره شد</b><small>کد برنامه: {savedCode}</small></div></div>}
     </section>
