@@ -328,7 +328,7 @@ test("keeps the sidebar two-level and separates procurement from master definiti
     readFile(new URL("../app/api/catalog/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
   ]);
-  for (const label of ["انبار و لجستیک", "خرید و تدارکات", "تعاریف پایه", "پرونده تولید", "محصولات و BOM", "عملکرد پرسنل"]) assert.match(page, new RegExp(label));
+  for (const label of ["انبار", "خرید و تدارکات", "تعاریف پایه", "پرونده تولید", "محصولات و BOM", "عملکرد پرسنل"]) assert.match(page, new RegExp(label));
   assert.match(page, /ManagementReportsView/);
   assert.match(page, /initialMovementType/);
   assert.doesNotMatch(page, /navSectionByView/);
@@ -351,7 +351,7 @@ test("organizes the ERP and protects QC, inventory masters, audit history, and g
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
     readFile(new URL("../drizzle/0034_inventory_catalog_audit_maintenance.sql", import.meta.url), "utf8"),
   ]);
-  for (const group of ["خانه", "تولید", "کنترل کیفیت", "انبار و لجستیک", "خرید و تعاریف", "گزارش‌ها", "تنظیمات"]) assert.match(page, new RegExp(group));
+  for (const group of ["داشبورد", "گفت‌وگو", "تولید", "کنترل کیفیت", "انبار", "خرید و تدارکات", "تعاریف پایه", "گزارش‌ها", "تنظیمات"]) assert.match(page, new RegExp(group));
   assert.match(qc, /update-template/); assert.match(qc, /set-template-active/); assert.match(qc, /delete-template-item/); assert.match(qc, /سابقه بازرسی دارد و قابل حذف نیست/);
   assert.match(page, /شناسنامه مرکزی کالا/); assert.match(page, /رزروشده/); assert.match(warehouses, /inventory_catalog/); assert.match(warehouses, /stock_reservations/);
   assert.match(cleanroom, /INSERT INTO stock_reservations/); assert.match(cleanroom, /fulfilled_qty/);
@@ -400,4 +400,18 @@ test("adds PPC planning control and lets the planner revise active plans with au
   assert.match(plans, /action === "update"/);
   assert.match(plans, /update_plan/);
   assert.match(plans, /writeAudit/);
+});
+
+test("adds personnel shifts payroll and preserves the digitized incoming QC catalog", async () => {
+  const [page, payroll, schema, migration, incomingSeeds] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/payroll/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
+    readFile(new URL("../drizzle/0037_personnel_shifts_payroll.sql", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/qc-inspections/incoming-seeds.generated.json", import.meta.url), "utf8"),
+  ]);
+  for (const label of ["حقوق و دستمزد", "فهرست پرسنل", "تعریف شیفت", "هزینه ناهار", "جریمه انضباطی", "پاداش عملکرد", "چندمین مساعده سال", "هزینه سرویس راننده"]) assert.match(page, new RegExp(label));
+  assert.match(payroll, /save-personnel/); assert.match(payroll, /save-shift/); assert.match(payroll, /save-payroll/); assert.match(payroll, /netPay/);
+  assert.match(schema, /payrollEntries/); assert.match(schema, /workShifts/); assert.match(migration, /CREATE TABLE `payroll_entries`/);
+  const seeds = JSON.parse(incomingSeeds); assert.equal(seeds.length, 84); assert.ok(seeds.some((seed) => seed.productPattern === "کانولا سایز 10"));
 });

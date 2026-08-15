@@ -50,6 +50,70 @@ export const factoryUsers = sqliteTable("factory_users", {
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 
+export const personnel = sqliteTable("personnel", {
+  id: text("id").primaryKey(),
+  personnelNo: text("personnel_no").notNull().unique(),
+  fullName: text("full_name").notNull(),
+  department: text("department").notNull().default("مونتاژ"),
+  jobTitle: text("job_title").notNull().default("اپراتور"),
+  mobile: text("mobile").notNull().default(""),
+  defaultShiftId: text("default_shift_id").notNull().default("SHIFT-1"),
+  serviceRoute: text("service_route").notNull().default(""),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  createdByUserId: text("created_by_user_id").notNull().default(""),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_personnel_department_active").on(table.department, table.isActive, table.fullName),
+]);
+
+export const workShifts = sqliteTable("work_shifts", {
+  id: text("id").primaryKey(),
+  code: text("code").notNull().unique(),
+  name: text("name").notNull(),
+  startTime: text("start_time").notNull(),
+  endTime: text("end_time").notNull(),
+  breakMinutes: integer("break_minutes").notNull().default(90),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  createdByUserId: text("created_by_user_id").notNull().default(""),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const payrollEntries = sqliteTable("payroll_entries", {
+  id: text("id").primaryKey(),
+  periodLabel: text("period_label").notNull(),
+  personnelId: text("personnel_id").notNull(),
+  personnelName: text("personnel_name").notNull(),
+  workDays: real("work_days").notNull().default(0),
+  baseSalary: real("base_salary").notNull().default(0),
+  overtimeMinutes: integer("overtime_minutes").notNull().default(0),
+  overtimeAmount: real("overtime_amount").notNull().default(0),
+  undertimeMinutes: integer("undertime_minutes").notNull().default(0),
+  undertimeAmount: real("undertime_amount").notNull().default(0),
+  lunchCost: real("lunch_cost").notNull().default(0),
+  disciplinaryFine: real("disciplinary_fine").notNull().default(0),
+  performanceReward: real("performance_reward").notNull().default(0),
+  advanceDeduction: real("advance_deduction").notNull().default(0),
+  advanceSequence: integer("advance_sequence").notNull().default(0),
+  insuranceDeduction: real("insurance_deduction").notNull().default(0),
+  taxDeduction: real("tax_deduction").notNull().default(0),
+  otherEarnings: real("other_earnings").notNull().default(0),
+  otherDeductions: real("other_deductions").notNull().default(0),
+  serviceDriverCost: real("service_driver_cost").notNull().default(0),
+  grossPay: real("gross_pay").notNull().default(0),
+  totalDeductions: real("total_deductions").notNull().default(0),
+  netPay: real("net_pay").notNull().default(0),
+  notes: text("notes").notNull().default(""),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  uniqueIndex("idx_payroll_period_personnel").on(table.periodLabel, table.personnelId),
+  index("idx_payroll_period_created").on(table.periodLabel, table.createdAt),
+]);
+
 export const appSessions = sqliteTable("app_sessions", {
   id: text("id").primaryKey(),
   userId: text("user_id").notNull(),

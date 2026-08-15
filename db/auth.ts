@@ -23,7 +23,7 @@ export type RolePermission = {
 
 export type PermissionAction = "view" | "record" | "edit" | "approve";
 
-const permissionViews = ["dashboard", "chat", "ppc", "module", "plan", "work-orders", "production-dossier", "progress", "injection-plan", "qc-inspections", "nonconformities", "bom", "material-needs", "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "purchase", "forms", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance", "admin", "backup"] as const;
+const permissionViews = ["dashboard", "chat", "ppc", "module", "plan", "work-orders", "production-dossier", "progress", "injection-plan", "qc-inspections", "nonconformities", "bom", "material-needs", "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "purchase", "forms", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance", "payroll", "admin", "backup"] as const;
 
 function defaultVisibleViews(roleTitle: string) {
   const base = ["dashboard", "chat"];
@@ -35,7 +35,7 @@ function defaultVisibleViews(roleTitle: string) {
   if (roleTitle.includes("سرپرست انبارها")) return [...base, "warehouse", "inventory-counts", "cleanroom-requests", "sterile-dispatch", "transfer", "purchase", "material-needs", "lot-traceability"];
   if (roleTitle.includes("انبار کلین")) return [...base, "warehouse", "inventory-counts", "cleanroom-requests", "transfer"];
   if (roleTitle.includes("بسته‌بندی")) return [...base, "forms", "module", "packaging", "warehouse", "transfer"];
-  if (roleTitle.includes("اداری")) return [...base, "purchase"];
+  if (roleTitle.includes("اداری")) return [...base, "purchase", "payroll"];
   return base;
 }
 

@@ -3,7 +3,7 @@
 import { FormEvent, Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as XLSX from "xlsx";
 
-type View = "dashboard" | "chat" | "ppc" | "module" | "plan" | "work-orders" | "production-dossier" | "progress" | "injection-plan" | "qc-inspections" | "nonconformities" | "bom" | "material-needs" | "warehouse" | "inventory-counts" | "cleanroom-requests" | "packaging" | "sterile-dispatch" | "transfer" | "purchase" | "forms" | "reports" | "monthly-closing" | "consumption-variance" | "lot-traceability" | "performance" | "admin" | "backup" | "profile";
+type View = "dashboard" | "chat" | "ppc" | "module" | "plan" | "work-orders" | "production-dossier" | "progress" | "injection-plan" | "qc-inspections" | "nonconformities" | "bom" | "material-needs" | "warehouse" | "inventory-counts" | "cleanroom-requests" | "packaging" | "sterile-dispatch" | "transfer" | "purchase" | "forms" | "reports" | "monthly-closing" | "consumption-variance" | "lot-traceability" | "performance" | "payroll" | "admin" | "backup" | "profile";
 
 type ModuleRecord = {
   id: string;
@@ -51,6 +51,9 @@ type ChatMember = { userId: string; displayName: string; roleTitle: string; role
 type ChatConversation = { id: string; type: ChatMode; title: string; description: string; currentRole: string; lastMessage: string; lastSender: string; unreadCount: number; updatedAt: string; members: ChatMember[] };
 type ChatMessage = { id: string; conversationId: string; senderUserId: string; senderName: string; body: string; attachmentName: string; attachmentType: string; attachmentData: string; editedAt: string; deletedAt: string; createdAt: string };
 type BackupHistory = { id: string; action: string; fileName: string; schemaVersion: number; tableCount: number; recordCount: number; detail: string; createdByName: string; createdAt: string };
+type PersonnelRecord = { id: string; personnelNo: string; fullName: string; department: string; jobTitle: string; mobile: string; defaultShiftId: string; serviceRoute: string; isActive: number | boolean; createdAt: string; updatedAt: string };
+type WorkShift = { id: string; code: string; name: string; startTime: string; endTime: string; breakMinutes: number; isActive: number | boolean; createdAt: string; updatedAt: string };
+type PayrollEntry = { id: string; periodLabel: string; personnelId: string; personnelName: string; workDays: number; baseSalary: number; overtimeMinutes: number; overtimeAmount: number; undertimeMinutes: number; undertimeAmount: number; lunchCost: number; disciplinaryFine: number; performanceReward: number; advanceDeduction: number; advanceSequence: number; insuranceDeduction: number; taxDeduction: number; otherEarnings: number; otherDeductions: number; serviceDriverCost: number; grossPay: number; totalDeductions: number; netPay: number; notes: string; createdByName: string; createdAt: string; updatedAt: string };
 
 type ApiToken = { id: string; label: string; prefix: string; lastUsedAt: string; createdAt: string };
 type AuditEvent = { id: string; area: string; action: string; entityType: string; entityId: string; summary: string; beforeData: string; afterData: string; createdByName: string; createdAt: string };
@@ -160,7 +163,7 @@ type WorkflowRecord = {
   createdAt: string;
 };
 
-type NavGroup = "داشبورد" | "گفت‌وگو" | "تولید" | "کنترل کیفیت" | "انبار و لجستیک" | "خرید و تدارکات" | "تعاریف پایه" | "گزارش‌ها" | "تنظیمات";
+type NavGroup = "داشبورد" | "گفت‌وگو" | "تولید" | "کنترل کیفیت" | "انبار" | "خرید و تدارکات" | "تعاریف پایه" | "گزارش‌ها" | "تنظیمات";
 const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
   { id: "dashboard", label: "نمای کلی و کارهای من", icon: "⌂", group: "داشبورد" },
   { id: "chat", label: "گفت‌وگوی سازمانی", icon: "◌", group: "گفت‌وگو" },
@@ -174,12 +177,11 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
   { id: "module", label: "ثبت آمار ماژول", icon: "＋", group: "تولید" },
   { id: "qc-inspections", label: "فرم‌ها و بازرسی QC", icon: "✓", group: "کنترل کیفیت" },
   { id: "nonconformities", label: "NCR، اصلاح و ضایعات", icon: "!", group: "کنترل کیفیت" },
-  { id: "warehouse", label: "موجودی، ورود و خروج", icon: "▣", group: "انبار و لجستیک" },
-  { id: "inventory-counts", label: "انبارگردانی", icon: "#", group: "انبار و لجستیک" },
-  { id: "cleanroom-requests", label: "درخواست قطعات کلین‌روم", icon: "☑", group: "انبار و لجستیک" },
-  { id: "packaging", label: "بسته‌بندی و محصول نهایی", icon: "▤", group: "انبار و لجستیک" },
-  { id: "sterile-dispatch", label: "خروج کارخانه برای استریل", icon: "↗", group: "انبار و لجستیک" },
-  { id: "transfer", label: "انتقال بین انبارها", icon: "⇄", group: "انبار و لجستیک" },
+  { id: "warehouse", label: "موجودی، ورود و خروج", icon: "▣", group: "انبار" },
+  { id: "inventory-counts", label: "انبارگردانی", icon: "#", group: "انبار" },
+  { id: "packaging", label: "بسته‌بندی و محصول نهایی", icon: "▤", group: "انبار" },
+  { id: "sterile-dispatch", label: "خروج کارخانه برای استریل", icon: "↗", group: "انبار" },
+  { id: "transfer", label: "انتقال بین انبارها", icon: "⇄", group: "انبار" },
   { id: "purchase", label: "درخواست و پیگیری خرید", icon: "▤", group: "خرید و تدارکات" },
   { id: "material-needs", label: "کسری مواد و پیشنهاد خرید", icon: "!", group: "خرید و تدارکات" },
   { id: "bom", label: "محصولات و BOM", icon: "⌘", group: "تعاریف پایه" },
@@ -188,6 +190,7 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
   { id: "consumption-variance", label: "انحراف مصرف از BOM", icon: "≠", group: "گزارش‌ها" },
   { id: "lot-traceability", label: "ردیابی Lot", icon: "⌕", group: "گزارش‌ها" },
   { id: "performance", label: "عملکرد پرسنل", icon: "◷", group: "گزارش‌ها" },
+  { id: "payroll", label: "حقوق و دستمزد", icon: "¤", group: "گزارش‌ها" },
   { id: "admin", label: "کاربران، دسترسی و سامانه", icon: "⚙", group: "تنظیمات" },
   { id: "backup", label: "پشتیبان‌گیری و بازیابی", icon: "⇩", group: "تنظیمات" },
   { id: "profile", label: "پروفایل من", icon: "◉", group: "تنظیمات" },
@@ -203,7 +206,7 @@ function roleVisibleViews(roleTitle: string): Set<View> {
   if (roleTitle.includes("سرپرست انبارها")) return new Set([...base, "bom", "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "material-needs", "consumption-variance", "purchase", "profile"]);
   if (roleTitle.includes("کلین‌روم")) return new Set([...base, "injection-plan", "warehouse", "inventory-counts", "cleanroom-requests", "transfer", "profile"]);
   if (roleTitle.includes("بسته‌بندی")) return new Set([...base, "module", "forms", "warehouse", "inventory-counts", "packaging", "transfer", "profile"]);
-  if (roleTitle.includes("کارمند اداری")) return new Set([...base, "purchase", "profile"]);
+  if (roleTitle.includes("کارمند اداری")) return new Set([...base, "purchase", "payroll", "profile"]);
   return new Set([...base, "profile"]);
 }
 
@@ -587,7 +590,9 @@ function ModuleForm({ onSaved, records, currentUser, products }: { onSaved: () =
   const moduleProducts = products.filter((product) => Boolean(product.isActive));
   const [productName, setProductName] = useState(moduleProducts[0]?.name || "");
   const [module, setModule] = useState("");
-  const [operatorName, setOperatorName] = useState(() => assemblyPersonnel.includes(currentUser.displayName) ? currentUser.displayName : "");
+  const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
+  const [shifts, setShifts] = useState<WorkShift[]>([]);
+  const [operatorName, setOperatorName] = useState("");
   const [total, setTotal] = useState(0);
   const [healthy, setHealthy] = useState(0);
   const [repaired, setRepaired] = useState(0);
@@ -598,7 +603,7 @@ function ModuleForm({ onSaved, records, currentUser, products }: { onSaved: () =
   const [startTime, setStartTime] = useState("07:00");
   const [endTime, setEndTime] = useState("17:00");
   const [downtimeMinutes, setDowntimeMinutes] = useState(0);
-  const [defectRows, setDefectRows] = useState([{ part: "سایر", count: 0, reason: "سایر" }]);
+  const [defectRows, setDefectRows] = useState([{ part: "سایر", count: 0, reason: "سایر", detail: "" }]);
   const [savedId, setSavedId] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -615,6 +620,15 @@ function ModuleForm({ onSaved, records, currentUser, products }: { onSaved: () =
   const performanceResult = !performanceStandard || !actualMinutes ? "ثبت ساعت مفید لازم است" : performanceOutput < expectedMinimum ? "کمتر از حداقل" : performanceOutput > expectedMaximum ? "بالاتر از حداکثر" : "داخل بازه";
 
   useEffect(() => {
+    void fetch("/api/payroll", { cache: "no-store" }).then(async (response) => {
+      const data = await response.json() as { personnel?: PersonnelRecord[]; shifts?: WorkShift[] };
+      if (response.ok) { setPersonnel(data.personnel || []); setShifts(data.shifts || []); }
+    });
+  }, []);
+
+  const assemblyOperators = personnel.filter((person) => Boolean(person.isActive) && /مونتاژ|بسته.?بندی/.test(person.department));
+
+  useEffect(() => {
     if (moduleProducts.length && !moduleProducts.some((product) => product.name === productName)) setProductName(moduleProducts[0].name);
   }, [moduleProducts, productName]);
 
@@ -624,7 +638,7 @@ function ModuleForm({ onSaved, records, currentUser, products }: { onSaved: () =
   }, [module, moduleOptions]);
 
   useEffect(() => {
-    setDefectRows([{ part: defectParts[0] || "سایر", count: 0, reason: "سایر" }]);
+    setDefectRows([{ part: defectParts[0] || "سایر", count: 0, reason: "سایر", detail: "" }]);
   }, [defectParts]);
 
   const saveDraft = (form: HTMLFormElement) => {
@@ -705,8 +719,8 @@ function ModuleForm({ onSaved, records, currentUser, products }: { onSaved: () =
           <div className="fields four">
             <JalaliDatePicker label="تاریخ" name="workDate" defaultValue={toJalaliString(new Date())} />
             <label>محصول<select value={productName} onChange={(event) => { setProductName(event.target.value); setModule(""); }} required><option value="">انتخاب محصول</option>{moduleProducts.map((product) => <option key={product.id} value={product.name}>{product.name}</option>)}</select></label>
-            <label>پرسنل مونتاژ<select name="operatorName" value={operatorName} onChange={(event) => setOperatorName(event.target.value)} required><option value="">انتخاب پرسنل</option>{assemblyPersonnel.map((person) => <option key={person}>{person}</option>)}</select></label>
-            <label>شیفت<select name="shift" defaultValue="1"><option value="1">شیفت ۱</option></select></label>
+            <label>پرسنل مونتاژ<select name="operatorName" value={operatorName} onChange={(event) => setOperatorName(event.target.value)} required><option value="">{assemblyOperators.length ? "انتخاب پرسنل" : "ابتدا فهرست پرسنل را تعریف کنید"}</option>{assemblyOperators.map((person) => <option key={person.id} value={person.fullName}>{person.fullName} · {person.personnelNo}</option>)}</select></label>
+            <label>شیفت<select name="shift" defaultValue={shifts.find((shift) => Boolean(shift.isActive))?.code || "1"}>{shifts.filter((shift) => Boolean(shift.isActive)).map((shift) => <option value={shift.code} key={shift.id}>{shift.name} · {shift.startTime} تا {shift.endTime}</option>)}</select></label>
           </div>
           <label className="full-field">نام ماژول<select value={module} onChange={(e) => setModule(e.target.value)} required disabled={!productName || !moduleOptions.length}><option value="">{productName ? moduleOptions.length ? "انتخاب ماژول" : "برای این محصول هنوز ماژول تعریف نشده" : "ابتدا محصول را انتخاب کنید"}</option>{moduleOptions.map((item) => { const standard = performanceStandards.find((row) => row.moduleName === item); return <option key={item} value={item}>{item}{standard ? ` · استاندارد ${standard.minPerHour} تا ${standard.maxPerHour} در ساعت` : ""}</option>; })}</select></label>
           <div className="context-strip"><span>محصول مرتبط</span><b>{productName || "انتخاب نشده"}</b><span>ماژول‌های قابل انتخاب</span><b>{formatNumber(moduleOptions.length)} مورد</b></div>
@@ -729,9 +743,9 @@ function ModuleForm({ onSaved, records, currentUser, products }: { onSaved: () =
           <div className={`balance-check ${performanceResult === "داخل بازه" ? "ok" : performanceResult === "ثبت ساعت مفید لازم است" ? "" : "bad"}`}><span>◷</span><div><b>ارزیابی عملکرد با ساعت مفید</b><small>{performanceStandard ? `خروجی محاسبه‌شده (سالم + تعمیری): ${formatNumber(performanceOutput)} · بازه مجاز این زمان: ${formatNumber(Math.round(expectedMinimum))} تا ${formatNumber(Math.round(expectedMaximum))}` : "برای این ماژول هنوز استاندارد تاریخی تعریف نشده است."}</small></div><strong>{performanceResult}</strong></div>
 
           <div className="form-section-head separated"><span>۴</span><div><h3>جزئیات ضایعات</h3><p>قطعه، تعداد و علت ضایعات قابل رهگیری است.</p></div></div>
-          {defectRows.map((row, index) => <div className="defect-row" key={index}><select value={row.part} onChange={(event) => setDefectRows((all) => all.map((item, i) => i === index ? { ...item, part: event.target.value } : item))}>{defectParts.map((part) => <option key={part}>{part}</option>)}</select><input type="number" min="0" value={row.count} onChange={(event) => setDefectRows((all) => all.map((item, i) => i === index ? { ...item, count: Number(event.target.value) } : item))} aria-label={`تعداد ضایعات ${index + 1}`} /><select value={row.reason} onChange={(event) => setDefectRows((all) => all.map((item, i) => i === index ? { ...item, reason: event.target.value } : item))}>{scrapReasonOptions.map((reason) => <option key={reason}>{reason}</option>)}</select><button type="button" onClick={() => setDefectRows((all) => all.length > 1 ? all.filter((_, i) => i !== index) : all)} aria-label="حذف ردیف">×</button></div>)}
+          {defectRows.map((row, index) => <div className="defect-row detailed" key={index}><select value={row.part} onChange={(event) => setDefectRows((all) => all.map((item, i) => i === index ? { ...item, part: event.target.value } : item))}>{defectParts.map((part) => <option key={part}>{part}</option>)}</select><input type="number" min="0" value={row.count} onChange={(event) => setDefectRows((all) => all.map((item, i) => i === index ? { ...item, count: Number(event.target.value) } : item))} aria-label={`تعداد ضایعات ${index + 1}`} /><select value={row.reason} onChange={(event) => setDefectRows((all) => all.map((item, i) => i === index ? { ...item, reason: event.target.value } : item))}>{scrapReasonOptions.map((reason) => <option key={reason}>{reason}</option>)}</select><input value={row.detail} onChange={(event) => setDefectRows((all) => all.map((item, i) => i === index ? { ...item, detail: event.target.value } : item))} placeholder="شرح دقیق عیب / محل خرابی" /><button type="button" onClick={() => setDefectRows((all) => all.length > 1 ? all.filter((_, i) => i !== index) : all)} aria-label="حذف ردیف">×</button></div>)}
           <div className={`form-hint ${scrap === defectTotal ? "" : "form-error"}`}>جمع جزئیات ضایعات: {formatNumber(defectTotal)} از {formatNumber(scrap)}</div>
-          <button type="button" className="add-row" onClick={() => setDefectRows((all) => [...all, { part: defectParts[0] || "سایر", count: 0, reason: "سایر" }])}>＋ افزودن ردیف ضایعات</button>
+          <button type="button" className="add-row" onClick={() => setDefectRows((all) => [...all, { part: defectParts[0] || "سایر", count: 0, reason: "سایر", detail: "" }])}>＋ افزودن ردیف ضایعات</button>
           <label className="full-field note-field">توضیحات اپراتور<textarea name="notes" placeholder="در صورت نیاز توضیح تکمیلی بنویسید…" /></label>
           {error && <div className="form-error">{error}</div>}
           <div className="form-actions"><button type="button" className="secondary" onClick={(event) => saveDraft(event.currentTarget.form!)}>ذخیره پیش‌نویس</button><button className="primary" type="submit" disabled={saving || healthy + repairPending + repaired + scrap !== total || (scrap > 0 && defectTotal !== scrap)}>{saving ? "در حال ذخیره…" : "ثبت نهایی فرم"}</button></div>
@@ -889,7 +903,7 @@ const bomRows = [
   ["لیبل ۴ تکه", "بسته‌بندی ثانویه", "—", "۱", "عدد"],
 ] as const;
 
-function ProductionOrdersView({ currentUser, plans, products, revisions, orders, onChanged }: { currentUser: FactoryUser; plans: ProductionPlanRecord[]; products: CatalogProduct[]; revisions: BomRevision[]; orders: ProductionOrder[]; onChanged: () => Promise<void> }) {
+function ProductionOrdersView({ currentUser, users, plans, products, revisions, orders, onChanged }: { currentUser: FactoryUser; users: FactoryUser[]; plans: ProductionPlanRecord[]; products: CatalogProduct[]; revisions: BomRevision[]; orders: ProductionOrder[]; onChanged: () => Promise<void> }) {
   const activePlans = plans.filter((plan) => plan.status === "active");
   const [selectedPlanId, setSelectedPlanId] = useState(activePlans[0]?.id || "");
   const [saving, setSaving] = useState(false);
@@ -898,22 +912,25 @@ function ProductionOrdersView({ currentUser, plans, products, revisions, orders,
   const selectedPlan = activePlans.find((plan) => plan.id === selectedPlanId) || activePlans[0];
   const selectedProduct = catalogProductForPlan(products, selectedPlan?.productName || "");
   const matchingRevisions = revisions.filter((revision) => revision.productId === selectedProduct?.id).sort((a, b) => b.revisionNo - a.revisionNo);
-  const canCreate = /سرپرست تولید|کمک.?سرپرست تولید/.test(currentUser.roleTitle);
+  const canCreate = /مدیر تولید|برنامه.?ریزی/.test(currentUser.roleTitle) && userCan(currentUser, "work-orders", "record");
+  const canClose = /مدیر تولید|برنامه.?ریزی|سرپرست تولید|کمک.?سرپرست تولید/.test(currentUser.roleTitle);
+  const executors = users.filter((person) => Boolean(person.isActive) && /سرپرست تولید|کمک.?سرپرست تولید/.test(person.roleTitle));
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setSaving(true); setError(""); setMessage("");
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     try {
       const response = await fetch("/api/production-orders", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ planId: selectedPlan?.id, bomRevisionId: form.get("bomRevisionId"), workDate: form.get("workDate"), targetCount: form.get("targetCount"), responsibleName: form.get("responsibleName"), notes: form.get("notes") }) });
       const data = await response.json() as { order?: ProductionOrder; error?: string };
       if (!response.ok) throw new Error(data.error || "ثبت دستور تولید انجام نشد.");
-      setMessage(`دستور ${data.order?.orderCode || "جدید"} ثبت شد.`); event.currentTarget.reset(); await onChanged();
+      setMessage(`دستور ${data.order?.orderCode || "جدید"} ثبت شد.`); formElement.reset(); await onChanged();
     } catch (submitError) { setError(submitError instanceof Error ? submitError.message : "ثبت دستور تولید انجام نشد."); }
     finally { setSaving(false); }
   };
   const closeOrder = async (id: string) => { await fetch("/api/production-orders", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "close", id }) }); await onChanged(); };
-  return <section><div className="welcome-row compact"><div><p className="eyebrow">اجرای روزانه برنامه ماهانه</p><h1>دستور تولید روزانه</h1><p className="muted">سرپرست تولید محصول، تعداد، مسئول و BOM مصرفی همان روز را مشخص می‌کند؛ مدیر تولید همه دستورها را مشاهده می‌کند.</p></div><span className="revision-chip">{canCreate ? "ثبت دستور فعال" : "مشاهده مدیریتی"}</span></div>
-    {canCreate && <form className="panel production-plan-form" onSubmit={submit}><div className="panel-head"><div><h3>دستور جدید</h3><p>جمع دستورهای باز و بسته نمی‌تواند از هدف برنامه ماهانه بیشتر شود.</p></div></div><div className="fields three"><label>محصول از برنامه ماهانه<select value={selectedPlan?.id || ""} onChange={(event) => setSelectedPlanId(event.target.value)} required><option value="">انتخاب برنامه</option>{activePlans.map((plan) => <option value={plan.id} key={plan.id}>{plan.productName} · {plan.planMonth} · هدف {formatNumber(plan.targetCount)}</option>)}</select></label><label>BOM مصرفی<select name="bomRevisionId" required disabled={!matchingRevisions.length}><option value="">{matchingRevisions.length ? "انتخاب BOM" : "BOM تعریف نشده"}</option>{matchingRevisions.map((revision) => <option value={revision.id} key={revision.id}>{revision.bomName || `BOM ${revision.revisionNo}`}</option>)}</select></label><JalaliDatePicker label="تاریخ اجرا" name="workDate" defaultValue={toJalaliString(new Date())} /></div><div className="fields two"><label>تعداد دستور<input name="targetCount" type="number" min="1" required /></label><label>مسئول اجرا<select name="responsibleName" required><option value="">انتخاب مسئول</option>{assemblyPersonnel.map((name) => <option key={name}>{name}</option>)}</select></label></div><label className="full-field note-field">توضیحات<textarea name="notes" placeholder="اولویت، شیفت یا توضیح اجرایی" /></label>{error && <div className="form-error">{error}</div>}{message && <div className="profile-success">{message}</div>}<div className="form-actions"><button className="primary" disabled={saving || !activePlans.length || !matchingRevisions.length}>{saving ? "در حال ثبت…" : "ثبت دستور تولید"}</button></div></form>}
-    <article className="panel table-panel"><div className="panel-head"><div><h3>دستورهای ثبت‌شده</h3><p>برای هر دستور، برنامه مرجع و نسخه BOM ثابت می‌ماند.</p></div><span className="badge blue">{formatNumber(orders.length)} دستور</span></div><div className="responsive-table"><table><thead><tr><th>کد دستور</th><th>تاریخ</th><th>محصول</th><th>BOM</th><th>تعداد</th><th>مسئول</th><th>ثبت‌کننده</th><th>وضعیت</th></tr></thead><tbody>{orders.length ? orders.map((order) => <tr key={order.id}><td><b>{order.orderCode}</b><small className="table-subline">{order.planCode}</small></td><td>{order.workDate}</td><td>{order.productName}</td><td>BOM {order.bomRevisionNo}</td><td>{formatNumber(order.targetCount)}</td><td>{order.responsibleName}</td><td>{order.createdByName}</td><td>{order.status === "released" ? <button type="button" className="row-edit" onClick={() => void closeOrder(order.id)}>بستن دستور</button> : <span className="status done">بسته</span>}</td></tr>) : <tr><td colSpan={8} className="empty-cell">هنوز دستور روزانه‌ای ثبت نشده است.</td></tr>}</tbody></table></div></article>
+  return <section><div className="welcome-row compact"><div><p className="eyebrow">خردکردن برنامه ماهانه توسط PPC</p><h1>ابلاغ دستور تولید</h1><p className="muted">مدیر برنامه ماهانه را ثبت می‌کند؛ PPC تعداد را با نسخه BOM تقسیم و برای سرپرست تولید به‌عنوان مجری ابلاغ می‌کند.</p></div><span className="revision-chip">{canCreate ? "کارپوشه PPC" : "کارپوشه مجری"}</span></div>
+    {canCreate && <form className="panel production-plan-form" onSubmit={submit}><div className="panel-head"><div><h3>خردکردن و ابلاغ برنامه</h3><p>جمع ابلاغ‌ها نمی‌تواند از هدف برنامه ماهانه بیشتر شود و نسخه BOM هر ابلاغ ثابت می‌ماند.</p></div></div><div className="fields three"><label>محصول از برنامه ماهانه<select value={selectedPlan?.id || ""} onChange={(event) => setSelectedPlanId(event.target.value)} required><option value="">انتخاب برنامه</option>{activePlans.map((plan) => <option value={plan.id} key={plan.id}>{plan.productName} · {plan.planMonth} · هدف {formatNumber(plan.targetCount)}</option>)}</select></label><label>BOM مصرفی<select name="bomRevisionId" required disabled={!matchingRevisions.length}><option value="">{matchingRevisions.length ? "انتخاب BOM" : "BOM تعریف نشده"}</option>{matchingRevisions.map((revision) => <option value={revision.id} key={revision.id}>{revision.bomName || `BOM ${revision.revisionNo}`}</option>)}</select></label><JalaliDatePicker label="تاریخ اجرا" name="workDate" defaultValue={toJalaliString(new Date())} /></div><div className="fields two"><label>تعداد این ابلاغ<input name="targetCount" type="number" min="1" required /></label><label>مجری تولید<select name="responsibleName" defaultValue={executors.find((person) => person.username === "yazdan")?.displayName || ""} required><option value="">انتخاب مجری</option>{executors.map((person) => <option key={person.id}>{person.displayName}</option>)}</select></label></div><label className="full-field note-field">توضیحات ابلاغ<textarea name="notes" placeholder="اولویت، شیفت یا توضیح اجرایی PPC" /></label>{error && <div className="form-error">{error}</div>}{message && <div className="profile-success">{message}</div>}<div className="form-actions"><button className="primary" disabled={saving || !activePlans.length || !matchingRevisions.length || !executors.length}>{saving ? "در حال ثبت…" : "ثبت و ابلاغ به مجری"}</button></div></form>}
+    <article className="panel table-panel"><div className="panel-head"><div><h3>ابلاغ‌های ثبت‌شده</h3><p>مجری محصول، تعداد و BOM همان ابلاغ را می‌بیند و پس از پایان آن را می‌بندد.</p></div><span className="badge blue">{formatNumber(orders.length)} ابلاغ</span></div><div className="responsive-table"><table><thead><tr><th>کد ابلاغ</th><th>تاریخ</th><th>محصول</th><th>BOM</th><th>تعداد</th><th>مجری</th><th>PPC</th><th>وضعیت</th></tr></thead><tbody>{orders.length ? orders.map((order) => <tr key={order.id}><td><b>{order.orderCode}</b><small className="table-subline">{order.planCode}</small></td><td>{order.workDate}</td><td>{order.productName}</td><td>BOM {order.bomRevisionNo}</td><td>{formatNumber(order.targetCount)}</td><td>{order.responsibleName}</td><td>{order.createdByName}</td><td>{order.status === "released" ? canClose ? <button type="button" className="row-edit" onClick={() => void closeOrder(order.id)}>بستن ابلاغ</button> : <span className="status active">در اجرا</span> : <span className="status done">بسته</span>}</td></tr>) : <tr><td colSpan={8} className="empty-cell">هنوز ابلاغی ثبت نشده است.</td></tr>}</tbody></table></div></article>
   </section>;
 }
 
@@ -1020,7 +1037,8 @@ function PackagingView({ currentUser, sources, batches, bomLines, warehouses, in
   };
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setSaving(true); setError(""); setMessage("");
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     try {
       const response = await fetch("/api/packaging-batches", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sourceReleaseId: sourceId, packagingDate: form.get("packagingDate"), finalLot: form.get("finalLot"), packagingCounter: form.get("packagingCounter"), deliveredQty: form.get("deliveredQty"), boxConsumedQty: form.get("boxConsumedQty"), boxScrapQty: form.get("boxScrapQty"), cartonConsumedQty: form.get("cartonConsumedQty"), cartonScrapQty: form.get("cartonScrapQty"), packedQty, scrapQty, notes: form.get("notes"), consumptions: packagingLines.map((line) => ({ bomLineId: line.id, inventoryItemId: draft[line.id]?.inventoryItemId || "", quantity: draft[line.id]?.quantity || "" })) }) });
       const data = await response.json() as { error?: string };
@@ -1057,7 +1075,7 @@ function SterileDispatchView({ items, dispatches, canCreate, onChanged }: {
       }) });
       const data = await response.json() as { error?: string };
       if (!response.ok) throw new Error(data.error || "ثبت خروج از کارخانه انجام نشد.");
-      event.currentTarget.reset(); setItemId(""); setMessage("حواله خروج ثبت شد؛ موجودی محصول نهایی کاهش یافت و گردش کارخانه برای این مقدار پایان یافت."); await onChanged();
+      formElement.reset(); setItemId(""); setMessage("حواله خروج ثبت شد؛ موجودی محصول نهایی کاهش یافت و گردش کارخانه برای این مقدار پایان یافت."); await onChanged();
     } catch (submitError) { setError(submitError instanceof Error ? submitError.message : "ثبت خروج از کارخانه انجام نشد."); }
     finally { setSaving(false); }
   };
@@ -1084,9 +1102,9 @@ function LegacyBomView({ currentUser, products, revisions, lines, onChanged }: {
   const rows = lines.filter((line) => line.bomRevisionId === activeRevision?.id && `${line.section} ${line.itemName} ${line.itemCode}`.includes(query));
   useEffect(() => { if (!selectedProductId && selectedProduct) setSelectedProductId(selectedProduct.id); }, [selectedProduct, selectedProductId]);
   const mutate = async (payload: Record<string, unknown>) => { const response = await fetch("/api/catalog", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }); const data = await response.json() as { error?: string }; if (!response.ok) throw new Error(data.error || "ذخیره انجام نشد."); await onChanged(); };
-  const addProduct = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const form = new FormData(event.currentTarget); try { await mutate({ action: "create-product", code: form.get("code"), name: form.get("name"), variant: form.get("variant") }); setNotice("محصول جدید ثبت شد؛ سپس نسخه BOM آن را ایجاد کنید."); event.currentTarget.reset(); } catch (error) { setNotice(error instanceof Error ? error.message : "ثبت محصول انجام نشد."); } };
+  const addProduct = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const formElement = event.currentTarget; const form = new FormData(formElement); try { await mutate({ action: "create-product", code: form.get("code"), name: form.get("name"), variant: form.get("variant") }); setNotice("محصول جدید ثبت شد؛ سپس نسخه BOM آن را ایجاد کنید."); formElement.reset(); } catch (error) { setNotice(error instanceof Error ? error.message : "ثبت محصول انجام نشد."); } };
   const addRevision = async () => { if (!selectedProduct) return; const sourceName = window.prompt("مرجع نسخه جدید BOM (مثلاً نام کاردکس):", ""); if (sourceName === null) return; try { await mutate({ action: "create-revision", productId: selectedProduct.id, sourceName, notes: "نسخه جدید توسط مدیر تولید" }); setNotice("نسخه جدید ساخته شد؛ اقلام آن را وارد کنید."); } catch (error) { setNotice(error instanceof Error ? error.message : "ایجاد نسخه انجام نشد."); } };
-  const addLine = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); if (!activeRevision) return; const form = new FormData(event.currentTarget); try { await mutate({ action: "add-line", bomRevisionId: activeRevision.id, section: form.get("section"), itemName: form.get("itemName"), itemCode: form.get("itemCode"), quantity: form.get("quantity"), unit: form.get("unit") }); setNotice("قلم به نسخه فعال BOM اضافه شد."); event.currentTarget.reset(); } catch (error) { setNotice(error instanceof Error ? error.message : "ثبت قلم انجام نشد."); } };
+  const addLine = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); if (!activeRevision) return; const formElement = event.currentTarget; const form = new FormData(formElement); try { await mutate({ action: "add-line", bomRevisionId: activeRevision.id, section: form.get("section"), itemName: form.get("itemName"), itemCode: form.get("itemCode"), quantity: form.get("quantity"), unit: form.get("unit") }); setNotice("قلم به نسخه فعال BOM اضافه شد."); formElement.reset(); } catch (error) { setNotice(error instanceof Error ? error.message : "ثبت قلم انجام نشد."); } };
   const quickAddLine = async () => { if (!activeRevision) { setNotice("ابتدا BOM نسخه فعال را ایجاد کنید."); return; } const section = window.prompt("گروه قلم:", ""); if (section === null) return; const itemName = window.prompt("شرح قلم:", ""); if (!itemName?.trim()) return; const itemCode = window.prompt("کد یا گرید:", "") || ""; const quantity = window.prompt("مقدار مصرف:", "") || ""; const unit = window.prompt("واحد:", "عدد") || ""; try { await mutate({ action: "add-line", bomRevisionId: activeRevision.id, section, itemName, itemCode, quantity, unit }); setNotice("ردیف جدید به BOM فعال اضافه شد."); } catch (error) { setNotice(error instanceof Error ? error.message : "ثبت قلم انجام نشد."); } };
   const editLine = async (line: BomLine) => { const section = window.prompt("گروه:", line.section); if (section === null) return; const itemName = window.prompt("شرح قلم:", line.itemName); if (!itemName?.trim()) return; const itemCode = window.prompt("کد / گرید:", line.itemCode); if (itemCode === null) return; const quantity = window.prompt("مقدار مصرف:", line.quantity); if (quantity === null) return; const unit = window.prompt("واحد:", line.unit); if (unit === null) return; try { await mutate({ action: "update-line", lineId: line.id, section, itemName, itemCode, quantity, unit }); setNotice("ردیف BOM ویرایش شد."); } catch (error) { setNotice(error instanceof Error ? error.message : "ویرایش ردیف انجام نشد."); } };
   const deleteLine = async (line: BomLine) => { if (!window.confirm(`ردیف «${line.itemName}» از BOM نسخه فعال حذف شود؟`)) return; try { await mutate({ action: "delete-line", lineId: line.id }); setNotice("ردیف از BOM حذف شد."); } catch (error) { setNotice(error instanceof Error ? error.message : "حذف ردیف انجام نشد."); } };
@@ -1112,11 +1130,12 @@ function BomView({ currentUser, products, revisions, lines, onChanged }: { curre
   };
   const addProduct = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     try {
       await mutate({ action: "create-product", code: form.get("code"), name: form.get("name"), variant: form.get("variant") });
       setNotice("محصول جدید ثبت شد؛ اکنون می‌توانید برای آن BOM بسازید.");
-      event.currentTarget.reset();
+      formElement.reset();
     } catch (error) { setNotice(error instanceof Error ? error.message : "ثبت محصول انجام نشد."); }
   };
   const addRevision = async () => {
@@ -1160,10 +1179,11 @@ function BomView({ currentUser, products, revisions, lines, onChanged }: { curre
   };
   const addLine = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); if (!activeRevision) return;
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     try {
       await mutate({ action: "add-line", bomRevisionId: activeRevision.id, section: form.get("section"), itemName: form.get("itemName"), itemCode: form.get("itemCode"), quantity: form.get("quantity"), unit: form.get("unit") });
-      setNotice("قلم به BOM فعال اضافه شد."); event.currentTarget.reset();
+      setNotice("قلم به BOM فعال اضافه شد."); formElement.reset();
     } catch (error) { setNotice(error instanceof Error ? error.message : "ثبت قلم انجام نشد."); }
   };
   const editLine = async (line: BomLine) => {
@@ -1205,7 +1225,7 @@ function InjectionMaterialRequestsPanel({ currentUser, compact = false, onUpdate
   const canWarehouse = (currentUser.roleTitle.includes("انبار") || currentUser.roleTitle.includes("مدیر تولید")) && userCan(currentUser, "warehouse", "approve");
   const load = useCallback(async () => { const response = await fetch("/api/injection-material-requests", { cache: "no-store" }); const data = await response.json() as { requests?: InjectionMaterialRequest[]; materials?: InjectionMaterial[]; error?: string }; if (!response.ok) { setError(data.error || "دریافت درخواست مواد انجام نشد."); return; } setRequests(data.requests || []); setMaterials(data.materials || []); onUpdated?.(data.requests || []); }, [onUpdated]);
   useEffect(() => { void load(); }, [load]);
-  const submit = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const form = new FormData(event.currentTarget); setSaving(true); setError(""); try { const response = await fetch("/api/injection-material-requests", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create", requestDate: form.get("requestDate"), machineCode: form.get("machineCode"), moldCode: form.get("moldCode"), partName: form.get("partName"), materialItemId: form.get("materialItemId"), requestedKg: form.get("requestedKg"), colorType: form.get("colorType"), colorName: form.get("colorName"), colorCode: form.get("colorCode"), colorWeightKg: form.get("colorWeightKg"), colorPercent: form.get("colorPercent"), dryingTemperature: form.get("dryingTemperature"), notes: form.get("notes") }) }); const data = await response.json() as { error?: string }; if (!response.ok) throw new Error(data.error || "ثبت درخواست مواد انجام نشد."); event.currentTarget.reset(); await load(); } catch (e) { setError(e instanceof Error ? e.message : "ثبت درخواست مواد انجام نشد."); } finally { setSaving(false); } };
+  const submit = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const formElement = event.currentTarget; const form = new FormData(formElement); setSaving(true); setError(""); try { const response = await fetch("/api/injection-material-requests", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create", requestDate: form.get("requestDate"), machineCode: form.get("machineCode"), moldCode: form.get("moldCode"), partName: form.get("partName"), materialItemId: form.get("materialItemId"), requestedKg: form.get("requestedKg"), colorType: form.get("colorType"), colorName: form.get("colorName"), colorCode: form.get("colorCode"), colorWeightKg: form.get("colorWeightKg"), colorPercent: form.get("colorPercent"), dryingTemperature: form.get("dryingTemperature"), notes: form.get("notes") }) }); const data = await response.json() as { error?: string }; if (!response.ok) throw new Error(data.error || "ثبت درخواست مواد انجام نشد."); formElement.reset(); await load(); } catch (e) { setError(e instanceof Error ? e.message : "ثبت درخواست مواد انجام نشد."); } finally { setSaving(false); } };
   const act = async (row: InjectionMaterialRequest, action: "approve" | "deliver" | "return-remainder") => { const suggested = action === "approve" ? row.requestedKg : action === "deliver" ? row.approvedKg : row.deliveredKg - row.consumedKg; const entered = action === "return-remainder" ? suggested : Number(window.prompt(action === "approve" ? "وزن تأییدشده (kg):" : "وزن تحویلی (kg):", String(suggested))); if (action !== "return-remainder" && (!Number.isFinite(entered) || entered <= 0)) return; setError(""); const response = await fetch("/api/injection-material-requests", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, id: row.id, approvedKg: entered, deliveredKg: entered }) }); const data = await response.json() as { error?: string }; if (!response.ok) { setError(data.error || "عملیات درخواست مواد انجام نشد."); return; } await load(); };
   const statusLabel: Record<string, string> = { requested: "در انتظار تأیید انبار", approved: "تأییدشده", delivered: "تحویل تزریق", in_use: "در حال مصرف", consumed: "مصرف کامل", closed: "بسته / مانده برگشت" };
   return <article className={`panel table-panel injection-material-panel ${compact ? "compact" : ""}`}><div className="panel-head"><div><h3>درخواست روزانه مواد تزریق</h3><p>درخواست سرپرست تزریق، تأیید و تحویل انبار مواد اولیه، مصرف واقعی و برگشت مانده در یک زنجیره ثبت می‌شود.</p></div><span className="badge blue">{formatNumber(requests.length)} درخواست</span></div>
@@ -1423,11 +1443,11 @@ function WarehouseView({ currentUser, users, warehouses, items, catalogItems, mo
   const applyResponse = (data: { warehouses?: Warehouse[]; items?: InventoryItem[]; catalogItems?: InventoryCatalogItem[]; movements?: InventoryMovement[]; accesses?: WarehouseAccess[] }) => onChanged(data);
 
   const saveCatalogItem = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault(); setMovementError(""); setMessage(""); const form = new FormData(event.currentTarget);
+    event.preventDefault(); const formElement = event.currentTarget; setMovementError(""); setMessage(""); const form = new FormData(formElement);
     const response = await fetch("/api/warehouses", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create-catalog-item", code: form.get("code"), name: form.get("name"), category: form.get("category"), baseUnit: form.get("baseUnit"), barcode: form.get("barcode"), description: form.get("description") }) });
     const data = await response.json() as { error?: string; warehouses?: Warehouse[]; items?: InventoryItem[]; catalogItems?: InventoryCatalogItem[]; movements?: InventoryMovement[] };
     if (!response.ok) { setMovementError(data.error || "ثبت شناسنامه کالا انجام نشد."); return; }
-    applyResponse(data); event.currentTarget.reset(); setMessage("شناسنامه مرکزی کالا ثبت شد.");
+    applyResponse(data); formElement.reset(); setMessage("شناسنامه مرکزی کالا ثبت شد.");
   };
   const editCatalogItem = async (item: InventoryCatalogItem) => {
     const name = window.prompt("نام کالا:", item.name); if (name === null) return;
@@ -1448,13 +1468,14 @@ function WarehouseView({ currentUser, users, warehouses, items, catalogItems, mo
   const submitWarehouse = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setMovementError(""); setMessage("");
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     const response = await fetch("/api/warehouses", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
       action: "create-warehouse", code: form.get("code"), name: form.get("name"), warehouseType: form.get("warehouseType"), keeperUserId: form.get("keeperUserId"),
     }) });
     const data = await response.json() as { error?: string; warehouses?: Warehouse[]; items?: InventoryItem[]; movements?: InventoryMovement[] };
     if (!response.ok) { setMovementError(data.error || "تعریف انبار انجام نشد."); return; }
-    applyResponse(data); event.currentTarget.reset(); setMessage("انبار جدید تعریف شد.");
+    applyResponse(data); formElement.reset(); setMessage("انبار جدید تعریف شد.");
   };
   const saveAccess = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setMovementError("");
@@ -1477,9 +1498,10 @@ function WarehouseView({ currentUser, users, warehouses, items, catalogItems, mo
 
   const submitMovement = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const formElement = event.currentTarget;
     setMovementError(""); setMessage(""); setSaving(true);
     try {
-      const form = new FormData(event.currentTarget);
+      const form = new FormData(formElement);
       const response = await fetch("/api/warehouses", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
         action: "record-movement", movementType, warehouseId: form.get("warehouseId"), itemId: form.get("itemId"), itemName: form.get("itemName"), itemCategory: form.get("itemCategory"),
         quantity: form.get("quantity"), unit: form.get("unit"), supplier: form.get("supplier"), lotNumber: form.get("lotNumber"), movementDate: form.get("movementDate"),
@@ -1487,7 +1509,7 @@ function WarehouseView({ currentUser, users, warehouses, items, catalogItems, mo
       }) });
       const data = await response.json() as { error?: string; warehouses?: Warehouse[]; items?: InventoryItem[]; movements?: InventoryMovement[] };
       if (!response.ok) throw new Error(data.error || "ثبت گردش انجام نشد.");
-      applyResponse(data); event.currentTarget.reset(); setMessage(`${movementLabel} با نام درخواست‌کننده، تحویل‌دهنده و انباردار ثبت شد.`);
+      applyResponse(data); formElement.reset(); setMessage(`${movementLabel} با نام درخواست‌کننده، تحویل‌دهنده و انباردار ثبت شد.`);
     } catch (error) { setMovementError(error instanceof Error ? error.message : "ثبت گردش انجام نشد."); }
     finally { setSaving(false); }
   };
@@ -1621,16 +1643,16 @@ function QcInspectionsView({ onChanged }: { onChanged: () => Promise<void> }) {
   };
 
   const createTemplate = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault(); const form = new FormData(event.currentTarget); setError("");
+    event.preventDefault(); const formElement = event.currentTarget; const form = new FormData(formElement); setError("");
     const response = await fetch("/api/qc-inspections", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create-template", name: form.get("name"), stage: form.get("stage"), productPattern: form.get("productPattern"), modulePattern: form.get("modulePattern"), sourceType: form.get("sourceType") }) });
     const data = await response.json() as { error?: string; templates?: QcTemplate[]; releases?: QualityRelease[]; inspections?: QcInspection[] };
-    if (!response.ok) { setError(data.error || "قالب ساخته نشد."); return; } setTemplates(data.templates || []); setReleases(data.releases || []); setInspections(data.inspections || []); event.currentTarget.reset(); setMessage("قالب QC ساخته شد؛ اکنون مشخصه‌های آن را اضافه کنید.");
+    if (!response.ok) { setError(data.error || "قالب ساخته نشد."); return; } setTemplates(data.templates || []); setReleases(data.releases || []); setInspections(data.inspections || []); formElement.reset(); setMessage("قالب QC ساخته شد؛ اکنون مشخصه‌های آن را اضافه کنید.");
   };
   const addCriterion = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault(); const form = new FormData(event.currentTarget); setError("");
+    event.preventDefault(); const formElement = event.currentTarget; const form = new FormData(formElement); setError("");
     const response = await fetch("/api/qc-inspections", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "add-template-item", templateId: form.get("templateId"), category: form.get("category"), criterion: form.get("criterion"), specification: form.get("specification"), resultType: form.get("resultType"), minValue: form.get("minValue"), maxValue: form.get("maxValue"), unit: form.get("unit"), methodTool: form.get("methodTool"), checkFrequency: form.get("checkFrequency") }) });
     const data = await response.json() as { error?: string; templates?: QcTemplate[]; releases?: QualityRelease[]; inspections?: QcInspection[] };
-    if (!response.ok) { setError(data.error || "مشخصه اضافه نشد."); return; } setTemplates(data.templates || []); setReleases(data.releases || []); setInspections(data.inspections || []); event.currentTarget.reset(); setMessage("مشخصه کنترلی به قالب اضافه شد.");
+    if (!response.ok) { setError(data.error || "مشخصه اضافه نشد."); return; } setTemplates(data.templates || []); setReleases(data.releases || []); setInspections(data.inspections || []); formElement.reset(); setMessage("مشخصه کنترلی به قالب اضافه شد.");
   };
   const manageQc = async (payload: Record<string, unknown>, success: string) => {
     setError(""); setMessage("");
@@ -1734,7 +1756,7 @@ function TransfersView({ currentUser, warehouses, items, transfers, releases, on
   const sourceItems = items.filter((item) => item.warehouseId === sourceWarehouseId && Number(item.currentQty) > 0);
   const isManager = currentUser.roleTitle.includes("سرپرست انبارها");
   const isQc = currentUser.roleTitle.includes("QC");
-  const submit = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); setSaving(true); setError(""); const form = new FormData(event.currentTarget); try { const response = await fetch("/api/warehouse-transfers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create", sourceWarehouseId, targetWarehouseId, itemId: form.get("itemId"), quantity: form.get("quantity"), movementDate: form.get("movementDate"), notes: form.get("notes") }) }); const data = await response.json() as { error?: string }; if (!response.ok) throw new Error(data.error || "ثبت حواله انجام نشد."); event.currentTarget.reset(); setTargetWarehouseId(""); await onChanged(); } catch (e) { setError(e instanceof Error ? e.message : "ثبت حواله انجام نشد."); } finally { setSaving(false); } };
+  const submit = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const formElement = event.currentTarget; setSaving(true); setError(""); const form = new FormData(formElement); try { const response = await fetch("/api/warehouse-transfers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create", sourceWarehouseId, targetWarehouseId, itemId: form.get("itemId"), quantity: form.get("quantity"), movementDate: form.get("movementDate"), notes: form.get("notes") }) }); const data = await response.json() as { error?: string }; if (!response.ok) throw new Error(data.error || "ثبت حواله انجام نشد."); formElement.reset(); setTargetWarehouseId(""); await onChanged(); } catch (e) { setError(e instanceof Error ? e.message : "ثبت حواله انجام نشد."); } finally { setSaving(false); } };
   const act = async (transfer: WarehouseTransfer, action: "dispatch" | "receive" | "qc-approve" | "qc-reject") => { setError(""); const response = await fetch("/api/warehouse-transfers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, id: transfer.id, movementDate: toJalaliString(new Date()), comment: qcComments[`transfer-${transfer.id}`] || "" }) }); const data = await response.json() as { error?: string }; if (!response.ok) { setError(data.error || "عملیات حواله انجام نشد."); return; } await onChanged(); };
   const receiveRelease = async (release: QualityRelease) => { setError(""); const response = await fetch("/api/quality-releases", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "receive", id: release.id, comment: "دریافت پس از بازرسی تخصصی QC" }) }); const data = await response.json() as { error?: string }; if (!response.ok) { setError(data.error || "ثبت ورود بچ انجام نشد."); return; } await onChanged(); };
   const statusLabel: Record<WarehouseTransfer["status"], string> = { requested: "در انتظار ارسال مبدا", dispatched: "ارسال شد - منتظر تایید مقصد", received: "دریافت و تکمیل شد" };
@@ -1779,7 +1801,7 @@ function UserAdminView({ users, products, currentUser, onChanged, onCatalogChang
   }, []);
   useEffect(() => { void refreshRoleAccess(); }, [refreshRoleAccess]);
 
-  const submit = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); setSaving(true); setError(""); setMessage(""); const form = new FormData(event.currentTarget); try { const response = await fetch("/api/admin/users", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ id:selected?.id || "", username:form.get("username"), displayName:form.get("displayName"), roleTitle:form.get("roleTitle"), email:form.get("email"), newPin:form.get("newPin"), isActive:form.get("isActive") === "on" }) }); const data = await response.json() as { users?: FactoryUser[]; error?: string }; if (!response.ok) throw new Error(data.error || "ذخیره انجام نشد."); onChanged(data.users || []); setSelected(null); setMessage("اطلاعات کاربر ذخیره شد."); event.currentTarget.reset(); await refreshRoleAccess(); } catch (e) { setError(e instanceof Error ? e.message : "ذخیره انجام نشد."); } finally { setSaving(false); } };
+  const submit = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const formElement = event.currentTarget; setSaving(true); setError(""); setMessage(""); const form = new FormData(formElement); try { const response = await fetch("/api/admin/users", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ id:selected?.id || "", username:form.get("username"), displayName:form.get("displayName"), roleTitle:form.get("roleTitle"), email:form.get("email"), newPin:form.get("newPin"), isActive:form.get("isActive") === "on" }) }); const data = await response.json() as { users?: FactoryUser[]; error?: string }; if (!response.ok) throw new Error(data.error || "ذخیره انجام نشد."); onChanged(data.users || []); setSelected(null); setMessage("اطلاعات کاربر ذخیره شد."); formElement.reset(); await refreshRoleAccess(); } catch (e) { setError(e instanceof Error ? e.message : "ذخیره انجام نشد."); } finally { setSaving(false); } };
   const rolePermissions = navItems.map((item) => permissions.find((permission) => permission.roleTitle === selectedRole && permission.viewId === item.id) ?? { roleTitle: selectedRole, viewId: item.id, canView: false, canRecord: false, canEdit: false, canApprove: false });
   const setPermission = (viewId: string, field: keyof Pick<RolePermission, "canView" | "canRecord" | "canEdit" | "canApprove">, value: boolean) => setPermissions((all) => {
     const existing = all.find((permission) => permission.roleTitle === selectedRole && permission.viewId === viewId);
@@ -1792,7 +1814,7 @@ function UserAdminView({ users, products, currentUser, onChanged, onCatalogChang
   });
   const savePermissions = async () => { setSaving(true); setError(""); setMessage(""); try { const response = await fetch("/api/admin/roles", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ roleTitle: selectedRole, permissions: rolePermissions }) }); const data = await response.json() as { roles?: string[]; permissions?: RolePermission[]; error?: string }; if (!response.ok) throw new Error(data.error || "ذخیره دسترسی انجام نشد."); setRoles(data.roles ?? []); setPermissions(data.permissions ?? []); if (selectedRole === currentUser.roleTitle) { const sessionResponse = await fetch("/api/auth/me", { cache: "no-store" }); const session = await sessionResponse.json() as { user?: FactoryUser }; if (session.user) onSessionChanged(session.user); } setMessage(`سطح دسترسی نقش «${selectedRole}» ذخیره شد.`); } catch (e) { setError(e instanceof Error ? e.message : "ذخیره دسترسی انجام نشد."); } finally { setSaving(false); } };
   const createRole = async () => { const roleTitle = newRoleName.trim(); if (!roleTitle) return; setSaving(true); setError(""); try { const response = await fetch("/api/admin/roles", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ roleTitle, permissions: [] }) }); const data = await response.json() as { roles?: string[]; permissions?: RolePermission[]; error?: string }; if (!response.ok) throw new Error(data.error || "تعریف نقش انجام نشد."); setRoles(data.roles ?? []); setPermissions(data.permissions ?? []); setSelectedRole(roleTitle); setNewRoleName(""); setMessage(`نقش «${roleTitle}» تعریف شد؛ اکنون دسترسی‌های آن را تنظیم کنید.`); } catch (e) { setError(e instanceof Error ? e.message : "تعریف نقش انجام نشد."); } finally { setSaving(false); } };
-  const createProduct = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); setSaving(true); setError(""); const form = new FormData(event.currentTarget); try { const response = await fetch("/api/catalog", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create-product", code: form.get("code"), name: form.get("name"), family: form.get("family"), variant: form.get("variant") }) }); const data = await response.json() as { error?: string }; if (!response.ok) throw new Error(data.error || "افزودن محصول انجام نشد."); event.currentTarget.reset(); await onCatalogChanged(); setMessage("محصول جدید اضافه شد و اکنون می‌توانید BOM آن را تعریف کنید."); } catch (e) { setError(e instanceof Error ? e.message : "افزودن محصول انجام نشد."); } finally { setSaving(false); } };
+  const createProduct = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const formElement = event.currentTarget; setSaving(true); setError(""); const form = new FormData(formElement); try { const response = await fetch("/api/catalog", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create-product", code: form.get("code"), name: form.get("name"), family: form.get("family"), variant: form.get("variant") }) }); const data = await response.json() as { error?: string }; if (!response.ok) throw new Error(data.error || "افزودن محصول انجام نشد."); formElement.reset(); await onCatalogChanged(); setMessage("محصول جدید اضافه شد و اکنون می‌توانید BOM آن را تعریف کنید."); } catch (e) { setError(e instanceof Error ? e.message : "افزودن محصول انجام نشد."); } finally { setSaving(false); } };
   const changeProductStatus = async (product: CatalogProduct, restore: boolean) => { if (!restore && !window.confirm(`محصول «${product.name}» از فهرست فعال حذف شود؟ سوابق و BOM آن پاک نمی‌شود.`)) return; setSaving(true); setError(""); try { const response = await fetch("/api/catalog", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: restore ? "restore-product" : "deactivate-product", productId: product.id }) }); const data = await response.json() as { error?: string }; if (!response.ok) throw new Error(data.error || "تغییر وضعیت محصول انجام نشد."); await onCatalogChanged(); setMessage(restore ? "محصول به فهرست فعال برگشت." : "محصول از فهرست فعال حذف شد؛ سوابق آن محفوظ است."); } catch (e) { setError(e instanceof Error ? e.message : "تغییر وضعیت محصول انجام نشد."); } finally { setSaving(false); } };
   const deleteProduct = async (product: CatalogProduct) => { if (!window.confirm(`محصول «${product.name}» و BOMهای بدون سابقه آن برای همیشه حذف شود؟`)) return; setSaving(true); setError(""); try { const response = await fetch("/api/catalog", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "delete-product", productId: product.id }) }); const data = await response.json() as { error?: string }; if (!response.ok) throw new Error(data.error || "حذف کامل محصول انجام نشد."); await onCatalogChanged(); setMessage("محصول و BOMهای بدون سابقه آن به‌طور کامل حذف شد."); } catch (e) { setError(e instanceof Error ? e.message : "حذف کامل محصول انجام نشد."); } finally { setSaving(false); } };
   const loadAudit = async () => { const response = await fetch("/api/audit-log", { cache: "no-store" }); const data = await response.json() as { events?: AuditEvent[]; error?: string }; if (!response.ok) { setError(data.error || "دریافت تاریخچه انجام نشد."); return; } setAuditEvents(data.events || []); };
@@ -1810,7 +1832,8 @@ function UserAdminView({ users, products, currentUser, onChanged, onCatalogChang
     } catch (resetError) { setError(resetError instanceof Error ? resetError.message : "پاک‌سازی انجام نشد."); } finally { setSaving(false); }
   };
   useEffect(() => { if (adminTab === "audit") void loadAudit(); if (adminTab === "maintenance") void loadMaintenance(); }, [adminTab]);
-  const navGroups: NavGroup[] = ["خانه", "ارتباطات", "تولید", "کنترل کیفیت", "انبار و لجستیک", "خرید و تعاریف", "گزارش‌ها", "تنظیمات"];
+  useEffect(() => { if (selected && adminTab === "users") window.requestAnimationFrame(() => document.querySelector(".user-admin-form")?.scrollIntoView({ behavior: "smooth", block: "start" })); }, [adminTab, selected]);
+  const navGroups: NavGroup[] = ["داشبورد", "گفت‌وگو", "تولید", "کنترل کیفیت", "انبار", "خرید و تدارکات", "تعاریف پایه", "گزارش‌ها", "تنظیمات"];
 
   return <section><div className="welcome-row compact"><div><p className="eyebrow">مدیریت توسط مدیر تولید</p><h1>کاربران، نقش‌ها و محصولات</h1><p className="muted">هر بخش مستقل است؛ ابتدا نقش و سطح دسترسی را تعریف کنید و سپس آن نقش را به کاربر اختصاص دهید.</p></div>{adminTab === "users" && <button type="button" className="secondary" onClick={() => { setSelected(null); setError(""); }}>＋ کاربر جدید</button>}</div>
     <div className="admin-section-tabs" role="tablist" aria-label="بخش مدیریت"><button type="button" role="tab" aria-selected={adminTab === "roles"} className={adminTab === "roles" ? "active" : ""} onClick={() => setAdminTab("roles")}><b>۱</b><span>تعریف نقش و دسترسی</span><small>{formatNumber(roles.length)} نقش</small></button><button type="button" role="tab" aria-selected={adminTab === "users"} className={adminTab === "users" ? "active" : ""} onClick={() => setAdminTab("users")}><b>۲</b><span>مدیریت کاربران</span><small>{formatNumber(users.length)} کاربر</small></button><button type="button" role="tab" aria-selected={adminTab === "products"} className={adminTab === "products" ? "active" : ""} onClick={() => setAdminTab("products")}><b>۳</b><span>مدیریت محصولات</span><small>{formatNumber(products.filter((product) => product.isActive).length)} محصول</small></button><button type="button" role="tab" aria-selected={adminTab === "audit"} className={adminTab === "audit" ? "active" : ""} onClick={() => setAdminTab("audit")}><b>۴</b><span>تاریخچه ممیزی</span><small>کاربر و زمان</small></button><button type="button" role="tab" aria-selected={adminTab === "maintenance"} className={adminTab === "maintenance" ? "active" : ""} onClick={() => setAdminTab("maintenance")}><b>۵</b><span>شروع بهره‌برداری</span><small>پشتیبان و پاک‌سازی</small></button></div>
@@ -1896,7 +1919,7 @@ function InjectionWeeklyView({ currentUser, notices, onChanged }: { currentUser:
   const today = toJalaliString(new Date());
   const visibleNotices = injectionTab === "archive" ? notices.filter((notice) => notice.endDate && notice.endDate < today) : notices.filter((notice) => !notice.endDate || notice.endDate >= today);
   const injectionTabs = [{ id: "schedule", label: "برنامه تزریق" }, { id: "archive", label: "آرشیو برنامه‌های قبلی" }, { id: "report", label: "گزارش تزریق" }];
-  const submit = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const form = new FormData(event.currentTarget); setSaving(true); setError(""); try { const response = await fetch("/api/injection-weekly-plans", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ weekLabel: form.get("weekLabel"), planId: "", productName: form.get("productName"), targetCount: form.get("targetCount"), machineCode, replacementMoldCode: form.get("replacementMoldCode"), moldCode, partName: form.get("partName"), startDate: form.get("startDate"), endDate: form.get("endDate"), materialName: form.get("materialName"), colorName: form.get("colorName"), protocolNotes: form.get("protocolNotes"), notes: form.get("notes") }) }); const data = await response.json() as { error?: string }; if (!response.ok) throw new Error(data.error || "اعلام برنامه تزریق انجام نشد."); await onChanged(); event.currentTarget.reset(); setMoldCode(""); } catch (submitError) { setError(submitError instanceof Error ? submitError.message : "اعلام برنامه تزریق انجام نشد."); } finally { setSaving(false); } };
+  const submit = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const formElement = event.currentTarget; const form = new FormData(formElement); setSaving(true); setError(""); try { const response = await fetch("/api/injection-weekly-plans", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ weekLabel: form.get("weekLabel"), planId: "", productName: form.get("productName"), targetCount: form.get("targetCount"), machineCode, replacementMoldCode: form.get("replacementMoldCode"), moldCode, partName: form.get("partName"), startDate: form.get("startDate"), endDate: form.get("endDate"), materialName: form.get("materialName"), colorName: form.get("colorName"), protocolNotes: form.get("protocolNotes"), notes: form.get("notes") }) }); const data = await response.json() as { error?: string }; if (!response.ok) throw new Error(data.error || "اعلام برنامه تزریق انجام نشد."); await onChanged(); formElement.reset(); setMoldCode(""); } catch (submitError) { setError(submitError instanceof Error ? submitError.message : "اعلام برنامه تزریق انجام نشد."); } finally { setSaving(false); } };
   return <section><div className="welcome-row compact"><div><p className="eyebrow">اعلام ردیف‌های هفتگی برای واحد تزریق</p><h1>برنامه هفتگی تزریق</h1><p className="muted">برنامه تزریق مستقل از برنامه تولید ثبت می‌شود؛ هر ردیف برای یکی از سه دستگاه و یک قالب است.</p></div><span className="revision-chip">{canAnnounce ? "ثبت اعلام فعال" : "مشاهده اعلام‌ها"}</span></div><WorkspaceSubnav label="کارپوشه تزریق" items={injectionTabs} active={injectionTab} onChange={(id) => setInjectionTab(id as "schedule" | "archive" | "report")} />{canAnnounce && injectionTab === "schedule" && <form className="panel production-plan-form" onSubmit={submit}><div className="panel-head"><div><h3>ثبت ردیف برنامه تزریق</h3><p>برای هر قطعه یک ردیف ثبت کنید؛ سه کارپوشهٔ دستگاه در پایین صفحه جدا دیده می‌شوند.</p></div></div><div className="fields three"><label>محصول مرتبط<input name="productName" placeholder="مثلاً تروکار ۱۰D" required /></label><JalaliDatePicker label="تاریخ ثبت برنامه" name="weekLabel" defaultValue={toJalaliString(new Date())} /><label>دستگاه<select name="machineCode" value={machineCode} onChange={(event) => setMachineCode(event.target.value)} required>{machines.map((machine) => <option key={machine}>{machine}</option>)}</select></label></div><div className="fields two"><label>قالب اصلی<select name="moldCode" value={moldCode} onChange={(event) => setMoldCode(event.target.value)} required><option value="">انتخاب قالب</option>{moldOptions.map(([code, name]) => <option key={code} value={code}>{code} — {name}</option>)}</select></label><label>قالب جایگزین<select name="replacementMoldCode" defaultValue=""><option value="">بدون قالب جایگزین</option>{moldOptions.filter(([code]) => code !== moldCode).map(([code, name]) => <option key={code} value={code}>{code} — {name}</option>)}</select></label></div><p className="form-hint">دستگاه‌ها ثابت‌اند؛ قالب جایگزین فقط برای پیگیری تعویض یا خرابی قالب در همان برنامه ثبت می‌شود.</p><div className="fields three"><label>نام قطعه<input name="partName" placeholder="مثلاً کانولا ۱۰" required /></label><label>تعداد هدف<input name="targetCount" type="number" min="1" required /></label><label>ماده اولیه<select name="materialName"><option value="">— انتخاب کنید —</option>{injectionMaterials.map((item) => <option key={item}>{item}</option>)}</select></label></div><div className="fields four"><JalaliDatePicker label="تاریخ شروع" name="startDate" defaultValue={toJalaliString(new Date())} /><JalaliDatePicker label="تاریخ پایان" name="endDate" defaultValue={toJalaliString(new Date())} /><label>رنگ / مستربچ<select name="colorName"><option value="">بدون رنگ یا پروتکل</option>{colorOptions.map((item) => <option key={item}>{item}</option>)}</select></label><label>پروتکل ماده<textarea name="protocolNotes" placeholder="مثلاً ۳٪ مستربچ آبی" /></label></div><label className="full-field note-field">توضیحات اجرایی<textarea name="notes" placeholder="اولویت، نرم‌کننده، نکته قالب یا هماهنگی کلین‌روم" /></label>{error && <div className="form-error">{error}</div>}<div className="form-actions"><button className="primary" disabled={saving}>{saving ? "در حال اعلام…" : "ثبت ردیف برنامه"}</button></div></form>}{injectionTab === "report" && <section className="warehouse-kpis"><article className="panel"><span>ردیف‌های برنامه فعال</span><strong>{formatNumber(visibleNotices.length)}</strong><small>سه دستگاه تزریق</small></article><article className="panel"><span>هدف فعال</span><strong>{formatNumber(visibleNotices.reduce((sum, item) => sum + Number(item.targetCount), 0))}</strong><small>جمع برنامه‌های جاری</small></article><article className="panel"><span>آرشیو</span><strong>{formatNumber(notices.filter((item) => item.endDate && item.endDate < today).length)}</strong><small>برنامه پایان‌یافته</small></article></section>}{injectionTab !== "report" && <article className="panel table-panel"><div className="panel-head"><div><h3>برنامه ثبت‌شده</h3><p>سرپرست تزریق، خانم واحدی و مدیر تولید همین ردیف‌ها را می‌بینند.</p></div><span className="badge blue">{formatNumber(visibleNotices.length)} ردیف</span></div><div className="responsive-table"><table><thead><tr><th>تاریخ ثبت / بازه</th><th>دستگاه</th><th>قالب اصلی / جایگزین</th><th>قطعه</th><th>هدف</th><th>ماده / رنگ</th><th>پروتکل</th></tr></thead><tbody>{visibleNotices.length ? visibleNotices.map((notice) => <tr key={notice.id}><td><b>{notice.weekLabel}</b><small className="table-subline">{notice.startDate || "—"} تا {notice.endDate || "—"}</small></td><td><b>{notice.machineCode || "—"}</b></td><td><b>{notice.moldCode || "—"}</b><small className="table-subline">جایگزین: {notice.replacementMoldCode || "—"}</small></td><td><b>{notice.partName || notice.productName}</b><small className="table-subline">{notice.productName}</small></td><td>{formatNumber(notice.targetCount)}</td><td>{notice.materialName || "—"}<small className="table-subline">{notice.colorName || "—"}</small></td><td>{notice.protocolNotes || notice.notes || "—"}</td></tr>) : <tr><td colSpan={7} className="empty-cell">هنوز ردیف برنامه تزریق ثبت نشده است.</td></tr>}</tbody></table></div></article>}{injectionTab === "schedule" && <section className="machine-schedule">{machines.map((machine) => { const machineRows = visibleNotices.filter((notice) => notice.machineCode === machine); return <article className="panel" key={machine}><div className="panel-head"><div><p className="eyebrow">کارپوشه دستگاه</p><h3>{machine}</h3></div><span className="badge blue">{formatNumber(machineRows.length)} ردیف</span></div>{machineRows.length ? <ul className="board-list">{machineRows.slice(0, 5).map((notice) => <li key={notice.id}><span>▦</span><div><b>{notice.partName || notice.productName}</b><small>{notice.startDate} تا {notice.endDate} · {formatNumber(notice.targetCount)} عدد · قالب: {notice.moldCode || "—"} · جایگزین: {notice.replacementMoldCode || "—"}</small></div></li>)}</ul> : <p className="board-empty">برای این دستگاه برنامه‌ای ثبت نشده است.</p>}</article>; })}</section>}</section>;
 }
 
@@ -2369,6 +2392,49 @@ function ManagementReportsView({ records, plans, workflowRecords, items, movemen
   </section>;
 }
 
+function PayrollView() {
+  const [tab, setTab] = useState("payroll");
+  const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
+  const [shifts, setShifts] = useState<WorkShift[]>([]);
+  const [entries, setEntries] = useState<PayrollEntry[]>([]);
+  const [permissions, setPermissions] = useState({ canManage: false, canEditPersonnel: false });
+  const [selectedPerson, setSelectedPerson] = useState<PersonnelRecord | null>(null);
+  const [selectedShift, setSelectedShift] = useState<WorkShift | null>(null);
+  const [selectedEntry, setSelectedEntry] = useState<PayrollEntry | null>(null);
+  const [periodLabel, setPeriodLabel] = useState(toJalaliString(new Date()).slice(0, 7));
+  const [error, setError] = useState(""); const [message, setMessage] = useState(""); const [saving, setSaving] = useState(false);
+  const load = useCallback(async () => {
+    try {
+      const response = await fetch("/api/payroll", { cache: "no-store" });
+      const data = await response.json() as { personnel?: PersonnelRecord[]; shifts?: WorkShift[]; payrollEntries?: PayrollEntry[]; permissions?: { canManage: boolean; canEditPersonnel: boolean }; error?: string };
+      if (!response.ok) throw new Error(data.error || "دریافت اطلاعات حقوق انجام نشد.");
+      setPersonnel(data.personnel || []); setShifts(data.shifts || []); setEntries(data.payrollEntries || []); setPermissions(data.permissions || { canManage: false, canEditPersonnel: false });
+    } catch (loadError) { setError(loadError instanceof Error ? loadError.message : "دریافت اطلاعات حقوق انجام نشد."); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  const mutate = async (payload: Record<string, unknown>) => {
+    setSaving(true); setError(""); setMessage("");
+    try {
+      const response = await fetch("/api/payroll", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      const data = await response.json() as { personnel?: PersonnelRecord[]; shifts?: WorkShift[]; payrollEntries?: PayrollEntry[]; error?: string };
+      if (!response.ok) throw new Error(data.error || "ذخیره انجام نشد.");
+      setPersonnel(data.personnel || []); setShifts(data.shifts || []); setEntries(data.payrollEntries || []); setMessage("اطلاعات با سابقه ممیزی ذخیره شد.");
+    } finally { setSaving(false); }
+  };
+  const savePersonnel = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const formElement = event.currentTarget; const form = new FormData(formElement); try { await mutate({ action: "save-personnel", id: selectedPerson?.id || "", personnelNo: form.get("personnelNo"), fullName: form.get("fullName"), department: form.get("department"), jobTitle: form.get("jobTitle"), mobile: form.get("mobile"), defaultShiftId: form.get("defaultShiftId"), serviceRoute: form.get("serviceRoute"), isActive: form.get("isActive") === "on" }); setSelectedPerson(null); formElement.reset(); } catch (saveError) { setError(saveError instanceof Error ? saveError.message : "پرونده پرسنلی ذخیره نشد."); } };
+  const saveShift = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const formElement = event.currentTarget; const form = new FormData(formElement); try { await mutate({ action: "save-shift", id: selectedShift?.id || "", code: form.get("code"), name: form.get("name"), startTime: form.get("startTime"), endTime: form.get("endTime"), breakMinutes: form.get("breakMinutes"), isActive: form.get("isActive") === "on" }); setSelectedShift(null); formElement.reset(); } catch (saveError) { setError(saveError instanceof Error ? saveError.message : "شیفت ذخیره نشد."); } };
+  const savePayroll = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const formElement = event.currentTarget; const form = new FormData(formElement); try { await mutate({ action: "save-payroll", id: selectedEntry?.id || "", periodLabel: form.get("periodLabel"), personnelId: form.get("personnelId"), workDays: form.get("workDays"), baseSalary: form.get("baseSalary"), overtimeMinutes: form.get("overtimeMinutes"), overtimeAmount: form.get("overtimeAmount"), undertimeMinutes: form.get("undertimeMinutes"), undertimeAmount: form.get("undertimeAmount"), lunchCost: form.get("lunchCost"), disciplinaryFine: form.get("disciplinaryFine"), performanceReward: form.get("performanceReward"), advanceDeduction: form.get("advanceDeduction"), advanceSequence: form.get("advanceSequence"), insuranceDeduction: form.get("insuranceDeduction"), taxDeduction: form.get("taxDeduction"), otherEarnings: form.get("otherEarnings"), otherDeductions: form.get("otherDeductions"), serviceDriverCost: form.get("serviceDriverCost"), notes: form.get("notes") }); setSelectedEntry(null); formElement.reset(); } catch (saveError) { setError(saveError instanceof Error ? saveError.message : "حقوق ذخیره نشد."); } };
+  const visibleEntries = entries.filter((entry) => !periodLabel || entry.periodLabel === periodLabel);
+  const exportPayroll = () => { const rows = visibleEntries.map((entry) => ({ دوره: entry.periodLabel, پرسنل: entry.personnelName, روز_کارکرد: entry.workDays, اضافه_کار_دقیقه: entry.overtimeMinutes, کسر_کار_دقیقه: entry.undertimeMinutes, هزینه_ناهار: entry.lunchCost, جریمه_انضباطی: entry.disciplinaryFine, پاداش_عملکرد: entry.performanceReward, کسر_مساعده: entry.advanceDeduction, نوبت_مساعده_سال: entry.advanceSequence, سایر_کسورات: entry.otherDeductions, هزینه_سرویس_راننده: entry.serviceDriverCost, ناخالص: entry.grossPay, کسورات: entry.totalDeductions, خالص: entry.netPay })); const workbook = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows), "حقوق و دستمزد"); XLSX.writeFile(workbook, `BPA-Payroll-${periodLabel.replaceAll("/", "-")}.xlsx`); };
+  const tabs = [{ id: "payroll", label: "محاسبات ماهانه" }, { id: "personnel", label: "فهرست پرسنل" }, { id: "shifts", label: "تعریف شیفت" }];
+  return <section className="payroll-page"><div className="welcome-row compact"><div><p className="eyebrow">پرونده پرسنلی، کارکرد و کسورات</p><h1>حقوق و دستمزد</h1><p className="muted">روز کارکرد محدود به ۳۱ نیست؛ اضافه‌کار، کسرکار، ناهار، پاداش، جریمه، مساعده، سایر کسورات و هزینه سرویس ثبت می‌شود.</p></div><div className="row-actions"><button type="button" className="secondary" onClick={exportPayroll}>خروجی Excel</button><button type="button" className="secondary" onClick={() => window.print()}>چاپ / PDF</button></div></div><WorkspaceSubnav label="بخش‌های حقوق" items={tabs} active={tab} onChange={setTab} />
+    {(error || message) && <div className={error ? "form-error" : "profile-success"}>{error || message}</div>}
+    {tab === "personnel" && <><form key={selectedPerson?.id || "new-person"} className="panel warehouse-form" onSubmit={savePersonnel}><div className="panel-head"><div><h3>{selectedPerson ? "ویرایش پرونده پرسنلی" : "افزودن پرسنل"}</h3><p>فهرست مونتاژ فرم ماژول مستقیماً از افراد فعال واحد مونتاژ خوانده می‌شود.</p></div>{selectedPerson && <button type="button" className="row-delete" onClick={() => setSelectedPerson(null)}>انصراف</button>}</div><div className="fields four"><label>شماره پرسنلی<input name="personnelNo" defaultValue={selectedPerson?.personnelNo} required /></label><label>نام کامل<input name="fullName" defaultValue={selectedPerson?.fullName} required /></label><label>واحد<input name="department" defaultValue={selectedPerson?.department || "مونتاژ"} required /></label><label>سمت<input name="jobTitle" defaultValue={selectedPerson?.jobTitle || "اپراتور"} required /></label><label>موبایل<input name="mobile" defaultValue={selectedPerson?.mobile} /></label><label>شیفت پیش‌فرض<select name="defaultShiftId" defaultValue={selectedPerson?.defaultShiftId || "SHIFT-1"}>{shifts.filter((shift) => Boolean(shift.isActive)).map((shift) => <option value={shift.id} key={shift.id}>{shift.name}</option>)}</select></label><label>مسیر سرویس<input name="serviceRoute" defaultValue={selectedPerson?.serviceRoute} /></label><label className="inline-check"><input name="isActive" type="checkbox" defaultChecked={selectedPerson ? Boolean(selectedPerson.isActive) : true} /> فعال</label></div><div className="form-actions"><button className="primary" disabled={saving}>ذخیره پرونده</button></div></form><article className="panel table-panel"><div className="responsive-table"><table><thead><tr><th>شماره</th><th>نام</th><th>واحد / سمت</th><th>شیفت</th><th>مسیر سرویس</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>{personnel.map((person) => <tr key={person.id}><td>{person.personnelNo}</td><td><b>{person.fullName}</b></td><td>{person.department}<small className="table-subline">{person.jobTitle}</small></td><td>{shifts.find((shift) => shift.id === person.defaultShiftId)?.name || "—"}</td><td>{person.serviceRoute || "—"}</td><td>{person.isActive ? "فعال" : "غیرفعال"}</td><td><button className="row-edit" type="button" onClick={() => setSelectedPerson(person)}>ویرایش</button></td></tr>)}</tbody></table></div></article></>}
+    {tab === "shifts" && <><form key={selectedShift?.id || "new-shift"} className="panel warehouse-form" onSubmit={saveShift}><div className="panel-head"><div><h3>{selectedShift ? "ویرایش شیفت" : "تعریف شیفت"}</h3><p>ساعت شروع، پایان و استراحت برای فرم‌های روزانه استفاده می‌شود.</p></div></div><div className="fields four"><label>کد<input name="code" defaultValue={selectedShift?.code} required /></label><label>نام<input name="name" defaultValue={selectedShift?.name} required /></label><label>شروع<input name="startTime" type="time" defaultValue={selectedShift?.startTime || "07:00"} required /></label><label>پایان<input name="endTime" type="time" defaultValue={selectedShift?.endTime || "17:00"} required /></label><label>استراحت (دقیقه)<input name="breakMinutes" type="number" min="0" defaultValue={selectedShift?.breakMinutes ?? 90} /></label><label className="inline-check"><input name="isActive" type="checkbox" defaultChecked={selectedShift ? Boolean(selectedShift.isActive) : true} /> فعال</label></div><div className="form-actions"><button className="primary" disabled={saving}>ذخیره شیفت</button></div></form><article className="panel table-panel"><div className="responsive-table"><table><thead><tr><th>کد</th><th>نام</th><th>شروع</th><th>پایان</th><th>استراحت</th><th>عملیات</th></tr></thead><tbody>{shifts.map((shift) => <tr key={shift.id}><td>{shift.code}</td><td>{shift.name}</td><td>{shift.startTime}</td><td>{shift.endTime}</td><td>{formatNumber(shift.breakMinutes)} دقیقه</td><td><button type="button" className="row-edit" onClick={() => setSelectedShift(shift)}>ویرایش</button></td></tr>)}</tbody></table></div></article></>}
+    {tab === "payroll" && <><form key={selectedEntry?.id || "new-payroll"} className="panel warehouse-form" onSubmit={savePayroll}><div className="panel-head"><div><h3>{selectedEntry ? "ویرایش ردیف حقوق" : "ثبت کارکرد و حقوق ماهانه"}</h3><p>مبالغ پایه پس از دریافت لیست حقوقی نهایی تکمیل می‌شوند؛ همه تغییرات در ممیزی می‌مانند.</p></div></div><div className="fields four"><label>دوره<input name="periodLabel" value={selectedEntry?.periodLabel || periodLabel} onChange={(event) => setPeriodLabel(event.target.value)} placeholder="۱۴۰۵/۰۵" required /></label><label>پرسنل<select name="personnelId" defaultValue={selectedEntry?.personnelId || ""} required><option value="">انتخاب پرسنل</option>{personnel.filter((person) => Boolean(person.isActive)).map((person) => <option value={person.id} key={person.id}>{person.fullName} · {person.personnelNo}</option>)}</select></label><label>روزهای کارکرد<input name="workDays" type="number" min="0" step="0.5" defaultValue={selectedEntry?.workDays || 0} /></label><label>حقوق پایه<input name="baseSalary" type="number" min="0" defaultValue={selectedEntry?.baseSalary || 0} /></label><label>اضافه‌کار (دقیقه)<input name="overtimeMinutes" type="number" min="0" defaultValue={selectedEntry?.overtimeMinutes || 0} /></label><label>مبلغ اضافه‌کار<input name="overtimeAmount" type="number" min="0" defaultValue={selectedEntry?.overtimeAmount || 0} /></label><label>کسرکار (دقیقه)<input name="undertimeMinutes" type="number" min="0" defaultValue={selectedEntry?.undertimeMinutes || 0} /></label><label>مبلغ کسرکار<input name="undertimeAmount" type="number" min="0" defaultValue={selectedEntry?.undertimeAmount || 0} /></label><label>هزینه ناهار<input name="lunchCost" type="number" min="0" defaultValue={selectedEntry?.lunchCost || 0} /></label><label>جریمه انضباطی<input name="disciplinaryFine" type="number" min="0" defaultValue={selectedEntry?.disciplinaryFine || 0} /></label><label>پاداش عملکرد<input name="performanceReward" type="number" min="0" defaultValue={selectedEntry?.performanceReward || 0} /></label><label>کسر مساعده<input name="advanceDeduction" type="number" min="0" defaultValue={selectedEntry?.advanceDeduction || 0} /></label><label>چندمین مساعده سال<input name="advanceSequence" type="number" min="0" defaultValue={selectedEntry?.advanceSequence || 0} /></label><label>بیمه<input name="insuranceDeduction" type="number" min="0" defaultValue={selectedEntry?.insuranceDeduction || 0} /></label><label>مالیات<input name="taxDeduction" type="number" min="0" defaultValue={selectedEntry?.taxDeduction || 0} /></label><label>سایر مزایا<input name="otherEarnings" type="number" min="0" defaultValue={selectedEntry?.otherEarnings || 0} /></label><label>سایر کسورات<input name="otherDeductions" type="number" min="0" defaultValue={selectedEntry?.otherDeductions || 0} /></label><label>هزینه سرویس راننده<input name="serviceDriverCost" type="number" min="0" defaultValue={selectedEntry?.serviceDriverCost || 0} /></label></div><label className="full-field">توضیحات<textarea name="notes" defaultValue={selectedEntry?.notes} /></label><div className="form-actions"><button className="primary" disabled={saving}>ذخیره ردیف حقوق</button></div></form><article className="panel table-panel"><div className="panel-head"><label>نمایش دوره<input value={periodLabel} onChange={(event) => setPeriodLabel(event.target.value)} /></label><span className="badge blue">{formatNumber(visibleEntries.length)} نفر</span></div><div className="responsive-table"><table><thead><tr><th>پرسنل</th><th>کارکرد</th><th>اضافه‌کار</th><th>کسرکار</th><th>پاداش</th><th>مساعده</th><th>ناخالص</th><th>کسورات</th><th>خالص</th><th>عملیات</th></tr></thead><tbody>{visibleEntries.length ? visibleEntries.map((entry) => <tr key={entry.id}><td><b>{entry.personnelName}</b><small className="table-subline">{entry.periodLabel}</small></td><td>{entry.workDays.toLocaleString("fa-IR")}</td><td>{formatNumber(entry.overtimeMinutes)} دقیقه</td><td>{formatNumber(entry.undertimeMinutes)} دقیقه</td><td>{formatNumber(entry.performanceReward)}</td><td>{formatNumber(entry.advanceDeduction)}<small className="table-subline">نوبت {formatNumber(entry.advanceSequence)}</small></td><td>{formatNumber(entry.grossPay)}</td><td>{formatNumber(entry.totalDeductions)}</td><td className="green-text">{formatNumber(entry.netPay)}</td><td><button type="button" className="row-edit" onClick={() => { setSelectedEntry(entry); setPeriodLabel(entry.periodLabel); }}>ویرایش</button></td></tr>) : <tr><td colSpan={10} className="empty-cell">برای این دوره ردیفی ثبت نشده است.</td></tr>}</tbody></table></div></article></>}
+  </section>;
+}
+
 function BackupRestoreView() {
   const [history, setHistory] = useState<BackupHistory[]>([]);
   const [backupFile, setBackupFile] = useState<{ name: string; data: unknown } | null>(null);
@@ -2459,7 +2525,13 @@ function ChatView({ currentUser, users, initialMode }: { currentUser: FactoryUse
   }
   function directLastSeen(item: ChatConversation) {
     const person = item.members.find((member) => member.userId !== currentUser.id);
-    return person?.lastSeenAt ? `آخرین بازدید: ${normalizeJalaliDate(person.lastSeenAt)}` : "آخرین بازدید ثبت نشده";
+    if (!person?.lastSeenAt) return "آخرین بازدید ثبت نشده";
+    const seenAt = new Date(person.lastSeenAt.includes("T") ? person.lastSeenAt : `${person.lastSeenAt.replace(" ", "T")}Z`);
+    const minutes = Math.max(0, Math.floor((Date.now() - seenAt.getTime()) / 60000));
+    if (minutes < 2) return "آنلاین";
+    if (minutes < 60) return `${formatNumber(minutes)} دقیقه پیش اینجا بود`;
+    if (minutes < 1440) return `${formatNumber(Math.floor(minutes / 60))} ساعت پیش اینجا بود`;
+    return `آخرین بازدید: ${normalizeJalaliDate(person.lastSeenAt)}`;
   }
 
   const loadList = useCallback(async () => {
@@ -2778,7 +2850,7 @@ export default function Home() {
   const visibleNavItems = navItems
     .filter((item) => allowedViews.has(item.id) && (item.id !== "module" || canRecordModule) && (item.id !== "forms" || canUseForms) && (item.id !== "performance" || canReviewPerformance) && (item.id !== "admin" || isManager))
     .map((item) => item.id === "forms" ? { ...item, label: roleFormLabel } : item);
-  const navGroups: NavGroup[] = ["داشبورد", "گفت‌وگو", "تولید", "کنترل کیفیت", "انبار و لجستیک", "خرید و تدارکات", "تعاریف پایه", "گزارش‌ها", "تنظیمات"];
+  const navGroups: NavGroup[] = ["داشبورد", "گفت‌وگو", "تولید", "کنترل کیفیت", "انبار", "خرید و تدارکات", "تعاریف پایه", "گزارش‌ها", "تنظیمات"];
   const sidebarGroups = navGroups.map((title) => ({ title, items: visibleNavItems.filter((item) => item.group === title) })).filter((group) => group.items.length > 0);
   const isGroupCollapsed = (title: string) => collapsedGroups[title] !== false;
   const toggleSidebarGroup = (title: string) => setCollapsedGroups((current) => ({ ...current, [title]: !(current[title] !== false) }));
@@ -2811,7 +2883,7 @@ export default function Home() {
     ppc: <PpcView plans={plans} orders={productionOrders} injectionPlans={injectionWeeklyPlans} records={workflowRecords} products={catalogProducts} revisions={bomRevisions} lines={bomLines} items={inventoryItems} onNavigate={setView} />,
     module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} products={catalogProducts} />,
     plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} onChanged={refreshPlans} />,
-    "work-orders": <ProductionOrdersView currentUser={currentUser} plans={plans} products={catalogProducts} revisions={bomRevisions} orders={productionOrders} onChanged={refreshProductionOrders} />,
+    "work-orders": <ProductionOrdersView currentUser={currentUser} users={users} plans={plans} products={catalogProducts} revisions={bomRevisions} orders={productionOrders} onChanged={refreshProductionOrders} />,
     "production-dossier": <ProductionDossierView plans={plans} orders={productionOrders} records={workflowRecords} cleanroomRequests={cleanroomRequests} qualityReleases={qualityReleases} packagingBatches={packagingBatches} sterileDispatches={sterileDispatches} products={catalogProducts} revisions={bomRevisions} />,
     progress: <ProgressView plans={plans} records={workflowRecords} />,
     "injection-plan": <InjectionWeeklyView currentUser={currentUser} notices={injectionWeeklyPlans} onChanged={refreshInjectionWeeklyPlans} />,
@@ -2832,6 +2904,7 @@ export default function Home() {
     "consumption-variance": <ConsumptionVarianceView />,
     "lot-traceability": <LotTraceabilityView />,
     performance: <PerformanceReviewView records={records} currentUser={currentUser} onChanged={refreshRecords} />,
+    payroll: <PayrollView />,
     admin: <UserAdminView users={users} products={catalogProducts} currentUser={currentUser} onChanged={setUsers} onCatalogChanged={refreshCatalog} onSessionChanged={setCurrentUser} />,
     backup: <BackupRestoreView />,
     profile: <ProfileView currentUser={currentUser} onChanged={setCurrentUser} />,
@@ -2840,8 +2913,10 @@ export default function Home() {
     <main className={`app-shell ${sidebarCollapsed ? "sidebar-is-collapsed" : ""}`} dir="rtl">
       <aside className={`${menuOpen ? "sidebar open" : "sidebar"} ${sidebarCollapsed ? "collapsed" : ""}`}>
         <div className="sidebar-brand"><div className="brand-mark"><span>B</span></div><div><b>BPA ERP</b><small>سامانه یکپارچه کارخانه</small></div><button type="button" className="sidebar-collapse-toggle" onClick={() => setSidebarCollapsed((value) => !value)} aria-label={sidebarCollapsed ? "باز کردن منوی سمت راست" : "بستن منوی سمت راست"} title={sidebarCollapsed ? "باز کردن منو" : "بستن منو"}>{sidebarCollapsed ? "›" : "‹"}</button></div>
-        <nav>{sidebarGroups.map((group) => { const collapsed = isGroupCollapsed(group.title); return <div className={`nav-group ${collapsed ? "collapsed" : ""}`} key={group.title}>
+        <nav>{sidebarGroups.map((group) => { const flat = group.title === "داشبورد" || group.title === "گفت‌وگو"; const collapsed = flat ? false : isGroupCollapsed(group.title); return <div className={`nav-group ${flat ? "flat" : ""} ${collapsed ? "collapsed" : ""}`} key={group.title}>
+          {!flat &&
           <button type="button" className="nav-group-toggle" onClick={() => toggleSidebarGroup(group.title)} aria-expanded={!collapsed} aria-controls={`menu-${group.title}`}><span>{group.title}</span><b aria-hidden="true">{collapsed ? "＋" : "−"}</b></button>
+          }
           {!collapsed && <div className="nav-section-items" id={`menu-${group.title}`}>{group.items.map((item) => <button key={item.id} className={activeView === item.id ? "active" : ""} onClick={() => { setView(item.id); setMenuOpen(false); }}><span>{item.icon}</span>{item.label}{item.id === "forms" && !isManager && <i>فرم من</i>}</button>)}</div>}
         </div>; })}</nav>
         <div className="sidebar-bottom"><div className="shift-card"><span>شیفت فعال</span><b>شیفت ۱</b><small>۰۷:۰۰ — ۱۷:۰۰</small><i><b style={{ width: "63%" }} /></i></div><button className="logout" onClick={() => { void fetch("/api/auth/logout", { method: "POST" }); setLoggedIn(false); setCurrentUser(null); }}>خروج از حساب <span>←</span></button></div>

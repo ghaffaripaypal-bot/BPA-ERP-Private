@@ -1,0 +1,165 @@
+import { getD1 } from "../../../db";
+import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { writeAudit } from "../../../db/audit";
+
+function canManagePayroll(roleTitle: string) {
+  return /مدیر تولید|کارمند اداری|منابع انسانی|حقوق/.test(roleTitle);
+}
+
+function number(payload: Record<string, unknown>, key: string) {
+  return Math.max(0, Number(payload[key]) || 0);
+}
+
+function integer(payload: Record<string, unknown>, key: string) {
+  return Math.max(0, Math.trunc(Number(payload[key]) || 0));
+}
+
+function text(payload: Record<string, unknown>, key: string) {
+  return String(payload[key] ?? "").trim();
+}
+
+async function ensureSchema() {
+  const d1 = getD1();
+  await d1.batch([
+    d1.prepare(`CREATE TABLE IF NOT EXISTS personnel (
+      id TEXT PRIMARY KEY NOT NULL, personnel_no TEXT NOT NULL UNIQUE, full_name TEXT NOT NULL,
+      department TEXT NOT NULL DEFAULT 'مونتاژ', job_title TEXT NOT NULL DEFAULT 'اپراتور', mobile TEXT NOT NULL DEFAULT '',
+      default_shift_id TEXT NOT NULL DEFAULT 'SHIFT-1', service_route TEXT NOT NULL DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1,
+      created_by_user_id TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_personnel_department_active ON personnel(department, is_active, full_name)"),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS work_shifts (
+      id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL,
+      break_minutes INTEGER NOT NULL DEFAULT 90, is_active INTEGER NOT NULL DEFAULT 1, created_by_user_id TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS payroll_entries (
+      id TEXT PRIMARY KEY NOT NULL, period_label TEXT NOT NULL, personnel_id TEXT NOT NULL, personnel_name TEXT NOT NULL,
+      work_days REAL NOT NULL DEFAULT 0, base_salary REAL NOT NULL DEFAULT 0,
+      overtime_minutes INTEGER NOT NULL DEFAULT 0, overtime_amount REAL NOT NULL DEFAULT 0,
+      undertime_minutes INTEGER NOT NULL DEFAULT 0, undertime_amount REAL NOT NULL DEFAULT 0,
+      lunch_cost REAL NOT NULL DEFAULT 0, disciplinary_fine REAL NOT NULL DEFAULT 0, performance_reward REAL NOT NULL DEFAULT 0,
+      advance_deduction REAL NOT NULL DEFAULT 0, advance_sequence INTEGER NOT NULL DEFAULT 0,
+      insurance_deduction REAL NOT NULL DEFAULT 0, tax_deduction REAL NOT NULL DEFAULT 0,
+      other_earnings REAL NOT NULL DEFAULT 0, other_deductions REAL NOT NULL DEFAULT 0,
+      service_driver_cost REAL NOT NULL DEFAULT 0, gross_pay REAL NOT NULL DEFAULT 0,
+      total_deductions REAL NOT NULL DEFAULT 0, net_pay REAL NOT NULL DEFAULT 0, notes TEXT NOT NULL DEFAULT '',
+      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(period_label, personnel_id))`),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_payroll_period_created ON payroll_entries(period_label, created_at DESC)"),
+    d1.prepare(`INSERT OR IGNORE INTO work_shifts
+      (id, code, name, start_time, end_time, break_minutes, created_by_user_id)
+      VALUES ('SHIFT-1', '1', 'شیفت ۱', '07:00', '17:00', 90, 'system')`),
+  ]);
+  return d1;
+}
+
+async function responseData(d1: D1Database, includePayroll: boolean) {
+  const [personnel, shifts] = await Promise.all([
+    d1.prepare(`SELECT id, personnel_no as personnelNo, full_name as fullName, department, job_title as jobTitle,
+      mobile, default_shift_id as defaultShiftId, service_route as serviceRoute, is_active as isActive,
+      created_at as createdAt, updated_at as updatedAt FROM personnel ORDER BY is_active DESC, full_name`).all(),
+    d1.prepare(`SELECT id, code, name, start_time as startTime, end_time as endTime, break_minutes as breakMinutes,
+      is_active as isActive, created_at as createdAt, updated_at as updatedAt FROM work_shifts ORDER BY is_active DESC, code`).all(),
+  ]);
+  const payrollEntries = includePayroll ? await d1.prepare(`SELECT id, period_label as periodLabel, personnel_id as personnelId,
+    personnel_name as personnelName, work_days as workDays, base_salary as baseSalary,
+    overtime_minutes as overtimeMinutes, overtime_amount as overtimeAmount,
+    undertime_minutes as undertimeMinutes, undertime_amount as undertimeAmount,
+    lunch_cost as lunchCost, disciplinary_fine as disciplinaryFine, performance_reward as performanceReward,
+    advance_deduction as advanceDeduction, advance_sequence as advanceSequence,
+    insurance_deduction as insuranceDeduction, tax_deduction as taxDeduction,
+    other_earnings as otherEarnings, other_deductions as otherDeductions,
+    service_driver_cost as serviceDriverCost, gross_pay as grossPay, total_deductions as totalDeductions,
+    net_pay as netPay, notes, created_by_name as createdByName, created_at as createdAt, updated_at as updatedAt
+    FROM payroll_entries ORDER BY period_label DESC, personnel_name`).all() : { results: [] };
+  return { personnel: personnel.results, shifts: shifts.results, payrollEntries: payrollEntries.results };
+}
+
+export async function GET(request: Request) {
+  try {
+    const user = await requireSessionUser(request);
+    const d1 = await ensureSchema();
+    const includePayroll = canManagePayroll(user.roleTitle) && (isProductionManager(user) || Boolean(user.permissions?.find((row) => row.viewId === "payroll")?.canView));
+    return Response.json({ ...(await responseData(d1, includePayroll)), permissions: { canManage: includePayroll, canEditPersonnel: includePayroll } });
+  } catch (error) {
+    const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
+    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت اطلاعات پرسنل و حقوق انجام نشد." }, { status });
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const user = await requireSessionUser(request);
+    if (!canManagePayroll(user.roleTitle)) return Response.json({ error: "مدیریت این بخش برای نقش شما فعال نیست." }, { status: 403 });
+    await requireRolePermission(user, "payroll", "record");
+    const payload = await request.json() as Record<string, unknown>;
+    const action = text(payload, "action");
+    const d1 = await ensureSchema();
+
+    if (action === "save-personnel") {
+      const id = text(payload, "id") || `PER-${crypto.randomUUID().slice(0, 10)}`;
+      const personnelNo = text(payload, "personnelNo"); const fullName = text(payload, "fullName");
+      if (!personnelNo || !fullName) return Response.json({ error: "شماره پرسنلی و نام کامل الزامی است." }, { status: 400 });
+      const before = await d1.prepare("SELECT * FROM personnel WHERE id = ?").bind(id).first();
+      await d1.prepare(`INSERT INTO personnel (id, personnel_no, full_name, department, job_title, mobile, default_shift_id,
+        service_route, is_active, created_by_user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET personnel_no = excluded.personnel_no, full_name = excluded.full_name,
+        department = excluded.department, job_title = excluded.job_title, mobile = excluded.mobile,
+        default_shift_id = excluded.default_shift_id, service_route = excluded.service_route,
+        is_active = excluded.is_active, updated_at = CURRENT_TIMESTAMP`)
+        .bind(id, personnelNo, fullName, text(payload, "department") || "مونتاژ", text(payload, "jobTitle") || "اپراتور",
+          text(payload, "mobile"), text(payload, "defaultShiftId") || "SHIFT-1", text(payload, "serviceRoute"),
+          payload.isActive === false ? 0 : 1, user.id).run();
+      await writeAudit(user, { area: "payroll", action: before ? "update_personnel" : "create_personnel", entityType: "personnel", entityId: id, summary: `پرونده پرسنلی ${fullName} ذخیره شد`, before, after: payload });
+    } else if (action === "save-shift") {
+      const id = text(payload, "id") || `SHIFT-${crypto.randomUUID().slice(0, 8)}`;
+      const code = text(payload, "code"); const name = text(payload, "name");
+      if (!code || !name || !text(payload, "startTime") || !text(payload, "endTime")) return Response.json({ error: "کد، نام و ساعت شروع و پایان شیفت الزامی است." }, { status: 400 });
+      const before = await d1.prepare("SELECT * FROM work_shifts WHERE id = ?").bind(id).first();
+      await d1.prepare(`INSERT INTO work_shifts (id, code, name, start_time, end_time, break_minutes, is_active, created_by_user_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET code = excluded.code, name = excluded.name,
+        start_time = excluded.start_time, end_time = excluded.end_time, break_minutes = excluded.break_minutes,
+        is_active = excluded.is_active, updated_at = CURRENT_TIMESTAMP`)
+        .bind(id, code, name, text(payload, "startTime"), text(payload, "endTime"), integer(payload, "breakMinutes"), payload.isActive === false ? 0 : 1, user.id).run();
+      await writeAudit(user, { area: "payroll", action: before ? "update_shift" : "create_shift", entityType: "work_shift", entityId: id, summary: `شیفت ${name} ذخیره شد`, before, after: payload });
+    } else if (action === "save-payroll") {
+      const periodLabel = text(payload, "periodLabel"); const personnelId = text(payload, "personnelId");
+      const person = await d1.prepare("SELECT id, full_name as fullName FROM personnel WHERE id = ? AND is_active = 1").bind(personnelId).first<{ id: string; fullName: string }>();
+      if (!periodLabel || !person) return Response.json({ error: "دوره حقوق و پرسنل فعال را انتخاب کنید." }, { status: 400 });
+      const id = text(payload, "id") || `PAY-${crypto.randomUUID().slice(0, 10)}`;
+      const grossPay = number(payload, "baseSalary") + number(payload, "overtimeAmount") + number(payload, "performanceReward") + number(payload, "otherEarnings");
+      const totalDeductions = number(payload, "undertimeAmount") + number(payload, "lunchCost") + number(payload, "disciplinaryFine") + number(payload, "advanceDeduction") + number(payload, "insuranceDeduction") + number(payload, "taxDeduction") + number(payload, "otherDeductions");
+      const netPay = Math.max(0, grossPay - totalDeductions);
+      const before = await d1.prepare("SELECT * FROM payroll_entries WHERE period_label = ? AND personnel_id = ?").bind(periodLabel, personnelId).first();
+      const existingId = before ? String((before as Record<string, unknown>).id) : id;
+      await d1.prepare(`INSERT INTO payroll_entries (id, period_label, personnel_id, personnel_name, work_days, base_salary,
+        overtime_minutes, overtime_amount, undertime_minutes, undertime_amount, lunch_cost, disciplinary_fine,
+        performance_reward, advance_deduction, advance_sequence, insurance_deduction, tax_deduction,
+        other_earnings, other_deductions, service_driver_cost, gross_pay, total_deductions, net_pay, notes,
+        created_by_user_id, created_by_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(period_label, personnel_id) DO UPDATE SET personnel_name = excluded.personnel_name, work_days = excluded.work_days,
+        base_salary = excluded.base_salary, overtime_minutes = excluded.overtime_minutes, overtime_amount = excluded.overtime_amount,
+        undertime_minutes = excluded.undertime_minutes, undertime_amount = excluded.undertime_amount, lunch_cost = excluded.lunch_cost,
+        disciplinary_fine = excluded.disciplinary_fine, performance_reward = excluded.performance_reward,
+        advance_deduction = excluded.advance_deduction, advance_sequence = excluded.advance_sequence,
+        insurance_deduction = excluded.insurance_deduction, tax_deduction = excluded.tax_deduction,
+        other_earnings = excluded.other_earnings, other_deductions = excluded.other_deductions,
+        service_driver_cost = excluded.service_driver_cost, gross_pay = excluded.gross_pay,
+        total_deductions = excluded.total_deductions, net_pay = excluded.net_pay, notes = excluded.notes,
+        updated_at = CURRENT_TIMESTAMP`)
+        .bind(existingId, periodLabel, personnelId, person.fullName, number(payload, "workDays"), number(payload, "baseSalary"),
+          integer(payload, "overtimeMinutes"), number(payload, "overtimeAmount"), integer(payload, "undertimeMinutes"), number(payload, "undertimeAmount"),
+          number(payload, "lunchCost"), number(payload, "disciplinaryFine"), number(payload, "performanceReward"), number(payload, "advanceDeduction"),
+          integer(payload, "advanceSequence"), number(payload, "insuranceDeduction"), number(payload, "taxDeduction"), number(payload, "otherEarnings"),
+          number(payload, "otherDeductions"), number(payload, "serviceDriverCost"), grossPay, totalDeductions, netPay,
+          text(payload, "notes"), user.id, user.displayName).run();
+      await writeAudit(user, { area: "payroll", action: before ? "update_payroll" : "create_payroll", entityType: "payroll_entry", entityId: existingId, summary: `حقوق ${person.fullName} برای ${periodLabel} ذخیره شد`, before, after: { ...payload, grossPay, totalDeductions, netPay } });
+    } else return Response.json({ error: "عملیات حقوق و پرسنل شناخته نشد." }, { status: 400 });
+
+    return Response.json({ ...(await responseData(d1, true)), permissions: { canManage: true, canEditPersonnel: true } });
+  } catch (error) {
+    const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
+    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : error instanceof Error ? error.message : "ذخیره اطلاعات حقوق انجام نشد." }, { status });
+  }
+}
