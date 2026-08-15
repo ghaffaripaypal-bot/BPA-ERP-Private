@@ -29,7 +29,7 @@ function quotedIdentifier(value: string) {
 
 export async function listBackupTables(d1: D1Database) {
   const rows = await d1.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'd1_%' ORDER BY name").all<{ name: string }>();
-  return rows.results.map((row) => row.name).filter((name) => !protectedTables.has(name));
+  return rows.results.map((row) => row.name).filter((name) => !name.startsWith("_cf_") && !protectedTables.has(name));
 }
 
 export async function createBackupSnapshot(d1: D1Database, exportedBy: string): Promise<BackupSnapshot> {

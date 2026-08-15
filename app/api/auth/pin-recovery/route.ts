@@ -8,10 +8,20 @@ async function sendResetSms(mobile: string, code: string) {
   if (!settings.IP_PANEL_API_TOKEN || !settings.IP_PANEL_SENDER || !settings.IP_PANEL_PATTERN_CODE) throw new Error("SMS_NOT_CONFIGURED");
   const receiver = mobile.replace(/^0/, "+98");
   const sender = settings.IP_PANEL_SENDER.startsWith("+") ? settings.IP_PANEL_SENDER : `+98${settings.IP_PANEL_SENDER.replace(/^0/, "")}`;
-  const response = await fetch("https://edge.ippanel.com/v1/api/send", { method: "POST", headers: { "Content-Type": "application/json", Authorization: settings.IP_PANEL_API_TOKEN }, body: JSON.stringify({ sending_type: "pattern", from_number: sender, code: settings.IP_PANEL_PATTERN_CODE, recipients: [receiver], params: { code } }) });
-  if (!response.ok) {
-    console.error("IPPANEL_SEND_FAILED", response.status, (await response.text()).slice(0, 1000));
-    throw new Error("SMS_DELIVERY_FAILED");
+  const edgeBody = JSON.stringify({ sending_type: "pattern", from_number: sender, code: settings.IP_PANEL_PATTERN_CODE, recipients: [receiver], params: { code } });
+  const attempts = [
+    { provider: "edge-https", endpoint: "https://edge.ippanel.com/v1/api/send", headers: { "Content-Type": "application/json", Authorization: settings.IP_PANEL_API_TOKEN }, body: edgeBody },
+    { provider: "edge-https-retry", endpoint: "https://edge.ippanel.com/v1/api/send", headers: { "Content-Type": "application/json", Authorization: settings.IP_PANEL_API_TOKEN }, body: edgeBody },
+    { provider: "edge-http", endpoint: "http://edge.ippanel.com/v1/api/send", headers: { "Content-Type": "application/json", Authorization: settings.IP_PANEL_API_TOKEN }, body: edgeBody },
+    { provider: "api2", endpoint: "https://api2.ippanel.com/api/v1/sms/pattern/normal/send", headers: { "Content-Type": "application/json", Apikey: settings.IP_PANEL_API_TOKEN }, body: JSON.stringify({ code: settings.IP_PANEL_PATTERN_CODE, sender, recipient: receiver, variable: { code } }) },
+  ];
+  for (const [attempt, request] of attempts.entries()) {
+    const response = await fetch(request.endpoint, { method: "POST", headers: request.headers, body: request.body });
+    const responseText = await response.text();
+    if (response.ok) return;
+    console.error("IPPANEL_SEND_FAILED", { attempt: attempt + 1, provider: request.provider, status: response.status, response: responseText.slice(0, 1000) });
+    if (![502, 503, 504].includes(response.status) || attempt === attempts.length - 1) throw new Error(`SMS_DELIVERY_FAILED:${response.status}`);
+    await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
   }
 }
 
