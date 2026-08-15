@@ -1,0 +1,5 @@
+DirectoryIndex index.php index.html
+
+<Files "relay-config.php">
+  Require all denied
+</Files>
