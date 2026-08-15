@@ -36,9 +36,13 @@ export async function createBackupSnapshot(d1: D1Database, exportedBy: string): 
   const tables = await listBackupTables(d1);
   const data: Record<string, unknown[]> = {};
   try {
-    // D1 batch keeps a growing ERP backup inside the Worker subrequest limit.
-    const results = await d1.batch(tables.map((table) => d1.prepare(`SELECT * FROM ${quotedIdentifier(table)}`)));
-    tables.forEach((table, index) => { data[table] = results[index]?.results || []; });
+    // Keep each D1 response below Worker/D1 payload limits while retaining a low subrequest count.
+    const batchSize = 10;
+    for (let offset = 0; offset < tables.length; offset += batchSize) {
+      const tableChunk = tables.slice(offset, offset + batchSize);
+      const results = await d1.batch(tableChunk.map((table) => d1.prepare(`SELECT * FROM ${quotedIdentifier(table)}`)));
+      tableChunk.forEach((table, index) => { data[table] = results[index]?.results || []; });
+    }
   } catch (error) {
     console.error("BACKUP_TABLE_BATCH_FAILED", error);
     throw new Error("BACKUP_TABLE_BATCH_FAILED");

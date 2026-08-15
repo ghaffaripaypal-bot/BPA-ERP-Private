@@ -73,8 +73,11 @@ export async function POST(request: Request) {
     if (payload.action === "close") {
       const planId = text("planId");
       if (!planId) return Response.json({ error: "برنامه برای بستن مشخص نشده است." }, { status: 400 });
+      const before = await d1.prepare(`${selectFields} WHERE id = ?`).bind(planId).first<Record<string, unknown>>();
+      if (!before) return Response.json({ error: "برنامه پیدا نشد." }, { status: 404 });
       await d1.prepare("UPDATE production_plans SET status = 'closed' WHERE id = ?").bind(planId).run();
       const plan = await d1.prepare(`${selectFields} WHERE id = ?`).bind(planId).first();
+      await writeAudit(user, { area: "ppc", action: "close_plan", entityType: "production_plan", entityId: planId, summary: `برنامه ${String(before.planCode || "")} به‌صورت دستی بسته شد`, before, after: plan });
       return Response.json({ plan });
     }
 

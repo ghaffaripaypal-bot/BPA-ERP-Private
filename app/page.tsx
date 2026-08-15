@@ -443,6 +443,14 @@ function JalaliDatePicker({ label, name = "", defaultValue = "", value: controll
   return <label className="jalali-field"><span>{label}</span><div className="jalali-picker"><input name={name} value={value} readOnly onClick={() => setOpen(!open)} aria-label={`${label} شمسی`} /><button type="button" className="calendar-trigger" onClick={() => setOpen(!open)}>▦</button>{open && <div className="calendar-popover"><div className="calendar-head"><button type="button" onClick={() => changeMonth(1)}>‹</button><b>{jalaliMonths[viewMonth - 1]} {formatNumber(viewYear)}</b><button type="button" onClick={() => changeMonth(-1)}>›</button></div><div className="calendar-week">{jalaliWeekdays.map((day) => <span key={day}>{day}</span>)}</div><div className="calendar-days">{Array.from({ length: startOffset }).map((_, index) => <i key={`blank-${index}`} />)}{Array.from({ length: daysInMonth }, (_, index) => index + 1).map((day) => { const dateValue = `${viewYear}/${String(viewMonth).padStart(2, "0")}/${String(day).padStart(2, "0")}`; return <button type="button" className={dateValue === value ? "selected" : dateValue === todayValue ? "today" : ""} key={day} onClick={() => selectDate(day)}>{formatNumber(day)}</button>; })}</div><button type="button" className="calendar-today" onClick={goToday}>امروز · {todayValue}</button></div>}</div></label>;
 }
 
+function JalaliMonthPicker({ name = "planMonth" }: { name?: string }) {
+  const current = jalaliParts(new Date());
+  const [year, setYear] = useState(current.year);
+  const [month, setMonth] = useState(current.month);
+  const years = Array.from({ length: 8 }, (_, index) => current.year - 2 + index);
+  return <label><span>ماه برنامه</span><div className="inline-inputs month-year-picker"><select value={month} onChange={(event) => setMonth(Number(event.target.value))} aria-label="ماه برنامه">{jalaliMonths.map((label, index) => <option value={index + 1} key={label}>{label}</option>)}</select><select value={year} onChange={(event) => setYear(Number(event.target.value))} aria-label="سال برنامه">{years.map((value) => <option value={value} key={value}>{formatNumber(value)}</option>)}</select></div><input type="hidden" name={name} value={`${jalaliMonths[month - 1]} ${year}`} /></label>;
+}
+
 function Login({ onLogin }: { onLogin: (identity: string, pin: string) => Promise<string | null> }) {
   const [identity, setIdentity] = useState("");
   const [pin, setPin] = useState("");
@@ -780,7 +788,6 @@ function ProductionPlan({ plans, loading, currentUser, products, revisions, onCh
   const today = new Date();
   const due = new Date(today);
   due.setDate(due.getDate() + 30);
-  const defaultMonth = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { month: "long", year: "numeric" }).format(today);
   const activeProducts = products.filter((product) => Boolean(product.isActive));
   const canEditPlan = (currentUser.roleTitle.includes("مدیر تولید") || /برنامه.?ریزی/.test(currentUser.roleTitle)) && userCan(currentUser, "plan", "edit");
 
@@ -839,6 +846,18 @@ function ProductionPlan({ plans, loading, currentUser, products, revisions, onCh
     finally { setSaving(false); }
   };
 
+  const closePlan = async (plan: ProductionPlanRecord) => {
+    if (!window.confirm(`برنامه ${plan.planCode} بسته شود؟ پس از بستن از محاسبات فعال PPC و MRP خارج می‌شود.`)) return;
+    setSaving(true); setError("");
+    try {
+      const response = await fetch("/api/production-plans", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "close", planId: plan.id }) });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || "بستن برنامه انجام نشد.");
+      setSavedCode(`بستن ${plan.planCode}`); await onChanged(); window.setTimeout(() => setSavedCode(""), 4000);
+    } catch (closeError) { setError(closeError instanceof Error ? closeError.message : "بستن برنامه انجام نشد."); }
+    finally { setSaving(false); }
+  };
+
   const exportPlans = () => {
     const rows = plans.map((plan) => ({
       "کد برنامه": plan.planCode,
@@ -864,7 +883,7 @@ function ProductionPlan({ plans, loading, currentUser, products, revisions, onCh
       {showForm && <form className="panel production-plan-form" onSubmit={submit}>
         <div className="panel-head"><div><h3>ثبت برنامه ماهانه جدید</h3><p>یک برنامه ماهانه می‌تواند چند محصول داشته باشد؛ هر محصول یک ردیف برنامه مستقل و قابل‌پیگیری خواهد داشت.</p></div><span className="badge blue">ثبت‌کننده: {currentUser.displayName}</span></div>
         <div className="fields three">
-          <label>ماه برنامه<input name="planMonth" defaultValue={defaultMonth} placeholder="مثلاً مرداد ۱۴۰۵" required /></label>
+          <JalaliMonthPicker />
           <JalaliDatePicker label="تاریخ شروع" name="startDate" defaultValue={toJalaliString(today)} />
           <JalaliDatePicker label="مهلت پایان" name="dueDate" defaultValue={toJalaliString(due)} />
         </div>
@@ -880,7 +899,7 @@ function ProductionPlan({ plans, loading, currentUser, products, revisions, onCh
         <article className="kpi-card"><span>مهلت پایان</span><strong className="plan-text-value">{latestPlan ? normalizeJalaliDate(latestPlan.dueDate) : "—"}</strong><small>{latestPlan ? "در انتظار ساخت دستور تولید" : "—"}</small></article>
       </section>
 
-      <article className="panel table-panel"><div className="panel-head"><div><h3>برنامه‌های تولید ثبت‌شده</h3><p>یک کد برنامه می‌تواند چند محصول داشته باشد؛ BOM و Lot جزو برنامه ماهانه مدیر نیستند.</p></div><span className={`badge ${plans.length ? "green" : "neutral"}`}>{loading ? "در حال دریافت…" : `${formatNumber(plans.length)} ردیف`}</span></div><div className="responsive-table"><table><thead><tr><th>کد برنامه / ردیف</th><th>ماه / محصول</th><th>تعداد هدف</th><th>بازه برنامه</th><th>ثبت‌کننده</th><th>وضعیت</th>{canEditPlan && <th>اصلاح</th>}</tr></thead><tbody>{plans.length ? plans.map((plan) => { const overdue = plan.status === "active" && plan.dueDate < toJalaliString(new Date()); return <tr key={plan.id}><td><b>{plan.planBatchCode || plan.planCode}</b><small className="table-subline">{plan.planBatchCode ? `ردیف: ${plan.planCode.slice(-2)}` : "برنامه تک‌محصولی"}</small></td><td><b>{plan.productName}</b><small className="table-subline">{plan.planMonth}</small></td><td>{formatNumber(plan.targetCount)}</td><td>{normalizeJalaliDate(plan.startDate)}<small className="table-subline">تا {normalizeJalaliDate(plan.dueDate)}</small></td><td>{plan.createdByName}</td><td><span className={`status ${plan.status === "closed" ? "done" : overdue ? "pending" : "active"}`}>{plan.status === "closed" ? "بسته" : overdue ? "سررسید گذشته" : "فعال"}</span></td>{canEditPlan && <td><button type="button" className="row-edit" onClick={() => void editPlan(plan)}>{overdue ? "تمدید / اصلاح" : "ویرایش با سابقه"}</button></td>}</tr>; }) : <tr><td colSpan={canEditPlan ? 7 : 6} className="empty-cell">هیچ برنامه‌ای ثبت نشده است. روی «برنامه جدید» بزنید.</td></tr>}</tbody></table></div></article>
+      <article className="panel table-panel"><div className="panel-head"><div><h3>برنامه‌های تولید ثبت‌شده</h3><p>در سررسید، برنامه حذف نمی‌شود و «سررسید گذشته» می‌ماند؛ می‌توانید آن را تمدید یا پس از تعیین تکلیف دستی ببندید.</p></div><span className={`badge ${plans.length ? "green" : "neutral"}`}>{loading ? "در حال دریافت…" : `${formatNumber(plans.length)} ردیف`}</span></div><div className="responsive-table"><table><thead><tr><th>کد برنامه / ردیف</th><th>ماه / محصول</th><th>تعداد هدف</th><th>بازه برنامه</th><th>ثبت‌کننده</th><th>وضعیت</th>{canEditPlan && <th>اقدام</th>}</tr></thead><tbody>{plans.length ? plans.map((plan) => { const overdue = plan.status === "active" && plan.dueDate < toJalaliString(new Date()); return <tr key={plan.id}><td><b>{plan.planBatchCode || plan.planCode}</b><small className="table-subline">{plan.planBatchCode ? `ردیف: ${plan.planCode.slice(-2)}` : "برنامه تک‌محصولی"}</small></td><td><b>{plan.productName}</b><small className="table-subline">{plan.planMonth}</small></td><td>{formatNumber(plan.targetCount)}</td><td>{normalizeJalaliDate(plan.startDate)}<small className="table-subline">تا {normalizeJalaliDate(plan.dueDate)}</small></td><td>{plan.createdByName}</td><td><span className={`status ${plan.status === "closed" ? "done" : overdue ? "pending" : "active"}`}>{plan.status === "closed" ? "بسته" : overdue ? "سررسید گذشته" : "فعال"}</span></td>{canEditPlan && <td><div className="page-actions">{plan.status === "active" && <button type="button" className="row-edit" onClick={() => void editPlan(plan)}>{overdue ? "تمدید / اصلاح" : "ویرایش با سابقه"}</button>}{plan.status === "active" && <button type="button" className="row-delete" onClick={() => void closePlan(plan)}>بستن برنامه</button>}</div></td>}</tr>; }) : <tr><td colSpan={canEditPlan ? 7 : 6} className="empty-cell">هیچ برنامه‌ای ثبت نشده است. روی «برنامه جدید» بزنید.</td></tr>}</tbody></table></div></article>
       {error && !showForm && <div className="form-error">{error}</div>}
       {savedCode && <div className="toast"><span>✓</span><div><b>برنامه تولید ذخیره شد</b><small>کد برنامه: {savedCode}</small></div></div>}
     </section>
@@ -952,6 +971,36 @@ function parseBomQuantity(value: string) {
     return denominator ? numerator / denominator : 0;
   }
   return Number(normalized) || 0;
+}
+
+function normalizeMaterialKey(value: string) {
+  return value.toLowerCase().replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit))).replaceAll("‌", " ").replace(/[^a-z0-9آ-ی]+/g, "");
+}
+
+function calculateMaterialNeeds(plans: ProductionPlanRecord[], products: CatalogProduct[], revisions: BomRevision[], lines: BomLine[], items: InventoryItem[]) {
+  const grouped = new Map<string, { itemName: string; unit: string; required: number; plans: string[]; products: string[] }>();
+  for (const plan of plans.filter((item) => item.status === "active")) {
+    const product = catalogProductForPlan(products, plan.productName);
+    const revision = revisions.filter((item) => item.productId === product?.id).sort((a, b) => (a.status === "active" ? -1 : 0) - (b.status === "active" ? -1 : 0) || b.revisionNo - a.revisionNo)[0];
+    if (!revision) continue;
+    for (const line of lines.filter((item) => item.bomRevisionId === revision.id)) {
+      const perUnit = parseBomQuantity(line.quantity);
+      if (!perUnit) continue;
+      const unit = line.unit || (line.quantity.match(/[آ-یa-zA-Z]+(?:\s*[آ-یa-zA-Z]+)?/)?.[0] || "واحد");
+      const key = `${normalizeMaterialKey(line.itemName)}-${normalizeMaterialKey(unit)}`;
+      const current = grouped.get(key) || { itemName: line.itemName, unit, required: 0, plans: [], products: [] };
+      current.required += perUnit * Number(plan.targetCount || 0);
+      if (!current.plans.includes(plan.planCode)) current.plans.push(plan.planCode);
+      if (!current.products.includes(plan.productName)) current.products.push(plan.productName);
+      grouped.set(key, current);
+    }
+  }
+  return Array.from(grouped.values()).map((need) => {
+    const itemKey = normalizeMaterialKey(need.itemName);
+    const stock = items.filter((item) => { const key = normalizeMaterialKey(item.itemName); return key.includes(itemKey) || itemKey.includes(key); }).reduce((sum, item) => sum + Number(item.currentQty || 0), 0);
+    const key = `${need.itemName}-${need.unit}`;
+    return { ...need, stock, shortage: Math.max(0, need.required - stock), needed: need.required, onHand: stock, plan: { id: key, productName: need.products.join("، ") }, line: { id: key, itemName: need.itemName, unit: need.unit } };
+  }).sort((a, b) => b.shortage - a.shortage || a.itemName.localeCompare(b.itemName, "fa"));
 }
 
 function isAssemblyBomLine(line: BomLine) {
@@ -1381,37 +1430,7 @@ function FormsView({ plans, productionOrders, cleanroomRequests, currentUser, re
 }
 
 function MaterialNeedsView({ plans, products, revisions, lines, items, onOpenPurchase, canCreatePurchase }: { plans: ProductionPlanRecord[]; products: CatalogProduct[]; revisions: BomRevision[]; lines: BomLine[]; items: InventoryItem[]; onOpenPurchase: () => void; canCreatePurchase: boolean }) {
-  const normalize = (value: string) => value.toLowerCase().replace(/[۰-۹]/g, (digit) => "۰۱۲۳۴۵۶۷۸۹".indexOf(digit).toString()).replaceAll("‌", " ").replace(/[^a-z0-9آ-ی]+/g, "");
-  const parseQuantity = (value: string) => {
-    const normalized = value.replace(/[۰-۹]/g, (digit) => "۰۱۲۳۴۵۶۷۸۹".indexOf(digit).toString()).replaceAll(",", ".");
-    const match = normalized.match(/(\d+(?:\.\d+)?)(?:\s*\/\s*(\d+(?:\.\d+)?))?/);
-    if (!match) return 0;
-    const numerator = Number(match[1]); const denominator = Number(match[2] || 1);
-    return denominator ? numerator / denominator : 0;
-  };
-  const needs = useMemo(() => {
-    const grouped = new Map<string, { itemName: string; unit: string; required: number; plans: string[] }>();
-    for (const plan of plans.filter((item) => item.status === "active")) {
-      const product = products.find((item) => item.name === plan.productName);
-      const revision = revisions.filter((item) => item.productId === product?.id).sort((a, b) => (a.status === "active" ? -1 : 0) - (b.status === "active" ? -1 : 0) || b.revisionNo - a.revisionNo)[0];
-      if (!revision) continue;
-      for (const line of lines.filter((item) => item.bomRevisionId === revision.id)) {
-        const perUnit = parseQuantity(line.quantity);
-        if (!perUnit) continue;
-        const unit = line.unit || (line.quantity.match(/[آ-یa-zA-Z]+(?:\s*[آ-یa-zA-Z]+)?/)?.[0] || "واحد");
-        const key = `${normalize(line.itemName)}-${normalize(unit)}`;
-        const current = grouped.get(key) || { itemName: line.itemName, unit, required: 0, plans: [] };
-        current.required += perUnit * Number(plan.targetCount || 0);
-        if (!current.plans.includes(plan.planCode)) current.plans.push(plan.planCode);
-        grouped.set(key, current);
-      }
-    }
-    return Array.from(grouped.values()).map((need) => {
-      const itemKey = normalize(need.itemName);
-      const stock = items.filter((item) => { const key = normalize(item.itemName); return key.includes(itemKey) || itemKey.includes(key); }).reduce((sum, item) => sum + Number(item.currentQty || 0), 0);
-      return { ...need, stock, shortage: Math.max(0, need.required - stock) };
-    }).sort((a, b) => b.shortage - a.shortage || a.itemName.localeCompare(b.itemName, "fa"));
-  }, [plans, products, revisions, lines, items]);
+  const needs = useMemo(() => calculateMaterialNeeds(plans, products, revisions, lines, items), [plans, products, revisions, lines, items]);
   const shortageCount = needs.filter((item) => item.shortage > 0).length;
   return <section><div className="welcome-row compact"><div><p className="eyebrow">BOM فعال × برنامه‌های ماهانه × موجودی انبار</p><h1>کسری مواد و پیشنهاد خرید</h1><p className="muted">نیاز هر برنامه از BOM فعال محاسبه می‌شود. تا قبل از ثبت مصرف واقعی روزانه، این اعداد برای برنامه‌ریزی و پیشنهاد خرید هستند.</p></div>{canCreatePurchase && <button className="primary" onClick={onOpenPurchase}>ثبت درخواست خرید</button>}</div><div className="report-kpis"><article className="panel"><span>برنامه فعال</span><strong>{formatNumber(plans.filter((item) => item.status === "active").length)}</strong><small>مبنای محاسبه نیاز</small></article><article className="panel"><span>اقلام دارای کسری</span><strong className={shortageCount ? "red-text" : "green-text"}>{formatNumber(shortageCount)}</strong><small>{shortageCount ? "نیازمند تامین یا انتقال" : "کسری محاسبه نشد"}</small></article><article className="panel"><span>ردیف‌های BOM محاسبه‌شده</span><strong>{formatNumber(needs.length)}</strong><small>نسخه فعال محصول</small></article><article className="panel"><span>وضعیت موجودی</span><strong>{shortageCount ? "نیازمند اقدام" : "کافی"}</strong><small>موجودی همه انبارها تجمیع شده است</small></article></div><article className="panel table-panel"><div className="panel-head"><div><h3>ریز نیاز مواد و قطعات</h3><p>ردیف‌های قرمز یعنی موجودی ثبت‌شده برای پوشش برنامه کافی نیست.</p></div><span className={`badge ${shortageCount ? "red" : "green"}`}>{formatNumber(shortageCount)} کسری</span></div><div className="responsive-table"><table><thead><tr><th>قلم</th><th>برنامه‌های مرتبط</th><th>نیاز برنامه</th><th>موجودی ثبت‌شده</th><th>کسری / مازاد</th></tr></thead><tbody>{needs.length ? needs.map((item) => <tr key={`${item.itemName}-${item.unit}`}><td><b>{item.itemName}</b><small className="table-subline">{item.unit}</small></td><td>{item.plans.join("، ")}</td><td>{formatNumber(item.required)} {item.unit}</td><td>{formatNumber(item.stock)} {item.unit}</td><td className={item.shortage ? "red-text" : "green-text"}>{item.shortage ? `${formatNumber(item.shortage)} کسری` : "کافی"}</td></tr>) : <tr><td colSpan={5} className="empty-cell">برای محاسبه، برنامه فعال و BOM دارای مقدار مصرف لازم است.</td></tr>}</tbody></table></div></article></section>;
 }
@@ -1987,15 +2006,7 @@ function PpcView({ plans, orders, injectionPlans, records, products, revisions, 
   const producedFor = (plan: ProductionPlanRecord) => records.filter((record) => record.formType === "production" && record.planId === plan.id).reduce((sum, record) => sum + Number(record.acceptedCount || 0) + Number(record.repairedCount || 0), 0);
   const totalProduced = activePlans.reduce((sum, plan) => sum + producedFor(plan), 0);
   const totalOpenOrders = orders.filter((order) => order.status === "released").length;
-  const materialRows = activePlans.flatMap((plan) => {
-    const product = catalogProductForPlan(products, plan.productName);
-    const revision = revisions.filter((row) => row.productId === product?.id && row.status === "active").sort((a, b) => b.revisionNo - a.revisionNo)[0];
-    return lines.filter((line) => line.bomRevisionId === revision?.id).map((line) => {
-      const needed = parseBomQuantity(line.quantity) * Number(plan.targetCount);
-      const onHand = items.filter((item) => item.itemName === line.itemName).reduce((sum, item) => sum + Number(item.currentQty), 0);
-      return { plan, line, needed, onHand, shortage: Math.max(0, needed - onHand) };
-    });
-  }).filter((row) => row.shortage > 0);
+  const materialRows = useMemo(() => calculateMaterialNeeds(plans, products, revisions, lines, items).filter((row) => row.shortage > 0), [plans, products, revisions, lines, items]);
   const tabs = [{ id: "overview", label: "نمای کلی" }, { id: "schedule", label: "زمان‌بندی" }, { id: "capacity", label: "ظرفیت و پیشرفت" }, { id: "mrp", label: "نیاز مواد MRP" }];
   return <section className="ppc-page"><div className="welcome-row compact"><div><p className="eyebrow">برنامه‌ریزی، کنترل ظرفیت و نیاز مواد</p><h1>مرکز برنامه‌ریزی PPC</h1><p className="muted">تصمیم‌های ماهانه، اجرای روزانه، برنامه تزریق و کمبودهای BOM در یک کارپوشه.</p></div><div className="page-actions"><button type="button" className="secondary" onClick={() => onNavigate("material-needs")}>ریز MRP و پیشنهاد خرید</button><button type="button" className="primary" onClick={() => onNavigate("plan")}>مدیریت برنامه‌ها</button></div></div><WorkspaceSubnav label="بخش‌های PPC" items={tabs} active={tab} onChange={setTab} /><section className="kpi-grid plan-kpis"><article className="kpi-card"><span>هدف فعال</span><strong>{formatNumber(totalTarget)}</strong><small>{formatNumber(activePlans.length)} ردیف برنامه</small></article><article className="kpi-card"><span>تولید ثبت‌شده</span><strong>{formatNumber(totalProduced)}</strong><small>{totalTarget ? `${Math.round(totalProduced / totalTarget * 100)}٪ تحقق` : "—"}</small></article><article className="kpi-card"><span>دستور باز</span><strong>{formatNumber(totalOpenOrders)}</strong><small>نیازمند پیگیری سرپرست تولید</small></article><article className="kpi-card"><span>کسری مواد</span><strong>{formatNumber(materialRows.length)}</strong><small>ردیف نیازمند تأمین یا بررسی انبار</small></article></section>{tab === "overview" && <article className="panel table-panel"><div className="panel-head"><div><h3>برنامه در برابر عملکرد</h3><p>هر ردیف با ثبت تولید روزانه همان برنامه جمع می‌شود.</p></div></div><div className="responsive-table"><table><thead><tr><th>محصول</th><th>هدف</th><th>تولید</th><th>مانده</th><th>پیشرفت</th></tr></thead><tbody>{activePlans.length ? activePlans.map((plan) => { const produced = producedFor(plan); const ratio = plan.targetCount ? Math.min(100, Math.round(produced / plan.targetCount * 100)) : 0; return <tr key={plan.id}><td><b>{plan.productName}</b><small className="table-subline">{plan.planCode}</small></td><td>{formatNumber(plan.targetCount)}</td><td>{formatNumber(produced)}</td><td>{formatNumber(Math.max(0, plan.targetCount - produced))}</td><td><span className="status active">{ratio}٪</span></td></tr>; }) : <tr><td colSpan={5} className="empty-cell">برنامه فعال ثبت نشده است.</td></tr>}</tbody></table></div></article>}{tab === "schedule" && <section className="split-grid"><article className="panel table-panel"><div className="panel-head"><h3>دستورهای تولید</h3><button type="button" className="row-edit" onClick={() => onNavigate("work-orders")}>مشاهده همه</button></div><ul className="board-list">{orders.slice(0, 8).map((order) => <li key={order.id}><span>▦</span><div><b>{order.productName}</b><small>{order.workDate} · {formatNumber(order.targetCount)} عدد · BOM {order.bomRevisionNo}</small></div></li>)}</ul></article><article className="panel table-panel"><div className="panel-head"><h3>برنامه تزریق مستقل</h3><button type="button" className="row-edit" onClick={() => onNavigate("injection-plan")}>مشاهده همه</button></div><ul className="board-list">{injectionPlans.slice(0, 8).map((row) => <li key={row.id}><span>◉</span><div><b>{row.partName || row.productName}</b><small>{row.machineCode} · قالب {row.moldCode || "—"} · {formatNumber(row.targetCount)} عدد</small></div></li>)}</ul></article></section>}{tab === "capacity" && <article className="panel table-panel"><div className="panel-head"><div><h3>ظرفیت و پیشرفت محصولی</h3><p>برای جزئیات اپراتور و نفر-محصول، گزارش عملکرد را باز کنید.</p></div><button type="button" className="row-edit" onClick={() => onNavigate("performance")}>عملکرد نفر-محصول</button></div><div className="progress-list">{activePlans.map((plan) => { const done = producedFor(plan); const ratio = plan.targetCount ? Math.min(100, Math.round(done / plan.targetCount * 100)) : 0; return <div className="progress-row" key={plan.id}><span>{plan.productName}</span><div className="progress-track"><i style={{ width: `${ratio}%` }} /></div><b>{ratio}٪</b></div>; })}</div></article>}{tab === "mrp" && <article className="panel table-panel"><div className="panel-head"><div><h3>خلاصه کسری مواد از BOM فعال</h3><p>این جدول هشدار سریع PPC است؛ صفحه «ریز MRP و پیشنهاد خرید» همین محاسبه را به‌صورت تجمیعی و قابل اقدام نشان می‌دهد.</p></div><button type="button" className="row-edit" onClick={() => onNavigate("material-needs")}>باز کردن ریز MRP</button></div><div className="responsive-table"><table><thead><tr><th>محصول</th><th>قلم BOM</th><th>نیاز برنامه</th><th>موجودی</th><th>کسری</th></tr></thead><tbody>{materialRows.length ? materialRows.slice(0, 80).map((row, index) => <tr key={`${row.plan.id}-${row.line.id}-${index}`}><td>{row.plan.productName}</td><td><b>{row.line.itemName}</b><small className="table-subline">{row.line.unit}</small></td><td>{formatNumber(row.needed)}</td><td>{formatNumber(row.onHand)}</td><td><span className="status pending">{formatNumber(row.shortage)}</span></td></tr>) : <tr><td colSpan={5} className="empty-cell">برای BOMهای فعال، کسری قابل محاسبه‌ای دیده نمی‌شود.</td></tr>}</tbody></table></div></article>}</section>;
 }
@@ -2752,7 +2763,8 @@ export default function Home() {
         const sessionData = await sessionResponse.json() as { user?: FactoryUser };
         if (sessionData.user) {
           setCurrentUser(sessionData.user);
-          setView(sessionData.user.mustChangePin ? "profile" : "dashboard");
+          const requestedView = new URLSearchParams(window.location.search).get("view") as View | null;
+          setView(sessionData.user.mustChangePin ? "profile" : requestedView && navItems.some((item) => item.id === requestedView) ? requestedView : "dashboard");
           setLoggedIn(true);
         }
       }
@@ -2904,7 +2916,8 @@ export default function Home() {
       if (!response.ok || !data.user) return data.error || "ورود انجام نشد.";
       setCurrentUser(data.user);
       const allowedForms = allowedWorkflowTypes(data.user.roleTitle);
-      setView(data.user.mustChangePin ? "profile" : !data.user.roleTitle.includes("مدیر تولید") && allowedForms.length ? "forms" : "dashboard");
+      const requestedView = new URLSearchParams(window.location.search).get("view") as View | null;
+      setView(data.user.mustChangePin ? "profile" : requestedView && navItems.some((item) => item.id === requestedView) ? requestedView : !data.user.roleTitle.includes("مدیر تولید") && allowedForms.length ? "forms" : "dashboard");
       setLoggedIn(true);
       return null;
     } catch {
