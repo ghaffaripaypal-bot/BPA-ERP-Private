@@ -230,7 +230,8 @@ export async function saveRoleAccess(manager: AuthUser, roleTitle: string, permi
   await d1.batch(permissionViews.map((viewId) => {
     const permission = byView.get(viewId) ?? defaultPermission(normalizedRole, viewId);
     const protectManager = normalizedRole.includes("مدیر تولید") && (viewId === "dashboard" || viewId === "admin");
-    const canView = protectManager ? 1 : Number(Boolean(permission.canView));
+    const hasActionAccess = Boolean(permission.canRecord || permission.canEdit || permission.canApprove);
+    const canView = protectManager ? 1 : Number(Boolean(permission.canView) || hasActionAccess);
     return d1.prepare(`INSERT INTO role_permissions
       (id, role_title, view_id, can_view, can_record, can_edit, can_approve, updated_by_user_id, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)

@@ -1,10 +1,30 @@
 import { getD1 } from "../../../db";
-import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { hasRolePermission, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { writeAudit } from "../../../db/audit";
 
-function canManagePayroll(roleTitle: string) {
-  return /مدیر تولید|کارمند اداری|منابع انسانی|حقوق/.test(roleTitle);
-}
+const personnelSeeds = [
+  ["فاطمه رستمی", "اداری", "کارمند اداری"], ["سکینه عبدلی", "کنترل کیفیت", "کارشناس کنترل کیفیت"],
+  ["نگار قوام زاده", "انبار", "انباردار"], ["قربانعلی مومیوند", "تاسیسات", "تاسیسات"],
+  ["مژگان عزیزی", "مونتاژ", "مونتاژکار"], ["شیوا رجبی", "مونتاژ", "مونتاژکار"],
+  ["خاطره کریمی", "کنترل کیفیت", "کارشناس کنترل کیفیت"], ["امیرحسین امینی", "خدمات", "خدمات"],
+  ["ناصر رحیمی", "نگهبانی", "نگهبان"], ["محمدولی باجلان", "تاسیسات", "تاسیسات"],
+  ["زهرا منصوری", "مونتاژ", "مونتاژکار"], ["محمد عارف نیا", "تزریق", "اپراتور تزریق"],
+  ["سمیه خزائی", "مونتاژ", "مونتاژکار"], ["فیروزه بهرامی رضایی", "مونتاژ", "مونتاژکار"],
+  ["سمانه ملک زاده", "مونتاژ", "مونتاژکار"], ["یاسمین سقائیان", "اداری", "کارمند اداری"],
+  ["مهرسا محمدی", "مونتاژ", "مونتاژکار"], ["مینا باریکانی", "فنی", "مسئول فنی"],
+  ["مهتاب قوردوئی میلان", "مونتاژ", "مونتاژکار"], ["اسحاق اسماعیل پورپنجک", "خدمات", "خدمات"],
+  ["یزدان شش یکانی", "تولید", "سرپرست تولید"], ["مریم خوشدل کیسم جوکل", "مونتاژ", "مونتاژکار"],
+  ["مهوش یوسفوند", "مونتاژ", "مونتاژکار"], ["زهره قدیانی", "مونتاژ", "مونتاژکار"],
+  ["میترا محمدی", "مونتاژ", "مونتاژکار"], ["مصطفی شعبانپور", "تهران", "تهران"],
+  ["خدیجه برکی", "مونتاژ", "مونتاژکار"], ["ساناز حقیقت نیا", "مونتاژ", "مونتاژکار"],
+  ["فاطمه ارغون دو", "مونتاژ", "مونتاژکار"], ["حدیثه حبیب خدایی", "مونتاژ", "مونتاژکار"],
+  ["شیوا غابشی پور", "مونتاژ", "مونتاژکار"], ["زهرا امیری", "مونتاژ", "مونتاژکار"],
+  ["مریم وحدتی", "مونتاژ", "مونتاژکار"], ["محبوبه باقری", "مونتاژ", "مونتاژکار"],
+  ["سمیه ساعی کوسه صفر", "مونتاژ", "مونتاژکار"], ["عاطفه کیانی", "مونتاژ", "مونتاژکار"],
+  ["آمنه دانشی کهن", "بسته‌بندی", "بسته‌بندی"], ["سجاد ویس کرمی", "تزریق", "اپراتور تزریق"],
+  ["فرزانه شیخ مطهر واحدی", "مونتاژ", "مونتاژکار"], ["سلیمان ابراهیم پور", "تزریق", "اپراتور تزریق"],
+  ["زهره عزیزی", "مونتاژ", "مونتاژکار"], ["زهرا قربان", "مونتاژ", "مونتاژکار"],
+] as const;
 
 function number(payload: Record<string, unknown>, key: string) {
   return Math.max(0, Number(payload[key]) || 0);
@@ -51,6 +71,11 @@ async function ensureSchema() {
       (id, code, name, start_time, end_time, break_minutes, created_by_user_id)
       VALUES ('SHIFT-1', '1', 'شیفت ۱', '07:00', '17:00', 90, 'system')`),
   ]);
+  await d1.batch(personnelSeeds.map(([fullName, department, jobTitle], index) => d1.prepare(`INSERT INTO personnel
+    (id, personnel_no, full_name, department, job_title, default_shift_id, is_active, created_by_user_id)
+    SELECT ?, ?, ?, ?, ?, 'SHIFT-1', 1, 'excel-import'
+    WHERE NOT EXISTS (SELECT 1 FROM personnel WHERE trim(full_name) = trim(?))`)
+    .bind(`PER-HR-${String(index + 1).padStart(3, "0")}`, `HR-${String(index + 1).padStart(3, "0")}`, fullName, department, jobTitle, fullName)));
   return d1;
 }
 
@@ -80,8 +105,9 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     const d1 = await ensureSchema();
-    const includePayroll = canManagePayroll(user.roleTitle) && (isProductionManager(user) || Boolean(user.permissions?.find((row) => row.viewId === "payroll")?.canView));
-    return Response.json({ ...(await responseData(d1, includePayroll)), permissions: { canManage: includePayroll, canEditPersonnel: includePayroll } });
+    const includePayroll = await hasRolePermission(user, "payroll", "view");
+    const canEditPersonnel = await hasRolePermission(user, "payroll", "edit");
+    return Response.json({ ...(await responseData(d1, includePayroll)), permissions: { canManage: includePayroll, canEditPersonnel } });
   } catch (error) {
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت اطلاعات پرسنل و حقوق انجام نشد." }, { status });
@@ -91,10 +117,9 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    if (!canManagePayroll(user.roleTitle)) return Response.json({ error: "مدیریت این بخش برای نقش شما فعال نیست." }, { status: 403 });
-    await requireRolePermission(user, "payroll", "record");
     const payload = await request.json() as Record<string, unknown>;
     const action = text(payload, "action");
+    await requireRolePermission(user, "payroll", action === "save-personnel" || action === "archive-personnel" || action === "restore-personnel" ? "edit" : "record");
     const d1 = await ensureSchema();
 
     if (action === "save-personnel") {
@@ -112,6 +137,14 @@ export async function POST(request: Request) {
           text(payload, "mobile"), text(payload, "defaultShiftId") || "SHIFT-1", text(payload, "serviceRoute"),
           payload.isActive === false ? 0 : 1, user.id).run();
       await writeAudit(user, { area: "payroll", action: before ? "update_personnel" : "create_personnel", entityType: "personnel", entityId: id, summary: `پرونده پرسنلی ${fullName} ذخیره شد`, before, after: payload });
+    } else if (action === "archive-personnel" || action === "restore-personnel") {
+      const id = text(payload, "id");
+      const before = id ? await d1.prepare("SELECT * FROM personnel WHERE id = ?").bind(id).first<Record<string, unknown>>() : null;
+      if (!before) return Response.json({ error: "پرسنل موردنظر پیدا نشد." }, { status: 404 });
+      const isActive = action === "restore-personnel" ? 1 : 0;
+      await d1.prepare("UPDATE personnel SET is_active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(isActive, id).run();
+      await writeAudit(user, { area: "payroll", action, entityType: "personnel", entityId: id,
+        summary: `${String(before.full_name)} ${isActive ? "از بایگانی بازگردانده" : "بایگانی"} شد`, before, after: { isActive } });
     } else if (action === "save-shift") {
       const id = text(payload, "id") || `SHIFT-${crypto.randomUUID().slice(0, 8)}`;
       const code = text(payload, "code"); const name = text(payload, "name");
@@ -159,7 +192,8 @@ export async function POST(request: Request) {
 
     return Response.json({ ...(await responseData(d1, true)), permissions: { canManage: true, canEditPersonnel: true } });
   } catch (error) {
-    const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
-    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : error instanceof Error ? error.message : "ذخیره اطلاعات حقوق انجام نشد." }, { status });
+    const message = error instanceof Error ? error.message : "";
+    const status = message === "AUTH_REQUIRED" ? 401 : message === "ROLE_PERMISSION_DENIED" ? 403 : 500;
+    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : status === 403 ? "سطح دسترسی لازم برای این عملیات فعال نیست." : message || "ذخیره اطلاعات حقوق انجام نشد." }, { status });
   }
 }
