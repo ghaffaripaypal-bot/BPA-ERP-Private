@@ -71,11 +71,14 @@ async function ensureSchema() {
       (id, code, name, start_time, end_time, break_minutes, created_by_user_id)
       VALUES ('SHIFT-1', '1', 'شیفت ۱', '07:00', '17:00', 90, 'system')`),
   ]);
-  await d1.batch(personnelSeeds.map(([fullName, department, jobTitle], index) => d1.prepare(`INSERT INTO personnel
-    (id, personnel_no, full_name, department, job_title, default_shift_id, is_active, created_by_user_id)
-    SELECT ?, ?, ?, ?, ?, 'SHIFT-1', 1, 'excel-import'
-    WHERE NOT EXISTS (SELECT 1 FROM personnel WHERE trim(full_name) = trim(?))`)
-    .bind(`PER-HR-${String(index + 1).padStart(3, "0")}`, `HR-${String(index + 1).padStart(3, "0")}`, fullName, department, jobTitle, fullName)));
+  const seeded = await d1.prepare("SELECT COUNT(*) as count FROM personnel WHERE created_by_user_id = 'excel-import'").first<{ count: number }>();
+  if (Number(seeded?.count || 0) < personnelSeeds.length) {
+    await d1.batch(personnelSeeds.map(([fullName, department, jobTitle], index) => d1.prepare(`INSERT INTO personnel
+      (id, personnel_no, full_name, department, job_title, default_shift_id, is_active, created_by_user_id)
+      SELECT ?, ?, ?, ?, ?, 'SHIFT-1', 1, 'excel-import'
+      WHERE NOT EXISTS (SELECT 1 FROM personnel WHERE trim(full_name) = trim(?))`)
+      .bind(`PER-HR-${String(index + 1).padStart(3, "0")}`, `HR-${String(index + 1).padStart(3, "0")}`, fullName, department, jobTitle, fullName)));
+  }
   return d1;
 }
 
@@ -106,6 +109,7 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     const d1 = await ensureSchema();
     const includePayroll = await hasRolePermission(user, "payroll", "view");
+    if (!includePayroll) return Response.json({ error: "دسترسی مشاهده حقوق و پرسنل برای این نقش فعال نیست." }, { status: 403 });
     const canEditPersonnel = await hasRolePermission(user, "payroll", "edit");
     return Response.json({ ...(await responseData(d1, includePayroll)), permissions: { canManage: includePayroll, canEditPersonnel } });
   } catch (error) {
