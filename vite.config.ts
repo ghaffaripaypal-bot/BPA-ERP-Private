@@ -33,7 +33,7 @@ const localBindingConfig = {
     : [],
 };
 
-export default defineConfig(async () => {
+export default defineConfig(async ({ command }) => {
   // Keep Wrangler and Miniflare state project-local. These are non-secret tool
   // settings; application environment belongs in ignored `.env*` files.
   process.env.WRANGLER_WRITE_LOGS ??= "false";
@@ -52,7 +52,10 @@ export default defineConfig(async () => {
       sites(),
       cloudflare({
         viteEnvironment: { name: "rsc", childEnvironments: ["ssr"] },
-        config: localBindingConfig,
+        // Placeholder resources are only needed by the local preview. Merging
+        // them into a production build duplicates DB/BPA_FILES from
+        // wrangler.jsonc and makes Wrangler reject the deployment.
+        ...(command === "serve" ? { config: localBindingConfig } : {}),
       }),
     ],
   };
