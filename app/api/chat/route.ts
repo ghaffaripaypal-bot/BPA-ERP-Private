@@ -62,10 +62,10 @@ async function listData(d1: D1Database, userId: string) {
       FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id
       WHERE cm.user_id = ? AND c.is_active = 1 ORDER BY c.updated_at DESC`).bind(userId, userId).all(),
     d1.prepare(`SELECT cm.conversation_id as conversationId, cm.user_id as userId, cm.role,
-      u.display_name as displayName, u.role_title as roleTitle, u.last_seen_at as lastSeenAt
+      u.display_name as displayName, u.role_title as roleTitle, u.last_seen_at as lastSeenAt, u.avatar_key as avatarKey
       FROM conversation_members cm JOIN factory_users u ON u.id = cm.user_id
       WHERE u.is_active = 1 ORDER BY u.display_name`).all(),
-    d1.prepare(`SELECT id, username, display_name as displayName, role_title as roleTitle
+    d1.prepare(`SELECT id, username, display_name as displayName, role_title as roleTitle, avatar_key as avatarKey
       FROM factory_users WHERE is_active = 1 ORDER BY display_name`).all(),
   ]);
   const memberRows = members.results as Array<Record<string, unknown>>;

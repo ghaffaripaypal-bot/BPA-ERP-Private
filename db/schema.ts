@@ -41,6 +41,8 @@ export const factoryUsers = sqliteTable("factory_users", {
   roleTitle: text("role_title").notNull(),
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
   email: text("email").notNull().default(""),
+  mobile: text("mobile").notNull().default(""),
+  avatarKey: text("avatar_key").notNull().default(""),
   pinHash: text("pin_hash").notNull().default(""),
   pinSalt: text("pin_salt").notNull().default(""),
   pinIterations: integer("pin_iterations").notNull().default(0),
@@ -955,6 +957,8 @@ export const injectionWeeklyPlans = sqliteTable("injection_weekly_plans", {
   announcedByUserId: text("announced_by_user_id").notNull(),
   announcedByName: text("announced_by_name").notNull(),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedByName: text("updated_by_name").notNull().default(""),
+  updatedAt: text("updated_at").notNull().default(""),
 }, (table) => [
   index("idx_injection_weekly_plans_week").on(table.weekLabel, table.createdAt),
 ]);

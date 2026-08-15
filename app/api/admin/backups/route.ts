@@ -54,8 +54,8 @@ export async function GET(request: Request) {
         VALUES (?, ?, ?, datetime('now', '+30 minutes'))`).bind(`RST-${crypto.randomUUID()}`, await digest(token), user.id),
       d1.prepare(`INSERT INTO maintenance_backup_history
         (id, action, file_name, schema_version, table_count, record_count, detail, created_by_user_id, created_by_name)
-        VALUES (?, 'export', ?, 35, ?, ?, 'پشتیبان کامل داده و تعاریف؛ بدون حساب‌ها و رمزها', ?, ?)`)
-        .bind(`BKH-${crypto.randomUUID()}`, storedKey || fileName, backup.tables.length, recordCount, user.id, user.displayName),
+        VALUES (?, 'export', ?, ?, ?, ?, 'پشتیبان کامل داده و تعاریف؛ بدون حساب‌ها و رمزها', ?, ?)`)
+        .bind(`BKH-${crypto.randomUUID()}`, storedKey || fileName, backup.schemaVersion, backup.tables.length, recordCount, user.id, user.displayName),
     ]);
     await writeAudit(user, { area: "system", action: "backup_export", entityType: "backup", summary: `پشتیبان شامل ${recordCount} رکورد دریافت شد` });
     return Response.json({ backup, fileName, resetToken: token, history: await history(d1) });

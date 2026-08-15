@@ -8,6 +8,7 @@ export type AuthUser = {
   roleTitle: string;
   email: string;
   mobile: string;
+  avatarKey: string;
   mustChangePin: number;
   permissions?: RolePermission[];
 };
@@ -58,7 +59,7 @@ const users = [
   ["usr-saghian", "saghian", "خانم سقاییان", "کارمند اداری"],
 ] as const;
 
-const userFields = `id, username, display_name as displayName, role_title as roleTitle, email, mobile, must_change_pin as mustChangePin`;
+const userFields = `id, username, display_name as displayName, role_title as roleTitle, email, mobile, avatar_key as avatarKey, must_change_pin as mustChangePin`;
 
 async function pinHash(pin: string) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pin));
@@ -90,6 +91,7 @@ export async function ensureAuthSchema() {
       is_active INTEGER NOT NULL DEFAULT 1,
       email TEXT NOT NULL DEFAULT '',
       mobile TEXT NOT NULL DEFAULT '',
+      avatar_key TEXT NOT NULL DEFAULT '',
       pin_hash TEXT NOT NULL DEFAULT '',
       pin_salt TEXT NOT NULL DEFAULT '',
       pin_iterations INTEGER NOT NULL DEFAULT 0,
@@ -146,6 +148,7 @@ export async function ensureAuthSchema() {
     ["failed_login_count", "ALTER TABLE factory_users ADD COLUMN failed_login_count INTEGER NOT NULL DEFAULT 0"],
     ["locked_until", "ALTER TABLE factory_users ADD COLUMN locked_until TEXT NOT NULL DEFAULT ''"],
     ["last_seen_at", "ALTER TABLE factory_users ADD COLUMN last_seen_at TEXT NOT NULL DEFAULT ''"],
+    ["avatar_key", "ALTER TABLE factory_users ADD COLUMN avatar_key TEXT NOT NULL DEFAULT ''"],
   ] as const;
   const existingColumns = new Set(columns.results.map((column) => column.name));
   const missingAuthAdditions = authAdditions.filter(([name]) => !existingColumns.has(name));
@@ -313,7 +316,7 @@ export async function startSession(identity: string, pin: string) {
   } catch (cause) {
     throw new Error("AUTH_SESSION_CREATE_FAILED", { cause });
   }
-  return { id, user: { id: user.id, username: user.username, displayName: user.displayName, roleTitle: user.roleTitle, email: user.email, mobile: user.mobile, mustChangePin: user.mustChangePin, permissions: await permissionsForRole(user.roleTitle) } };
+  return { id, user: { id: user.id, username: user.username, displayName: user.displayName, roleTitle: user.roleTitle, email: user.email, mobile: user.mobile, avatarKey: user.avatarKey, mustChangePin: user.mustChangePin, permissions: await permissionsForRole(user.roleTitle) } };
 }
 
 export async function endSession(request: Request) {
@@ -392,7 +395,7 @@ export async function adminSaveUser(manager: AuthUser, payload: Record<string, u
       .bind(newId, username, displayName, roleTitle, email, await strongPinHash(newPin, salt), salt, PIN_ITERATIONS).run();
   }
   await writeAudit(manager, { area: "access", action: id ? "update_user" : "create_user", entityType: "user", entityId: id || username, summary: `${id ? "کاربر ویرایش شد" : "کاربر جدید ساخته شد"}: ${displayName}`, after: { username, displayName, roleTitle, email, isActive: payload.isActive !== false, pinReset: Boolean(newPin) } });
-  return d1.prepare("SELECT id, username, display_name as displayName, role_title as roleTitle, email, is_active as isActive, must_change_pin as mustChangePin FROM factory_users ORDER BY rowid").all();
+  return d1.prepare("SELECT id, username, display_name as displayName, role_title as roleTitle, email, mobile, avatar_key as avatarKey, is_active as isActive, must_change_pin as mustChangePin FROM factory_users ORDER BY rowid").all();
 }
 
 export async function updateUserProfile(user: AuthUser, payload: { email?: string; mobile?: string; currentPin?: string; newPin?: string }) {

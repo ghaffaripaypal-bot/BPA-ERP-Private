@@ -43,7 +43,7 @@ export async function createBackupSnapshot(d1: D1Database, exportedBy: string): 
     console.error("BACKUP_TABLE_BATCH_FAILED", error);
     throw new Error("BACKUP_TABLE_BATCH_FAILED");
   }
-  return { system: "BPA ERP", format: "bpa-backup-v1", schemaVersion: 36, exportedAt: new Date().toISOString(), exportedBy, tables, data };
+  return { system: "BPA ERP", format: "bpa-backup-v1", schemaVersion: 38, exportedAt: new Date().toISOString(), exportedBy, tables, data };
 }
 
 export function backupRecordCount(snapshot: BackupSnapshot) {
