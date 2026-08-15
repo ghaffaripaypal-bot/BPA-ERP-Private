@@ -433,7 +433,7 @@ export async function POST(request: Request) {
       }
       return Response.json(await loadData(d1), { status: 201 });
     }
-    if (action !== "inspect-release" && action !== "inspect-incoming") return Response.json({ error: "عملیات QC شناخته نشد." }, { status: 400 });
+    if (action !== "inspect-release" && action !== "inspect-incoming" && action !== "inspect-independent") return Response.json({ error: "عملیات QC شناخته نشد." }, { status: 400 });
     if (!canInspect(user)) return Response.json({ error: "ثبت نتیجه فقط برای کاربران QC فعال است." }, { status: 403 });
     const templateId = text(payload, "templateId");
     const template = await d1.prepare(`SELECT id, name, stage, product_pattern as productPattern, module_pattern as modulePattern, source_type as sourceType
@@ -450,9 +450,14 @@ export async function POST(request: Request) {
       if (!release || release.status !== "pending_qc") return Response.json({ error: "بچ در انتظار QC پیدا نشد یا قبلاً تعیین تکلیف شده است." }, { status: 400 });
       productName = release.itemName; lotNumber = release.lotNumber; receivedQty = Number(release.quantity); sourceType = release.sourceType; unit = release.unit; moduleName = release.moduleName;
       if (!templateMatches(template, releaseStage(sourceType), sourceType, productName, moduleName)) return Response.json({ error: "قالب انتخابی با نوع بچ، محصول یا ماژول تطابق ندارد." }, { status: 400 });
-    } else {
+    } else if (action === "inspect-incoming") {
       if (String(template.stage) !== "incoming" || !productName) return Response.json({ error: "برای کنترل ورودی، شرح کالا و قالب ورودی الزامی است." }, { status: 400 });
       if (!templateMatches(template, "incoming", "incoming", productName)) return Response.json({ error: "قالب انتخابی با کالای ورودی تطابق ندارد." }, { status: 400 });
+    } else {
+      const stage = text(payload, "stage");
+      sourceType = stage === "injection" ? "injection" : stage === "final" ? "packaging" : "production";
+      if (!productName || !["injection", "in_process", "final"].includes(stage)) return Response.json({ error: "برای کنترل مستقل، مرحله و محصول الزامی است." }, { status: 400 });
+      if (!templateMatches(template, stage, sourceType, productName, moduleName)) return Response.json({ error: "قالب انتخابی با محصول، ماژول یا قطعه انتخاب‌شده تطابق ندارد." }, { status: 400 });
     }
     const itemRows = await d1.prepare(`SELECT id, criterion, specification, result_type as resultType,
       min_value as minValue, max_value as maxValue, is_required as isRequired FROM qc_template_items
