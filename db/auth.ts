@@ -430,11 +430,11 @@ export async function requestPinRecovery(identityValue: string, contactValue: st
   const d1 = await ensureAuthSchema();
   const identity = String(identityValue || "").trim().toLowerCase();
   const contact = String(contactValue || "").trim().toLowerCase();
-  if (!identity || !contact) return { accepted: true, mobile: "", code: "" };
+  if (!identity || !contact) return { accepted: false, mobile: "", code: "" };
   const user = await d1.prepare(`SELECT ${userFields} FROM factory_users WHERE lower(username) = ? OR lower(email) = ? LIMIT 1`)
     .bind(identity, identity).first<AuthUser>();
   const contactMatches = user && normalizedMobile(contact) === normalizedMobile(user.mobile);
-  if (!user || !contactMatches || !user.mobile) return { accepted: true, mobile: "", code: "" };
+  if (!user || !contactMatches || !user.mobile) return { accepted: false, mobile: "", code: "" };
   const latest = await d1.prepare("SELECT requested_at as requestedAt FROM pin_reset_tokens WHERE user_id = ? ORDER BY requested_at DESC LIMIT 1").bind(user.id).first<{ requestedAt: string }>();
   if (latest?.requestedAt && Date.now() - Date.parse(`${latest.requestedAt}Z`) < 60_000) throw new Error("RESET_RATE_LIMITED");
   const code = temporaryPin(); const salt = randomSalt(); const expiresAt = new Date(Date.now() + 5 * 60_000).toISOString();
