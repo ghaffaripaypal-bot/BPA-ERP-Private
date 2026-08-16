@@ -20,6 +20,15 @@ function safeName(name: string) {
 export async function storePrivateAttachment(context: FileContext, name: string, declaredType: string, dataUrl: string) {
   const files = (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES;
   if (!files) return dataUrl;
+  if (dataUrl.startsWith("r2:")) {
+    const key = dataUrl.slice(3);
+    if (!key.startsWith(`attachments/${context.kind}/`)) throw new Error("FILE_REFERENCE_INVALID");
+    const object = await files.head(key);
+    const metadata = object?.customMetadata || {};
+    if (!object || metadata.kind !== context.kind || metadata.ownerUserId !== context.ownerUserId) throw new Error("FILE_REFERENCE_FORBIDDEN");
+    if (context.kind === "chat" && metadata.conversationId !== context.conversationId) throw new Error("FILE_REFERENCE_FORBIDDEN");
+    return dataUrl;
+  }
   const { bytes, contentType } = decodeDataUrl(dataUrl);
   const key = `attachments/${context.kind}/${new Date().getFullYear()}/${crypto.randomUUID()}-${safeName(name)}`;
   await files.put(key, bytes, {

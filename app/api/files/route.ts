@@ -1,6 +1,50 @@
 import { env } from "cloudflare:workers";
-import { canViewPurchasing, requireSessionUser } from "../../../db/auth";
+import { canCreatePurchaseRequest, canViewPurchasing, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { getD1 } from "../../../db";
+
+const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
+
+function safeName(name: string) {
+  return name.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 120) || "attachment";
+}
+
+export async function POST(request: Request) {
+  try {
+    const user = await requireSessionUser(request);
+    const url = new URL(request.url);
+    const kind = url.searchParams.get("kind");
+    const conversationId = url.searchParams.get("conversationId") || "";
+    if (kind !== "chat" && kind !== "purchase") return Response.json({ error: "نوع پیوست معتبر نیست." }, { status: 400 });
+    const size = Number(request.headers.get("content-length") || 0);
+    if (!Number.isFinite(size) || size <= 0 || size > MAX_ATTACHMENT_BYTES) {
+      return Response.json({ error: "حجم پیوست باید حداکثر ۵۰ مگابایت باشد." }, { status: 413 });
+    }
+    let originalName = "attachment";
+    try { originalName = decodeURIComponent(request.headers.get("x-file-name") || "attachment").trim().slice(0, 180) || "attachment"; } catch {}
+    if (!request.body) return Response.json({ error: "فایل ارسال نشده است." }, { status: 400 });
+    if (kind === "chat") {
+      await requireRolePermission(user, "chat", "record");
+      const member = conversationId ? await getD1().prepare("SELECT id FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1").bind(conversationId, user.id).first() : null;
+      if (!member) return Response.json({ error: "به این گفت‌وگو دسترسی ندارید." }, { status: 403 });
+    } else {
+      await requireRolePermission(user, "purchase", "record");
+      if (!canCreatePurchaseRequest(user)) return Response.json({ error: "ثبت پیوست خرید فقط برای سرپرست انبارها فعال است." }, { status: 403 });
+    }
+    const files = (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES;
+    if (!files) return Response.json({ error: "فضای فایل هنوز فعال نیست." }, { status: 503 });
+    const key = `attachments/${kind}/${new Date().getFullYear()}/${crypto.randomUUID()}-${safeName(originalName)}`;
+    const contentType = (request.headers.get("content-type") || "application/octet-stream").slice(0, 120);
+    await files.put(key, request.body, {
+      httpMetadata: { contentType, contentDisposition: `attachment; filename="${safeName(originalName)}"` },
+      customMetadata: { kind, ownerUserId: user.id, conversationId, requestId: "", originalName, size: String(size) },
+    });
+    return Response.json({ attachment: { name: originalName, type: contentType, data: `r2:${key}`, size } }, { status: 201 });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    const status = message === "AUTH_REQUIRED" ? 401 : message === "ROLE_PERMISSION_DENIED" ? 403 : 500;
+    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : status === 403 ? "اجازه بارگذاری این فایل را ندارید." : "بارگذاری فایل انجام نشد." }, { status });
+  }
+}
 
 export async function GET(request: Request) {
   try {

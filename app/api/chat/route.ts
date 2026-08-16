@@ -158,7 +158,7 @@ export async function POST(request: Request) {
       const attachmentData = String(rawAttachment?.data || "");
       if (!body && !attachmentData) return Response.json({ error: "متن پیام یا پیوست لازم است." }, { status: 400 });
       if (body.length > 4000) return Response.json({ error: "پیام حداکثر ۴۰۰۰ نویسه می‌تواند باشد." }, { status: 400 });
-      if (attachmentData && (!attachmentName || !attachmentData.startsWith("data:") || attachmentData.length > 2_800_000)) return Response.json({ error: "پیوست معتبر نیست یا حجم آن از ۲ مگابایت بیشتر است." }, { status: 400 });
+      if (attachmentData && (!attachmentName || (!attachmentData.startsWith("data:") && !attachmentData.startsWith("r2:")) || (attachmentData.startsWith("data:") && attachmentData.length > 2_800_000))) return Response.json({ error: "پیوست معتبر نیست." }, { status: 400 });
       const messageId = `MSG-${crypto.randomUUID()}`;
       const storedAttachment = attachmentData ? await storePrivateAttachment({ kind: "chat", ownerUserId: user.id, conversationId }, attachmentName, attachmentType, attachmentData) : "";
       await d1.batch([
