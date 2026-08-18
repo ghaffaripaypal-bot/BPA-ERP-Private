@@ -1,6 +1,7 @@
 import { getD1 } from "../../../db";
 import { canCreatePurchaseRequest, canViewPurchasing, isProductionManager, isPurchaser, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { storePrivateAttachment } from "../../../db/files";
+import { sendWorkflowSms, workflowSmsDateTime } from "../../../db/sms";
 
 const selectFields = `SELECT id, request_no as requestNo, status, subject, warehouse_id as warehouseId,
   supplier_name as supplierName, priority, items, notes, approval_comment as approvalComment, attachment_url as attachmentUrl,
@@ -131,6 +132,9 @@ export async function POST(request: Request) {
         VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, requestNo, text(payload, "subject"), text(payload, "warehouseId"), text(payload, "supplierName"), text(payload, "priority") || "normal", JSON.stringify(items), text(payload, "notes"), text(payload, "attachmentUrl"), attachmentName, attachmentType, storedAttachment, user.id, user.displayName).run();
       const purchaseRequest = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
       await addHistory(d1, id, requestNo, "create", "ثبت درخواست خرید", {}, purchaseRequest, user);
+      const manager = await d1.prepare("SELECT mobile FROM factory_users WHERE role_title LIKE '%مدیر تولید%' AND is_active = 1 ORDER BY CASE WHEN id = 'usr-milad-zamani' THEN 0 ELSE 1 END LIMIT 1").first<{ mobile: string }>();
+      const sms = await sendWorkflowSms(manager?.mobile || "", `درخواست خرید ${requestNo} توسط ${user.displayName} در ${workflowSmsDateTime()} ثبت شد و منتظر تأیید شماست. موضوع: ${text(payload, "subject")}`, "purchase_created");
+      await addHistory(d1, id, requestNo, "sms_manager", sms.sent ? "پیامک اطلاع‌رسانی برای مدیر تولید ارسال شد" : `پیامک مدیر ارسال نشد: ${sms.reason}`, {}, {}, user);
       return Response.json({ purchaseRequest }, { status: 201 });
     }
     const id = text(payload, "id");
@@ -152,6 +156,11 @@ export async function POST(request: Request) {
       await d1.prepare("UPDATE purchase_requests SET status = ?, approval_comment = ?, approved_by_user_id = ?, approved_by_name = ?, approved_at = CURRENT_TIMESTAMP WHERE id = ?").bind(status, text(payload, "approvalComment"), user.id, user.displayName, id).run();
       const after = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
       await addHistory(d1, id, current.requestNo, action, text(payload, "approvalComment"), current, after, user);
+      if (action === "approve") {
+        const buyer = await d1.prepare("SELECT mobile FROM factory_users WHERE id = 'usr-saghian' OR username = 'saghian' ORDER BY CASE WHEN id = 'usr-saghian' THEN 0 ELSE 1 END LIMIT 1").first<{ mobile: string }>();
+        const sms = await sendWorkflowSms(buyer?.mobile || "", `درخواست خرید ${current.requestNo} در ${workflowSmsDateTime()} توسط ${user.displayName} تأیید شد و برای اقدام خرید به شما ارجاع شد.`, "purchase_approved");
+        await addHistory(d1, id, current.requestNo, "sms_buyer", sms.sent ? "پیامک اطلاع‌رسانی برای مسئول خرید ارسال شد" : `پیامک مسئول خرید ارسال نشد: ${sms.reason}`, {}, {}, user);
+      }
     } else if (action === "mark-purchased") {
       if (!isPurchaser(user)) return Response.json({ error: "ثبت خرید فقط برای مسئول خرید فعال است." }, { status: 403 });
       if (current.status !== "approved") return Response.json({ error: "فقط درخواست تأییدشده قابل ثبت به‌عنوان خریداری‌شده است." }, { status: 400 });

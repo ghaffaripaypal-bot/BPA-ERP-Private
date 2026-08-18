@@ -305,6 +305,8 @@ export async function POST(request: Request) {
       }
       const requester = await person(d1, text(payload, "requesterUserId"));
       const deliverer = await person(d1, text(payload, "delivererUserId"));
+      const requesterName = text(payload, "requesterName") || requester.name;
+      const delivererName = text(payload, "delivererName") || deliverer.name;
       const delta = movementType === "out" ? -qty : qty;
       const movementId = `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
       await d1.batch([
@@ -314,7 +316,7 @@ export async function POST(request: Request) {
           requester_user_id, requester_name, deliverer_user_id, deliverer_name, keeper_user_id, keeper_name, reference_no, notes, created_by_user_id, created_by_name)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
           movementId, movementType, warehouseId, item.id, itemName, unit, qty, text(payload, "supplier"), lot, date,
-          requester.id, requester.name, deliverer.id, deliverer.name, warehouse.keeperUserId || user.id, warehouse.keeperName || user.displayName,
+          requester.id, requesterName, deliverer.id, delivererName, warehouse.keeperUserId || user.id, warehouse.keeperName || user.displayName,
           text(payload, "referenceNo"), text(payload, "notes"), user.id, user.displayName,
         ),
       ]);

@@ -67,6 +67,14 @@ async function ensureSchema() {
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       UNIQUE(period_label, personnel_id))`),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_payroll_period_created ON payroll_entries(period_label, created_at DESC)"),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS attendance_records (
+      id TEXT PRIMARY KEY NOT NULL, personnel_id TEXT NOT NULL DEFAULT '', personnel_name TEXT NOT NULL DEFAULT '', device_code TEXT NOT NULL DEFAULT '',
+      work_date TEXT NOT NULL, weekday TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT '', first_in TEXT NOT NULL DEFAULT '', last_out TEXT NOT NULL DEFAULT '',
+      worked_minutes INTEGER NOT NULL DEFAULT 0, overtime_minutes INTEGER NOT NULL DEFAULT 0, undertime_minutes INTEGER NOT NULL DEFAULT 0,
+      delay_minutes INTEGER NOT NULL DEFAULT 0, early_leave_minutes INTEGER NOT NULL DEFAULT 0, hourly_leave_minutes INTEGER NOT NULL DEFAULT 0,
+      source_file TEXT NOT NULL DEFAULT '', created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(device_code, work_date))`),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_attendance_period_person ON attendance_records(work_date, personnel_id, device_code)"),
     d1.prepare(`INSERT OR IGNORE INTO work_shifts
       (id, code, name, start_time, end_time, break_minutes, created_by_user_id)
       VALUES ('SHIFT-1', '1', 'شیفت ۱', '07:00', '17:00', 90, 'system')`),
@@ -101,7 +109,12 @@ async function responseData(d1: D1Database, includePayroll: boolean) {
     service_driver_cost as serviceDriverCost, gross_pay as grossPay, total_deductions as totalDeductions,
     net_pay as netPay, notes, created_by_name as createdByName, created_at as createdAt, updated_at as updatedAt
     FROM payroll_entries ORDER BY period_label DESC, personnel_name`).all() : { results: [] };
-  return { personnel: personnel.results, shifts: shifts.results, payrollEntries: payrollEntries.results };
+  const attendance = includePayroll ? await d1.prepare(`SELECT id, personnel_id as personnelId, personnel_name as personnelName, device_code as deviceCode,
+    work_date as workDate, weekday, status, first_in as firstIn, last_out as lastOut, worked_minutes as workedMinutes,
+    overtime_minutes as overtimeMinutes, undertime_minutes as undertimeMinutes, delay_minutes as delayMinutes,
+    early_leave_minutes as earlyLeaveMinutes, hourly_leave_minutes as hourlyLeaveMinutes, source_file as sourceFile, created_at as createdAt
+    FROM attendance_records ORDER BY work_date DESC, personnel_name LIMIT 5000`).all() : { results: [] };
+  return { personnel: personnel.results, shifts: shifts.results, payrollEntries: payrollEntries.results, attendance: attendance.results };
 }
 
 export async function GET(request: Request) {
@@ -160,6 +173,28 @@ export async function POST(request: Request) {
         is_active = excluded.is_active, updated_at = CURRENT_TIMESTAMP`)
         .bind(id, code, name, text(payload, "startTime"), text(payload, "endTime"), integer(payload, "breakMinutes"), payload.isActive === false ? 0 : 1, user.id).run();
       await writeAudit(user, { area: "payroll", action: before ? "update_shift" : "create_shift", entityType: "work_shift", entityId: id, summary: `شیفت ${name} ذخیره شد`, before, after: payload });
+    } else if (action === "import-attendance") {
+      const rows = Array.isArray(payload.rows) ? payload.rows.slice(0, 10000) as Array<Record<string, unknown>> : [];
+      if (!rows.length) return Response.json({ error: "ردیف معتبری از فایل حضور‌وغیاب پیدا نشد." }, { status: 400 });
+      const personnel = await d1.prepare("SELECT id, personnel_no as personnelNo, full_name as fullName FROM personnel").all<{ id: string; personnelNo: string; fullName: string }>();
+      const byCode = new Map(personnel.results.map((person) => [person.personnelNo.trim(), person]));
+      const statements = rows.filter((row) => String(row.workDate || "").trim()).map((row) => {
+        const deviceCode = String(row.deviceCode || "").trim(); const person = byCode.get(deviceCode);
+        return d1.prepare(`INSERT INTO attendance_records (id, personnel_id, personnel_name, device_code, work_date, weekday, status, first_in, last_out,
+          worked_minutes, overtime_minutes, undertime_minutes, delay_minutes, early_leave_minutes, hourly_leave_minutes, source_file, created_by_user_id, created_by_name)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(device_code, work_date) DO UPDATE SET personnel_id=excluded.personnel_id, personnel_name=excluded.personnel_name,
+          weekday=excluded.weekday, status=excluded.status, first_in=excluded.first_in, last_out=excluded.last_out,
+          worked_minutes=excluded.worked_minutes, overtime_minutes=excluded.overtime_minutes, undertime_minutes=excluded.undertime_minutes,
+          delay_minutes=excluded.delay_minutes, early_leave_minutes=excluded.early_leave_minutes, hourly_leave_minutes=excluded.hourly_leave_minutes,
+          source_file=excluded.source_file, created_by_user_id=excluded.created_by_user_id, created_by_name=excluded.created_by_name`)
+          .bind(`ATT-${crypto.randomUUID()}`, person?.id || "", person?.fullName || String(row.personnelName || `شناسه ${deviceCode}`), deviceCode,
+            String(row.workDate || ""), String(row.weekday || ""), String(row.status || ""), String(row.firstIn || ""), String(row.lastOut || ""),
+            integer(row, "workedMinutes"), integer(row, "overtimeMinutes"), integer(row, "undertimeMinutes"), integer(row, "delayMinutes"),
+            integer(row, "earlyLeaveMinutes"), integer(row, "hourlyLeaveMinutes"), text(payload, "sourceFile"), user.id, user.displayName);
+      });
+      for (let index = 0; index < statements.length; index += 80) await d1.batch(statements.slice(index, index + 80));
+      await writeAudit(user, { area: "payroll", action: "import_attendance", entityType: "attendance", entityId: text(payload, "sourceFile"), summary: `${statements.length} ردیف حضور‌وغیاب وارد شد`, after: { rows: statements.length, sourceFile: text(payload, "sourceFile") } });
     } else if (action === "save-payroll") {
       const periodLabel = text(payload, "periodLabel"); const personnelId = text(payload, "personnelId");
       const person = await d1.prepare("SELECT id, full_name as fullName FROM personnel WHERE id = ? AND is_active = 1").bind(personnelId).first<{ id: string; fullName: string }>();
