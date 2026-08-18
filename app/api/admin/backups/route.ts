@@ -40,8 +40,22 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     if (!isProductionManager(user)) return Response.json({ error: "پشتیبان‌گیری فقط برای مدیر تولید فعال است." }, { status: 403 });
     const d1 = await ensureSchema();
-    const action = new URL(request.url).searchParams.get("action");
-    if (action !== "export") return Response.json({ history: await history(d1) });
+    const url = new URL(request.url); const action = url.searchParams.get("action");
+    if (!action) return Response.json({ history: await history(d1) });
+    if (action === "stored") {
+      const key = String(url.searchParams.get("key") || "");
+      if (!/^backups\/(daily|manual)\/[a-zA-Z0-9._:-]+\.json$/.test(key)) return Response.json({ error: "مسیر نسخه پشتیبان معتبر نیست." }, { status: 400 });
+      const files = (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES;
+      if (!files) return Response.json({ error: "فضای پشتیبان در دسترس نیست." }, { status: 503 });
+      const object = await files.get(key); if (!object) return Response.json({ error: "نسخه انتخاب‌شده در فضای پشتیبان پیدا نشد." }, { status: 404 });
+      const backup = JSON.parse(await object.text()) as { system?: string; format?: string };
+      if (backup.system !== "BPA ERP" || backup.format !== "bpa-backup-v1") return Response.json({ error: "نسخه ذخیره‌شده معتبر نیست." }, { status: 400 });
+      const token = `${crypto.randomUUID()}${crypto.randomUUID()}`;
+      await d1.prepare(`INSERT INTO maintenance_reset_tokens (id, token_hash, requested_by_user_id, expires_at)
+        VALUES (?, ?, ?, datetime('now', '+30 minutes'))`).bind(`RST-${crypto.randomUUID()}`, await digest(token), user.id).run();
+      return Response.json({ backup, fileName: key, resetToken: token, history: await history(d1) });
+    }
+    if (action !== "export") return Response.json({ error: "عملیات معتبر نیست." }, { status: 400 });
     const backup = await createBackupSnapshot(d1, user.displayName);
     const recordCount = backupRecordCount(backup);
     const token = `${crypto.randomUUID()}${crypto.randomUUID()}`;

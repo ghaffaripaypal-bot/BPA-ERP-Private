@@ -87,6 +87,7 @@ export async function POST(request: Request) {
       current_qty as currentQty FROM inventory_items WHERE id = ? AND warehouse_id = ? LIMIT 1`)
       .bind(inventoryItemId, access.warehouse.id).first<{ id: string; itemName: string; unit: string; lotNumber: string; currentQty: number }>();
     if (!item || Number(item.currentQty) < quantity) return Response.json({ error: "موجودی Lot انتخاب‌شده برای این خروج کافی نیست." }, { status: 400 });
+    if (item.unit === "عدد" && !Number.isInteger(quantity)) return Response.json({ error: "تعداد خروج برای واحد «عدد» باید عدد صحیح باشد." }, { status: 400 });
     const id = `STD-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
     const dispatchNo = `ST-${String(Date.now()).slice(-9)}`;
     const waybillNo = String(payload.waybillNo || "").trim();

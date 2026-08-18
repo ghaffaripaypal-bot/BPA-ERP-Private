@@ -12,7 +12,7 @@ const transactionTables = [
   "monthly_closings", "monthly_closing_history", "inventory_counts", "inventory_count_lines", "inventory_count_history",
   "user_notifications", "form_corrections", "injection_weekly_plans", "injection_material_requests",
   "conversation_messages", "conversation_members", "conversations",
-  "attendance_records", "payroll_entries", "finance_transactions",
+  "attendance_records", "personnel_leaves", "payroll_entries", "finance_transactions",
 ] as const;
 
 async function ensureSchema() {

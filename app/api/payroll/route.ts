@@ -75,6 +75,12 @@ async function ensureSchema() {
       source_file TEXT NOT NULL DEFAULT '', created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       UNIQUE(device_code, work_date))`),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_attendance_period_person ON attendance_records(work_date, personnel_id, device_code)"),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS personnel_leaves (
+      id TEXT PRIMARY KEY NOT NULL, personnel_id TEXT NOT NULL, personnel_name TEXT NOT NULL,
+      leave_type TEXT NOT NULL, leave_date TEXT NOT NULL, start_time TEXT NOT NULL DEFAULT '', end_time TEXT NOT NULL DEFAULT '',
+      minutes INTEGER NOT NULL DEFAULT 0, notes TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'registered',
+      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_personnel_leaves_date_person ON personnel_leaves(leave_date DESC, personnel_id)"),
     d1.prepare(`INSERT OR IGNORE INTO work_shifts
       (id, code, name, start_time, end_time, break_minutes, created_by_user_id)
       VALUES ('SHIFT-1', '1', 'شیفت ۱', '07:00', '17:00', 90, 'system')`),
@@ -114,7 +120,10 @@ async function responseData(d1: D1Database, includePayroll: boolean) {
     overtime_minutes as overtimeMinutes, undertime_minutes as undertimeMinutes, delay_minutes as delayMinutes,
     early_leave_minutes as earlyLeaveMinutes, hourly_leave_minutes as hourlyLeaveMinutes, source_file as sourceFile, created_at as createdAt
     FROM attendance_records ORDER BY work_date DESC, personnel_name LIMIT 5000`).all() : { results: [] };
-  return { personnel: personnel.results, shifts: shifts.results, payrollEntries: payrollEntries.results, attendance: attendance.results };
+  const leaves = includePayroll ? await d1.prepare(`SELECT id, personnel_id as personnelId, personnel_name as personnelName,
+    leave_type as leaveType, leave_date as leaveDate, start_time as startTime, end_time as endTime, minutes, notes, status,
+    created_by_name as createdByName, created_at as createdAt FROM personnel_leaves ORDER BY leave_date DESC, created_at DESC LIMIT 3000`).all() : { results: [] };
+  return { personnel: personnel.results, shifts: shifts.results, payrollEntries: payrollEntries.results, attendance: attendance.results, leaves: leaves.results };
 }
 
 export async function GET(request: Request) {
@@ -173,6 +182,20 @@ export async function POST(request: Request) {
         is_active = excluded.is_active, updated_at = CURRENT_TIMESTAMP`)
         .bind(id, code, name, text(payload, "startTime"), text(payload, "endTime"), integer(payload, "breakMinutes"), payload.isActive === false ? 0 : 1, user.id).run();
       await writeAudit(user, { area: "payroll", action: before ? "update_shift" : "create_shift", entityType: "work_shift", entityId: id, summary: `شیفت ${name} ذخیره شد`, before, after: payload });
+    } else if (action === "save-leave") {
+      const personnelId = text(payload, "personnelId");
+      const person = await d1.prepare("SELECT id, full_name as fullName FROM personnel WHERE id = ? AND is_active = 1").bind(personnelId).first<{ id: string; fullName: string }>();
+      const leaveType = text(payload, "leaveType"); const leaveDate = text(payload, "leaveDate");
+      if (!person || !leaveType || !leaveDate) return Response.json({ error: "پرسنل، نوع و تاریخ مرخصی الزامی است." }, { status: 400 });
+      const startTime = text(payload, "startTime"); const endTime = text(payload, "endTime");
+      const toMinutes = (value: string) => { const [hour, minute] = value.split(":").map(Number); return Number.isFinite(hour) && Number.isFinite(minute) ? hour * 60 + minute : 0; };
+      const minutes = leaveType === "hourly" ? Math.max(0, toMinutes(endTime) - toMinutes(startTime)) : 0;
+      if (leaveType === "hourly" && (!startTime || !endTime || minutes <= 0)) return Response.json({ error: "برای مرخصی ساعتی، ساعت شروع و پایان معتبر وارد کنید." }, { status: 400 });
+      const id = `LEV-${crypto.randomUUID()}`;
+      await d1.prepare(`INSERT INTO personnel_leaves (id, personnel_id, personnel_name, leave_type, leave_date, start_time, end_time, minutes, notes, created_by_user_id, created_by_name)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .bind(id, person.id, person.fullName, leaveType, leaveDate, startTime, endTime, minutes, text(payload, "notes"), user.id, user.displayName).run();
+      await writeAudit(user, { area: "payroll", action: "save_leave", entityType: "personnel_leave", entityId: id, summary: `مرخصی ${person.fullName} ثبت شد`, after: { personnelId, leaveType, leaveDate, startTime, endTime, minutes } });
     } else if (action === "import-attendance") {
       const rows = Array.isArray(payload.rows) ? payload.rows.slice(0, 10000) as Array<Record<string, unknown>> : [];
       if (!rows.length) return Response.json({ error: "ردیف معتبری از فایل حضور‌وغیاب پیدا نشد." }, { status: 400 });
