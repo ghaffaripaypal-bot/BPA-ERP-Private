@@ -415,3 +415,14 @@ test("adds personnel shifts payroll and preserves the digitized incoming QC cata
   assert.match(schema, /payrollEntries/); assert.match(schema, /workShifts/); assert.match(migration, /CREATE TABLE `payroll_entries`/);
   const seeds = JSON.parse(incomingSeeds); assert.equal(seeds.length, 84); assert.ok(seeds.some((seed) => seed.productPattern === "کانولا سایز 10"));
 });
+
+test("routes purchase workflow notifications through the approved IPPanel patterns", async () => {
+  const [sms, purchase, page] = await Promise.all([
+    readFile(new URL("../db/sms.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/purchase-requests/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+  ]);
+  assert.match(sms, /k51vi7wwib03if6/); assert.match(sms, /28a32lbyedw5aba/); assert.match(sms, /sending_type: "pattern"/);
+  assert.match(purchase, /test-manager-sms/); assert.match(purchase, /test-buyer-sms/);
+  assert.match(page, /تست پیامک زمانی/); assert.match(page, /تست پیامک سقاییان/);
+});

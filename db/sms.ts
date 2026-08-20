@@ -5,7 +5,12 @@ type SmsSettings = {
   SMS_RELAY_SECRET?: string;
   IP_PANEL_API_TOKEN?: string;
   IP_PANEL_SENDER?: string;
+  IP_PANEL_PURCHASE_MANAGER_PATTERN?: string;
+  IP_PANEL_PURCHASE_BUYER_PATTERN?: string;
 };
+
+const DEFAULT_PURCHASE_MANAGER_PATTERN = "k51vi7wwib03if6";
+const DEFAULT_PURCHASE_BUYER_PATTERN = "28a32lbyedw5aba";
 
 function e164Iran(value: string) {
   const digits = value.replace(/\D/g, "");
@@ -30,7 +35,36 @@ async function sendIpPanelWebservice(settings: SmsSettings, mobile: string, mess
     console.error("IP_PANEL_WEBSERVICE_FAILED", { status: response.status, response: (await response.text()).slice(0, 500) });
     return { sent: false, reason: `webservice_http_${response.status}` };
   }
-  return { sent: true, reason: "" };
+  return { sent: true, reason: "", provider: "ippanel_webservice" };
+}
+
+function workflowPattern(settings: SmsSettings, event: string) {
+  if (event.startsWith("purchase_created")) return settings.IP_PANEL_PURCHASE_MANAGER_PATTERN || DEFAULT_PURCHASE_MANAGER_PATTERN;
+  if (event.startsWith("purchase_approved")) return settings.IP_PANEL_PURCHASE_BUYER_PATTERN || DEFAULT_PURCHASE_BUYER_PATTERN;
+  return "";
+}
+
+async function sendIpPanelPattern(settings: SmsSettings, mobile: string, message: string, patternCode: string) {
+  if (!settings.IP_PANEL_API_TOKEN || !settings.IP_PANEL_SENDER || !patternCode) return { sent: false, reason: "pattern_not_configured", provider: "ippanel_pattern" };
+  const response = await fetch("https://edge.ippanel.com/v1/api/send", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: settings.IP_PANEL_API_TOKEN },
+    body: JSON.stringify({
+      sending_type: "pattern",
+      from_number: e164Iran(settings.IP_PANEL_SENDER),
+      code: patternCode,
+      recipients: [e164Iran(mobile)],
+      params: { code: message },
+    }),
+  });
+  const responseText = await response.text();
+  if (!response.ok) {
+    console.error("IP_PANEL_PATTERN_FAILED", { patternCode, status: response.status, response: responseText.slice(0, 1000) });
+    return { sent: false, reason: `pattern_http_${response.status}:${responseText.slice(0, 240)}`, provider: "ippanel_pattern" };
+  }
+  let messageId = "";
+  try { messageId = String((JSON.parse(responseText) as { data?: { message_outbox_ids?: Array<string | number> } }).data?.message_outbox_ids?.[0] || ""); } catch {}
+  return { sent: true, reason: "", provider: "ippanel_pattern", patternCode, messageId };
 }
 
 async function hmacSha256Hex(secret: string, value: string) {
@@ -47,6 +81,16 @@ export function workflowSmsDateTime() {
 export async function sendWorkflowSms(mobile: string, message: string, event: string) {
   const settings = env as unknown as SmsSettings;
   if (!mobile) return { sent: false, reason: "mobile_missing" };
+  const patternCode = workflowPattern(settings, event);
+  if (patternCode) {
+    const patternResult = await sendIpPanelPattern(settings, mobile, message, patternCode);
+    if (patternResult.sent) return patternResult;
+    const fallback = !settings.SMS_RELAY_URL || !settings.SMS_RELAY_SECRET
+      ? await sendIpPanelWebservice(settings, mobile, message)
+      : null;
+    if (fallback?.sent) return { ...fallback, reason: patternResult.reason, provider: "ippanel_webservice_fallback", patternCode };
+    if (!settings.SMS_RELAY_URL || !settings.SMS_RELAY_SECRET) return patternResult;
+  }
   if (!settings.SMS_RELAY_URL || !settings.SMS_RELAY_SECRET) return sendIpPanelWebservice(settings, mobile, message);
   const timestamp = Math.floor(Date.now() / 1000).toString();
   const body = JSON.stringify({ mobile, message, event });
@@ -58,5 +102,5 @@ export async function sendWorkflowSms(mobile: string, message: string, event: st
     const fallback = await sendIpPanelWebservice(settings, mobile, message);
     return fallback.sent ? fallback : { sent: false, reason: `${fallback.reason};relay_http_${response.status}` };
   }
-  return { sent: true };
+  return { sent: true, reason: "", provider: "relay" };
 }

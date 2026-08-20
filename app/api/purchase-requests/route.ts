@@ -114,14 +114,19 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = text(payload, "action");
-    if (action === "test-manager-sms") {
+    if (action === "test-manager-sms" || action === "test-buyer-sms") {
       if (!isProductionManager(user)) return Response.json({ error: "ارسال پیامک آزمایشی فقط برای مدیر تولید فعال است." }, { status: 403 });
       const d1 = await ensureSchema();
-      const manager = await d1.prepare("SELECT mobile FROM factory_users WHERE role_title LIKE '%مدیر تولید%' AND is_active = 1 ORDER BY CASE WHEN id = 'usr-milad-zamani' THEN 0 ELSE 1 END LIMIT 1").first<{ mobile: string }>();
+      const isBuyerTest = action === "test-buyer-sms";
+      const recipient = isBuyerTest
+        ? await d1.prepare("SELECT mobile FROM factory_users WHERE id = 'usr-saghian' OR username = 'saghian' ORDER BY CASE WHEN id = 'usr-saghian' THEN 0 ELSE 1 END LIMIT 1").first<{ mobile: string }>()
+        : await d1.prepare("SELECT mobile FROM factory_users WHERE role_title LIKE '%مدیر تولید%' AND is_active = 1 ORDER BY CASE WHEN id = 'usr-milad-zamani' THEN 0 ELSE 1 END LIMIT 1").first<{ mobile: string }>();
       const requestNo = `TEST-${String(Date.now()).slice(-6)}`;
-      const message = `درخواست خرید ${requestNo} توسط خانم قوام‌زاده در ${workflowSmsDateTime()} ثبت شد و منتظر تأیید شماست. موضوع: تست پیامک درخواست خرید BPA`;
-      const sms = await sendWorkflowSms(manager?.mobile || "", message, "purchase_created_test");
-      return Response.json({ sent: sms.sent, reason: sms.sent ? "" : sms.reason, message, mobile: manager?.mobile ? `${manager.mobile.slice(0, 4)}***${manager.mobile.slice(-3)}` : "" }, { status: sms.sent ? 200 : 502 });
+      const message = isBuyerTest
+        ? `درخواست خرید ${requestNo} در ${workflowSmsDateTime()} توسط میلاد زمانی تأیید شد و برای اقدام خرید به شما ارجاع شد.`
+        : `درخواست خرید ${requestNo} توسط خانم قوام‌زاده در ${workflowSmsDateTime()} ثبت شد و منتظر تأیید شماست. موضوع: تست پیامک درخواست خرید BPA`;
+      const sms = await sendWorkflowSms(recipient?.mobile || "", message, isBuyerTest ? "purchase_approved_test" : "purchase_created_test");
+      return Response.json({ sent: sms.sent, reason: sms.reason || "", provider: sms.provider || "", patternCode: "patternCode" in sms ? sms.patternCode : "", messageId: "messageId" in sms ? sms.messageId : "", message, recipient: isBuyerTest ? "خانم سقاییان" : "میلاد زمانی", mobile: recipient?.mobile ? `${recipient.mobile.slice(0, 4)}***${recipient.mobile.slice(-3)}` : "" }, { status: sms.sent ? 200 : 502 });
     }
     await requireRolePermission(user, "purchase", action === "approve" || action === "reject" || action === "mark-received" ? "approve" : action === "edit-request" ? "edit" : "record");
     const d1 = await ensureSchema();
