@@ -357,7 +357,7 @@ test("organizes the ERP and protects QC, inventory masters, audit history, and g
   assert.match(cleanroom, /INSERT INTO stock_reservations/); assert.match(cleanroom, /fulfilled_qty/);
   assert.match(catalog, /سابقه عملیاتی دارد و قابل حذف دائمی نیست/); assert.match(catalog, /در گردش تولید استفاده شده و قابل حذف نیست/);
   assert.match(audit, /audit_events/); assert.match(page, /تاریخچه ممیزی سراسری/);
-  assert.match(maintenance, /شروع واقعی BPA/); assert.match(maintenance, /maintenance_reset_tokens/); assert.match(page, /پشتیبان داده‌های تست/);
+  assert.match(maintenance, /شروع واقعی BPA/); assert.match(maintenance, /maintenance_reset_tokens/); assert.match(page, /پاک‌سازی اطلاعات عملیاتی و خام‌کردن فرم‌ها/); assert.match(page, /دانلود نسخه ایمنی/);
   assert.match(schema, /inventoryCatalog/); assert.match(schema, /stockReservations/); assert.match(schema, /auditEvents/); assert.match(schema, /maintenanceResetTokens/);
   assert.match(migration, /CREATE TABLE `inventory_catalog`/); assert.match(migration, /CREATE TABLE `audit_events`/);
 });

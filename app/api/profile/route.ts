@@ -1,13 +1,13 @@
 import { env } from "cloudflare:workers";
 import { getD1 } from "../../../db";
-import { createApiToken, getSessionUser, isProductionManager, listApiTokens, revokeApiToken, updateUserProfile } from "../../../db/auth";
+import { createApiToken, getSessionUser, listApiTokens, revokeApiToken, updateUserProfile } from "../../../db/auth";
 
 function unauthorized() { return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 }); }
 
 export async function GET(request: Request) {
   const user = await getSessionUser(request);
   if (!user) return unauthorized();
-  return Response.json({ user, apiTokens: isProductionManager(user) ? await listApiTokens(user) : [] });
+  return Response.json({ user, apiTokens: user.id === "usr-milad-zamani" ? await listApiTokens(user) : [] });
 }
 
 export async function PATCH(request: Request) {
@@ -24,7 +24,7 @@ export async function PATCH(request: Request) {
       const files = (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES;
       if (!files) throw new Error("AVATAR_STORAGE_UNAVAILABLE");
       const extension = match[1] === "image/jpeg" ? "jpg" : match[1].split("/")[1];
-      const key = `profiles/${user.id}/avatar.${extension}`;
+      const key = `profiles/${user.id}/avatar-${crypto.randomUUID()}.${extension}`;
       await files.put(key, binary, { httpMetadata: { contentType: match[1] }, customMetadata: { kind: "profile", ownerUserId: user.id } });
       await getD1().prepare("UPDATE factory_users SET avatar_key = ? WHERE id = ?").bind(key, user.id).run();
       updatedUser = (await getSessionUser(request)) || updatedUser;
@@ -41,7 +41,7 @@ export async function POST(request: Request) {
   try {
     const user = await getSessionUser(request);
     if (!user) return unauthorized();
-    if (!isProductionManager(user)) return Response.json({ error: "مدیریت API فقط برای مدیر تولید فعال است." }, { status: 403 });
+    if (user.id !== "usr-milad-zamani") return Response.json({ error: "مدیریت API فقط برای میلاد زمانی فعال است." }, { status: 403 });
     const payload = await request.json() as { action?: string; label?: string; id?: string };
     if (payload.action === "revoke-token") {
       await revokeApiToken(user, String(payload.id ?? ""));
