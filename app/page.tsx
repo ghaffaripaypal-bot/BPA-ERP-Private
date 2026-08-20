@@ -2570,6 +2570,25 @@ function PayrollView({ initialTab = "payroll" }: { initialTab?: "payroll" | "att
   const [selectedEntry, setSelectedEntry] = useState<PayrollEntry | null>(null);
   const [periodLabel, setPeriodLabel] = useState(toJalaliString(new Date()).slice(0, 7));
   const [error, setError] = useState(""); const [message, setMessage] = useState(""); const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    const selector = document.querySelector<HTMLSelectElement>('select[name="leaveType"]');
+    if (!selector) return;
+    const form = selector.closest("form");
+    const start = form?.querySelector<HTMLInputElement>('input[name="startTime"]');
+    const end = form?.querySelector<HTMLInputElement>('input[name="endTime"]');
+    const syncLeaveTimeFields = () => {
+      const isHourly = selector.value === "hourly";
+      for (const field of [start, end]) {
+        if (!field) continue;
+        field.disabled = !isHourly;
+        field.required = isHourly;
+        if (!isHourly) field.value = "";
+      }
+    };
+    syncLeaveTimeFields();
+    selector.addEventListener("change", syncLeaveTimeFields);
+    return () => selector.removeEventListener("change", syncLeaveTimeFields);
+  });
   const load = useCallback(async () => {
     try {
       const response = await fetch("/api/payroll", { cache: "no-store" });

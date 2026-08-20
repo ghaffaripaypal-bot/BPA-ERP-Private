@@ -41,7 +41,27 @@ export async function GET(request: Request) {
     if (!isProductionManager(user)) return Response.json({ error: "پشتیبان‌گیری فقط برای مدیر تولید فعال است." }, { status: 403 });
     const d1 = await ensureSchema();
     const url = new URL(request.url); const action = url.searchParams.get("action");
-    if (!action) return Response.json({ history: await history(d1) });
+    if (!action) {
+      const historyRows = await history(d1) as Array<Record<string, unknown>>;
+      const files = (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES;
+      if (!files) return Response.json({ history: historyRows });
+      const listed = await files.list({ prefix: "backups/daily/", limit: 7 });
+      const storedRows = listed.objects
+        .sort((left, right) => right.uploaded.getTime() - left.uploaded.getTime())
+        .map((object) => ({
+          id: `R2-${object.key}`,
+          action: "auto_export",
+          fileName: object.key,
+          schemaVersion: 0,
+          tableCount: 0,
+          recordCount: 0,
+          detail: "نسخه روزانه موجود در فضای خصوصی R2",
+          createdByName: "سامانه خودکار",
+          createdAt: object.uploaded.toISOString(),
+        }));
+      const nonAutomaticRows = historyRows.filter((row) => row.action !== "auto_export");
+      return Response.json({ history: [...storedRows, ...nonAutomaticRows] });
+    }
     if (action === "stored") {
       const key = String(url.searchParams.get("key") || "");
       if (!/^backups\/(daily|manual)\/[a-zA-Z0-9._:-]+\.json$/.test(key)) return Response.json({ error: "مسیر نسخه پشتیبان معتبر نیست." }, { status: 400 });

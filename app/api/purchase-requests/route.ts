@@ -114,6 +114,15 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = text(payload, "action");
+    if (action === "test-manager-sms") {
+      if (!isProductionManager(user)) return Response.json({ error: "ارسال پیامک آزمایشی فقط برای مدیر تولید فعال است." }, { status: 403 });
+      const d1 = await ensureSchema();
+      const manager = await d1.prepare("SELECT mobile FROM factory_users WHERE role_title LIKE '%مدیر تولید%' AND is_active = 1 ORDER BY CASE WHEN id = 'usr-milad-zamani' THEN 0 ELSE 1 END LIMIT 1").first<{ mobile: string }>();
+      const requestNo = `TEST-${String(Date.now()).slice(-6)}`;
+      const message = `درخواست خرید ${requestNo} توسط خانم قوام‌زاده در ${workflowSmsDateTime()} ثبت شد و منتظر تأیید شماست. موضوع: تست پیامک درخواست خرید BPA`;
+      const sms = await sendWorkflowSms(manager?.mobile || "", message, "purchase_created_test");
+      return Response.json({ sent: sms.sent, reason: sms.sent ? "" : sms.reason, message, mobile: manager?.mobile ? `${manager.mobile.slice(0, 4)}***${manager.mobile.slice(-3)}` : "" }, { status: sms.sent ? 200 : 502 });
+    }
     await requireRolePermission(user, "purchase", action === "approve" || action === "reject" || action === "mark-received" ? "approve" : action === "edit-request" ? "edit" : "record");
     const d1 = await ensureSchema();
     if (action === "create") {

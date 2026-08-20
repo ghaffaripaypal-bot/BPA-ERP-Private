@@ -353,3 +353,7 @@ table { width:100%; border-collapse:collapse; min-width:700px; } th { text-align
   .plan-product-row{grid-template-columns:30px minmax(0,1fr)}
   .plan-product-row>label,.plan-product-row>label:nth-of-type(1),.plan-product-row .row-delete{grid-column:2}
 }
+
+/* Purchase request detail: compact Persian hierarchy and readable audit trail. */
+.purchase-detail{padding:24px}.purchase-detail .panel-head{align-items:flex-start;gap:16px;margin-bottom:18px}.purchase-detail .panel-head h3{font-size:18px;line-height:1.8;margin:0}.purchase-detail .report-kpis{gap:12px;margin:0 0 20px}.purchase-detail .report-kpis article{min-height:92px;padding:14px 16px;border-top-width:2px}.purchase-detail .report-kpis article span{font-size:10px}.purchase-detail .report-kpis article strong{font-size:16px;line-height:1.8}.purchase-detail th,.purchase-detail td{padding:12px 14px;font-size:11px}.purchase-history-list{display:grid;gap:8px;margin-top:18px}.purchase-history-list h4{margin:0 0 4px;font-size:14px}.purchase-history-list>div{display:grid;grid-template-columns:minmax(120px,.8fr) minmax(220px,2fr) minmax(140px,.8fr);gap:12px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#f8faf9}.purchase-history-list time{color:var(--muted);font-size:10px}
+@media(max-width:760px){.purchase-detail{padding:16px}.purchase-history-list>div{grid-template-columns:1fr;gap:4px}}
