@@ -24,5 +24,9 @@
       "binding": "BPA_FILES",
       "bucket_name": "bpa-erp-files"
     }
-  ]
+  ],
+  "vars": {
+    "IP_PANEL_PURCHASE_MANAGER_PATTERN": "k51vi7wwib03if6",
+    "IP_PANEL_PURCHASE_BUYER_PATTERN": "28a32lbyedw5aba"
+  }
 }

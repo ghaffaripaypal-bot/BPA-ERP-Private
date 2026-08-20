@@ -403,26 +403,42 @@ test("adds PPC planning control and lets the planner revise active plans with au
 });
 
 test("adds personnel shifts payroll and preserves the digitized incoming QC catalog", async () => {
-  const [page, payroll, schema, migration, incomingSeeds] = await Promise.all([
+  const [page, payroll, schema, migration, profileMigration, incomingSeeds] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/api/payroll/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
     readFile(new URL("../drizzle/0037_personnel_shifts_payroll.sql", import.meta.url), "utf8"),
+    readFile(new URL("../drizzle/0039_personnel_payroll_profile.sql", import.meta.url), "utf8"),
     readFile(new URL("../app/api/qc-inspections/incoming-seeds.generated.json", import.meta.url), "utf8"),
   ]);
   for (const label of ["حقوق و دستمزد", "فهرست پرسنل", "تعریف شیفت", "هزینه ناهار", "جریمه انضباطی", "پاداش عملکرد", "چندمین مساعده سال", "هزینه سرویس راننده"]) assert.match(page, new RegExp(label));
   assert.match(payroll, /save-personnel/); assert.match(payroll, /save-shift/); assert.match(payroll, /save-payroll/); assert.match(payroll, /netPay/);
+  for (const field of ["employment_start_date", "marital_status", "children_count", "insurance_history", "bank_name", "card_no", "iban", "account_holder_name"]) assert.match(payroll, new RegExp(field));
+  assert.match(payroll, /leave_type = 'daily'/); assert.match(payroll, /leave_type = 'hourly'/); assert.match(page, /کارکرد قابل پرداخت/);
   assert.match(schema, /payrollEntries/); assert.match(schema, /workShifts/); assert.match(migration, /CREATE TABLE `payroll_entries`/);
+  assert.match(profileMigration, /ALTER TABLE `personnel` ADD `iban`/);
   const seeds = JSON.parse(incomingSeeds); assert.equal(seeds.length, 84); assert.ok(seeds.some((seed) => seed.productPattern === "کانولا سایز 10"));
 });
 
 test("routes purchase workflow notifications through the approved IPPanel patterns", async () => {
-  const [sms, purchase, page] = await Promise.all([
+  const [sms, purchase, page, wrangler] = await Promise.all([
     readFile(new URL("../db/sms.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/purchase-requests/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8"),
   ]);
   assert.match(sms, /k51vi7wwib03if6/); assert.match(sms, /28a32lbyedw5aba/); assert.match(sms, /sending_type: "pattern"/);
+  assert.match(sms, /\/v1\/api\/patterns\//); assert.match(sms, /pattern_status/); assert.match(wrangler, /IP_PANEL_PURCHASE_MANAGER_PATTERN/); assert.match(wrangler, /IP_PANEL_PURCHASE_BUYER_PATTERN/);
   assert.match(purchase, /test-manager-sms/); assert.match(purchase, /test-buyer-sms/);
   assert.match(page, /تست پیامک زمانی/); assert.match(page, /تست پیامک سقاییان/);
+});
+
+test("serves authenticated profile photos inline instead of as downloads", async () => {
+  const [files, auth] = await Promise.all([
+    readFile(new URL("../app/api/files/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(files, /key\.startsWith\("profiles\/"\)/);
+  assert.match(files, /Content-Disposition", "inline"/);
+  assert.match(auth, /u\.avatar_key as avatarKey/);
 });

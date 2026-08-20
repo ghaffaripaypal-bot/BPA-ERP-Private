@@ -85,6 +85,21 @@ async function ensureSchema() {
       (id, code, name, start_time, end_time, break_minutes, created_by_user_id)
       VALUES ('SHIFT-1', '1', 'شیفت ۱', '07:00', '17:00', 90, 'system')`),
   ]);
+  const personnelColumns = await d1.prepare("PRAGMA table_info(personnel)").all<{ name: string }>();
+  const existingColumns = new Set(personnelColumns.results.map((column) => column.name));
+  const profileColumns: Array<[string, string]> = [
+    ["employment_start_date", "ALTER TABLE personnel ADD COLUMN employment_start_date TEXT NOT NULL DEFAULT ''"],
+    ["marital_status", "ALTER TABLE personnel ADD COLUMN marital_status TEXT NOT NULL DEFAULT ''"],
+    ["children_count", "ALTER TABLE personnel ADD COLUMN children_count INTEGER NOT NULL DEFAULT 0"],
+    ["children_status", "ALTER TABLE personnel ADD COLUMN children_status TEXT NOT NULL DEFAULT ''"],
+    ["insurance_history", "ALTER TABLE personnel ADD COLUMN insurance_history TEXT NOT NULL DEFAULT ''"],
+    ["bank_name", "ALTER TABLE personnel ADD COLUMN bank_name TEXT NOT NULL DEFAULT ''"],
+    ["card_no", "ALTER TABLE personnel ADD COLUMN card_no TEXT NOT NULL DEFAULT ''"],
+    ["iban", "ALTER TABLE personnel ADD COLUMN iban TEXT NOT NULL DEFAULT ''"],
+    ["account_holder_name", "ALTER TABLE personnel ADD COLUMN account_holder_name TEXT NOT NULL DEFAULT ''"],
+  ];
+  const missingProfileColumns = profileColumns.filter(([name]) => !existingColumns.has(name));
+  if (missingProfileColumns.length) await d1.batch(missingProfileColumns.map(([, statement]) => d1.prepare(statement)));
   const seeded = await d1.prepare("SELECT COUNT(*) as count FROM personnel WHERE created_by_user_id = 'excel-import'").first<{ count: number }>();
   if (Number(seeded?.count || 0) < personnelSeeds.length) {
     await d1.batch(personnelSeeds.map(([fullName, department, jobTitle], index) => d1.prepare(`INSERT INTO personnel
@@ -99,7 +114,10 @@ async function ensureSchema() {
 async function responseData(d1: D1Database, includePayroll: boolean) {
   const [personnel, shifts] = await Promise.all([
     d1.prepare(`SELECT id, personnel_no as personnelNo, full_name as fullName, department, job_title as jobTitle,
-      mobile, default_shift_id as defaultShiftId, service_route as serviceRoute, is_active as isActive,
+      mobile, employment_start_date as employmentStartDate, marital_status as maritalStatus,
+      children_count as childrenCount, children_status as childrenStatus, insurance_history as insuranceHistory,
+      bank_name as bankName, card_no as cardNo, iban, account_holder_name as accountHolderName,
+      default_shift_id as defaultShiftId, service_route as serviceRoute, is_active as isActive,
       created_at as createdAt, updated_at as updatedAt FROM personnel ORDER BY is_active DESC, full_name`).all(),
     d1.prepare(`SELECT id, code, name, start_time as startTime, end_time as endTime, break_minutes as breakMinutes,
       is_active as isActive, created_at as createdAt, updated_at as updatedAt FROM work_shifts ORDER BY is_active DESC, code`).all(),
@@ -113,7 +131,11 @@ async function responseData(d1: D1Database, includePayroll: boolean) {
     insurance_deduction as insuranceDeduction, tax_deduction as taxDeduction,
     other_earnings as otherEarnings, other_deductions as otherDeductions,
     service_driver_cost as serviceDriverCost, gross_pay as grossPay, total_deductions as totalDeductions,
-    net_pay as netPay, notes, created_by_name as createdByName, created_at as createdAt, updated_at as updatedAt
+    net_pay as netPay, notes, created_by_name as createdByName, created_at as createdAt, updated_at as updatedAt,
+    (SELECT COUNT(*) FROM personnel_leaves l WHERE l.personnel_id = payroll_entries.personnel_id AND l.leave_type = 'daily'
+      AND l.status = 'registered' AND l.leave_date LIKE payroll_entries.period_label || '/%') as leaveDays,
+    COALESCE((SELECT SUM(l.minutes) FROM personnel_leaves l WHERE l.personnel_id = payroll_entries.personnel_id AND l.leave_type = 'hourly'
+      AND l.status = 'registered' AND l.leave_date LIKE payroll_entries.period_label || '/%'), 0) as leaveMinutes
     FROM payroll_entries ORDER BY period_label DESC, personnel_name`).all() : { results: [] };
   const attendance = includePayroll ? await d1.prepare(`SELECT id, personnel_id as personnelId, personnel_name as personnelName, device_code as deviceCode,
     work_date as workDate, weekday, status, first_in as firstIn, last_out as lastOut, worked_minutes as workedMinutes,
@@ -153,14 +175,22 @@ export async function POST(request: Request) {
       const personnelNo = text(payload, "personnelNo"); const fullName = text(payload, "fullName");
       if (!personnelNo || !fullName) return Response.json({ error: "شماره پرسنلی و نام کامل الزامی است." }, { status: 400 });
       const before = await d1.prepare("SELECT * FROM personnel WHERE id = ?").bind(id).first();
-      await d1.prepare(`INSERT INTO personnel (id, personnel_no, full_name, department, job_title, mobile, default_shift_id,
-        service_route, is_active, created_by_user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      await d1.prepare(`INSERT INTO personnel (id, personnel_no, full_name, department, job_title, mobile,
+        employment_start_date, marital_status, children_count, children_status, insurance_history,
+        bank_name, card_no, iban, account_holder_name, default_shift_id,
+        service_route, is_active, created_by_user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET personnel_no = excluded.personnel_no, full_name = excluded.full_name,
         department = excluded.department, job_title = excluded.job_title, mobile = excluded.mobile,
+        employment_start_date = excluded.employment_start_date, marital_status = excluded.marital_status,
+        children_count = excluded.children_count, children_status = excluded.children_status,
+        insurance_history = excluded.insurance_history, bank_name = excluded.bank_name, card_no = excluded.card_no,
+        iban = excluded.iban, account_holder_name = excluded.account_holder_name,
         default_shift_id = excluded.default_shift_id, service_route = excluded.service_route,
         is_active = excluded.is_active, updated_at = CURRENT_TIMESTAMP`)
         .bind(id, personnelNo, fullName, text(payload, "department") || "مونتاژ", text(payload, "jobTitle") || "اپراتور",
-          text(payload, "mobile"), text(payload, "defaultShiftId") || "SHIFT-1", text(payload, "serviceRoute"),
+          text(payload, "mobile"), text(payload, "employmentStartDate"), text(payload, "maritalStatus"), integer(payload, "childrenCount"),
+          text(payload, "childrenStatus"), text(payload, "insuranceHistory"), text(payload, "bankName"), text(payload, "cardNo"),
+          text(payload, "iban"), text(payload, "accountHolderName"), text(payload, "defaultShiftId") || "SHIFT-1", text(payload, "serviceRoute"),
           payload.isActive === false ? 0 : 1, user.id).run();
       await writeAudit(user, { area: "payroll", action: before ? "update_personnel" : "create_personnel", entityType: "personnel", entityId: id, summary: `پرونده پرسنلی ${fullName} ذخیره شد`, before, after: payload });
     } else if (action === "archive-personnel" || action === "restore-personnel") {

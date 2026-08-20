@@ -261,7 +261,8 @@ export async function getSessionUser(request: Request): Promise<AuthUser | null>
   if (!id) return null;
   const d1 = await ensureAuthSchema();
   const user = await d1.prepare(`SELECT u.id as id, u.username as username,
-    u.display_name as displayName, u.role_title as roleTitle, u.email as email, u.mobile as mobile, u.must_change_pin as mustChangePin FROM app_sessions s
+    u.display_name as displayName, u.role_title as roleTitle, u.email as email, u.mobile as mobile,
+    u.avatar_key as avatarKey, u.must_change_pin as mustChangePin FROM app_sessions s
     JOIN factory_users u ON u.id = s.user_id
     WHERE s.id = ? AND s.expires_at > CURRENT_TIMESTAMP AND u.is_active = 1`).bind(id).first<AuthUser>();
   return user ? { ...user, permissions: await permissionsForRole(user.roleTitle) } : null;

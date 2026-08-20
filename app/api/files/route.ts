@@ -68,7 +68,11 @@ export async function GET(request: Request) {
     object.writeHttpMetadata(headers);
     headers.set("Cache-Control", "private, no-store");
     headers.set("X-Content-Type-Options", "nosniff");
-    if (!headers.has("Content-Disposition")) headers.set("Content-Disposition", `attachment; filename="${(metadata.originalName || "attachment").replace(/[\\\"\r\n]/g, "-")}"`);
+    if (key.startsWith("profiles/")) {
+      headers.set("Content-Disposition", "inline");
+    } else if (!headers.has("Content-Disposition")) {
+      headers.set("Content-Disposition", `attachment; filename="${(metadata.originalName || "attachment").replace(/[\\\"\r\n]/g, "-")}"`);
+    }
     return new Response(object.body, { headers });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
