@@ -93,7 +93,7 @@ async function addHistory(d1: D1Database, requestId: string, requestNo: string, 
 
 const text = (payload: Record<string, unknown>, key: string) => String(payload[key] ?? "").trim();
 
-type PurchaseItem = { itemName: string; quantity: number; unit: string; description: string; warehouseId: string; supplierName: string; attachmentUrl: string };
+type PurchaseItem = { itemName: string; quantity: number; unit: string; description: string; warehouseId: string; supplierName: string; attachmentUrl: string; attachmentName: string; attachmentType: string; attachmentData: string };
 
 function readItems(value: string): PurchaseItem[] {
   try {
@@ -106,6 +106,9 @@ function readItems(value: string): PurchaseItem[] {
         unit: String(item.unit ?? "عدد").trim() || "عدد", description: String(item.description ?? "").trim(),
         warehouseId: String(item.warehouseId ?? "").trim(), supplierName: String(item.supplierName ?? "").trim(),
         attachmentUrl: String(item.attachmentUrl ?? "").trim(),
+        attachmentName: String(item.attachmentName ?? "").trim().slice(0, 180),
+        attachmentType: String(item.attachmentType ?? "").trim().slice(0, 120),
+        attachmentData: String(item.attachmentData ?? "").trim(),
       };
     }).filter((item) => item.itemName && item.quantity > 0);
   } catch { return []; }
@@ -125,7 +128,7 @@ export async function GET(request: Request) {
     const requests = await d1.prepare(`${selectFields} ORDER BY created_at DESC LIMIT 200`).all();
     const history = await d1.prepare(`SELECT id, purchase_request_id as purchaseRequestId, request_no as requestNo, action, comment,
       before_data as beforeData, after_data as afterData, created_by_name as createdByName, created_at as createdAt
-      FROM purchase_request_history ORDER BY created_at DESC LIMIT 300`).all();
+      FROM purchase_request_history ORDER BY created_at ASC, id ASC LIMIT 300`).all();
     return Response.json({ requests: requests.results, history: history.results });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
