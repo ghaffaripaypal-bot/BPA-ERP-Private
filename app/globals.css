@@ -113,7 +113,8 @@ input:focus,select:focus,textarea:focus { border-color:#5e96c1; box-shadow:0 0 0
 .warehouse-mode-injection .injection-material-panel { display:block; }
 .warehouse-mode-define .warehouse-admin-grid,.warehouse-mode-import .warehouse-admin-grid { display:grid; }
 .warehouse-mode-define .warehouse-admin-grid>.import-panel { display:none; }
-.warehouse-mode-import .warehouse-admin-grid>form { display:none; }
+.warehouse-mode-import .warehouse-admin-grid>form,.warehouse-mode-import .warehouse-admin-grid>article.warehouse-form { display:none; }
+.warehouse-mode-import .warehouse-admin-grid>.import-panel { grid-column:1/-1; }
 .warehouse-mode-access section>article.warehouse-form.warehouse-history { display:block; }
 .warehouse-mode-suggestions section>article.warehouse-history:not(.warehouse-form):not(:last-child) { display:block; }
 .warehouse-mode-history section>article.warehouse-history:last-child { display:block; }
@@ -319,6 +320,8 @@ table { width:100%; border-collapse:collapse; min-width:700px; } th { text-align
 @media(max-width:760px){.admin-section-tabs{grid-template-columns:1fr}.permission-legend,.permission-row{grid-template-columns:minmax(135px,1fr) repeat(4,45px);gap:3px}.permission-legend,.permission-row{font-size:10px;padding-left:7px;padding-right:7px}.role-access-panel .panel-head,.role-access-tools{display:grid}.role-picker{min-width:0;width:100%}.permission-group-head small{display:none}}
 
 .chat-file-input { display:none; }
+.warehouse-workspace .import-panel input[type="file"] { display:block; width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow:hidden; color:transparent; }
+.warehouse-workspace .import-panel input[type="file"]::file-selector-button { max-width:100%; border:0; border-radius:8px; padding:8px 10px; margin-left:8px; background:#e8f2ed; color:var(--green); font:inherit; font-weight:900; cursor:pointer; }
 .chat-attachment-button { border:1px solid #cbd9e6; background:#edf4fa; color:#2b6895; border-radius:10px; width:46px; font-size:18px; }
 .chat-attachment-button:disabled { opacity:.55; cursor:not-allowed; }
 .chat-attachment-preview { grid-column:1 / -1; display:flex; align-items:center; gap:7px; border:1px solid #c9dfef; background:#f1f7fc; color:#2b6895; border-radius:9px; padding:7px 10px; font-size:10px; min-width:0; }
