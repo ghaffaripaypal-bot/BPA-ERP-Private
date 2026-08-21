@@ -3,6 +3,21 @@ import { canViewProductionData, isProductionManager, requireSessionUser } from "
 
 function value(payload: Record<string, unknown>, key: string) { return String(payload[key] ?? "").trim(); }
 
+const jalaliMonths = ["فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"];
+const latinDigits = (value: string) => value.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)));
+
+function planMonthHasEnded(planMonth: string) {
+  const [monthName = "", rawYear = ""] = planMonth.trim().split(/\s+/);
+  const month = jalaliMonths.indexOf(monthName) + 1;
+  const year = Number(latinDigits(rawYear));
+  if (!month || !year) return false;
+  const parts = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { year: "numeric", month: "numeric", day: "numeric", timeZone: "Asia/Tehran" }).formatToParts(new Date());
+  const current = Object.fromEntries(parts.filter((part) => part.type !== "literal").map((part) => [part.type, Number(latinDigits(part.value))]));
+  if (current.year !== year) return Number(current.year) > year;
+  if (current.month !== month) return Number(current.month) > month;
+  return Number(current.day) >= (month <= 6 ? 31 : month <= 11 ? 30 : 29);
+}
+
 async function ensureSchema() {
   const d1 = getD1();
   await d1.batch([
@@ -121,6 +136,7 @@ export async function POST(request: Request) {
     const existing = await d1.prepare("SELECT id, status FROM monthly_closings WHERE plan_month = ?").bind(planMonth).first<{ id: string; status: string }>();
     if (action === "close") {
       if (existing?.status === "closed") return Response.json({ error: "این ماه قبلاً بسته شده است." }, { status: 400 });
+      if (!planMonthHasEnded(planMonth)) return Response.json({ error: "بستن ماه پیش از پایان آخرین روز همان ماه شمسی مجاز نیست." }, { status: 400 });
       const report = await buildReport(d1, planMonth); if (!report.rows.length) return Response.json({ error: "برای این ماه برنامه تولیدی وجود ندارد." }, { status: 400 });
       if (!report.readyToClose) return Response.json({ error: `ماه قابل بستن نیست: ${report.blockers.pendingQc} بچ QC، ${report.blockers.openNcr} NCR و ${report.blockers.openCleanroom} درخواست کلین‌روم باز است.` }, { status: 400 });
       const hasVariance = report.rows.some((row) => row.remaining > 0 || row.packed !== row.production || row.finalReceived !== row.packed);
