@@ -10,11 +10,8 @@ const seeds: Array<[string, string, string, number]> = [
   ["mold", "TM13", "در کانولا ۱۰/۱۲", 130], ["mold", "TM14", "قفل کانولا", 140], ["mold", "TM15", "کانولا ۵", 150], ["mold", "TM16", "کانولا ۱۰", 160],
   ["mold", "TM17", "کانولا ۱۲", 170], ["mold", "TM18", "شیر", 180], ["mold", "TM19", "مغزی شیر", 190], ["mold", "TM20", "هولدر کانولا", 200],
   ["mold", "TM22", "پین و شفت", 220],
-  // استپلر 60P؛ اقلام از فایل «فایل استپلر- تیرماه» جدا ثبت شده‌اند.
-  ["mold", "SM01", "کارتریج استپلر", 230], ["mold", "SM02", "انویل", 235], ["mold", "SM03", "شفت استپلر", 238],
-  ["mold", "SM04-L", "پوشر سه‌دندانه چپ", 240], ["mold", "SM04-R", "پوشر سه‌دندانه راست", 245], ["mold", "SM05", "محافظ شفت کوچک", 250], ["mold", "SM06", "محافظ شفت بزرگ", 255],
-  ["mold", "SM07", "تیغ استپلر", 260], ["mold", "SM08", "هولدر کارتریج استپلر", 265], ["mold", "SM09", "قفل استپلر", 270],
-  ["mold", "SM10", "منگنه استپلر سایز ۴", 275], ["mold", "SM11", "منگنه استپلر سایز ۳٫۵", 280], ["mold", "SM12", "منگنه استپلر سایز ۳", 285],
+  // قالب‌های تأییدشده استپلر؛ قطعات مونتاژی مانند انویل و تیغ قالب تزریق نیستند.
+  ["mold", "SM01", "کارتریج استپلر", 230], ["mold", "SM04-L", "پوشر سه‌دندانه چپ", 240], ["mold", "SM04-R", "پوشر سه‌دندانه راست", 245], ["mold", "SM05", "محافظ شفت کوچک", 250],
   // نه قالب مستقل کلیپس: کلیپس، کاور و کارتریج برای هر سه سایز.
   ["mold", "CM01", "کلیپس مدیوم", 290], ["mold", "CM01-C", "کاور مدیوم", 295], ["mold", "CM01-K", "کارتریج مدیوم", 300],
   ["mold", "CM04", "کلیپس لارج", 305], ["mold", "CM03", "کاور لارج", 310], ["mold", "CM02", "کارتریج لارج", 315],
@@ -59,6 +56,8 @@ async function ensureSchema() {
     .bind(`MASTER-${category}-${code}`, category, code, name, sort)));
   // پوشر چپ و راست دو قالب مستقل‌اند. رکورد تجمیعی قدیمی فقط برای حفظ سوابق باقی می‌ماند.
   await d1.prepare("UPDATE master_definitions SET is_active = 0 WHERE category = 'mold' AND code = 'SM04_03' AND name = 'پوشر AZ'").run();
+  // این کدها اشتباهاً از BOM قطعات استپلر به فهرست قالب تزریق وارد شده بودند؛ چون هیچ سابقه‌ای ندارند حذف می‌شوند.
+  await d1.prepare("DELETE FROM master_definitions WHERE category = 'mold' AND code IN ('SM02', 'SM03', 'SM06', 'SM07', 'SM08', 'SM09', 'SM10', 'SM11', 'SM12')").run();
   await d1.prepare("UPDATE master_definitions SET name = 'کارتریج استپلر' WHERE category = 'mold' AND code = 'SM01'").run();
   await d1.prepare("UPDATE master_definitions SET name = 'کلیپس لارج' WHERE category = 'mold' AND code = 'CM04'").run();
   await d1.prepare("UPDATE master_definitions SET name = 'کاور لارج' WHERE category = 'mold' AND code = 'CM03'").run();
