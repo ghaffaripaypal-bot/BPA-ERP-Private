@@ -1,5 +1,5 @@
 import { getD1 } from "../../../db";
-import { requireSessionUser } from "../../../db/auth";
+import { isProductionManager, requireSessionUser } from "../../../db/auth";
 
 async function ensureSchema() {
   const d1 = getD1();
@@ -33,7 +33,7 @@ function jalaliToday() {
 }
 
 async function syncActionableNotifications(d1: D1Database, user: { id: string; username: string; roleTitle: string }) {
-  if (user.roleTitle.includes("مدیر تولید")) {
+  if (isProductionManager(user)) {
     const rows = await d1.prepare("SELECT id, request_no as requestNo, subject FROM purchase_requests WHERE status = 'pending'").all<{ id: string; requestNo: string; subject: string }>();
     for (const row of rows.results) await insertNotification(d1, user.id, `purchase-approve-${row.id}-${user.id}`, "تأیید درخواست خرید", `${row.requestNo} · ${row.subject}`, "purchase");
     const delayed = await d1.prepare("SELECT id, plan_code as planCode, product_name as productName, due_date as dueDate FROM production_plans WHERE status = 'active' AND due_date <> '' AND due_date < ?").bind(jalaliToday()).all<{ id: string; planCode: string; productName: string; dueDate: string }>();

@@ -46,42 +46,32 @@ function workflowPattern(settings: SmsSettings, event: string) {
 
 async function sendIpPanelPattern(settings: SmsSettings, mobile: string, message: string, patternCode: string) {
   if (!settings.IP_PANEL_API_TOKEN || !settings.IP_PANEL_SENDER || !patternCode) return { sent: false, reason: "pattern_not_configured", provider: "ippanel_pattern" };
-  const patternResponse = await fetch(`https://edge.ippanel.com/v1/api/patterns/${encodeURIComponent(patternCode)}`, {
-    headers: { "Content-Type": "application/json", Authorization: settings.IP_PANEL_API_TOKEN },
-  });
-  const patternText = await patternResponse.text();
-  if (!patternResponse.ok) {
-    console.error("IP_PANEL_PATTERN_LOOKUP_FAILED", { patternCode, status: patternResponse.status, response: patternText.slice(0, 1000) });
-    return { sent: false, reason: `pattern_lookup_http_${patternResponse.status}:${patternText.slice(0, 240)}`, provider: "ippanel_pattern", patternCode };
+  const sender = e164Iran(settings.IP_PANEL_SENDER);
+  const receiver = e164Iran(mobile);
+  const params = { code: message };
+  const edgeBody = JSON.stringify({ sending_type: "pattern", from_number: sender, code: patternCode, recipients: [receiver], params });
+  const attempts = [
+    { provider: "ippanel_edge", endpoint: "https://edge.ippanel.com/v1/api/send", headers: { "Content-Type": "application/json", Authorization: settings.IP_PANEL_API_TOKEN }, body: edgeBody },
+    { provider: "ippanel_edge_retry", endpoint: "https://edge.ippanel.com/v1/api/send", headers: { "Content-Type": "application/json", Authorization: settings.IP_PANEL_API_TOKEN }, body: edgeBody },
+    { provider: "ippanel_api2", endpoint: "https://api2.ippanel.com/api/v1/sms/pattern/normal/send", headers: { "Content-Type": "application/json", Apikey: settings.IP_PANEL_API_TOKEN }, body: JSON.stringify({ code: patternCode, sender, recipient: receiver, variable: params }) },
+  ];
+  let lastReason = "pattern_delivery_failed";
+  for (const [index, attempt] of attempts.entries()) {
+    const response = await fetch(attempt.endpoint, { method: "POST", headers: attempt.headers, body: attempt.body });
+    const responseText = await response.text();
+    if (response.ok) {
+      let messageId = "";
+      try {
+        const parsed = JSON.parse(responseText) as { data?: { message_outbox_ids?: Array<string | number> }; message_id?: string | number };
+        messageId = String(parsed.data?.message_outbox_ids?.[0] || parsed.message_id || "");
+      } catch {}
+      return { sent: true, reason: "", provider: attempt.provider, patternCode, messageId };
+    }
+    lastReason = `pattern_http_${response.status}:${responseText.slice(0, 240)}`;
+    console.error("IP_PANEL_PATTERN_FAILED", { attempt: index + 1, provider: attempt.provider, patternCode, status: response.status, response: responseText.slice(0, 1000) });
+    if (index < attempts.length - 1 && [502, 503, 504].includes(response.status)) await new Promise((resolve) => setTimeout(resolve, 300 * (index + 1)));
   }
-  let variableNames: string[] = [];
-  let patternStatus = "";
-  try {
-    const pattern = JSON.parse(patternText) as { data?: { variable?: Array<{ name?: string }>; pattern_status?: string } };
-    variableNames = (pattern.data?.variable || []).map((variable) => String(variable.name || "").trim()).filter(Boolean);
-    patternStatus = String(pattern.data?.pattern_status || "");
-  } catch {}
-  if (patternStatus && patternStatus !== "active") return { sent: false, reason: `pattern_status_${patternStatus}`, provider: "ippanel_pattern", patternCode };
-  const params = Object.fromEntries(variableNames.map((name) => [name, message]));
-  const response = await fetch("https://edge.ippanel.com/v1/api/send", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: settings.IP_PANEL_API_TOKEN },
-    body: JSON.stringify({
-      sending_type: "pattern",
-      from_number: e164Iran(settings.IP_PANEL_SENDER),
-      code: patternCode,
-      recipients: [e164Iran(mobile)],
-      params,
-    }),
-  });
-  const responseText = await response.text();
-  if (!response.ok) {
-    console.error("IP_PANEL_PATTERN_FAILED", { patternCode, status: response.status, response: responseText.slice(0, 1000) });
-    return { sent: false, reason: `pattern_http_${response.status}:${responseText.slice(0, 240)}`, provider: "ippanel_pattern", patternCode, variables: variableNames };
-  }
-  let messageId = "";
-  try { messageId = String((JSON.parse(responseText) as { data?: { message_outbox_ids?: Array<string | number> } }).data?.message_outbox_ids?.[0] || ""); } catch {}
-  return { sent: true, reason: "", provider: "ippanel_pattern", patternCode, messageId };
+  return { sent: false, reason: lastReason, provider: "ippanel_pattern", patternCode };
 }
 
 async function hmacSha256Hex(secret: string, value: string) {
@@ -91,23 +81,36 @@ async function hmacSha256Hex(secret: string, value: string) {
   return Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+type PatternParameters = Record<string, string>;
+
+function normalizePatternParameters(code: string, values: PatternParameters = {}) {
+  const normalized = Object.fromEntries(Object.entries(values)
+    .filter(([key, value]) => /^[a-zA-Z][a-zA-Z0-9_]{0,40}$/.test(key) && typeof value === "string")
+    .map(([key, value]) => [key, value.trim().slice(0, 140)]));
+  // All BPA patterns keep `code` for backward compatibility. Purchase
+  // patterns can additionally use request/requester/date/time and aliases.
+  return { code, ...normalized };
+}
+
+async function sendWorkflowThroughIranRelay(settings: SmsSettings, mobile: string, patternValue: string, event: string, patternCode: string, patternParameters: PatternParameters = {}) {
+  if (!settings.SMS_RELAY_URL || !settings.SMS_RELAY_SECRET) return { sent: false, reason: "relay_not_configured", provider: "relay", patternCode };
+  const timestamp = Math.floor(Date.now() / 1000).toString();
+  const body = JSON.stringify({ mobile, code: patternValue, event, patternCode, params: normalizePatternParameters(patternValue, patternParameters) });
+  const signature = await hmacSha256Hex(settings.SMS_RELAY_SECRET, `${timestamp}.${body}`);
+  const relayRequest = { url: settings.SMS_RELAY_URL, body, timestamp, signature };
+  return { sent: false, reason: "client_relay_required", provider: "signed_iran_relay", patternCode, relayRequest };
+}
+
 export function workflowSmsDateTime() {
   return new Intl.DateTimeFormat("fa-IR-u-ca-persian", { timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date());
 }
 
-export async function sendWorkflowSms(mobile: string, message: string, event: string) {
+export async function sendWorkflowSms(mobile: string, message: string, event: string, patternValue = "", patternParameters: PatternParameters = {}) {
   const settings = env as unknown as SmsSettings;
   if (!mobile) return { sent: false, reason: "mobile_missing" };
   const patternCode = workflowPattern(settings, event);
   if (patternCode) {
-    const patternResult = await sendIpPanelPattern(settings, mobile, message, patternCode);
-    if (patternResult.sent) return patternResult;
-    if (event.endsWith("_test")) return patternResult;
-    const fallback = !settings.SMS_RELAY_URL || !settings.SMS_RELAY_SECRET
-      ? await sendIpPanelWebservice(settings, mobile, message)
-      : null;
-    if (fallback?.sent) return { ...fallback, reason: patternResult.reason, provider: "ippanel_webservice_fallback", patternCode };
-    if (!settings.SMS_RELAY_URL || !settings.SMS_RELAY_SECRET) return patternResult;
+    return sendWorkflowThroughIranRelay(settings, mobile, patternValue || message, event, patternCode, patternParameters);
   }
   if (!settings.SMS_RELAY_URL || !settings.SMS_RELAY_SECRET) return sendIpPanelWebservice(settings, mobile, message);
   const timestamp = Math.floor(Date.now() / 1000).toString();

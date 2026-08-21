@@ -11,15 +11,17 @@ async function render() {
   }, { waitUntil() {}, passThroughOnException() {} });
 }
 
-test("server-renders the secure BPA ERP login", async () => {
+test("server-renders a neutral session gate before the secure BPA ERP login", async () => {
   const response = await render();
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
   const html = await response.text();
   assert.match(html, /<title>BPA ERP \| سامانه یکپارچه کارخانه<\/title>/i);
-  assert.match(html, /ورود امن کارکنان BPA/);
-  assert.match(html, /نام کاربری یا ایمیل/);
-  assert.match(html, /پنج تلاش ناموفق/);
+  assert.match(html, /در حال آماده‌سازی سامانه/);
+  const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /ورود امن کارکنان BPA/);
+  assert.match(page, /نام کاربری یا ایمیل/);
+  assert.match(page, /پنج تلاش ناموفق/);
   assert.doesNotMatch(html, /انتخاب کاربر|codex-preview|Your site is taking shape|react-loading-skeleton/i);
 });
 
@@ -74,6 +76,8 @@ test("manages menu permissions by role and keeps product deletion recoverable", 
   assert.match(page, /انتخاب همه زیرمنوها/);
   assert.match(page, /افزودن محصول/);
   assert.match(auth, /saveRoleAccess/);
+  assert.match(auth, /for \(const \{ roleTitle \} of roles\) await permissionsForRole/);
+  assert.match(auth, /roles: roles\.map/);
   assert.match(rolesRoute, /listRoleAccess/);
   assert.match(catalogRoute, /deactivate-product/);
   assert.match(catalogRoute, /restore-product/);
@@ -400,6 +404,16 @@ test("adds PPC planning control and lets the planner revise active plans with au
   assert.match(plans, /action === "update"/);
   assert.match(plans, /update_plan/);
   assert.match(plans, /writeAudit/);
+  assert.match(plans, /monthlyPlanCode/);
+  assert.match(plans, /AP\$\{year\.slice\(-2\)\}/);
+  assert.match(plans, /"شهریور": "06"/);
+  assert.match(page, /آرشیو برنامه‌های بسته‌شده/);
+  assert.match(page, /canCreatePlan/);
+  assert.match(page, /if \(!permission\) return false/);
+  assert.match(page, /برنامه بدون BOM فعال/);
+  assert.match(page, /نیاز مواد MRP از BOM فعال/);
+  assert.match(page, /خردکردن و ابلاغ تولید/);
+  assert.match(page, /Number\("۸ عدد"\) صفر می‌شد/);
 });
 
 test("adds personnel shifts payroll and preserves the digitized incoming QC catalog", async () => {
@@ -421,16 +435,42 @@ test("adds personnel shifts payroll and preserves the digitized incoming QC cata
 });
 
 test("routes purchase workflow notifications through the approved IPPanel patterns", async () => {
-  const [sms, purchase, page, wrangler] = await Promise.all([
+  const [sms, purchase, page, wrangler, relay] = await Promise.all([
     readFile(new URL("../db/sms.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/purchase-requests/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8"),
+    readFile(new URL("../deployment/iran-sms-relay/index.php", import.meta.url), "utf8"),
   ]);
   assert.match(sms, /k51vi7wwib03if6/); assert.match(sms, /28a32lbyedw5aba/); assert.match(sms, /sending_type: "pattern"/);
-  assert.match(sms, /\/v1\/api\/patterns\//); assert.match(sms, /pattern_status/); assert.match(wrangler, /IP_PANEL_PURCHASE_MANAGER_PATTERN/); assert.match(wrangler, /IP_PANEL_PURCHASE_BUYER_PATTERN/);
+  assert.match(sms, /https:\/\/edge\.ippanel\.com\/v1\/api\/send/); assert.match(sms, /const params = \{ code: message \}/); assert.match(wrangler, /IP_PANEL_PURCHASE_MANAGER_PATTERN/); assert.match(wrangler, /IP_PANEL_PURCHASE_BUYER_PATTERN/);
+  assert.match(sms, /ippanel_edge_retry/); assert.match(sms, /ippanel_api2/); assert.match(sms, /\[502, 503, 504\]/);
+  assert.match(sms, /sendWorkflowThroughIranRelay/); assert.match(sms, /code: patternValue, event, patternCode, params/);
+  assert.match(sms, /if \(patternCode\) \{\s+return sendWorkflowThroughIranRelay/);
+  assert.match(sms, /relayRequest = \{ url: settings\.SMS_RELAY_URL, body, timestamp, signature \}/);
+  assert.match(relay, /purchase_created/); assert.match(relay, /purchase_approved/); assert.match(relay, /\$providedParams/); assert.match(relay, /'params' => \$params/);
+  assert.match(relay, /Access-Control-Allow-Origin: https:\/\/kavkanabadi\.site/); assert.match(relay, /REQUEST_METHOD'\] === 'OPTIONS'/);
   assert.match(purchase, /test-manager-sms/); assert.match(purchase, /test-buyer-sms/);
+  assert.match(purchase, /purchaseSmsParameters/); assert.match(purchase, /requester: actorName/);
+  assert.match(page, /deliverSignedSmsRelay/); assert.match(page, /X-BPA-Signature/);
   assert.match(page, /تست پیامک زمانی/); assert.match(page, /تست پیامک سقاییان/);
+});
+
+test("exports every workbook and printable report in Persian RTL without flashing login", async () => {
+  const [page, css] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
+  ]);
+  assert.match(page, /from "xlsx-js-style"/);
+  assert.match(page, /Workbook\.Views = \[\{[\s\S]*RTL: true/);
+  assert.match(page, /name: "Vazir"/);
+  assert.match(page, /readingOrder: 2/);
+  assert.equal((page.match(/XLSX\.writeFile\(/g) || []).length, 1);
+  assert.ok((page.match(/writeRtlWorkbook\(/g) || []).length >= 14);
+  assert.match(css, /@font-face \{ font-family:"BPA-Vazir"; src:url\("\/fonts\/Vazir\.ttf\?v=1"\)/);
+  assert.match(css, /@media print[\s\S]*direction:rtl!important[\s\S]*BPA-Vazir[\s\S]*@page \{ size:A4 landscape/);
+  assert.match(page, /const \[sessionResolved, setSessionResolved\]/);
+  assert.match(page, /if \(!sessionResolved\) return <main className="session-loading"/);
 });
 
 test("serves authenticated profile photos inline instead of as downloads", async () => {
@@ -441,4 +481,22 @@ test("serves authenticated profile photos inline instead of as downloads", async
   assert.match(files, /key\.startsWith\("profiles\/"\)/);
   assert.match(files, /Content-Disposition", "inline"/);
   assert.match(auth, /u\.avatar_key as avatarKey/);
+});
+
+test("lets managers switch BOM revisions and manage every dropdown master", async () => {
+  const [page, definitions, auth] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/master-definitions/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(page, /aria-label="انتخاب BOM"/);
+  assert.match(page, /setSelectedRevisionId\(event\.target\.value\)/);
+  assert.match(page, /activeDefinitions\("unit"\)/);
+  assert.match(page, /activeDefinitions\("department"\)/);
+  assert.match(page, /activeDefinitions\("job_title"\)/);
+  assert.match(definitions, /action === "delete"/);
+  assert.match(definitions, /\["department", "PRODUCTION", "تولید"/);
+  assert.match(definitions, /\["job_title", "OPERATOR", "اپراتور"/);
+  assert.match(auth, /user\.id === "usr-milad-zamani"/);
+  assert.match(auth, /role_title = 'مدیر تولید', is_active = 1/);
 });

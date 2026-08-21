@@ -1,5 +1,5 @@
 import { getD1 } from "../../../db";
-import { AuthUser, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 
 const transferFields = `SELECT t.id, t.transfer_no as transferNo, t.status, t.source_warehouse_id as sourceWarehouseId,
   t.target_warehouse_id as targetWarehouseId, t.item_id as itemId, t.item_name as itemName, t.unit, t.quantity,
@@ -12,7 +12,7 @@ const transferFields = `SELECT t.id, t.transfer_no as transferNo, t.status, t.so
 
 const text = (payload: Record<string, unknown>, key: string) => String(payload[key] ?? "").trim();
 const amount = (payload: Record<string, unknown>, key: string) => Math.round((Number(payload[key]) || 0) * 1000) / 1000;
-const isManager = (user: AuthUser) => user.roleTitle.includes("مدیر تولید") || user.roleTitle.includes("سرپرست انبارها");
+const isManager = (user: AuthUser) => isProductionManager(user) || user.roleTitle.includes("سرپرست انبارها");
 
 async function ensureSchema() {
   const d1 = getD1();

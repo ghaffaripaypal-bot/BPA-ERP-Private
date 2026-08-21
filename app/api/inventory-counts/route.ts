@@ -1,5 +1,5 @@
 import { getD1 } from "../../../db";
-import { AuthUser, requireSessionUser } from "../../../db/auth";
+import { AuthUser, isProductionManager, requireSessionUser } from "../../../db/auth";
 
 const countFields = `SELECT c.id, c.count_no as countNo, c.warehouse_id as warehouseId,
   c.warehouse_name as warehouseName, c.count_date as countDate, c.status, c.notes,
@@ -9,7 +9,7 @@ const countFields = `SELECT c.id, c.count_no as countNo, c.warehouse_id as wareh
   c.approved_at as approvedAt, c.updated_at as updatedAt FROM inventory_counts c`;
 
 function isWarehouseManager(user: AuthUser) {
-  return user.roleTitle.includes("مدیر تولید") || user.roleTitle.includes("سرپرست انبارها");
+  return isProductionManager(user) || user.roleTitle.includes("سرپرست انبارها");
 }
 
 function text(payload: Record<string, unknown>, key: string) {

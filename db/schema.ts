@@ -843,6 +843,7 @@ export const bomLines = sqliteTable("bom_lines", {
   section: text("section").notNull().default(""),
   itemName: text("item_name").notNull(),
   itemCode: text("item_code").notNull().default(""),
+  catalogItemId: text("catalog_item_id").notNull().default(""),
   quantity: text("quantity").notNull().default(""),
   unit: text("unit").notNull().default(""),
   notes: text("notes").notNull().default(""),

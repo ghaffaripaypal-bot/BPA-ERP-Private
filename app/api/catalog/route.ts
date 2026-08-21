@@ -1,6 +1,6 @@
 import { getD1 } from "../../../db";
 import { writeAudit } from "../../../db/audit";
-import { requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 
 type SeedLine = [string, string, string, string];
 type SeedProduct = { code: string; name: string; variant: string; source?: string; lines?: SeedLine[] };
@@ -25,7 +25,28 @@ const pendingMasterProducts = [
   { code: "STP-60P", name: "استپلر 60P", family: "استپلر", variant: "60P" },
 ] as const;
 
-const isManager = (roleTitle: string) => roleTitle.includes("مدیر تولید");
+const additionalProductBoms: Array<{ code: string; name: string; family: string; variant: string; source: string; lines: SeedLine[] }> = [
+  { code: "STP-60P", name: "استپلر 60P", family: "استپلر", variant: "60P", source: "استپلر اصلاحی.xlsx · BOM", lines: [
+    ["ربات پوشر", "پوشر سه دندانه چپ", "", "15 عدد"], ["ربات پوشر", "کارتریج استپلر", "", "1 عدد"], ["ربات پوشر", "پوشر سه دندانه راست", "", "15 عدد"],
+    ["ربات سوزن", "ربات پوشر", "", "1 عدد"], ["ربات سوزن", "استپل سایز 4", "", "30 عدد"], ["ربات سوزن", "استپل سایز 3.5", "", "30 عدد"], ["ربات سوزن", "استپل سایز 3", "", "30 عدد"],
+    ["مونتاژ هولدر فلزی محصول نهایی", "ربات سوزن", "", "1 عدد"], ["مونتاژ هولدر فلزی محصول نهایی", "فنر کارتریج", "", "2 عدد"], ["مونتاژ هولدر فلزی محصول نهایی", "هولدر کارتریج", "", "0 عدد"], ["مونتاژ هولدر فلزی محصول نهایی", "اسلایدر", "", "1 عدد"],
+    ["مونتاژ هولدر فلزی فایر", "ربات سوزن", "", "1 عدد"], ["مونتاژ هولدر فلزی فایر", "هولدر کارتریج", "", "1 عدد"], ["مونتاژ هولدر فلزی فایر", "اسلایدر", "", "1 عدد"],
+    ["پیش تولید انویل", "انویل", "", "1 عدد"], ["پیش تولید انویل", "رابط فک کوچک", "", "1 عدد"], ["پیش تولید انویل", "اتصال رابط فک", "", "1 عدد"],
+    ["پیش تولید رابط بزرگ", "رابط فک بزرگ", "", "1 عدد"], ["پیش تولید رابط بزرگ", "اتصال رابط فک", "", "1 عدد"],
+    ["پیش تولید اچ", "اچ کوچک", "", "1 عدد"], ["پیش تولید اچ", "اچ بزرگ", "", "1 عدد"], ["پیش تولید تیغ", "تیغ استپلر", "", "1 عدد"], ["پیش تولید تیغ", "قفل", "", "1 عدد"],
+    ["مونتاژ فک فلزی", "پیش تولید انویل", "", "1 عدد"], ["مونتاژ فک فلزی", "پیش تولید رابط بزرگ", "", "1 عدد"], ["مونتاژ فک فلزی", "پیش تولید اچ", "", "2 عدد"], ["مونتاژ فک فلزی", "پیش تولید تیغ", "", "1 عدد"], ["مونتاژ فک فلزی", "شفت استپلر", "", "1 عدد"], ["مونتاژ فک فلزی", "محافظ شفت کوچک", "", "1 عدد"], ["مونتاژ فک فلزی", "محافظ شفت بزرگ", "", "1 عدد"], ["مونتاژ فک فلزی", "لوله فلزی", "", "1 عدد"], ["مونتاژ فک فلزی", "کلاهک ایمنی", "", "1 عدد"],
+    ["پرچ بغل", "مونتاژ فک فلزی", "", "1 عدد"], ["پرچ بغل", "پین پرچ بغل", "", "2 عدد"], ["پرچ نهایی هولدر و فک فلزی", "پرچ بغل", "", "1 عدد"], ["پرچ نهایی هولدر و فک فلزی", "مونتاژ هولدر فلزی محصول نهایی", "", "1 عدد"], ["پرچ نهایی هولدر و فک فلزی", "پین پرچ کارتریج", "", "2 عدد"],
+    ["بسته‌بندی", "پرچ نهایی هولدر و فک فلزی", "", "1 عدد"], ["بسته‌بندی", "ماژول فایر", "", "1 عدد"], ["بسته‌بندی", "بلیستر", "", "1 عدد"], ["بسته‌بندی", "تایوک", "", "1 عدد"], ["بسته‌بندی", "لیبل محصول", "", "1.175 عدد"], ["بسته‌بندی", "لیبل 4 تکه", "", "1 عدد"], ["بسته‌بندی", "اندیکاتور", "", "1 عدد"], ["بسته‌بندی", "محافظ قفل", "", "1 عدد"], ["بسته‌بندی", "برچسب اصالت 10001", "", "1 عدد"], ["بسته‌بندی 03001", "برچسب اصالت 03001", "", "1 عدد"],
+  ] },
+  ...(["Medium", "Large", "XLarge"] as const).map((size) => ({ code: `HMC-${size === "Medium" ? "M" : size === "Large" ? "L" : "XL"}`, name: `هموکلیپس ${size}`, family: "هموکلیپس", variant: size, source: "کلیپس اصلاحی.xlsx · مواداولیه", lines: [
+    [`ماژول مونتاژ ${size}`, `کارتریج ${size}`, "", "1 عدد"], [`ماژول مونتاژ ${size}`, `کلیپس ${size}`, "", "6 عدد"], [`ماژول مونتاژ ${size}`, `کاور ${size}`, "", "1 عدد"],
+    [`ماژول چسب ${size}`, `ماژول مونتاژ ${size}`, "", "1 عدد"], [`ماژول چسب ${size}`, "چسب", "", "1 عدد"],
+    [`بسته‌بندی ${size}`, `ماژول چسب ${size}`, "", "1 عدد"], [`بسته‌بندی ${size}`, `بلیستر ${size}`, "", "1 عدد"], [`بسته‌بندی ${size}`, `تایوک چاپدار ${size}`, "", "1 عدد"], [`بسته‌بندی ${size}`, "برچسب اصالت", "", "1 عدد"], [`بسته‌بندی ${size}`, `جعبه ${size}`, "", "1/14 عدد"], [`بسته‌بندی ${size}`, "کارتن مادر", "", "1/700 عدد"], [`بسته‌بندی ${size}`, "لیبل محصول", "", "1.1 عدد"],
+    [`بسته‌بندی کاغذ گرید ${size}`, `ماژول چسب ${size}`, "", "1 عدد"], [`بسته‌بندی کاغذ گرید ${size}`, `بلیستر ${size}`, "", "1 عدد"], [`بسته‌بندی کاغذ گرید ${size}`, `تایوک کاغذ گرید ${size}`, "", "1 عدد"], [`بسته‌بندی کاغذ گرید ${size}`, "اندیکاتور چسبی", "", "1 عدد"],
+  ] })),
+];
+
+const isManager = (user: { id: string; username: string; displayName: string; roleTitle: string }) => isProductionManager(user);
 const asText = (payload: Record<string, unknown>, key: string) => String(payload[key] ?? "").trim();
 
 async function ensureSchema() {
@@ -33,13 +54,17 @@ async function ensureSchema() {
   await d1.batch([
     d1.prepare("CREATE TABLE IF NOT EXISTS products (id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, family TEXT NOT NULL DEFAULT 'تروکار', variant TEXT NOT NULL DEFAULT '', bom_status TEXT NOT NULL DEFAULT 'ready', is_active INTEGER NOT NULL DEFAULT 1, created_by_user_id TEXT NOT NULL DEFAULT 'system', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"),
     d1.prepare("CREATE TABLE IF NOT EXISTS bom_revisions (id TEXT PRIMARY KEY NOT NULL, product_id TEXT NOT NULL, revision_no INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'active', bom_name TEXT NOT NULL DEFAULT '', source_name TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', created_by_user_id TEXT NOT NULL DEFAULT 'system', created_by_name TEXT NOT NULL DEFAULT 'سیستم', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"),
-    d1.prepare("CREATE TABLE IF NOT EXISTS bom_lines (id TEXT PRIMARY KEY NOT NULL, bom_revision_id TEXT NOT NULL, section TEXT NOT NULL DEFAULT '', item_name TEXT NOT NULL, item_code TEXT NOT NULL DEFAULT '', quantity TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '')"),
+    d1.prepare("CREATE TABLE IF NOT EXISTS bom_lines (id TEXT PRIMARY KEY NOT NULL, bom_revision_id TEXT NOT NULL, section TEXT NOT NULL DEFAULT '', item_name TEXT NOT NULL, item_code TEXT NOT NULL DEFAULT '', catalog_item_id TEXT NOT NULL DEFAULT '', quantity TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '')"),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_bom_revisions_product_revision ON bom_revisions(product_id, revision_no DESC)"),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_bom_lines_revision ON bom_lines(bom_revision_id)"),
   ]);
   const revisionColumns = await d1.prepare("PRAGMA table_info(bom_revisions)").all<{ name: string }>();
   if (!revisionColumns.results.some((column) => column.name === "bom_name")) {
     await d1.prepare("ALTER TABLE bom_revisions ADD COLUMN bom_name TEXT NOT NULL DEFAULT ''").run();
+  }
+  const lineColumns = await d1.prepare("PRAGMA table_info(bom_lines)").all<{ name: string }>();
+  if (!lineColumns.results.some((column) => column.name === "catalog_item_id")) {
+    await d1.prepare("ALTER TABLE bom_lines ADD COLUMN catalog_item_id TEXT NOT NULL DEFAULT ''").run();
   }
   const existing = await d1.prepare("SELECT count(*) as total FROM products").first<{ total: number }>();
   if (!Number(existing?.total)) {
@@ -59,6 +84,17 @@ async function ensureSchema() {
         .bind(`PRD-${product.code}`, product.code, product.name, product.family, product.variant).run();
     }
   }
+  for (const source of additionalProductBoms) {
+    const productId = `PRD-${source.code}`;
+    await d1.prepare(`INSERT OR IGNORE INTO products (id, code, name, family, variant, bom_status, created_by_user_id)
+      VALUES (?, ?, ?, ?, ?, 'ready', 'system')`).bind(productId, source.code, source.name, source.family, source.variant).run();
+    const revisionId = `BOM-${source.code}-1`;
+    await d1.prepare(`INSERT OR IGNORE INTO bom_revisions (id, product_id, revision_no, status, bom_name, source_name, notes)
+      VALUES (?, ?, 1, 'active', 'BOM 1', ?, 'ورود کامل از کاردکس مرجع')`).bind(revisionId, productId, source.source).run();
+    const lineCount = await d1.prepare("SELECT count(*) as total FROM bom_lines WHERE bom_revision_id = ?").bind(revisionId).first<{ total: number }>();
+    if (!Number(lineCount?.total)) await d1.batch(source.lines.map(([section, itemName, itemCode, quantity], index) => d1.prepare("INSERT OR IGNORE INTO bom_lines (id, bom_revision_id, section, item_name, item_code, quantity, unit) VALUES (?, ?, ?, ?, ?, ?, '')").bind(`LINE-${source.code}-${index + 1}`, revisionId, section, itemName, itemCode, quantity)));
+    await d1.prepare("UPDATE products SET bom_status = 'ready' WHERE id = ?").bind(productId).run();
+  }
   return d1;
 }
 
@@ -76,7 +112,7 @@ async function readCatalog(d1: D1Database) {
   const [products, revisions, lines] = await Promise.all([
     d1.prepare("SELECT id, code, name, family, variant, bom_status as bomStatus, is_active as isActive, created_at as createdAt FROM products ORDER BY is_active DESC, code").all(),
     d1.prepare("SELECT id, product_id as productId, revision_no as revisionNo, status, bom_name as bomName, source_name as sourceName, notes, created_by_name as createdByName, created_at as createdAt FROM bom_revisions ORDER BY product_id, revision_no DESC").all(),
-    d1.prepare("SELECT id, bom_revision_id as bomRevisionId, section, item_name as itemName, item_code as itemCode, quantity, unit, notes FROM bom_lines ORDER BY section, item_name").all(),
+    d1.prepare("SELECT id, bom_revision_id as bomRevisionId, section, item_name as itemName, item_code as itemCode, catalog_item_id as catalogItemId, quantity, unit, notes FROM bom_lines ORDER BY section, item_name").all(),
   ]);
   return { products: products.results, revisions: revisions.results, lines: lines.results };
 }
@@ -89,12 +125,12 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    const canManageCatalog = isManager(user.roleTitle) || user.id === "usr-ghavamzadeh" || user.username === "ghavamzadeh";
+    const canManageCatalog = isManager(user) || user.id === "usr-ghavamzadeh" || user.username === "ghavamzadeh";
     if (!canManageCatalog) return Response.json({ error: "مدیریت محصول و BOM فقط برای مدیر تولید و سرپرست انبارها فعال است." }, { status: 403 });
     const payload = await request.json() as Record<string, unknown>;
     const d1 = await ensureSchema();
     const action = asText(payload, "action");
-    if (isManager(user.roleTitle)) await requireRolePermission(user, "bom", action === "create-product" || action === "create-revision" || action === "add-line" ? "record" : "edit");
+    if (isManager(user)) await requireRolePermission(user, "bom", action === "create-product" || action === "create-revision" || action === "add-line" ? "record" : "edit");
     if (action === "create-product") {
       const code = asText(payload, "code").toUpperCase().replace(/[^A-Z0-9-]/g, ""); const name = asText(payload, "name");
       if (!code || !name) return Response.json({ error: "کد و نام محصول الزامی است." }, { status: 400 });
@@ -157,11 +193,11 @@ export async function POST(request: Request) {
     } else if (action === "add-line") {
       const bomRevisionId = asText(payload, "bomRevisionId"); const itemName = asText(payload, "itemName");
       if (!bomRevisionId || !itemName) return Response.json({ error: "نسخه BOM و شرح قلم الزامی است." }, { status: 400 });
-      await d1.prepare("INSERT INTO bom_lines (id, bom_revision_id, section, item_name, item_code, quantity, unit, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(`LINE-${crypto.randomUUID().slice(0, 8)}`, bomRevisionId, asText(payload, "section"), itemName, asText(payload, "itemCode"), asText(payload, "quantity"), asText(payload, "unit"), asText(payload, "notes")).run();
+      await d1.prepare("INSERT INTO bom_lines (id, bom_revision_id, section, item_name, item_code, catalog_item_id, quantity, unit, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(`LINE-${crypto.randomUUID().slice(0, 8)}`, bomRevisionId, asText(payload, "section"), itemName, asText(payload, "itemCode"), asText(payload, "catalogItemId"), asText(payload, "quantity"), asText(payload, "unit"), asText(payload, "notes")).run();
     } else if (action === "update-line") {
       const lineId = asText(payload, "lineId"); const itemName = asText(payload, "itemName");
       if (!lineId || !itemName) return Response.json({ error: "شرح قلم الزامی است." }, { status: 400 });
-      await d1.prepare("UPDATE bom_lines SET section = ?, item_name = ?, item_code = ?, quantity = ?, unit = ?, notes = ? WHERE id = ?").bind(asText(payload, "section"), itemName, asText(payload, "itemCode"), asText(payload, "quantity"), asText(payload, "unit"), asText(payload, "notes"), lineId).run();
+      await d1.prepare("UPDATE bom_lines SET section = ?, item_name = ?, item_code = ?, catalog_item_id = ?, quantity = ?, unit = ?, notes = ? WHERE id = ?").bind(asText(payload, "section"), itemName, asText(payload, "itemCode"), asText(payload, "catalogItemId"), asText(payload, "quantity"), asText(payload, "unit"), asText(payload, "notes"), lineId).run();
     } else if (action === "delete-line") {
       const lineId = asText(payload, "lineId"); if (!lineId) return Response.json({ error: "ردیف BOM مشخص نیست." }, { status: 400 });
       await d1.prepare("DELETE FROM bom_lines WHERE id = ?").bind(lineId).run();

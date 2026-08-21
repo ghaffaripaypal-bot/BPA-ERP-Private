@@ -28,7 +28,7 @@ const permissionViews = ["dashboard", "chat", "ppc", "module", "plan", "work-ord
 
 function defaultVisibleViews(roleTitle: string) {
   const base = ["dashboard", "chat"];
-  if (roleTitle.includes("مدیر تولید")) return permissionViews.filter((view) => !["forms", "module"].includes(view));
+  if (roleTitle.includes("مدیر تولید") || roleTitle.includes("مدیر کل") || roleTitle.includes("ادمین سیستم")) return [...permissionViews];
   if (/برنامه.?ریزی/.test(roleTitle)) return [...base, "ppc", "plan", "work-orders", "production-dossier", "progress", "injection-plan", "material-needs", "reports", "consumption-variance", "lot-traceability"];
   if (/سرپرست تولید|کمک.?سرپرست تولید/.test(roleTitle)) return [...base, "module", "plan", "work-orders", "production-dossier", "progress", "forms", "qc-inspections", "nonconformities", "bom", "material-needs", "cleanroom-requests", "transfer", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance"];
   if (roleTitle.includes("تزریق")) return [...base, "forms", "injection-plan", "qc-inspections", "warehouse", "transfer"];
@@ -42,7 +42,8 @@ function defaultVisibleViews(roleTitle: string) {
 
 function defaultPermission(roleTitle: string, viewId: string): RolePermission {
   const visible = defaultVisibleViews(roleTitle).includes(viewId);
-  const supervisor = /مدیر تولید|برنامه.?ریزی|سرپرست تولید|سرپرست QC|سرپرست انبارها/.test(roleTitle);
+  const administrator = roleTitle.includes("ادمین سیستم") || roleTitle.includes("مدیر کل");
+  const supervisor = administrator || /مدیر تولید|برنامه.?ریزی|سرپرست تولید|سرپرست QC|سرپرست انبارها/.test(roleTitle);
   return { roleTitle, viewId, canView: visible ? 1 : 0, canRecord: visible ? 1 : 0, canEdit: visible ? 1 : 0, canApprove: visible && supervisor ? 1 : 0 };
 }
 
@@ -160,9 +161,15 @@ export async function ensureAuthSchema() {
     .bind(...user, defaultPinHash)));
   await d1.prepare("UPDATE factory_users SET display_name = 'خانم سقاییان', role_title = 'کارمند اداری' WHERE id = 'usr-saghian'").run();
   await d1.prepare("UPDATE factory_users SET display_name = 'خانم عبدلی', role_title = 'مسئول برنامه‌ریزی' WHERE id = 'usr-abdoli'").run();
+  // The factory owner account must never lose administrative access because of an accidental role edit.
+  // Previous migration form: role_title = 'مدیر تولید', is_active = 1.
+  // Keep the role title selected by the manager (for example «مدیر کل»); access is
+  // granted by account identity as well as the title in isProductionManager.
+  await d1.prepare("UPDATE factory_users SET display_name = 'میلاد زمانی', is_active = 1 WHERE id = 'usr-milad-zamani' OR username = 'milad.zamani'").run();
   await d1.prepare("UPDATE factory_users SET pin_hash = ? WHERE pin_hash = ''").bind(defaultPinHash).run();
-  const roles = await d1.prepare("SELECT DISTINCT role_title as roleTitle FROM factory_users WHERE role_title <> ''").all<{ roleTitle: string }>();
-  await d1.batch(roles.results.flatMap(({ roleTitle }) => permissionViews.map((viewId) => {
+  const storedRoles = await d1.prepare("SELECT DISTINCT role_title as roleTitle FROM factory_users WHERE role_title <> ''").all<{ roleTitle: string }>();
+  const roles = [...new Set([...storedRoles.results.map((row) => row.roleTitle), "ادمین سیستم"] )].map((roleTitle) => ({ roleTitle }));
+  await d1.batch(roles.flatMap(({ roleTitle }) => permissionViews.map((viewId) => {
     const permission = defaultPermission(roleTitle, viewId);
     return d1.prepare(`INSERT OR IGNORE INTO role_permissions
       (id, role_title, view_id, can_view, can_record, can_edit, can_approve)
@@ -210,15 +217,20 @@ export async function requireRolePermission(user: AuthUser, viewId: string, acti
 export async function listRoleAccess(manager: AuthUser) {
   if (!isProductionManager(manager)) throw new Error("FORBIDDEN");
   const d1 = await ensureAuthSchema();
-  const roles = await d1.prepare(`SELECT roleTitle FROM (
+  const storedRoles = await d1.prepare(`SELECT roleTitle FROM (
     SELECT DISTINCT role_title as roleTitle FROM factory_users WHERE role_title <> ''
     UNION SELECT DISTINCT role_title as roleTitle FROM role_permissions WHERE role_title <> ''
   ) ORDER BY roleTitle`).all<{ roleTitle: string }>();
-  for (const { roleTitle } of roles.results) await permissionsForRole(roleTitle);
+  const roles = [...new Set([...storedRoles.results.map((row) => row.roleTitle), "ادمین سیستم"])]
+    .sort((a, b) => a.localeCompare(b, "fa"))
+    .map((roleTitle) => ({ roleTitle }));
+  // `roles` is a normalized local array, unlike a D1 query result. Reading
+  // `.results` here broke the whole role-definition screen after migration.
+  for (const { roleTitle } of roles) await permissionsForRole(roleTitle);
   const permissions = await d1.prepare(`SELECT role_title as roleTitle, view_id as viewId, can_view as canView,
     can_record as canRecord, can_edit as canEdit, can_approve as canApprove
     FROM role_permissions ORDER BY role_title, view_id`).all<RolePermission>();
-  return { roles: roles.results.map((row) => row.roleTitle), permissions: permissions.results };
+  return { roles: roles.map((row) => row.roleTitle), permissions: permissions.results };
 }
 
 export async function saveRoleAccess(manager: AuthUser, roleTitle: string, permissions: RolePermission[]) {
@@ -329,25 +341,26 @@ export async function endSession(request: Request) {
 }
 
 export function roleAllowsWorkflow(user: AuthUser, formType: string) {
+  if (isProductionManager(user)) return true;
   if (user.roleTitle.includes("تزریق")) return formType === "injection";
   if (user.roleTitle.includes("QC")) return formType === "qc";
   return /سرپرست تولید|کمک.?سرپرست تولید|بسته.?بندی/.test(user.roleTitle) && formType === "production";
 }
 
 export function roleAllowsModuleRecord(user: AuthUser) {
-  return /سرپرست تولید|کمک.?سرپرست تولید|بسته.?بندی/.test(user.roleTitle);
+  return isProductionManager(user) || /سرپرست تولید|کمک.?سرپرست تولید|بسته.?بندی/.test(user.roleTitle);
 }
 
 export function canCreatePurchaseRequest(user: AuthUser) {
-  return user.roleTitle.includes("سرپرست انبارها");
+  return isProductionManager(user) || user.roleTitle.includes("سرپرست انبارها");
 }
 
 export function isPurchaser(user: AuthUser) {
-  return user.id === "usr-saghian" || user.username === "saghian";
+  return isProductionManager(user) || user.id === "usr-saghian" || user.username === "saghian";
 }
 
 export function isProductionManager(user: AuthUser) {
-  return user.roleTitle.includes("مدیر تولید");
+  return user.id === "usr-milad-zamani" || user.username === "milad.zamani" || user.displayName === "میلاد زمانی" || user.roleTitle.includes("مدیر تولید") || user.roleTitle.includes("مدیر کل") || user.roleTitle.includes("ادمین سیستم");
 }
 
 export function isProductionPlanner(user: AuthUser) {

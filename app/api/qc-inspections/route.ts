@@ -261,7 +261,9 @@ async function ensureSchema() {
   ] as const;
   const missingInspectionAdditions = inspectionAdditions.filter(([name]) => !inspectionColumns.results.some((column) => column.name === name));
   if (missingInspectionAdditions.length) await d1.batch(missingInspectionAdditions.map(([, sql]) => d1.prepare(sql)));
-  const seedKey = "qc-form-seeds-fr01-fr02-v1";
+  // v2 re-runs INSERT OR IGNORE for the 84 part-specific incoming templates and
+  // the module-specific in-process templates. Existing forms and records remain untouched.
+  const seedKey = "qc-form-seeds-fr01-fr02-v2";
   const seeded = await d1.prepare("SELECT seed_key FROM qc_seed_versions WHERE seed_key = ?").bind(seedKey).first();
   if (!seeded) {
     const seedStatements: D1PreparedStatement[] = [];

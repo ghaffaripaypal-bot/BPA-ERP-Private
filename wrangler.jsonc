@@ -26,6 +26,7 @@
     }
   ],
   "vars": {
+    "IP_PANEL_PATTERN_CODE": "drge7laoxgzzm2e",
     "IP_PANEL_PURCHASE_MANAGER_PATTERN": "k51vi7wwib03if6",
     "IP_PANEL_PURCHASE_BUYER_PATTERN": "28a32lbyedw5aba"
   }

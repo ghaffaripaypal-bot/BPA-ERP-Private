@@ -1,6 +1,6 @@
 import { getD1 } from "../../../db";
 import { writeAudit } from "../../../db/audit";
-import { AuthUser, requireSessionUser } from "../../../db/auth";
+import { AuthUser, isProductionManager, requireSessionUser } from "../../../db/auth";
 
 const selectWarehouses = `SELECT id, code, name, warehouse_type as warehouseType,
   keeper_user_id as keeperUserId, keeper_name as keeperName, is_active as isActive,
@@ -31,7 +31,7 @@ const defaultWarehouses = [
 ] as const;
 
 function isWarehouseManager(user: AuthUser) {
-  return user.roleTitle.includes("مدیر تولید") || user.roleTitle.includes("سرپرست انبارها");
+  return isProductionManager(user) || user.roleTitle.includes("سرپرست انبارها");
 }
 
 async function ensureSchema() {
@@ -116,6 +116,13 @@ async function ensureSchema() {
       .bind(`CAT-${crypto.randomUUID().slice(0, 10)}`, `ITM-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, row.name, row.category, row.unit || "عدد", row.barcode || "")));
     await d1.prepare(`UPDATE inventory_items SET catalog_item_id = COALESCE((SELECT c.id FROM inventory_catalog c WHERE c.name = inventory_items.item_name LIMIT 1), '') WHERE catalog_item_id = ''`).run();
   }
+  // Older Excel imports stored the real AnbarOnline item code in `barcode` and
+  // temporarily generated an ITM code for the central catalog.  The imported
+  // business code is authoritative, so restore it without touching any stock,
+  // Lot, movement, or catalog id relationship.
+  await d1.prepare(`UPDATE inventory_catalog AS target SET code = target.barcode, updated_at = CURRENT_TIMESTAMP
+    WHERE target.code LIKE 'ITM-%' AND target.barcode <> ''
+      AND NOT EXISTS (SELECT 1 FROM inventory_catalog AS other WHERE other.code = target.barcode AND other.id <> target.id)`).run();
   return d1;
 }
 
@@ -174,6 +181,29 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     const d1 = await ensureSchema();
+    const url = new URL(request.url);
+    const catalogItemId = url.searchParams.get("catalogItemId") || "";
+    const warehouseId = url.searchParams.get("warehouseId") || "";
+    if (catalogItemId) {
+      const ownAccess = await accessFor(d1, user);
+      const warehouse = warehouseId ? await d1.prepare("SELECT id, keeper_user_id as keeperUserId FROM warehouses WHERE id = ?").bind(warehouseId).first<{ id: string; keeperUserId: string }>() : null;
+      const permitted = isWarehouseManager(user) || !warehouseId || warehouse?.keeperUserId === user.id || ownAccess.some((row) => row.warehouseId === warehouseId && Number(row.canView));
+      if (!permitted) return Response.json({ error: "برای مشاهده کاردکس این انبار دسترسی ندارید." }, { status: 403 });
+      const catalogItem = await d1.prepare("SELECT id, code, name, base_unit as baseUnit FROM inventory_catalog WHERE id = ?").bind(catalogItemId).first();
+      if (!catalogItem) return Response.json({ error: "کالای مرکزی پیدا نشد." }, { status: 404 });
+      const rows = await d1.prepare(`${selectMovements} JOIN inventory_items i ON i.id = m.item_id
+        WHERE i.catalog_item_id = ? AND (? = '' OR m.warehouse_id = ?)
+        ORDER BY m.created_at ASC, m.id ASC`).bind(catalogItemId, warehouseId, warehouseId).all<Record<string, unknown>>();
+      let runningBalance = 0; let totalIn = 0; let totalOut = 0;
+      const entries = rows.results.map((row) => {
+        const outgoing = row.movementType === "out" || row.movementType === "count_adjustment_out";
+        const quantity = Number(row.quantity || 0); if (outgoing) totalOut += quantity; else totalIn += quantity;
+        runningBalance += outgoing ? -quantity : quantity;
+        return { ...row, incomingQty: outgoing ? 0 : quantity, outgoingQty: outgoing ? quantity : 0, runningBalance };
+      }).reverse();
+      const balance = await d1.prepare("SELECT COALESCE(SUM(current_qty), 0) as balance FROM inventory_items WHERE catalog_item_id = ? AND (? = '' OR warehouse_id = ?)").bind(catalogItemId, warehouseId, warehouseId).first<{ balance: number }>();
+      return Response.json({ cardex: { catalogItem, warehouseId, totalIn, totalOut, balance: Number(balance?.balance || 0), entries } });
+    }
     const data = await readData(d1, user);
     const ownAccess = await accessFor(d1, user);
     const canMove = isWarehouseManager(user) || ownAccess.some((access) => Number(access.canRecord) || Number(access.canEdit));
@@ -254,9 +284,10 @@ export async function POST(request: Request) {
 
     if (action === "set-reorder") {
       if (!isWarehouseManager(user)) return Response.json({ error: "تنظیم حداقل موجودی و مقدار سفارش فقط برای مدیر تولید و سرپرست انبارها فعال است." }, { status: 403 });
-      const itemId = text(payload, "itemId"); const minQty = amount(payload, "minQty"); const reorderQty = amount(payload, "reorderQty");
+      const itemId = text(payload, "itemId"); const catalogItemId = text(payload, "catalogItemId"); const warehouseId = text(payload, "warehouseId"); const minQty = amount(payload, "minQty"); const reorderQty = amount(payload, "reorderQty");
       if (!itemId || minQty < 0 || reorderQty < 0) return Response.json({ error: "قلم و مقادیر معتبر را وارد کنید." }, { status: 400 });
-      await d1.prepare("UPDATE inventory_items SET min_qty = ?, reorder_qty = ? WHERE id = ?").bind(minQty, reorderQty, itemId).run();
+      if (catalogItemId && warehouseId) await d1.prepare("UPDATE inventory_items SET min_qty = ?, reorder_qty = ? WHERE warehouse_id = ? AND catalog_item_id = ?").bind(minQty, reorderQty, warehouseId, catalogItemId).run();
+      else await d1.prepare("UPDATE inventory_items SET min_qty = ?, reorder_qty = ? WHERE id = ?").bind(minQty, reorderQty, itemId).run();
       await writeAudit(user, { area: "inventory", action, entityType: "inventory_item", entityId: itemId, summary: "حداقل موجودی و مقدار سفارش تغییر کرد", after: { minQty, reorderQty } });
       return Response.json(await readData(d1, user));
     }
@@ -268,8 +299,9 @@ export async function POST(request: Request) {
       let itemName = text(payload, "itemName");
       let unit = text(payload, "unit") || "عدد";
       const requestedItemId = text(payload, "itemId");
+      const requestedCatalogItemId = text(payload, "catalogItemId");
       const date = text(payload, "movementDate");
-      if (!warehouseId || !["in", "out", "return"].includes(movementType) || !qty || qty <= 0 || (!itemName && !requestedItemId) || !date) {
+      if (!warehouseId || !["in", "out", "return"].includes(movementType) || !qty || qty <= 0 || (!itemName && !requestedItemId && !requestedCatalogItemId) || !date) {
         return Response.json({ error: "نوع گردش، انبار، کالا، مقدار و تاریخ الزامی است." }, { status: 400 });
       }
       const warehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE id = ? AND is_active = 1").bind(warehouseId).first<{ id: string; keeperUserId: string; keeperName: string }>();
@@ -278,9 +310,13 @@ export async function POST(request: Request) {
       const access = ownAccess.find((item) => item.warehouseId === warehouseId);
       if (!isWarehouseManager(user) && warehouse.keeperUserId !== user.id && !Number(access?.canRecord) && !Number(access?.canEdit)) return Response.json({ error: "برای ثبت گردش در این انبار دسترسی ندارید." }, { status: 403 });
       let lot = text(payload, "lotNumber");
+      const requestedCatalog = requestedCatalogItemId ? await d1.prepare("SELECT id, name, category, base_unit as baseUnit FROM inventory_catalog WHERE id = ? AND is_active = 1").bind(requestedCatalogItemId).first<{ id: string; name: string; category: string; baseUnit: string }>() : null;
+      if (requestedCatalog) { itemName = requestedCatalog.name; unit = requestedCatalog.baseUnit; }
       let item = requestedItemId
         ? await d1.prepare(`${selectItems} WHERE id = ? AND warehouse_id = ? LIMIT 1`).bind(requestedItemId, warehouseId).first<{ id: string; catalogItemId: string; itemName: string; lotNumber: string; currentQty: number; unit: string }>()
-        : await d1.prepare(`${selectItems} WHERE warehouse_id = ? AND item_name = ? AND lot_number = ? LIMIT 1`).bind(warehouseId, itemName, lot).first<{ id: string; catalogItemId: string; itemName: string; lotNumber: string; currentQty: number; unit: string }>();
+        : requestedCatalogItemId
+          ? await d1.prepare(`${selectItems} WHERE warehouse_id = ? AND catalog_item_id = ? AND lot_number = ? AND supplier = ? LIMIT 1`).bind(warehouseId, requestedCatalogItemId, lot, text(payload, "supplier")).first<{ id: string; catalogItemId: string; itemName: string; lotNumber: string; currentQty: number; unit: string }>()
+          : await d1.prepare(`${selectItems} WHERE warehouse_id = ? AND item_name = ? AND lot_number = ? AND supplier = ? LIMIT 1`).bind(warehouseId, itemName, lot, text(payload, "supplier")).first<{ id: string; catalogItemId: string; itemName: string; lotNumber: string; currentQty: number; unit: string }>();
       if (requestedItemId && item) { itemName = item.itemName; lot = item.lotNumber; unit = item.unit; }
       if (movementType === "out") {
         if (!item || Number(item.currentQty) < qty) return Response.json({ error: "موجودی این کالا برای خروج کافی نیست." }, { status: 400 });
@@ -292,15 +328,11 @@ export async function POST(request: Request) {
       }
       if (!item) {
         if (movementType === "out") return Response.json({ error: "کالای انتخاب‌شده در این انبار وجود ندارد." }, { status: 400 });
-        let catalog = await d1.prepare("SELECT id FROM inventory_catalog WHERE name = ? LIMIT 1").bind(itemName).first<{ id: string }>();
-        if (!catalog) {
-          catalog = { id: `CAT-${crypto.randomUUID().slice(0, 10).toUpperCase()}` };
-          await d1.prepare(`INSERT INTO inventory_catalog (id, code, name, category, base_unit, barcode, created_by_user_id, created_by_name)
-            VALUES (?, ?, ?, ?, ?, '', ?, ?)`).bind(catalog.id, `ITM-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, itemName, text(payload, "itemCategory"), unit, user.id, user.displayName).run();
-        }
+        const catalog = requestedCatalog || await d1.prepare("SELECT id, name, category, base_unit as baseUnit FROM inventory_catalog WHERE name = ? AND is_active = 1 LIMIT 1").bind(itemName).first<{ id: string; name: string; category: string; baseUnit: string }>();
+        if (!catalog) return Response.json({ error: "ابتدا کالا را با کد یکتا در شناسنامه مرکزی کالا تعریف کنید." }, { status: 400 });
         const id = `ITEM-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
         await d1.prepare(`INSERT INTO inventory_items (id, warehouse_id, catalog_item_id, item_name, item_category, unit, supplier, lot_number, current_qty, min_qty, last_movement_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)`).bind(id, warehouseId, catalog.id, itemName, text(payload, "itemCategory"), unit, text(payload, "supplier"), lot, date).run();
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)`).bind(id, warehouseId, catalog.id, itemName, catalog.category || text(payload, "itemCategory"), unit, text(payload, "supplier"), lot, date).run();
         item = { id, catalogItemId: catalog.id, itemName, lotNumber: lot, currentQty: 0, unit };
       }
       const requester = await person(d1, text(payload, "requesterUserId"));
@@ -337,23 +369,26 @@ export async function POST(request: Request) {
       if (Number(existing?.total)) return Response.json({ error: "برای این انبار قبلاً موجودی ثبت شده است. برای جلوگیری از دوباره‌کاری، ورودهای بعدی را از فرم «ورود کالا» ثبت کنید." }, { status: 400 });
       const referenceNo = `EXCEL-INITIAL-${Date.now()}`;
       const statements: D1PreparedStatement[] = [];
-      const catalogRows = await d1.prepare("SELECT id, name FROM inventory_catalog").all<{ id: string; name: string }>();
+      const catalogRows = await d1.prepare("SELECT id, name, code FROM inventory_catalog").all<{ id: string; name: string; code: string }>();
       const catalogByName = new Map(catalogRows.results.map((row) => [row.name, row.id]));
+      const catalogByCode = new Map(catalogRows.results.map((row) => [row.code, row.id]));
       let accepted = 0;
       for (const rawRow of rows) {
         const row = rawRow as Record<string, unknown>;
         const itemName = text(row, "itemName");
         const quantity = amount(row, "quantity");
         if (!itemName || quantity < 0) continue;
+        const itemCode = (text(row, "itemCode") || text(row, "barcode")).toUpperCase().replace(/[^A-Z0-9-]/g, "");
+        if (!itemCode) return Response.json({ error: `کد کالای «${itemName}» در فایل وارد نشده است. کد انبار آنلاین را در ستون «کد کالا» انتخاب کنید.` }, { status: 400 });
         const itemId = `ITEM-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
         const unit = text(row, "unit") || "عدد";
         const supplier = text(row, "supplier");
         const lot = text(row, "lotNumber");
-        let catalogItemId = catalogByName.get(itemName);
+        let catalogItemId = catalogByCode.get(itemCode) || catalogByName.get(itemName);
         if (!catalogItemId) {
-          catalogItemId = `CAT-${crypto.randomUUID().slice(0, 10).toUpperCase()}`; catalogByName.set(itemName, catalogItemId);
+          catalogItemId = `CAT-${crypto.randomUUID().slice(0, 10).toUpperCase()}`; catalogByName.set(itemName, catalogItemId); catalogByCode.set(itemCode, catalogItemId);
           statements.push(d1.prepare(`INSERT INTO inventory_catalog (id, code, name, category, base_unit, barcode, created_by_user_id, created_by_name)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(catalogItemId, `ITM-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, itemName, text(row, "itemCategory"), unit, text(row, "barcode"), user.id, user.displayName));
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(catalogItemId, itemCode, itemName, text(row, "itemCategory"), unit, text(row, "barcode"), user.id, user.displayName));
         }
         statements.push(d1.prepare(`INSERT INTO inventory_items (id, warehouse_id, catalog_item_id, item_name, barcode, item_category, unit, supplier, lot_number, current_qty, min_qty, last_movement_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`).bind(itemId, warehouseId, catalogItemId, itemName, text(row, "barcode"), text(row, "itemCategory"), unit, supplier, lot, quantity, movementDate));

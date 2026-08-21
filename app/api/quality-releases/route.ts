@@ -1,5 +1,5 @@
 import { getD1 } from "../../../db";
-import { requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 
 const fields = `SELECT q.id, q.release_no as releaseNo, CASE WHEN q.source_type LIKE 'injection%' THEN 'injection' WHEN q.source_type LIKE 'packaging%' THEN 'packaging' ELSE 'production' END as sourceType, q.source_type as rawSourceType, q.source_record_id as sourceRecordId,
   q.target_warehouse_id as targetWarehouseId, q.item_name as itemName, q.unit, q.quantity, q.lot_number as lotNumber,
@@ -53,7 +53,7 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     const d1 = await ensureSchema();
     const result = await d1.prepare(`${fields} ORDER BY q.created_at DESC LIMIT 250`).all();
-    const canSeeAll = user.roleTitle.includes("مدیر تولید") || user.roleTitle.includes("QC") || user.roleTitle.includes("سرپرست انبارها");
+    const canSeeAll = isProductionManager(user) || user.roleTitle.includes("QC") || user.roleTitle.includes("سرپرست انبارها");
     const releases = canSeeAll ? result.results : (result.results as Array<{ targetKeeperUserId: string; createdByUserId: string }>).filter((row) => row.targetKeeperUserId === user.id || row.createdByUserId === user.id);
     return Response.json({ releases });
   } catch (error) {

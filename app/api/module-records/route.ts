@@ -146,8 +146,11 @@ export async function POST(request: Request) {
     if (!text("productName") || !text("moduleName") || !text("operatorName") || totalCount <= 0) {
       return Response.json({ error: "محصول، نام ماژول، اپراتور و تعداد کل الزامی است." }, { status: 400 });
     }
-    if (healthyCount + repairPendingCount + repairedCount + scrapCount !== totalCount) {
-      return Response.json({ error: "جمع سالم، نیازمند تعمیر، تعمیری اصلاح‌شده و ضایعات باید با تعداد کل برابر باشد." }, { status: 400 });
+    if (healthyCount + repairPendingCount + scrapCount !== totalCount) {
+      return Response.json({ error: "جمع سالم، نیازمند تعمیر و ضایعات باید با تعداد کل برابر باشد؛ تعمیری اصلاح‌شده زیرمجموعه سالم است." }, { status: 400 });
+    }
+    if (repairedCount > healthyCount) {
+      return Response.json({ error: "تعداد تعمیری اصلاح‌شده نمی‌تواند بیشتر از تعداد سالم باشد." }, { status: 400 });
     }
     if (!startTime || !endTime || actualMinutes <= 0) {
       return Response.json({ error: "ساعت شروع، پایان و مدت توقف باید کارکرد مفید بیشتر از صفر ایجاد کنند." }, { status: 400 });

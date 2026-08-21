@@ -44,6 +44,26 @@ const selectFields = `SELECT id, plan_code as planCode, plan_batch_code as planB
   created_by_user_id as createdByUserId, created_by_name as createdByName,
   created_at as createdAt FROM production_plans`;
 
+const jalaliMonthNumbers: Record<string, string> = {
+  "فروردین": "01", "اردیبهشت": "02", "خرداد": "03", "تیر": "04", "مرداد": "05", "شهریور": "06",
+  "مهر": "07", "آبان": "08", "آذر": "09", "دی": "10", "بهمن": "11", "اسفند": "12",
+};
+
+function latinDigits(value: string) {
+  return value
+    .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
+    .replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)));
+}
+
+/** کد ماهانه: AP + دو رقم سال شمسی + دو رقم ماه شمسی (نمونه: شهریور ۱۴۰۵ = AP0506). */
+function monthlyPlanCode(planMonth: string) {
+  const normalized = latinDigits(planMonth);
+  const year = normalized.match(/1[34]\d{2}/)?.[0];
+  const monthName = Object.keys(jalaliMonthNumbers).find((month) => normalized.includes(month));
+  if (!year || !monthName) throw new Error("ماه و سال برنامه شمسی معتبر نیست.");
+  return `AP${year.slice(-2)}${jalaliMonthNumbers[monthName]}`;
+}
+
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
@@ -100,7 +120,9 @@ export async function POST(request: Request) {
     if (payload.action === "create-batch") {
       if (!text("planMonth") || !text("startDate") || !text("dueDate") || !lines.length) return Response.json({ error: "ماه، بازه تاریخ و حداقل یک محصول الزامی است." }, { status: 400 });
       if (text("dueDate") < text("startDate")) return Response.json({ error: "تاریخ پایان نمی‌تواند قبل از تاریخ شروع باشد." }, { status: 400 });
-      const batchCode = `PP-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
+      const batchCode = monthlyPlanCode(text("planMonth"));
+      const existingBatch = await d1.prepare("SELECT id FROM production_plans WHERE plan_batch_code = ? LIMIT 1").bind(batchCode).first<{ id: string }>();
+      if (existingBatch) return Response.json({ error: `برنامه ماهانه ${batchCode} قبلاً ثبت شده است؛ برای ادامه، ردیف‌های آن را ویرایش یا مهلت برنامه را تمدید کنید.` }, { status: 409 });
       const preparedLines = lines.map((line) => ({
         productName: String(line.productName ?? "").trim(),
         targetCount: Math.max(0, Math.trunc(Number(line.targetCount) || 0)),
@@ -135,13 +157,17 @@ export async function POST(request: Request) {
     }
 
     const id = `PLAN-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
-    const planCode = `PP-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
+    const batchCode = monthlyPlanCode(text("planMonth"));
+    const existingBatch = await d1.prepare("SELECT id FROM production_plans WHERE plan_batch_code = ? LIMIT 1").bind(batchCode).first<{ id: string }>();
+    if (existingBatch) return Response.json({ error: `برنامه ماهانه ${batchCode} قبلاً ثبت شده است؛ برای ادامه، ردیف‌های آن را ویرایش یا مهلت برنامه را تمدید کنید.` }, { status: 409 });
+    const planCode = `${batchCode}-01`;
     await d1.prepare(`INSERT INTO production_plans (
       id, plan_code, plan_batch_code, plan_month, product_name, bom_revision_id, bom_revision_no, target_count, start_date, due_date,
       lot_number, priority, status, notes, created_by_user_id, created_by_name
-    ) VALUES (?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`).bind(
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`).bind(
       id,
       planCode,
+      batchCode,
       text("planMonth"),
       text("productName"),
       bomRevisionId,

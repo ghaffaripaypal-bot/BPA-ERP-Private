@@ -4,6 +4,7 @@ import { isProductionPlanner, requireRolePermission, requireSessionUser } from "
 const fields = `SELECT id, order_code as orderCode, plan_id as planId, plan_code as planCode,
   product_name as productName, bom_revision_id as bomRevisionId, bom_revision_no as bomRevisionNo,
   work_date as workDate, target_count as targetCount, responsible_name as responsibleName,
+  completed_date as completedDate, completed_by_name as completedByName, closed_at as closedAt,
   status, notes, created_by_user_id as createdByUserId, created_by_name as createdByName,
   created_at as createdAt FROM production_orders`;
 
@@ -27,6 +28,7 @@ async function ensureSchema() {
       plan_code TEXT NOT NULL, product_name TEXT NOT NULL, bom_revision_id TEXT NOT NULL,
       bom_revision_no INTEGER NOT NULL, work_date TEXT NOT NULL, target_count INTEGER NOT NULL,
       responsible_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'released', notes TEXT NOT NULL DEFAULT '',
+      completed_date TEXT NOT NULL DEFAULT '', completed_by_name TEXT NOT NULL DEFAULT '', closed_at TEXT NOT NULL DEFAULT '',
       created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`),
@@ -36,6 +38,11 @@ async function ensureSchema() {
       title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', target_view TEXT NOT NULL DEFAULT 'dashboard',
       is_read INTEGER NOT NULL DEFAULT 0, read_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
   ]);
+  const columns = await d1.prepare("PRAGMA table_info(production_orders)").all<{ name: string }>();
+  const existing = new Set(columns.results.map((column) => column.name));
+  if (!existing.has("completed_date")) await d1.prepare("ALTER TABLE production_orders ADD COLUMN completed_date TEXT NOT NULL DEFAULT ''").run();
+  if (!existing.has("completed_by_name")) await d1.prepare("ALTER TABLE production_orders ADD COLUMN completed_by_name TEXT NOT NULL DEFAULT ''").run();
+  if (!existing.has("closed_at")) await d1.prepare("ALTER TABLE production_orders ADD COLUMN closed_at TEXT NOT NULL DEFAULT ''").run();
   return d1;
 }
 
@@ -44,7 +51,9 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     if (!isProductionPlanner(user) && !canExecuteOrders(user.roleTitle)) return Response.json({ error: "مشاهده دستورهای تولید برای نقش شما فعال نیست." }, { status: 403 });
     const d1 = await ensureSchema();
-    const orders = await d1.prepare(`${fields} ORDER BY work_date DESC, created_at DESC LIMIT 300`).all();
+    const orders = isProductionPlanner(user)
+      ? await d1.prepare(`${fields} ORDER BY work_date DESC, created_at DESC LIMIT 300`).all()
+      : await d1.prepare(`${fields} WHERE responsible_name = ? AND status = 'released' ORDER BY work_date DESC, created_at DESC LIMIT 300`).bind(user.displayName).all();
     return Response.json({ orders: orders.results });
   } catch (error) {
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
@@ -55,16 +64,22 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    await requireRolePermission(user, "work-orders", "record");
     const payload = await request.json() as Record<string, unknown>;
     const d1 = await ensureSchema();
     const action = String(payload.action ?? "create");
     if (action === "close") {
       if (!isProductionPlanner(user) && !canExecuteOrders(user.roleTitle)) return Response.json({ error: "بستن دستور تولید برای نقش شما مجاز نیست." }, { status: 403 });
       const id = String(payload.id ?? "").trim();
-      await d1.prepare("UPDATE production_orders SET status = 'closed' WHERE id = ? AND status = 'released'").bind(id).run();
+      const completedDate = String(payload.completedDate ?? "").trim();
+      if (!id || !completedDate) return Response.json({ error: "تاریخ انجام واقعی الزامی است." }, { status: 400 });
+      const order = await d1.prepare("SELECT responsible_name as responsibleName FROM production_orders WHERE id = ? AND status = 'released'").bind(id).first<{ responsibleName: string }>();
+      if (!order) return Response.json({ error: "ابلاغ باز پیدا نشد." }, { status: 404 });
+      if (!isProductionPlanner(user) && order.responsibleName !== user.displayName) return Response.json({ error: "فقط مجری همان ابلاغ می‌تواند انجام آن را ثبت کند." }, { status: 403 });
+      await d1.prepare("UPDATE production_orders SET status = 'closed', completed_date = ?, completed_by_name = ?, closed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'released'")
+        .bind(completedDate, user.displayName, id).run();
       return Response.json({ ok: true });
     }
+    await requireRolePermission(user, "work-orders", "record");
     if (!isProductionPlanner(user)) return Response.json({ error: "خردکردن برنامه و صدور دستور فقط برای مسئول برنامه‌ریزی PPC فعال است." }, { status: 403 });
     const planId = String(payload.planId ?? "").trim();
     const bomRevisionId = String(payload.bomRevisionId ?? "").trim();

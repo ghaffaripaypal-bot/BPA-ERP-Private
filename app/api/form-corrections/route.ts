@@ -1,5 +1,5 @@
 import { getD1 } from "../../../db";
-import { canViewManagementReports, requireSessionUser } from "../../../db/auth";
+import { canViewManagementReports, isProductionManager, requireSessionUser } from "../../../db/auth";
 
 const allowedSourceTypes = new Set(["module", "workflow"]);
 const asText = (payload: Record<string, unknown>, key: string) => String(payload[key] ?? "").trim();
@@ -34,7 +34,7 @@ export async function POST(request: Request) {
     const table = sourceType === "module" ? "module_records" : "workflow_records";
     const original = await d1.prepare(`SELECT created_by_user_id as createdByUserId FROM ${table} WHERE id = ?`).bind(sourceId).first<{ createdByUserId: string }>();
     if (!original) return Response.json({ error: "فرم مرجع پیدا نشد." }, { status: 404 });
-    const isManager = user.roleTitle.includes("مدیر تولید");
+    const isManager = isProductionManager(user);
     if (!isManager && original.createdByUserId !== user.id) return Response.json({ error: "فقط ثبت‌کننده فرم یا مدیر تولید می‌تواند اصلاحیه ثبت کند." }, { status: 403 });
     const correctionData = typeof payload.correctionData === "object" && payload.correctionData ? JSON.stringify(payload.correctionData) : "{}";
     await d1.prepare("INSERT INTO form_corrections (id, source_type, source_id, reason, correction_data, created_by_user_id, created_by_name) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(`COR-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`, sourceType, sourceId, reason, correctionData, user.id, user.displayName).run();

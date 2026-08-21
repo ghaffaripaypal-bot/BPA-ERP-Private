@@ -1,5 +1,5 @@
 import { getD1 } from "../../../db";
-import { requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { writeAudit } from "../../../db/audit";
 
 const selectFields = `SELECT id, week_label as weekLabel, plan_id as planId, product_name as productName,
@@ -44,7 +44,7 @@ async function ensureSchema() {
   return d1;
 }
 
-const canAnnounce = (user: { id: string; roleTitle: string }) => user.roleTitle.includes("مدیر تولید") || user.id === "usr-vahedi";
+const canAnnounce = (user: { id: string; username: string; displayName: string; roleTitle: string }) => isProductionManager(user) || user.id === "usr-vahedi";
 
 export async function GET(request: Request) {
   try { const user = await requireSessionUser(request); if (!canAnnounce(user) && !user.roleTitle.includes("تزریق")) return Response.json({ error: "مشاهده برنامه هفتگی تزریق برای نقش شما فعال نیست." }, { status: 403 }); const d1 = await ensureSchema(); const plans = await d1.prepare(`${selectFields} ORDER BY created_at DESC LIMIT 150`).all(); return Response.json({ plans: plans.results }); }
@@ -68,7 +68,7 @@ export async function POST(request: Request) {
       const id = text("id");
       const before = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first<Record<string, unknown>>();
       if (!before) return Response.json({ error: "ردیف برنامه تزریق پیدا نشد." }, { status: 404 });
-      if (!user.roleTitle.includes("مدیر تولید") && String(before.announcedByUserId) !== user.id) return Response.json({ error: "فقط ثبت‌کننده یا مدیر تولید می‌تواند این ردیف را اصلاح کند." }, { status: 403 });
+      if (!isProductionManager(user) && String(before.announcedByUserId) !== user.id) return Response.json({ error: "فقط ثبت‌کننده یا مدیر تولید می‌تواند این ردیف را اصلاح کند." }, { status: 403 });
       if (!text("editComment")) return Response.json({ error: "علت ویرایش برای ثبت در سابقه الزامی است." }, { status: 400 });
       await d1.prepare(`UPDATE injection_weekly_plans SET week_label = ?, product_name = ?, target_count = ?, machine_code = ?, replacement_mold_code = ?, mold_code = ?, part_name = ?, start_date = ?, end_date = ?, material_name = ?, color_name = ?, protocol_notes = ?, notes = ?, updated_by_name = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
         .bind(text("weekLabel"), text("productName"), targetCount, text("machineCode"), text("replacementMoldCode"), text("moldCode"), text("partName"), text("startDate"), text("endDate"), text("materialName"), text("colorName"), text("protocolNotes"), text("notes"), user.displayName, id).run();

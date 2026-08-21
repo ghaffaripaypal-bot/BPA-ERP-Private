@@ -2,6 +2,7 @@
 
 # dependencies
 /node_modules
+/scripts/node_modules/
 /.pnp
 .pnp.*
 .yarn/*
@@ -39,3 +40,18 @@ yarn-error.log*
 /outputs/
 /work/
 /tmp/
+
+# Local deployment packages, inspection folders, and generated output
+/.site-package-*/
+/.tmp-*/
+/.wrangler-upload-fixed/
+/output/
+/*.tgz
+/*.tsbuildinfo
+
+# Never commit production relay credentials or local Cloudflare/Wrangler state
+/deployment/iran-sms-relay/relay-config.php
+/.dev.vars
+/.env
+/.env.*
+!/.env.example

@@ -3,6 +3,15 @@ declare(strict_types=1);
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
+header('Access-Control-Allow-Origin: https://kavkanabadi.site');
+header('Access-Control-Allow-Methods: POST, OPTIONS');
+header('Access-Control-Allow-Headers: Content-Type, X-BPA-Timestamp, X-BPA-Signature');
+header('Vary: Origin');
+
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    http_response_code(204);
+    exit;
+}
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
@@ -47,9 +56,25 @@ $mobile = preg_replace('/\D+/', '', (string) $payload['mobile']);
 if (str_starts_with($mobile, '0')) $mobile = '98' . substr($mobile, 1);
 if (!str_starts_with($mobile, '98')) $mobile = '98' . $mobile;
 $receiver = '+' . $mobile;
-$code = preg_replace('/\D+/', '', (string) $payload['code']);
+$event = trim((string) ($payload['event'] ?? 'pin_recovery'));
+$value = trim((string) $payload['code']);
+$providedParams = is_array($payload['params'] ?? null) ? $payload['params'] : [];
+$params = ['code' => $value];
+foreach ($providedParams as $key => $paramValue) {
+    if (is_string($key) && preg_match('/^[A-Za-z][A-Za-z0-9_]{0,40}$/', $key) && is_scalar($paramValue)) {
+        $params[$key] = mb_substr(trim((string) $paramValue), 0, 140);
+    }
+}
+$patternMap = [
+    'pin_recovery' => (string) $config['pattern_code'],
+    'purchase_created' => (string) ($config['purchase_manager_pattern'] ?? 'k51vi7wwib03if6'),
+    'purchase_approved' => (string) ($config['purchase_buyer_pattern'] ?? '28a32lbyedw5aba'),
+];
+$patternKey = str_starts_with($event, 'purchase_created') ? 'purchase_created'
+    : (str_starts_with($event, 'purchase_approved') ? 'purchase_approved' : 'pin_recovery');
+$patternCode = $patternMap[$patternKey];
 
-if (!preg_match('/^\+989\d{9}$/', $receiver) || !preg_match('/^\d{6}$/', $code)) {
+if (!preg_match('/^\+989\d{9}$/', $receiver) || !preg_match('/^\d{6}$/', $value)) {
     http_response_code(422);
     echo json_encode(['ok' => false, 'error' => 'INVALID_RECIPIENT_OR_CODE']);
     exit;
@@ -58,9 +83,9 @@ if (!preg_match('/^\+989\d{9}$/', $receiver) || !preg_match('/^\d{6}$/', $code))
 $body = json_encode([
     'sending_type' => 'pattern',
     'from_number' => (string) $config['sender'],
-    'code' => (string) $config['pattern_code'],
+    'code' => $patternCode,
     'recipients' => [$receiver],
-    'params' => ['code' => $code],
+    'params' => $params,
 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
 $ch = curl_init('https://edge.ippanel.com/v1/api/send');
@@ -82,9 +107,12 @@ curl_close($ch);
 
 if ($providerStatus < 200 || $providerStatus >= 300) {
     error_log('BPA_SMS_RELAY_FAILED status=' . $providerStatus . ' curl=' . $curlError);
-    http_response_code(502);
-    echo json_encode(['ok' => false, 'error' => 'PROVIDER_FAILED', 'status' => $providerStatus]);
+    if ($providerStatus === 429) header('Retry-After: 60');
+    http_response_code($providerStatus === 429 ? 429 : 502);
+    // Return enough of the provider validation detail for the ERP operator to
+    // correct an unapproved pattern or a mismatched variable in IPPanel.
+    echo json_encode(['ok' => false, 'error' => 'PROVIDER_FAILED', 'status' => $providerStatus, 'detail' => mb_substr((string) $providerBody, 0, 1000)]);
     exit;
 }
 
-echo json_encode(['ok' => true]);
+echo json_encode(['ok' => true, 'pattern' => $patternKey]);
