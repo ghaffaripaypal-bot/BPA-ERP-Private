@@ -57,6 +57,13 @@ async function ensureSchema() {
     d1.prepare("CREATE TABLE IF NOT EXISTS bom_lines (id TEXT PRIMARY KEY NOT NULL, bom_revision_id TEXT NOT NULL, section TEXT NOT NULL DEFAULT '', item_name TEXT NOT NULL, item_code TEXT NOT NULL DEFAULT '', catalog_item_id TEXT NOT NULL DEFAULT '', quantity TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '')"),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_bom_revisions_product_revision ON bom_revisions(product_id, revision_no DESC)"),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_bom_lines_revision ON bom_lines(bom_revision_id)"),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS inventory_catalog (
+      id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL UNIQUE,
+      category TEXT NOT NULL DEFAULT '', base_unit TEXT NOT NULL DEFAULT 'عدد', barcode TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1,
+      created_by_user_id TEXT NOT NULL DEFAULT 'system', created_by_name TEXT NOT NULL DEFAULT 'سیستم',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
   ]);
   const revisionColumns = await d1.prepare("PRAGMA table_info(bom_revisions)").all<{ name: string }>();
   if (!revisionColumns.results.some((column) => column.name === "bom_name")) {
@@ -95,6 +102,23 @@ async function ensureSchema() {
     if (!Number(lineCount?.total)) await d1.batch(source.lines.map(([section, itemName, itemCode, quantity], index) => d1.prepare("INSERT OR IGNORE INTO bom_lines (id, bom_revision_id, section, item_name, item_code, quantity, unit) VALUES (?, ?, ?, ?, ?, ?, '')").bind(`LINE-${source.code}-${index + 1}`, revisionId, section, itemName, itemCode, quantity)));
     await d1.prepare("UPDATE products SET bom_status = 'ready' WHERE id = ?").bind(productId).run();
   }
+  // فقط اتصال‌های دقیق را خودکار برقرار می‌کنیم. نام‌های مشابه یا کدهای فنیِ
+  // BOM (مثل گرید مواد) به‌هیچ‌وجه جایگزین کد یکتای انبار آنلاین نمی‌شوند.
+  await d1.batch([
+    d1.prepare(`UPDATE bom_lines AS line SET catalog_item_id = (
+      SELECT catalog.id FROM inventory_catalog AS catalog
+      WHERE line.item_code <> '' AND line.item_code <> '/' AND catalog.code = line.item_code
+      LIMIT 1
+    ) WHERE line.catalog_item_id = '' AND EXISTS (
+      SELECT 1 FROM inventory_catalog AS catalog
+      WHERE line.item_code <> '' AND line.item_code <> '/' AND catalog.code = line.item_code
+    )`),
+    d1.prepare(`UPDATE bom_lines AS line SET catalog_item_id = (
+      SELECT catalog.id FROM inventory_catalog AS catalog WHERE catalog.name = line.item_name LIMIT 1
+    ) WHERE line.catalog_item_id = '' AND EXISTS (
+      SELECT 1 FROM inventory_catalog AS catalog WHERE catalog.name = line.item_name
+    )`),
+  ]);
   return d1;
 }
 
