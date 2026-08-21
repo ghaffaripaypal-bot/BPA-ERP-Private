@@ -1728,6 +1728,16 @@ function MaterialNeedsView({ plans, products, revisions, lines, items, catalogIt
   // حتی اگر داده های انبار هنوز در حال تازه سازی باشند، نتیجه قبلی نمایش داده نشود.
   const needs = calculateMaterialNeeds(filteredPlans, products, revisions, lines, availableItems, availableCatalogItems);
   const shortageCount = needs.filter((item) => item.shortage > 0).length;
+  // دکمهٔ اقدام PPC باید حتماً فرم خرید را باز کند، حتی اگر مرورگر رویداد کلیک را از
+  // دکمهٔ والد دریافت کرده باشد. این مسیر به همان state اصلی خرید وصل است.
+  useEffect(() => {
+    const button = Array.from(document.querySelectorAll<HTMLButtonElement>(".welcome-row button.primary"))
+      .find((candidate) => candidate.textContent?.includes("ثبت درخواست خرید"));
+    if (!button) return;
+    const open = (event: MouseEvent) => { event.preventDefault(); event.stopImmediatePropagation(); onOpenPurchase(); };
+    button.addEventListener("click", open, true);
+    return () => button.removeEventListener("click", open, true);
+  }, [onOpenPurchase]);
   return <section><div className="welcome-row compact"><div><p className="eyebrow">BOM فعال × برنامه‌های ماهانه × موجودی انبار</p><h1>کسری مواد و پیشنهاد خرید</h1><p className="muted">نمای پیش‌فرض، نیاز تجمیعی همه برنامه‌های فعال است. برای بررسی یک برنامه، آن را از فیلتر انتخاب کنید.</p></div>{canCreatePurchase && <button className="primary" onClick={onOpenPurchase}>ثبت درخواست خرید</button>}</div><article className="panel"><div className="fields two"><label>مبنای محاسبه MRP<select value={selectedPlanId} onChange={(event) => setSelectedPlanId(event.target.value)}><option value="all">تجمیع همه برنامه‌های فعال</option>{activePlans.map((plan) => <option key={plan.id} value={plan.id}>{plan.planCode} · {plan.productName} · {formatNumber(plan.targetCount)} عدد</option>)}</select></label><div className="form-hint">{selectedPlanId === "all" ? `${formatNumber(activePlans.length)} برنامه فعال در محاسبه هستند.` : "نیاز و کسری فقط برای برنامه انتخاب‌شده محاسبه می‌شود."}</div></div></article><div className="report-kpis"><article className="panel"><span>برنامه در محاسبه</span><strong>{formatNumber(filteredPlans.length)}</strong><small>{selectedPlanId === "all" ? "تجمیع برنامه‌های فعال" : "فیلتر برنامه انتخاب‌شده"}</small></article><article className="panel"><span>اقلام دارای کسری</span><strong className={shortageCount ? "red-text" : "green-text"}>{formatNumber(shortageCount)}</strong><small>{shortageCount ? "نیازمند تامین یا انتقال" : "کسری محاسبه نشد"}</small></article><article className="panel"><span>ردیف‌های BOM محاسبه‌شده</span><strong>{formatNumber(needs.length)}</strong><small>نسخه فعال محصول</small></article><article className="panel"><span>وضعیت موجودی</span><strong>{shortageCount ? "نیازمند اقدام" : "کافی"}</strong><small>موجودی همه انبارها تجمیع شده است</small></article></div><article className="panel table-panel"><div className="panel-head"><div><h3>ریز نیاز مواد و قطعات</h3><p>ردیف‌های قرمز یعنی موجودی ثبت‌شده برای پوشش برنامه کافی نیست.</p></div><span className={`badge ${shortageCount ? "red" : "green"}`}>{formatNumber(shortageCount)} کسری</span></div><div className="responsive-table"><table><thead><tr><th>قلم</th><th>برنامه‌های مرتبط</th><th>نیاز برنامه</th><th>موجودی ثبت‌شده</th><th>کسری / مازاد</th></tr></thead><tbody>{needs.length ? needs.map((item) => <tr key={`${item.itemName}-${item.unit}`}><td><b>{item.itemName}</b><small className="table-subline">{item.unit}</small></td><td>{item.plans.join("، ")}</td><td>{formatNumber(item.required)} {item.unit}</td><td>{formatNumber(item.stock)} {item.unit}</td><td className={item.shortage ? "red-text" : "green-text"}>{item.shortage ? `${formatNumber(item.shortage)} کسری` : "کافی"}</td></tr>) : <tr><td colSpan={5} className="empty-cell">برای محاسبه، برنامه فعال و BOM دارای مقدار مصرف لازم است.</td></tr>}</tbody></table></div></article></section>;
 }
 
@@ -1815,6 +1825,27 @@ function WarehouseView({ currentUser, users, warehouses, items, catalogItems, mo
     if (!response.ok) { setMovementError(data.error || "تعریف انبار انجام نشد."); return; }
     applyResponse(data); formElement.reset(); setMessage("انبار جدید تعریف شد.");
   };
+  const archiveWarehouse = async () => {
+    const answer = window.prompt(`کد یا نام انبارِ قابل بایگانی را وارد کنید:\n${activeWarehouses.map((warehouse) => `${warehouse.code} — ${warehouse.name}`).join("\n")}`);
+    if (!answer?.trim()) return;
+    const target = activeWarehouses.find((warehouse) => warehouse.code.toLocaleLowerCase("en-US") === answer.trim().toLocaleLowerCase("en-US") || warehouse.name === answer.trim());
+    if (!target) { setMovementError("انبار موردنظر پیدا نشد. کد یا نام را دقیق وارد کنید."); return; }
+    if (!window.confirm(`انبار «${target.name}» بایگانی شود؟ فقط انبارِ بدون موجودی قابل بایگانی است و سوابق آن حفظ می‌شود.`)) return;
+    setMovementError(""); setMessage("");
+    const response = await fetch("/api/warehouses", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "archive-warehouse", id: target.id }) });
+    const data = await response.json() as { error?: string; warehouses?: Warehouse[]; items?: InventoryItem[]; movements?: InventoryMovement[] };
+    if (!response.ok) { setMovementError(data.error || "بایگانی انبار انجام نشد."); return; }
+    applyResponse(data); setMessage(`انبار «${target.name}» بایگانی شد؛ سوابق گردش و کاردکس آن باقی است.`);
+  };
+  useEffect(() => {
+    if (!permissions.canManage) return;
+    const actions = document.querySelector<HTMLElement>(".warehouse-admin-grid .warehouse-form .form-actions");
+    if (!actions || actions.querySelector("[data-warehouse-archive]")) return;
+    const button = document.createElement("button");
+    button.type = "button"; button.className = "row-delete"; button.textContent = "بایگانی انبار"; button.dataset.warehouseArchive = "true";
+    button.addEventListener("click", () => { void archiveWarehouse(); }); actions.appendChild(button);
+    return () => { button.remove(); };
+  }, [permissions.canManage, activeWarehouses, archiveWarehouse]);
   const saveAccess = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setMovementError("");
     if (!accessWarehouseId || !accessUserId) { setMovementError("انبار و کاربر را انتخاب کنید."); return; }
