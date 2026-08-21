@@ -9,7 +9,8 @@ const seeds: Array<[string, string, string, number]> = [
   ["mold", "TM09", "التراسونیک بالا", 90], ["mold", "TM10", "هولدر سیلیکون", 100], ["mold", "TM11", "ناخنی", 110], ["mold", "TM12", "التراسونیک پایین", 120],
   ["mold", "TM13", "در کانولا ۱۰/۱۲", 130], ["mold", "TM14", "قفل کانولا", 140], ["mold", "TM15", "کانولا ۵", 150], ["mold", "TM16", "کانولا ۱۰", 160],
   ["mold", "TM17", "کانولا ۱۲", 170], ["mold", "TM18", "شیر", 180], ["mold", "TM19", "مغزی شیر", 190], ["mold", "TM20", "هولدر کانولا", 200],
-  ["mold", "TM22", "پین و شفت", 220], ["mold", "SM01", "کارتریج 60P", 230], ["mold", "SM04_03", "پوشر AZ", 240], ["mold", "SM05", "محافظ شفت کوچک", 250], ["mold", "CM04", "کلیپس L", 260],
+  ["mold", "TM22", "پین و شفت", 220], ["mold", "SM01", "کارتریج 60P", 230],
+  ["mold", "SM04-L", "پوشر سه‌دندانه چپ", 240], ["mold", "SM04-R", "پوشر سه‌دندانه راست", 245], ["mold", "SM05", "محافظ شفت کوچک", 250], ["mold", "CM04", "کلیپس L", 260],
   // نام‌های دقیق قطعات/قالب‌های فایل روزانه تزریق؛ برای جلوگیری از انتخاب اشتباه در برنامه تزریق.
   ["mold", "TM23", "شیر کانولا", 270], ["mold", "TM24", "در کانولا ۱۰/۱۲", 280], ["mold", "TM25", "کانولا سایز ۵", 290],
   ["mold", "CM02", "کارتریج کلیپس لارج", 300], ["mold", "CM03", "کاور کلیپس لارج", 310], ["mold", "TM26", "آپرکپ سایز ۵", 320],
@@ -48,6 +49,8 @@ async function ensureSchema() {
   await d1.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_master_definitions_category_code ON master_definitions(category, code)").run();
   await d1.batch(seeds.map(([category, code, name, sort]) => d1.prepare(`INSERT OR IGNORE INTO master_definitions (id, category, code, name, sort_order) VALUES (?, ?, ?, ?, ?)`)
     .bind(`MASTER-${category}-${code}`, category, code, name, sort)));
+  // پوشر چپ و راست دو قالب مستقل‌اند. رکورد تجمیعی قدیمی فقط برای حفظ سوابق باقی می‌ماند.
+  await d1.prepare("UPDATE master_definitions SET is_active = 0 WHERE category = 'mold' AND code = 'SM04_03' AND name = 'پوشر AZ'").run();
   return d1;
 }
 
