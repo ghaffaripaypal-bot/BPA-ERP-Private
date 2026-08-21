@@ -249,6 +249,17 @@ export async function POST(request: Request) {
       return Response.json(await readData(d1, user));
     }
 
+    if (action === "archive-warehouse") {
+      if (!isWarehouseManager(user)) return Response.json({ error: "بایگانی انبار فقط برای سرپرست انبارها و مدیر تولید فعال است." }, { status: 403 });
+      const id = text(payload, "id"); const before = await d1.prepare("SELECT id, name, is_active as isActive FROM warehouses WHERE id = ?").bind(id).first<{ id: string; name: string; isActive: number }>();
+      if (!before) return Response.json({ error: "انبار پیدا نشد." }, { status: 404 });
+      const itemCount = await d1.prepare("SELECT COUNT(*) as total FROM inventory_items WHERE warehouse_id = ? AND current_qty <> 0").bind(id).first<{ total: number }>();
+      if (Number(itemCount?.total || 0)) return Response.json({ error: "این انبار موجودی دارد؛ ابتدا موجودی را انتقال یا صفر کنید، سپس بایگانی کنید." }, { status: 400 });
+      await d1.prepare("UPDATE warehouses SET is_active = 0 WHERE id = ?").bind(id).run();
+      await writeAudit(user, { area: "inventory", action, entityType: "warehouse", entityId: id, summary: `انبار «${before.name}» بایگانی شد`, before, after: { isActive: false } });
+      return Response.json(await readData(d1, user));
+    }
+
     if (action === "create-warehouse" || action === "update-warehouse") {
       if (!isWarehouseManager(user)) return Response.json({ error: "تعریف و ویرایش انبار فقط برای سرپرست انبارها و مدیر تولید فعال است." }, { status: 403 });
       const code = text(payload, "code").toUpperCase().replace(/[^A-Z0-9-]/g, "");
