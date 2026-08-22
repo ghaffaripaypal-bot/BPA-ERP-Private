@@ -128,32 +128,34 @@ const trocarSharedModules: Array<{ modulePattern: string; title: string; items: 
     ["عملکرد", "تست ماندرن", "ماندرن داخل کانولا روان حرکت کند", "pass_fail", null, null, "", "تست دستی", hourly],
     ["ظاهری", "چاپ سایز", "چاپ سایز موجود و خوانا باشد", "pass_fail", null, null, "", "بازرسی چشمی", hourly],
   ]},
-  { modulePattern: "ماژول ۳", title: "شیر و مغزی", items: [
-    ["مونتاژ", "نصب شیر روی کانولا", "شیر به‌صورت صحیح روی کانولا نصب شده باشد", "pass_fail", null, null, "", "بازرسی چشمی", hourly],
-    ["مونتاژ", "نصب مغزی شیر", "مغزی شیر به‌صورت صحیح نصب و روان باشد", "pass_fail", null, null, "", "بازرسی چشمی و تست دستی", hourly],
+  { modulePattern: "ماژول ۳", title: "شیر", items: [
+    ["مونتاژ", "نصب شیر روی کانولا", "شیر کج نباشد، کامل روی کانولا جاگذاری شود و مقدار حلال برای نصب مناسب باشد", "pass_fail", null, null, "", "بازرسی چشمی", hourly],
   ]},
-  { modulePattern: "ماژول ۴", title: "فنر و درب کانولا", items: [
-    ["مونتاژ", "جاگذاری فنرها درون درب کانولا", "فنرها در محل و جهت صحیح قرار گرفته و دفرمه نباشند", "pass_fail", null, null, "", "بازرسی چشمی", hourly],
+  { modulePattern: "ماژول ۴", title: "مغزی شیر", items: [
+    ["مونتاژ", "نصب مغزی شیر", "روغن سیلیکون کافی باشد و مغزی شیر روان باز و بسته شود", "pass_fail", null, null, "", "بازرسی چشمی و تست دستی", hourly],
   ]},
-  { modulePattern: "ماژول ۵", title: "کانولا", items: [
-    ["مونتاژ", "جاگذاری قفل‌های کانولا روی فنرها", "قفل‌ها و فنرها صحیح و بدون گیر جاگذاری شوند", "pass_fail", null, null, "", "بازرسی چشمی و تست دستی", hourly],
-    ["مونتاژ", "قرارگیری سیلیکون", "سیلیکون صحیح و بدون پارگی یا آلودگی قرار گیرد", "pass_fail", null, null, "", "بازرسی چشمی", hourly],
-    ["پرس", "پرس کانولا", "پرس کامل باشد؛ درب باز نشود و قطعات دفرمه نشوند", "pass_fail", null, null, "", "پرس و فیکسچر", hourly],
+  { modulePattern: "ماژول ۵", title: "فنر و درب کانولا", items: [
+    ["مونتاژ", "جاگذاری فنرها درون درب کانولا", "فنرها روی پایه‌های صحیح قرار گیرند، دفرمه نباشند و پایه‌های فنر کامل تزریق شده باشند", "pass_fail", null, null, "", "بازرسی چشمی", hourly],
   ]},
-  { modulePattern: "ماژول ۶", title: "ولو", items: [
-    ["مونتاژ", "مونتاژ ناخنی و سیلیکون کف روی هولدر", "قطعات تمیز و بدون پلیسه یا شکستگی؛ سیلیکون بدون پارگی باشد", "pass_fail", null, null, "", "بازرسی چشمی", hourly],
+  { modulePattern: "ماژول ۶", title: "قفل و پرس کانولا", items: [
+    ["مونتاژ", "جاگذاری قفل‌های کانولا روی فنرها", "قفل‌ها صحیح جاگذاری شوند و فنر داخل قفل سفت یا گیرکرده نباشد", "pass_fail", null, null, "", "بازرسی چشمی و تست دستی", hourly],
+    ["مونتاژ", "قرارگیری صحیح سیلیکون", "سیلیکون بدون پارگی، آلودگی و کثیفی و با جهت صحیح مونتاژ شود", "pass_fail", null, null, "", "بازرسی چشمی", hourly],
+    ["پرس", "پرس کانولا", "درب کانولا پس از پرس باز نشود، قطعات دفرمه نشوند و پرس و فیکسچر تنظیم باشند", "pass_fail", null, null, "", "پرس و فیکسچر", hourly],
+  ]},
+  { modulePattern: "ماژول ۷", title: "ولو", items: [
+    ["مونتاژ", "مونتاژ ناخنی و سیلیکون کف روی هولدر", "قطعات تمیز و بدون پلیسه یا شکستگی و سیلیکون بدون پارگی باشد", "pass_fail", null, null, "", "بازرسی چشمی", hourly],
     ["مونتاژ", "مونتاژ سیلیکون ۴تکه روی هولدر", "چیدمان صحیح و بدون پارگی، آلودگی یا شکستگی هولدر باشد", "pass_fail", null, null, "", "بازرسی چشمی", hourly],
   ]},
-  { modulePattern: "ماژول ۷", title: "التراسونیک", items: [
+  { modulePattern: "ماژول ۸", title: "التراسونیک", items: [
     ["پرس", "پرس التراسونیک ۴تکه و ناخنی", "قطعات و سیلیکون هنگام پرس دفرمه نشوند", "pass_fail", null, null, "", "بازرسی چشمی و تست دستی", hourly],
     ["پرس", "پرس التراسونیک یک‌تکه و ناخنی", "قطعات و سیلیکون هنگام پرس دفرمه نشوند", "pass_fail", null, null, "", "بازرسی چشمی و تست دستی", hourly],
     ["پرس", "پرس التراسونیک پایین و بالا", "جوش صحیح و بدون درز باشد و ولو روان حرکت کند", "pass_fail", null, null, "", "بازرسی و تست عملکرد", hourly],
   ]},
-  { modulePattern: "ماژول ۸", title: "تست عملکرد", items: [
+  { modulePattern: "ماژول ۹", title: "تست عملکرد", items: [
     ["ظاهری", "چک ظاهری", "محصول تمیز، بدون زدگی یا پلیسه و مونتاژ نهایی صحیح باشد", "pass_fail", null, null, "", "بازرسی چشمی", hourly],
     ["عملکرد", "چک عملکرد تروکار", "کلید هرز نباشد؛ ماندرن روان باشد؛ درب کانولا باز و ماندرن خارج نشود؛ سیلیکون‌ها سالم باشند", "pass_fail", null, null, "", "تست دستی", hourly],
   ]},
-  { modulePattern: "ماژول ۹", title: "تست نشتی", items: [
+  { modulePattern: "ماژول ۱۰", title: "تست نشتی", items: [
     ["نشتی", "تست نشتی", "کانولا، شیر، مغزی و محل‌های التراسونیک نشتی نداشته باشند", "pass_fail", null, null, "", "دستگاه تست نشتی", "ابتدای کار و هر ساعت / نمونه ۱۰ عددی"],
     ["نشتی", "فشار آزمون", "فشار ۱۰ تا ۶۰ Pa به مدت ۱۲ ثانیه، با شفت ۵ میلی‌متر و در چهار جهت", "number", 10, 60, "Pa", "دستگاه تست نشتی", "ابتدای کار و هر ساعت / نمونه ۱۰ عددی"],
     ["نهایی", "روغن نهایی", "روغن‌کاری به اندازه و صحیح انجام شود", "pass_fail", null, null, "", "بازرسی چشمی", hourly],
@@ -172,13 +174,16 @@ for (const size of [10, 12]) {
 }
 
 const trocar5Modules: Array<{ modulePattern: string; title: string; items: TemplateSeed["items"] }> = [
-  ...trocarSharedModules.slice(0, 3),
-  { modulePattern: "ماژول ۴", title: "سیلیکون و پرس کانولا", items: [
+  ...trocarSharedModules.slice(0, 4),
+  { modulePattern: "ماژول ۵", title: "سیلیکون و پرس کانولا", items: [
     ["مونتاژ", "قرارگیری صحیح سیلیکون‌ها", "سیلیکون‌ها در محل صحیح و بدون پارگی یا آلودگی قرار گیرند", "pass_fail", null, null, "", "بازرسی چشمی", hourly],
     ["پرس", "جاگذاری درب و پرس کانولا", "درب صحیح جاگذاری و پرس کامل و بدون دفرمگی باشد", "pass_fail", null, null, "", "پرس و فیکسچر", hourly],
   ]},
-  { modulePattern: "ماژول ۵", title: "تست عملکرد", items: trocarSharedModules[7].items },
-  { modulePattern: "ماژول ۶", title: "تست نشتی", items: trocarSharedModules[8].items },
+  { modulePattern: "ماژول ۶", title: "تست عملکرد", items: trocarSharedModules[8].items },
+  { modulePattern: "ماژول ۷", title: "تست نشتی", items: [
+    ["نشتی", "تست نشتی", "کانولا، شیر و مغزی نشتی نداشته باشند", "pass_fail", null, null, "", "دستگاه تست نشتی", "ابتدای کار و هر ساعت / نمونه ۱۰ عددی"],
+    ["نشتی", "فشار آزمون", "فشار سایز ۵ از ۵ تا ۲۰ Pa به مدت ۱۰ ثانیه", "number", 5, 20, "Pa", "دستگاه تست نشتی", "ابتدای کار و هر ساعت / نمونه ۱۰ عددی"],
+  ]},
 ];
 for (const [index, module] of trocar5Modules.entries()) {
   seeds.push({ id: `QCT-FR-QC-02-TROCAR-5-M${String(index + 1).padStart(2, "0")}`,
@@ -287,6 +292,37 @@ async function ensureSchema() {
         VALUES ('QCT-TROCAR-FINAL-10-10', 'QCT-TROCAR-FINAL-10', 10, 'کارتن مادر', 'وزن کارتن مادر', '11000 ± 20 گرم', 'number', 10980, 11020, 'گرم', 'ترازو', 'هر کارتن')`),
       d1.prepare("INSERT OR IGNORE INTO qc_seed_versions (seed_key) VALUES (?)").bind(seedKey),
     ]);
+  }
+  // The signed FR-QC-02 source workbooks define a distinct sequence for each
+  // trocar module. Refresh only these system templates so historical completed
+  // inspections stay intact while new inspections use the exact source order.
+  const sourceAlignedSeedKey = "qc-form-seeds-fr02-trocar-source-aligned-v3";
+  const sourceAligned = await d1.prepare("SELECT seed_key FROM qc_seed_versions WHERE seed_key = ?").bind(sourceAlignedSeedKey).first();
+  if (!sourceAligned) {
+    const trocarModuleSeeds = seeds.filter((template) => template.id.startsWith("QCT-FR-QC-02-TROCAR-"));
+    const ids = trocarModuleSeeds.map((template) => template.id);
+    if (ids.length) {
+      const placeholders = ids.map(() => "?").join(", ");
+      await d1.batch([
+        d1.prepare(`DELETE FROM qc_template_items WHERE template_id IN (${placeholders})`).bind(...ids),
+        d1.prepare(`DELETE FROM qc_templates WHERE id IN (${placeholders})`).bind(...ids),
+      ]);
+    }
+    const statements: D1PreparedStatement[] = [];
+    for (const template of trocarModuleSeeds) {
+      statements.push(d1.prepare(`INSERT INTO qc_templates (id, name, stage, product_pattern, module_pattern, source_type)
+        VALUES (?, ?, ?, ?, ?, ?)`)
+        .bind(template.id, template.name, template.stage, template.productPattern, template.modulePattern || "*", template.sourceType));
+      statements.push(...template.items.map((item, index) => {
+        const [category, criterion, specification, resultType, minValue, maxValue, unit, methodTool = "", checkFrequency = ""] = item;
+        return d1.prepare(`INSERT INTO qc_template_items
+          (id, template_id, sort_order, category, criterion, specification, result_type, min_value, max_value, unit, method_tool, check_frequency)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          .bind(`${template.id}-${index + 1}`, template.id, index + 1, category, criterion, specification, resultType, minValue, maxValue, unit, methodTool, checkFrequency);
+      }));
+    }
+    for (let index = 0; index < statements.length; index += 75) await d1.batch(statements.slice(index, index + 75));
+    await d1.prepare("INSERT OR IGNORE INTO qc_seed_versions (seed_key) VALUES (?)").bind(sourceAlignedSeedKey).run();
   }
   return d1;
 }

@@ -3,7 +3,7 @@
 import { FormEvent, Fragment, InputHTMLAttributes, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { WorkBook } from "xlsx-js-style";
 
-const APP_VERSION = "0.11.0";
+const APP_VERSION = "0.12.0";
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
 
@@ -472,17 +472,18 @@ const scrapReasonOptions = ["پلیسه", "جوش ناقص", "شکستگی", "آ
 
 function partsForModule(moduleName: string, bomParts: string[] = []) {
   let fallback = moduleParts;
-  if (moduleName.includes("ماژول ۱")) fallback = ["تیغ", "شفت", "محافظ شفت", "محافظ تیغ", "H", "درب آپرکپ", "سایر"];
-  else if (moduleName.includes("ماژول ۲")) fallback = ["کلید", "آپرکپ", "درب آپرکپ", "ماندرن", "چاپ سایز ماندرن", "کانولا", "سایر"];
-  else if (moduleName.includes("ماژول ۳")) fallback = ["شیر", "مغزی شیر", "کانولا", "روغن سیلیکون", "حلال", "سایر"];
-  else if (moduleName.includes("ماژول ۴")) fallback = ["فنر کف", "فنر قفل کانولا", "درب کانولا", "سایر"];
-  else if (moduleName.includes("ماژول ۵")) fallback = ["قفل کانولا", "فنر قفل کانولا", "سیلیکون ۱تکه", "سیلیکون آب‌بندی", "درب کانولا", "کانولا", "سایر"];
-  else if (moduleName.includes("ماژول ۶")) fallback = ["هولدر کف", "ناخنی", "سیلیکون کف", "سیلیکون ۴تکه", "سیلیکون ۱تکه", "روغن سیلیکون", "سایر"];
-  else if (moduleName.includes("تست عملکرد")) fallback = ["ماندرن", "کانولا", "شیر", "مغزی شیر", "سیلیکون", "کلید", "آپرکپ", "سایر"];
-  else if (moduleName.includes("ماژول ۷") || moduleName.includes("تست نشتی")) fallback = ["کانولا", "شیر", "مغزی", "سیلیکون", "التراسونیک بالا", "التراسونیک پایین", "سایر"];
-  else if (moduleName.includes("ماژول ۸")) fallback = ["ماندرن", "کانولا", "شیر", "سیلیکون", "کلید", "سایر"];
-  else if (moduleName.includes("ماژول ۹")) fallback = ["کانولا", "شیر", "مغزی", "سیلیکون", "التراسونیک بالا", "التراسونیک پایین", "سایر"];
-  else if (moduleName.includes("ماژول ۱۰") || moduleName.includes("بسته‌بندی")) fallback = ["تایوک", "هولدر نگهدارنده", "لیبل ۴تکه", "لیبل اصالت", "اندیکاتور", "سایر"];
+  const moduleNo = moduleOrdinal(moduleName);
+  if (moduleNo === "1") fallback = ["تیغ", "شفت", "محافظ شفت", "محافظ تیغ", "H", "درب آپرکپ", "سایر"];
+  else if (moduleNo === "2") fallback = ["فنر کف", "فنر کلید", "کلید", "آپرکپ", "U", "فنر پین", "ماندرن", "کانولا", "چاپ سایز ماندرن", "سایر"];
+  else if (moduleNo === "3") fallback = ["شیر", "کانولا", "حلال", "سایر"];
+  else if (moduleNo === "4") fallback = ["مغزی شیر", "کانولای شیرخورده", "روغن سیلیکون", "سایر"];
+  else if (moduleNo === "5") fallback = ["درب کانولا", "فنر کانولا", "سیلیکون بزرگ", "سیلیکون کوچک", "سایر"];
+  else if (moduleNo === "6") fallback = ["قفل کانولا", "فنر کانولا", "درب کانولا", "کانولا", "سیلیکون", "پیش‌تولید کانولا", "سایر"];
+  else if (moduleNo === "7") fallback = ["هولدر کف", "هولدر میانی", "هولدر نهایی", "ناخنی", "سیلیکون یک‌تکه", "سیلیکون کف", "سیلیکون ۴تکه", "سیلیکون ساپورت", "سایر"];
+  else if (moduleNo === "8") fallback = ["التراسونیک بالا", "التراسونیک پایین", "ولو", "سیلیکون ۴تکه", "ناخنی", "سایر"];
+  else if (moduleNo === "9" || moduleName.includes("تست عملکرد")) fallback = ["ماندرن", "کانولا", "شیر", "مغزی شیر", "سیلیکون", "کلید", "آپرکپ", "سایر"];
+  else if (moduleNo === "10" || moduleName.includes("تست نشتی")) fallback = ["کانولا", "شیر", "مغزی شیر", "التراسونیک بالا", "التراسونیک پایین", "سایر"];
+  else if (moduleName.includes("بسته‌بندی")) fallback = ["تایوک", "هولدر نگهدارنده", "لیبل ۴تکه", "لیبل محصول", "لیبل اندیکاتور", "سایر"];
   return Array.from(new Set([...bomParts.filter(Boolean), ...fallback.filter((item) => item !== "سایر"), "سایر"]));
 }
 

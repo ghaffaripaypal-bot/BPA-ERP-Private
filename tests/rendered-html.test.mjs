@@ -511,10 +511,24 @@ test("shows one human-readable application version on login and inside the ERP",
     readFile(new URL("../package.json", import.meta.url), "utf8"),
   ]);
   const packageData = JSON.parse(packageJson);
-  assert.equal(packageData.version, "0.11.0");
-  assert.match(page, /const APP_VERSION = "0\.11\.0"/);
+  assert.equal(packageData.version, "0.12.0");
+  assert.match(page, /const APP_VERSION = "0\.12\.0"/);
   assert.match(page, /className="app-version login-version"/);
   assert.match(page, /className="app-version sidebar-version"/);
+});
+
+test("aligns trocar module QC and scrap choices with the signed FR-QC-02 source forms", async () => {
+  const [qc, page] = await Promise.all([
+    readFile(new URL("../app/api/qc-inspections/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+  ]);
+  assert.match(qc, /source-aligned-v3/);
+  assert.match(qc, /modulePattern: "ماژول ۴", title: "مغزی شیر"/);
+  assert.match(qc, /modulePattern: "ماژول ۸", title: "التراسونیک"/);
+  assert.match(qc, /modulePattern: "ماژول ۱۰", title: "تست نشتی"/);
+  assert.match(qc, /فشار سایز ۵ از ۵ تا ۲۰ Pa به مدت ۱۰ ثانیه/);
+  assert.match(page, /moduleNo === "2"\) fallback = \["فنر کف", "فنر کلید", "کلید"/);
+  assert.match(page, /moduleNo === "10" \|\| moduleName\.includes\("تست نشتی"\)/);
 });
 
 test("provides role-aware tasks, responsive table cards, accessible live messages and in-app dialogs", async () => {
