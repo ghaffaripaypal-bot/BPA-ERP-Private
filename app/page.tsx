@@ -3,7 +3,7 @@
 import { FormEvent, Fragment, InputHTMLAttributes, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { WorkBook } from "xlsx-js-style";
 
-const APP_VERSION = "0.12.2";
+const APP_VERSION = "0.12.3";
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
 
@@ -77,7 +77,7 @@ function ActionDialog({ options, onCancel, onConfirm }: { options: ActionDialogO
   return <div className="action-dialog-backdrop" role="presentation">
     <form ref={formRef} className={`action-dialog ${options.tone === "danger" ? "danger" : ""}`} role="dialog" aria-modal="true" aria-labelledby="action-dialog-title" onSubmit={submit}>
       <div className="action-dialog-head"><div><span>{options.tone === "danger" ? "!" : "✓"}</span><div><h2 id="action-dialog-title">{options.title}</h2>{options.description && <p>{options.description}</p>}</div></div><button type="button" className="action-dialog-close" aria-label="بستن" onClick={onCancel}>×</button></div>
-      {Boolean(options.fields?.length) && <div className="action-dialog-fields">{options.fields?.map((field) => <label key={field.name}>{field.label}{field.type === "textarea" ? <textarea name={field.name} defaultValue={field.value} placeholder={field.placeholder} required={field.required} /> : <input name={field.name} type={field.type || "text"} defaultValue={field.value} placeholder={field.placeholder} required={field.required} min={field.min} step={field.step} />}{field.hint && <small>{field.hint}</small>}</label>)}</div>}
+      {Boolean(options.fields?.length) && <div className="action-dialog-fields">{options.fields?.map((field) => <label key={field.name}>{field.label}{field.type === "textarea" ? <textarea name={field.name} defaultValue={field.value} placeholder={field.placeholder} required={field.required} /> : field.type === "number" ? <IntegerInput name={field.name} defaultValue={field.value} placeholder={field.placeholder} required={field.required} min={field.min} step={field.step} /> : <input name={field.name} type={field.type || "text"} defaultValue={field.value} placeholder={field.placeholder} required={field.required} min={field.min} step={field.step} />}{field.hint && <small>{field.hint}</small>}</label>)}</div>}
       <div className="action-dialog-actions"><button type="button" className="secondary" onClick={onCancel}>{options.cancelLabel || "انصراف"}</button><button type="submit" className={options.tone === "danger" ? "dialog-danger-action" : "primary"}>{options.confirmLabel || "تأیید و ادامه"}</button></div>
     </form>
   </div>;
@@ -383,6 +383,15 @@ function userVisibleViews(user: FactoryUser): Set<View> {
 
 function WorkspaceSubnav({ label, items, active, onChange }: { label: string; items: Array<{ id: string; label: string }>; active: string; onChange: (id: string) => void }) {
   return <div className="workspace-subnav no-print" role="tablist" aria-label={label}>{items.map((item) => <button type="button" role="tab" aria-selected={active === item.id} className={active === item.id ? "active" : ""} key={item.id} onClick={() => onChange(item.id)}>{item.label}</button>)}</div>;
+}
+
+function PageContext({ item, notice }: { item?: { label: string; group: NavGroup }; notice: string }) {
+  return <>
+    <nav className="page-context no-print" aria-label="مسیر فعلی صفحه">
+      <span>سامانه BPA</span><i>‹</i><span>{item?.group || "نمای کلی"}</span><i>‹</i><strong>{item?.label || "کارهای من"}</strong>
+    </nav>
+    {notice && <div className="navigation-notice no-print" role="status" aria-live="polite"><span>✓</span>{notice}</div>}
+  </>;
 }
 
 type IntegerInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "value" | "defaultValue" | "onChange" | "min"> & { value?: number | string; defaultValue?: number | string; min?: number; onValueChange?: (value: number) => void };
@@ -3558,6 +3567,8 @@ export default function Home() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [navigationNotice, setNavigationNotice] = useState("");
+  const navigationNoticeTimer = useRef<number | null>(null);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   useResponsiveTableCards(view);
   useEffect(() => {
@@ -3582,6 +3593,7 @@ export default function Home() {
     window.addEventListener("keydown", closeTransientUi);
     return () => window.removeEventListener("keydown", closeTransientUi);
   }, []);
+  useEffect(() => () => { if (navigationNoticeTimer.current) window.clearTimeout(navigationNoticeTimer.current); }, []);
   const [records, setRecords] = useState<ModuleRecord[]>([]);
   const [recordsLoading, setRecordsLoading] = useState(false);
   const [plans, setPlans] = useState<ProductionPlanRecord[]>([]);
@@ -3762,16 +3774,16 @@ export default function Home() {
 
   useEffect(() => {
     if (loggedIn && currentUser && !currentUser.mustChangePin) {
-      // ورود فقط داده‌های پایه را می‌گیرد؛ سایر بخش‌ها هنگام بازشدن خودشان بارگیری می‌شوند.
-      void Promise.all([refreshPlans(), refreshProductionOrders(), refreshWarehouses(), refreshNotifications()]);
+      // ورود فقط داده‌های لازم برای نمای کلی را می‌گیرد؛ داده‌های عملیاتی سنگین هنگام بازشدن همان بخش دریافت می‌شوند.
+      void Promise.all([refreshPlans(), refreshWarehouses(), refreshNotifications()]);
     }
-  }, [currentUser, loggedIn, refreshNotifications, refreshPlans, refreshProductionOrders, refreshWarehouses]);
+  }, [currentUser, loggedIn, refreshNotifications, refreshPlans, refreshWarehouses]);
 
   useEffect(() => {
     if (!loggedIn || !currentUser || currentUser.mustChangePin) return;
     const deferred = window.setTimeout(() => {
-      if (["ppc", "material-needs", "plan", "work-orders", "production-dossier", "forms", "module"].includes(view)) {
-        void Promise.all([refreshCatalog(), refreshWorkflowRecords(), refreshCleanroomRequests()]);
+      if (["dashboard", "ppc", "material-needs", "plan", "work-orders", "production-dossier", "forms", "module"].includes(view)) {
+        void Promise.all([refreshProductionOrders(), refreshCatalog(), refreshWorkflowRecords(), refreshCleanroomRequests()]);
       }
       if (["warehouse", "purchase", "transfer", "packaging", "sterile-dispatch"].includes(view)) {
         void Promise.all([refreshPurchaseRequests(), refreshWarehouseTransfers(), refreshPackaging(), refreshSterileDispatches()]);
@@ -3780,7 +3792,7 @@ export default function Home() {
       if (/مدیر تولید|ادمین سیستم/.test(currentUser.roleTitle) && ["admin", "warehouse", "payroll"].includes(view)) void refreshUsers();
     }, 120);
     return () => window.clearTimeout(deferred);
-  }, [currentUser, loggedIn, refreshCatalog, refreshCleanroomRequests, refreshInjectionWeeklyPlans, refreshPackaging, refreshPurchaseRequests, refreshSterileDispatches, refreshUsers, refreshWarehouseTransfers, refreshWorkflowRecords, view]);
+  }, [currentUser, loggedIn, refreshCatalog, refreshCleanroomRequests, refreshInjectionWeeklyPlans, refreshPackaging, refreshProductionOrders, refreshPurchaseRequests, refreshSterileDispatches, refreshUsers, refreshWarehouseTransfers, refreshWorkflowRecords, view]);
 
   useEffect(() => {
     if (loggedIn && (view === "ppc" || view === "material-needs")) void refreshWarehouses();
@@ -3841,7 +3853,28 @@ export default function Home() {
     if (!opening) return { ...current, [title]: true };
     return Object.fromEntries(navGroups.map((group) => [group, group === title ? false : true]));
   });
-  const activeView: View = currentUser.mustChangePin ? "profile" : !allowedViews.has(view) || (view === "forms" && !canUseForms) || (view === "module" && !canRecordModule) || (view === "performance" && !canReviewPerformance) ? "dashboard" : view;
+  const canOpenView = (target: View) => allowedViews.has(target)
+    && (target !== "forms" || canUseForms)
+    && (target !== "module" || canRecordModule)
+    && (target !== "performance" || canReviewPerformance)
+    && (target !== "admin" || isManager);
+  const activeView: View = currentUser.mustChangePin ? "profile" : !canOpenView(view) ? "dashboard" : view;
+  const activeNavItem = navItems.find((item) => item.id === activeView);
+  const navigateTo = (target: View, announce = true) => {
+    const targetItem = navItems.find((item) => item.id === target);
+    if (!canOpenView(target)) {
+      setNavigationNotice("دسترسی لازم برای این بخش به نقش شما داده نشده است.");
+      setView("dashboard");
+      return;
+    }
+    if (window.location.search !== `?view=${target}`) window.history.pushState({}, "", `/?view=${target}`);
+    setView(target);
+    setMenuOpen(false);
+    if (!announce) return;
+    setNavigationNotice(`بخش «${targetItem?.label || "سامانه"}» باز شد.`);
+    if (navigationNoticeTimer.current) window.clearTimeout(navigationNoticeTimer.current);
+    navigationNoticeTimer.current = window.setTimeout(() => setNavigationNotice(""), 2600);
+  };
   const unreadNotifications = userNotifications.filter((notification) => !notification.isRead);
   const markNotification = async (notification: UserNotification) => {
     setView(notification.targetView);
@@ -3865,9 +3898,9 @@ export default function Home() {
   const purchaseTabs = [{ id: "requests", label: "درخواست‌ها" }, ...(isManager || currentUser.roleTitle.includes("سرپرست انبارها") ? [{ id: "new", label: "درخواست جدید" }] : []), { id: "history", label: "تاریخچه" }];
 
   const content = {
-    dashboard: <Dashboard setView={setView} records={records} plans={plans} inventoryItems={inventoryItems} transfers={warehouseTransfers} loading={recordsLoading || plansLoading} canRecordModule={canRecordModule} canReviewPerformance={canReviewPerformance} />,
+    dashboard: <Dashboard setView={navigateTo} records={records} plans={plans} inventoryItems={inventoryItems} transfers={warehouseTransfers} loading={recordsLoading || plansLoading} canRecordModule={canRecordModule} canReviewPerformance={canReviewPerformance} />,
     chat: <ChatView key={chatSection} currentUser={currentUser} users={users} initialMode={chatSection} />,
-    ppc: <PpcView plans={plans} orders={productionOrders} injectionPlans={injectionWeeklyPlans} records={workflowRecords} products={catalogProducts} revisions={bomRevisions} lines={bomLines} items={inventoryItems} catalogItems={inventoryCatalogItems} onNavigate={setView} />,
+    ppc: <PpcView plans={plans} orders={productionOrders} injectionPlans={injectionWeeklyPlans} records={workflowRecords} products={catalogProducts} revisions={bomRevisions} lines={bomLines} items={inventoryItems} catalogItems={inventoryCatalogItems} onNavigate={navigateTo} />,
     module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} bomLines={bomLines} />,
     plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} onChanged={refreshPlans} />,
     "work-orders": <ProductionOrdersView currentUser={currentUser} users={productionExecutors.length ? productionExecutors : users} plans={plans} products={catalogProducts} revisions={bomRevisions} lines={bomLines} orders={productionOrders} onChanged={refreshProductionOrders} />,
@@ -3893,7 +3926,7 @@ export default function Home() {
     "consumption-variance": <ConsumptionVarianceView />,
     "lot-traceability": <LotTraceabilityView />,
     performance: <PerformanceReviewView records={records} currentUser={currentUser} onChanged={refreshRecords} />,
-    "system-alerts": <SystemAlertsView items={inventoryItems} products={catalogProducts} revisions={bomRevisions} lines={bomLines} purchases={purchaseRequests} releases={qualityReleases} orders={productionOrders} onNavigate={setView} />,
+    "system-alerts": <SystemAlertsView items={inventoryItems} products={catalogProducts} revisions={bomRevisions} lines={bomLines} purchases={purchaseRequests} releases={qualityReleases} orders={productionOrders} onNavigate={navigateTo} />,
     payroll: <PayrollView />,
     "shift-definitions": <PayrollView initialTab="shifts" />,
     admin: <UserAdminView users={users} currentUser={currentUser} onChanged={setUsers} onSessionChanged={setCurrentUser} />,
@@ -3908,7 +3941,7 @@ export default function Home() {
           {!flat &&
           <button type="button" className="nav-group-toggle" onClick={() => toggleSidebarGroup(group.title)} aria-expanded={!collapsed} aria-controls={`menu-${group.title}`}><span>{group.title}</span><b aria-hidden="true">{collapsed ? "＋" : "−"}</b></button>
           }
-          {!collapsed && <div className="nav-section-items" id={`menu-${group.title}`}>{group.items.map((item) => <a href={`/?view=${item.id}`} key={item.id} className={activeView === item.id ? "active" : ""} aria-current={activeView === item.id ? "page" : undefined} onClick={(event) => { event.preventDefault(); window.history.pushState({}, "", `/?view=${item.id}`); setCollapsedGroups(Object.fromEntries(navGroups.map((title) => [title, title !== group.title]))); setView(item.id); setMenuOpen(false); }}><span>{item.icon}</span>{item.label}{item.id === "forms" && !isManager && <i>فرم من</i>}</a>)}</div>}
+          {!collapsed && <div className="nav-section-items" id={`menu-${group.title}`}>{group.items.map((item) => <a href={`/?view=${item.id}`} key={item.id} className={activeView === item.id ? "active" : ""} aria-current={activeView === item.id ? "page" : undefined} onClick={(event) => { event.preventDefault(); setCollapsedGroups(Object.fromEntries(navGroups.map((title) => [title, title !== group.title]))); navigateTo(item.id); }}><span>{item.icon}</span>{item.label}{item.id === "forms" && !isManager && <i>فرم من</i>}</a>)}</div>}
         </div>; })}</nav>
         <div className="sidebar-bottom"><div className="shift-card"><span>شیفت فعال</span><b>شیفت ۱</b><small>۰۷:۰۰ — ۱۷:۰۰</small><i><b style={{ width: "63%" }} /></i></div><div className="app-version sidebar-version" dir="ltr">BPA ERP · v{APP_VERSION}</div><button className="logout" onClick={() => { void fetch("/api/auth/logout", { method: "POST" }); setLoggedIn(false); setCurrentUser(null); }}>خروج از حساب <span>←</span></button></div>
       </aside>
@@ -3928,13 +3961,13 @@ export default function Home() {
               </div>}
             </div>
             {activeView === "reports" && <button type="button" className="header-report no-print" onClick={() => window.print()}>ذخیره PDF <span>⇩</span></button>}
-            {allowedViews.has("reports") && <button type="button" aria-label="بازکردن گزارش‌ها" className="header-report" onClick={() => setView("reports")}>گزارش‌ها <span>↗</span></button>}
-            <button type="button" className="user-card user-card-button" onClick={() => { setNotificationsOpen(false); setView("profile"); }} aria-label="بازکردن پروفایل"><UserAvatar name={currentUser.displayName} avatarKey={currentUser.avatarKey} /><div><b>{currentUser.displayName}</b><small>{currentUser.roleTitle}</small></div></button>
+            {allowedViews.has("reports") && <button type="button" aria-label="بازکردن گزارش‌ها" className="header-report" onClick={() => navigateTo("reports")}>گزارش‌ها <span>↗</span></button>}
+            <button type="button" className="user-card user-card-button" onClick={() => { setNotificationsOpen(false); navigateTo("profile"); }} aria-label="بازکردن پروفایل"><UserAvatar name={currentUser.displayName} avatarKey={currentUser.avatarKey} /><div><b>{currentUser.displayName}</b><small>{currentUser.roleTitle}</small></div></button>
           </div>
         </header>
-        <div className="content">{content}</div>
+        <div className="content"><PageContext item={activeNavItem} notice={navigationNotice} />{content}</div>
       </div>
-      <nav className="mobile-nav" aria-label="دسترسی سریع موبایل">{(!isManager && canUseForms ? [visibleNavItems.find((item) => item.id === "forms")!, ...visibleNavItems.filter((item) => item.id !== "forms")] : visibleNavItems).slice(0, 4).map((item) => <a href={`/?view=${item.id}`} key={item.id} className={activeView === item.id ? "active" : ""} aria-current={activeView === item.id ? "page" : undefined} onClick={(event) => { event.preventDefault(); window.history.pushState({}, "", `/?view=${item.id}`); setView(item.id); }}><span>{item.icon}</span>{item.label.split(" ")[0]}</a>)}</nav>
+      <nav className="mobile-nav" aria-label="دسترسی سریع موبایل">{(!isManager && canUseForms ? [visibleNavItems.find((item) => item.id === "forms")!, ...visibleNavItems.filter((item) => item.id !== "forms")] : visibleNavItems).slice(0, 4).map((item) => <a href={`/?view=${item.id}`} key={item.id} className={activeView === item.id ? "active" : ""} aria-current={activeView === item.id ? "page" : undefined} onClick={(event) => { event.preventDefault(); navigateTo(item.id); }}><span>{item.icon}</span>{item.label.split(" ")[0]}</a>)}</nav>
     </main>
   );
 }

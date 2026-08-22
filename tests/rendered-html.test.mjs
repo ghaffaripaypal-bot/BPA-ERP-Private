@@ -526,10 +526,14 @@ test("shows one human-readable application version on login and inside the ERP",
     readFile(new URL("../package.json", import.meta.url), "utf8"),
   ]);
   const packageData = JSON.parse(packageJson);
-  assert.equal(packageData.version, "0.12.2");
-  assert.match(page, /const APP_VERSION = "0\.12\.2"/);
+  assert.equal(packageData.version, "0.12.3");
+  assert.match(page, /const APP_VERSION = "0\.12\.3"/);
   assert.match(page, /className="app-version login-version"/);
   assert.match(page, /className="app-version sidebar-version"/);
+  assert.match(page, /PageContext/);
+  assert.match(page, /const canOpenView = \(target: View\)/);
+  assert.match(page, /دسترسی لازم برای این بخش به نقش شما داده نشده است/);
+  assert.match(page, /داده‌های عملیاتی سنگین هنگام بازشدن همان بخش دریافت می‌شوند/);
 });
 
 test("uses central catalog identity for new BOM rows and exposes manager action alerts", async () => {
@@ -572,6 +576,7 @@ test("provides role-aware tasks, responsive table cards, accessible live message
   assert.match(page, /کارهای من/);
   assert.match(page, /aria-live/);
   assert.match(page, /function ActionDialog/);
+  assert.match(page, /field\.type === "number" \? <IntegerInput/);
   assert.match(css, /mobile-card-table/);
   assert.match(css, /role-task-grid/);
 });
