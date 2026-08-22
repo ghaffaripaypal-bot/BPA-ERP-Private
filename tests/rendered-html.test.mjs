@@ -526,8 +526,8 @@ test("shows one human-readable application version on login and inside the ERP",
     readFile(new URL("../package.json", import.meta.url), "utf8"),
   ]);
   const packageData = JSON.parse(packageJson);
-  assert.equal(packageData.version, "0.12.3");
-  assert.match(page, /const APP_VERSION = "0\.12\.3"/);
+  assert.equal(packageData.version, "0.12.4");
+  assert.match(page, /const APP_VERSION = "0\.12\.4"/);
   assert.match(page, /className="app-version login-version"/);
   assert.match(page, /className="app-version sidebar-version"/);
   assert.match(page, /PageContext/);
@@ -639,6 +639,7 @@ test("standardizes operation feedback, formatted executive quantities, and the p
   assert.match(page, /شماره سند:/);
   assert.match(page, /<IntegerInput name="targetCount" min=\{1\}/);
   assert.match(page, /function CollapsibleFilters/);
+  assert.match(page, /<CollapsibleFilters title="فیلتر گزارش"/);
   assert.match(page, /const canOpenView = \(target: View\) => allowedViews\.has\(target\)/);
   assert.match(page, /useGrouping: false/);
   assert.match(css, /\.operation-feedback/);
