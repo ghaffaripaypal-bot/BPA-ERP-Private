@@ -45,6 +45,9 @@ test("protects identity data and connects daily orders to production", async () 
   assert.match(page, /دستور تولید روزانه/);
   assert.match(page, /roleVisibleViews/);
   assert.match(orderRoute, /جمع دستورهای روزانه از تعداد برنامه ماهانه بیشتر می‌شود/);
+  assert.match(orderRoute, /executors: executors\.results/);
+  assert.match(orderRoute, /role_title LIKE '%سرپرست تولید%'/);
+  assert.match(page, /productionExecutors/);
   assert.match(workflowRoute, /productionOrderId/);
   assert.match(workflowRoute, /دستور تولید، برنامه، محصول و BOM با یکدیگر تطابق ندارند/);
 });

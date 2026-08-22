@@ -3554,6 +3554,7 @@ export default function Home() {
   const [chatSection, setChatSection] = useState<ChatMode>("direct");
   const [currentUser, setCurrentUser] = useState<FactoryUser | null>(null);
   const [users, setUsers] = useState<FactoryUser[]>([]);
+  const [productionExecutors, setProductionExecutors] = useState<FactoryUser[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -3672,8 +3673,8 @@ export default function Home() {
 
   const refreshProductionOrders = useCallback(async () => {
     const response = await fetch("/api/production-orders", { cache: "no-store" });
-    const data = await response.json() as { orders?: ProductionOrder[] };
-    if (response.ok) setProductionOrders(data.orders ?? []);
+    const data = await response.json() as { orders?: ProductionOrder[]; executors?: FactoryUser[] };
+    if (response.ok) { setProductionOrders(data.orders ?? []); setProductionExecutors(data.executors ?? []); }
   }, []);
 
   const refreshCleanroomRequests = useCallback(async () => {
@@ -3869,7 +3870,7 @@ export default function Home() {
     ppc: <PpcView plans={plans} orders={productionOrders} injectionPlans={injectionWeeklyPlans} records={workflowRecords} products={catalogProducts} revisions={bomRevisions} lines={bomLines} items={inventoryItems} catalogItems={inventoryCatalogItems} onNavigate={setView} />,
     module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} bomLines={bomLines} />,
     plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} onChanged={refreshPlans} />,
-    "work-orders": <ProductionOrdersView currentUser={currentUser} users={users} plans={plans} products={catalogProducts} revisions={bomRevisions} lines={bomLines} orders={productionOrders} onChanged={refreshProductionOrders} />,
+    "work-orders": <ProductionOrdersView currentUser={currentUser} users={productionExecutors.length ? productionExecutors : users} plans={plans} products={catalogProducts} revisions={bomRevisions} lines={bomLines} orders={productionOrders} onChanged={refreshProductionOrders} />,
     "production-dossier": <ProductionDossierView plans={plans} orders={productionOrders} records={workflowRecords} cleanroomRequests={cleanroomRequests} qualityReleases={qualityReleases} packagingBatches={packagingBatches} sterileDispatches={sterileDispatches} products={catalogProducts} revisions={bomRevisions} />,
     progress: <ProgressView plans={plans} records={workflowRecords} />,
     "injection-plan": <InjectionWeeklyView currentUser={currentUser} notices={injectionWeeklyPlans} records={workflowRecords} onChanged={refreshInjectionWeeklyPlans} />,

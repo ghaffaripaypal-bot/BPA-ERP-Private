@@ -54,7 +54,13 @@ export async function GET(request: Request) {
     const orders = isProductionPlanner(user)
       ? await d1.prepare(`${fields} ORDER BY work_date DESC, created_at DESC LIMIT 300`).all()
       : await d1.prepare(`${fields} WHERE responsible_name = ? AND status = 'released' ORDER BY work_date DESC, created_at DESC LIMIT 300`).bind(user.displayName).all();
-    return Response.json({ orders: orders.results });
+    const executors = isProductionPlanner(user)
+      ? await d1.prepare(`SELECT id, display_name as displayName, role_title as roleTitle, is_active as isActive
+          FROM factory_users
+          WHERE is_active = 1 AND (role_title LIKE '%سرپرست تولید%' OR role_title LIKE '%کمک%سرپرست تولید%')
+          ORDER BY display_name`).all()
+      : { results: [] };
+    return Response.json({ orders: orders.results, executors: executors.results });
   } catch (error) {
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت دستورهای تولید انجام نشد." }, { status });
