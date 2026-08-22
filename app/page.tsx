@@ -3,7 +3,7 @@
 import { FormEvent, Fragment, InputHTMLAttributes, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { WorkBook } from "xlsx-js-style";
 
-const APP_VERSION = "0.12.0";
+const APP_VERSION = "0.12.1";
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
 
@@ -341,7 +341,7 @@ function roleVisibleViews(roleTitle: string): Set<View> {
   if (/برنامه.?ریزی/.test(roleTitle)) return new Set([...base, "ppc", "plan", "work-orders", "production-dossier", "progress", "injection-plan", "material-needs", "reports", "consumption-variance", "lot-traceability", "profile"]);
   if (/سرپرست تولید|کمک.?سرپرست تولید/.test(roleTitle)) return new Set([...base, "module", "plan", "work-orders", "production-dossier", "progress", "forms", "qc-inspections", "nonconformities", "bom", "master-definitions", "material-needs", "cleanroom-requests", "transfer", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance", "profile"]);
   if (roleTitle.includes("تزریق")) return new Set([...base, "injection-plan", "forms", "nonconformities", "master-definitions", "profile"]);
-  if (roleTitle.includes("QC")) return new Set([...base, "forms", "qc-inspections", "nonconformities", "transfer", "profile"]);
+  if (roleTitle.includes("QC")) return new Set([...base, "qc-inspections", "nonconformities", "transfer", "profile"]);
   if (roleTitle.includes("سرپرست انبارها")) return new Set([...base, "bom", "master-definitions", "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "material-needs", "consumption-variance", "purchase", "profile"]);
   if (roleTitle.includes("کلین‌روم")) return new Set([...base, "injection-plan", "warehouse", "inventory-counts", "cleanroom-requests", "transfer", "profile"]);
   if (roleTitle.includes("بسته‌بندی")) return new Set([...base, "module", "forms", "warehouse", "inventory-counts", "packaging", "transfer", "profile"]);
@@ -354,6 +354,8 @@ function userVisibleViews(user: FactoryUser): Set<View> {
   if (user.permissions?.length) {
     const views = new Set(user.permissions.filter((permission) => Boolean(permission.canView)).map((permission) => permission.viewId as View));
     views.add("dashboard"); views.add("chat"); views.add("profile");
+    // QC تخصصی است: رکوردهای قدیمی مجوز «forms» نباید راه ثبت چک‌لیست عمومی را دوباره باز کنند.
+    if (user.roleTitle.includes("QC")) views.delete("forms");
     if (user.id === "usr-ghavamzadeh" || user.username === "ghavamzadeh") views.add("bom");
     return views;
   }
@@ -605,12 +607,13 @@ function UserAvatar({ name, avatarKey, large = false }: { name: string; avatarKe
 const workflowTabs: { id: WorkflowRecord["formType"]; label: string; step: string }[] = [
   { id: "production", label: "تولید و مونتاژ", step: "۱" },
   { id: "injection", label: "تزریق", step: "۲" },
-  { id: "qc", label: "کنترل کیفیت", step: "۳" },
 ];
 
 function allowedWorkflowTypes(roleTitle: string): WorkflowRecord["formType"][] {
   if (roleTitle.includes("تزریق")) return ["injection"];
-  if (roleTitle.includes("QC")) return ["qc"];
+  // QC فقط از فرم تخصصی «فرم‌ها و بازرسی QC» ثبت می‌شود؛ فرم عمومی
+  // روزانه، محصول/ماژول/قطعه را دقیق تشخیص نمی‌داد.
+  if (roleTitle.includes("QC")) return [];
   if (/سرپرست تولید|کمک.سرپرست تولید|بسته.بندی/.test(roleTitle)) return ["production"];
   return [];
 }
@@ -1846,7 +1849,9 @@ function FormsView({ plans, productionOrders, cleanroomRequests, currentUser, re
     } finally { setSaving(false); }
   };
 
-  return <section><div className="welcome-row compact"><div><p className="eyebrow">گردش متصل کارخانه</p><h1>{isManager ? "فرم‌های تولید، تزریق و QC" : `فرم روزانه ${labels[roleDefault]}`}</h1><p className="muted">دسترسی این صفحه بر اساس سمت کاربر محدود شده و هر ثبت به دستور تولید متصل می‌شود.</p></div><span className="revision-chip">دسترسی نقش: {currentUser.roleTitle}</span></div>
+  if (!allowedFormTypes.length) return <section className="notice"><div className="pulse" /><b>ثبت QC از فرم تخصصی انجام می‌شود</b><span>برای انتخاب محصول، ماژول، قطعه، قالب و ردیابی Lot به «فرم‌ها و بازرسی QC» بروید.</span></section>;
+
+  return <section><div className="welcome-row compact"><div><p className="eyebrow">گردش متصل کارخانه</p><h1>{isManager ? "فرم‌های تولید و تزریق" : `فرم روزانه ${labels[roleDefault]}`}</h1><p className="muted">دسترسی این صفحه بر اساس سمت کاربر محدود شده و هر ثبت به دستور تولید متصل می‌شود.</p></div><span className="revision-chip">دسترسی نقش: {currentUser.roleTitle}</span></div>
     <div className="workflow-tabs">{workflowTabs.filter((tab) => allowedFormTypes.includes(tab.id)).map((tab, index, tabs) => <Fragment key={tab.id}><button className={formType === tab.id ? "active" : ""} onClick={() => setFormType(tab.id)}><b>{tab.step}</b><span>{tab.label}</span></button>{index < tabs.length - 1 && <i>←</i>}</Fragment>)}</div>
     {formType === "injection" && <InjectionMaterialRequestsPanel currentUser={currentUser} compact onUpdated={setInjectionMaterialRequests} />}
     {formType === "production" && !productionOrders.some((order) => order.status === "released") ? <div className="notice"><div className="pulse" /><b>ابتدا دستور تولید روزانه ثبت کنید</b><span>فرم تولید فقط از روی دستور بازِ دارای محصول، تعداد و BOM قابل ثبت است.</span></div> : formType !== "injection" && !plans.length ? <div className="notice"><div className="pulse" /><b>ابتدا برنامه تولید ثبت کنید</b><span>بدون برنامه فعال، فرم‌های تولید و QC قابل ثبت نیستند.</span></div> : <form key={formType} className="panel workflow-form" onSubmit={submit}>
@@ -3707,24 +3712,21 @@ export default function Home() {
 
   useEffect(() => {
     if (loggedIn && currentUser && !currentUser.mustChangePin) {
-      // اطلاعات لازم برای نمای اولیه زودتر می‌آیند؛ بخش‌های سنگین در پس‌زمینه تکمیل می‌شوند.
-      void Promise.all([refreshPlans(), refreshProductionOrders(), refreshWarehouses(), refreshCatalog(), refreshNotifications()]);
+      // ورود فقط داده‌های لازم برای نمای فعلی را می‌گیرد؛ سایر بخش‌ها هنگام بازشدن خودشان بارگیری می‌شوند.
+      void Promise.all([refreshPlans(), refreshProductionOrders(), refreshWarehouses(), refreshNotifications()]);
       const deferred = window.setTimeout(() => {
-        void refreshRecords();
-        void refreshCleanroomRequests();
-        void refreshWorkflowRecords();
-        void refreshPurchaseRequests();
-        void refreshCorrections();
-        void refreshWarehouseTransfers();
-        void refreshQualityReleases();
-        void refreshPackaging();
-        void refreshSterileDispatches();
-        void refreshInjectionWeeklyPlans();
-        if (/مدیر تولید|ادمین سیستم/.test(currentUser.roleTitle)) void refreshUsers();
-      }, 350);
+        if (["ppc", "material-needs", "plan", "work-orders", "production-dossier", "forms", "module"].includes(view)) {
+          void Promise.all([refreshCatalog(), refreshWorkflowRecords(), refreshCleanroomRequests()]);
+        }
+        if (["warehouse", "purchase", "transfer", "packaging", "sterile-dispatch"].includes(view)) {
+          void Promise.all([refreshPurchaseRequests(), refreshWarehouseTransfers(), refreshPackaging(), refreshSterileDispatches()]);
+        }
+        if (view === "injection-plan") void refreshInjectionWeeklyPlans();
+        if (/مدیر تولید|ادمین سیستم/.test(currentUser.roleTitle) && ["admin", "warehouse", "payroll"].includes(view)) void refreshUsers();
+      }, 450);
       return () => window.clearTimeout(deferred);
     }
-  }, [currentUser, loggedIn, refreshCatalog, refreshCleanroomRequests, refreshCorrections, refreshInjectionWeeklyPlans, refreshNotifications, refreshPackaging, refreshPlans, refreshProductionOrders, refreshPurchaseRequests, refreshQualityReleases, refreshRecords, refreshSterileDispatches, refreshUsers, refreshWarehouseTransfers, refreshWorkflowRecords, refreshWarehouses]);
+  }, [currentUser, loggedIn, refreshCatalog, refreshCleanroomRequests, refreshInjectionWeeklyPlans, refreshNotifications, refreshPackaging, refreshPlans, refreshProductionOrders, refreshPurchaseRequests, refreshSterileDispatches, refreshUsers, refreshWarehouseTransfers, refreshWorkflowRecords, refreshWarehouses, view]);
 
   useEffect(() => {
     if (loggedIn && (view === "ppc" || view === "material-needs")) void refreshWarehouses();
@@ -3755,9 +3757,10 @@ export default function Home() {
       const data = await response.json() as { user?: FactoryUser; error?: string };
       if (!response.ok || !data.user) return data.error || "ورود انجام نشد.";
       setCurrentUser(data.user);
-      const allowedForms = isFullAccessUser(data.user) ? ["production", "injection", "qc"] as WorkflowRecord["formType"][] : allowedWorkflowTypes(data.user.roleTitle);
+      const allowedForms = isFullAccessUser(data.user) ? ["production", "injection"] as WorkflowRecord["formType"][] : allowedWorkflowTypes(data.user.roleTitle);
       const requestedView = new URLSearchParams(window.location.search).get("view") as View | null;
-      setView(data.user.mustChangePin ? "profile" : requestedView && navItems.some((item) => item.id === requestedView) ? requestedView : !isFullAccessUser(data.user) && allowedForms.length ? "forms" : "dashboard");
+      const defaultView: View = data.user.roleTitle.includes("QC") && !isFullAccessUser(data.user) ? "qc-inspections" : !isFullAccessUser(data.user) && allowedForms.length ? "forms" : "dashboard";
+      setView(data.user.mustChangePin ? "profile" : requestedView && navItems.some((item) => item.id === requestedView) ? requestedView : defaultView);
       setLoggedIn(true);
       return null;
     } catch {
@@ -3766,7 +3769,7 @@ export default function Home() {
   }} />;
 
   const isManager = isFullAccessUser(currentUser);
-  const allowedForms = isManager ? ["production", "injection", "qc"] as WorkflowRecord["formType"][] : allowedWorkflowTypes(currentUser.roleTitle);
+  const allowedForms = isManager ? ["production", "injection"] as WorkflowRecord["formType"][] : allowedWorkflowTypes(currentUser.roleTitle);
   const canReviewPerformance = (isManager || currentUser.roleTitle.includes("سرپرست تولید")) && userCan(currentUser, "performance", "approve");
   const canRecordModule = (isManager || canRecordModuleStats(currentUser.roleTitle)) && userCan(currentUser, "module", "record");
   const canUseForms = allowedForms.length > 0 && userCan(currentUser, "forms", "record");

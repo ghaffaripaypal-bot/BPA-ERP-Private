@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import test from "node:test";
 
 async function render() {
@@ -511,8 +511,8 @@ test("shows one human-readable application version on login and inside the ERP",
     readFile(new URL("../package.json", import.meta.url), "utf8"),
   ]);
   const packageData = JSON.parse(packageJson);
-  assert.equal(packageData.version, "0.12.0");
-  assert.match(page, /const APP_VERSION = "0\.12\.0"/);
+  assert.equal(packageData.version, "0.12.1");
+  assert.match(page, /const APP_VERSION = "0\.12\.1"/);
   assert.match(page, /className="app-version login-version"/);
   assert.match(page, /className="app-version sidebar-version"/);
 });
@@ -557,4 +557,29 @@ test("lets several users hold and manage independent access to one warehouse", a
   assert.match(warehouses, /action === "set-access"/);
   assert.match(warehouses, /action === "remove-access"/);
   assert.match(warehouses, /warehouse\.keeperUserId === userId/);
+});
+
+test("uses only specialist QC forms and keeps operational API routes behind an identity guard", async () => {
+  const [page, auth, workflow] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/workflow-records/route.ts", import.meta.url), "utf8"),
+  ]);
+  assert.doesNotMatch(page, /\{ id: "qc", label: "کنترل کیفیت", step: "۳" \}/);
+  assert.match(page, /if \(roleTitle\.includes\("QC"\)\) return \[\];/);
+  assert.match(page, /ثبت QC از فرم تخصصی انجام می‌شود/);
+  assert.match(auth, /if \(user\.roleTitle\.includes\("QC"\)\) return false;/);
+  assert.match(workflow, /ثبت QC فقط از بخش فرم‌ها و بازرسی QC انجام می‌شود/);
+
+  const apiRoot = new URL("../app/api/", import.meta.url);
+  const publicRoutes = new Set(["auth/login/route.ts", "auth/logout/route.ts", "auth/me/route.ts", "auth/pin-recovery/route.ts", "v1/health/route.ts"]);
+  const entries = await readdir(apiRoot, { recursive: true });
+  const routes = entries.filter((entry) => entry.endsWith("route.ts"));
+  assert.ok(routes.length > 20, "دامنه آزمون باید بیشتر APIهای عملیاتی را پوشش دهد");
+  await Promise.all(routes.map(async (entry) => {
+    const normalizedEntry = entry.replaceAll("\\", "/");
+    if (publicRoutes.has(normalizedEntry)) return;
+    const route = await readFile(new URL(`../app/api/${entry}`, import.meta.url), "utf8");
+    assert.match(route, /requireSessionUser|getSessionUser|apiUser/, `گارد هویت در ${entry} وجود ندارد`);
+  }));
 });

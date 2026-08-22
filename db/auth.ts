@@ -32,7 +32,7 @@ function defaultVisibleViews(roleTitle: string) {
   if (/برنامه.?ریزی/.test(roleTitle)) return [...base, "ppc", "plan", "work-orders", "production-dossier", "progress", "injection-plan", "material-needs", "reports", "consumption-variance", "lot-traceability"];
   if (/سرپرست تولید|کمک.?سرپرست تولید/.test(roleTitle)) return [...base, "module", "plan", "work-orders", "production-dossier", "progress", "forms", "qc-inspections", "nonconformities", "bom", "material-needs", "cleanroom-requests", "transfer", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance"];
   if (roleTitle.includes("تزریق")) return [...base, "forms", "injection-plan", "qc-inspections", "warehouse", "transfer"];
-  if (roleTitle.includes("QC")) return [...base, "forms", "qc-inspections", "nonconformities", "transfer", "lot-traceability"];
+  if (roleTitle.includes("QC")) return [...base, "qc-inspections", "nonconformities", "transfer", "lot-traceability"];
   if (roleTitle.includes("سرپرست انبارها")) return [...base, "warehouse", "inventory-counts", "cleanroom-requests", "sterile-dispatch", "transfer", "purchase", "material-needs", "lot-traceability"];
   if (roleTitle.includes("انبار کلین")) return [...base, "warehouse", "inventory-counts", "cleanroom-requests", "transfer"];
   if (roleTitle.includes("بسته‌بندی")) return [...base, "forms", "module", "packaging", "warehouse", "transfer"];
@@ -341,9 +341,9 @@ export async function endSession(request: Request) {
 }
 
 export function roleAllowsWorkflow(user: AuthUser, formType: string) {
-  if (isProductionManager(user)) return true;
+  if (isProductionManager(user)) return formType !== "qc";
   if (user.roleTitle.includes("تزریق")) return formType === "injection";
-  if (user.roleTitle.includes("QC")) return formType === "qc";
+  if (user.roleTitle.includes("QC")) return false;
   return /سرپرست تولید|کمک.?سرپرست تولید|بسته.?بندی/.test(user.roleTitle) && formType === "production";
 }
 
