@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, Fragment, InputHTMLAttributes, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, Fragment, InputHTMLAttributes, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as XLSX from "xlsx-js-style";
 
 function writeRtlWorkbook(workbook: XLSX.WorkBook, fileName: string) {
@@ -32,6 +32,68 @@ function writeRtlWorkbook(workbook: XLSX.WorkBook, fileName: string) {
 }
 
 type View = "dashboard" | "chat" | "ppc" | "module" | "plan" | "work-orders" | "production-dossier" | "progress" | "injection-plan" | "qc-inspections" | "nonconformities" | "bom" | "master-definitions" | "material-needs" | "warehouse" | "inventory-counts" | "cleanroom-requests" | "packaging" | "sterile-dispatch" | "transfer" | "purchase" | "finance" | "forms" | "reports" | "monthly-closing" | "consumption-variance" | "lot-traceability" | "performance" | "payroll" | "shift-definitions" | "admin" | "backup" | "profile";
+
+type ActionDialogField = {
+  name: string;
+  label: string;
+  value?: string | number;
+  placeholder?: string;
+  required?: boolean;
+  type?: "text" | "number" | "textarea";
+  min?: number;
+  step?: number;
+  hint?: string;
+};
+
+type ActionDialogOptions = {
+  title: string;
+  description?: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  tone?: "default" | "danger";
+  fields?: ActionDialogField[];
+};
+
+function ActionDialog({ options, onCancel, onConfirm }: { options: ActionDialogOptions; onCancel: () => void; onConfirm: (values: Record<string, string>) => void }) {
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const focusTimer = window.setTimeout(() => formRef.current?.querySelector<HTMLElement>("input, textarea, button")?.focus(), 40);
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") onCancel(); };
+    window.addEventListener("keydown", onKeyDown);
+    return () => { window.clearTimeout(focusTimer); window.removeEventListener("keydown", onKeyDown); document.body.style.overflow = previousOverflow; };
+  }, [onCancel]);
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    onConfirm(Object.fromEntries(form.entries()) as Record<string, string>);
+  };
+  return <div className="action-dialog-backdrop" role="presentation">
+    <form ref={formRef} className={`action-dialog ${options.tone === "danger" ? "danger" : ""}`} role="dialog" aria-modal="true" aria-labelledby="action-dialog-title" onSubmit={submit}>
+      <div className="action-dialog-head"><div><span>{options.tone === "danger" ? "!" : "✓"}</span><div><h2 id="action-dialog-title">{options.title}</h2>{options.description && <p>{options.description}</p>}</div></div><button type="button" className="action-dialog-close" aria-label="بستن" onClick={onCancel}>×</button></div>
+      {Boolean(options.fields?.length) && <div className="action-dialog-fields">{options.fields?.map((field) => <label key={field.name}>{field.label}{field.type === "textarea" ? <textarea name={field.name} defaultValue={field.value} placeholder={field.placeholder} required={field.required} /> : <input name={field.name} type={field.type || "text"} defaultValue={field.value} placeholder={field.placeholder} required={field.required} min={field.min} step={field.step} />}{field.hint && <small>{field.hint}</small>}</label>)}</div>}
+      <div className="action-dialog-actions"><button type="button" className="secondary" onClick={onCancel}>{options.cancelLabel || "انصراف"}</button><button type="submit" className={options.tone === "danger" ? "dialog-danger-action" : "primary"}>{options.confirmLabel || "تأیید و ادامه"}</button></div>
+    </form>
+  </div>;
+}
+
+function useActionDialog() {
+  const [options, setOptions] = useState<ActionDialogOptions | null>(null);
+  const resolver = useRef<((value: Record<string, string> | null) => void) | null>(null);
+  const close = useCallback((value: Record<string, string> | null) => {
+    resolver.current?.(value);
+    resolver.current = null;
+    setOptions(null);
+  }, []);
+  const openDialog = useCallback((nextOptions: ActionDialogOptions) => new Promise<Record<string, string> | null>((resolve) => {
+    resolver.current?.(null);
+    resolver.current = resolve;
+    setOptions(nextOptions);
+  }), []);
+  const dialogNode: ReactNode = options ? <ActionDialog options={options} onCancel={() => close(null)} onConfirm={(values) => close(values)} /> : null;
+  return { openDialog, dialogNode };
+}
 
 type MasterDefinition = { id: string; category: string; code: string; name: string; sortOrder: number; isActive: number | boolean; updatedAt: string };
 
@@ -1431,6 +1493,7 @@ function LegacyBomView({ currentUser, products, revisions, lines, onChanged }: {
 
 function BomView({ currentUser, products, revisions, lines, catalogItems, onChanged }: { currentUser: FactoryUser; products: CatalogProduct[]; revisions: BomRevision[]; lines: BomLine[]; catalogItems: InventoryCatalogItem[]; onChanged: () => Promise<void> }) {
   const { active: activeDefinitions } = useMasterDefinitions();
+  const { openDialog, dialogNode } = useActionDialog();
   const unitDefinitions = activeDefinitions("unit");
   const variantDefinitions = activeDefinitions("product_variant");
   const [query, setQuery] = useState("");
@@ -1463,37 +1526,35 @@ function BomView({ currentUser, products, revisions, lines, catalogItems, onChan
   };
   const addRevision = async () => {
     if (!selectedProduct) return;
-    const bomName = window.prompt("نام BOM جدید:", `BOM ${productRevisions.length + 1}`);
-    if (!bomName?.trim()) return;
-    const sourceName = window.prompt("مرجع / نام کاردکس (اختیاری):", "");
-    if (sourceName === null) return;
+    const values = await openDialog({ title: "ایجاد BOM جدید", description: `نسخه جدید برای «${selectedProduct.name}» ساخته و به‌عنوان نسخه فعال انتخاب می‌شود.`, confirmLabel: "ایجاد BOM", fields: [{ name: "bomName", label: "نام BOM", value: `BOM ${productRevisions.length + 1}`, required: true }, { name: "sourceName", label: "مرجع / نام کاردکس", placeholder: "اختیاری" }] });
+    if (!values?.bomName.trim()) return;
     try {
-      await mutate({ action: "create-revision", productId: selectedProduct.id, bomName, sourceName, notes: "نسخه جدید توسط مدیر تولید" });
-      setNotice(`«${bomName}» ساخته شد و نسخه فعال محصول است.`);
+      await mutate({ action: "create-revision", productId: selectedProduct.id, bomName: values.bomName.trim(), sourceName: values.sourceName, notes: "نسخه جدید توسط مدیر تولید" });
+      setNotice(`«${values.bomName.trim()}» ساخته شد و نسخه فعال محصول است.`);
     } catch (error) { setNotice(error instanceof Error ? error.message : "ایجاد BOM انجام نشد."); }
   };
   const editRevision = async () => {
     if (!activeRevision) return;
-    const bomName = window.prompt("نام BOM:", activeRevision.bomName || `BOM ${activeRevision.revisionNo}`);
-    if (!bomName?.trim()) return;
-    const sourceName = window.prompt("مرجع / نام کاردکس:", activeRevision.sourceName);
-    if (sourceName === null) return;
-    const notes = window.prompt("یادداشت:", activeRevision.notes);
-    if (notes === null) return;
+    const values = await openDialog({ title: "ویرایش مشخصات BOM", description: "نام، مرجع و یادداشت نسخه تغییر می‌کند؛ ردیف‌های BOM دست‌نخورده می‌مانند.", confirmLabel: "ذخیره ویرایش", fields: [{ name: "bomName", label: "نام BOM", value: activeRevision.bomName || `BOM ${activeRevision.revisionNo}`, required: true }, { name: "sourceName", label: "مرجع / نام کاردکس", value: activeRevision.sourceName }, { name: "notes", label: "یادداشت", type: "textarea", value: activeRevision.notes }] });
+    if (!values?.bomName.trim()) return;
     try {
-      await mutate({ action: "update-revision", revisionId: activeRevision.id, bomName, sourceName, notes });
+      await mutate({ action: "update-revision", revisionId: activeRevision.id, bomName: values.bomName.trim(), sourceName: values.sourceName, notes: values.notes });
       setNotice("نام و مشخصات BOM ویرایش شد.");
     } catch (error) { setNotice(error instanceof Error ? error.message : "ویرایش BOM انجام نشد."); }
   };
   const deleteRevision = async () => {
-    if (!activeRevision || !window.confirm(`BOM «${activeRevision.bomName || activeRevision.revisionNo}» و تمام ردیف‌هایش حذف شود؟`)) return;
+    if (!activeRevision) return;
+    const confirmed = await openDialog({ title: "حذف BOM", description: `BOM «${activeRevision.bomName || activeRevision.revisionNo}» و ردیف‌های آن حذف می‌شود. سوابق تولید ثبت‌شده تغییر نمی‌کنند.`, confirmLabel: "حذف BOM", tone: "danger" });
+    if (!confirmed) return;
     try {
       await mutate({ action: "delete-revision", revisionId: activeRevision.id });
       setNotice("BOM حذف شد؛ اگر نسخه دیگری وجود داشته باشد، آخرین نسخه فعال شد.");
     } catch (error) { setNotice(error instanceof Error ? error.message : "حذف BOM انجام نشد."); }
   };
   const deleteProduct = async () => {
-    if (!selectedProduct || !window.confirm(`محصول «${selectedProduct.name}» و همه BOMهای آن حذف شود؟ سوابق تولید ثبت‌شده حذف نمی‌شوند.`)) return;
+    if (!selectedProduct) return;
+    const confirmed = await openDialog({ title: "حذف کامل محصول", description: `محصول «${selectedProduct.name}» و تمام BOMهای آن از کاتالوگ حذف می‌شود؛ سوابق تولید ثبت‌شده باقی می‌مانند.`, confirmLabel: "حذف محصول", tone: "danger" });
+    if (!confirmed) return;
     try {
       await mutate({ action: "delete-product", productId: selectedProduct.id });
       setSelectedProductId("");
@@ -1502,7 +1563,10 @@ function BomView({ currentUser, products, revisions, lines, catalogItems, onChan
   };
   const changeProductStatus = async (product: CatalogProduct) => {
     const restore = !Boolean(product.isActive);
-    if (!restore && !window.confirm(`محصول «${product.name}» غیرفعال شود؟ سوابق و BOM آن محفوظ می‌ماند.`)) return;
+    if (!restore) {
+      const confirmed = await openDialog({ title: "غیرفعال‌کردن محصول", description: `«${product.name}» از انتخاب‌های عملیاتی جدید کنار گذاشته می‌شود؛ سوابق و BOM آن محفوظ می‌مانند.`, confirmLabel: "غیرفعال شود", tone: "danger" });
+      if (!confirmed) return;
+    }
     try { await mutate({ action: restore ? "restore-product" : "deactivate-product", productId: product.id }); setNotice(restore ? "محصول دوباره فعال شد." : "محصول غیرفعال شد و سوابق آن باقی ماند."); }
     catch (error) { setNotice(error instanceof Error ? error.message : "تغییر وضعیت محصول انجام نشد."); }
   };
@@ -1516,16 +1580,14 @@ function BomView({ currentUser, products, revisions, lines, catalogItems, onChan
     } catch (error) { setNotice(error instanceof Error ? error.message : "ثبت قلم انجام نشد."); }
   };
   const editLine = async (line: BomLine) => {
-    const section = window.prompt("گروه:", line.section); if (section === null) return;
-    const itemName = window.prompt("شرح قلم:", line.itemName); if (!itemName?.trim()) return;
-    const itemCode = window.prompt("کد / گرید:", line.itemCode); if (itemCode === null) return;
-    const quantity = window.prompt("مقدار مصرف:", line.quantity); if (quantity === null) return;
-    const unit = window.prompt("واحد:", line.unit); if (unit === null) return;
-    try { await mutate({ action: "update-line", lineId: line.id, section, itemName, itemCode, catalogItemId: line.catalogItemId, quantity, unit }); setNotice("ردیف BOM ویرایش شد."); }
+    const values = await openDialog({ title: "ویرایش ردیف BOM", description: `ویرایش «${line.itemName}» در نسخه انتخاب‌شده`, confirmLabel: "ذخیره ردیف", fields: [{ name: "section", label: "گروه", value: line.section }, { name: "itemName", label: "شرح قلم", value: line.itemName, required: true }, { name: "itemCode", label: "کد مهندسی / گرید", value: line.itemCode }, { name: "quantity", label: "مقدار مصرف", value: line.quantity, required: true }, { name: "unit", label: "واحد", value: line.unit, required: true }] });
+    if (!values?.itemName.trim()) return;
+    try { await mutate({ action: "update-line", lineId: line.id, section: values.section, itemName: values.itemName.trim(), itemCode: values.itemCode, catalogItemId: line.catalogItemId, quantity: values.quantity, unit: values.unit }); setNotice("ردیف BOM ویرایش شد."); }
     catch (error) { setNotice(error instanceof Error ? error.message : "ویرایش ردیف انجام نشد."); }
   };
   const deleteLine = async (line: BomLine) => {
-    if (!window.confirm(`ردیف «${line.itemName}» حذف شود؟`)) return;
+    const confirmed = await openDialog({ title: "حذف ردیف BOM", description: `ردیف «${line.itemName}» از نسخه فعال حذف می‌شود.`, confirmLabel: "حذف ردیف", tone: "danger" });
+    if (!confirmed) return;
     try { await mutate({ action: "delete-line", lineId: line.id }); setNotice("ردیف از BOM حذف شد."); }
     catch (error) { setNotice(error instanceof Error ? error.message : "حذف ردیف انجام نشد."); }
   };
@@ -1551,6 +1613,7 @@ function BomView({ currentUser, products, revisions, lines, catalogItems, onChan
       <article className="panel warehouse-form"><div className="panel-head"><div><h3>نسخه‌بندی و تکمیل BOM</h3><p>نام BOM را خودتان تعیین یا ویرایش می‌کنید؛ برای محاسبه دقیق MRP، کالای مرکزی با کد یکتا را هم انتخاب کنید.</p></div></div><div className="form-actions"><button type="button" className="secondary" onClick={() => void addRevision()} disabled={!selectedProduct}>ایجاد BOM جدید</button></div>{activeRevision && <form className="fields four" onSubmit={addLine}><label>گروه<input name="section" placeholder="مواد اولیه" /></label><label>شرح قلم<input name="itemName" required /></label><label>کد مهندسی / گرید<input name="itemCode" /></label><label>کالای مرکزی<select name="catalogItemId"><option value="">فعلاً بدون اتصال</option>{catalogItems.map((item) => <option key={item.id} value={item.id}>{item.code} — {item.name}</option>)}</select></label><label>مقدار<input name="quantity" required /></label><label>واحد<select name="unit" required><option value="">انتخاب واحد</option>{(unitDefinitions.length ? unitDefinitions.map((row) => row.name) : ["عدد", "گرم", "کیلوگرم", "رول", "بسته"]).map((unit) => <option key={unit}>{unit}</option>)}</select></label><div className="form-actions"><button className="primary" type="submit">افزودن قلم</button></div></form>}</article>
     </div>}
     {notice && <div className="toast"><span>✓</span><div><b>{notice}</b></div></div>}
+    {dialogNode}
   </section>;
 }
 
@@ -1746,6 +1809,7 @@ function WarehouseView({ currentUser, users, warehouses, items, catalogItems, mo
   currentUser: FactoryUser; users: FactoryUser[]; warehouses: Warehouse[]; items: InventoryItem[]; movements: InventoryMovement[]; workflowRecords: WorkflowRecord[];
   catalogItems: InventoryCatalogItem[]; accesses: WarehouseAccess[]; permissions: WarehousePermissions; onChanged: (data: { warehouses?: Warehouse[]; items?: InventoryItem[]; catalogItems?: InventoryCatalogItem[]; movements?: InventoryMovement[]; accesses?: WarehouseAccess[] }) => void; initialMovementType?: "in" | "out" | "return";
 }) {
+  const { openDialog, dialogNode } = useActionDialog();
   const [movementType, setMovementType] = useState<"in" | "out" | "return">(initialMovementType);
   const [selectedWarehouseId, setSelectedWarehouseId] = useState("");
   const [warehouseIdForImport, setWarehouseIdForImport] = useState("");
@@ -1801,16 +1865,16 @@ function WarehouseView({ currentUser, users, warehouses, items, catalogItems, mo
     applyResponse(data); formElement.reset(); setMessage("شناسنامه مرکزی کالا ثبت شد.");
   };
   const editCatalogItem = async (item: InventoryCatalogItem) => {
-    const name = window.prompt("نام کالا:", item.name); if (name === null) return;
-    const code = window.prompt("کد یکتای کالا:", item.code); if (code === null) return;
-    const category = window.prompt("گروه کالا:", item.category); if (category === null) return;
-    const baseUnit = window.prompt("واحد پایه:", item.baseUnit); if (baseUnit === null) return;
-    const response = await fetch("/api/warehouses", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "update-catalog-item", id: item.id, code, name, category, baseUnit, barcode: item.barcode, description: item.description }) });
+    const values = await openDialog({ title: "ویرایش شناسنامه کالا", description: "کد یکتا در BOM، موجودی و کاردکس استفاده می‌شود؛ فقط در صورت اطمینان آن را تغییر دهید.", confirmLabel: "ذخیره شناسنامه", fields: [{ name: "name", label: "نام کالا", value: item.name, required: true }, { name: "code", label: "کد یکتای کالا", value: item.code, required: true }, { name: "category", label: "گروه کالا", value: item.category }, { name: "baseUnit", label: "واحد پایه", value: item.baseUnit, required: true }] });
+    if (!values?.name.trim() || !values.code.trim()) return;
+    const response = await fetch("/api/warehouses", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "update-catalog-item", id: item.id, code: values.code.trim(), name: values.name.trim(), category: values.category, baseUnit: values.baseUnit, barcode: item.barcode, description: item.description }) });
     const data = await response.json() as { error?: string; warehouses?: Warehouse[]; items?: InventoryItem[]; catalogItems?: InventoryCatalogItem[]; movements?: InventoryMovement[] };
     if (!response.ok) { setMovementError(data.error || "ویرایش شناسنامه انجام نشد."); return; } applyResponse(data); setMessage("شناسنامه کالا و موجودی‌های مرتبط به‌روزرسانی شد.");
   };
   const toggleCatalogItem = async (item: InventoryCatalogItem) => {
-    const active = !Boolean(item.isActive); if (!window.confirm(`کالای «${item.name}» ${active ? "فعال" : "غیرفعال"} شود؟`)) return;
+    const active = !Boolean(item.isActive);
+    const confirmed = await openDialog({ title: `${active ? "فعال‌کردن" : "غیرفعال‌کردن"} کالا`, description: `کالای «${item.name}» ${active ? "دوباره در فرم‌های جدید قابل انتخاب می‌شود" : "از انتخاب‌های جدید کنار گذاشته می‌شود؛ کاردکس و سوابق آن باقی می‌ماند"}.`, confirmLabel: active ? "فعال شود" : "غیرفعال شود", tone: active ? "default" : "danger" });
+    if (!confirmed) return;
     const response = await fetch("/api/warehouses", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "set-catalog-item-active", id: item.id, isActive: active }) });
     const data = await response.json() as { error?: string; warehouses?: Warehouse[]; items?: InventoryItem[]; catalogItems?: InventoryCatalogItem[]; movements?: InventoryMovement[] };
     if (!response.ok) { setMovementError(data.error || "تغییر وضعیت کالا انجام نشد."); return; } applyResponse(data); setMessage(`کالا ${active ? "فعال" : "غیرفعال"} شد.`);
@@ -1829,7 +1893,8 @@ function WarehouseView({ currentUser, users, warehouses, items, catalogItems, mo
     applyResponse(data); setEditingWarehouseId(""); formElement.reset(); setMessage(editingWarehouse ? "مشخصات انبار ویرایش شد." : "انبار جدید تعریف شد.");
   };
   const archiveWarehouse = async (target: Warehouse) => {
-    if (!window.confirm(`انبار «${target.name}» بایگانی شود؟ فقط انبارِ بدون موجودی قابل بایگانی است و سوابق آن حفظ می‌شود.`)) return;
+    const confirmed = await openDialog({ title: "بایگانی انبار", description: `انبار «${target.name}» فقط در صورت نداشتن موجودی بایگانی می‌شود. تمام گردش‌ها و کاردکس آن محفوظ می‌ماند.`, confirmLabel: "بایگانی انبار", tone: "danger" });
+    if (!confirmed) return;
     setMovementError(""); setMessage("");
     const response = await fetch("/api/warehouses", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "archive-warehouse", id: target.id }) });
     const data = await response.json() as { error?: string; warehouses?: Warehouse[]; items?: InventoryItem[]; movements?: InventoryMovement[] };
@@ -1845,11 +1910,9 @@ function WarehouseView({ currentUser, users, warehouses, items, catalogItems, mo
     applyResponse(data); setMessage("سطح دسترسی انبار ذخیره شد.");
   };
   const setReorder = async (item: InventoryItem) => {
-    const minQty = window.prompt(`حداقل موجودی هشدار برای «${item.itemName}» (${item.unit}):`, String(item.minQty || 0));
-    if (minQty === null) return;
-    const reorderQty = window.prompt(`حداقل مقدار سفارش پیشنهادی برای «${item.itemName}» (${item.unit}):`, String(item.reorderQty || 0));
-    if (reorderQty === null) return;
-    const response = await fetch("/api/warehouses", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "set-reorder", itemId: item.id, warehouseId: item.warehouseId, catalogItemId: item.catalogItemId, minQty, reorderQty }) });
+    const values = await openDialog({ title: "نقطه سفارش و حداقل موجودی", description: `تنظیم هشدار خرید برای «${item.itemName}» با واحد ${item.unit}`, confirmLabel: "ذخیره حدود", fields: [{ name: "minQty", label: "حداقل موجودی هشدار", type: "number", value: item.minQty || 0, min: 0, step: item.unit === "عدد" ? 1 : 0.001, required: true, hint: "وقتی موجودی به این عدد برسد هشدار فعال می‌شود." }, { name: "reorderQty", label: "حداقل مقدار سفارش پیشنهادی", type: "number", value: item.reorderQty || 0, min: 0, step: item.unit === "عدد" ? 1 : 0.001, required: true, hint: "مقداری که در پیشنهاد خرید نمایش داده می‌شود." }] });
+    if (!values) return;
+    const response = await fetch("/api/warehouses", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "set-reorder", itemId: item.id, warehouseId: item.warehouseId, catalogItemId: item.catalogItemId, minQty: values.minQty, reorderQty: values.reorderQty }) });
     const data = await response.json() as { error?: string; warehouses?: Warehouse[]; items?: InventoryItem[]; movements?: InventoryMovement[]; accesses?: WarehouseAccess[] };
     if (!response.ok) { setMovementError(data.error || "تنظیم حداقل سفارش انجام نشد."); return; }
     applyResponse(data); setMessage("حداقل موجودی و سفارش پیشنهادی ذخیره شد.");
@@ -1958,7 +2021,9 @@ function WarehouseView({ currentUser, users, warehouses, items, catalogItems, mo
     setMovementError(""); setMessage("");
     if (invalidImportRows.length) { setMovementError(`${formatNumber(invalidImportRows.length)} ردیف دارای مقدار خالی، نامعتبر یا منفی است. مقدار هر ردیف را در Excel اصلاح کنید.`); return; }
     if (!warehouseIdForImport || !normalizedImportRows.length) { setMovementError("ستون نام کالا و مقدار را انتخاب کنید تا حداقل یک ردیف معتبر پیدا شود."); return; }
-    if (!window.confirm(`موجودی اولیه ${formatNumber(normalizedImportRows.length)} ردیف در انبار انتخاب‌شده ثبت شود؟ این کار فقط یک بار برای هر انبار مجاز است.`)) return;
+    const selectedImportWarehouse = activeWarehouses.find((warehouse) => warehouse.id === warehouseIdForImport);
+    const confirmed = await openDialog({ title: "ثبت موجودی اولیه", description: `${formatNumber(normalizedImportRows.length)} ردیف در «${selectedImportWarehouse?.name || "انبار انتخاب‌شده"}» ثبت می‌شود. این عملیات برای هر انبار فقط یک بار مجاز است.`, confirmLabel: "ثبت موجودی اولیه" });
+    if (!confirmed) return;
     setImporting(true);
     try {
       const response = await fetch("/api/warehouses", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "import-initial", warehouseId: warehouseIdForImport, movementDate: toJalaliString(new Date()), rows: normalizedImportRows }) });
@@ -1985,10 +2050,12 @@ function WarehouseView({ currentUser, users, warehouses, items, catalogItems, mo
     <article className="panel table-panel warehouse-stock-table"><div className="panel-head"><div><h3>موجودی فعلی به تفکیک انبار و کالا</h3><p>هر ردیف، موجودی تجمیعی یک کالا در یک انبار است؛ تأمین‌کننده و مقدار موجود از هرکدام در همان ردیف نمایش داده می‌شود. Lotها و تمام اسناد در کاردکس باقی می‌مانند.</p></div><label className="table-search">جست‌وجوی کالا یا کد<input value={stockQuery} onChange={(event) => setStockQuery(event.target.value)} placeholder="نام، کد، بارکد، Lot یا تأمین‌کننده" /></label></div><div className="responsive-table"><table><thead><tr>{stockHeader("انبار", "warehouse")}{stockHeader("کد کالا", "item")}{stockHeader("کالا", "item")}{stockHeader("موجودی", "quantity")}{stockHeader("واحد", "unit")}{stockHeader("تأمین‌کننده", "supplier")}{stockHeader("حداقل سفارش", "reorder")}{stockHeader("حداقل موجودی", "minimum")}{stockHeader("آخرین گردش", "date")}<th>کاردکس</th>{permissions.canManage && <th>ویرایش</th>}</tr></thead><tbody>{sortedStockItems.length ? sortedStockItems.map((item) => { const low = Number(item.minQty) > 0 && Number(item.currentQty) <= Number(item.minQty); const catalog = catalogItems.find((row) => row.id === item.catalogItemId); const suppliers = Array.from(item.suppliers.entries()); return <tr key={`${item.warehouseId}-${item.catalogItemId || item.id}`}><td><b>{warehouses.find((warehouse) => warehouse.id === item.warehouseId)?.name || "—"}</b></td><td><b>{catalog?.code || "بدون کد مرکزی"}</b></td><td><b>{item.itemName}</b><small className="table-subline">{item.lots.size ? `${formatNumber(item.lots.size)} Lot` : "بدون Lot"}</small></td><td className={low || Number(item.currentQty) < 0 ? "red-text" : "green-text"}>{formatNumber(item.currentQty)}{low && " ⚠"}</td><td>{item.unit}</td><td>{suppliers.length ? suppliers.map(([name, quantity]) => <small className="table-subline" key={name}>{name}: {formatNumber(quantity)}</small>) : "—"}</td><td>{Number(item.reorderQty) ? formatNumber(item.reorderQty) : "—"}</td><td>{Number(item.minQty) ? formatNumber(item.minQty) : "—"}</td><td>{normalizeJalaliDate(item.lastMovementAt) || "—"}</td><td><button type="button" className="row-edit" disabled={cardexLoading || !item.catalogItemId} onClick={() => void openCardex(item)}>مشاهده</button></td>{permissions.canManage && <td><button type="button" className="row-edit" onClick={() => void setReorder(item)}>تنظیم</button></td>}</tr>; }) : <tr><td colSpan={permissions.canManage ? 11 : 10} className="empty-cell">{items.length ? "موردی مطابق جست‌وجو پیدا نشد." : "هنوز موجودی ثبت نشده است. خانم قوام‌زاده می‌تواند فایل Excel موجودی اولیه را وارد کند."}</td></tr>}</tbody></table></div></article>
     {cardex && <article className="panel table-panel inventory-cardex-panel"><div className="panel-head"><div><p className="eyebrow">کاردکس تعدادی</p><h3>{cardex.catalogItem.name} · {cardex.catalogItem.code}</h3><p>{warehouses.find((warehouse) => warehouse.id === cardex.warehouseId)?.name || "همه انبارها"}</p></div><div className="row-actions no-print"><button type="button" className="secondary" onClick={exportCardex}>خروجی Excel</button><button type="button" className="secondary" onClick={() => window.print()}>PDF / چاپ</button><button type="button" className="row-delete" onClick={() => setCardex(null)}>بستن</button></div></div><div className="report-kpis"><article className="panel"><span>جمع ورود</span><strong className="green-text">{formatNumber(cardex.totalIn)}</strong><small>{cardex.catalogItem.baseUnit}</small></article><article className="panel"><span>جمع خروج</span><strong className="red-text">{formatNumber(cardex.totalOut)}</strong><small>{cardex.catalogItem.baseUnit}</small></article><article className="panel"><span>مانده فعلی</span><strong>{formatNumber(cardex.balance)}</strong><small>{cardex.catalogItem.baseUnit}</small></article></div><div className="responsive-table"><table><thead><tr><th>تاریخ / سند</th><th>نوع گردش</th><th>Lot</th><th>ورود</th><th>خروج</th><th>مانده</th><th>درخواست‌کننده / تحویل‌دهنده</th><th>ثبت‌کننده</th><th>توضیحات</th></tr></thead><tbody>{cardex.entries.length ? cardex.entries.map((row) => <tr key={row.id}><td><b>{normalizeJalaliDate(row.movementDate)}</b><small className="table-subline">{row.referenceNo || "بدون شماره سند"}</small></td><td>{movementLabels[row.movementType]}</td><td>{row.lotNumber || "—"}</td><td className="green-text">{row.incomingQty ? formatNumber(row.incomingQty) : "—"}</td><td className="red-text">{row.outgoingQty ? formatNumber(row.outgoingQty) : "—"}</td><td><b>{formatNumber(row.runningBalance)}</b></td><td>{row.requesterName || "—"}<small className="table-subline">تحویل: {row.delivererName || "—"}</small></td><td>{row.createdByName}</td><td>{row.notes || "—"}</td></tr>) : <tr><td colSpan={9} className="empty-cell">برای این کالا در این انبار گردش ثبت نشده است.</td></tr>}</tbody></table></div></article>}
     <article className="panel table-panel warehouse-history"><div className="panel-head"><div><h3>گردش‌های ورود و خروج</h3><p>برای مرتب‌سازی، روی عنوان ستون بزنید. این سوابق حذف نمی‌شوند تا ردگیری انبار حفظ شود.</p></div><span className="badge blue">{formatNumber(movements.length)} گردش</span></div><div className="responsive-table"><table><thead><tr>{movementHeader("نوع", "type")}{movementHeader("تاریخ", "date")}{movementHeader("انبار", "warehouse")}{movementHeader("کالا", "item")}{movementHeader("مقدار", "quantity")}{movementHeader("Lot", "lot")}{movementHeader("درخواست‌کننده", "requester")}{movementHeader("تحویل‌دهنده", "deliverer")}{movementHeader("انباردار", "keeper")}</tr></thead><tbody>{sortedMovements.length ? sortedMovements.map((movement) => <tr key={movement.id}><td><span className={`status ${movement.movementType === "out" ? "pending" : "done"}`}>{movementLabels[movement.movementType]}</span></td><td>{normalizeJalaliDate(movement.movementDate)}</td><td>{movement.warehouseName}</td><td><b>{movement.itemName}</b></td><td>{formatNumber(movement.quantity)} {movement.unit}</td><td>{movement.lotNumber || "—"}</td><td>{movement.requesterName || "—"}</td><td>{movement.delivererName || "—"}</td><td>{movement.keeperName || "—"}</td></tr>) : <tr><td colSpan={9} className="empty-cell">هنوز گردش انباری ثبت نشده است.</td></tr>}</tbody></table></div></article>
+    {dialogNode}
   </section>;
 }
 
 function QcInspectionsView({ products, revisions, bomLines, onChanged }: { products: CatalogProduct[]; revisions: BomRevision[]; bomLines: BomLine[]; onChanged: () => Promise<void> }) {
+  const { openDialog, dialogNode } = useActionDialog();
   const [templates, setTemplates] = useState<QcTemplate[]>([]);
   const [releases, setReleases] = useState<QualityRelease[]>([]);
   const [inspections, setInspections] = useState<QcInspection[]>([]);
@@ -2091,28 +2158,29 @@ function QcInspectionsView({ products, revisions, bomLines, onChanged }: { produ
     setTemplates(data.templates || []); setReleases(data.releases || []); setInspections(data.inspections || []); setMessage(success);
   };
   const editTemplate = async (template: QcTemplate) => {
-    const name = window.prompt("نام قالب:", template.name); if (name === null) return;
-    const productPattern = window.prompt("عبارت محصول (* برای همه):", template.productPattern); if (productPattern === null) return;
-    const modulePattern = window.prompt("عبارت ماژول (* برای همه):", template.modulePattern); if (modulePattern === null) return;
-    await manageQc({ action: "update-template", templateId: template.id, name, stage: template.stage, productPattern, modulePattern, sourceType: template.sourceType }, "قالب QC ویرایش شد.");
+    const values = await openDialog({ title: "ویرایش قالب کنترل کیفیت", description: "محدوده محصول و ماژول تعیین می‌کند این قالب در کدام فرم‌ها قابل انتخاب باشد.", confirmLabel: "ذخیره قالب", fields: [{ name: "name", label: "نام قالب", value: template.name, required: true }, { name: "productPattern", label: "عبارت محصول", value: template.productPattern, required: true, hint: "برای همه محصولات از * استفاده کنید." }, { name: "modulePattern", label: "عبارت ماژول", value: template.modulePattern, required: true, hint: "برای همه ماژول‌ها از * استفاده کنید." }] });
+    if (!values?.name.trim()) return;
+    await manageQc({ action: "update-template", templateId: template.id, name: values.name.trim(), stage: template.stage, productPattern: values.productPattern, modulePattern: values.modulePattern, sourceType: template.sourceType }, "قالب QC ویرایش شد.");
   };
   const toggleTemplate = async (template: QcTemplate) => {
-    const active = !Boolean(template.isActive); if (!window.confirm(`قالب «${template.name}» ${active ? "فعال" : "غیرفعال"} شود؟`)) return;
+    const active = !Boolean(template.isActive);
+    const confirmed = await openDialog({ title: `${active ? "فعال‌کردن" : "غیرفعال‌کردن"} قالب QC`, description: `قالب «${template.name}» ${active ? "دوباره در ثبت‌های جدید قابل استفاده می‌شود" : "از انتخاب‌های جدید حذف می‌شود؛ سوابق کنترل قبلی باقی می‌ماند"}.`, confirmLabel: active ? "فعال شود" : "غیرفعال شود", tone: active ? "default" : "danger" });
+    if (!confirmed) return;
     await manageQc({ action: "set-template-active", templateId: template.id, isActive: active }, `قالب ${active ? "فعال" : "غیرفعال"} شد.`);
   };
   const deleteTemplate = async (template: QcTemplate) => {
-    if (!window.confirm(`قالب «${template.name}» و همه مشخصه‌های بدون سابقه آن حذف شود؟`)) return;
+    const confirmed = await openDialog({ title: "حذف قالب QC", description: `قالب «${template.name}» و مشخصه‌های بدون سابقه آن حذف می‌شود. قالب دارای سابقه توسط سرور محافظت می‌شود.`, confirmLabel: "حذف قالب", tone: "danger" });
+    if (!confirmed) return;
     await manageQc({ action: "delete-template", templateId: template.id }, "قالب بدون سابقه حذف شد.");
   };
   const editCriterion = async (item: QcTemplateItem) => {
-    const criterion = window.prompt("عنوان مشخصه:", item.criterion); if (criterion === null) return;
-    const specification = window.prompt("استاندارد پذیرش:", item.specification); if (specification === null) return;
-    const methodTool = window.prompt("روش یا ابزار کنترل:", item.methodTool); if (methodTool === null) return;
-    const checkFrequency = window.prompt("تناوب کنترل:", item.checkFrequency); if (checkFrequency === null) return;
-    await manageQc({ action: "update-template-item", itemId: item.id, category: item.category, criterion, specification, resultType: item.resultType, minValue: item.minValue, maxValue: item.maxValue, unit: item.unit, methodTool, checkFrequency, isRequired: Boolean(item.isRequired) }, "مشخصه QC ویرایش شد.");
+    const values = await openDialog({ title: "ویرایش مشخصه QC", description: "متن استاندارد پذیرش و روش کنترل را واضح و قابل ممیزی ثبت کنید.", confirmLabel: "ذخیره مشخصه", fields: [{ name: "criterion", label: "عنوان مشخصه", value: item.criterion, required: true }, { name: "specification", label: "استاندارد پذیرش", type: "textarea", value: item.specification, required: true }, { name: "methodTool", label: "روش یا ابزار کنترل", value: item.methodTool }, { name: "checkFrequency", label: "تناوب کنترل", value: item.checkFrequency }] });
+    if (!values?.criterion.trim()) return;
+    await manageQc({ action: "update-template-item", itemId: item.id, category: item.category, criterion: values.criterion.trim(), specification: values.specification, resultType: item.resultType, minValue: item.minValue, maxValue: item.maxValue, unit: item.unit, methodTool: values.methodTool, checkFrequency: values.checkFrequency, isRequired: Boolean(item.isRequired) }, "مشخصه QC ویرایش شد.");
   };
   const deleteCriterion = async (item: QcTemplateItem) => {
-    if (!window.confirm(`مشخصه «${item.criterion}» حذف شود؟`)) return;
+    const confirmed = await openDialog({ title: "حذف مشخصه QC", description: `مشخصه «${item.criterion}» از قالب حذف می‌شود؛ مشخصه دارای سابقه کنترل توسط سرور محافظت می‌شود.`, confirmLabel: "حذف مشخصه", tone: "danger" });
+    if (!confirmed) return;
     await manageQc({ action: "delete-template-item", itemId: item.id }, "مشخصه بدون سابقه حذف شد.");
   };
   const visibleAdminTemplates = templates.filter((template) => !templateQuery.trim() || [template.name, template.productPattern, template.modulePattern].some((value) => value.toLocaleLowerCase("fa-IR").includes(templateQuery.trim().toLocaleLowerCase("fa-IR"))));
@@ -2136,6 +2204,7 @@ function QcInspectionsView({ products, revisions, bomLines, onChanged }: { produ
     {permissions.canManage && <details className="panel qc-template-admin no-print"><summary><b>مدیریت قالب‌ها و مشخصه‌های QC</b><span>ساخت، ویرایش، غیرفعال‌سازی و حذف امن</span></summary><div className="qc-admin-grid"><form onSubmit={createTemplate}><h3>قالب جدید</h3><div className="fields two"><label>نام قالب<input name="name" required /></label><label>مرحله<select name="stage"><option value="incoming">اقلام ورودی</option><option value="injection">تزریق</option><option value="in_process">حین تولید</option><option value="final">محصول نهایی</option></select></label><label>عبارت محصول<input name="productPattern" placeholder="مثلاً تروکار 10 یا *" /></label><label>عبارت ماژول<input name="modulePattern" placeholder="مثلاً ماندرن یا *" /></label><label>نوع منبع<select name="sourceType"><option value="">عمومی</option><option value="injection">تزریق</option><option value="production">تولید</option><option value="packaging">بسته‌بندی</option></select></label></div><button className="secondary">ساخت قالب</button></form><form onSubmit={addCriterion}><h3>افزودن مشخصه</h3><div className="fields two"><label>قالب<select name="templateId" required><option value="">انتخاب</option>{templates.map((template) => <option value={template.id} key={template.id}>{template.name}</option>)}</select></label><label>گروه<input name="category" /></label><label>عنوان مشخصه<input name="criterion" required /></label><label>استاندارد پذیرش<input name="specification" /></label><label>روش / ابزار کنترل<input name="methodTool" placeholder="کولیس، ترازو، تست دستی…" /></label><label>تناوب کنترل<input name="checkFrequency" placeholder="هر ساعت، هر بچ…" /></label><label>نوع نتیجه<select name="resultType"><option value="pass_fail">قبول / رد</option><option value="number">عددی</option></select></label><label>واحد<input name="unit" /></label><label>حداقل<input name="minValue" type="number" step="any" /></label><label>حداکثر<input name="maxValue" type="number" step="any" /></label></div><button className="secondary">افزودن مشخصه</button></form></div><div className="qc-template-library"><label className="table-search">جست‌وجوی قالب<input value={templateQuery} onChange={(event) => setTemplateQuery(event.target.value)} placeholder="نام محصول، ماژول یا قالب" /></label>{visibleAdminTemplates.map((template) => <details key={template.id} className="qc-template-row"><summary><span><b>{template.name}</b><small>{template.stage} · {template.productPattern} · {formatNumber(template.items.length)} مشخصه</small></span><span className={`status ${template.isActive ? "done" : "pending"}`}>{template.isActive ? "فعال" : "غیرفعال"}</span></summary><div className="row-actions"><button type="button" className="row-edit" onClick={() => void editTemplate(template)}>ویرایش قالب</button><button type="button" className="secondary small-action" onClick={() => void toggleTemplate(template)}>{template.isActive ? "غیرفعال‌سازی" : "فعال‌سازی"}</button><button type="button" className="row-delete" onClick={() => void deleteTemplate(template)}>حذف امن</button></div><div className="responsive-table"><table><thead><tr><th>مشخصه</th><th>استاندارد</th><th>روش / تناوب</th><th>عملیات</th></tr></thead><tbody>{template.items.map((item) => <tr key={item.id}><td><b>{item.criterion}</b><small className="table-subline">{item.category || "—"}</small></td><td>{item.specification || "—"}</td><td>{item.methodTool || "—"}<small className="table-subline">{item.checkFrequency || "—"}</small></td><td><div className="row-actions"><button type="button" className="row-edit" onClick={() => void editCriterion(item)}>ویرایش</button><button type="button" className="row-delete" onClick={() => void deleteCriterion(item)}>حذف</button></div></td></tr>)}</tbody></table></div></details>)}</div></details>}
     <article className="panel table-panel"><div className="panel-head"><div><h3>سوابق کنترل کیفیت</h3><p>نتیجه، بازرس، Lot و جزئیات هر مشخصه نگهداری می‌شود.</p></div><span className="badge blue">{formatNumber(inspections.length)} رکورد</span></div><div className="responsive-table"><table><thead><tr><th>شماره / تاریخ</th><th>قالب / محصول</th><th>Lot</th><th>نمونه</th><th>نوع بازدید</th><th>قبول / رد</th><th>بازرس</th><th>جزئیات</th><th>ردیابی</th></tr></thead><tbody>{inspections.length ? inspections.map((inspection) => <tr key={inspection.id}><td><b>{inspection.inspectionNo}</b><small className="table-subline">{normalizeJalaliDate(inspection.inspectedAt)} · {inspection.inspectionTime || "—"}</small></td><td><b>{inspection.productName}</b><small className="table-subline">{inspection.templateName}</small></td><td>{inspection.lotNumber || "—"}</td><td>{formatNumber(inspection.sampleSize)}</td><td><span className={`status ${inspection.finalizedRelease ? "done" : "active"}`}>{inspection.finalizedRelease ? "نهایی" : "مرحله‌ای"}</span></td><td><span className={`status ${inspection.result === "pass" ? "done" : "pending"}`}>{inspection.result === "pass" ? "قبول" : "رد"}</span><small className="table-subline">{formatNumber(inspection.acceptedQty)} / {formatNumber(inspection.rejectedQty)}</small></td><td>{inspection.inspectedByName}</td><td><details><summary>مشاهده</summary><ul className="qc-result-list">{inspection.results.map((result) => <li key={result.id} className={result.status === "pass" ? "green-text" : "red-text"}>{result.criterion}: {result.resultValue || (result.status === "pass" ? "قبول" : "رد")}</li>)}</ul></details></td><td>{inspection.lotNumber ? <a className="row-edit" href={`/?view=lot-traceability&lot=${encodeURIComponent(inspection.lotNumber)}`}>نمایش مسیر</a> : "—"}</td></tr>) : <tr><td colSpan={9} className="empty-cell">هنوز بازرسی تخصصی ثبت نشده است.</td></tr>}</tbody></table></div></article>
     {inspections.some((inspection) => inspection.lotNumber) && <article className="panel qc-trace-actions"><div className="panel-head"><div><h3>ردیابی سوابق QC</h3><p>هر بازرسی دارای Lot مستقیماً به پرونده ردیابی مواد، تولید، انبار و بسته‌بندی متصل است.</p></div></div><div className="row-actions">{inspections.filter((inspection) => inspection.lotNumber).slice(0, 12).map((inspection) => <a className="secondary" key={`trace-${inspection.id}`} href={`/?view=lot-traceability&lot=${encodeURIComponent(inspection.lotNumber)}`}>{inspection.inspectionNo} · Lot {inspection.lotNumber}</a>)}</div></article>}
+    {dialogNode}
   </section>;
 }
 
@@ -2198,6 +2267,7 @@ function TransfersView({ currentUser, warehouses, items, transfers, releases, on
 }
 
 function PurchaseView({ currentUser, warehouses, requests, history, onChanged, initialShowForm = false }: { currentUser: FactoryUser; warehouses: Warehouse[]; requests: PurchaseRequest[]; history: PurchaseHistory[]; onChanged: () => Promise<void>; initialShowForm?: boolean }) {
+  const { openDialog, dialogNode } = useActionDialog();
   const { active: activeDefinitions } = useMasterDefinitions();
   const purchaseUnits = activeDefinitions("unit").map((row) => row.name);
   type PurchaseItem = { itemName: string; quantity: string; unit: string; description: string; warehouseId: string; supplierName: string; attachmentUrl: string; attachmentName?: string; attachmentType?: string; attachmentData?: string };
@@ -2217,7 +2287,7 @@ function PurchaseView({ currentUser, warehouses, requests, history, onChanged, i
     } catch (uploadError) { setError(uploadError instanceof Error ? uploadError.message : "بارگذاری پیوست انجام نشد."); }
   };
   const submit = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); setSaving(true); setError(""); const form = new FormData(event.currentTarget); const items = rows.filter((row) => row.itemName && Number(row.quantity) > 0); try { const response = await fetch("/api/purchase-requests", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create", priority: form.get("priority"), notes: form.get("notes"), items }) }); const data = await response.json() as { error?: string; relayRequest?: SmsRelayRequest | null }; if (!response.ok) throw new Error(data.error || "ثبت درخواست انجام نشد."); await deliverSignedSmsRelay(data.relayRequest); setShowForm(false); setRows([{ ...emptyItem }]); await onChanged(); } catch (e) { setError(e instanceof Error ? e.message : "ثبت درخواست انجام نشد."); } finally { setSaving(false); } };
-  const changeStatus = async (request: PurchaseRequest, action: "approve" | "reject" | "mark-purchased" | "mark-received") => { setError(""); const payload: { action: string; id: string; lots?: Record<string, string>; approvalComment?: string } = { action, id: request.id }; if (action === "approve" || action === "reject") payload.approvalComment = reviewComments[request.id]?.trim() || ""; if (action === "mark-received") { let receivedItems: { itemName: string }[] = []; try { receivedItems = JSON.parse(request.items); } catch {} const lots: Record<string, string> = {}; for (const [index, item] of receivedItems.entries()) { const lot = window.prompt(`Lot دریافتی برای «${item.itemName}» را وارد کنید:`, ""); if (lot === null) return; if (!lot.trim()) { setError(`Lot «${item.itemName}» الزامی است.`); return; } lots[String(index)] = lot.trim(); } payload.lots = lots; } const response = await fetch("/api/purchase-requests", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }); const data = await response.json() as { error?: string; relayRequest?: SmsRelayRequest | null }; if (!response.ok) { setError(data.error || "عملیات انجام نشد."); return; } await deliverSignedSmsRelay(data.relayRequest); setReviewComments((comments) => ({ ...comments, [request.id]: "" })); await onChanged(); };
+  const changeStatus = async (request: PurchaseRequest, action: "approve" | "reject" | "mark-purchased" | "mark-received") => { setError(""); const payload: { action: string; id: string; lots?: Record<string, string>; approvalComment?: string } = { action, id: request.id }; if (action === "approve" || action === "reject") payload.approvalComment = reviewComments[request.id]?.trim() || ""; if (action === "mark-received") { let receivedItems: { itemName: string }[] = []; try { receivedItems = JSON.parse(request.items); } catch {} const values = await openDialog({ title: "ثبت تحویل خرید به انبار", description: `برای هر قلم درخواست ${request.requestNo} شماره Lot یا پارت دریافتی را ثبت کنید.`, confirmLabel: "ثبت تحویل", fields: receivedItems.map((item, index) => ({ name: `lot_${index}`, label: `Lot / پارت «${item.itemName}»`, required: true })) }); if (!values) return; const lots: Record<string, string> = {}; for (const [index, item] of receivedItems.entries()) { const lot = values[`lot_${index}`]?.trim(); if (!lot) { setError(`Lot «${item.itemName}» الزامی است.`); return; } lots[String(index)] = lot; } payload.lots = lots; } const response = await fetch("/api/purchase-requests", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }); const data = await response.json() as { error?: string; relayRequest?: SmsRelayRequest | null }; if (!response.ok) { setError(data.error || "عملیات انجام نشد."); return; } await deliverSignedSmsRelay(data.relayRequest); setReviewComments((comments) => ({ ...comments, [request.id]: "" })); await onChanged(); };
   const startEdit = (request: PurchaseRequest) => { let parsed: PurchaseItem[] = []; try { parsed = JSON.parse(request.items); } catch {} const normalized = parsed.map((row) => ({ ...emptyItem, ...row, warehouseId: row.warehouseId || request.warehouseId, supplierName: row.supplierName || request.supplierName, attachmentUrl: row.attachmentUrl || request.attachmentUrl })); setEditingRequest(request); setEditRows(normalized.length ? normalized : [{ ...emptyItem }]); setError(""); };
   const saveEdit = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); if (!editingRequest) return; setSaving(true); setError(""); const form = new FormData(event.currentTarget); const items = editRows.filter((row) => row.itemName && Number(row.quantity) > 0); try { const response = await fetch("/api/purchase-requests", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "edit-request", id: editingRequest.id, priority: form.get("priority"), notes: form.get("notes"), editComment: form.get("editComment"), items }) }); const data = await response.json() as { error?: string }; if (!response.ok) throw new Error(data.error || "ویرایش درخواست انجام نشد."); setEditingRequest(null); await onChanged(); } catch (e) { setError(e instanceof Error ? e.message : "ویرایش درخواست انجام نشد."); } finally { setSaving(false); } };
   // Kept only for compatibility with the older, unreachable form markup below;
@@ -2233,7 +2303,7 @@ function PurchaseView({ currentUser, warehouses, requests, history, onChanged, i
   const lineEditor = (row: PurchaseItem, index: number, update: (fn: (all: PurchaseItem[]) => PurchaseItem[]) => void, allRows: PurchaseItem[]) => <div className="purchase-item-row purchase-item-row-expanded" key={index}><input value={row.itemName} onChange={(e) => update((all) => all.map((item, i) => i === index ? { ...item, itemName: e.target.value } : item))} placeholder="نام کالا" required /><input value={row.quantity} onChange={(e) => update((all) => all.map((item, i) => i === index ? { ...item, quantity: e.target.value } : item))} type="number" min="0.001" step="0.001" placeholder="تعداد" required /><select value={row.unit} onChange={(e) => update((all) => all.map((item, i) => i === index ? { ...item, unit: e.target.value } : item))}>{purchaseUnits.map((unit) => <option key={unit}>{unit}</option>)}</select><select value={row.warehouseId} onChange={(e) => update((all) => all.map((item, i) => i === index ? { ...item, warehouseId: e.target.value } : item))} required><option value="">انبار مقصد</option>{warehouses.filter((warehouse) => warehouse.isActive).map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select><input value={row.supplierName} onChange={(e) => update((all) => all.map((item, i) => i === index ? { ...item, supplierName: e.target.value } : item))} placeholder="تأمین‌کننده" /><input value={row.attachmentUrl} onChange={(e) => update((all) => all.map((item, i) => i === index ? { ...item, attachmentUrl: e.target.value } : item))} type="url" placeholder="لینک تصویر / پیوست" /><input value={row.description} onChange={(e) => update((all) => all.map((item, i) => i === index ? { ...item, description: e.target.value } : item))} placeholder="توضیحات کالا" />{allRows.length > 1 && <button type="button" className="row-delete" onClick={() => update((all) => all.filter((_, i) => i !== index))}>×</button>}</div>;
   return <section><div className="welcome-row compact"><div><p className="eyebrow">درخواست، تأیید، خرید و رسید انبار</p><h1>خرید و تدارکات</h1><p className="muted">هر قلم درخواست، انبار مقصد، تأمین‌کننده و پیوست مستقل خود را دارد.</p></div><div className="row-actions">{isManager && <><button type="button" className="secondary" disabled={smsTesting} onClick={() => void testPurchaseSms("manager")}>{smsTesting ? "در حال ارسال…" : "تست پیامک زمانی"}</button><button type="button" className="secondary" disabled={smsTesting} onClick={() => void testPurchaseSms("buyer")}>{smsTesting ? "در حال ارسال…" : "تست پیامک سقاییان"}</button></>}{isRequester && <button type="button" className="primary" onClick={openNewRequest}>＋ درخواست خرید جدید</button>}</div></div>{(error || message) && <div className={error ? "form-error" : "notice"}>{error || message}</div>}{showForm && <form id="purchase-new-request" className="panel purchase-form" onSubmit={submit}><div className="panel-head"><div><h3>درخواست خرید جدید</h3><p>موضوع مشترک حذف شده است؛ مشخصات هر قلم را در همان ردیف وارد کنید.</p></div><span className="badge blue">ثبت‌کننده: {currentUser.displayName}</span></div><div className="fields three"><label>فوریت<select name="priority" defaultValue="normal"><option value="normal">عادی</option><option value="high">بالا</option><option value="urgent">فوری</option></select></label></div><div className="purchase-items"><b>اقلام درخواست</b><p className="form-hint">کالا، مقدار، واحد، انبار مقصد، تأمین‌کننده، لینک تصویر/پیوست و توضیح برای هر ردیف مستقل است.</p>{rows.map((row, index) => lineEditor(row, index, setRows, rows))}<button type="button" className="add-row" onClick={() => setRows((all) => [...all, { ...emptyItem }])}>＋ افزودن قلم</button></div><label className="full-field note-field">توضیحات کلی درخواست<textarea name="notes" placeholder="علت خرید یا توضیح عمومی…" /></label>{error && <div className="form-error">{error}</div>}<div className="form-actions"><button type="button" className="secondary" onClick={() => setShowForm(false)}>انصراف</button><button className="primary" disabled={saving}>{saving ? "در حال ثبت…" : "ارسال برای تأیید"}</button></div></form>}{historyPanel}
     {editingRequest && <form className="panel purchase-form purchase-edit-form" onSubmit={saveEdit}><div className="panel-head"><div><h3>ویرایش درخواست {editingRequest.requestNo}</h3><p>ویرایش فقط تا پیش از تأیید مدیر امکان‌پذیر است و در تاریخچه باقی می‌ماند.</p></div><span className="badge amber">در انتظار تأیید</span></div><div className="fields three"><label>موضوع درخواست<input name="subject" defaultValue={editingRequest.subject} required /></label><label>انبار مقصد<select name="warehouseId" defaultValue={editingRequest.warehouseId} required>{warehouses.filter((w) => w.isActive).map((w) => <option value={w.id} key={w.id}>{w.name}</option>)}</select></label><label>فوریت<select name="priority" defaultValue={editingRequest.priority}><option value="normal">عادی</option><option value="high">بالا</option><option value="urgent">فوری</option></select></label></div><label className="full-field">تأمین‌کننده پیشنهادی<input name="supplierName" defaultValue={editingRequest.supplierName} /></label><div className="purchase-items"><b>اقلام درخواست</b>{editRows.map((row, index) => <div className="purchase-item-row" key={index}><input value={row.itemName} onChange={(e) => setEditRows((all) => all.map((item, i) => i === index ? { ...item, itemName: e.target.value } : item))} placeholder="نام کالا" required /><input value={row.quantity} onChange={(e) => setEditRows((all) => all.map((item, i) => i === index ? { ...item, quantity: e.target.value } : item))} type="number" min="0.001" step="0.001" placeholder="تعداد" required /><select value={row.unit} onChange={(e) => setEditRows((all) => all.map((item, i) => i === index ? { ...item, unit: e.target.value } : item))}><option>عدد</option><option>گرم</option><option>کیلوگرم</option><option>رول</option><option>بسته</option></select><input value={row.description || ""} onChange={(e) => setEditRows((all) => all.map((item, i) => i === index ? { ...item, description: e.target.value } : item))} placeholder="توضیحات کالا" />{editRows.length > 1 && <button type="button" className="row-delete" onClick={() => setEditRows((all) => all.filter((_, i) => i !== index))}>×</button>}</div>)}<button type="button" className="add-row" onClick={() => setEditRows((all) => [...all, { ...emptyItem }])}>＋ افزودن قلم</button></div><div className="fields two"><label>توضیحات درخواست<textarea name="notes" defaultValue={editingRequest.notes} /></label><label>علت ویرایش<textarea name="editComment" placeholder="مثلاً اصلاح تعداد یا تأمین‌کننده" required /></label></div>{error && <div className="form-error">{error}</div>}<div className="form-actions"><button type="button" className="secondary" onClick={() => setEditingRequest(null)}>انصراف</button><button className="primary" disabled={saving}>{saving ? "در حال ذخیره…" : "ذخیره تغییرات"}</button></div></form>}
-    {error && !showForm && !editingRequest && <div className="form-error">{error}</div>}{detailRequest && (() => { let lines: PurchaseItem[] = []; try { lines = JSON.parse(detailRequest.items); } catch {} const requestHistory = history.filter((row) => row.purchaseRequestId === detailRequest.id); return <article className="panel purchase-detail"><div className="panel-head"><div><h3>جزئیات {detailRequest.requestNo}</h3><p>{detailRequest.subject} · ثبت {normalizeJalaliDate(detailRequest.createdAt)}</p></div><button type="button" className="secondary" onClick={() => setDetailRequest(null)}>بستن</button></div><div className="report-kpis"><article><span>درخواست‌کننده</span><strong>{detailRequest.requestedByName}</strong></article><article><span>وضعیت</span><strong>{labels[detailRequest.status]}</strong></article><article><span>تأییدکننده</span><strong>{detailRequest.approvedByName || "—"}</strong></article><article><span>مسئول خرید</span><strong>{detailRequest.buyerName || "—"}</strong></article></div><div className="responsive-table"><table><thead><tr><th>ردیف</th><th>کالا</th><th>مقدار</th><th>واحد سنجش</th><th>توضیحات</th></tr></thead><tbody>{lines.map((line, index) => <tr key={index}><td>{formatNumber(index + 1)}</td><td><b>{line.itemName}</b></td><td>{formatNumber(Number(line.quantity))}</td><td>{line.unit}</td><td>{line.description || "—"}</td></tr>)}</tbody></table></div><div className="purchase-history-list"><h4>تاریخچه کامل درخواست</h4>{requestHistory.map((row) => <div key={row.id}><b>{row.createdByName}</b><span>{row.comment || row.action}</span><time>{normalizeJalaliDate(row.createdAt)}</time></div>)}</div></article>; })()}<article className="panel table-panel purchase-table"><div className="panel-head"><div><h3>کارپوشه درخواست‌های خرید</h3><p>هر درخواست را باز کنید تا اقلام، تعداد، واحد، توضیحات و تاریخچه آن جداگانه دیده شود.</p></div><span className="badge green">{formatNumber(requests.length)} درخواست</span></div><div className="responsive-table"><table><thead><tr><th>شماره</th><th>موضوع</th><th>درخواست‌کننده</th><th>وضعیت</th><th>نظر مدیر</th><th>خرید</th><th>عملیات</th></tr></thead><tbody>{requests.length ? requests.map((request) => { const attachmentHref = request.attachmentData.startsWith("r2:") ? `/api/files?key=${encodeURIComponent(request.attachmentData.slice(3))}` : request.attachmentData; return <tr key={request.id}><td><b>{request.requestNo}</b><small className="table-subline">{normalizeJalaliDate(request.createdAt)}</small></td><td><button type="button" className="text-button" onClick={() => setDetailRequest(request)}>{request.subject}</button></td><td>{request.requestedByName}{request.attachmentData ? <a className="table-subline file-link" href={attachmentHref} download={request.attachmentName || "پیوست"}>📎 {request.attachmentName || "پیوست"}</a> : null}</td><td><span className={`status ${request.status === "rejected" ? "pending" : request.status === "received" ? "done" : "active"}`}>{labels[request.status]}</span></td><td>{isManager && request.status === "pending" ? <textarea className="approval-comment" value={reviewComments[request.id] || ""} onChange={(e) => setReviewComments((comments) => ({ ...comments, [request.id]: e.target.value }))} placeholder="توضیح قبل از تأیید یا رد…" /> : request.approvalComment || request.approvedByName || "—"}</td><td>{request.buyerName || "—"}</td><td><div className="row-actions"><button type="button" className="secondary small-action" onClick={() => setDetailRequest(request)}>مشاهده جزئیات</button>{isManager && request.status === "pending" && <><button type="button" className="secondary small-action" onClick={() => startEdit(request)}>ویرایش</button><button type="button" className="row-edit" onClick={() => void changeStatus(request, "approve")}>تأیید</button><button type="button" className="row-delete" onClick={() => void changeStatus(request, "reject")}>رد</button></>}{isBuyer && request.status === "approved" && <button type="button" className="row-edit" onClick={() => void changeStatus(request, "mark-purchased")}>ثبت خرید</button>}{isRequester && request.status === "purchased" && <button type="button" className="row-edit" onClick={() => void changeStatus(request, "mark-received")}>تحویل انبار</button>}</div></td></tr>; }) : <tr><td colSpan={7} className="empty-cell">هنوز درخواست خریدی ثبت نشده است.</td></tr>}</tbody></table></div></article></section>;
+    {error && !showForm && !editingRequest && <div className="form-error">{error}</div>}{detailRequest && (() => { let lines: PurchaseItem[] = []; try { lines = JSON.parse(detailRequest.items); } catch {} const requestHistory = history.filter((row) => row.purchaseRequestId === detailRequest.id); return <article className="panel purchase-detail"><div className="panel-head"><div><h3>جزئیات {detailRequest.requestNo}</h3><p>{detailRequest.subject} · ثبت {normalizeJalaliDate(detailRequest.createdAt)}</p></div><button type="button" className="secondary" onClick={() => setDetailRequest(null)}>بستن</button></div><div className="report-kpis"><article><span>درخواست‌کننده</span><strong>{detailRequest.requestedByName}</strong></article><article><span>وضعیت</span><strong>{labels[detailRequest.status]}</strong></article><article><span>تأییدکننده</span><strong>{detailRequest.approvedByName || "—"}</strong></article><article><span>مسئول خرید</span><strong>{detailRequest.buyerName || "—"}</strong></article></div><div className="responsive-table"><table><thead><tr><th>ردیف</th><th>کالا</th><th>مقدار</th><th>واحد سنجش</th><th>توضیحات</th></tr></thead><tbody>{lines.map((line, index) => <tr key={index}><td>{formatNumber(index + 1)}</td><td><b>{line.itemName}</b></td><td>{formatNumber(Number(line.quantity))}</td><td>{line.unit}</td><td>{line.description || "—"}</td></tr>)}</tbody></table></div><div className="purchase-history-list"><h4>تاریخچه کامل درخواست</h4>{requestHistory.map((row) => <div key={row.id}><b>{row.createdByName}</b><span>{row.comment || row.action}</span><time>{normalizeJalaliDate(row.createdAt)}</time></div>)}</div></article>; })()}<article className="panel table-panel purchase-table"><div className="panel-head"><div><h3>کارپوشه درخواست‌های خرید</h3><p>هر درخواست را باز کنید تا اقلام، تعداد، واحد، توضیحات و تاریخچه آن جداگانه دیده شود.</p></div><span className="badge green">{formatNumber(requests.length)} درخواست</span></div><div className="responsive-table"><table><thead><tr><th>شماره</th><th>موضوع</th><th>درخواست‌کننده</th><th>وضعیت</th><th>نظر مدیر</th><th>خرید</th><th>عملیات</th></tr></thead><tbody>{requests.length ? requests.map((request) => { const attachmentHref = request.attachmentData.startsWith("r2:") ? `/api/files?key=${encodeURIComponent(request.attachmentData.slice(3))}` : request.attachmentData; return <tr key={request.id}><td><b>{request.requestNo}</b><small className="table-subline">{normalizeJalaliDate(request.createdAt)}</small></td><td><button type="button" className="text-button" onClick={() => setDetailRequest(request)}>{request.subject}</button></td><td>{request.requestedByName}{request.attachmentData ? <a className="table-subline file-link" href={attachmentHref} download={request.attachmentName || "پیوست"}>📎 {request.attachmentName || "پیوست"}</a> : null}</td><td><span className={`status ${request.status === "rejected" ? "pending" : request.status === "received" ? "done" : "active"}`}>{labels[request.status]}</span></td><td>{isManager && request.status === "pending" ? <textarea className="approval-comment" value={reviewComments[request.id] || ""} onChange={(e) => setReviewComments((comments) => ({ ...comments, [request.id]: e.target.value }))} placeholder="توضیح قبل از تأیید یا رد…" /> : request.approvalComment || request.approvedByName || "—"}</td><td>{request.buyerName || "—"}</td><td><div className="row-actions"><button type="button" className="secondary small-action" onClick={() => setDetailRequest(request)}>مشاهده جزئیات</button>{isManager && request.status === "pending" && <><button type="button" className="secondary small-action" onClick={() => startEdit(request)}>ویرایش</button><button type="button" className="row-edit" onClick={() => void changeStatus(request, "approve")}>تأیید</button><button type="button" className="row-delete" onClick={() => void changeStatus(request, "reject")}>رد</button></>}{isBuyer && request.status === "approved" && <button type="button" className="row-edit" onClick={() => void changeStatus(request, "mark-purchased")}>ثبت خرید</button>}{isRequester && request.status === "purchased" && <button type="button" className="row-edit" onClick={() => void changeStatus(request, "mark-received")}>تحویل انبار</button>}</div></td></tr>; }) : <tr><td colSpan={7} className="empty-cell">هنوز درخواست خریدی ثبت نشده است.</td></tr>}</tbody></table></div></article>{dialogNode}</section>;
 }
 
 function UserAdminView({ users, currentUser, onChanged, onSessionChanged }: { users: FactoryUser[]; currentUser: FactoryUser; onChanged: (users: FactoryUser[]) => void; onSessionChanged: (user: FactoryUser) => void }) {
