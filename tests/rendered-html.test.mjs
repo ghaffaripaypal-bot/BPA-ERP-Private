@@ -629,3 +629,18 @@ test("uses only specialist QC forms and keeps operational API routes behind an i
     assert.match(route, /requireSessionUser|getSessionUser|apiUser/, `گارد هویت در ${entry} وجود ندارد`);
   }));
 });
+
+test("standardizes operation feedback, formatted executive quantities, and the permission-navigation contract", async () => {
+  const [page, css] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
+  ]);
+  assert.match(page, /function OperationFeedback/);
+  assert.match(page, /شماره سند:/);
+  assert.match(page, /<IntegerInput name="targetCount" min=\{1\}/);
+  assert.match(page, /function CollapsibleFilters/);
+  assert.match(page, /const canOpenView = \(target: View\) => allowedViews\.has\(target\)/);
+  assert.match(page, /useGrouping: false/);
+  assert.match(css, /\.operation-feedback/);
+  assert.match(css, /\.collapsible-filters/);
+});
