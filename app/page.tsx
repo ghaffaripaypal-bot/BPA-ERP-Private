@@ -3712,21 +3712,25 @@ export default function Home() {
 
   useEffect(() => {
     if (loggedIn && currentUser && !currentUser.mustChangePin) {
-      // ورود فقط داده‌های لازم برای نمای فعلی را می‌گیرد؛ سایر بخش‌ها هنگام بازشدن خودشان بارگیری می‌شوند.
+      // ورود فقط داده‌های پایه را می‌گیرد؛ سایر بخش‌ها هنگام بازشدن خودشان بارگیری می‌شوند.
       void Promise.all([refreshPlans(), refreshProductionOrders(), refreshWarehouses(), refreshNotifications()]);
-      const deferred = window.setTimeout(() => {
-        if (["ppc", "material-needs", "plan", "work-orders", "production-dossier", "forms", "module"].includes(view)) {
-          void Promise.all([refreshCatalog(), refreshWorkflowRecords(), refreshCleanroomRequests()]);
-        }
-        if (["warehouse", "purchase", "transfer", "packaging", "sterile-dispatch"].includes(view)) {
-          void Promise.all([refreshPurchaseRequests(), refreshWarehouseTransfers(), refreshPackaging(), refreshSterileDispatches()]);
-        }
-        if (view === "injection-plan") void refreshInjectionWeeklyPlans();
-        if (/مدیر تولید|ادمین سیستم/.test(currentUser.roleTitle) && ["admin", "warehouse", "payroll"].includes(view)) void refreshUsers();
-      }, 450);
-      return () => window.clearTimeout(deferred);
     }
-  }, [currentUser, loggedIn, refreshCatalog, refreshCleanroomRequests, refreshInjectionWeeklyPlans, refreshNotifications, refreshPackaging, refreshPlans, refreshProductionOrders, refreshPurchaseRequests, refreshSterileDispatches, refreshUsers, refreshWarehouseTransfers, refreshWorkflowRecords, refreshWarehouses, view]);
+  }, [currentUser, loggedIn, refreshNotifications, refreshPlans, refreshProductionOrders, refreshWarehouses]);
+
+  useEffect(() => {
+    if (!loggedIn || !currentUser || currentUser.mustChangePin) return;
+    const deferred = window.setTimeout(() => {
+      if (["ppc", "material-needs", "plan", "work-orders", "production-dossier", "forms", "module"].includes(view)) {
+        void Promise.all([refreshCatalog(), refreshWorkflowRecords(), refreshCleanroomRequests()]);
+      }
+      if (["warehouse", "purchase", "transfer", "packaging", "sterile-dispatch"].includes(view)) {
+        void Promise.all([refreshPurchaseRequests(), refreshWarehouseTransfers(), refreshPackaging(), refreshSterileDispatches()]);
+      }
+      if (view === "injection-plan") void refreshInjectionWeeklyPlans();
+      if (/مدیر تولید|ادمین سیستم/.test(currentUser.roleTitle) && ["admin", "warehouse", "payroll"].includes(view)) void refreshUsers();
+    }, 120);
+    return () => window.clearTimeout(deferred);
+  }, [currentUser, loggedIn, refreshCatalog, refreshCleanroomRequests, refreshInjectionWeeklyPlans, refreshPackaging, refreshPurchaseRequests, refreshSterileDispatches, refreshUsers, refreshWarehouseTransfers, refreshWorkflowRecords, view]);
 
   useEffect(() => {
     if (loggedIn && (view === "ppc" || view === "material-needs")) void refreshWarehouses();
