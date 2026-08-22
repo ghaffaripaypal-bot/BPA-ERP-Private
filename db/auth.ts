@@ -24,7 +24,7 @@ export type RolePermission = {
 
 export type PermissionAction = "view" | "record" | "edit" | "approve";
 
-const permissionViews = ["dashboard", "chat", "ppc", "module", "plan", "work-orders", "production-dossier", "progress", "injection-plan", "qc-inspections", "nonconformities", "bom", "material-needs", "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "purchase", "finance", "forms", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance", "payroll", "shift-definitions", "admin", "backup"] as const;
+const permissionViews = ["dashboard", "chat", "ppc", "module", "plan", "work-orders", "production-dossier", "progress", "injection-plan", "qc-inspections", "nonconformities", "bom", "material-needs", "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "purchase", "finance", "forms", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance", "payroll", "shift-definitions", "system-alerts", "admin", "backup"] as const;
 
 function defaultVisibleViews(roleTitle: string) {
   const base = ["dashboard", "chat"];

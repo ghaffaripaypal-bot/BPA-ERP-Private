@@ -49,6 +49,35 @@ const additionalProductBoms: Array<{ code: string; name: string; family: string;
 const isManager = (user: { id: string; username: string; displayName: string; roleTitle: string }) => isProductionManager(user);
 const asText = (payload: Record<string, unknown>, key: string) => String(payload[key] ?? "").trim();
 
+type CanonicalCatalogItem = { id: string; code: string; name: string; baseUnit: string };
+
+/**
+ * A BOM line must point at one central warehouse item whenever one is selected.
+ * Names are convenient for people but are not safe identifiers (for example a
+ * number of distinct trocar parts used to be called simply «پین»).  Keeping the
+ * catalog code on the line gives MRP one stable key to aggregate by.
+ */
+async function canonicalBomLine(d1: D1Database, payload: Record<string, unknown>) {
+  const catalogItemId = asText(payload, "catalogItemId");
+  const enteredName = asText(payload, "itemName");
+  const enteredCode = asText(payload, "itemCode");
+  const enteredUnit = asText(payload, "unit");
+  if (!catalogItemId) return { catalogItemId: "", itemName: enteredName, itemCode: enteredCode, unit: enteredUnit };
+  const item = await d1.prepare("SELECT id, code, name, base_unit as baseUnit FROM inventory_catalog WHERE id = ? AND is_active = 1 LIMIT 1")
+    .bind(catalogItemId).first<CanonicalCatalogItem>();
+  if (!item) throw new Error("کالای مرکزی انتخاب‌شده معتبر یا فعال نیست.");
+  return { catalogItemId: item.id, itemName: item.name, itemCode: item.code, unit: enteredUnit || item.baseUnit || "عدد" };
+}
+
+async function assertNoDuplicateBomLine(d1: D1Database, params: { bomRevisionId: string; section: string; catalogItemId: string; itemName: string; exceptId?: string }) {
+  const identity = params.catalogItemId || params.itemName;
+  const duplicate = await d1.prepare(`SELECT id FROM bom_lines
+    WHERE bom_revision_id = ? AND section = ? AND (CASE WHEN ? <> '' THEN catalog_item_id ELSE item_name END) = ?
+      AND id <> ? LIMIT 1`)
+    .bind(params.bomRevisionId, params.section, params.catalogItemId, identity, params.exceptId || "").first<{ id: string }>();
+  if (duplicate) throw new Error("این قلم با همین گروه قبلاً در BOM ثبت شده است؛ ردیف موجود را ویرایش کنید.");
+}
+
 async function ensureSchema() {
   const d1 = getD1();
   await d1.batch([
@@ -73,6 +102,9 @@ async function ensureSchema() {
   if (!lineColumns.results.some((column) => column.name === "catalog_item_id")) {
     await d1.prepare("ALTER TABLE bom_lines ADD COLUMN catalog_item_id TEXT NOT NULL DEFAULT ''").run();
   }
+  // Existing source-derived lines remain untouched.  From this version onward,
+  // selecting a central item stores its code/name atomically; this avoids
+  // overwriting authoritative engineering grades during migration.
   const existing = await d1.prepare("SELECT count(*) as total FROM products").first<{ total: number }>();
   if (!Number(existing?.total)) {
     for (const source of seedProducts) {
@@ -216,12 +248,18 @@ export async function POST(request: Request) {
       await d1.prepare("UPDATE products SET is_active = ? WHERE id = ?").bind(action === "restore-product" ? 1 : 0, productId).run();
     } else if (action === "add-line") {
       const bomRevisionId = asText(payload, "bomRevisionId"); const itemName = asText(payload, "itemName");
-      if (!bomRevisionId || !itemName) return Response.json({ error: "نسخه BOM و شرح قلم الزامی است." }, { status: 400 });
-      await d1.prepare("INSERT INTO bom_lines (id, bom_revision_id, section, item_name, item_code, catalog_item_id, quantity, unit, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(`LINE-${crypto.randomUUID().slice(0, 8)}`, bomRevisionId, asText(payload, "section"), itemName, asText(payload, "itemCode"), asText(payload, "catalogItemId"), asText(payload, "quantity"), asText(payload, "unit"), asText(payload, "notes")).run();
+      if (!bomRevisionId || (!itemName && !asText(payload, "catalogItemId"))) return Response.json({ error: "نسخه BOM و شرح قلم یا کالای مرکزی الزامی است." }, { status: 400 });
+      const line = await canonicalBomLine(d1, payload);
+      await assertNoDuplicateBomLine(d1, { bomRevisionId, section: asText(payload, "section"), catalogItemId: line.catalogItemId, itemName: line.itemName });
+      await d1.prepare("INSERT INTO bom_lines (id, bom_revision_id, section, item_name, item_code, catalog_item_id, quantity, unit, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(`LINE-${crypto.randomUUID().slice(0, 8)}`, bomRevisionId, asText(payload, "section"), line.itemName, line.itemCode, line.catalogItemId, asText(payload, "quantity"), line.unit, asText(payload, "notes")).run();
     } else if (action === "update-line") {
       const lineId = asText(payload, "lineId"); const itemName = asText(payload, "itemName");
       if (!lineId || !itemName) return Response.json({ error: "شرح قلم الزامی است." }, { status: 400 });
-      await d1.prepare("UPDATE bom_lines SET section = ?, item_name = ?, item_code = ?, catalog_item_id = ?, quantity = ?, unit = ?, notes = ? WHERE id = ?").bind(asText(payload, "section"), itemName, asText(payload, "itemCode"), asText(payload, "catalogItemId"), asText(payload, "quantity"), asText(payload, "unit"), asText(payload, "notes"), lineId).run();
+      const current = await d1.prepare("SELECT bom_revision_id as bomRevisionId FROM bom_lines WHERE id = ?").bind(lineId).first<{ bomRevisionId: string }>();
+      if (!current) return Response.json({ error: "ردیف BOM پیدا نشد." }, { status: 404 });
+      const line = await canonicalBomLine(d1, payload);
+      await assertNoDuplicateBomLine(d1, { bomRevisionId: current.bomRevisionId, section: asText(payload, "section"), catalogItemId: line.catalogItemId, itemName: line.itemName, exceptId: lineId });
+      await d1.prepare("UPDATE bom_lines SET section = ?, item_name = ?, item_code = ?, catalog_item_id = ?, quantity = ?, unit = ?, notes = ? WHERE id = ?").bind(asText(payload, "section"), line.itemName, line.itemCode, line.catalogItemId, asText(payload, "quantity"), line.unit, asText(payload, "notes"), lineId).run();
     } else if (action === "delete-line") {
       const lineId = asText(payload, "lineId"); if (!lineId) return Response.json({ error: "ردیف BOM مشخص نیست." }, { status: 400 });
       await d1.prepare("DELETE FROM bom_lines WHERE id = ?").bind(lineId).run();

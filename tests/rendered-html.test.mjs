@@ -511,10 +511,26 @@ test("shows one human-readable application version on login and inside the ERP",
     readFile(new URL("../package.json", import.meta.url), "utf8"),
   ]);
   const packageData = JSON.parse(packageJson);
-  assert.equal(packageData.version, "0.12.1");
-  assert.match(page, /const APP_VERSION = "0\.12\.1"/);
+  assert.equal(packageData.version, "0.12.2");
+  assert.match(page, /const APP_VERSION = "0\.12\.2"/);
   assert.match(page, /className="app-version login-version"/);
   assert.match(page, /className="app-version sidebar-version"/);
+});
+
+test("uses central catalog identity for new BOM rows and exposes manager action alerts", async () => {
+  const [page, catalog, auth] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/catalog/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(catalog, /canonicalBomLine/);
+  assert.match(catalog, /کالای مرکزی انتخاب‌شده معتبر یا فعال نیست/);
+  assert.match(catalog, /assertNoDuplicateBomLine/);
+  assert.match(catalog, /این قلم با همین گروه قبلاً در BOM ثبت شده است/);
+  assert.match(page, /نیازمند اقدام/);
+  assert.match(page, /BOM ناقص یا بدون اتصال کالا/);
+  assert.match(page, /bpa-sidebar-groups/);
+  assert.match(auth, /"system-alerts"/);
 });
 
 test("aligns trocar module QC and scrap choices with the signed FR-QC-02 source forms", async () => {
