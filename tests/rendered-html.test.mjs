@@ -576,6 +576,16 @@ test("provides role-aware tasks, responsive table cards, accessible live message
   assert.match(css, /role-task-grid/);
 });
 
+test("keeps the mobile shell, menus, forms, and tables inside the phone viewport", async () => {
+  const css = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
+  assert.match(css, /\.responsive-table\{overflow-x:auto;overflow-y:visible/);
+  assert.match(css, /html,body\{max-width:100%;overflow-x:hidden\}/);
+  assert.match(css, /\.sidebar\.collapsed\.open\{transform:translateX\(0\)\}/);
+  assert.match(css, /\.sidebar\{width:min\(88vw,320px\);padding:18px 14px;z-index:90\}/);
+  assert.match(css, /\.calendar-popover\{position:fixed;top:72px/);
+  assert.match(css, /\.mobile-nav a\{min-width:0;flex:1;overflow:hidden/);
+});
+
 test("lets several users hold and manage independent access to one warehouse", async () => {
   const [page, warehouses] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
