@@ -4,22 +4,25 @@ import { isProductionManager, requireSessionUser } from "../../../db/auth";
 
 const seeds: Array<[string, string, string, number]> = [
   ["machine", "INJ-60", "60 تن", 10], ["machine", "INJ-120-1", "120-1", 20], ["machine", "INJ-120-2", "120-2", 30],
-  ["mold", "TM01", "آپرکپ", 10], ["mold", "TM02", "U", 20], ["mold", "TM03", "H", 30], ["mold", "TM04", "کلید", 40],
-  ["mold", "TM05", "محافظ شفت", 50], ["mold", "TM06", "در آپرکپ", 60], ["mold", "TM07", "در کانولا ۵", 70], ["mold", "TM08", "محافظ تیغ", 80],
-  ["mold", "TM09", "التراسونیک بالا", 90], ["mold", "TM10", "هولدر سیلیکون", 100], ["mold", "TM11", "ناخنی", 110], ["mold", "TM12", "التراسونیک پایین", 120],
-  ["mold", "TM13", "در کانولا ۱۰/۱۲", 130], ["mold", "TM14", "قفل کانولا", 140], ["mold", "TM15", "کانولا ۵", 150], ["mold", "TM16", "کانولا ۱۰", 160],
-  ["mold", "TM17", "کانولا ۱۲", 170], ["mold", "TM18", "شیر", 180], ["mold", "TM19", "مغزی شیر", 190], ["mold", "TM20", "هولدر کانولا", 200],
-  ["mold", "TM22", "پین و شفت", 220],
-  // قالب‌های تأییدشده استپلر؛ قطعات مونتاژی مانند انویل و تیغ قالب تزریق نیستند.
-  ["mold", "SM01", "کارتریج استپلر", 230], ["mold", "SM04-L", "پوشر سه‌دندانه چپ", 240], ["mold", "SM04-R", "پوشر سه‌دندانه راست", 245], ["mold", "SM05", "محافظ شفت کوچک", 250],
-  // نه قالب مستقل کلیپس: کلیپس، کاور و کارتریج برای هر سه سایز.
-  ["mold", "CM01", "کلیپس مدیوم", 290], ["mold", "CM01-C", "کاور مدیوم", 295], ["mold", "CM01-K", "کارتریج مدیوم", 300],
-  ["mold", "CM04", "کلیپس لارج", 305], ["mold", "CM03", "کاور لارج", 310], ["mold", "CM02", "کارتریج لارج", 315],
-  ["mold", "CM05", "کلیپس ایکس‌لارج", 320], ["mold", "CM06", "کاور ایکس‌لارج", 325], ["mold", "CM07", "کارتریج ایکس‌لارج", 330],
-  // نام‌های دقیق قطعات/قالب‌های فایل روزانه تزریق؛ برای جلوگیری از انتخاب اشتباه در برنامه تزریق.
-  ["mold", "TM23", "شیر کانولا", 270], ["mold", "TM24", "در کانولا ۱۰/۱۲", 280], ["mold", "TM25", "کانولا سایز ۵", 290],
-  ["mold", "CM02", "کارتریج کلیپس لارج", 300], ["mold", "CM03", "کاور کلیپس لارج", 310], ["mold", "TM26", "آپرکپ سایز ۵", 320],
-  ["mold", "TM27", "آپرکپ سایز ۱۰", 330], ["mold", "TM28", "محافظ شفت سایز ۵", 340], ["mold", "TM29", "محافظ شفت سایز ۱۰", 350],
+  // منبع قطعی: «لیست قالب - ویرایش 01.30». نام، کد و تفکیک چپ/راست عین فایل نگهداری می‌شود.
+  ["mold", "CM01", "کلیپس M", 10], ["mold", "CM02", "کارتریج M", 20], ["mold", "CM03", "هولدر M", 30],
+  ["mold", "CM04", "کلیپس L", 40], ["mold", "CM05", "کارتریج L", 50], ["mold", "CM06", "هولدر L", 60],
+  ["mold", "CM07", "کلیپس XL", 70], ["mold", "CM08", "کارتریج XL", 80], ["mold", "CM09", "هولدر XL", 90],
+  ["mold", "CM10", "کارتریج S-T", 100], ["mold", "CM11", "هولدر S-T", 110], ["mold", "CM12", "کارتریج M-T", 120],
+  ["mold", "CM13", "هولدر M-T", 130], ["mold", "CM14", "کارتریج ML-T", 140], ["mold", "CM15", "هولدر ML-T", 150],
+  ["mold", "JM01", "کارتریج JNJ", 160], ["mold", "JM02", "اسلایدر JNJ", 170], ["mold", "JM03", "محافظ کارتریج JNJ", 180],
+  ["mold", "JM04", "پوشر ۲ چپ آبی سایز ۳٫۸", 190], ["mold", "JM05", "پوشر ۲ راست آبی سایز ۳٫۸", 200], ["mold", "JM06", "پوشر ۱ آبی سایز ۳٫۸", 210],
+  ["mold", "JM07", "پوشر ۲ چپ سبز سایز ۳٫۸", 220], ["mold", "JM08", "پوشر ۲ راست سبز سایز ۴٫۱", 230], ["mold", "JM09", "پوشر ۱ سبز سایز ۴٫۱", 240],
+  ["mold", "JM10", "پوشر ۲ چپ طلایی سایز ۳٫۵", 250], ["mold", "JM11", "پوشر ۲ راست طلایی سایز ۳٫۵", 260], ["mold", "JM12", "پوشر ۱ طلایی سایز ۳٫۵", 270],
+  ["mold", "SM01", "کارتریج استپلر ۶۰P", 280], ["mold", "SM02", "اسلایدر استپلر ۶۰P", 290], ["mold", "SM03", "پوشر ۳ چپ", 300],
+  ["mold", "SM04", "پوشر ۳ راست", 310], ["mold", "SM05", "محافظ شفت کوچک", 320], ["mold", "SM06", "محافظ شفت بزرگ", 330],
+  ["mold", "SM07", "قفل ایمنی بالا", 340], ["mold", "SM08", "قفل زرد", 350],
+  ["mold", "TM01", "آپرکپ", 360], ["mold", "TM02", "U", 370], ["mold", "TM03", "H", 380], ["mold", "TM04", "کلید", 390],
+  ["mold", "TM05", "محافظ شفت", 400], ["mold", "TM06", "در آپرکپ", 410], ["mold", "TM07", "در کانولا ۵", 420], ["mold", "TM08", "محافظ تیغ", 430],
+  ["mold", "TM09", "التراسونیک بالا", 440], ["mold", "TM10", "هولدر سیلیکون", 450], ["mold", "TM11", "ناخنی", 460], ["mold", "TM12", "التراسونیک پایین", 470],
+  ["mold", "TM13", "درب کانولا ۱۰/۱۲", 480], ["mold", "TM14", "قفل کانولا", 490], ["mold", "TM15", "کانولا ۵", 500], ["mold", "TM16", "کانولا ۱۰", 510],
+  ["mold", "TM17", "کانولا ۱۲", 520], ["mold", "TM18", "شیر", 530], ["mold", "TM19", "مغزی شیر", 540], ["mold", "TM20", "هولدر کانولا", 550], ["mold", "TM21", "پین و شفت", 560],
+  ["mold", "TOM01", "در اپتیکال", 570], ["mold", "TOM02", "U اپتیکال", 580], ["mold", "TOM03", "کانولا اپتیکال", 590],
   ["material", "PC-121R", "پلی‌کربنات PC 121R", 10], ["material", "ABS-757K", "ABS 757K", 20], ["material", "POM-C", "POM Customized", 30],
   ["material", "PE-MG70", "LDPE MG70", 40], ["material", "PP-340R", "PP 340R", 50], ["material", "PPA-HTN51", "PPA HTN51", 60],
   ["material", "PEI-2110", "PEI 2110", 70], ["material", "PEI-2200", "PEI 2200", 80], ["material", "LCP-22H03", "LCP 22H03", 90], ["material", "TPE", "TPE", 100],
@@ -54,14 +57,21 @@ async function ensureSchema() {
   await d1.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_master_definitions_category_code ON master_definitions(category, code)").run();
   await d1.batch(seeds.map(([category, code, name, sort]) => d1.prepare(`INSERT OR IGNORE INTO master_definitions (id, category, code, name, sort_order) VALUES (?, ?, ?, ?, ?)`)
     .bind(`MASTER-${category}-${code}`, category, code, name, sort)));
-  // پوشر چپ و راست دو قالب مستقل‌اند. رکورد تجمیعی قدیمی فقط برای حفظ سوابق باقی می‌ماند.
-  await d1.prepare("UPDATE master_definitions SET is_active = 0 WHERE category = 'mold' AND code = 'SM04_03' AND name = 'پوشر AZ'").run();
-  // این کدها اشتباهاً از BOM قطعات استپلر به فهرست قالب تزریق وارد شده بودند؛ چون هیچ سابقه‌ای ندارند حذف می‌شوند.
-  await d1.prepare("DELETE FROM master_definitions WHERE category = 'mold' AND code IN ('SM02', 'SM03', 'SM06', 'SM07', 'SM08', 'SM09', 'SM10', 'SM11', 'SM12')").run();
-  await d1.prepare("UPDATE master_definitions SET name = 'کارتریج استپلر' WHERE category = 'mold' AND code = 'SM01'").run();
-  await d1.prepare("UPDATE master_definitions SET name = 'کلیپس لارج' WHERE category = 'mold' AND code = 'CM04'").run();
-  await d1.prepare("UPDATE master_definitions SET name = 'کاور لارج' WHERE category = 'mold' AND code = 'CM03'").run();
-  await d1.prepare("UPDATE master_definitions SET name = 'کارتریج لارج' WHERE category = 'mold' AND code = 'CM02'").run();
+  // ورود یک‌باره‌ی فهرست مرجع قالب‌ها: رکوردهای قدیمی بایگانی می‌شوند تا سوابق عملیاتی پاک نشود.
+  await d1.prepare("CREATE TABLE IF NOT EXISTS app_schema_migrations (id TEXT PRIMARY KEY NOT NULL, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  const importId = "authoritative-injection-molds-20260822";
+  const alreadyImported = await d1.prepare("SELECT id FROM app_schema_migrations WHERE id = ?").bind(importId).first<{ id: string }>();
+  if (!alreadyImported) {
+    const authoritativeMolds = seeds.filter(([category]) => category === "mold");
+    const legacyCodes = ["SM04_03", "SM04-L", "SM04-R", "TM22", "CM01-C", "CM01-K", "CM05-LEGACY", "CM06-LEGACY", "CM07-LEGACY"];
+    await d1.batch([
+      ...authoritativeMolds.map(([category, code, name, sort]) => d1.prepare(
+        "UPDATE master_definitions SET name = ?, sort_order = ?, is_active = 1, updated_at = CURRENT_TIMESTAMP WHERE category = ? AND code = ?"
+      ).bind(name, sort, category, code)),
+      d1.prepare(`UPDATE master_definitions SET is_active = 0, updated_at = CURRENT_TIMESTAMP WHERE category = 'mold' AND code IN (${legacyCodes.map(() => "?").join(", ")})`).bind(...legacyCodes),
+      d1.prepare("INSERT INTO app_schema_migrations (id) VALUES (?)").bind(importId),
+    ]);
+  }
   return d1;
 }
 

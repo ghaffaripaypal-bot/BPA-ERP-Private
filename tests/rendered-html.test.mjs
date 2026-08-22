@@ -501,6 +501,16 @@ test("lets managers switch BOM revisions and manage every dropdown master", asyn
   assert.match(page, /activeDefinitions\("department"\)/);
   assert.match(page, /activeDefinitions\("job_title"\)/);
   assert.match(definitions, /action === "delete"/);
+  assert.match(definitions, /authoritative-injection-molds-20260822/);
+  assert.match(definitions, /\["mold", "CM15", "هولدر ML-T"/);
+  assert.match(definitions, /\["mold", "JM04", "پوشر ۲ چپ آبی سایز ۳٫۸"/);
+  assert.match(definitions, /\["mold", "JM05", "پوشر ۲ راست آبی سایز ۳٫۸"/);
+  assert.match(definitions, /\["mold", "SM08", "قفل زرد"/);
+  assert.match(definitions, /\["mold", "TM21", "پین و شفت"/);
+  assert.match(definitions, /\["mold", "TOM03", "کانولا اپتیکال"/);
+  assert.doesNotMatch(definitions, /DELETE FROM master_definitions WHERE category = 'mold'/);
+  assert.match(page, /\["JM12", "پوشر ۱ طلایی سایز ۳٫۵"/);
+  assert.match(page, /\["TOM03", "کانولا اپتیکال"/);
   assert.match(definitions, /\["department", "PRODUCTION", "تولید"/);
   assert.match(definitions, /\["job_title", "OPERATOR", "اپراتور"/);
   assert.match(auth, /user\.id === "usr-milad-zamani"/);
