@@ -461,7 +461,7 @@ test("exports every workbook and printable report in Persian RTL without flashin
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
   ]);
-  assert.match(page, /from "xlsx-js-style"/);
+  assert.match(page, /import\("xlsx-js-style"\)/);
   assert.match(page, /Workbook\.Views = \[\{[\s\S]*RTL: true/);
   assert.match(page, /name: "Vazir"/);
   assert.match(page, /readingOrder: 2/);
@@ -507,8 +507,22 @@ test("shows one human-readable application version on login and inside the ERP",
     readFile(new URL("../package.json", import.meta.url), "utf8"),
   ]);
   const packageData = JSON.parse(packageJson);
-  assert.equal(packageData.version, "0.9.0");
-  assert.match(page, /const APP_VERSION = "0\.9\.0"/);
+  assert.equal(packageData.version, "0.10.0");
+  assert.match(page, /const APP_VERSION = "0\.10\.0"/);
   assert.match(page, /className="app-version login-version"/);
   assert.match(page, /className="app-version sidebar-version"/);
+});
+
+test("provides role-aware tasks, responsive table cards, accessible live messages and in-app dialogs", async () => {
+  const [page, css] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
+  ]);
+  assert.match(page, /function useResponsiveTableCards/);
+  assert.match(page, /role-workbench/);
+  assert.match(page, /کارهای من/);
+  assert.match(page, /aria-live/);
+  assert.match(page, /function ActionDialog/);
+  assert.match(css, /mobile-card-table/);
+  assert.match(css, /role-task-grid/);
 });
