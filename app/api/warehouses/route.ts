@@ -285,11 +285,28 @@ export async function POST(request: Request) {
       if (!isWarehouseManager(user)) return Response.json({ error: "تنظیم سطح دسترسی انبار فقط برای مدیر تولید و سرپرست انبارها فعال است." }, { status: 403 });
       const warehouseId = text(payload, "warehouseId"); const userId = text(payload, "userId");
       if (!warehouseId || !userId) return Response.json({ error: "انبار و کاربر را انتخاب کنید." }, { status: 400 });
+      const warehouse = await d1.prepare("SELECT id FROM warehouses WHERE id = ? AND is_active = 1").bind(warehouseId).first<{ id: string }>();
+      const selectedUser = await person(d1, userId);
+      if (!warehouse || !selectedUser.id) return Response.json({ error: "انبار فعال یا کاربر انتخاب‌شده پیدا نشد." }, { status: 404 });
       const canView = payload.canView === false ? 0 : 1;
       const existing = await d1.prepare("SELECT id FROM warehouse_user_access WHERE warehouse_id = ? AND user_id = ? LIMIT 1").bind(warehouseId, userId).first<{ id: string }>();
       if (existing) await d1.prepare("UPDATE warehouse_user_access SET can_view = ?, can_record = ?, can_edit = ?, can_approve = ?, updated_by_user_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(canView, payload.canRecord ? 1 : 0, payload.canEdit ? 1 : 0, payload.canApprove ? 1 : 0, user.id, existing.id).run();
       else await d1.prepare("INSERT INTO warehouse_user_access (id, warehouse_id, user_id, can_view, can_record, can_edit, can_approve, updated_by_user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(`ACCESS-${crypto.randomUUID().slice(0, 10)}`, warehouseId, userId, canView, payload.canRecord ? 1 : 0, payload.canEdit ? 1 : 0, payload.canApprove ? 1 : 0, user.id).run();
       await writeAudit(user, { area: "access", action, entityType: "warehouse_access", entityId: `${warehouseId}:${userId}`, summary: "سطح دسترسی اختصاصی انبار تغییر کرد", after: payload });
+      return Response.json(await readData(d1, user));
+    }
+
+    if (action === "remove-access") {
+      if (!isWarehouseManager(user)) return Response.json({ error: "لغو دسترسی انبار فقط برای مدیر تولید و سرپرست انبارها فعال است." }, { status: 403 });
+      const warehouseId = text(payload, "warehouseId"); const userId = text(payload, "userId");
+      if (!warehouseId || !userId) return Response.json({ error: "انبار و کاربر را انتخاب کنید." }, { status: 400 });
+      const warehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId FROM warehouses WHERE id = ?").bind(warehouseId).first<{ id: string; keeperUserId: string }>();
+      if (!warehouse) return Response.json({ error: "انبار پیدا نشد." }, { status: 404 });
+      if (warehouse.keeperUserId === userId) return Response.json({ error: "برای تغییر مسئول اصلی، ابتدا انبار را ویرایش کنید؛ دسترسی مسئول اصلی از این بخش حذف نمی‌شود." }, { status: 400 });
+      const before = await d1.prepare("SELECT * FROM warehouse_user_access WHERE warehouse_id = ? AND user_id = ? LIMIT 1").bind(warehouseId, userId).first<Record<string, unknown>>();
+      if (!before) return Response.json({ error: "دسترسی اختصاصی این کاربر پیدا نشد." }, { status: 404 });
+      await d1.prepare("DELETE FROM warehouse_user_access WHERE warehouse_id = ? AND user_id = ?").bind(warehouseId, userId).run();
+      await writeAudit(user, { area: "access", action, entityType: "warehouse_access", entityId: `${warehouseId}:${userId}`, summary: "دسترسی اختصاصی کاربر از انبار لغو شد", before });
       return Response.json(await readData(d1, user));
     }
 

@@ -369,6 +369,10 @@ table { width:100%; border-collapse:collapse; min-width:700px; } th { text-align
   .plan-product-row>label,.plan-product-row>label:nth-of-type(1),.plan-product-row .row-delete{grid-column:2}
 }
 
+/* Warehouse access: one warehouse can serve several people with independent levels. */
+.warehouse-access-card{border-top-color:#2569a4}.warehouse-access-picker{margin-bottom:12px}.warehouse-access-summary{align-self:end;display:grid;gap:4px;min-height:52px;padding:10px 12px;border:1px solid #d7e5ef;border-radius:10px;background:#f3f8fc;color:#315e80}.warehouse-access-summary b{font-size:11px}.warehouse-access-summary small{font-size:10px;line-height:1.7;color:#617c90}.warehouse-keeper-row{background:#f1f8f4}.warehouse-keeper-row td{color:#315e4c}
+@media(max-width:760px){.warehouse-access-card .form-hint{grid-column:1/-1}.warehouse-access-summary{min-height:auto}}
+
 /* Purchase request detail: compact Persian hierarchy and readable audit trail. */
 .purchase-detail{padding:24px}.purchase-detail .panel-head{align-items:flex-start;gap:16px;margin-bottom:18px}.purchase-detail .panel-head h3{font-size:18px;line-height:1.8;margin:0}.purchase-detail .report-kpis{gap:12px;margin:0 0 20px}.purchase-detail .report-kpis article{min-height:92px;padding:14px 16px;border-top-width:2px}.purchase-detail .report-kpis article span{font-size:10px}.purchase-detail .report-kpis article strong{font-size:16px;line-height:1.8}.purchase-detail th,.purchase-detail td{padding:12px 14px;font-size:11px}.purchase-history-list{display:grid;gap:8px;margin-top:18px}.purchase-history-list h4{margin:0 0 4px;font-size:14px}.purchase-history-list>div{display:grid;grid-template-columns:minmax(120px,.8fr) minmax(220px,2fr) minmax(140px,.8fr);gap:12px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#f8faf9}.purchase-history-list time{color:var(--muted);font-size:10px}
 @media(max-width:760px){.purchase-detail{padding:16px}.purchase-history-list>div{grid-template-columns:1fr;gap:4px}}

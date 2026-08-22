@@ -507,8 +507,8 @@ test("shows one human-readable application version on login and inside the ERP",
     readFile(new URL("../package.json", import.meta.url), "utf8"),
   ]);
   const packageData = JSON.parse(packageJson);
-  assert.equal(packageData.version, "0.10.0");
-  assert.match(page, /const APP_VERSION = "0\.10\.0"/);
+  assert.equal(packageData.version, "0.10.1");
+  assert.match(page, /const APP_VERSION = "0\.10\.1"/);
   assert.match(page, /className="app-version login-version"/);
   assert.match(page, /className="app-version sidebar-version"/);
 });
@@ -525,4 +525,18 @@ test("provides role-aware tasks, responsive table cards, accessible live message
   assert.match(page, /function ActionDialog/);
   assert.match(css, /mobile-card-table/);
   assert.match(css, /role-task-grid/);
+});
+
+test("lets several users hold and manage independent access to one warehouse", async () => {
+  const [page, warehouses] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/warehouses/route.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(page, /کاربران دارای دسترسی به انبار/);
+  assert.match(page, /accessRowsForWarehouse/);
+  assert.match(page, /لغو دسترسی/);
+  assert.match(page, /canRecordSelectedWarehouse/);
+  assert.match(warehouses, /action === "set-access"/);
+  assert.match(warehouses, /action === "remove-access"/);
+  assert.match(warehouses, /warehouse\.keeperUserId === userId/);
 });
