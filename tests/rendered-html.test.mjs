@@ -500,3 +500,15 @@ test("lets managers switch BOM revisions and manage every dropdown master", asyn
   assert.match(auth, /user\.id === "usr-milad-zamani"/);
   assert.match(auth, /role_title = 'مدیر تولید', is_active = 1/);
 });
+
+test("shows one human-readable application version on login and inside the ERP", async () => {
+  const [page, packageJson] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../package.json", import.meta.url), "utf8"),
+  ]);
+  const packageData = JSON.parse(packageJson);
+  assert.equal(packageData.version, "0.9.0");
+  assert.match(page, /const APP_VERSION = "0\.9\.0"/);
+  assert.match(page, /className="app-version login-version"/);
+  assert.match(page, /className="app-version sidebar-version"/);
+});

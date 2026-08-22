@@ -3,6 +3,8 @@
 import { FormEvent, Fragment, InputHTMLAttributes, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as XLSX from "xlsx-js-style";
 
+const APP_VERSION = "0.9.0";
+
 function writeRtlWorkbook(workbook: XLSX.WorkBook, fileName: string) {
   workbook.Workbook = workbook.Workbook || {};
   workbook.Workbook.Views = [{ ...(workbook.Workbook.Views?.[0] || {}), RTL: true }];
@@ -738,6 +740,7 @@ function Login({ onLogin }: { onLogin: (identity: string, pin: string) => Promis
       </section>
 
       <section className="login-panel">
+        <div className="app-version login-version" dir="ltr" title="نسخه نرم‌افزار BPA ERP">v{APP_VERSION}</div>
         <div className="demo-pill"><span /> ورود امن کارکنان BPA</div>
         <div className="login-card">
           <div className="mobile-brand"><div className="brand-mark"><img src="/persian-arsa-logo.png" alt="لوگوی پرشین ارسا" /></div><b>BPA ERP</b></div>
@@ -3690,7 +3693,7 @@ export default function Home() {
           }
           {!collapsed && <div className="nav-section-items" id={`menu-${group.title}`}>{group.items.map((item) => <a href={`/?view=${item.id}`} key={item.id} className={activeView === item.id ? "active" : ""} onClick={(event) => { event.preventDefault(); window.history.pushState({}, "", `/?view=${item.id}`); setCollapsedGroups(Object.fromEntries(navGroups.map((title) => [title, title !== group.title]))); setView(item.id); setMenuOpen(false); }}><span>{item.icon}</span>{item.label}{item.id === "forms" && !isManager && <i>فرم من</i>}</a>)}</div>}
         </div>; })}</nav>
-        <div className="sidebar-bottom"><div className="shift-card"><span>شیفت فعال</span><b>شیفت ۱</b><small>۰۷:۰۰ — ۱۷:۰۰</small><i><b style={{ width: "63%" }} /></i></div><button className="logout" onClick={() => { void fetch("/api/auth/logout", { method: "POST" }); setLoggedIn(false); setCurrentUser(null); }}>خروج از حساب <span>←</span></button></div>
+        <div className="sidebar-bottom"><div className="shift-card"><span>شیفت فعال</span><b>شیفت ۱</b><small>۰۷:۰۰ — ۱۷:۰۰</small><i><b style={{ width: "63%" }} /></i></div><div className="app-version sidebar-version" dir="ltr">BPA ERP · v{APP_VERSION}</div><button className="logout" onClick={() => { void fetch("/api/auth/logout", { method: "POST" }); setLoggedIn(false); setCurrentUser(null); }}>خروج از حساب <span>←</span></button></div>
       </aside>
       <div className="main-area">
         <header className="topbar">
