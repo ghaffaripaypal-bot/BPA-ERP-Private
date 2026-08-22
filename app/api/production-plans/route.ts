@@ -64,6 +64,24 @@ function monthlyPlanCode(planMonth: string) {
   return `AP${year.slice(-2)}${jalaliMonthNumbers[monthName]}`;
 }
 
+/**
+ * یک ماه می‌تواند چند برنامه مستقل داشته باشد. برنامه نخست AP0506 است و
+ * برنامه‌های بعدی همان ماه AP0506-2، AP0506-3 و … می‌شوند. برنامه بسته‌شده
+ * فقط در آرشیو است و نباید ثبت برنامه جدید را متوقف کند.
+ */
+async function nextBatchCode(d1: D1Database, baseCode: string) {
+  const stored = await d1.prepare(`SELECT DISTINCT plan_batch_code as batchCode
+    FROM production_plans WHERE plan_batch_code = ? OR plan_batch_code GLOB ?`)
+    .bind(baseCode, `${baseCode}-[0-9]*`).all<{ batchCode: string }>();
+  let highest = 0;
+  for (const row of stored.results) {
+    if (row.batchCode === baseCode) { highest = Math.max(highest, 1); continue; }
+    const suffix = Number(row.batchCode.slice(baseCode.length + 1));
+    if (Number.isInteger(suffix) && suffix > 0) highest = Math.max(highest, suffix);
+  }
+  return highest === 0 ? baseCode : `${baseCode}-${highest + 1}`;
+}
+
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
@@ -121,9 +139,7 @@ export async function POST(request: Request) {
     if (payload.action === "create-batch") {
       if (!text("planMonth") || !text("startDate") || !text("dueDate") || !lines.length) return Response.json({ error: "ماه، بازه تاریخ و حداقل یک محصول الزامی است." }, { status: 400 });
       if (text("dueDate") < text("startDate")) return Response.json({ error: "تاریخ پایان نمی‌تواند قبل از تاریخ شروع باشد." }, { status: 400 });
-      const batchCode = monthlyPlanCode(text("planMonth"));
-      const existingBatch = await d1.prepare("SELECT id FROM production_plans WHERE plan_batch_code = ? LIMIT 1").bind(batchCode).first<{ id: string }>();
-      if (existingBatch) return Response.json({ error: `برنامه ماهانه ${batchCode} قبلاً ثبت شده است؛ برای ادامه، ردیف‌های آن را ویرایش یا مهلت برنامه را تمدید کنید.` }, { status: 409 });
+      const batchCode = await nextBatchCode(d1, monthlyPlanCode(text("planMonth")));
       const preparedLines = lines.map((line) => ({
         productName: String(line.productName ?? "").trim(),
         targetCount: Math.max(0, Math.trunc(Number(line.targetCount) || 0)),
@@ -158,9 +174,7 @@ export async function POST(request: Request) {
     }
 
     const id = `PLAN-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
-    const batchCode = monthlyPlanCode(text("planMonth"));
-    const existingBatch = await d1.prepare("SELECT id FROM production_plans WHERE plan_batch_code = ? LIMIT 1").bind(batchCode).first<{ id: string }>();
-    if (existingBatch) return Response.json({ error: `برنامه ماهانه ${batchCode} قبلاً ثبت شده است؛ برای ادامه، ردیف‌های آن را ویرایش یا مهلت برنامه را تمدید کنید.` }, { status: 409 });
+    const batchCode = await nextBatchCode(d1, monthlyPlanCode(text("planMonth")));
     const planCode = `${batchCode}-01`;
     await d1.prepare(`INSERT INTO production_plans (
       id, plan_code, plan_batch_code, plan_month, product_name, bom_revision_id, bom_revision_no, target_count, start_date, due_date,

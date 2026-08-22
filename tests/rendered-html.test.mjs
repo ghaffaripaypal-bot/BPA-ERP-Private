@@ -409,6 +409,8 @@ test("adds PPC planning control and lets the planner revise active plans with au
   assert.match(plans, /update_plan/);
   assert.match(plans, /writeAudit/);
   assert.match(plans, /monthlyPlanCode/);
+  assert.match(plans, /nextBatchCode/);
+  assert.match(plans, /AP0506-2/);
   assert.match(plans, /AP\$\{year\.slice\(-2\)\}/);
   assert.match(plans, /"شهریور": "06"/);
   assert.match(page, /آرشیو برنامه‌های بسته‌شده/);
