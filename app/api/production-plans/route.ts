@@ -72,6 +72,7 @@ export async function GET(request: Request) {
     const plans = await d1.prepare(`${selectFields} ORDER BY created_at DESC`).all();
     return Response.json({ plans: plans.results });
   } catch (error) {
+    console.error("production-plans POST failed", error);
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json(
       { error: error instanceof Error ? error.message : "خطا در دریافت برنامه‌های تولید" },

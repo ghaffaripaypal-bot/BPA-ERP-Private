@@ -199,6 +199,24 @@ type WarehousePermissions = { canManage: boolean; canMove: boolean; access?: War
 type WarehouseAccess = { warehouseId: string; userId: string; canView: number | boolean; canRecord: number | boolean; canEdit: number | boolean; canApprove: number | boolean; updatedAt?: string };
 type InventoryCount = { id: string; countNo: string; warehouseId: string; warehouseName: string; countDate: string; status: "draft" | "submitted" | "returned" | "approved"; notes: string; approvalComment: string; createdByUserId: string; createdByName: string; submittedByName: string; submittedAt: string; approvedByName: string; approvedAt: string; updatedAt: string };
 type InventoryCountLine = { id: string; countId: string; inventoryItemId: string; itemName: string; barcode: string; lotNumber: string; unit: string; systemQty: number; actualQty: number | null; varianceQty: number; notes: string; countedByName: string; countedAt: string };
+
+/**
+ * API routes normally return JSON.  A Worker/intermediary error page is HTML;
+ * parsing it directly hid the real problem behind "Unexpected token '<'".
+ */
+async function readApiJson<T extends { error?: string }>(response: Response, fallback: string): Promise<T> {
+  const contentType = response.headers.get("content-type") || "";
+  const raw = await response.text();
+  if (!contentType.includes("application/json")) {
+    const status = response.status ? ` (${response.status})` : "";
+    return { error: `${fallback}${status}؛ پاسخ سرور معتبر نیست. دوباره تلاش کنید.` } as T;
+  }
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return { error: `${fallback}؛ پاسخ سرور قابل خواندن نیست. دوباره تلاش کنید.` } as T;
+  }
+}
 type InventoryCountHistory = { id: string; countId: string; action: string; detail: string; createdByName: string; createdAt: string };
 type ConsumptionVarianceOrder = { id: string; orderCode: string; planId: string; productName: string; bomRevisionId: string; bomRevisionNo: number; workDate: string; targetCount: number; responsibleName: string; status: string; planMonth: string };
 type ConsumptionVarianceRow = { bomLineId: string; stage: "assembly" | "packaging"; section: string; itemName: string; itemCode: string; bomQuantity: string; unit: string; perUnitQty: number; basisQty: number; standardQty: number; actualQty: number; varianceQty: number; variancePercent: number | null; actualItemName: string; status: "balanced" | "over" | "under" | "missing_actual" | "unconfigured" | "no_basis" };
@@ -1124,7 +1142,7 @@ function ProductionPlan({ plans, loading, currentUser, products, revisions, onCh
           createdByName: currentUser.displayName,
         }),
       });
-      const data = await response.json() as { batchCode?: string; error?: string };
+      const data = await readApiJson<{ batchCode?: string; error?: string }>(response, "ثبت برنامه انجام نشد");
       if (!response.ok) throw new Error(data.error || "ثبت برنامه انجام نشد.");
       setSavedCode(data.batchCode || "برنامه جدید");
       formElement.reset();
@@ -1145,7 +1163,7 @@ function ProductionPlan({ plans, loading, currentUser, products, revisions, onCh
     setSaving(true); setError("");
     try {
       const response = await fetch("/api/production-plans", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "update", planId: plan.id, targetCount: values.targetCount, startDate: values.startDate, dueDate: values.dueDate, priority: plan.priority, notes: values.notes }) });
-      const data = await response.json() as { error?: string };
+      const data = await readApiJson<{ error?: string }>(response, "اصلاح برنامه انجام نشد");
       if (!response.ok) throw new Error(data.error || "اصلاح برنامه انجام نشد.");
       setSavedCode(`اصلاح ${plan.planCode}`); await onChanged(); window.setTimeout(() => setSavedCode(""), 4000);
     } catch (editError) { setError(editError instanceof Error ? editError.message : "اصلاح برنامه انجام نشد."); }
@@ -1158,7 +1176,7 @@ function ProductionPlan({ plans, loading, currentUser, products, revisions, onCh
     setSaving(true); setError("");
     try {
       const response = await fetch("/api/production-plans", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "close", planId: plan.id }) });
-      const data = await response.json() as { error?: string };
+      const data = await readApiJson<{ error?: string }>(response, "بستن برنامه انجام نشد");
       if (!response.ok) throw new Error(data.error || "بستن برنامه انجام نشد.");
       setSavedCode(`بستن ${plan.planCode}`); await onChanged(); window.setTimeout(() => setSavedCode(""), 4000);
     } catch (closeError) { setError(closeError instanceof Error ? closeError.message : "بستن برنامه انجام نشد."); }
@@ -3645,7 +3663,7 @@ export default function Home() {
     setPlansLoading(true);
     try {
       const response = await fetch("/api/production-plans", { cache: "no-store" });
-      const data = await response.json() as { plans?: ProductionPlanRecord[] };
+      const data = await readApiJson<{ plans?: ProductionPlanRecord[]; error?: string }>(response, "دریافت برنامه‌های تولید انجام نشد");
       if (response.ok) setPlans(data.plans ?? []);
     } finally {
       setPlansLoading(false);
