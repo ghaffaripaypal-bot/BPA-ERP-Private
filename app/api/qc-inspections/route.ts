@@ -207,7 +207,7 @@ async function ensureSchema() {
     d1.prepare(`CREATE TABLE IF NOT EXISTS qc_inspections (id TEXT PRIMARY KEY NOT NULL,
       inspection_no TEXT NOT NULL UNIQUE, template_id TEXT NOT NULL, template_name TEXT NOT NULL,
       stage TEXT NOT NULL, source_release_id TEXT NOT NULL DEFAULT '', product_name TEXT NOT NULL,
-      lot_number TEXT NOT NULL DEFAULT '', supplier_name TEXT NOT NULL DEFAULT '', module_name TEXT NOT NULL DEFAULT '',
+      lot_number TEXT NOT NULL DEFAULT '', supplier_name TEXT NOT NULL DEFAULT '', module_name TEXT NOT NULL DEFAULT '', part_name TEXT NOT NULL DEFAULT '', trace_reference TEXT NOT NULL DEFAULT '',
       source_machine TEXT NOT NULL DEFAULT '', source_material TEXT NOT NULL DEFAULT '', source_operator TEXT NOT NULL DEFAULT '', stop_form_no TEXT NOT NULL DEFAULT '',
       production_date TEXT NOT NULL DEFAULT '', batch_counter TEXT NOT NULL DEFAULT '', inspection_time TEXT NOT NULL DEFAULT '', received_qty REAL NOT NULL DEFAULT 0,
       sample_size INTEGER NOT NULL DEFAULT 0, accepted_qty REAL NOT NULL DEFAULT 0, rejected_qty REAL NOT NULL DEFAULT 0,
@@ -250,6 +250,8 @@ async function ensureSchema() {
   const inspectionColumns = await d1.prepare("PRAGMA table_info(qc_inspections)").all<{ name: string }>();
   const inspectionAdditions = [
     ["module_name", "ALTER TABLE qc_inspections ADD COLUMN module_name TEXT NOT NULL DEFAULT ''"],
+    ["part_name", "ALTER TABLE qc_inspections ADD COLUMN part_name TEXT NOT NULL DEFAULT ''"],
+    ["trace_reference", "ALTER TABLE qc_inspections ADD COLUMN trace_reference TEXT NOT NULL DEFAULT ''"],
     ["production_date", "ALTER TABLE qc_inspections ADD COLUMN production_date TEXT NOT NULL DEFAULT ''"],
     ["batch_counter", "ALTER TABLE qc_inspections ADD COLUMN batch_counter TEXT NOT NULL DEFAULT ''"],
     ["inspection_time", "ALTER TABLE qc_inspections ADD COLUMN inspection_time TEXT NOT NULL DEFAULT ''"],
@@ -304,7 +306,7 @@ async function loadData(d1: D1Database) {
       q.created_at as createdAt FROM quality_releases q WHERE q.status = 'pending_qc' ORDER BY q.created_at`).all<Record<string, unknown>>(),
     d1.prepare(`SELECT id, inspection_no as inspectionNo, template_id as templateId, template_name as templateName,
       stage, source_release_id as sourceReleaseId, product_name as productName, lot_number as lotNumber,
-      supplier_name as supplierName, module_name as moduleName, source_machine as sourceMachine,
+      supplier_name as supplierName, module_name as moduleName, part_name as partName, trace_reference as traceReference, source_machine as sourceMachine,
       source_material as sourceMaterial, source_operator as sourceOperator, stop_form_no as stopFormNo, production_date as productionDate,
       batch_counter as batchCounter, inspection_time as inspectionTime, received_qty as receivedQty, sample_size as sampleSize,
       accepted_qty as acceptedQty, rejected_qty as rejectedQty, result, finalized_release as finalizedRelease, notes,
@@ -442,7 +444,7 @@ export async function POST(request: Request) {
       FROM qc_templates WHERE id = ? AND is_active = 1`).bind(templateId).first<Record<string, unknown>>();
     if (!template) return Response.json({ error: "قالب فعال QC پیدا نشد." }, { status: 400 });
     let sourceReleaseId = ""; let productName = text(payload, "productName"); let lotNumber = text(payload, "lotNumber");
-    let receivedQty = Number(payload.receivedQty || 0); let sourceType = "incoming"; let unit = text(payload, "unit") || "عدد"; let moduleName = text(payload, "moduleName");
+    let receivedQty = Number(payload.receivedQty || 0); let sourceType = "incoming"; let unit = text(payload, "unit") || "عدد"; let moduleName = text(payload, "moduleName"); let partName = text(payload, "partName");
     if (action === "inspect-release") {
       sourceReleaseId = text(payload, "sourceReleaseId");
       const release = await d1.prepare(`SELECT q.id, q.source_type as sourceType, q.item_name as itemName, q.unit, q.quantity,
@@ -450,10 +452,11 @@ export async function POST(request: Request) {
         FROM quality_releases q WHERE q.id = ?`).bind(sourceReleaseId)
         .first<{ id: string; sourceType: string; itemName: string; unit: string; quantity: number; lotNumber: string; status: string; moduleName: string }>();
       if (!release || release.status !== "pending_qc") return Response.json({ error: "بچ در انتظار QC پیدا نشد یا قبلاً تعیین تکلیف شده است." }, { status: 400 });
-      productName = release.itemName; lotNumber = release.lotNumber; receivedQty = Number(release.quantity); sourceType = release.sourceType; unit = release.unit; moduleName = release.moduleName;
+      productName = release.itemName; lotNumber = release.lotNumber; receivedQty = Number(release.quantity); sourceType = release.sourceType; unit = release.unit; moduleName = release.moduleName; partName = release.itemName;
       if (!templateMatches(template, releaseStage(sourceType), sourceType, productName, moduleName)) return Response.json({ error: "قالب انتخابی با نوع بچ، محصول یا ماژول تطابق ندارد." }, { status: 400 });
     } else if (action === "inspect-incoming") {
       if (String(template.stage) !== "incoming" || !productName) return Response.json({ error: "برای کنترل ورودی، شرح کالا و قالب ورودی الزامی است." }, { status: 400 });
+      partName ||= productName;
       if (!templateMatches(template, "incoming", "incoming", productName)) return Response.json({ error: "قالب انتخابی با کالای ورودی تطابق ندارد." }, { status: 400 });
     } else {
       const stage = text(payload, "stage");
@@ -486,12 +489,12 @@ export async function POST(request: Request) {
     const inspectionNo = `QI-${String(Date.now()).slice(-9)}`;
     const notes = text(payload, "notes");
     const statements: D1PreparedStatement[] = [d1.prepare(`INSERT INTO qc_inspections (id, inspection_no,
-      template_id, template_name, stage, source_release_id, product_name, lot_number, supplier_name, module_name,
+      template_id, template_name, stage, source_release_id, product_name, lot_number, supplier_name, module_name, part_name, trace_reference,
       source_machine, source_material, source_operator, stop_form_no, production_date, batch_counter, inspection_time,
       received_qty, sample_size, accepted_qty, rejected_qty, result, finalized_release, notes, inspected_by_user_id, inspected_by_name)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(inspectionId, inspectionNo, templateId, String(template.name), String(template.stage), sourceReleaseId,
-        productName, lotNumber, text(payload, "supplierName"), moduleName, text(payload, "sourceMachine"), text(payload, "sourceMaterial"),
+        productName, lotNumber, text(payload, "supplierName"), moduleName, partName, text(payload, "traceReference"), text(payload, "sourceMachine"), text(payload, "sourceMaterial"),
         text(payload, "sourceOperator"), text(payload, "stopFormNo"), text(payload, "productionDate"), text(payload, "batchCounter"), text(payload, "inspectionTime"),
         receivedQty, Math.max(0, Math.trunc(Number(payload.sampleSize || 0))),
         acceptedQty, rejectedQty, overall, finalizeRelease ? 1 : 0, notes, user.id, user.displayName)];

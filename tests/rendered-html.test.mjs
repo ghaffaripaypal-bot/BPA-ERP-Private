@@ -224,6 +224,10 @@ test("uses product-specific QC templates to gate warehouse receipt", async () =>
   assert.match(qcRoute, /finalized_release/);
   assert.match(qcRoute, /incomingItems/);
   assert.match(qcRoute, /source_machine/);
+  assert.match(qcRoute, /part_name/);
+  assert.match(qcRoute, /trace_reference/);
+  assert.match(page, /کد ردیابی \/ مرجع/);
+  assert.match(page, /ضایعات فقط در جزئیات قطعات ثبت می‌شود/);
   assert.ok(incomingSeeds.length >= 80);
   assert.ok(incomingSeeds.reduce((sum, template) => sum + template.items.length, 0) >= 350);
   assert.match(qcRoute, /min_value as minValue/);
@@ -507,8 +511,8 @@ test("shows one human-readable application version on login and inside the ERP",
     readFile(new URL("../package.json", import.meta.url), "utf8"),
   ]);
   const packageData = JSON.parse(packageJson);
-  assert.equal(packageData.version, "0.10.1");
-  assert.match(page, /const APP_VERSION = "0\.10\.1"/);
+  assert.equal(packageData.version, "0.11.0");
+  assert.match(page, /const APP_VERSION = "0\.11\.0"/);
   assert.match(page, /className="app-version login-version"/);
   assert.match(page, /className="app-version sidebar-version"/);
 });
