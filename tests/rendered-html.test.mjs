@@ -552,8 +552,9 @@ test("shows one human-readable application version on login and inside the ERP",
     readFile(new URL("../package.json", import.meta.url), "utf8"),
   ]);
   const packageData = JSON.parse(packageJson);
-  assert.equal(packageData.version, "0.12.4");
-  assert.match(page, /const APP_VERSION = "0\.12\.4"/);
+  const appVersion = page.match(/const APP_VERSION = "([^"]+)"/)?.[1];
+  assert.equal(appVersion, packageData.version);
+  assert.match(appVersion, /^\d+\.\d+\.\d+$/);
   assert.match(page, /className="app-version login-version"/);
   assert.match(page, /className="app-version sidebar-version"/);
   assert.match(page, /PageContext/);
@@ -603,6 +604,9 @@ test("provides role-aware tasks, responsive table cards, accessible live message
   assert.match(page, /aria-live/);
   assert.match(page, /function ActionDialog/);
   assert.match(page, /field\.type === "number" \? <IntegerInput/);
+  assert.match(page, /const cancelDialog = useCallback/);
+  assert.match(page, /onCancel=\{cancelDialog\} onConfirm=\{confirmDialog\}/);
+  assert.doesNotMatch(page, /<ActionDialog options=\{options\} onCancel=\{\(\) => close\(null\)\}/);
   assert.match(css, /mobile-card-table/);
   assert.match(css, /role-task-grid/);
 });

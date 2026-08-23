@@ -3,7 +3,7 @@
 import { FormEvent, Fragment, InputHTMLAttributes, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { WorkBook } from "xlsx-js-style";
 
-const APP_VERSION = "0.13.0";
+const APP_VERSION = "0.13.1";
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
 
@@ -107,7 +107,12 @@ function useActionDialog() {
     resolver.current = resolve;
     setOptions(nextOptions);
   }), []);
-  const dialogNode: ReactNode = options ? <ActionDialog options={options} onCancel={() => close(null)} onConfirm={(values) => close(values)} /> : null;
+  // Keep dialog callbacks stable while the application clock refreshes the
+  // shell every second. Recreating onCancel retriggered the focus effect and
+  // pulled the cursor back to the first BOM field during typing.
+  const cancelDialog = useCallback(() => close(null), [close]);
+  const confirmDialog = useCallback((values: Record<string, string>) => close(values), [close]);
+  const dialogNode: ReactNode = options ? <ActionDialog options={options} onCancel={cancelDialog} onConfirm={confirmDialog} /> : null;
   return { openDialog, dialogNode };
 }
 
