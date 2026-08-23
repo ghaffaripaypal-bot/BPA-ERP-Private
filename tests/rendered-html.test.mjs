@@ -521,6 +521,9 @@ test("lets managers switch BOM revisions and manage every dropdown master", asyn
   assert.match(page, /catalogLinkDrafts\[row\.id\] \?\? row\.catalogItemId/);
   assert.match(page, /＋ BOM جدید/);
   assert.match(page, /افزودن ردیف به همین BOM/);
+  assert.match(page, /"forms", "module", "bom"/);
+  assert.match(page, /view === "material-needs" \|\| view === "bom"/);
+  assert.match(page, /else if \(view === "bom"\)[\s\S]*refreshCatalog\(\), refreshWarehouses\(\)/);
   assert.match(catalog, /sourceRevisionId/);
   assert.match(catalog, /INSERT INTO bom_lines[\s\S]*FROM bom_lines WHERE bom_revision_id = \?/);
   assert.match(page, /activeDefinitions\("unit"\)/);

@@ -3819,7 +3819,7 @@ export default function Home() {
   useEffect(() => {
     if (!loggedIn || !currentUser || currentUser.mustChangePin) return;
     const deferred = window.setTimeout(() => {
-      if (["dashboard", "ppc", "material-needs", "plan", "work-orders", "production-dossier", "forms", "module"].includes(view)) {
+      if (["dashboard", "ppc", "material-needs", "plan", "work-orders", "production-dossier", "forms", "module", "bom"].includes(view)) {
         void Promise.all([refreshProductionOrders(), refreshCatalog(), refreshWorkflowRecords(), refreshCleanroomRequests()]);
       }
       if (["warehouse", "purchase", "transfer", "packaging", "sterile-dispatch"].includes(view)) {
@@ -3832,7 +3832,7 @@ export default function Home() {
   }, [currentUser, loggedIn, refreshCatalog, refreshCleanroomRequests, refreshInjectionWeeklyPlans, refreshPackaging, refreshProductionOrders, refreshPurchaseRequests, refreshSterileDispatches, refreshUsers, refreshWarehouseTransfers, refreshWorkflowRecords, view]);
 
   useEffect(() => {
-    if (loggedIn && (view === "ppc" || view === "material-needs")) void refreshWarehouses();
+    if (loggedIn && (view === "ppc" || view === "material-needs" || view === "bom")) void refreshWarehouses();
   }, [loggedIn, refreshWarehouses, view]);
 
   useEffect(() => {
@@ -3842,6 +3842,8 @@ export default function Home() {
       void refreshNotifications();
       if (["dashboard", "ppc", "material-needs", "plan", "work-orders", "production-dossier"].includes(view)) {
         void Promise.all([refreshPlans(), refreshProductionOrders(), refreshWorkflowRecords(), refreshWarehouses(), refreshCatalog()]);
+      } else if (view === "bom") {
+        void Promise.all([refreshCatalog(), refreshWarehouses()]);
       } else if (["warehouse", "purchase", "transfer", "packaging", "sterile-dispatch"].includes(view)) {
         void Promise.all([refreshWarehouses(), refreshPurchaseRequests(), refreshWarehouseTransfers(), refreshPackaging(), refreshSterileDispatches()]);
       }
