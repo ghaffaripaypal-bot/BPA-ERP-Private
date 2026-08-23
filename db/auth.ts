@@ -208,6 +208,12 @@ export async function hasRolePermission(user: AuthUser, viewId: string, action: 
   // defaults for roles created in the future. Fine-grained purchase actions
   // are checked by the purchase endpoint after this page-level gate.
   if (viewId === "purchase" && (action === "view" || action === "record")) return true;
+  const isYazdanOrAzizi = user.id === "usr-yazdan" || user.id === "usr-azizi" || user.username === "yazdan" || user.username === "azizi";
+  const isArefnia = user.id === "usr-arefnia" || user.username === "arefnia";
+  // Operational access is identity-bound so stale role rows cannot make the
+  // production and injection forms disappear for their assigned owners.
+  if (isYazdanOrAzizi && ["module", "work-orders", "production-dossier", "forms", "cleanroom-requests", "warehouse"].includes(viewId)) return true;
+  if (isArefnia && ["forms", "injection-plan"].includes(viewId)) return true;
   const permissions = user.permissions?.length ? user.permissions : await permissionsForRole(user.roleTitle);
   const permission = permissions.find((row) => row.viewId === viewId);
   if (!permission) return false;

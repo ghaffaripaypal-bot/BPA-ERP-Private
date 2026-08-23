@@ -153,7 +153,10 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     const d1 = await ensureSchema();
     const includePayroll = await hasRolePermission(user, "payroll", "view");
-    if (!includePayroll) return Response.json({ error: "دسترسی مشاهده حقوق و پرسنل برای این نقش فعال نیست." }, { status: 403 });
+    const canUseOperationalDirectory = includePayroll
+      || await hasRolePermission(user, "module", "view")
+      || await hasRolePermission(user, "forms", "view");
+    if (!canUseOperationalDirectory) return Response.json({ error: "دسترسی مشاهده فهرست عملیاتی پرسنل برای این نقش فعال نیست." }, { status: 403 });
     const canEditPersonnel = await hasRolePermission(user, "payroll", "edit");
     return Response.json({ ...(await responseData(d1, includePayroll)), permissions: { canManage: includePayroll, canEditPersonnel } });
   } catch (error) {

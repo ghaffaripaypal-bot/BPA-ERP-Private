@@ -3,7 +3,7 @@ import { isProductionPlanner, requireRolePermission, requireSessionUser } from "
 
 const fields = `SELECT id, order_code as orderCode, plan_id as planId, plan_code as planCode,
   product_name as productName, bom_revision_id as bomRevisionId, bom_revision_no as bomRevisionNo,
-  work_date as workDate, target_count as targetCount, responsible_name as responsibleName,
+  work_date as workDate, lot_number as lotNumber, target_count as targetCount, responsible_name as responsibleName,
   completed_date as completedDate, completed_by_name as completedByName, closed_at as closedAt,
   status, notes, created_by_user_id as createdByUserId, created_by_name as createdByName,
   created_at as createdAt FROM production_orders`;
@@ -26,7 +26,7 @@ async function ensureSchema() {
     d1.prepare(`CREATE TABLE IF NOT EXISTS production_orders (
       id TEXT PRIMARY KEY NOT NULL, order_code TEXT NOT NULL UNIQUE, plan_id TEXT NOT NULL,
       plan_code TEXT NOT NULL, product_name TEXT NOT NULL, bom_revision_id TEXT NOT NULL,
-      bom_revision_no INTEGER NOT NULL, work_date TEXT NOT NULL, target_count INTEGER NOT NULL,
+      bom_revision_no INTEGER NOT NULL, work_date TEXT NOT NULL, lot_number TEXT NOT NULL DEFAULT '', target_count INTEGER NOT NULL,
       responsible_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'released', notes TEXT NOT NULL DEFAULT '',
       completed_date TEXT NOT NULL DEFAULT '', completed_by_name TEXT NOT NULL DEFAULT '', closed_at TEXT NOT NULL DEFAULT '',
       created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,
@@ -43,6 +43,7 @@ async function ensureSchema() {
   if (!existing.has("completed_date")) await d1.prepare("ALTER TABLE production_orders ADD COLUMN completed_date TEXT NOT NULL DEFAULT ''").run();
   if (!existing.has("completed_by_name")) await d1.prepare("ALTER TABLE production_orders ADD COLUMN completed_by_name TEXT NOT NULL DEFAULT ''").run();
   if (!existing.has("closed_at")) await d1.prepare("ALTER TABLE production_orders ADD COLUMN closed_at TEXT NOT NULL DEFAULT ''").run();
+  if (!existing.has("lot_number")) await d1.prepare("ALTER TABLE production_orders ADD COLUMN lot_number TEXT NOT NULL DEFAULT ''").run();
   return d1;
 }
 
@@ -91,13 +92,14 @@ export async function POST(request: Request) {
     const bomRevisionId = String(payload.bomRevisionId ?? "").trim();
     const workDate = String(payload.workDate ?? "").trim();
     const responsibleName = String(payload.responsibleName ?? "").trim();
+    const lotNumber = String(payload.lotNumber ?? "").trim();
     const targetCount = Math.max(0, Math.trunc(Number(payload.targetCount) || 0));
     if (!planId || !bomRevisionId || !workDate || !responsibleName || targetCount <= 0) return Response.json({ error: "برنامه، BOM، تاریخ، مسئول و تعداد دستور الزامی است." }, { status: 400 });
     const responsible = await d1.prepare(`SELECT id, display_name as displayName FROM factory_users
       WHERE display_name = ? AND is_active = 1 AND (role_title LIKE '%سرپرست تولید%' OR role_title LIKE '%کمک%سرپرست تولید%') LIMIT 1`)
       .bind(responsibleName).first<{ id: string; displayName: string }>();
     if (!responsible) return Response.json({ error: "مجری باید از سرپرست یا کمک‌سرپرست فعال تولید انتخاب شود." }, { status: 400 });
-    const plan = await d1.prepare("SELECT id, plan_code as planCode, product_name as productName, target_count as targetCount FROM production_plans WHERE id = ? AND status = 'active'").bind(planId).first<{ id: string; planCode: string; productName: string; targetCount: number }>();
+    const plan = await d1.prepare("SELECT id, plan_code as planCode, product_name as productName, lot_number as lotNumber, target_count as targetCount FROM production_plans WHERE id = ? AND status = 'active'").bind(planId).first<{ id: string; planCode: string; productName: string; lotNumber: string; targetCount: number }>();
     if (!plan) return Response.json({ error: "برنامه فعال پیدا نشد." }, { status: 400 });
     const revision = await d1.prepare(`SELECT r.id, r.revision_no as revisionNo, p.name as productName, p.code as productCode FROM bom_revisions r
       JOIN products p ON p.id = r.product_id WHERE r.id = ? LIMIT 1`).bind(bomRevisionId).first<{ id: string; revisionNo: number; productName: string; productCode: string }>();
@@ -106,11 +108,12 @@ export async function POST(request: Request) {
     if (Number(completed?.total || 0) + targetCount > Number(plan.targetCount)) return Response.json({ error: "جمع دستورهای روزانه از تعداد برنامه ماهانه بیشتر می‌شود." }, { status: 400 });
     const id = `PO-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
     const orderCode = `DT-${workDate.replaceAll("/", "")}-${String(Date.now()).slice(-5)}`;
+    const effectiveLotNumber = lotNumber || plan.lotNumber || orderCode;
     await d1.prepare(`INSERT INTO production_orders (id, order_code, plan_id, plan_code, product_name,
-      bom_revision_id, bom_revision_no, work_date, target_count, responsible_name, status, notes,
-      created_by_user_id, created_by_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'released', ?, ?, ?)`)
+      bom_revision_id, bom_revision_no, work_date, lot_number, target_count, responsible_name, status, notes,
+      created_by_user_id, created_by_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'released', ?, ?, ?)`)
       .bind(id, orderCode, plan.id, plan.planCode, plan.productName, revision.id, revision.revisionNo, workDate,
-        targetCount, responsibleName, String(payload.notes ?? "").trim(), user.id, user.displayName).run();
+        effectiveLotNumber, targetCount, responsibleName, String(payload.notes ?? "").trim(), user.id, user.displayName).run();
     await d1.prepare(`INSERT OR IGNORE INTO user_notifications (id, dedupe_key, user_id, title, detail, target_view)
       VALUES (?, ?, ?, ?, ?, 'work-orders')`).bind(`NOTIF-${crypto.randomUUID()}`, `production-order:${id}:${responsible.id}`,
       responsible.id, "دستور تولید جدید از PPC", `${orderCode} · ${plan.productName} · ${targetCount.toLocaleString("fa-IR")} عدد · BOM ${revision.revisionNo}`).run();

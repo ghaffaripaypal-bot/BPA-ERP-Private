@@ -189,8 +189,8 @@ export async function POST(request: Request) {
     const scrapCount = integer("scrapCount");
     const rejectedCount = integer("rejectedCount");
     if (totalCount <= 0) return Response.json({ error: "تعداد کل باید بیشتر از صفر باشد." }, { status: 400 });
-    if (formType === "production" && acceptedCount + repairedCount + scrapCount !== totalCount) {
-      return Response.json({ error: "در فرم تولید، جمع سالم، تعمیری و ضایعات باید با تعداد کل برابر باشد." }, { status: 400 });
+    if (formType === "production" && acceptedCount + repairedCount !== totalCount) {
+      return Response.json({ error: "در فرم تولید، جمع سالم و تعمیری باید با تعداد کل برابر باشد." }, { status: 400 });
     }
     if (formType === "injection" && acceptedCount + scrapCount !== totalCount) {
       return Response.json({ error: "در فرم تزریق، جمع سالم و ضایعات باید با تعداد کل برابر باشد." }, { status: 400 });
@@ -204,21 +204,22 @@ export async function POST(request: Request) {
     let assemblyRequestLines: AssemblyRequestLine[] = [];
     if (formType === "production") {
       cleanroomRequestId = text("cleanroomRequestId");
-      if (!cleanroomRequestId) return Response.json({ error: "در فرم تولید، درخواست قطعات کلین‌روم را انتخاب کنید." }, { status: 400 });
-      const requestRecord = await d1.prepare(`SELECT id, status FROM cleanroom_material_requests
-        WHERE id = ? AND production_order_id = ? AND status IN ('partially_delivered', 'delivered') LIMIT 1`)
-        .bind(cleanroomRequestId, productionOrderId).first<{ id: string; status: string }>();
-      if (!requestRecord) return Response.json({ error: "درخواست کلین‌روم تحویل‌شده با این دستور تولید مطابقت ندارد." }, { status: 400 });
-      const requestLines = await d1.prepare(`SELECT l.id, l.item_name as itemName, l.unit,
-        l.requested_qty as requestedQty, l.delivered_qty as deliveredQty,
-        COALESCE((SELECT SUM(c.quantity) FROM assembly_consumptions c WHERE c.request_line_id = l.id), 0) as consumedQty
-        FROM cleanroom_material_request_lines l WHERE l.request_id = ?`).bind(cleanroomRequestId).all<AssemblyRequestLine>();
-      assemblyRequestLines = requestLines.results;
-      if (!assemblyRequestLines.length || productionOrderTarget <= 0) return Response.json({ error: "اقلام قابل مصرف برای این درخواست کلین‌روم پیدا نشد." }, { status: 400 });
-      for (const line of assemblyRequestLines) {
-        const required = Math.round((totalCount * Number(line.requestedQty) / productionOrderTarget) * 1000) / 1000;
-        const available = Number(line.deliveredQty) - Number(line.consumedQty);
-        if (required > available + 0.0001) return Response.json({ error: `قطعه «${line.itemName}» برای ثبت ${totalCount} محصول کافی نیست؛ مانده قابل مصرف ${available} ${line.unit} است.` }, { status: 400 });
+      if (cleanroomRequestId) {
+        const requestRecord = await d1.prepare(`SELECT id, status FROM cleanroom_material_requests
+          WHERE id = ? AND production_order_id = ? AND status IN ('partially_delivered', 'delivered') LIMIT 1`)
+          .bind(cleanroomRequestId, productionOrderId).first<{ id: string; status: string }>();
+        if (!requestRecord) return Response.json({ error: "درخواست کلین‌روم تحویل‌شده با این دستور تولید مطابقت ندارد." }, { status: 400 });
+        const requestLines = await d1.prepare(`SELECT l.id, l.item_name as itemName, l.unit,
+          l.requested_qty as requestedQty, l.delivered_qty as deliveredQty,
+          COALESCE((SELECT SUM(c.quantity) FROM assembly_consumptions c WHERE c.request_line_id = l.id), 0) as consumedQty
+          FROM cleanroom_material_request_lines l WHERE l.request_id = ?`).bind(cleanroomRequestId).all<AssemblyRequestLine>();
+        assemblyRequestLines = requestLines.results;
+        if (!assemblyRequestLines.length || productionOrderTarget <= 0) return Response.json({ error: "اقلام قابل مصرف برای این درخواست کلین‌روم پیدا نشد." }, { status: 400 });
+        for (const line of assemblyRequestLines) {
+          const required = Math.round((totalCount * Number(line.requestedQty) / productionOrderTarget) * 1000) / 1000;
+          const available = Number(line.deliveredQty) - Number(line.consumedQty);
+          if (required > available + 0.0001) return Response.json({ error: `قطعه «${line.itemName}» برای ثبت ${totalCount} محصول کافی نیست؛ مانده قابل مصرف ${available} ${line.unit} است.` }, { status: 400 });
+        }
       }
     }
 
@@ -305,8 +306,8 @@ export async function POST(request: Request) {
         ));
       }
     }
-    if ((formType === "injection" || formType === "production") && scrapCount > 0) {
-      const scrapCode = formType === "injection" ? "WH-MILL" : "WH-SCRAP";
+    if (formType === "injection" && scrapCount > 0) {
+      const scrapCode = "WH-MILL";
       const scrapWarehouse = await d1.prepare("SELECT id FROM warehouses WHERE code = ? AND is_active = 1").bind(scrapCode).first<{ id: string }>();
       if (scrapWarehouse) statements.push(d1.prepare(`INSERT INTO quality_releases (id, release_no, source_type, source_record_id, target_warehouse_id, item_name, unit, quantity, lot_number, created_by_user_id, created_by_name)
         VALUES (?, ?, ?, ?, ?, ?, 'عدد', ?, ?, ?, ?)`).bind(

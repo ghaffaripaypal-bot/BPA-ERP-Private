@@ -146,13 +146,8 @@ export async function POST(request: Request) {
     if (!text("productName") || !text("moduleName") || !text("operatorName") || totalCount <= 0) {
       return Response.json({ error: "محصول، نام ماژول، اپراتور و تعداد کل الزامی است." }, { status: 400 });
     }
-    // ضایعات این فرم، تعداد قطعه های معیوب هر ماژول است و نباید دوباره در
-    // وضعیت واحدهای ماژول شمرده شود. «تعمیری اصلاح شده» هم زیرمجموعه سالم است.
-    if (healthyCount + repairPendingCount !== totalCount) {
-      return Response.json({ error: "جمع سالم و نیازمند تعمیر باید با تعداد کل برابر باشد؛ تعمیری اصلاح شده زیرمجموعه سالم و ضایعات، جزئیات قطعه محور است." }, { status: 400 });
-    }
-    if (repairedCount > healthyCount) {
-      return Response.json({ error: "تعداد تعمیری اصلاح‌شده نمی‌تواند بیشتر از تعداد سالم باشد." }, { status: 400 });
+    if (healthyCount !== totalCount || repairPendingCount !== 0 || repairedCount !== 0) {
+      return Response.json({ error: "در آمار ماژول، تعداد سالم باید با تعداد کل برابر باشد؛ وضعیت‌های تعمیری حذف شده‌اند." }, { status: 400 });
     }
     if (!startTime || !endTime || actualMinutes <= 0) {
       return Response.json({ error: "ساعت شروع، پایان و مدت توقف باید کارکرد مفید بیشتر از صفر ایجاد کنند." }, { status: 400 });

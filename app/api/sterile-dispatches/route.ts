@@ -26,6 +26,7 @@ async function ensureSchema() {
 }
 
 async function finalWarehouseAccess(d1: D1Database, user: AuthUser) {
+  if (user.id === "usr-yazdan" || user.username === "yazdan") return { warehouse: null, canView: false, canCreate: false };
   const warehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE code = 'WH-FIN' AND is_active = 1 LIMIT 1")
     .first<{ id: string; keeperUserId: string; keeperName: string }>();
   if (!warehouse) return { warehouse: null, canView: false, canCreate: false };

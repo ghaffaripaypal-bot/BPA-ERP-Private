@@ -106,6 +106,15 @@ async function ensureSchema() {
     (id, code, name, warehouse_type, keeper_user_id, keeper_name, created_by_user_id)
     VALUES (?, ?, ?, ?, 'usr-ghavamzadeh', 'خانم قوام‌زاده', 'system')`)
     .bind(`WHS-${code}`, code, name, type)));
+  await d1.prepare(`INSERT OR IGNORE INTO warehouses
+    (id, code, name, warehouse_type, keeper_user_id, keeper_name, created_by_user_id)
+    VALUES ('WHS-WH-ASSEMBLY', 'WH-ASSEMBLY', 'انبار مونتاژ', 'assembly', 'usr-yazdan', 'آقای یزدان', 'system')`).run();
+  await d1.prepare(`UPDATE warehouses SET keeper_user_id = 'usr-yazdan', keeper_name = 'آقای یزدان', is_active = 1
+    WHERE code = 'WH-ASSEMBLY'`).run();
+  await d1.prepare(`INSERT INTO warehouse_user_access
+    (id, warehouse_id, user_id, can_view, can_record, can_edit, can_approve, updated_by_user_id)
+    VALUES ('ACCESS-WHS-WH-ASSEMBLY-usr-yazdan', 'WHS-WH-ASSEMBLY', 'usr-yazdan', 1, 1, 1, 1, 'system')
+    ON CONFLICT(id) DO UPDATE SET can_view = 1, can_record = 1, can_edit = 1, can_approve = 1, updated_at = CURRENT_TIMESTAMP`).run();
   await d1.prepare(`INSERT OR IGNORE INTO warehouse_user_access (id, warehouse_id, user_id, can_view, can_record, can_edit, can_approve, updated_by_user_id)
     SELECT 'ACCESS-' || w.id || '-' || w.keeper_user_id, w.id, w.keeper_user_id, 1, 1, 1, 1, 'system'
     FROM warehouses w WHERE w.keeper_user_id <> ''`).run();
