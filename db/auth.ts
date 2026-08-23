@@ -27,7 +27,10 @@ export type PermissionAction = "view" | "record" | "edit" | "approve";
 const permissionViews = ["dashboard", "chat", "ppc", "module", "plan", "work-orders", "production-dossier", "progress", "injection-plan", "qc-inspections", "nonconformities", "bom", "material-needs", "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "purchase", "finance", "forms", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance", "payroll", "shift-definitions", "system-alerts", "admin", "backup"] as const;
 
 function defaultVisibleViews(roleTitle: string) {
-  const base = ["dashboard", "chat"];
+  // Purchase requests are a company-wide workflow: every current and future
+  // role can open the page and submit a request. The workflow actions remain
+  // protected separately by identity below.
+  const base = ["dashboard", "chat", "purchase"];
   if (roleTitle.includes("مدیر تولید") || roleTitle.includes("مدیر کل") || roleTitle.includes("ادمین سیستم")) return [...permissionViews];
   if (/برنامه.?ریزی/.test(roleTitle)) return [...base, "ppc", "plan", "work-orders", "production-dossier", "progress", "injection-plan", "material-needs", "reports", "consumption-variance", "lot-traceability"];
   if (/سرپرست تولید|کمک.?سرپرست تولید/.test(roleTitle)) return [...base, "module", "plan", "work-orders", "production-dossier", "progress", "forms", "qc-inspections", "nonconformities", "bom", "material-needs", "cleanroom-requests", "transfer", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance"];
@@ -201,6 +204,10 @@ export async function permissionsForRole(roleTitle: string) {
 
 export async function hasRolePermission(user: AuthUser, viewId: string, action: PermissionAction = "view") {
   if (isProductionManager(user)) return true;
+  // This invariant deliberately overrides old role_permission rows as well as
+  // defaults for roles created in the future. Fine-grained purchase actions
+  // are checked by the purchase endpoint after this page-level gate.
+  if (viewId === "purchase" && (action === "view" || action === "record")) return true;
   const permissions = user.permissions?.length ? user.permissions : await permissionsForRole(user.roleTitle);
   const permission = permissions.find((row) => row.viewId === viewId);
   if (!permission) return false;
@@ -352,11 +359,15 @@ export function roleAllowsModuleRecord(user: AuthUser) {
 }
 
 export function canCreatePurchaseRequest(user: AuthUser) {
-  return isProductionManager(user) || user.roleTitle.includes("سرپرست انبارها");
+  return Boolean(user.id);
 }
 
 export function isPurchaser(user: AuthUser) {
-  return isProductionManager(user) || user.id === "usr-saghian" || user.username === "saghian";
+  return user.id === "usr-saghian" || user.username === "saghian";
+}
+
+export function isPurchaseWarehouseReceiver(user: AuthUser) {
+  return user.id === "usr-ghavamzadeh" || user.username === "ghavamzadeh";
 }
 
 export function isProductionManager(user: AuthUser) {
@@ -372,7 +383,7 @@ export function canViewProductionData(user: AuthUser) {
 }
 
 export function canViewPurchasing(user: AuthUser) {
-  return isProductionManager(user) || canCreatePurchaseRequest(user) || isPurchaser(user);
+  return Boolean(user.id);
 }
 
 export function canViewModuleRecords(user: AuthUser) {

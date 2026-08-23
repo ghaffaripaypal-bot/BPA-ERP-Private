@@ -465,6 +465,23 @@ test("routes purchase workflow notifications through the approved IPPanel patter
   assert.match(page, /تست پیامک زمانی/); assert.match(page, /تست پیامک سقاییان/);
 });
 
+test("keeps purchase requests open to every user and separates buyer and warehouse archives", async () => {
+  const [auth, purchase, page] = await Promise.all([
+    readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/purchase-requests/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+  ]);
+  assert.match(auth, /viewId === "purchase" && \(action === "view" \|\| action === "record"\)/);
+  assert.match(auth, /export function isPurchaser[\s\S]*usr-saghian[\s\S]*export function isPurchaseWarehouseReceiver[\s\S]*usr-ghavamzadeh/);
+  assert.match(purchase, /ثبت رسید خرید فقط برای خانم قوام‌زاده فعال است/);
+  assert.match(purchase, /WHERE requested_by_user_id = \?/);
+  assert.match(page, /آرشیو خریدهای سقاییان/);
+  assert.match(page, /آرشیو تحویل‌های قوام‌زاده/);
+  assert.match(page, /request\.status === "approved"/);
+  assert.match(page, /request\.status === "purchased"/);
+  assert.match(page, /isWarehouseReceiver && request\.status === "purchased"/);
+});
+
 test("exports every workbook and printable report in Persian RTL without flashing login", async () => {
   const [page, css] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
@@ -493,13 +510,19 @@ test("serves authenticated profile photos inline instead of as downloads", async
 });
 
 test("lets managers switch BOM revisions and manage every dropdown master", async () => {
-  const [page, definitions, auth] = await Promise.all([
+  const [page, definitions, auth, catalog] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/api/master-definitions/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/catalog/route.ts", import.meta.url), "utf8"),
   ]);
   assert.match(page, /aria-label="انتخاب BOM"/);
   assert.match(page, /setSelectedRevisionId\(event\.target\.value\)/);
+  assert.match(page, /catalogLinkDrafts\[row\.id\] \?\? row\.catalogItemId/);
+  assert.match(page, /＋ BOM جدید/);
+  assert.match(page, /افزودن ردیف به همین BOM/);
+  assert.match(catalog, /sourceRevisionId/);
+  assert.match(catalog, /INSERT INTO bom_lines[\s\S]*FROM bom_lines WHERE bom_revision_id = \?/);
   assert.match(page, /activeDefinitions\("unit"\)/);
   assert.match(page, /activeDefinitions\("department"\)/);
   assert.match(page, /activeDefinitions\("job_title"\)/);

@@ -198,11 +198,22 @@ export async function POST(request: Request) {
       const current = await d1.prepare("SELECT max(revision_no) as revisionNo FROM bom_revisions WHERE product_id = ?").bind(productId).first<{ revisionNo: number | null }>();
       const revisionNo = Number(current?.revisionNo || 0) + 1;
       const bomName = asText(payload, "bomName") || `BOM ${revisionNo}`;
-      await d1.batch([
+      const revisionId = `BOM-${crypto.randomUUID().slice(0, 8)}`;
+      const sourceRevisionId = asText(payload, "sourceRevisionId");
+      if (sourceRevisionId) {
+        const source = await d1.prepare("SELECT product_id as productId FROM bom_revisions WHERE id = ?").bind(sourceRevisionId).first<{ productId: string }>();
+        if (!source || source.productId !== productId) return Response.json({ error: "نسخه مبنای BOM با محصول انتخاب‌شده مطابقت ندارد." }, { status: 400 });
+      }
+      const statements = [
         d1.prepare("UPDATE bom_revisions SET status = 'archived' WHERE product_id = ? AND status = 'active'").bind(productId),
-        d1.prepare("INSERT INTO bom_revisions (id, product_id, revision_no, status, bom_name, source_name, notes, created_by_user_id, created_by_name) VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?)").bind(`BOM-${crypto.randomUUID().slice(0, 8)}`, productId, revisionNo, bomName, asText(payload, "sourceName"), asText(payload, "notes"), user.id, user.displayName),
+        d1.prepare("INSERT INTO bom_revisions (id, product_id, revision_no, status, bom_name, source_name, notes, created_by_user_id, created_by_name) VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?)").bind(revisionId, productId, revisionNo, bomName, asText(payload, "sourceName"), asText(payload, "notes"), user.id, user.displayName),
         d1.prepare("UPDATE products SET bom_status = 'ready' WHERE id = ?").bind(productId),
-      ]);
+      ];
+      if (sourceRevisionId) statements.push(d1.prepare(`INSERT INTO bom_lines
+        (id, bom_revision_id, section, item_name, item_code, catalog_item_id, quantity, unit, notes)
+        SELECT 'LINE-' || lower(hex(randomblob(4))), ?, section, item_name, item_code, catalog_item_id, quantity, unit, notes
+        FROM bom_lines WHERE bom_revision_id = ?`).bind(revisionId, sourceRevisionId));
+      await d1.batch(statements);
     } else if (action === "update-revision") {
       const revisionId = asText(payload, "revisionId");
       const bomName = asText(payload, "bomName");

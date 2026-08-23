@@ -1,5 +1,5 @@
 import { getD1 } from "../../../db";
-import { canCreatePurchaseRequest, canViewPurchasing, isProductionManager, isPurchaser, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { canCreatePurchaseRequest, canViewPurchasing, isProductionManager, isPurchaseWarehouseReceiver, isPurchaser, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { storePrivateAttachment } from "../../../db/files";
 import { sendWorkflowSms, workflowSmsDateTime } from "../../../db/sms";
 
@@ -125,10 +125,21 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     if (!canViewPurchasing(user)) return Response.json({ error: "مشاهده خرید و تدارکات برای نقش شما فعال نیست." }, { status: 403 });
     const d1 = await ensureSchema();
-    const requests = await d1.prepare(`${selectFields} ORDER BY created_at DESC LIMIT 200`).all();
-    const history = await d1.prepare(`SELECT id, purchase_request_id as purchaseRequestId, request_no as requestNo, action, comment,
+    const requestScope = isProductionManager(user)
+      ? ""
+      : isPurchaser(user)
+        ? " WHERE status IN ('approved', 'purchased', 'received')"
+        : isPurchaseWarehouseReceiver(user)
+          ? " WHERE status IN ('purchased', 'received')"
+          : " WHERE requested_by_user_id = ?";
+    const requestQuery = d1.prepare(`${selectFields}${requestScope} ORDER BY created_at DESC LIMIT 200`);
+    const requests = isProductionManager(user) || isPurchaser(user) || isPurchaseWarehouseReceiver(user)
+      ? await requestQuery.all()
+      : await requestQuery.bind(user.id).all();
+    const visibleIds = (requests.results as Array<{ id: string }>).map((row) => row.id);
+    const history = visibleIds.length ? await d1.prepare(`SELECT id, purchase_request_id as purchaseRequestId, request_no as requestNo, action, comment,
       before_data as beforeData, after_data as afterData, created_by_name as createdByName, created_at as createdAt
-      FROM purchase_request_history ORDER BY created_at ASC, id ASC LIMIT 300`).all();
+      FROM purchase_request_history WHERE purchase_request_id IN (${visibleIds.map(() => "?").join(",")}) ORDER BY created_at ASC, id ASC LIMIT 300`).bind(...visibleIds).all() : { results: [] };
     return Response.json({ requests: requests.results, history: history.results });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
@@ -156,10 +167,10 @@ export async function POST(request: Request) {
       const relayRequest = "relayRequest" in sms ? sms.relayRequest : null;
       return Response.json({ sent: sms.sent, reason: sms.reason || "", provider: sms.provider || "", patternCode: "patternCode" in sms ? sms.patternCode : "", messageId: "messageId" in sms ? sms.messageId : "", relayRequest, message, recipient: isBuyerTest ? "خانم سقاییان" : "میلاد زمانی", mobile: recipient?.mobile ? `${recipient.mobile.slice(0, 4)}***${recipient.mobile.slice(-3)}` : "" }, { status: sms.sent || relayRequest ? 200 : 502 });
     }
-    await requireRolePermission(user, "purchase", action === "approve" || action === "reject" || action === "mark-received" ? "approve" : action === "edit-request" ? "edit" : "record");
+    await requireRolePermission(user, "purchase", action === "approve" || action === "reject" ? "approve" : action === "edit-request" ? "edit" : "record");
     const d1 = await ensureSchema();
     if (action === "create") {
-      if (!canCreatePurchaseRequest(user)) return Response.json({ error: "ثبت درخواست خرید فقط برای سرپرست انبارها فعال است." }, { status: 403 });
+      if (!canCreatePurchaseRequest(user)) return Response.json({ error: "ثبت درخواست خرید برای این حساب فعال نیست." }, { status: 403 });
       const items = Array.isArray(payload.items) ? payload.items.filter((item) => typeof item === "object") : [];
       const normalizedItems = readItems(JSON.stringify(items));
       if (!normalizedItems.length || normalizedItems.some((item) => !item.warehouseId)) return Response.json({ error: "برای هر قلم، انبار مقصد و مقدار معتبر را انتخاب کنید." }, { status: 400 });
@@ -221,7 +232,7 @@ export async function POST(request: Request) {
       const after = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
       await addHistory(d1, id, current.requestNo, "mark-purchased", "ثبت انجام خرید", current, after, user);
     } else if (action === "mark-received") {
-      if (!canCreatePurchaseRequest(user)) return Response.json({ error: "ثبت رسید خرید فقط برای سرپرست انبارها فعال است." }, { status: 403 });
+      if (!isPurchaseWarehouseReceiver(user)) return Response.json({ error: "ثبت رسید خرید فقط برای خانم قوام‌زاده فعال است." }, { status: 403 });
       if (current.status !== "purchased") return Response.json({ error: "فقط خرید انجام‌شده قابل تحویل به انبار است." }, { status: 400 });
       const items = readItems(current.items);
       if (!items.length) return Response.json({ error: "اقلام درخواست خرید قابل ثبت در انبار نیستند." }, { status: 400 });
