@@ -3,7 +3,7 @@
 import { FormEvent, Fragment, InputHTMLAttributes, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { WorkBook } from "xlsx-js-style";
 
-const APP_VERSION = "0.13.1";
+const APP_VERSION = "0.13.2";
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
 
@@ -3880,10 +3880,10 @@ export default function Home() {
       const data = await response.json() as { user?: FactoryUser; error?: string };
       if (!response.ok || !data.user) return data.error || "ورود انجام نشد.";
       setCurrentUser(data.user);
-      const allowedForms = isFullAccessUser(data.user) ? ["production", "injection"] as WorkflowRecord["formType"][] : allowedWorkflowTypes(data.user.roleTitle);
-      const requestedView = new URLSearchParams(window.location.search).get("view") as View | null;
-      const defaultView: View = data.user.roleTitle.includes("QC") && !isFullAccessUser(data.user) ? "qc-inspections" : !isFullAccessUser(data.user) && allowedForms.length ? "forms" : "dashboard";
-      setView(data.user.mustChangePin ? "profile" : requestedView && navItems.some((item) => item.id === requestedView) ? requestedView : defaultView);
+      // A fresh login always starts from the overview. The only exception is
+      // the mandatory first-login PIN change, which must remain blocking.
+      window.history.replaceState({}, "", "/");
+      setView(data.user.mustChangePin ? "profile" : "dashboard");
       setLoggedIn(true);
       return null;
     } catch {
@@ -3917,6 +3917,21 @@ export default function Home() {
     && (target !== "admin" || isManager);
   const activeView: View = currentUser.mustChangePin ? "profile" : !canOpenView(view) ? "dashboard" : view;
   const activeNavItem = navItems.find((item) => item.id === activeView);
+  const logout = async () => {
+    try { await fetch("/api/auth/logout", { method: "POST" }); }
+    finally {
+      window.history.replaceState({}, "", "/");
+      setView("dashboard");
+      setWarehouseSection("stock");
+      setPurchaseSection("requests");
+      setReportSection("production");
+      setChatSection("direct");
+      setMenuOpen(false);
+      setNotificationsOpen(false);
+      setLoggedIn(false);
+      setCurrentUser(null);
+    }
+  };
   const navigateTo = (target: View, announce = true) => {
     const targetItem = navItems.find((item) => item.id === target);
     if (!canOpenView(target)) {
@@ -4000,7 +4015,7 @@ export default function Home() {
           }
           {!collapsed && <div className="nav-section-items" id={`menu-${group.title}`}>{group.items.map((item) => <a href={`/?view=${item.id}`} key={item.id} className={activeView === item.id ? "active" : ""} aria-current={activeView === item.id ? "page" : undefined} onClick={(event) => { event.preventDefault(); setCollapsedGroups(Object.fromEntries(navGroups.map((title) => [title, title !== group.title]))); navigateTo(item.id); }}><span>{item.icon}</span>{item.label}{item.id === "forms" && !isManager && <i>فرم من</i>}</a>)}</div>}
         </div>; })}</nav>
-        <div className="sidebar-bottom"><div className="shift-card"><span>شیفت فعال</span><b>شیفت ۱</b><small>۰۷:۰۰ — ۱۷:۰۰</small><i><b style={{ width: "63%" }} /></i></div><div className="app-version sidebar-version" dir="ltr">BPA ERP · v{APP_VERSION}</div><button className="logout" onClick={() => { void fetch("/api/auth/logout", { method: "POST" }); setLoggedIn(false); setCurrentUser(null); }}>خروج از حساب <span>←</span></button></div>
+        <div className="sidebar-bottom"><div className="shift-card"><span>شیفت فعال</span><b>شیفت ۱</b><small>۰۷:۰۰ — ۱۷:۰۰</small><i><b style={{ width: "63%" }} /></i></div><div className="app-version sidebar-version" dir="ltr">BPA ERP · v{APP_VERSION}</div><button className="logout" onClick={() => void logout()}>خروج از حساب <span>←</span></button></div>
       </aside>
       <div className="main-area">
         <header className="topbar">

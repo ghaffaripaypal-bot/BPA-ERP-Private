@@ -559,6 +559,9 @@ test("shows one human-readable application version on login and inside the ERP",
   assert.match(page, /className="app-version sidebar-version"/);
   assert.match(page, /PageContext/);
   assert.match(page, /const canOpenView = \(target: View\)/);
+  assert.match(page, /const logout = async \(\) =>/);
+  assert.match(page, /window\.history\.replaceState\(\{\}, "", "\/"\);[\s\S]*setView\("dashboard"\)/);
+  assert.match(page, /setView\(data\.user\.mustChangePin \? "profile" : "dashboard"\)/);
   assert.match(page, /دسترسی لازم برای این بخش به نقش شما داده نشده است/);
   assert.match(page, /داده‌های عملیاتی سنگین هنگام بازشدن همان بخش دریافت می‌شوند/);
 });
