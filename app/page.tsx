@@ -19,7 +19,7 @@ import {
   modulesForProduct,
 } from "./data/factory-source-data";
 
-const APP_VERSION = "0.15.0";
+const APP_VERSION = "0.15.1";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -15528,7 +15528,7 @@ function PurchaseView({
             <article><span>مسئول خرید</span><strong>{detailRequest.buyerName || "—"}</strong></article>
           </div>
           {detailRequest.notes && <p className="purchase-print-notes"><b>توضیحات درخواست:</b> {detailRequest.notes}</p>}
-          <div className="responsive-table">
+          <div className="responsive-table purchase-screen-table">
             <table>
               <thead>
                 <tr>
@@ -15571,6 +15571,52 @@ function PurchaseView({
                     <td>{line.description || "—"}</td>
                   </tr>
                 ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="purchase-print-table" aria-hidden="true">
+            <table>
+              <colgroup>
+                <col className="purchase-print-item-column" />
+                <col className="purchase-print-quantity-column" />
+                <col className="purchase-print-description-column" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>کالا</th>
+                  <th>مقدار / تعداد</th>
+                  <th>توضیحات</th>
+                </tr>
+              </thead>
+              <tbody>
+                {detailLines.map((line, index) => {
+                  const warehouseName = warehouses.find(
+                    (warehouse) => warehouse.id === line.warehouseId,
+                  )?.name;
+                  const attachmentName = line.attachmentData
+                    ? line.attachmentName || "پیوست ذخیره‌شده"
+                    : line.attachmentUrl
+                      ? "پیوست اینترنتی"
+                      : "";
+                  return (
+                    <tr key={`print-${index}`}>
+                      <td><b>{line.itemName}</b></td>
+                      <td>
+                        <b>{formatNumber(Number(line.quantity))}</b>
+                        <small>{line.unit}</small>
+                      </td>
+                      <td>
+                        <div className="purchase-print-description">
+                          {line.description && <span>{line.description}</span>}
+                          {warehouseName && <span><b>انبار مقصد:</b> {warehouseName}</span>}
+                          {line.supplierName && <span><b>تأمین‌کننده:</b> {line.supplierName}</span>}
+                          {attachmentName && <span><b>پیوست:</b> {attachmentName}</span>}
+                          {!line.description && !warehouseName && !line.supplierName && !attachmentName && <span>—</span>}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

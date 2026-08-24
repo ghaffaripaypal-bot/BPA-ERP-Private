@@ -616,8 +616,13 @@ test("imports the authoritative personnel roster and prints a complete purchase 
   assert.match(factorySource, /\["یزدان شش یکانی", "سرپرست تولید", "کلین روم"\]/);
   assert.match(page, /چاپ درخواست خرید/);
   assert.match(page, /window\.print\(\)/);
+  assert.match(page, /purchase-print-table/);
+  assert.match(page, /مقدار \/ تعداد/);
+  assert.match(page, /purchase-print-description/);
   assert.match(page, /formatJalaliDateTime\(entry\.createdAt\)/);
-  assert.match(css, /@media print\{body:has\(\.purchase-detail\)/);
+  assert.match(css, /@media print\{[\s\S]*body:has\(\.purchase-detail\)/);
+  assert.match(css, /@page\{size:A4 landscape;margin:7mm\}/);
+  assert.match(css, /purchase-screen-table[\s\S]*purchase-history-list\{display:none!important\}/);
 });
 
 test("provides role-aware tasks, responsive table cards, accessible live messages and in-app dialogs", async () => {
