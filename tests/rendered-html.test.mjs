@@ -58,7 +58,7 @@ test("keeps monthly planning independent from BOM and Lot", async () => {
     readFile(new URL("../app/api/production-plans/route.ts", import.meta.url), "utf8"),
   ]);
   assert.match(page, /const activeProducts = products\.filter/);
-  assert.match(page, /BOM و Lot در گردش تولید و بسته‌بندی تعیین می‌شوند/);
+  assert.match(page, /BOM و Lot در\s+گردش تولید و بسته‌بندی تعیین می‌شوند/);
   assert.doesNotMatch(page, /<label>Lot محصول<input value=\{line\.lotNumber\}/);
   assert.match(planRoute, /lot_number = ''/);
 });
@@ -120,7 +120,7 @@ test("connects cleanroom part requests to BOM, inventory, audit history, and not
     readFile(new URL("../drizzle/0022_chunky_freak.sql", import.meta.url), "utf8"),
   ]);
   assert.match(page, /درخواست قطعات از انبار کلین‌روم/);
-  assert.match(page, /قلم واقعی موجودی/);
+  assert.match(page, /قلم موجودی کلین‌روم/);
   assert.match(route, /production_orders/);
   assert.match(route, /bom_lines/);
   assert.match(route, /current_qty = current_qty -/);
@@ -179,7 +179,7 @@ test("closes the factory workflow with finished-goods dispatch to sterilization"
     readFile(new URL("../drizzle/0025_common_dreaming_celestial.sql", import.meta.url), "utf8"),
   ]);
   assert.match(page, /خروج محصول نهایی برای استریل/);
-  assert.match(page, /پیگیری، برگشت و نتیجه استریل در دفتر مرکزی انجام می‌شود/);
+  assert.match(page, /پیگیری، برگشت و نتیجه\s+استریل در دفتر مرکزی انجام می‌شود/);
   assert.match(route, /code = 'WH-FIN'/);
   assert.match(route, /موجودی Lot انتخاب‌شده/);
   assert.match(route, /current_qty = current_qty -/);
@@ -321,7 +321,7 @@ test("compares actual assembly and packaging consumption with the selected BOM",
     readFile(new URL("../app/api/consumption-variance/route.ts", import.meta.url), "utf8"),
   ]);
   assert.match(page, /مصرف استاندارد BOM در برابر مصرف ثبت‌شده/);
-  assert.match(page, /مصرف مربوط به ضایعات به‌صورت اضافه‌مصرف دیده خواهد شد/);
+  assert.match(page, /مصرف مربوط به ضایعات\s+به‌صورت اضافه‌مصرف دیده خواهد شد/);
   assert.match(page, /انحراف مصرف از BOM/);
   assert.match(route, /assembly_consumptions/);
   assert.match(route, /packaging_consumptions/);
@@ -481,7 +481,7 @@ test("keeps purchase requests open to every user and separates buyer and warehou
   assert.match(page, /آرشیو تحویل‌های قوام‌زاده/);
   assert.match(page, /request\.status === "approved"/);
   assert.match(page, /request\.status === "purchased"/);
-  assert.match(page, /isWarehouseReceiver && request\.status === "purchased"/);
+  assert.match(page, /isWarehouseReceiver\s*&&\s*request\.status === "purchased"/);
 });
 
 test("exports every workbook and printable report in Persian RTL without flashing login", async () => {
@@ -490,7 +490,7 @@ test("exports every workbook and printable report in Persian RTL without flashin
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
   ]);
   assert.match(page, /import\("xlsx-js-style"\)/);
-  assert.match(page, /Workbook\.Views = \[\{[\s\S]*RTL: true/);
+  assert.match(page, /Workbook\.Views = \[\s*\{[\s\S]*RTL: true/);
   assert.match(page, /name: "Vazir"/);
   assert.match(page, /readingOrder: 2/);
   assert.equal((page.match(/XLSX\.writeFile\(/g) || []).length, 1);
@@ -498,7 +498,7 @@ test("exports every workbook and printable report in Persian RTL without flashin
   assert.match(css, /@font-face \{ font-family:"BPA-Vazir"; src:url\("\/fonts\/Vazir\.ttf\?v=1"\)/);
   assert.match(css, /@media print[\s\S]*direction:rtl!important[\s\S]*BPA-Vazir[\s\S]*@page \{ size:A4 landscape/);
   assert.match(page, /const \[sessionResolved, setSessionResolved\]/);
-  assert.match(page, /if \(!sessionResolved\) return <main className="session-loading"/);
+  assert.match(page, /if \(!sessionResolved\)\s*return \(\s*<main className="session-loading"/);
 });
 
 test("serves authenticated profile photos inline instead of as downloads", async () => {
@@ -512,18 +512,19 @@ test("serves authenticated profile photos inline instead of as downloads", async
 });
 
 test("lets managers switch BOM revisions and manage every dropdown master", async () => {
-  const [page, definitions, auth, catalog] = await Promise.all([
+  const [page, definitions, auth, catalog, factorySource] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/api/master-definitions/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/catalog/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/data/factory-source-data.ts", import.meta.url), "utf8"),
   ]);
   assert.match(page, /aria-label="انتخاب BOM"/);
   assert.match(page, /setSelectedRevisionId\(event\.target\.value\)/);
-  assert.match(page, /catalogLinkDrafts\[row\.id\] \?\? row\.catalogItemId/);
+  assert.match(page, /catalogLinkDrafts\[row\.id\]\s*\?\?\s*row\.catalogItemId/);
   assert.match(page, /＋ BOM جدید/);
   assert.match(page, /افزودن ردیف به همین BOM/);
-  assert.match(page, /"forms", "module", "bom"/);
+  assert.match(page, /"forms",\s*"module",\s*"bom"/);
   assert.match(page, /view === "material-needs" \|\| view === "bom"/);
   assert.match(page, /else if \(view === "bom"\)[\s\S]*refreshCatalog\(\), refreshWarehouses\(\)/);
   assert.match(catalog, /sourceRevisionId/);
@@ -532,16 +533,17 @@ test("lets managers switch BOM revisions and manage every dropdown master", asyn
   assert.match(page, /activeDefinitions\("department"\)/);
   assert.match(page, /activeDefinitions\("job_title"\)/);
   assert.match(definitions, /action === "delete"/);
-  assert.match(definitions, /authoritative-injection-molds-20260822/);
-  assert.match(definitions, /\["mold", "CM15", "هولدر ML-T"/);
-  assert.match(definitions, /\["mold", "JM04", "پوشر ۲ چپ آبی سایز ۳٫۸"/);
-  assert.match(definitions, /\["mold", "JM05", "پوشر ۲ راست آبی سایز ۳٫۸"/);
-  assert.match(definitions, /\["mold", "SM08", "قفل زرد"/);
-  assert.match(definitions, /\["mold", "TM21", "پین و شفت"/);
-  assert.match(definitions, /\["mold", "TOM03", "کانولا اپتیکال"/);
+  assert.match(definitions, /authoritative-injection-molds-20260824/);
+  assert.match(factorySource, /code: "CM15", name: "هولدر ML-T"/);
+  assert.match(factorySource, /code: "JM04", name: "پوشر ۲ چپ آبی سایز ۳٫۸"/);
+  assert.match(factorySource, /code: "JM05", name: "پوشر ۲ راست آبی سایز ۳٫۸"/);
+  assert.match(factorySource, /code: "SM08", name: "قفل زرد"/);
+  assert.match(factorySource, /code: "TM21", name: "پین و شفت"/);
+  assert.match(factorySource, /code: "TOM03", name: "کانولا اپتیکال"/);
+  const moldCodes = [...factorySource.matchAll(/code: "((?:CM|JM|SM|TM|TOM)\d+)"/g)].map((match) => match[1]);
+  assert.equal(moldCodes.length, 59);
+  assert.equal(new Set(moldCodes).size, 59);
   assert.doesNotMatch(definitions, /DELETE FROM master_definitions WHERE category = 'mold'/);
-  assert.match(page, /\["JM12", "پوشر ۱ طلایی سایز ۳٫۵"/);
-  assert.match(page, /\["TOM03", "کانولا اپتیکال"/);
   assert.match(definitions, /\["department", "PRODUCTION", "تولید"/);
   assert.match(definitions, /\["job_title", "OPERATOR", "اپراتور"/);
   assert.match(auth, /user\.id === "usr-milad-zamani"/);
@@ -585,17 +587,37 @@ test("uses central catalog identity for new BOM rows and exposes manager action 
 });
 
 test("aligns trocar module QC and scrap choices with the signed FR-QC-02 source forms", async () => {
-  const [qc, page] = await Promise.all([
+  const [qc, page, factorySource] = await Promise.all([
     readFile(new URL("../app/api/qc-inspections/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/data/factory-source-data.ts", import.meta.url), "utf8"),
   ]);
   assert.match(qc, /source-aligned-v3/);
   assert.match(qc, /modulePattern: "ماژول ۴", title: "مغزی شیر"/);
   assert.match(qc, /modulePattern: "ماژول ۸", title: "التراسونیک"/);
   assert.match(qc, /modulePattern: "ماژول ۱۰", title: "تست نشتی"/);
   assert.match(qc, /فشار سایز ۵ از ۵ تا ۲۰ Pa به مدت ۱۰ ثانیه/);
-  assert.match(page, /moduleNo === "2"\) fallback = \["فنر کف", "فنر کلید", "کلید"/);
-  assert.match(page, /moduleNo === "10" \|\| moduleName\.includes\("تست نشتی"\)/);
+  assert.match(factorySource, /family: "trocar5", moduleNo: "2"[\s\S]*"پین فنر"[\s\S]*"پین استیل"/);
+  assert.match(factorySource, /family: "trocar1012", moduleNo: "7"[\s\S]*"سیلیکون ۴ تکه"[\s\S]*"سیلیکون ساپورت"/);
+  assert.match(factorySource, /family: "stapler", moduleNo: "18"[\s\S]*"محافظ قفل"/);
+  assert.match(factorySource, /family: "clip", moduleNo: "1"[\s\S]*"کاور XL"/);
+  assert.match(page, /qcDefectPartOptions/);
+});
+
+test("imports the authoritative personnel roster and prints a complete purchase request", async () => {
+  const [page, css, payroll, factorySource] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/payroll/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/data/factory-source-data.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(payroll, /authoritative-personnel-20260824/);
+  assert.match(factorySource, /\["یاسمین سقائیان", "کارمند اداری", "اداری"\]/);
+  assert.match(factorySource, /\["یزدان شش یکانی", "سرپرست تولید", "کلین روم"\]/);
+  assert.match(page, /چاپ درخواست خرید/);
+  assert.match(page, /window\.print\(\)/);
+  assert.match(page, /formatJalaliDateTime\(entry\.createdAt\)/);
+  assert.match(css, /@media print\{body:has\(\.purchase-detail\)/);
 });
 
 test("provides role-aware tasks, responsive table cards, accessible live messages and in-app dialogs", async () => {
@@ -608,9 +630,9 @@ test("provides role-aware tasks, responsive table cards, accessible live message
   assert.match(page, /کارهای من/);
   assert.match(page, /aria-live/);
   assert.match(page, /function ActionDialog/);
-  assert.match(page, /field\.type === "number" \? <IntegerInput/);
+  assert.match(page, /field\.type === "number"\s*\?\s*\(\s*<IntegerInput/);
   assert.match(page, /const cancelDialog = useCallback/);
-  assert.match(page, /onCancel=\{cancelDialog\} onConfirm=\{confirmDialog\}/);
+  assert.match(page, /onCancel=\{cancelDialog\}[\s\S]{0,80}onConfirm=\{confirmDialog\}/);
   assert.doesNotMatch(page, /<ActionDialog options=\{options\} onCancel=\{\(\) => close\(null\)\}/);
   assert.match(css, /mobile-card-table/);
   assert.match(css, /role-task-grid/);
@@ -699,10 +721,10 @@ test("standardizes operation feedback, formatted executive quantities, and the p
   ]);
   assert.match(page, /function OperationFeedback/);
   assert.match(page, /شماره سند:/);
-  assert.match(page, /<IntegerInput name="targetCount" min=\{1\}/);
+  assert.match(page, /<IntegerInput[\s\S]{0,100}name="targetCount"[\s\S]{0,100}min=\{1\}/);
   assert.match(page, /function CollapsibleFilters/);
-  assert.match(page, /<CollapsibleFilters title="فیلتر گزارش"/);
-  assert.match(page, /const canOpenView = \(target: View\) => allowedViews\.has\(target\)/);
+  assert.match(page, /<CollapsibleFilters[\s\S]{0,100}title="فیلتر گزارش"/);
+  assert.match(page, /const canOpenView = \(target: View\) =>\s*allowedViews\.has\(target\)/);
   assert.match(page, /useGrouping: false/);
   assert.match(css, /\.operation-feedback/);
   assert.match(css, /\.collapsible-filters/);
@@ -716,7 +738,7 @@ test("loads heavy chat UI on demand and keeps long mobile workspaces readable", 
     readFile(new URL("../eslint.config.mjs", import.meta.url), "utf8"),
   ]);
   assert.match(page, /const LazyChatView = lazy\(\(\) => import\("\.\/sections\/chat-view"\)\)/);
-  assert.match(page, /<Suspense fallback=/);
+  assert.match(page, /<Suspense\s+fallback=/);
   assert.match(chat, /export default function ChatView/);
   assert.match(css, /@media\(max-width:520px\)[\s\S]*\.fields\.two,\.fields\.three,\.fields\.four\{grid-template-columns:1fr!important\}/);
   assert.match(css, /\.permission-row\{grid-template-columns:repeat\(4,minmax\(0,1fr\)\)!important/);

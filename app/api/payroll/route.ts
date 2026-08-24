@@ -1,30 +1,9 @@
 import { getD1 } from "../../../db";
 import { hasRolePermission, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { writeAudit } from "../../../db/audit";
+import { authoritativePersonnel } from "../../data/factory-source-data";
 
-const personnelSeeds = [
-  ["فاطمه رستمی", "اداری", "کارمند اداری"], ["سکینه عبدلی", "کنترل کیفیت", "کارشناس کنترل کیفیت"],
-  ["نگار قوام زاده", "انبار", "انباردار"], ["قربانعلی مومیوند", "تاسیسات", "تاسیسات"],
-  ["مژگان عزیزی", "مونتاژ", "مونتاژکار"], ["شیوا رجبی", "مونتاژ", "مونتاژکار"],
-  ["خاطره کریمی", "کنترل کیفیت", "کارشناس کنترل کیفیت"], ["امیرحسین امینی", "خدمات", "خدمات"],
-  ["ناصر رحیمی", "نگهبانی", "نگهبان"], ["محمدولی باجلان", "تاسیسات", "تاسیسات"],
-  ["زهرا منصوری", "مونتاژ", "مونتاژکار"], ["محمد عارف نیا", "تزریق", "اپراتور تزریق"],
-  ["سمیه خزائی", "مونتاژ", "مونتاژکار"], ["فیروزه بهرامی رضایی", "مونتاژ", "مونتاژکار"],
-  ["سمانه ملک زاده", "مونتاژ", "مونتاژکار"], ["یاسمین سقائیان", "اداری", "کارمند اداری"],
-  ["مهرسا محمدی", "مونتاژ", "مونتاژکار"], ["مینا باریکانی", "فنی", "مسئول فنی"],
-  ["مهتاب قوردوئی میلان", "مونتاژ", "مونتاژکار"], ["اسحاق اسماعیل پورپنجک", "خدمات", "خدمات"],
-  ["یزدان شش یکانی", "تولید", "سرپرست تولید"], ["مریم خوشدل کیسم جوکل", "مونتاژ", "مونتاژکار"],
-  ["مهوش یوسفوند", "مونتاژ", "مونتاژکار"], ["زهره قدیانی", "مونتاژ", "مونتاژکار"],
-  ["میترا محمدی", "مونتاژ", "مونتاژکار"], ["مصطفی شعبانپور", "تهران", "تهران"],
-  ["خدیجه برکی", "مونتاژ", "مونتاژکار"], ["ساناز حقیقت نیا", "مونتاژ", "مونتاژکار"],
-  ["فاطمه ارغون دو", "مونتاژ", "مونتاژکار"], ["حدیثه حبیب خدایی", "مونتاژ", "مونتاژکار"],
-  ["شیوا غابشی پور", "مونتاژ", "مونتاژکار"], ["زهرا امیری", "مونتاژ", "مونتاژکار"],
-  ["مریم وحدتی", "مونتاژ", "مونتاژکار"], ["محبوبه باقری", "مونتاژ", "مونتاژکار"],
-  ["سمیه ساعی کوسه صفر", "مونتاژ", "مونتاژکار"], ["عاطفه کیانی", "مونتاژ", "مونتاژکار"],
-  ["آمنه دانشی کهن", "بسته‌بندی", "بسته‌بندی"], ["سجاد ویس کرمی", "تزریق", "اپراتور تزریق"],
-  ["فرزانه شیخ مطهر واحدی", "مونتاژ", "مونتاژکار"], ["سلیمان ابراهیم پور", "تزریق", "اپراتور تزریق"],
-  ["زهره عزیزی", "مونتاژ", "مونتاژکار"], ["زهرا قربان", "مونتاژ", "مونتاژکار"],
-] as const;
+const personnelSeeds = authoritativePersonnel;
 
 function number(payload: Record<string, unknown>, key: string) {
   return Math.max(0, Number(payload[key]) || 0);
@@ -100,13 +79,26 @@ async function ensureSchema() {
   ];
   const missingProfileColumns = profileColumns.filter(([name]) => !existingColumns.has(name));
   if (missingProfileColumns.length) await d1.batch(missingProfileColumns.map(([, statement]) => d1.prepare(statement)));
-  const seeded = await d1.prepare("SELECT COUNT(*) as count FROM personnel WHERE created_by_user_id = 'excel-import'").first<{ count: number }>();
-  if (Number(seeded?.count || 0) < personnelSeeds.length) {
-    await d1.batch(personnelSeeds.map(([fullName, department, jobTitle], index) => d1.prepare(`INSERT INTO personnel
-      (id, personnel_no, full_name, department, job_title, default_shift_id, is_active, created_by_user_id)
-      SELECT ?, ?, ?, ?, ?, 'SHIFT-1', 1, 'excel-import'
-      WHERE NOT EXISTS (SELECT 1 FROM personnel WHERE trim(full_name) = trim(?))`)
-      .bind(`PER-HR-${String(index + 1).padStart(3, "0")}`, `HR-${String(index + 1).padStart(3, "0")}`, fullName, department, jobTitle, fullName)));
+  await d1.prepare("CREATE TABLE IF NOT EXISTS app_schema_migrations (id TEXT PRIMARY KEY NOT NULL, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  const personnelImportId = "authoritative-personnel-20260824";
+  const personnelImported = await d1.prepare("SELECT id FROM app_schema_migrations WHERE id = ?").bind(personnelImportId).first<{ id: string }>();
+  if (!personnelImported) {
+    const sourceNames = personnelSeeds.map((person) => person.fullName);
+    const statements = personnelSeeds.flatMap((person, index) => [
+      d1.prepare(`UPDATE personnel SET department = ?, job_title = ?, is_active = 1, updated_at = CURRENT_TIMESTAMP
+        WHERE trim(full_name) = trim(?)`).bind(person.workplace, person.jobTitle, person.fullName),
+      d1.prepare(`INSERT INTO personnel
+        (id, personnel_no, full_name, department, job_title, default_shift_id, is_active, created_by_user_id)
+        SELECT ?, ?, ?, ?, ?, 'SHIFT-1', 1, 'excel-import-20260824'
+        WHERE NOT EXISTS (SELECT 1 FROM personnel WHERE trim(full_name) = trim(?))`)
+        .bind(`PER-SRC-${String(index + 1).padStart(3, "0")}`, `SRC-${String(index + 1).padStart(3, "0")}`, person.fullName, person.workplace, person.jobTitle, person.fullName),
+    ]);
+    statements.push(
+      d1.prepare(`UPDATE personnel SET is_active = 0, updated_at = CURRENT_TIMESTAMP
+        WHERE created_by_user_id LIKE 'excel-import%' AND trim(full_name) NOT IN (${sourceNames.map(() => "?").join(", ")})`).bind(...sourceNames),
+      d1.prepare("INSERT INTO app_schema_migrations (id) VALUES (?)").bind(personnelImportId),
+    );
+    await d1.batch(statements);
   }
   return d1;
 }
