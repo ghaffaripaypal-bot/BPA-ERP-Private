@@ -2292,10 +2292,11 @@ textarea:focus {
   place-items: center;
   padding: 18px;
   direction: rtl;
+  overscroll-behavior: contain;
 }
 .select-search-dialog {
   width: min(620px, 100%);
-  max-height: min(760px, calc(100vh - 36px));
+  max-height: min(760px, calc(100dvh - 36px));
   display: grid;
   grid-template-rows: auto auto minmax(100px, 1fr) auto;
   overflow: hidden;
@@ -4578,7 +4579,7 @@ tbody tr:hover {
   .action-dialog,
   .select-search-dialog {
     width: 100%;
-    max-height: calc(100vh - 20px);
+    max-height: calc(100dvh - 20px);
     border-radius: 18px 18px 12px 12px;
   }
   .action-dialog-head {

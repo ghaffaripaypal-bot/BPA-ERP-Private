@@ -2,6 +2,7 @@ import { getD1 } from "../../../db";
 import { hasRolePermission, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { writeAudit } from "../../../db/audit";
 import { authoritativePersonnel } from "../../data/factory-source-data";
+import { findPersonnelIdentityMatch } from "../../lib/personnel-identity.mjs";
 
 const personnelSeeds = authoritativePersonnel;
 
@@ -15,16 +16,6 @@ function integer(payload: Record<string, unknown>, key: string) {
 
 function text(payload: Record<string, unknown>, key: string) {
   return String(payload[key] ?? "").trim();
-}
-
-function normalizedIdentity(value: unknown) {
-  return String(value ?? "")
-    .trim()
-    .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
-    .replace(/[يى]/g, "ی")
-    .replace(/ك/g, "ک")
-    .replace(/[\s._\-/]+/g, "")
-    .toLocaleLowerCase("fa-IR");
 }
 
 const persianDateFormatter = new Intl.DateTimeFormat("en-US-u-ca-persian", {
@@ -382,12 +373,10 @@ export async function POST(request: Request) {
       const rows = Array.isArray(payload.rows) ? payload.rows.slice(0, 10000) as Array<Record<string, unknown>> : [];
       if (!rows.length) return Response.json({ error: "ردیف معتبری از فایل حضور‌وغیاب پیدا نشد." }, { status: 400 });
       const personnel = await d1.prepare("SELECT id, personnel_no as personnelNo, full_name as fullName FROM personnel").all<{ id: string; personnelNo: string; fullName: string }>();
-      const byCode = new Map(personnel.results.map((person) => [normalizedIdentity(person.personnelNo), person]));
-      const byName = new Map(personnel.results.map((person) => [normalizedIdentity(person.fullName), person]));
       const unmatched = new Set<string>(); let matchedRows = 0;
       const statements = rows.filter((row) => String(row.workDate || "").trim()).map((row) => {
         const deviceCode = String(row.deviceCode || row.personnelName || "").trim();
-        const person = byCode.get(normalizedIdentity(deviceCode)) || byName.get(normalizedIdentity(row.personnelName));
+        const person = findPersonnelIdentityMatch(personnel.results, deviceCode, row.personnelName);
         if (person) matchedRows += 1; else unmatched.add(String(row.personnelName || deviceCode || "ردیف بدون شناسه"));
         return d1.prepare(`INSERT INTO attendance_records (id, personnel_id, personnel_name, device_code, work_date, weekday, status, first_in, last_out,
           worked_minutes, overtime_minutes, undertime_minutes, delay_minutes, early_leave_minutes, hourly_leave_minutes, source_file, created_by_user_id, created_by_name)
@@ -417,11 +406,9 @@ export async function POST(request: Request) {
       const periodLabel = text(payload, "periodLabel");
       if (!rows.length || !/^1[34]\d{2}\/\d{2}$/.test(periodLabel)) return Response.json({ error: "دوره و ردیف‌های معتبر فایل حقوق الزامی است." }, { status: 400 });
       const personnel = await d1.prepare("SELECT id, personnel_no as personnelNo, full_name as fullName FROM personnel").all<{ id: string; personnelNo: string; fullName: string }>();
-      const byCode = new Map(personnel.results.map((person) => [normalizedIdentity(person.personnelNo), person]));
-      const byName = new Map(personnel.results.map((person) => [normalizedIdentity(person.fullName), person]));
       const statements: D1PreparedStatement[] = []; const unmatched = new Set<string>(); let matchedRows = 0;
       for (const row of rows) {
-        const person = byCode.get(normalizedIdentity(row.personnelNo)) || byName.get(normalizedIdentity(row.personnelName));
+        const person = findPersonnelIdentityMatch(personnel.results, row.personnelNo, row.personnelName);
         if (!person) { unmatched.add(String(row.personnelName || row.personnelNo || "ردیف بدون شناسه")); continue; }
         matchedRows += 1;
         const { grossPay, totalDeductions, netPay } = payrollTotals(row);

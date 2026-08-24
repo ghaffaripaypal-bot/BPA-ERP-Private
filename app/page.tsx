@@ -22,10 +22,13 @@ import {
   commitSelectValue,
   filterSelectOptions,
   nextEnabledOptionIndex,
-  normalizeSelectSearch,
 } from "./lib/select-search.mjs";
+import {
+  extractAttendanceBlockIdentity,
+  isDailyLeaveStatus,
+} from "./lib/personnel-identity.mjs";
 
-const APP_VERSION = "0.19.0";
+const APP_VERSION = "0.19.1";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -1690,12 +1693,13 @@ function GlobalSelectSearch() {
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const resultRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const lockedScrollY = useRef(0);
   const close = useCallback(() => {
     const previous = target;
     setTarget(null);
     setQuery("");
     setActiveIndex(0);
-    window.requestAnimationFrame(() => previous?.focus());
+    window.requestAnimationFrame(() => previous?.focus({ preventScroll: true }));
   }, [target]);
 
   useEffect(() => {
@@ -1767,9 +1771,22 @@ function GlobalSelectSearch() {
 
   useEffect(() => {
     if (!target) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const timer = window.setTimeout(() => inputRef.current?.focus(), 30);
+    const body = document.body;
+    const root = document.documentElement;
+    lockedScrollY.current = window.scrollY;
+    const previous = {
+      overflow: body.style.overflow,
+      position: body.style.position,
+      top: body.style.top,
+      width: body.style.width,
+      overscrollBehavior: root.style.overscrollBehavior,
+    };
+    body.style.overflow = "hidden";
+    body.style.position = "fixed";
+    body.style.top = `-${lockedScrollY.current}px`;
+    body.style.width = "100%";
+    root.style.overscrollBehavior = "none";
+    const timer = window.setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 30);
     const onEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") close();
     };
@@ -1777,7 +1794,12 @@ function GlobalSelectSearch() {
     return () => {
       window.clearTimeout(timer);
       document.removeEventListener("keydown", onEscape);
-      document.body.style.overflow = previousOverflow;
+      body.style.overflow = previous.overflow;
+      body.style.position = previous.position;
+      body.style.top = previous.top;
+      body.style.width = previous.width;
+      root.style.overscrollBehavior = previous.overscrollBehavior;
+      window.scrollTo(0, lockedScrollY.current);
     };
   }, [close, target]);
 
@@ -24352,6 +24374,8 @@ function PayrollView({
         disciplinaryFine: columnIndex("جریمه انضباطی"),
         performanceFine: columnIndex("جریمه عملکرد"),
         performanceReward: columnIndex("پاداش عملکرد"),
+        incentiveReward: columnIndex("پاداش تشویقی"),
+        supplementaryInsurance: columnIndex("کسر بیمه تکمیلی"),
         advanceDeduction: columnIndex("کسر مساعده"),
         notes: columnIndex("توضیحات"),
       };
@@ -24381,6 +24405,8 @@ function PayrollView({
           disciplinaryFine: localizedNumber(cell(row, indexes.disciplinaryFine)),
           performanceFine: localizedNumber(cell(row, indexes.performanceFine)),
           performanceReward: localizedNumber(cell(row, indexes.performanceReward)),
+          otherEarnings: localizedNumber(cell(row, indexes.incentiveReward)),
+          insuranceDeduction: localizedNumber(cell(row, indexes.supplementaryInsurance)),
           advanceDeduction: localizedNumber(cell(row, indexes.advanceDeduction)),
           netPay: localizedNumber(cell(row, indexes.netPay)),
           notes: String(cell(row, indexes.notes) || "").trim(),
@@ -24415,26 +24441,24 @@ function PayrollView({
         { header: 1, raw: false, defval: "" },
       );
       const rows: Record<string, unknown>[] = [];
-      for (let start = 0; start < raw.length; start += 41) {
-        const header = raw
-          .slice(start, start + 3)
-          .flat()
-          .map(String);
-        const deviceCode = (
-          header.find(
-            (cell, index) => /^\d+$/.test(cell.trim()) && index > 8,
-          ) || ""
-        ).replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)));
-        const personnelName =
-          header
-            .find((cell) => cell.includes("نام") && !cell.includes("شناسه"))
-            ?.replace(/^.*نام[^:]*[:：]?/, "")
-            .trim() || `شناسه ${deviceCode}`;
-        for (
-          let rowIndex = start + 4;
-          rowIndex < Math.min(start + 35, raw.length);
-          rowIndex += 1
-        ) {
+      const identityIndexes = raw.flatMap((row, index) => {
+        const labels = row.map(normalizeWorkbookText);
+        return labels.some((label) => label.includes("کدپرسنلی"))
+          && labels.some((label) => label.includes("گزارشفردی"))
+          ? [index]
+          : [];
+      });
+      for (const identityIndex of identityIndexes) {
+        const { deviceCode, personnelName } = extractAttendanceBlockIdentity(
+          raw.slice(Math.max(0, identityIndex - 1), identityIndex + 2),
+        );
+        const headerRowIndex = raw
+          .slice(identityIndex + 1, identityIndex + 6)
+          .findIndex((row) => row.some((cell) => normalizeWorkbookText(cell) === "تاریخ"));
+        if (headerRowIndex < 0) continue;
+        const dataStart = identityIndex + headerRowIndex + 2;
+        const nextIdentity = identityIndexes.find((index) => index > identityIndex) ?? raw.length;
+        for (let rowIndex = dataStart; rowIndex < Math.min(dataStart + 31, nextIdentity); rowIndex += 1) {
           const row = raw[rowIndex] || [];
           const workDate = String(row[35] || "").replace(/[۰-۹]/g, (digit) =>
             String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)),
@@ -24508,9 +24532,14 @@ function PayrollView({
         }
       }
       if (!rows.length) throw new Error("ساختار فایل حضور‌وغیاب شناخته نشد.");
+      const detectedAttendancePeriod = String(rows[0]?.workDate || "").slice(0, 7);
+      const attendancePeriod = /^1[34]\d{2}\/\d{2}$/.test(detectedAttendancePeriod)
+        ? detectedAttendancePeriod
+        : periodLabel;
+      if (attendancePeriod !== periodLabel) setPeriodLabel(attendancePeriod);
       const summary = await mutate({
         action: "import-attendance",
-        periodLabel,
+        periodLabel: attendancePeriod,
         sourceFile: file.name,
         rows,
       });
@@ -24536,6 +24565,7 @@ function PayrollView({
       overtimeMinutes: number;
       undertimeMinutes: number;
       hourlyLeaveMinutes: number;
+      attendanceLeaveMinutes: number;
     };
     const attendanceByPerson = new Map<string, AttendanceAggregate>();
     for (const row of attendance.filter((item) => item.workDate.startsWith(`${periodLabel}/`))) {
@@ -24548,11 +24578,14 @@ function PayrollView({
         overtimeMinutes: 0,
         undertimeMinutes: 0,
         hourlyLeaveMinutes: 0,
+        attendanceLeaveMinutes: 0,
       };
       if (row.workedMinutes > 0 || row.firstIn || row.lastOut) current.workDates.add(row.workDate);
       current.overtimeMinutes += Number(row.overtimeMinutes || 0);
       current.undertimeMinutes += Number(row.undertimeMinutes || 0);
       current.hourlyLeaveMinutes += Number(row.hourlyLeaveMinutes || 0);
+      current.attendanceLeaveMinutes += Number(row.hourlyLeaveMinutes || 0);
+      if (isDailyLeaveStatus(row.status)) current.attendanceLeaveMinutes += 510;
       attendanceByPerson.set(key, current);
     }
     const registeredLeaveMinutes = new Map<string, number>();
@@ -24585,7 +24618,7 @@ function PayrollView({
       if (payroll && device) {
         if (Math.abs(Number(payroll.overtimeMinutes || 0) - device.overtimeMinutes) > 1) differences.push("اضافه‌کار");
         if (Math.abs(Number(payroll.undertimeMinutes || 0) - device.undertimeMinutes) > 1) differences.push("کسرکار");
-        if (reportedLeaveMinutes > 0 && Math.abs(reportedLeaveMinutes - registeredMinutes) > 1) differences.push("مرخصی");
+        if (Math.abs(reportedLeaveMinutes - device.attendanceLeaveMinutes) > 1) differences.push("مرخصی");
       }
       const status = !payroll
         ? "payroll-missing"
@@ -24606,6 +24639,7 @@ function PayrollView({
         attendanceUndertime: device?.undertimeMinutes || 0,
         reportedLeaveMinutes,
         registeredLeaveMinutes: registeredMinutes,
+        attendanceLeaveMinutes: device?.attendanceLeaveMinutes || 0,
         differences,
         status,
       };
@@ -24738,7 +24772,7 @@ function PayrollView({
                     <th>کارکرد حقوق / حضور</th>
                     <th>اضافه‌کار حقوق / دستگاه</th>
                     <th>کسرکار حقوق / دستگاه</th>
-                    <th>مرخصی فایل / ثبت سامانه</th>
+                    <th>مرخصی حقوق / دستگاه</th>
                     <th>نتیجه</th>
                   </tr>
                 </thead>
@@ -24752,7 +24786,10 @@ function PayrollView({
                       <td>{formatNumber(row.payrollWorkDays)} / {formatNumber(row.attendanceDays)} روز</td>
                       <td>{formatNumber(row.payrollOvertime)} / {formatNumber(row.attendanceOvertime)} دقیقه</td>
                       <td>{formatNumber(row.payrollUndertime)} / {formatNumber(row.attendanceUndertime)} دقیقه</td>
-                      <td>{formatNumber(row.reportedLeaveMinutes)} / {formatNumber(row.registeredLeaveMinutes)} دقیقه</td>
+                      <td>
+                        {formatNumber(row.reportedLeaveMinutes)} / {formatNumber(row.attendanceLeaveMinutes)} دقیقه
+                        {row.registeredLeaveMinutes > 0 && <small className="table-subline">ثبت سامانه: {formatNumber(row.registeredLeaveMinutes)} دقیقه</small>}
+                      </td>
                       <td>
                         <span className={`reconciliation-status ${row.status}`}>
                           {row.status === "matched" ? "تطبیق" : row.status === "mismatch" ? `مغایرت: ${row.differences.join("، ")}` : row.status === "payroll-missing" ? "فاقد ردیف حقوق" : "فایل اثر انگشت وارد نشده"}
