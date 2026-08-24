@@ -892,3 +892,11 @@ test("renders BOM rows as complete labeled cards on mobile", async () => {
   assert.match(css, /\.bom-lines-table tbody td\[data-label="عملیات"\]/);
   assert.match(css, /\.bom-product-picker-results/);
 });
+
+test("keeps the central warehouse item picker native on mobile", async () => {
+  const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  assert.match(
+    page,
+    /name="catalogItemId"[\s\S]{0,220}data-native-select="true"[\s\S]{0,180}aria-label="انتخاب کالای مرکزی انبار"/,
+  );
+});
