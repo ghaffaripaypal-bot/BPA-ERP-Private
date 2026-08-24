@@ -6398,6 +6398,54 @@ tbody tr:hover {
   font-weight: 850;
   gap: 7px;
 }
+.bom-product-picker-toggle {
+  width: 100%;
+  min-height: 50px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 12px;
+  text-align: right;
+  color: #153e65;
+  background: #fff;
+  border: 1px solid #bfd4e2;
+  border-radius: 10px;
+  padding: 9px 12px;
+}
+.bom-product-picker-toggle b { min-width: 0; }
+.bom-product-picker-toggle small { grid-column: 1; color: #6b7f8a; font-weight: 700; }
+.bom-product-picker-toggle i { grid-row: 1 / span 2; grid-column: 2; font-style: normal; font-size: 20px; }
+.bom-product-picker-menu {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  background: #fff;
+  border: 1px solid #cddfd7;
+  border-radius: 10px;
+}
+.bom-product-picker-results {
+  display: grid;
+  gap: 5px;
+  max-height: 270px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.bom-product-picker-results > button {
+  display: grid;
+  gap: 2px;
+  text-align: right;
+  padding: 10px;
+  border: 1px solid #e1ece7;
+  border-radius: 9px;
+  background: #fff;
+  color: #173f63;
+}
+.bom-product-picker-results > button.selected {
+  border-color: #4d91bf;
+  background: #eef7fc;
+}
+.bom-product-picker-results small { color: #6b7f8a; }
+.bom-product-picker-results > p { margin: 5px; color: #6b7f8a; }
 
 @media (max-width: 1100px) {
   .bom-mobile-product-picker {

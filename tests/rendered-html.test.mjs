@@ -872,10 +872,9 @@ test("renders BOM rows as complete labeled cards on mobile", async () => {
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
   ]);
   assert.match(page, /className="mobile-card-table bom-lines-table"/);
-  assert.match(
-    page,
-    /aria-label="انتخاب محصول برای مدیریت BOM"[\s\S]{0,160}data-native-select="true"/,
-  );
+  assert.match(page, /className="bom-product-picker-toggle"/);
+  assert.match(page, /aria-label="جست‌وجوی محصول BOM"/);
+  assert.match(page, /const selectBomProduct/);
   assert.match(
     page,
     /aria-label="انتخاب BOM"[\s\S]{0,160}data-native-select="true"/,
@@ -891,4 +890,5 @@ test("renders BOM rows as complete labeled cards on mobile", async () => {
     assert.match(page, new RegExp(`data-label="${label}"`));
   }
   assert.match(css, /\.bom-lines-table tbody td\[data-label="عملیات"\]/);
+  assert.match(css, /\.bom-product-picker-results/);
 });

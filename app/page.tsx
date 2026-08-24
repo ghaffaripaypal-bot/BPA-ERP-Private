@@ -22,13 +22,14 @@ import {
   commitSelectValue,
   filterSelectOptions,
   nextEnabledOptionIndex,
+  normalizeSelectSearch,
 } from "./lib/select-search.mjs";
 import {
   extractAttendanceBlockIdentity,
   isDailyLeaveStatus,
 } from "./lib/personnel-identity.mjs";
 
-const APP_VERSION = "0.19.4";
+const APP_VERSION = "0.19.5";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -7710,6 +7711,9 @@ function BomView({
   const [query, setQuery] = useState("");
   const [selectedProductId, setSelectedProductId] = useState("");
   const [selectedRevisionId, setSelectedRevisionId] = useState("");
+  const [productPickerOpen, setProductPickerOpen] = useState(false);
+  const [productPickerQuery, setProductPickerQuery] = useState("");
+  const productPickerScrollY = useRef(0);
   const [notice, setNotice] = useState("");
   const [catalogLinkDrafts, setCatalogLinkDrafts] = useState<
     Record<string, string>
@@ -7733,6 +7737,26 @@ function BomView({
       line.bomRevisionId === activeRevision?.id &&
       `${line.section} ${line.itemName} ${line.itemCode}`.includes(query),
   );
+  const visibleProducts = products.filter((product) => {
+    const needle = normalizeSelectSearch(productPickerQuery);
+    return !needle || normalizeSelectSearch(
+      `${product.name} ${product.code} ${product.variant} ${product.family}`,
+    ).includes(needle);
+  });
+
+  const selectBomProduct = (productId: string) => {
+    productPickerScrollY.current = window.scrollY;
+    setSelectedProductId(productId);
+    setProductPickerOpen(false);
+    setProductPickerQuery("");
+    window.requestAnimationFrame(() => {
+      window.scrollTo({ top: productPickerScrollY.current, behavior: "auto" });
+      window.setTimeout(
+        () => window.scrollTo({ top: productPickerScrollY.current, behavior: "auto" }),
+        80,
+      );
+    });
+  };
 
   useEffect(() => {
     if (!selectedProductId && selectedProduct)
@@ -8056,22 +8080,48 @@ function BomView({
             : "نیازمند BOM"}
         </span>
       </div>
-      <label className="bom-mobile-product-picker">
-        انتخاب محصول
-        <select
-          aria-label="انتخاب محصول برای مدیریت BOM"
-          data-searchable-select="false"
-          data-native-select="true"
-          value={selectedProduct?.id || ""}
-          onChange={(event) => setSelectedProductId(event.target.value)}
+      <section className="bom-mobile-product-picker" aria-label="انتخاب محصول برای مدیریت BOM">
+        <span>انتخاب محصول</span>
+        <button
+          type="button"
+          className="bom-product-picker-toggle"
+          aria-expanded={productPickerOpen}
+          onClick={() => {
+            productPickerScrollY.current = window.scrollY;
+            setProductPickerOpen((open) => !open);
+          }}
         >
-          {products.map((product) => (
-            <option key={product.id} value={product.id}>
-              {product.name} · {product.code} · {product.variant}
-            </option>
-          ))}
-        </select>
-      </label>
+          <b>{selectedProduct?.name || "انتخاب محصول"}</b>
+          <small>{selectedProduct ? `${selectedProduct.code} · ${selectedProduct.variant}` : ""}</small>
+          <i aria-hidden="true">{productPickerOpen ? "⌃" : "⌄"}</i>
+        </button>
+        {productPickerOpen && (
+          <div className="bom-product-picker-menu">
+            <input
+              aria-label="جست‌وجوی محصول BOM"
+              value={productPickerQuery}
+              onChange={(event) => setProductPickerQuery(event.target.value)}
+              placeholder="جست‌وجوی نام یا کد محصول…"
+              autoComplete="off"
+            />
+            <div role="listbox" className="bom-product-picker-results">
+              {visibleProducts.length ? visibleProducts.map((product) => (
+                <button
+                  key={product.id}
+                  type="button"
+                  role="option"
+                  aria-selected={selectedProduct?.id === product.id}
+                  className={selectedProduct?.id === product.id ? "selected" : ""}
+                  onClick={() => selectBomProduct(product.id)}
+                >
+                  <b>{product.name}</b>
+                  <small>{product.code} · {product.variant}</small>
+                </button>
+              )) : <p>محصولی با این عبارت پیدا نشد.</p>}
+            </div>
+          </div>
+        )}
+      </section>
       <div className="bom-layout">
         <article className="panel bom-tree">
           <div className="panel-head">
