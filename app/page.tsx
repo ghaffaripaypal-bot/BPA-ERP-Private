@@ -28,7 +28,7 @@ import {
   isDailyLeaveStatus,
 } from "./lib/personnel-identity.mjs";
 
-const APP_VERSION = "0.19.3";
+const APP_VERSION = "0.19.4";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -7470,7 +7470,8 @@ function LegacyBomView({
         انتخاب محصول
         <select
           aria-label="انتخاب محصول برای مشاهده BOM"
-          data-searchable-select="true"
+          data-searchable-select="false"
+          data-native-select="true"
           value={selectedProduct?.id || ""}
           onChange={(event) => setSelectedProductId(event.target.value)}
         >
@@ -8059,7 +8060,8 @@ function BomView({
         انتخاب محصول
         <select
           aria-label="انتخاب محصول برای مدیریت BOM"
-          data-searchable-select="true"
+          data-searchable-select="false"
+          data-native-select="true"
           value={selectedProduct?.id || ""}
           onChange={(event) => setSelectedProductId(event.target.value)}
         >
@@ -8125,6 +8127,8 @@ function BomView({
                   انتخاب BOM
                   <select
                     aria-label="انتخاب BOM"
+                    data-searchable-select="false"
+                    data-native-select="true"
                     value={activeRevision?.id || ""}
                     onChange={(event) =>
                       setSelectedRevisionId(event.target.value)

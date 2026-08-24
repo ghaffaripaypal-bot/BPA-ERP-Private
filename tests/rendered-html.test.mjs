@@ -742,7 +742,7 @@ test("keeps the mobile shell, menus, forms, and tables inside the phone viewport
   assert.match(compactCss, /\.contentbutton,[\s\S]*min-height:44px/);
   assert.match(compactCss, /\.workspace-subnav::-webkit-scrollbar\{display:none;?\}/);
   assert.match(compactCss, /\.kpi-grid,\.plan-kpis,\.report-kpis/);
-  assert.match(page, /data-searchable-select="true"/);
+  assert.match(page, /function GlobalSelectSearch/);
   assert.match(page, /moveActiveOption/);
   assert.match(page, /aria-activedescendant/);
   assert.match(page, /tbody tr:not\(\[data-mobile-card-ready\]\)/);
@@ -872,6 +872,14 @@ test("renders BOM rows as complete labeled cards on mobile", async () => {
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
   ]);
   assert.match(page, /className="mobile-card-table bom-lines-table"/);
+  assert.match(
+    page,
+    /aria-label="انتخاب محصول برای مدیریت BOM"[\s\S]{0,160}data-native-select="true"/,
+  );
+  assert.match(
+    page,
+    /aria-label="انتخاب BOM"[\s\S]{0,160}data-native-select="true"/,
+  );
   for (const label of [
     "گروه",
     "شرح قلم",
