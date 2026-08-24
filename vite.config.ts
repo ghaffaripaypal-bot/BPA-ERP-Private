@@ -13,7 +13,10 @@ const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === "seatbelt";
 
 const localBindingConfig = {
   main: "./worker/index.ts",
-  compatibility_flags: ["nodejs_compat"],
+  // The local Miniflare binary bundled with the current dependency lock only
+  // understands compatibility dates through 2026-05-22. Keep production on
+  // wrangler.jsonc's newer date and cap only the Windows/local preview.
+  compatibility_date: "2026-05-22",
   d1_databases: d1
     ? [
         {

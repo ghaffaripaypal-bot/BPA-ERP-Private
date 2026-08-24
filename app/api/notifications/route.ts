@@ -86,7 +86,15 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     const d1 = await ensureSchema();
-    await syncActionableNotifications(d1, user);
+    // Notification sync reads several operational tables. On a fresh local
+    // database those tables can be created concurrently by their own screens;
+    // the notification center must still open instead of turning that harmless
+    // first-run race into a visible 500 error.
+    try {
+      await syncActionableNotifications(d1, user);
+    } catch (error) {
+      console.warn("Actionable notification sync was skipped", error);
+    }
     const notifications = await d1.prepare(`SELECT id, title, detail, target_view as targetView, is_read as isRead,
       read_at as readAt, created_at as createdAt FROM user_notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 100`).bind(user.id).all();
     return Response.json({ notifications: notifications.results });

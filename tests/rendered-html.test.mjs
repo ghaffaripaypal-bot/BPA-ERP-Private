@@ -622,6 +622,33 @@ test("keeps the mobile shell, menus, forms, and tables inside the phone viewport
   assert.match(css, /\.sidebar\{width:min\(88vw,320px\);padding:18px 14px;z-index:90\}/);
   assert.match(css, /\.calendar-popover\{position:fixed;top:72px/);
   assert.match(css, /\.mobile-nav a\{min-width:0;flex:1;overflow:hidden/);
+  assert.match(css, /\.content button,[\s\S]*min-height:44px/);
+  assert.match(css, /\.workspace-subnav::-webkit-scrollbar\{display:none\}/);
+  assert.match(css, /\.kpi-grid,\.plan-kpis,\.report-kpis/);
+});
+
+test("starts locally on Windows and keeps production compatibility settings isolated", async () => {
+  const [packageJson, viteConfig, page] = await Promise.all([
+    readFile(new URL("../package.json", import.meta.url), "utf8"),
+    readFile(new URL("../vite.config.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+  ]);
+  const packageData = JSON.parse(packageJson);
+  assert.match(packageData.scripts.dev, /^cross-env /);
+  assert.match(packageData.scripts.build, /^cross-env /);
+  assert.match(packageData.scripts.start, /^cross-env /);
+  assert.match(packageData.scripts.test, /^pnpm run build/);
+  assert.match(viteConfig, /compatibility_date: "2026-05-22"/);
+  assert.match(viteConfig, /command === "serve"/);
+  assert.match(page, /<h1>برنامه تولید ماهانه<\/h1>/);
+  assert.match(page, /<h1>برنامه اجرایی تولید<\/h1>/);
+});
+
+test("keeps the notification center available during a fresh local schema startup", async () => {
+  const notifications = await readFile(new URL("../app/api/notifications/route.ts", import.meta.url), "utf8");
+  assert.match(notifications, /try \{\s*await syncActionableNotifications/);
+  assert.match(notifications, /Actionable notification sync was skipped/);
+  assert.match(notifications, /return Response\.json\(\{ notifications: notifications\.results \}\)/);
 });
 
 test("lets several users hold and manage independent access to one warehouse", async () => {
