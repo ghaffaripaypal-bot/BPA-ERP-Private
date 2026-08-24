@@ -724,7 +724,10 @@ test("provides role-aware tasks, responsive table cards, accessible live message
 });
 
 test("keeps the mobile shell, menus, forms, and tables inside the phone viewport", async () => {
-  const css = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
+  const [page, css] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
+  ]);
   assert.match(css, /\.responsive-table\{overflow-x:auto;overflow-y:visible/);
   assert.match(css, /html,body\{max-width:100%;overflow-x:hidden\}/);
   assert.match(css, /\.sidebar\.collapsed\.open\{transform:translateX\(0\)\}/);
@@ -734,6 +737,15 @@ test("keeps the mobile shell, menus, forms, and tables inside the phone viewport
   assert.match(css, /\.content button,[\s\S]*min-height:44px/);
   assert.match(css, /\.workspace-subnav::-webkit-scrollbar\{display:none\}/);
   assert.match(css, /\.kpi-grid,\.plan-kpis,\.report-kpis/);
+  assert.match(page, /data-searchable-select="true"/);
+  assert.match(page, /moveActiveOption/);
+  assert.match(page, /aria-activedescendant/);
+  assert.match(page, /tbody tr:not\(\[data-mobile-card-ready\]\)/);
+  assert.match(css, /\.searchable-select\{/);
+  assert.match(css, /\.bom-mobile-product-picker\{display:none/);
+  assert.match(css, /\.defect-row button\{display:grid!important/);
+  assert.match(css, /\.purchase-item-row \.row-delete\{display:grid!important/);
+  assert.match(css, /@media\(max-width:640px\)/);
 });
 
 test("starts locally on Windows and keeps production compatibility settings isolated", async () => {

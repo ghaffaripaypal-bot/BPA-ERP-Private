@@ -19,7 +19,7 @@ import {
   modulesForProduct,
 } from "./data/factory-source-data";
 
-const APP_VERSION = "0.17.0";
+const APP_VERSION = "0.18.0";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -385,13 +385,17 @@ function useResponsiveTableCards(viewKey: string) {
           if (!labels.length) return;
           table.classList.add("mobile-card-table");
           table
-            .querySelectorAll<HTMLTableRowElement>("tbody tr")
+            .querySelectorAll<HTMLTableRowElement>(
+              "tbody tr:not([data-mobile-card-ready])",
+            )
             .forEach((row) => {
               Array.from(row.cells).forEach((cell, index) => {
                 if (cell.colSpan <= 1 && labels[index])
                   cell.dataset.label = labels[index];
               });
+              row.dataset.mobileCardReady = "true";
             });
+          table.dataset.mobileCardReady = "true";
         });
     };
     const schedule = () => {
@@ -1647,18 +1651,49 @@ function normalizeSelectSearch(value: string) {
 function GlobalSelectSearch() {
   const [target, setTarget] = useState<HTMLSelectElement | null>(null);
   const [query, setQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const resultRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const close = useCallback(() => {
     const previous = target;
     setTarget(null);
     setQuery("");
+    setActiveIndex(0);
     window.requestAnimationFrame(() => previous?.focus());
   }, [target]);
 
   useEffect(() => {
+    const isSearchable = (select: HTMLSelectElement) => {
+      if (select.dataset.searchableSelect === "false") return false;
+      if (select.dataset.searchableSelect === "true") return true;
+      return Array.from(select.options).filter((option) => !option.disabled)
+        .length >= 6;
+    };
+    const markSearchableSelects = () => {
+      document.querySelectorAll<HTMLSelectElement>("select").forEach((select) => {
+        const searchable =
+          !select.multiple &&
+          select.dataset.nativeSelect !== "true" &&
+          isSearchable(select);
+        select.classList.toggle("searchable-select", searchable);
+        if (searchable) {
+          select.title = select.title || "برای جست‌وجو، فهرست را باز کنید";
+          select.setAttribute("aria-haspopup", "dialog");
+        } else {
+          select.classList.remove("searchable-select");
+          select.removeAttribute("aria-haspopup");
+        }
+      });
+    };
+    let frame = window.requestAnimationFrame(markSearchableSelects);
+    const observer = new MutationObserver(() => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(markSearchableSelects);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
     const shouldEnhance = (element: EventTarget | null) => {
       const select = element instanceof HTMLSelectElement ? element : null;
-      return select && !select.disabled && !select.multiple && select.dataset.nativeSelect !== "true"
+      return select && !select.disabled && !select.multiple && isSearchable(select)
         ? select
         : null;
     };
@@ -1670,6 +1705,7 @@ function GlobalSelectSearch() {
       event.stopPropagation();
       setTarget(select);
       setQuery("");
+      setActiveIndex(Math.max(0, select.selectedIndex));
     };
     const onKeyDown = (event: KeyboardEvent) => {
       const select = shouldEnhance(event.target);
@@ -1677,14 +1713,21 @@ function GlobalSelectSearch() {
       event.preventDefault();
       setTarget(select);
       setQuery("");
+      setActiveIndex(Math.max(0, select.selectedIndex));
     };
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("keydown", onKeyDown, true);
     return () => {
+      observer.disconnect();
+      window.cancelAnimationFrame(frame);
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("keydown", onKeyDown, true);
     };
   }, []);
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [query]);
 
   useEffect(() => {
     if (!target) return;
@@ -1722,6 +1765,18 @@ function GlobalSelectSearch() {
     target.dispatchEvent(new Event("change", { bubbles: true }));
     close();
   };
+  const moveActiveOption = (direction: 1 | -1) => {
+    if (!options.length) return;
+    let next = activeIndex;
+    for (let attempt = 0; attempt < options.length; attempt += 1) {
+      next = (next + direction + options.length) % options.length;
+      if (!options[next]?.disabled) break;
+    }
+    setActiveIndex(next);
+    window.requestAnimationFrame(() =>
+      resultRefs.current[next]?.scrollIntoView({ block: "nearest" }),
+    );
+  };
   return (
     <div className="select-search-backdrop" role="presentation" onMouseDown={(event) => {
       if (event.target === event.currentTarget) close();
@@ -1733,12 +1788,43 @@ function GlobalSelectSearch() {
         </header>
         <div className="select-search-input-wrap">
           <span aria-hidden="true">⌕</span>
-          <input ref={inputRef} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="جست‌وجوی عنوان، کد یا گروه…" autoComplete="off" />
+          <input
+            ref={inputRef}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowDown") {
+                event.preventDefault();
+                moveActiveOption(1);
+              } else if (event.key === "ArrowUp") {
+                event.preventDefault();
+                moveActiveOption(-1);
+              } else if (event.key === "Enter" && options[activeIndex] && !options[activeIndex].disabled) {
+                event.preventDefault();
+                choose(options[activeIndex].value);
+              }
+            }}
+            placeholder="جست‌وجوی عنوان، کد یا گروه…"
+            autoComplete="off"
+            aria-controls="global-select-search-results"
+            aria-activedescendant={options[activeIndex] ? `select-search-option-${activeIndex}` : undefined}
+          />
           {query && <button type="button" onClick={() => setQuery("")} aria-label="پاک‌کردن جست‌وجو">×</button>}
         </div>
-        <div className="select-search-results" role="listbox">
+        <div className="select-search-results" role="listbox" id="global-select-search-results">
           {options.length ? options.map((option, index) => (
-            <button type="button" role="option" aria-selected={target.value === option.value} className={target.value === option.value ? "selected" : ""} disabled={option.disabled} key={`${option.value}-${index}`} onClick={() => choose(option.value)}>
+            <button
+              ref={(node) => { resultRefs.current[index] = node; }}
+              id={`select-search-option-${index}`}
+              type="button"
+              role="option"
+              aria-selected={target.value === option.value}
+              className={`${target.value === option.value ? "selected" : ""} ${activeIndex === index ? "active" : ""}`.trim()}
+              disabled={option.disabled}
+              key={`${option.value}-${index}`}
+              onMouseEnter={() => setActiveIndex(index)}
+              onClick={() => choose(option.value)}
+            >
               <span><b>{option.label}</b>{option.group && <small>{option.group}</small>}</span>
               {target.value === option.value && <i aria-hidden="true">✓</i>}
             </button>
@@ -7319,6 +7405,21 @@ function LegacyBomView({
             : "نیازمند کاردکس"}
         </span>
       </div>
+      <label className="bom-mobile-product-picker">
+        انتخاب محصول
+        <select
+          aria-label="انتخاب محصول برای مشاهده BOM"
+          data-searchable-select="true"
+          value={selectedProduct?.id || ""}
+          onChange={(event) => setSelectedProductId(event.target.value)}
+        >
+          {products.map((product) => (
+            <option key={product.id} value={product.id}>
+              {product.name} · {product.code} · {product.variant}
+            </option>
+          ))}
+        </select>
+      </label>
       <div className="bom-layout">
         <article className="panel bom-tree">
           <div className="panel-head">
@@ -7893,6 +7994,21 @@ function BomView({
             : "نیازمند BOM"}
         </span>
       </div>
+      <label className="bom-mobile-product-picker">
+        انتخاب محصول
+        <select
+          aria-label="انتخاب محصول برای مدیریت BOM"
+          data-searchable-select="true"
+          value={selectedProduct?.id || ""}
+          onChange={(event) => setSelectedProductId(event.target.value)}
+        >
+          {products.map((product) => (
+            <option key={product.id} value={product.id}>
+              {product.name} · {product.code} · {product.variant}
+            </option>
+          ))}
+        </select>
+      </label>
       <div className="bom-layout">
         <article className="panel bom-tree">
           <div className="panel-head">
