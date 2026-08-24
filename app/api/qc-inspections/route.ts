@@ -361,7 +361,7 @@ async function loadData(d1: D1Database) {
       UNION SELECT item_name as name FROM inventory_items
       UNION SELECT item_name as name FROM bom_lines ORDER BY name`).all<{ name: string }>();
     referenceItems = references.results.map((row) => row.name).filter(Boolean);
-  } catch {}
+  } catch { referenceItems = []; }
   return {
     templates: templates.results.map((row) => ({ ...row, items: groupedItems.get(String(row.id)) || [] })),
     releases: releases.results,

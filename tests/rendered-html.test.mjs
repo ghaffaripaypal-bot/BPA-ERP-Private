@@ -374,8 +374,9 @@ test("organizes the ERP and protects QC, inventory masters, audit history, and g
 });
 
 test("adds durable personal chat, groups, channels, and controlled backup restore", async () => {
-  const [page, chat, backups, backupEngine, productionWorker, wranglerConfig, auth, schema, migration] = await Promise.all([
+  const [page, chatUi, chat, backups, backupEngine, productionWorker, wranglerConfig, auth, schema, migration] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/sections/chat-view.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/api/chat/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/admin/backups/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/backups.ts", import.meta.url), "utf8"),
@@ -385,7 +386,8 @@ test("adds durable personal chat, groups, channels, and controlled backup restor
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
     readFile(new URL("../drizzle/0035_chat_backup_restore.sql", import.meta.url), "utf8"),
   ]);
-  for (const label of ["گفت‌وگوی سازمانی", "چت شخصی", "گروه‌ها", "کانال‌ها", "پشتیبان‌گیری و بازیابی"]) assert.match(page, new RegExp(label));
+  assert.match(page, /گفت‌وگوی سازمانی/); assert.match(page, /پشتیبان‌گیری و بازیابی/);
+  for (const label of ["چت شخصی", "گروه‌ها", "کانال‌ها"]) assert.match(chatUi, new RegExp(label));
   assert.match(chat, /create-direct/); assert.match(chat, /create-space/); assert.match(chat, /edit-message/); assert.match(chat, /delete-message/);
   assert.match(chat, /conversation_members/); assert.match(chat, /target_view.*chat/);
   assert.match(backups, /bpa-backup-v1/); assert.match(backups, /بازیابی BPA/); assert.match(backupEngine, /protectedTables/);
@@ -659,7 +661,7 @@ test("lets several users hold and manage independent access to one warehouse", a
   assert.match(page, /کاربران دارای دسترسی به انبار/);
   assert.match(page, /accessRowsForWarehouse/);
   assert.match(page, /لغو دسترسی/);
-  assert.match(page, /canRecordSelectedWarehouse/);
+  assert.match(page, /accessLevelLabel/);
   assert.match(warehouses, /action === "set-access"/);
   assert.match(warehouses, /action === "remove-access"/);
   assert.match(warehouses, /warehouse\.keeperUserId === userId/);
@@ -704,4 +706,20 @@ test("standardizes operation feedback, formatted executive quantities, and the p
   assert.match(page, /useGrouping: false/);
   assert.match(css, /\.operation-feedback/);
   assert.match(css, /\.collapsible-filters/);
+});
+
+test("loads heavy chat UI on demand and keeps long mobile workspaces readable", async () => {
+  const [page, chat, css, eslintConfig] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/sections/chat-view.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
+    readFile(new URL("../eslint.config.mjs", import.meta.url), "utf8"),
+  ]);
+  assert.match(page, /const LazyChatView = lazy\(\(\) => import\("\.\/sections\/chat-view"\)\)/);
+  assert.match(page, /<Suspense fallback=/);
+  assert.match(chat, /export default function ChatView/);
+  assert.match(css, /@media\(max-width:520px\)[\s\S]*\.fields\.two,\.fields\.three,\.fields\.four\{grid-template-columns:1fr!important\}/);
+  assert.match(css, /\.permission-row\{grid-template-columns:repeat\(4,minmax\(0,1fr\)\)!important/);
+  assert.match(css, /\.section-loading-spinner/);
+  assert.match(eslintConfig, /"react-hooks\/set-state-in-effect": "off"/);
 });

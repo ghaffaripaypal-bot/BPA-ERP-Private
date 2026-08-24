@@ -444,3 +444,28 @@ table { width:100%; border-collapse:collapse; min-width:700px; } th { text-align
   .topbar{grid-template-columns:44px minmax(92px,1fr) auto}
   .kpi-grid,.plan-kpis,.report-kpis,.dossier-main .warehouse-kpis{grid-template-columns:1fr 1fr!important}
 }
+
+/* v0.14: lazy workspaces, one-column mobile forms and readable access controls. */
+.sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
+.section-loading{min-height:220px;display:flex;align-items:center;justify-content:center;gap:14px;color:var(--green)}
+.section-loading>span:last-child{display:grid;gap:5px}.section-loading small{color:var(--muted)}
+.section-loading-spinner{width:32px;height:32px;border:3px solid #d8e8e1;border-top-color:var(--green);border-radius:50%;animation:section-spin .75s linear infinite}
+@keyframes section-spin{to{transform:rotate(360deg)}}
+
+@media(max-width:520px){
+  .fields.two,.fields.three,.fields.four{grid-template-columns:1fr!important}
+  .inline-inputs,.numeric-fields{grid-template-columns:1fr 1fr!important}
+  .module-form,.qc-form,.warehouse-form,.role-access-panel{padding:14px 12px}
+  .form-section-head{position:sticky;top:72px;z-index:8;margin-inline:-4px;padding:10px 12px;border:1px solid #d9e6e0;border-radius:11px;background:rgba(255,255,255,.96);box-shadow:0 5px 16px rgba(20,58,47,.07);scroll-margin-top:88px}
+  .permission-legend{display:none!important}
+  .permission-row{grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:7px!important;padding:11px 9px!important}
+  .permission-row>span{grid-column:1/-1;justify-content:flex-start!important;place-items:start!important;min-height:auto!important;padding:0 3px 4px;font-size:12px}
+  .permission-row label{position:relative;display:flex!important;flex-direction:column;gap:5px;min-width:0;min-height:58px!important;padding:7px 3px;border:1px solid #dce7e2;border-radius:10px;background:#fbfdfc;font-size:9px;color:#62736d}
+  .permission-row label:nth-of-type(1)::before{content:"مشاهده"}.permission-row label:nth-of-type(2)::before{content:"ثبت"}.permission-row label:nth-of-type(3)::before{content:"ویرایش"}.permission-row label:nth-of-type(4)::before{content:"تأیید"}
+  .permission-group-head{padding:11px 10px}.permission-group-head label{min-height:44px}
+  .workspace-subnav{position:sticky;top:70px;z-index:10;background:rgba(255,255,255,.97);box-shadow:0 6px 18px rgba(21,57,46,.08)}
+  .mobile-card-table tbody tr{padding:12px 13px;border-radius:14px;box-shadow:0 4px 14px rgba(24,62,50,.05)}
+  .mobile-card-table tbody td{grid-template-columns:minmax(92px,.8fr) minmax(0,1.2fr)!important;gap:12px!important}
+  .mobile-card-table tbody td>*{min-width:0;max-width:100%}
+  .section-loading{min-height:180px;padding:22px 14px;text-align:right}
+}

@@ -229,8 +229,6 @@ export async function POST(request: Request) {
     let injectionMaterialRequestId = "";
     let outputWarehouse: OutputWarehouse | null = null;
     let outputLotNumber = "";
-    const materialItemId = text("materialItemId");
-
     if (formType === "injection") {
       const materialKg = number("materialKg");
       const outputItemName = text("outputItemName");

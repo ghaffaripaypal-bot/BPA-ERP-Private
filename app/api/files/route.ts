@@ -20,7 +20,7 @@ export async function POST(request: Request) {
       return Response.json({ error: "حجم پیوست باید حداکثر ۵۰ مگابایت باشد." }, { status: 413 });
     }
     let originalName = "attachment";
-    try { originalName = decodeURIComponent(request.headers.get("x-file-name") || "attachment").trim().slice(0, 180) || "attachment"; } catch {}
+    try { originalName = decodeURIComponent(request.headers.get("x-file-name") || "attachment").trim().slice(0, 180) || "attachment"; } catch { originalName = "attachment"; }
     if (!request.body) return Response.json({ error: "فایل ارسال نشده است." }, { status: 400 });
     if (kind === "chat") {
       await requireRolePermission(user, "chat", "record");
@@ -71,7 +71,7 @@ export async function GET(request: Request) {
     if (key.startsWith("profiles/")) {
       headers.set("Content-Disposition", "inline");
     } else if (!headers.has("Content-Disposition")) {
-      headers.set("Content-Disposition", `attachment; filename="${(metadata.originalName || "attachment").replace(/[\\\"\r\n]/g, "-")}"`);
+      headers.set("Content-Disposition", `attachment; filename="${(metadata.originalName || "attachment").replace(/[\\"\r\n]/g, "-")}"`);
     }
     return new Response(object.body, { headers });
   } catch (error) {

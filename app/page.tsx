@@ -1,9 +1,10 @@
 "use client";
 
-import { FormEvent, Fragment, InputHTMLAttributes, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, Fragment, InputHTMLAttributes, lazy, ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { WorkBook } from "xlsx-js-style";
 
-const APP_VERSION = "0.13.3";
+const APP_VERSION = "0.14.0";
+const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
 
@@ -190,9 +191,6 @@ type FactoryUser = {
 type RolePermission = { roleTitle: string; viewId: string; canView: number | boolean; canRecord: number | boolean; canEdit: number | boolean; canApprove: number | boolean };
 
 type ChatMode = "direct" | "group" | "channel";
-type ChatMember = { userId: string; displayName: string; roleTitle: string; role: string; lastSeenAt: string; avatarKey?: string };
-type ChatConversation = { id: string; type: ChatMode; title: string; description: string; currentRole: string; lastMessage: string; lastSender: string; unreadCount: number; updatedAt: string; members: ChatMember[] };
-type ChatMessage = { id: string; conversationId: string; senderUserId: string; senderName: string; body: string; attachmentName: string; attachmentType: string; attachmentData: string; editedAt: string; deletedAt: string; createdAt: string };
 type BackupHistory = { id: string; action: string; fileName: string; schemaVersion: number; tableCount: number; recordCount: number; detail: string; createdByName: string; createdAt: string };
 type PersonnelRecord = { id: string; personnelNo: string; fullName: string; department: string; jobTitle: string; mobile: string; employmentStartDate: string; maritalStatus: string; childrenCount: number; childrenStatus: string; insuranceHistory: string; bankName: string; cardNo: string; iban: string; accountHolderName: string; defaultShiftId: string; serviceRoute: string; isActive: number | boolean; createdAt: string; updatedAt: string };
 type WorkShift = { id: string; code: string; name: string; startTime: string; endTime: string; breakMinutes: number; isActive: number | boolean; createdAt: string; updatedAt: string };
@@ -413,7 +411,11 @@ function userVisibleViews(user: FactoryUser): Set<View> {
 }
 
 function WorkspaceSubnav({ label, items, active, onChange }: { label: string; items: Array<{ id: string; label: string }>; active: string; onChange: (id: string) => void }) {
-  return <div className="workspace-subnav no-print" role="tablist" aria-label={label}>{items.map((item) => <button type="button" role="tab" aria-selected={active === item.id} className={active === item.id ? "active" : ""} key={item.id} onClick={() => onChange(item.id)}>{item.label}</button>)}</div>;
+  const tabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    tabsRef.current?.querySelector<HTMLElement>("[aria-selected='true']")?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [active]);
+  return <div ref={tabsRef} className="workspace-subnav no-print" role="tablist" aria-label={label}>{items.map((item) => <button type="button" role="tab" aria-selected={active === item.id} className={active === item.id ? "active" : ""} key={item.id} onClick={() => onChange(item.id)}>{item.label}</button>)}</div>;
 }
 
 function PageContext({ item, notice }: { item?: { label: string; group: NavGroup }; notice: string }) {
@@ -574,7 +576,6 @@ function catalogProductForPlan(products: CatalogProduct[], productName: string) 
   const variant = /اپتیک|OPTICAL/.test(normalized) ? "BPO" : /دوقلو|DUAL|\dD\b/.test(normalized) ? "BPD" : /سینگل|SINGLE|\dS\b/.test(normalized) ? "BPS" : "";
   return products.find((product) => product.code === (variant ? `${variant}-${size}` : "")) || products.find((product) => product.code.endsWith(`-${size}`));
 }
-const assemblyPersonnel = ["زهره عزیزی", "زهرا کیانی", "افسانه سادات کبیری", "مژگان عزیزی", "مریک پرنیا جمایران", "شیوا رجبی", "لیلا معرف زاده", "سمیه ساعی کوسه صفر", "زهرا منصوری", "عاطفه کیانی علی آبادی", "سمیه خزائی", "فیروزه بهرامی رضایی", "محبوبه باقری", "سمانه ملک زاده", "مهرسا محمدی", "مریم وحدتی", "مهتاب قوردوئی میلان", "آمنه دانشی کهن", "فرزانه شیخ مطهر واحدی", "مریم خوشدل", "مهوش یوسفوند", "زهره قدیانی", "میترا محمدی", "خدیجه برکی", "ساناز حقیقت نیا", "فاطمه ارغون دو", "حدیثه حبیب خدایی", "شیوا غابشی پور"];
 type PerformanceStandard = { moduleName: string; minPerHour: number; maxPerHour: number };
 const performanceStandards: PerformanceStandard[] = [
   { moduleName: "QC قفل", minPerHour: 81, maxPerHour: 91 },
@@ -654,7 +655,7 @@ async function deliverSignedSmsRelay(relayRequest?: SmsRelayRequest | null) {
       const message = provider?.meta?.message || relayError.error || "خطای نامشخص سرویس پیامک";
       const fields = Object.keys(provider?.meta?.errors || {});
       detail = fields.length ? `${message} — فیلدهای لازم: ${fields.join("، ")}` : message;
-    } catch {}
+    } catch { /* متن خام پاسخ رله پایین‌تر نمایش داده می‌شود. */ }
     throw new Error(`ارسال از رله ایران انجام نشد (${response.status}): ${detail}`);
   }
   return true;
@@ -1139,7 +1140,7 @@ function ModuleForm({ onSaved, records, currentUser, products, revisions, bomLin
   );
 }
 
-function ProductionPlan({ plans, loading, currentUser, products, revisions, onChanged }: { plans: ProductionPlanRecord[]; loading: boolean; currentUser: FactoryUser; products: CatalogProduct[]; revisions: BomRevision[]; onChanged: () => Promise<void> }) {
+function ProductionPlan({ plans, loading, currentUser, products, onChanged }: { plans: ProductionPlanRecord[]; loading: boolean; currentUser: FactoryUser; products: CatalogProduct[]; revisions: BomRevision[]; onChanged: () => Promise<void> }) {
   const { openDialog, dialogNode } = useActionDialog();
   const [showForm, setShowForm] = useState(false);
   const [showArchive, setShowArchive] = useState(false);
@@ -1268,6 +1269,7 @@ function ProductionPlan({ plans, loading, currentUser, products, revisions, onCh
   );
 }
 
+/* eslint-disable @typescript-eslint/no-unused-vars -- legacy reference table and UI retained for migration comparison */
 const bomRows = [
   ["شفت سایز ۱۰", "ماندرن", "AL-LY12", "۱", "عدد"],
   ["تیغ سایز ۱۰", "ماندرن", "420J2", "۱", "عدد"],
@@ -1617,6 +1619,7 @@ function LegacyBomView({ currentUser, products, revisions, lines, onChanged }: {
   return <section><div className="welcome-row compact"><div><p className="eyebrow">کاتالوگ محصول و BOM نسخه‌ای</p><h1>{selectedProduct ? `BOM ${selectedProduct.name}` : "BOM محصولات"}</h1><p className="muted">هر نسخه به‌صورت مستقل نگهداری می‌شود؛ ساخت یا تغییر BOM فقط برای مدیر تولید فعال است.</p></div><span className="revision-chip">{activeRevision ? `نسخه ${activeRevision.revisionNo}` : "نیازمند کاردکس"}</span></div><div className="bom-layout"><article className="panel bom-tree"><div className="panel-head"><div><h3>محصولات</h3><p>محصول موردنظر را انتخاب کنید.</p></div></div><div className="tree">{products.map((product) => <button type="button" className={`tree-node level-0 ${selectedProduct?.id === product.id ? "active" : ""}`} key={product.id} onClick={() => setSelectedProductId(product.id)}><span>{product.bomStatus === "ready" ? "✓" : "!"}</span><b>{product.name}</b><small>{product.code} · {product.variant} · {product.bomStatus === "ready" ? "BOM آماده" : "کاردکس لازم"}</small></button>)}</div></article><article className="panel bom-table"><div className="panel-head"><div><h3>اقلام نسخه فعال</h3><p>{activeRevision?.sourceName || "برای این مدل هنوز کاردکس وارد نشده است."}</p></div><input className="search" placeholder="جست‌وجوی قلم…" value={query} onChange={(e) => setQuery(e.target.value)} /></div><div className="responsive-table"><table><thead><tr><th>گروه</th><th>شرح قلم</th><th>کد / گرید</th><th>مقدار مصرف</th>{isManager && <th>عملیات</th>}</tr></thead><tbody>{rows.length ? rows.map((row) => <tr key={row.id}><td>{row.section}</td><td><b>{row.itemName}</b></td><td>{row.itemCode || "—"}</td><td>{row.quantity} {row.unit}</td>{isManager && <td><button type="button" className="row-edit" onClick={() => void editLine(row)}>ویرایش</button><button type="button" className="row-edit" onClick={() => void deleteLine(row)}>حذف</button></td>}</tr>) : <tr><td colSpan={isManager ? 5 : 4} className="empty-cell">برای این محصول BOM آماده نیست. لطفاً کاردکس یا نسخه BOM را ثبت کنید.</td></tr>}</tbody></table></div><div className="bom-foot"><span>{rows.length.toLocaleString("fa-IR")} قلم در نسخه فعال</span><b>{activeRevision ? `ثبت‌کننده نسخه: ${activeRevision.createdByName}` : ""}</b></div></article></div>{isManager && <div className="warehouse-admin-grid"><form className="panel warehouse-form" onSubmit={addProduct}><div className="panel-head"><div><h3>تعریف محصول</h3><p>این بخش برای افزودن محصول جدید فعال است.</p></div></div><div className="fields two"><label>کد محصول<input name="code" placeholder="مثلاً BPO-10" required /></label><label>نام محصول<input name="name" placeholder="مثلاً تروکار 10 اپتیک" required /></label><label>گونه<select name="variant"><option>سینگل</option><option>دوقلو</option><option>اپتیک</option><option>سایر</option></select></label></div><div className="form-actions"><button className="secondary" type="submit">ثبت محصول</button></div></form><article className="panel warehouse-form"><div className="panel-head"><div><h3>نسخه‌بندی و تکمیل BOM</h3><p>نسخه قبل بایگانی می‌شود و سابقه آن باقی می‌ماند.</p></div></div><div className="form-actions"><button type="button" className="secondary" onClick={() => void addRevision()} disabled={!selectedProduct}>ایجاد BOM نسخه جدید</button></div>{activeRevision && <form className="fields four" onSubmit={addLine}><label>گروه<input name="section" placeholder="مواد اولیه" /></label><label>شرح قلم<input name="itemName" required /></label><label>کد<input name="itemCode" /></label><label>مقدار<input name="quantity" required /></label><label>واحد<input name="unit" placeholder="عدد / گرم" /></label><div className="form-actions"><button className="primary" type="submit">افزودن قلم</button></div></form>}</article></div>}{notice && <div className="toast"><span>✓</span><div><b>{notice}</b></div></div>}</section>;
 }
 
+/* eslint-enable @typescript-eslint/no-unused-vars */
 function BomView({ currentUser, products, revisions, lines, catalogItems, onChanged }: { currentUser: FactoryUser; products: CatalogProduct[]; revisions: BomRevision[]; lines: BomLine[]; catalogItems: InventoryCatalogItem[]; onChanged: () => Promise<void> }) {
   const { active: activeDefinitions } = useMasterDefinitions();
   const { openDialog, dialogNode } = useActionDialog();
@@ -1786,7 +1789,7 @@ function InjectionMaterialRequestsPanel({ currentUser, compact = false, onUpdate
     {error && <div className="form-error">{error}</div>}<div className="responsive-table"><table><thead><tr><th>شماره / تاریخ</th><th>دستگاه / قالب</th><th>قطعه</th><th>ماده / Lot</th><th>درخواست / تحویل / مصرف</th><th>رنگ</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>{requests.length ? requests.map((row) => <tr key={row.id}><td><b>{row.requestNo}</b><small className="table-subline">{normalizeJalaliDate(row.requestDate)}</small></td><td>{row.machineCode}<small className="table-subline">{row.moldCode}</small></td><td>{row.partName}</td><td><b>{row.materialName}</b><small className="table-subline">Lot {row.materialLot || "—"}</small></td><td>{formatNumber(row.requestedKg)} / {formatNumber(row.deliveredKg)} / {formatNumber(row.consumedKg)} kg</td><td>{row.colorType || "—"} {row.colorName || ""}<small className="table-subline">{row.colorPercent ? `${row.colorPercent}%` : ""}</small></td><td><span className={`status ${["consumed", "closed"].includes(row.status) ? "done" : "active"}`}>{statusLabel[row.status] || row.status}</span></td><td><div className="row-actions">{canWarehouse && row.status === "requested" && <button type="button" className="row-edit" onClick={() => void act(row, "approve")}>تأیید وزن</button>}{canWarehouse && row.status === "approved" && <button type="button" className="row-edit" onClick={() => void act(row, "deliver")}>ثبت تحویل</button>}{canWarehouse && ["delivered", "in_use"].includes(row.status) && row.deliveredKg > row.consumedKg && <button type="button" className="secondary small-action" onClick={() => void act(row, "return-remainder")}>برگشت مانده</button>}</div></td></tr>) : <tr><td colSpan={8} className="empty-cell">هنوز درخواست مواد تزریق ثبت نشده است.</td></tr>}</tbody></table></div>{dialogNode}</article>;
 }
 
-function FormsView({ plans, productionOrders, cleanroomRequests, currentUser, records, products, revisions, warehouses, items, onChanged }: { plans: ProductionPlanRecord[]; productionOrders: ProductionOrder[]; cleanroomRequests: CleanroomMaterialRequest[]; currentUser: FactoryUser; records: WorkflowRecord[]; products: CatalogProduct[]; revisions: BomRevision[]; warehouses: Warehouse[]; items: InventoryItem[]; onChanged: () => Promise<void> }) {
+function FormsView({ plans, productionOrders, cleanroomRequests, currentUser, records, products, revisions, warehouses, onChanged }: { plans: ProductionPlanRecord[]; productionOrders: ProductionOrder[]; cleanroomRequests: CleanroomMaterialRequest[]; currentUser: FactoryUser; records: WorkflowRecord[]; products: CatalogProduct[]; revisions: BomRevision[]; warehouses: Warehouse[]; items: InventoryItem[]; onChanged: () => Promise<void> }) {
   const { openDialog, dialogNode } = useActionDialog();
   const allowedFormTypes = allowedWorkflowTypes(currentUser.roleTitle);
   const roleDefault: WorkflowRecord["formType"] = allowedFormTypes[0] || "production";
@@ -1816,7 +1819,6 @@ function FormsView({ plans, productionOrders, cleanroomRequests, currentUser, re
   const selectedProduct = catalogProductForPlan(products, selectedPlan?.productName || "");
   const productRevisions = revisions.filter((revision) => revision.productId === selectedProduct?.id).sort((a, b) => b.revisionNo - a.revisionNo);
   const selectedBomRevision = formType === "production" && selectedOrder ? productRevisions.find((revision) => revision.id === selectedOrder.bomRevisionId) : productRevisions.find((revision) => revision.id === selectedBomRevisionId) || productRevisions.find((revision) => revision.status === "active") || productRevisions[0];
-  const rawWarehouse = warehouses.find((warehouse) => warehouse.code === "WH-RAW" && warehouse.isActive);
   const packingWarehouse = warehouses.find((warehouse) => warehouse.code === "WH-PACK" && warehouse.isActive);
   const usableInjectionRequests = injectionMaterialRequests.filter((row) => ["delivered", "in_use"].includes(row.status) && Number(row.deliveredKg) > Number(row.consumedKg));
   const selectedInjectionRequest = usableInjectionRequests.find((row) => row.id === injectionMaterialRequestId);
@@ -2038,9 +2040,6 @@ function WarehouseView({ currentUser, users, warehouses, items, catalogItems, mo
   const accessUserIds = new Set(accessRowsForWarehouse.map((access) => access.userId));
   const accessMemberCount = accessRowsForWarehouse.length + (selectedAccessWarehouse?.keeperUserId && !accessUserIds.has(selectedAccessWarehouse.keeperUserId) ? 1 : 0);
   const selectableAccessUsers = users.filter((person) => Boolean(person.isActive) && (person.id === accessUserId || !accessUserIds.has(person.id)));
-  const selectedWarehouse = activeWarehouses.find((warehouse) => warehouse.id === selectedWarehouseId) || null;
-  const selectedWarehouseAccess = permissions.access?.find((access) => access.warehouseId === selectedWarehouseId);
-  const canRecordSelectedWarehouse = Boolean(permissions.canManage || selectedWarehouse?.keeperUserId === currentUser.id || selectedWarehouseAccess?.canRecord || selectedWarehouseAccess?.canEdit);
   const accessLevelLabel = (access: WarehouseAccess) => access.canApprove ? "ثبت و تأیید" : access.canEdit ? "ثبت و ویرایش" : access.canRecord ? "ثبت گردش" : "مشاهده";
   const applyResponse = (data: { warehouses?: Warehouse[]; items?: InventoryItem[]; catalogItems?: InventoryCatalogItem[]; movements?: InventoryMovement[]; accesses?: WarehouseAccess[] }) => onChanged(data);
 
@@ -2170,7 +2169,7 @@ function WarehouseView({ currentUser, users, warehouses, items, catalogItems, mo
     };
   });
   const invalidImportRows = parsedImportRows.filter((row) => row.itemName && (!row.quantityText || !Number.isFinite(row.quantity) || row.quantity < 0));
-  const normalizedImportRows = parsedImportRows.filter((row) => row.itemName && row.quantityText && Number.isFinite(row.quantity) && row.quantity >= 0).map(({ quantityText: _quantityText, ...row }) => row);
+  const normalizedImportRows = parsedImportRows.filter((row) => row.itemName && row.quantityText && Number.isFinite(row.quantity) && row.quantity >= 0).map((sourceRow) => { const { quantityText, ...row } = sourceRow; void quantityText; return row; });
   const normalizedStockQuery = stockQuery.trim().toLocaleLowerCase("fa-IR");
   const visibleStockItems = items.filter((item) => (stockWarehouseId === "all" || item.warehouseId === stockWarehouseId) && (!normalizedStockQuery || [item.itemName, item.barcode, item.lotNumber, item.supplier, catalogItems.find((row) => row.id === item.catalogItemId)?.code || ""].some((value) => value.toLocaleLowerCase("fa-IR").includes(normalizedStockQuery))));
   const stockSummaryRows = Array.from(visibleStockItems.reduce((groups, item) => {
@@ -2520,7 +2519,7 @@ function PurchaseView({ currentUser, warehouses, requests: allRequests, history,
   const saveEdit = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); if (!editingRequest) return; setSaving(true); setError(""); const form = new FormData(event.currentTarget); const items = editRows.filter((row) => row.itemName && Number(row.quantity) > 0); try { const response = await fetch("/api/purchase-requests", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "edit-request", id: editingRequest.id, priority: form.get("priority"), notes: form.get("notes"), editComment: form.get("editComment"), items }) }); const data = await response.json() as { error?: string }; if (!response.ok) throw new Error(data.error || "ویرایش درخواست انجام نشد."); setEditingRequest(null); await onChanged(); } catch (e) { setError(e instanceof Error ? e.message : "ویرایش درخواست انجام نشد."); } finally { setSaving(false); } };
   // Kept only for compatibility with the older, unreachable form markup below;
   // the public interface no longer exposes SMS test controls.
-  const testPurchaseSms = async (_recipient: "manager" | "buyer") => { setSmsTesting(false); };
+  const testPurchaseSms = async (recipient: "manager" | "buyer") => { void recipient; setSmsTesting(false); };
   const historyLabels: Record<string, string> = { create: "ثبت درخواست", edit: "ویرایش درخواست", approve: "تأیید درخواست", reject: "رد درخواست", sms_manager: "اطلاع به مدیر", sms_buyer: "اطلاع به مسئول خرید", "mark-purchased": "ثبت انجام خرید", "mark-received": "تحویل به انبار" };
   const readableHistory = (entry: PurchaseHistory) => historyLabels[entry.action] || "ثبت گردش";
   const historyDetail = (entry: PurchaseHistory) => entry.action === "edit" && entry.comment ? entry.comment : "—";
@@ -2576,7 +2575,7 @@ function UserAdminView({ users, currentUser, onChanged, onSessionChanged }: { us
     {error && <div className="form-error">{error}</div>}{message && <div className="notice"><div className="pulse" /><span>{message}</span></div>}
     {adminTab === "roles" && <article className="panel role-access-panel"><div className="panel-head"><div><h3>تعریف نقش و سطح دسترسی</h3><p>مانند ساختار انبارآنلاین، نقش جدید بسازید؛ سرتیتر هر گروه همه زیرمنوها را انتخاب می‌کند و هر زیرمنو نیز مستقل قابل تنظیم است.</p></div><div className="role-access-tools"><label className="role-picker">نقش<select value={selectedRole} onChange={(event) => setSelectedRole(event.target.value)}>{roles.map((role) => <option key={role}>{role}</option>)}</select></label><label>نقش جدید<span className="inline-role-create"><input value={newRoleName} onChange={(event) => setNewRoleName(event.target.value)} placeholder="مثلاً مسئول فنی" /><button type="button" className="secondary" disabled={saving || !newRoleName.trim()} onClick={() => void createRole()}>＋ ثبت نقش جدید</button></span></label></div></div>
       <div className="permission-legend"><span>منو / زیرمنو</span><span>مشاهده</span><span>ثبت</span><span>ویرایش</span><span>تأیید</span></div>
-      {navGroups.map((group) => { const groupItems = navItems.filter((item) => item.group === group); const allChecked = groupItems.every((item) => Boolean(rolePermissions.find((permission) => permission.viewId === item.id)?.canView)); return <div className="permission-group" key={group}><div className="permission-group-head"><label><input type="checkbox" checked={allChecked} onChange={(event) => toggleGroup(group, event.target.checked)} /> <b>{group}</b></label><small>انتخاب همه زیرمنوها</small></div>{groupItems.map((item) => { const permission = rolePermissions.find((row) => row.viewId === item.id)!; return <div className="permission-row" key={item.id}><span>{item.icon} {item.label}</span>{(["canView", "canRecord", "canEdit", "canApprove"] as const).map((field) => <label key={field}><input type="checkbox" checked={Boolean(permission[field])} disabled={selectedRole.includes("مدیر تولید") && field === "canView" && (item.id === "dashboard" || item.id === "admin")} onChange={(event) => setPermission(item.id, field, event.target.checked)} /></label>)}</div>; })}</div>; })}
+      {navGroups.map((group) => { const groupItems = navItems.filter((item) => item.group === group); const allChecked = groupItems.every((item) => Boolean(rolePermissions.find((permission) => permission.viewId === item.id)?.canView)); const fieldLabels = { canView: "مشاهده", canRecord: "ثبت", canEdit: "ویرایش", canApprove: "تأیید" }; return <div className="permission-group" key={group}><div className="permission-group-head"><label><input type="checkbox" checked={allChecked} onChange={(event) => toggleGroup(group, event.target.checked)} /> <b>{group}</b></label><small>انتخاب همه زیرمنوها</small></div>{groupItems.map((item) => { const permission = rolePermissions.find((row) => row.viewId === item.id)!; return <div className="permission-row" key={item.id}><span>{item.icon} {item.label}</span>{(["canView", "canRecord", "canEdit", "canApprove"] as const).map((field) => <label key={field} title={`${fieldLabels[field]} ${item.label}`}><span className="sr-only">{fieldLabels[field]} {item.label}</span><input type="checkbox" checked={Boolean(permission[field])} disabled={selectedRole.includes("مدیر تولید") && field === "canView" && (item.id === "dashboard" || item.id === "admin")} onChange={(event) => setPermission(item.id, field, event.target.checked)} /></label>)}</div>; })}</div>; })}
       <div className="form-actions"><button type="button" className="primary" disabled={saving || !selectedRole} onClick={() => void savePermissions()}>{saving ? "در حال ذخیره…" : "ذخیره سطح دسترسی نقش"}</button></div></article>}
     {adminTab === "users" && <><form key={selected?.id || "new-user"} className="panel user-admin-form" onSubmit={submit}><div className="panel-head"><div><h3>{selected ? `ویرایش ${selected.displayName}` : "تعریف کاربر جدید"}</h3><p>برای کاربر جدید PIN اولیه الزامی است و کاربر در اولین ورود باید آن را تغییر دهد.</p></div></div><div className="fields four"><label>نام و نام خانوادگی<input name="displayName" defaultValue={selected?.displayName || ""} required /></label><label>نام کاربری انگلیسی<input name="username" defaultValue={selected?.username || ""} required /></label><label>نقش<select name="roleTitle" defaultValue={selected?.roleTitle || "کارمند اداری"}>{(roles.length ? roles : ["مدیر تولید", "سرپرست تولید", "سرپرست تزریق", "سرپرست QC", "مسئول QC", "سرپرست انبارها", "مسئول انبار کلین‌روم", "مسئول واحد بسته‌بندی", "کمک‌سرپرست تولید", "کارمند اداری"]).map((role) => <option key={role}>{role}</option>)}</select></label><label>PIN جدید<input name="newPin" type="password" minLength={6} required={!selected} placeholder={selected ? "بدون تغییر" : "حداقل ۶ رقم"} /></label></div><div className="fields two"><label>ایمیل<input name="email" type="email" defaultValue={selected?.email || ""} /></label><label><span>وضعیت حساب</span><span className="checkbox-line"><input name="isActive" type="checkbox" defaultChecked={selected ? Boolean(selected.isActive) : true} /> فعال</span></label></div><div className="form-actions"><button className="primary" disabled={saving}>{saving ? "در حال ذخیره…" : "ذخیره کاربر"}</button></div></form><article className="panel table-panel"><div className="panel-head"><div><h3>فهرست کاربران</h3><p>برای ویرایش، روی دکمه همان ردیف بزنید.</p></div></div><div className="responsive-table"><table><thead><tr><th>نام</th><th>نام کاربری</th><th>نقش</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>{users.map((user) => <tr key={user.id}><td><b>{user.displayName}</b></td><td>{user.username}</td><td>{user.roleTitle}</td><td><span className={`status ${user.isActive ? "done" : "pending"}`}>{user.isActive ? "فعال" : "غیرفعال"}</span></td><td><button type="button" className="row-edit" onClick={() => { setSelected(user); setError(""); }}>ویرایش</button></td></tr>)}</tbody></table></div></article></>}
   </section>;
@@ -3091,6 +3090,7 @@ function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<void> }) {
   </section>;
 }
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- retained temporarily while management reports use the replacement view
 function ReportsView({ records, plans, workflowRecords, items, movements, purchaseRequests, corrections, currentUser, onPlansChanged }: { records: ModuleRecord[]; plans: ProductionPlanRecord[]; workflowRecords: WorkflowRecord[]; items: InventoryItem[]; movements: InventoryMovement[]; purchaseRequests: PurchaseRequest[]; corrections: FormCorrection[]; currentUser: FactoryUser; onPlansChanged: () => Promise<void> }) {
   const { openDialog, dialogNode } = useActionDialog();
   const [reportProduct, setReportProduct] = useState("");
@@ -3271,7 +3271,6 @@ function PayrollView({ initialTab = "payroll" }: { initialTab?: "payroll" | "att
   const { active: activeDefinitions } = useMasterDefinitions();
   const personnelDepartments = activeDefinitions("department").map((row) => row.name);
   const personnelJobTitles = activeDefinitions("job_title").map((row) => row.name);
-  const maritalStatuses = activeDefinitions("marital_status").map((row) => row.name);
   const [tab, setTab] = useState(initialTab);
   const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
   const [shifts, setShifts] = useState<WorkShift[]>([]);
@@ -3474,140 +3473,6 @@ function BackupRestoreView() {
   </section>;
 }
 
-function ChatView({ currentUser, users, initialMode }: { currentUser: FactoryUser; users: FactoryUser[]; initialMode: ChatMode }) {
-  const { openDialog, dialogNode } = useActionDialog();
-  const [mode, setMode] = useState<ChatMode>(initialMode);
-  const [conversations, setConversations] = useState<ChatConversation[]>([]);
-  const [availableUsers, setAvailableUsers] = useState<FactoryUser[]>(users);
-  const [selectedId, setSelectedId] = useState("");
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [draft, setDraft] = useState("");
-  const [search, setSearch] = useState("");
-  const [showCreate, setShowCreate] = useState(false);
-  const [spaceTitle, setSpaceTitle] = useState("");
-  const [spaceDescription, setSpaceDescription] = useState("");
-  const [selectedMembers, setSelectedMembers] = useState<string[]>([]);
-  const [error, setError] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [uploadingAttachment, setUploadingAttachment] = useState(false);
-  const [attachment, setAttachment] = useState<{ name: string; type: string; data: string } | null>(null);
-  const attachmentInputRef = useRef<HTMLInputElement>(null);
-  const labels: Record<ChatMode, string> = { direct: "چت شخصی", group: "گروه‌ها", channel: "کانال‌ها" };
-  const filtered = conversations.filter((item) => item.type === mode && (!search.trim() || conversationTitle(item).includes(search.trim())));
-  const selected = conversations.find((item) => item.id === selectedId);
-
-  function conversationTitle(item: ChatConversation) {
-    if (item.type !== "direct") return item.title;
-    return item.members.find((member) => member.userId !== currentUser.id)?.displayName || "گفت‌وگوی شخصی";
-  }
-  function conversationAvatarKey(item: ChatConversation) {
-    if (item.type !== "direct") return undefined;
-    return item.members.find((member) => member.userId !== currentUser.id)?.avatarKey;
-  }
-  function directLastSeen(item: ChatConversation) {
-    const person = item.members.find((member) => member.userId !== currentUser.id);
-    if (!person?.lastSeenAt) return "آخرین بازدید ثبت نشده";
-    const seenAt = new Date(person.lastSeenAt.includes("T") ? person.lastSeenAt : `${person.lastSeenAt.replace(" ", "T")}Z`);
-    const minutes = Math.max(0, Math.floor((Date.now() - seenAt.getTime()) / 60000));
-    if (minutes < 2) return "آنلاین";
-    if (minutes < 60) return `${formatNumber(minutes)} دقیقه پیش اینجا بود`;
-    if (minutes < 1440) return `${formatNumber(Math.floor(minutes / 60))} ساعت پیش اینجا بود`;
-    return `آخرین بازدید: ${normalizeJalaliDate(person.lastSeenAt)}`;
-  }
-
-  const loadList = useCallback(async () => {
-    const response = await fetch("/api/chat", { cache: "no-store" });
-    const data = await response.json() as { conversations?: ChatConversation[]; users?: FactoryUser[]; error?: string };
-    if (!response.ok) { setError(data.error || "دریافت گفت‌وگوها انجام نشد."); return; }
-    setConversations(data.conversations || []);
-    setAvailableUsers(data.users || users);
-  }, [users]);
-
-  const loadMessages = useCallback(async (conversationId: string, quiet = false) => {
-    if (!conversationId) { setMessages([]); return; }
-    const response = await fetch(`/api/chat?conversationId=${encodeURIComponent(conversationId)}`, { cache: "no-store" });
-    const data = await response.json() as { messages?: ChatMessage[]; error?: string };
-    if (!response.ok) { if (!quiet) setError(data.error || "دریافت پیام‌ها انجام نشد."); return; }
-    setMessages(data.messages || []);
-    if (!quiet) await loadList();
-  }, [loadList]);
-
-  useEffect(() => { setMode(initialMode); setSelectedId(""); setShowCreate(false); }, [initialMode]);
-  useEffect(() => { void loadList(); }, [loadList]);
-  useEffect(() => {
-    const first = conversations.find((item) => item.type === mode);
-    if (!conversations.some((item) => item.id === selectedId && item.type === mode)) setSelectedId(first?.id || "");
-  }, [conversations, mode, selectedId]);
-  useEffect(() => {
-    if (!selectedId) { setMessages([]); return; }
-    void loadMessages(selectedId);
-    const timer = window.setInterval(() => void loadMessages(selectedId, true), 2500);
-    return () => window.clearInterval(timer);
-  }, [loadMessages, selectedId]);
-  useEffect(() => {
-    const handleEnter = (event: KeyboardEvent) => {
-      const target = event.target as HTMLTextAreaElement | null;
-      if (event.key === "Enter" && !event.shiftKey && target?.closest(".chat-compose")) { event.preventDefault(); target.form?.requestSubmit(); }
-    };
-    document.addEventListener("keydown", handleEnter);
-    return () => document.removeEventListener("keydown", handleEnter);
-  }, []);
-
-  const post = async (body: Record<string, unknown>) => {
-    setSaving(true); setError("");
-    try {
-      const response = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const data = await response.json() as { conversations?: ChatConversation[]; messages?: ChatMessage[]; conversationId?: string; error?: string };
-      if (!response.ok) throw new Error(data.error || "عملیات گفت‌وگو انجام نشد.");
-      if (data.conversations) setConversations(data.conversations);
-      if (data.messages) setMessages(data.messages);
-      if (data.conversationId) setSelectedId(data.conversationId);
-      return true;
-    } catch (postError) { setError(postError instanceof Error ? postError.message : "عملیات گفت‌وگو انجام نشد."); return false; }
-    finally { setSaving(false); }
-  };
-
-  const chooseAttachment = async (file?: File) => {
-    if (!file) return;
-    if (!selectedId) { setError("ابتدا یک گفت‌وگو را انتخاب کنید."); return; }
-    setUploadingAttachment(true); setError("");
-    try { setAttachment(await uploadPrivateAttachment(file, "chat", selectedId)); }
-    catch (uploadError) { setAttachment(null); if (attachmentInputRef.current) attachmentInputRef.current.value = ""; setError(uploadError instanceof Error ? uploadError.message : "بارگذاری فایل انجام نشد."); }
-    finally { setUploadingAttachment(false); }
-  };
-  const send = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault(); if (!selectedId || (!draft.trim() && !attachment)) return;
-    if (await post({ action: "send", conversationId: selectedId, body: draft, attachment })) { setDraft(""); setAttachment(null); if (attachmentInputRef.current) attachmentInputRef.current.value = ""; await loadMessages(selectedId, true); }
-  };
-  const createDirect = async (userId: string) => {
-    if (!userId) return; if (await post({ action: "create-direct", otherUserId: userId })) setShowCreate(false);
-  };
-  const createSpace = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (await post({ action: "create-space", type: mode, title: spaceTitle, description: spaceDescription, memberUserIds: selectedMembers })) {
-      setSpaceTitle(""); setSpaceDescription(""); setSelectedMembers([]); setShowCreate(false);
-    }
-  };
-  const editMessage = async (message: ChatMessage) => {
-    const values = await openDialog({ title: "ویرایش پیام", description: "زمان و نام ویرایش‌کننده در سابقه پیام حفظ می‌شود.", confirmLabel: "ذخیره ویرایش", fields: [{ name: "body", label: "متن پیام", type: "textarea", value: message.body, required: true }] });
-    if (!values?.body.trim()) return;
-    await post({ action: "edit-message", conversationId: selectedId, messageId: message.id, body: values.body });
-  };
-  const deleteMessage = async (message: ChatMessage) => {
-    const confirmed = await openDialog({ title: "حذف پیام", description: "متن پیام از گفت‌وگو حذف می‌شود؛ نام کاربر و زمان حذف در سابقه می‌ماند.", confirmLabel: "حذف پیام", tone: "danger" });
-    if (!confirmed) return;
-    await post({ action: "delete-message", conversationId: selectedId, messageId: message.id });
-  };
-
-  return <section className="chat-page"><div className="welcome-row compact"><div><p className="eyebrow">ارتباطات داخلی کارخانه</p><h1>گفت‌وگوی سازمانی</h1><p className="muted">پیام شخصی، هماهنگی گروهی و اطلاع‌رسانی کانال‌ها در یک فضای متمرکز و قابل‌کنترل.</p></div><button type="button" className="primary" onClick={() => setShowCreate((value) => !value)}>＋ {mode === "direct" ? "گفت‌وگوی جدید" : mode === "group" ? "گروه جدید" : "کانال جدید"}</button></div>
-    <div className="chat-mode-tabs">{(["direct", "group", "channel"] as ChatMode[]).map((item) => <button type="button" className={mode === item ? "active" : ""} key={item} onClick={() => { setMode(item); setShowCreate(false); }}>{labels[item]}<small>{formatNumber(conversations.filter((conversation) => conversation.type === item).length)}</small></button>)}</div>
-    {showCreate && <article className="panel chat-create-panel">{mode === "direct" ? <div className="fields two"><label>انتخاب همکار<select defaultValue="" onChange={(event) => void createDirect(event.target.value)}><option value="">نام همکار را انتخاب کنید</option>{availableUsers.filter((user) => user.id !== currentUser.id).map((user) => <option value={user.id} key={user.id}>{user.displayName} · {user.roleTitle}</option>)}</select></label><div className="chat-create-help"><b>چت شخصی</b><span>اگر قبلاً گفت‌وگویی وجود داشته باشد، همان سابقه باز می‌شود.</span></div></div> : <form onSubmit={createSpace}><div className="fields two"><label>نام {mode === "group" ? "گروه" : "کانال"}<input value={spaceTitle} onChange={(event) => setSpaceTitle(event.target.value)} required /></label><label>توضیحات<input value={spaceDescription} onChange={(event) => setSpaceDescription(event.target.value)} /></label></div><div className="chat-member-picker"><b>اعضا</b>{availableUsers.filter((user) => user.id !== currentUser.id).map((user) => <label key={user.id}><input type="checkbox" checked={selectedMembers.includes(user.id)} onChange={(event) => setSelectedMembers((current) => event.target.checked ? [...current, user.id] : current.filter((id) => id !== user.id))} /><span>{user.displayName}<small>{user.roleTitle}</small></span></label>)}</div><div className="form-actions"><button className="primary" disabled={saving}>ساخت {mode === "group" ? "گروه" : "کانال"}</button></div></form>}</article>}
-    {error && <div className="form-error">{error}</div>}
-    <div className="chat-layout panel"><aside className="chat-list"><label className="chat-search">جست‌وجو<input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="نام یا عنوان…" /></label><div>{filtered.length ? filtered.map((conversation) => <button type="button" className={selectedId === conversation.id ? "active" : ""} key={conversation.id} onClick={() => setSelectedId(conversation.id)}><UserAvatar name={conversationTitle(conversation)} avatarKey={conversationAvatarKey(conversation)} /><span><b>{conversationTitle(conversation)}</b><small>{conversation.type === "direct" ? directLastSeen(conversation) : conversation.lastSender ? `${conversation.lastSender}: ${conversation.lastMessage || "پیام حذف‌شده"}` : conversation.description || "هنوز پیامی ثبت نشده"}</small></span>{Number(conversation.unreadCount) > 0 && <i>{formatNumber(conversation.unreadCount)}</i>}</button>) : <p className="chat-empty">در این بخش گفت‌وگویی ندارید.</p>}</div></aside>
-      <div className="chat-room">{selected ? <><header><div><UserAvatar name={conversationTitle(selected)} avatarKey={conversationAvatarKey(selected)} large /><span><b>{conversationTitle(selected)}</b><small>{selected.type === "direct" ? directLastSeen(selected) : `${formatNumber(selected.members.length)} عضو · ${selected.type === "channel" ? "کانال اطلاع‌رسانی" : "گروه کاری"}`}</small></span></div></header><div className="chat-messages">{messages.length ? messages.map((message) => { const attachmentHref = message.attachmentData.startsWith("r2:") ? `/api/files?key=${encodeURIComponent(message.attachmentData.slice(3))}` : message.attachmentData; return <div className={`chat-bubble ${message.senderUserId === currentUser.id ? "mine" : ""} ${message.deletedAt ? "deleted" : ""}`} key={message.id}><div><b>{message.senderName}</b><time>{normalizeJalaliDate(message.createdAt)}</time></div><p>{message.deletedAt ? "این پیام حذف شده است." : message.body}</p>{!message.deletedAt && message.attachmentData && <a className="chat-attachment" href={attachmentHref} download={message.attachmentName || "پیوست"}>📎 {message.attachmentName || "دانلود پیوست"}</a>}{message.editedAt && !message.deletedAt && <small>ویرایش‌شده</small>}{message.senderUserId === currentUser.id && !message.deletedAt && <span className="chat-message-actions"><button type="button" onClick={() => void editMessage(message)}>ویرایش</button><button type="button" onClick={() => void deleteMessage(message)}>حذف</button></span>}</div>; }) : <div className="chat-welcome"><b>شروع گفت‌وگو</b><span>اولین پیام را برای این {selected.type === "channel" ? "کانال" : "گفت‌وگو"} ارسال کنید.</span></div>}</div><form className="chat-compose" onSubmit={send}><textarea value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={selected.type === "channel" && !["owner", "admin"].includes(selected.currentRole) ? "این کانال فقط برای مطالعه است." : "پیام خود را بنویسید…"} disabled={selected.type === "channel" && !["owner", "admin"].includes(selected.currentRole)} /><input ref={attachmentInputRef} className="chat-file-input" type="file" onChange={(event) => void chooseAttachment(event.target.files?.[0])} disabled={uploadingAttachment || (selected.type === "channel" && !["owner", "admin"].includes(selected.currentRole))} /><button type="button" className="chat-attachment-button" onClick={() => attachmentInputRef.current?.click()} disabled={uploadingAttachment || (selected.type === "channel" && !["owner", "admin"].includes(selected.currentRole))} title="پیوست فایل تا ۵۰ مگابایت">📎</button>{uploadingAttachment ? <span className="chat-attachment-preview">در حال بارگذاری…</span> : attachment && <span className="chat-attachment-preview">📎 {attachment.name}<button type="button" onClick={() => { setAttachment(null); if (attachmentInputRef.current) attachmentInputRef.current.value = ""; }}>×</button></span>}<button className="primary" disabled={saving || uploadingAttachment || (!draft.trim() && !attachment) || (selected.type === "channel" && !["owner", "admin"].includes(selected.currentRole))}>ارسال</button></form></> : <div className="chat-welcome"><b>{labels[mode]}</b><span>یک گفت‌وگو را انتخاب یا مورد جدید ایجاد کنید.</span></div>}</div>
-    </div>{dialogNode}</section>;
-}
-
 export default function Home() {
   const [loggedIn, setLoggedIn] = useState(false);
   const [sessionResolved, setSessionResolved] = useState(false);
@@ -3663,7 +3528,6 @@ export default function Home() {
   const [inventoryMovements, setInventoryMovements] = useState<InventoryMovement[]>([]);
   const [purchaseRequests, setPurchaseRequests] = useState<PurchaseRequest[]>([]);
   const [purchaseHistory, setPurchaseHistory] = useState<PurchaseHistory[]>([]);
-  const [formCorrections, setFormCorrections] = useState<FormCorrection[]>([]);
   const [warehouseTransfers, setWarehouseTransfers] = useState<WarehouseTransfer[]>([]);
   const [qualityReleases, setQualityReleases] = useState<QualityRelease[]>([]);
   const [packagingSources, setPackagingSources] = useState<PackagingSource[]>([]);
@@ -3779,12 +3643,6 @@ export default function Home() {
     const response = await fetch("/api/purchase-requests", { cache: "no-store" });
     const data = await response.json() as { requests?: PurchaseRequest[]; history?: PurchaseHistory[] };
     if (response.ok) { setPurchaseRequests(data.requests ?? []); setPurchaseHistory(data.history ?? []); }
-  }, []);
-
-  const refreshCorrections = useCallback(async () => {
-    const response = await fetch("/api/form-corrections", { cache: "no-store" });
-    const data = await response.json() as { corrections?: FormCorrection[] };
-    if (response.ok) setFormCorrections(data.corrections ?? []);
   }, []);
 
   const refreshWarehouseTransfers = useCallback(async () => {
@@ -3971,7 +3829,7 @@ export default function Home() {
 
   const content = {
     dashboard: <Dashboard setView={navigateTo} records={records} plans={plans} inventoryItems={inventoryItems} transfers={warehouseTransfers} loading={recordsLoading || plansLoading} canRecordModule={canRecordModule} canReviewPerformance={canReviewPerformance} />,
-    chat: <ChatView key={chatSection} currentUser={currentUser} users={users} initialMode={chatSection} />,
+    chat: <Suspense fallback={<section className="panel section-loading" role="status" aria-live="polite"><span className="section-loading-spinner" /><span><b>در حال بارگذاری گفت‌وگوها…</b><small>اطلاعات این بخش هنگام نیاز دریافت می‌شود.</small></span></section>}><LazyChatView key={chatSection} currentUser={currentUser} users={users} initialMode={chatSection} /></Suspense>,
     ppc: <PpcView plans={plans} orders={productionOrders} injectionPlans={injectionWeeklyPlans} records={workflowRecords} products={catalogProducts} revisions={bomRevisions} lines={bomLines} items={inventoryItems} catalogItems={inventoryCatalogItems} onNavigate={navigateTo} />,
     module: <ModuleForm onSaved={refreshRecords} records={records} currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} bomLines={bomLines} />,
     plan: <ProductionPlan plans={plans} loading={plansLoading} currentUser={currentUser} products={catalogProducts} revisions={bomRevisions} onChanged={refreshPlans} />,

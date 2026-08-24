@@ -32,7 +32,7 @@ export async function GET(request: Request) {
     for (const row of directlyRelated.results) { relatedLots.add(String(row.sourceLot)); relatedLots.add(String(row.finalLot)); }
     const lots = [...relatedLots].filter(Boolean);
     const marks = placeholders(lots);
-    const [plans, releases, movements, dispatches, finishedItems, qcInspections] = await Promise.all([
+    const [plans, releases, , dispatches, finishedItems, qcInspections] = await Promise.all([
       d1.prepare(`SELECT id, plan_code as planCode, product_name as productName, bom_revision_no as bomRevisionNo,
         target_count as targetCount, start_date as startDate, due_date as dueDate, lot_number as lotNumber,
         status, created_by_name as createdByName, created_at as createdAt FROM production_plans

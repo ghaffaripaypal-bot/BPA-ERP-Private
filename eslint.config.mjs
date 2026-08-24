@@ -35,6 +35,12 @@ const eslintConfig = defineConfig([
         version: "detect",
       },
     },
+    rules: {
+      // داده‌های ERP از API و مرورگر همگام می‌شوند؛ این افکت‌ها عمداً state را پس از دریافت داده به‌روزرسانی می‌کنند.
+      "react-hooks/set-state-in-effect": "off",
+      // React Compiler در این پروژه فعال نیست و این قانون برای memoهای دستی فعلی اخطار کاذب می‌دهد.
+      "react-hooks/preserve-manual-memoization": "off",
+    },
   },
 ]);
 
