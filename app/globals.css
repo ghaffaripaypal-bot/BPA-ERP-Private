@@ -559,6 +559,28 @@ textarea:focus {
     min-width: 0;
     width: 100%;
   }
+  .bom-lines-table tbody td {
+    grid-template-columns: minmax(96px, 36%) minmax(0, 1fr);
+  }
+  .bom-lines-table tbody td[data-label="شرح قلم"] b {
+    font-size: 14px;
+    line-height: 1.8;
+  }
+  .bom-lines-table tbody td[data-label="مقدار مصرف"] {
+    color: var(--blue);
+    font-weight: 850;
+  }
+  .bom-lines-table tbody td[data-label="عملیات"] {
+    display: grid !important;
+    grid-template-columns: minmax(96px, 36%) repeat(2, minmax(0, 1fr));
+  }
+  .bom-lines-table tbody td[data-label="عملیات"]::before {
+    width: auto;
+  }
+  .bom-lines-table tbody td[data-label="عملیات"] button {
+    width: 100%;
+    min-height: 42px;
+  }
 }
 @media (max-width: 430px) {
   .role-task-grid {

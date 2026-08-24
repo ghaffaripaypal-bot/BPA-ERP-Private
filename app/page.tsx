@@ -28,7 +28,7 @@ import {
   isDailyLeaveStatus,
 } from "./lib/personnel-identity.mjs";
 
-const APP_VERSION = "0.19.2";
+const APP_VERSION = "0.19.3";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -8167,7 +8167,7 @@ function BomView({
             </div>
           </div>
           <div className="responsive-table">
-            <table>
+            <table className="mobile-card-table bom-lines-table">
               <thead>
                 <tr>
                   <th>گروه</th>
@@ -8186,12 +8186,14 @@ function BomView({
                     );
                     return (
                       <tr key={row.id}>
-                        <td>{row.section}</td>
-                        <td>
+                        <td data-label="گروه">{row.section}</td>
+                        <td data-label="شرح قلم">
                           <b>{row.itemName}</b>
                         </td>
-                        <td>{row.itemCode || "—"}</td>
-                        <td>
+                        <td data-label="کد یکتای کالا / گرید">
+                          {row.itemCode || "—"}
+                        </td>
+                        <td data-label="کالای مرکزی انبار">
                           {isManager ? (
                             <select
                               aria-label={`کالای مرکزی ${row.itemName}`}
@@ -8224,11 +8226,11 @@ function BomView({
                             </span>
                           )}
                         </td>
-                        <td>
+                        <td data-label="مقدار مصرف">
                           {row.quantity} {row.unit}
                         </td>
                         {isManager && (
-                          <td>
+                          <td data-label="عملیات">
                             <button
                               type="button"
                               className="row-edit"

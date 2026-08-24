@@ -865,3 +865,22 @@ test("loads heavy chat UI on demand and keeps long mobile workspaces readable", 
   assert.match(compactCss, /\.section-loading-spinner/);
   assert.match(eslintConfig, /"react-hooks\/set-state-in-effect": "off"/);
 });
+
+test("renders BOM rows as complete labeled cards on mobile", async () => {
+  const [page, css] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
+  ]);
+  assert.match(page, /className="mobile-card-table bom-lines-table"/);
+  for (const label of [
+    "گروه",
+    "شرح قلم",
+    "کد یکتای کالا / گرید",
+    "کالای مرکزی انبار",
+    "مقدار مصرف",
+    "عملیات",
+  ]) {
+    assert.match(page, new RegExp(`data-label="${label}"`));
+  }
+  assert.match(css, /\.bom-lines-table tbody td\[data-label="عملیات"\]/);
+});
