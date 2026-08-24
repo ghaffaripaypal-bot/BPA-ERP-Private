@@ -18,8 +18,14 @@ import {
   authoritativeInjectionMolds,
   modulesForProduct,
 } from "./data/factory-source-data";
+import {
+  commitSelectValue,
+  filterSelectOptions,
+  nextEnabledOptionIndex,
+  normalizeSelectSearch,
+} from "./lib/select-search.mjs";
 
-const APP_VERSION = "0.18.0";
+const APP_VERSION = "0.19.0";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -667,6 +673,47 @@ type AuditEvent = {
   createdAt: string;
 };
 type MaintenanceCount = { table: string; total: number };
+
+const maintenanceTableLabels: Record<string, string> = {
+  module_records: "ثبت آمار ماژول",
+  production_plans: "برنامه‌های ماهانه تولید",
+  production_orders: "برنامه‌های اجرایی تولید",
+  workflow_records: "گردش تولید",
+  cleanroom_material_requests: "درخواست‌های قطعات کلین‌روم",
+  cleanroom_material_request_lines: "ردیف‌های درخواست کلین‌روم",
+  cleanroom_material_request_history: "تاریخچه درخواست کلین‌روم",
+  assembly_consumptions: "مصرف مونتاژ",
+  packaging_batches: "بچ‌های بسته‌بندی",
+  packaging_consumptions: "مصرف بسته‌بندی",
+  sterile_dispatches: "خروج کارخانه",
+  inventory_items: "موجودی ثبت‌شده",
+  inventory_movements: "گردش‌های انبار",
+  stock_reservations: "رزرو موجودی",
+  purchase_requests: "درخواست‌های خرید",
+  purchase_request_history: "تاریخچه درخواست خرید",
+  warehouse_transfers: "انتقال بین انبارها",
+  quality_releases: "آزادسازی‌های کیفیت",
+  qc_inspections: "بازرسی‌های QC",
+  qc_inspection_results: "نتایج بازرسی QC",
+  quality_nonconformities: "عدم انطباق‌ها",
+  quality_nonconformity_history: "تاریخچه عدم انطباق",
+  monthly_closings: "بستن ماه",
+  monthly_closing_history: "تاریخچه بستن ماه",
+  inventory_counts: "انبارگردانی‌ها",
+  inventory_count_lines: "ردیف‌های انبارگردانی",
+  inventory_count_history: "تاریخچه انبارگردانی",
+  user_notifications: "اعلان‌ها",
+  form_corrections: "سوابق اصلاح فرم",
+  injection_weekly_plans: "برنامه‌های تزریق",
+  injection_material_requests: "درخواست مواد تزریق",
+  conversation_messages: "پیام‌های گفت‌وگو",
+  conversation_members: "اعضای گفت‌وگو",
+  conversations: "گفت‌وگوها",
+  attendance_records: "حضور و غیاب",
+  personnel_leaves: "مرخصی‌ها",
+  payroll_entries: "محاسبات حقوق",
+  finance_transactions: "گردش‌های مالی",
+};
 
 type Warehouse = {
   id: string;
@@ -1637,17 +1684,6 @@ function isFullAccessUser(
   );
 }
 
-function normalizeSelectSearch(value: string) {
-  return value
-    .toLocaleLowerCase("fa")
-    .replace(/[يى]/g, "ی")
-    .replace(/ك/g, "ک")
-    .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
-    .replace(/[\u064B-\u065F\u0670]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
 function GlobalSelectSearch() {
   const [target, setTarget] = useState<HTMLSelectElement | null>(null);
   const [query, setQuery] = useState("");
@@ -1705,7 +1741,7 @@ function GlobalSelectSearch() {
       event.stopPropagation();
       setTarget(select);
       setQuery("");
-      setActiveIndex(Math.max(0, select.selectedIndex));
+      setActiveIndex(0);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       const select = shouldEnhance(event.target);
@@ -1713,7 +1749,7 @@ function GlobalSelectSearch() {
       event.preventDefault();
       setTarget(select);
       setQuery("");
-      setActiveIndex(Math.max(0, select.selectedIndex));
+      setActiveIndex(0);
     };
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("keydown", onKeyDown, true);
@@ -1746,32 +1782,27 @@ function GlobalSelectSearch() {
   }, [close, target]);
 
   if (!target) return null;
-  const normalizedQuery = normalizeSelectSearch(query);
-  const options = Array.from(target.options)
+  const rawOptions = Array.from(target.options)
     .map((option) => ({
       value: option.value,
       label: option.text.trim() || "بدون عنوان",
       group: option.parentElement instanceof HTMLOptGroupElement ? option.parentElement.label : "",
       disabled: option.disabled || Boolean(option.parentElement instanceof HTMLOptGroupElement && option.parentElement.disabled),
-    }))
-    .filter((option) => normalizeSelectSearch(`${option.label} ${option.group} ${option.value}`).includes(normalizedQuery));
+    }));
+  const filtered = filterSelectOptions(rawOptions, query, target.value, 100);
+  const options = filtered.matches;
   const fieldLabel =
     target.getAttribute("aria-label") ||
     target.labels?.[0]?.firstChild?.textContent?.trim() ||
     "انتخاب گزینه";
   const choose = (value: string) => {
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(target, value);
-    target.dispatchEvent(new Event("input", { bubbles: true }));
-    target.dispatchEvent(new Event("change", { bubbles: true }));
+    commitSelectValue(target, value);
     close();
   };
   const moveActiveOption = (direction: 1 | -1) => {
     if (!options.length) return;
-    let next = activeIndex;
-    for (let attempt = 0; attempt < options.length; attempt += 1) {
-      next = (next + direction + options.length) % options.length;
-      if (!options[next]?.disabled) break;
-    }
+    const next = nextEnabledOptionIndex(options, activeIndex, direction);
+    if (next < 0) return;
     setActiveIndex(next);
     window.requestAnimationFrame(() =>
       resultRefs.current[next]?.scrollIntoView({ block: "nearest" }),
@@ -1830,7 +1861,14 @@ function GlobalSelectSearch() {
             </button>
           )) : <p>گزینه‌ای با این عبارت پیدا نشد.</p>}
         </div>
-        <footer>{formatNumber(options.length)} گزینه پیدا شد</footer>
+        <footer>
+          <span>{formatNumber(filtered.total)} گزینه پیدا شد</span>
+          {filtered.total > options.length && (
+            <small>
+              برای نتیجه دقیق‌تر عبارت بیشتری بنویسید؛ {formatNumber(options.length)} گزینه اول نمایش داده شده است.
+            </small>
+          )}
+        </footer>
       </section>
     </div>
   );
@@ -26323,6 +26361,32 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
             <b>{cleanupToken ? "آماده" : "نیازمند نسخه ایمنی"}</b>
           </div>
         </div>
+        {cleanupCounts.some((row) => row.total > 0) && (
+          <details className="maintenance-counts">
+            <summary>مشاهده ریز داده‌های باقی‌مانده</summary>
+            <div className="responsive-table">
+              <table>
+                <thead>
+                  <tr>
+                    <th>بخش</th>
+                    <th>تعداد رکورد</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {cleanupCounts
+                    .filter((row) => row.total > 0)
+                    .sort((first, second) => second.total - first.total)
+                    .map((row) => (
+                      <tr key={row.table}>
+                        <td>{maintenanceTableLabels[row.table] || row.table}</td>
+                        <td>{formatNumber(row.total)}</td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        )}
         <div className="row-actions">
           <button
             type="button"

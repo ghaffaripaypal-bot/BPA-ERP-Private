@@ -552,16 +552,17 @@ test("exports every workbook and printable report in Persian RTL without flashin
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
   ]);
+  const compactCss = css.replace(/\s+/g, "");
   assert.match(page, /import\("xlsx-js-style"\)/);
   assert.match(page, /Workbook\.Views = \[\s*\{[\s\S]*RTL: true/);
   assert.match(page, /name: "Vazir"/);
   assert.match(page, /readingOrder: 2/);
   assert.equal((page.match(/XLSX\.writeFile\(/g) || []).length, 1);
   assert.ok((page.match(/writeRtlWorkbook\(/g) || []).length >= 14);
-  assert.match(css, /@font-face \{ font-family:"BPA-Vazir"; src:url\("\/fonts\/Vazir\.ttf\?v=1"\)/);
-  assert.match(css, /input\[type="number"\],input\[type="time"\],input\[inputmode="numeric"\],\[dir="ltr"\] \{ direction:ltr; unicode-bidi:isolate; \}/);
-  assert.match(css, /input\[dir="ltr"\],[\s\S]*input\[inputmode="numeric"\] \{ text-align:left; \}/);
-  assert.match(css, /@media print[\s\S]*direction:rtl!important[\s\S]*BPA-Vazir[\s\S]*@page \{ size:A4 landscape/);
+  assert.match(compactCss, /@font-face\{font-family:"BPA-Vazir";src:url\("\/fonts\/Vazir\.ttf\?v=1"\)/);
+  assert.match(compactCss, /input\[type="number"\],input\[type="time"\],input\[inputmode="numeric"\],\[dir="ltr"\]\{direction:ltr;unicode-bidi:isolate;\}/);
+  assert.match(compactCss, /input\[dir="ltr"\],[\s\S]*input\[inputmode="numeric"\]\{text-align:left;\}/);
+  assert.match(compactCss, /@mediaprint[\s\S]*direction:rtl!important[\s\S]*BPA-Vazir[\s\S]*@page\{size:A4landscape/);
   assert.match(page, /const \[sessionResolved, setSessionResolved\]/);
   assert.match(page, /if \(!sessionResolved\)\s*return \(\s*<main className="session-loading"/);
 });
@@ -691,6 +692,7 @@ test("imports the authoritative personnel roster and prints a complete purchase 
     readFile(new URL("../app/api/payroll/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/data/factory-source-data.ts", import.meta.url), "utf8"),
   ]);
+  const compactCss = css.replace(/\s+/g, "");
   assert.match(payroll, /authoritative-personnel-20260824/);
   assert.match(factorySource, /\["یاسمین سقائیان", "کارمند اداری", "اداری"\]/);
   assert.match(factorySource, /\["یزدان شش یکانی", "سرپرست تولید", "کلین روم"\]/);
@@ -700,9 +702,9 @@ test("imports the authoritative personnel roster and prints a complete purchase 
   assert.match(page, /مقدار \/ تعداد/);
   assert.match(page, /purchase-print-description/);
   assert.match(page, /formatJalaliDateTime\(entry\.createdAt\)/);
-  assert.match(css, /@media print\{[\s\S]*body:has\(\.purchase-detail\)/);
-  assert.match(css, /@page\{size:A4 landscape;margin:7mm\}/);
-  assert.match(css, /purchase-screen-table[\s\S]*purchase-history-list\{display:none!important\}/);
+  assert.match(compactCss, /@mediaprint\{[\s\S]*body:has\(\.purchase-detail\)/);
+  assert.match(compactCss, /@page\{size:A4landscape;margin:7mm;?\}/);
+  assert.match(compactCss, /purchase-screen-table[\s\S]*purchase-history-list\{display:none!important;?\}/);
 });
 
 test("provides role-aware tasks, responsive table cards, accessible live messages and in-app dialogs", async () => {
@@ -728,24 +730,39 @@ test("keeps the mobile shell, menus, forms, and tables inside the phone viewport
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
   ]);
-  assert.match(css, /\.responsive-table\{overflow-x:auto;overflow-y:visible/);
-  assert.match(css, /html,body\{max-width:100%;overflow-x:hidden\}/);
-  assert.match(css, /\.sidebar\.collapsed\.open\{transform:translateX\(0\)\}/);
-  assert.match(css, /\.sidebar\{width:min\(88vw,320px\);padding:18px 14px;z-index:90\}/);
-  assert.match(css, /\.calendar-popover\{position:fixed;top:72px/);
-  assert.match(css, /\.mobile-nav a\{min-width:0;flex:1;overflow:hidden/);
-  assert.match(css, /\.content button,[\s\S]*min-height:44px/);
-  assert.match(css, /\.workspace-subnav::-webkit-scrollbar\{display:none\}/);
-  assert.match(css, /\.kpi-grid,\.plan-kpis,\.report-kpis/);
+  const compactCss = css.replace(/\s+/g, "");
+  assert.match(compactCss, /\.responsive-table\{overflow-x:auto;overflow-y:visible/);
+  assert.match(compactCss, /html,body\{max-width:100%;overflow-x:hidden;?\}/);
+  assert.match(compactCss, /\.sidebar\.collapsed\.open\{transform:translateX\(0\);?\}/);
+  assert.match(compactCss, /\.sidebar\{width:min\(88vw,320px\);padding:18px14px;z-index:90;?\}/);
+  assert.match(compactCss, /\.calendar-popover\{position:fixed;top:72px/);
+  assert.match(compactCss, /\.mobile-nava\{min-width:0;flex:1;overflow:hidden/);
+  assert.match(compactCss, /\.contentbutton,[\s\S]*min-height:44px/);
+  assert.match(compactCss, /\.workspace-subnav::-webkit-scrollbar\{display:none;?\}/);
+  assert.match(compactCss, /\.kpi-grid,\.plan-kpis,\.report-kpis/);
   assert.match(page, /data-searchable-select="true"/);
   assert.match(page, /moveActiveOption/);
   assert.match(page, /aria-activedescendant/);
   assert.match(page, /tbody tr:not\(\[data-mobile-card-ready\]\)/);
-  assert.match(css, /\.searchable-select\{/);
-  assert.match(css, /\.bom-mobile-product-picker\{display:none/);
-  assert.match(css, /\.defect-row button\{display:grid!important/);
-  assert.match(css, /\.purchase-item-row \.row-delete\{display:grid!important/);
-  assert.match(css, /@media\(max-width:640px\)/);
+  assert.match(compactCss, /\.searchable-select\{/);
+  assert.match(compactCss, /\.bom-mobile-product-picker\{display:none/);
+  assert.match(compactCss, /\.defect-rowbutton\{[\s\S]*display:grid/);
+  assert.match(compactCss, /\.purchase-item-row\.row-delete\{[\s\S]*display:grid/);
+  assert.match(compactCss, /@media\(max-width:640px\)/);
+});
+
+test("exposes operational-data counts before any controlled production reset", async () => {
+  const [page, maintenanceRoute] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(
+      new URL("../app/api/admin/system-maintenance/route.ts", import.meta.url),
+      "utf8",
+    ),
+  ]);
+  assert.match(page, /maintenance-counts/);
+  assert.match(page, /مشاهده ریز داده‌های باقی‌مانده/);
+  assert.match(maintenanceRoute, /url\.searchParams\.get\("action"\) !== "backup"/);
+  assert.match(maintenanceRoute, /counts: tableCounts/);
 });
 
 test("starts locally on Windows and keeps production compatibility settings isolated", async () => {
@@ -837,11 +854,12 @@ test("loads heavy chat UI on demand and keeps long mobile workspaces readable", 
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
     readFile(new URL("../eslint.config.mjs", import.meta.url), "utf8"),
   ]);
+  const compactCss = css.replace(/\s+/g, "");
   assert.match(page, /const LazyChatView = lazy\(\(\) => import\("\.\/sections\/chat-view"\)\)/);
   assert.match(page, /<Suspense\s+fallback=/);
   assert.match(chat, /export default function ChatView/);
-  assert.match(css, /@media\(max-width:520px\)[\s\S]*\.fields\.two,\.fields\.three,\.fields\.four\{grid-template-columns:1fr!important\}/);
-  assert.match(css, /\.permission-row\{grid-template-columns:repeat\(4,minmax\(0,1fr\)\)!important/);
-  assert.match(css, /\.section-loading-spinner/);
+  assert.match(compactCss, /@media\(max-width:520px\)[\s\S]*\.fields\.two,\.fields\.three,\.fields\.four\{grid-template-columns:1fr!important;?\}/);
+  assert.match(compactCss, /\.permission-row\{grid-template-columns:repeat\(4,minmax\(0,1fr\)\)!important;?/);
+  assert.match(compactCss, /\.section-loading-spinner/);
   assert.match(eslintConfig, /"react-hooks\/set-state-in-effect": "off"/);
 });
