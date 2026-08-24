@@ -25,6 +25,14 @@ type ActionDialogOptions = {
 const formatNumber = (value: number) => new Intl.NumberFormat("fa-IR").format(value || 0);
 const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
 
+async function chatResponse<T>(response: Response): Promise<T & { error?: string }> {
+  try {
+    return await response.json() as T & { error?: string };
+  } catch {
+    return { error: response.ok ? "پاسخ گفت‌وگو قابل خواندن نیست." : "سرویس گفت‌وگو موقتاً پاسخ نمی‌دهد." } as T & { error?: string };
+  }
+}
+
 function normalizeJalaliDate(value: string) {
   if (!value) return "—";
   const date = new Date(value.includes("T") ? value : `${value.replace(" ", "T")}Z`);
@@ -110,6 +118,7 @@ export default function ChatView({ currentUser, users, initialMode }: { currentU
   const [draft, setDraft] = useState("");
   const [search, setSearch] = useState("");
   const [showCreate, setShowCreate] = useState(false);
+  const [directSearch, setDirectSearch] = useState("");
   const [spaceTitle, setSpaceTitle] = useState("");
   const [spaceDescription, setSpaceDescription] = useState("");
   const [selectedMembers, setSelectedMembers] = useState<string[]>([]);
@@ -121,6 +130,10 @@ export default function ChatView({ currentUser, users, initialMode }: { currentU
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const labels: Record<ChatMode, string> = { direct: "چت شخصی", group: "گروه‌ها", channel: "کانال‌ها" };
   const filtered = conversations.filter((item) => item.type === mode && (!search.trim() || conversationTitle(item).includes(search.trim())));
+  const normalizedDirectSearch = directSearch.trim().replace(/\s+/g, " ").toLocaleLowerCase("fa-IR");
+  const directCandidates = availableUsers.filter((user) => user.id !== currentUser.id && (
+    !normalizedDirectSearch || `${user.displayName} ${user.roleTitle}`.toLocaleLowerCase("fa-IR").includes(normalizedDirectSearch)
+  ));
   const selected = conversations.find((item) => item.id === selectedId);
 
   function conversationTitle(item: ChatConversation) {
@@ -144,7 +157,7 @@ export default function ChatView({ currentUser, users, initialMode }: { currentU
 
   const loadList = useCallback(async () => {
     const response = await fetch("/api/chat", { cache: "no-store" });
-    const data = await response.json() as { conversations?: ChatConversation[]; users?: FactoryUser[]; error?: string };
+    const data = await chatResponse<{ conversations?: ChatConversation[]; users?: FactoryUser[] }>(response);
     if (!response.ok) { setError(data.error || "دریافت گفت‌وگوها انجام نشد."); return; }
     setConversations(data.conversations || []);
     setAvailableUsers(data.users || users);
@@ -160,7 +173,7 @@ export default function ChatView({ currentUser, users, initialMode }: { currentU
   const loadMessages = useCallback(async (conversationId: string, quiet = false) => {
     if (!conversationId) { setMessages([]); return; }
     const response = await fetch(`/api/chat?conversationId=${encodeURIComponent(conversationId)}`, { cache: "no-store" });
-    const data = await response.json() as { messages?: ChatMessage[]; error?: string };
+    const data = await chatResponse<{ messages?: ChatMessage[] }>(response);
     if (!response.ok) { if (!quiet) setError(data.error || "دریافت پیام‌ها انجام نشد."); return; }
     setMessages(data.messages || []);
     if (!quiet) await loadList();
@@ -175,7 +188,7 @@ export default function ChatView({ currentUser, users, initialMode }: { currentU
   useEffect(() => {
     if (!selectedId) { setMessages([]); return; }
     void loadMessages(selectedId);
-    const timer = window.setInterval(() => void loadMessages(selectedId, true), 2500);
+    const timer = window.setInterval(() => void loadMessages(selectedId, true), 5000);
     return () => window.clearInterval(timer);
   }, [loadMessages, selectedId]);
   useEffect(() => {
@@ -191,7 +204,7 @@ export default function ChatView({ currentUser, users, initialMode }: { currentU
     setSaving(true); setError("");
     try {
       const response = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const data = await response.json() as { conversations?: ChatConversation[]; messages?: ChatMessage[]; conversationId?: string; error?: string };
+      const data = await chatResponse<{ conversations?: ChatConversation[]; messages?: ChatMessage[]; conversationId?: string }>(response);
       if (!response.ok) throw new Error(data.error || "عملیات گفت‌وگو انجام نشد.");
       if (data.conversations) setConversations(data.conversations);
       if (data.messages) setMessages(data.messages);
@@ -214,7 +227,11 @@ export default function ChatView({ currentUser, users, initialMode }: { currentU
     if (await post({ action: "send", conversationId: selectedId, body: draft, attachment })) { setDraft(""); setAttachment(null); if (attachmentInputRef.current) attachmentInputRef.current.value = ""; await loadMessages(selectedId, true); }
   };
   const createDirect = async (userId: string) => {
-    if (!userId) return; if (await post({ action: "create-direct", otherUserId: userId })) setShowCreate(false);
+    if (!userId) return;
+    if (await post({ action: "create-direct", otherUserId: userId })) {
+      setDirectSearch("");
+      setShowCreate(false);
+    }
   };
   const createSpace = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -235,10 +252,9 @@ export default function ChatView({ currentUser, users, initialMode }: { currentU
 
   return <section className="chat-page"><div className="welcome-row compact"><div><p className="eyebrow">ارتباطات داخلی کارخانه</p><h1>گفت‌وگوی سازمانی</h1><p className="muted">پیام شخصی، هماهنگی گروهی و اطلاع‌رسانی کانال‌ها در یک فضای متمرکز و قابل‌کنترل.</p></div><button type="button" className="primary" onClick={() => setShowCreate((value) => !value)}>＋ {mode === "direct" ? "گفت‌وگوی جدید" : mode === "group" ? "گروه جدید" : "کانال جدید"}</button></div>
     <div className="chat-mode-tabs">{(["direct", "group", "channel"] as ChatMode[]).map((item) => <button type="button" className={mode === item ? "active" : ""} key={item} onClick={() => { setMode(item); setShowCreate(false); }}>{labels[item]}<small>{formatNumber(conversations.filter((conversation) => conversation.type === item).length)}</small></button>)}</div>
-    {showCreate && <article className="panel chat-create-panel">{mode === "direct" ? <div className="fields two"><label>انتخاب همکار<select defaultValue="" onChange={(event) => void createDirect(event.target.value)}><option value="">نام همکار را انتخاب کنید</option>{availableUsers.filter((user) => user.id !== currentUser.id).map((user) => <option value={user.id} key={user.id}>{user.displayName} · {user.roleTitle}</option>)}</select></label><div className="chat-create-help"><b>چت شخصی</b><span>اگر قبلاً گفت‌وگویی وجود داشته باشد، همان سابقه باز می‌شود.</span></div></div> : <form onSubmit={createSpace}><div className="fields two"><label>نام {mode === "group" ? "گروه" : "کانال"}<input value={spaceTitle} onChange={(event) => setSpaceTitle(event.target.value)} required /></label><label>توضیحات<input value={spaceDescription} onChange={(event) => setSpaceDescription(event.target.value)} /></label></div><div className="chat-member-picker"><b>اعضا</b>{availableUsers.filter((user) => user.id !== currentUser.id).map((user) => <label key={user.id}><input type="checkbox" checked={selectedMembers.includes(user.id)} onChange={(event) => setSelectedMembers((current) => event.target.checked ? [...current, user.id] : current.filter((id) => id !== user.id))} /><span>{user.displayName}<small>{user.roleTitle}</small></span></label>)}</div><div className="form-actions"><button className="primary" disabled={saving}>ساخت {mode === "group" ? "گروه" : "کانال"}</button></div></form>}</article>}
+    {showCreate && <article className="panel chat-create-panel">{mode === "direct" ? <div className="fields two"><div className="chat-direct-picker"><label>جست‌وجوی همکار<input type="search" value={directSearch} onChange={(event) => setDirectSearch(event.target.value)} placeholder="نام یا سمت همکار…" autoComplete="off" /></label><div className="chat-direct-results" role="listbox" aria-label="نتیجه جست‌وجوی همکار">{directCandidates.length ? directCandidates.map((user) => <button type="button" role="option" aria-selected="false" key={user.id} onClick={() => void createDirect(user.id)} disabled={saving}><UserAvatar name={user.displayName} avatarKey={user.avatarKey} /><span><b>{user.displayName}</b><small>{user.roleTitle}</small></span></button>) : <p>همکاری با این مشخصات پیدا نشد.</p>}</div></div><div className="chat-create-help"><b>چت شخصی</b><span>نام یا سمت همکار را جست‌وجو و انتخاب کنید؛ اگر گفت‌وگویی وجود داشته باشد، همان سابقه باز می‌شود.</span></div></div> : <form onSubmit={createSpace}><div className="fields two"><label>نام {mode === "group" ? "گروه" : "کانال"}<input value={spaceTitle} onChange={(event) => setSpaceTitle(event.target.value)} required /></label><label>توضیحات<input value={spaceDescription} onChange={(event) => setSpaceDescription(event.target.value)} /></label></div><div className="chat-member-picker"><b>اعضا</b>{availableUsers.filter((user) => user.id !== currentUser.id).map((user) => <label key={user.id}><input type="checkbox" checked={selectedMembers.includes(user.id)} onChange={(event) => setSelectedMembers((current) => event.target.checked ? [...current, user.id] : current.filter((id) => id !== user.id))} /><span>{user.displayName}<small>{user.roleTitle}</small></span></label>)}</div><div className="form-actions"><button className="primary" disabled={saving}>ساخت {mode === "group" ? "گروه" : "کانال"}</button></div></form>}</article>}
     {error && <div className="form-error">{error}</div>}
     <div className="chat-layout panel"><aside className="chat-list"><label className="chat-search">جست‌وجو<input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="نام یا عنوان…" /></label><div>{filtered.length ? filtered.map((conversation) => <button type="button" className={selectedId === conversation.id ? "active" : ""} key={conversation.id} onClick={() => setSelectedId(conversation.id)}><UserAvatar name={conversationTitle(conversation)} avatarKey={conversationAvatarKey(conversation)} /><span><b>{conversationTitle(conversation)}</b><small>{conversation.type === "direct" ? directLastSeen(conversation) : conversation.lastSender ? `${conversation.lastSender}: ${conversation.lastMessage || "پیام حذف‌شده"}` : conversation.description || "هنوز پیامی ثبت نشده"}</small></span>{Number(conversation.unreadCount) > 0 && <i>{formatNumber(conversation.unreadCount)}</i>}</button>) : <p className="chat-empty">در این بخش گفت‌وگویی ندارید.</p>}</div></aside>
       <div className="chat-room">{selected ? <><header><div><UserAvatar name={conversationTitle(selected)} avatarKey={conversationAvatarKey(selected)} large /><span><b>{conversationTitle(selected)}</b><small>{selected.type === "direct" ? directLastSeen(selected) : `${formatNumber(selected.members.length)} عضو · ${selected.type === "channel" ? "کانال اطلاع‌رسانی" : "گروه کاری"}`}</small></span></div></header><div className="chat-messages">{messages.length ? messages.map((message) => { const attachmentHref = message.attachmentData.startsWith("r2:") ? `/api/files?key=${encodeURIComponent(message.attachmentData.slice(3))}` : message.attachmentData; return <div className={`chat-bubble ${message.senderUserId === currentUser.id ? "mine" : ""} ${message.deletedAt ? "deleted" : ""}`} key={message.id}><div><b>{message.senderName}</b><time>{normalizeJalaliDate(message.createdAt)}</time></div><p>{message.deletedAt ? "این پیام حذف شده است." : message.body}</p>{!message.deletedAt && message.attachmentData && <a className="chat-attachment" href={attachmentHref} download={message.attachmentName || "پیوست"}>📎 {message.attachmentName || "دانلود پیوست"}</a>}{message.editedAt && !message.deletedAt && <small>ویرایش‌شده</small>}{message.senderUserId === currentUser.id && !message.deletedAt && <span className="chat-message-actions"><button type="button" onClick={() => void editMessage(message)}>ویرایش</button><button type="button" onClick={() => void deleteMessage(message)}>حذف</button></span>}</div>; }) : <div className="chat-welcome"><b>شروع گفت‌وگو</b><span>اولین پیام را برای این {selected.type === "channel" ? "کانال" : "گفت‌وگو"} ارسال کنید.</span></div>}</div><form className="chat-compose" onSubmit={send}><textarea value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={selected.type === "channel" && !["owner", "admin"].includes(selected.currentRole) ? "این کانال فقط برای مطالعه است." : "پیام خود را بنویسید…"} disabled={selected.type === "channel" && !["owner", "admin"].includes(selected.currentRole)} /><input ref={attachmentInputRef} className="chat-file-input" type="file" onChange={(event) => void chooseAttachment(event.target.files?.[0])} disabled={uploadingAttachment || (selected.type === "channel" && !["owner", "admin"].includes(selected.currentRole))} /><button type="button" className="chat-attachment-button" onClick={() => attachmentInputRef.current?.click()} disabled={uploadingAttachment || (selected.type === "channel" && !["owner", "admin"].includes(selected.currentRole))} title="پیوست فایل تا ۵۰ مگابایت">📎</button>{uploadingAttachment ? <span className="chat-attachment-preview">در حال بارگذاری…</span> : attachment && <span className="chat-attachment-preview">📎 {attachment.name}<button type="button" onClick={() => { setAttachment(null); if (attachmentInputRef.current) attachmentInputRef.current.value = ""; }}>×</button></span>}<button className="primary" disabled={saving || uploadingAttachment || (!draft.trim() && !attachment) || (selected.type === "channel" && !["owner", "admin"].includes(selected.currentRole))}>ارسال</button></form></> : <div className="chat-welcome"><b>{labels[mode]}</b><span>یک گفت‌وگو را انتخاب یا مورد جدید ایجاد کنید.</span></div>}</div>
     </div>{dialogNode}</section>;
 }
-

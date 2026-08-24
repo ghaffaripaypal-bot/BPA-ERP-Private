@@ -4,10 +4,13 @@ import { isProductionManager, requireRolePermission, requireSessionUser } from "
 import { storePrivateAttachment } from "../../../db/files";
 
 type ConversationType = "direct" | "group" | "channel";
+let schemaReady: Promise<D1Database> | null = null;
 
 async function ensureSchema() {
-  const d1 = getD1();
-  await d1.batch([
+  if (schemaReady) return schemaReady;
+  schemaReady = (async () => {
+    const d1 = getD1();
+    await d1.batch([
     d1.prepare(`CREATE TABLE IF NOT EXISTS conversations (
       id TEXT PRIMARY KEY NOT NULL, type TEXT NOT NULL, direct_key TEXT NOT NULL DEFAULT '',
       title TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '',
@@ -31,17 +34,22 @@ async function ensureSchema() {
     )`),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_conversation_messages_conversation_created ON conversation_messages(conversation_id, created_at)"),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_conversation_messages_sender ON conversation_messages(sender_user_id, created_at)"),
-  ]);
-  const columns = await d1.prepare("PRAGMA table_info(conversation_messages)").all<{ name: string }>();
-  const existing = new Set(columns.results.map((column) => column.name));
-  const additions = [
-    ["attachment_name", "ALTER TABLE conversation_messages ADD COLUMN attachment_name TEXT NOT NULL DEFAULT ''"],
-    ["attachment_type", "ALTER TABLE conversation_messages ADD COLUMN attachment_type TEXT NOT NULL DEFAULT ''"],
-    ["attachment_data", "ALTER TABLE conversation_messages ADD COLUMN attachment_data TEXT NOT NULL DEFAULT ''"],
-  ] as const;
-  const missing = additions.filter(([name]) => !existing.has(name));
-  if (missing.length) await d1.batch(missing.map(([, sql]) => d1.prepare(sql)));
-  return d1;
+    ]);
+    const columns = await d1.prepare("PRAGMA table_info(conversation_messages)").all<{ name: string }>();
+    const existing = new Set(columns.results.map((column) => column.name));
+    const additions = [
+      ["attachment_name", "ALTER TABLE conversation_messages ADD COLUMN attachment_name TEXT NOT NULL DEFAULT ''"],
+      ["attachment_type", "ALTER TABLE conversation_messages ADD COLUMN attachment_type TEXT NOT NULL DEFAULT ''"],
+      ["attachment_data", "ALTER TABLE conversation_messages ADD COLUMN attachment_data TEXT NOT NULL DEFAULT ''"],
+    ] as const;
+    const missing = additions.filter(([name]) => !existing.has(name));
+    if (missing.length) await d1.batch(missing.map(([, sql]) => d1.prepare(sql)));
+    return d1;
+  })().catch((error) => {
+    schemaReady = null;
+    throw error;
+  });
+  return schemaReady;
 }
 
 async function membership(d1: D1Database, conversationId: string, userId: string) {
@@ -64,7 +72,9 @@ async function listData(d1: D1Database, userId: string) {
     d1.prepare(`SELECT cm.conversation_id as conversationId, cm.user_id as userId, cm.role,
       u.display_name as displayName, u.role_title as roleTitle, u.last_seen_at as lastSeenAt, u.avatar_key as avatarKey
       FROM conversation_members cm JOIN factory_users u ON u.id = cm.user_id
-      WHERE u.is_active = 1 ORDER BY u.display_name`).all(),
+      WHERE u.is_active = 1 AND cm.conversation_id IN
+        (SELECT conversation_id FROM conversation_members WHERE user_id = ?)
+      ORDER BY u.display_name`).bind(userId).all(),
     d1.prepare(`SELECT id, username, display_name as displayName, role_title as roleTitle, avatar_key as avatarKey
       FROM factory_users WHERE is_active = 1 ORDER BY display_name`).all(),
   ]);

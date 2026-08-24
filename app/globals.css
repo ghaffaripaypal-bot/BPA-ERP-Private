@@ -4887,6 +4887,56 @@ tbody tr:hover {
 .chat-create-panel {
   margin-bottom: 14px;
 }
+.chat-direct-picker {
+  min-width: 0;
+}
+.chat-direct-picker > label {
+  display: grid;
+  gap: 7px;
+  font-weight: 800;
+}
+.chat-direct-results {
+  display: grid;
+  gap: 6px;
+  max-height: 250px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin-top: 8px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+}
+.chat-direct-results > button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  border-radius: 11px;
+  padding: 9px 10px;
+  text-align: right;
+  background: #f5f8fb;
+  color: var(--ink);
+}
+.chat-direct-results > button:hover,
+.chat-direct-results > button:focus-visible {
+  background: #e8f2f9;
+  outline: 2px solid #8db9d8;
+}
+.chat-direct-results > button span {
+  display: grid;
+  gap: 2px;
+}
+.chat-direct-results small,
+.chat-direct-results p {
+  color: var(--muted);
+}
+.chat-direct-results p {
+  margin: 0;
+  padding: 14px;
+  text-align: center;
+}
 .chat-create-help {
   display: flex;
   flex-direction: column;

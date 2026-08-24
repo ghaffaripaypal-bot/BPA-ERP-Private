@@ -390,6 +390,8 @@ test("adds durable personal chat, groups, channels, and controlled backup restor
   ]);
   assert.match(page, /گفت‌وگوی سازمانی/); assert.match(page, /پشتیبان‌گیری و بازیابی/);
   for (const label of ["چت شخصی", "گروه‌ها", "کانال‌ها"]) assert.match(chatUi, new RegExp(label));
+  assert.match(chatUi, /chat-direct-results/); assert.match(chatUi, /نام یا سمت همکار/);
+  assert.doesNotMatch(chatUi, /انتخاب همکار<select/); assert.match(chat, /schemaReady/);
   assert.match(chat, /create-direct/); assert.match(chat, /create-space/); assert.match(chat, /edit-message/); assert.match(chat, /delete-message/);
   assert.match(chat, /conversation_members/); assert.match(chat, /target_view.*chat/);
   assert.match(backups, /bpa-backup-v1/); assert.match(backups, /بازیابی BPA/); assert.match(backupEngine, /protectedTables/);
