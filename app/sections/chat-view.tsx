@@ -128,6 +128,7 @@ export default function ChatView({ currentUser, users, initialMode }: { currentU
   const [attachment, setAttachment] = useState<{ name: string; type: string; data: string } | null>(null);
   const [lastSeenClock, setLastSeenClock] = useState(0);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
+  const directSearchScrollY = useRef(0);
   const labels: Record<ChatMode, string> = { direct: "چت شخصی", group: "گروه‌ها", channel: "کانال‌ها" };
   const filtered = conversations.filter((item) => item.type === mode && (!search.trim() || conversationTitle(item).includes(search.trim())));
   const normalizedDirectSearch = directSearch.trim().replace(/\s+/g, " ").toLocaleLowerCase("fa-IR");
@@ -180,6 +181,24 @@ export default function ChatView({ currentUser, users, initialMode }: { currentU
   }, [loadList]);
 
   useEffect(() => { setMode(initialMode); setSelectedId(""); setShowCreate(false); }, [initialMode]);
+  useEffect(() => {
+    if (!showCreate || mode !== "direct") return;
+    const input = document.querySelector<HTMLInputElement>(".chat-direct-picker input");
+    if (!input) return;
+    let restoreTimer = 0;
+    const remember = () => { directSearchScrollY.current = window.scrollY; };
+    const restore = () => {
+      window.clearTimeout(restoreTimer);
+      restoreTimer = window.setTimeout(() => window.scrollTo({ top: directSearchScrollY.current, behavior: "auto" }), 0);
+    };
+    input.addEventListener("pointerdown", remember, { passive: true });
+    input.addEventListener("focus", restore);
+    return () => {
+      window.clearTimeout(restoreTimer);
+      input.removeEventListener("pointerdown", remember);
+      input.removeEventListener("focus", restore);
+    };
+  }, [mode, showCreate]);
   useEffect(() => { void loadList(); }, [loadList]);
   useEffect(() => {
     const first = conversations.find((item) => item.type === mode);
