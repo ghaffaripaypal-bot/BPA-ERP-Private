@@ -64,7 +64,9 @@ async function sendIpPanelPattern(settings: SmsSettings, mobile: string, message
       try {
         const parsed = JSON.parse(responseText) as { data?: { message_outbox_ids?: Array<string | number> }; message_id?: string | number };
         messageId = String(parsed.data?.message_outbox_ids?.[0] || parsed.message_id || "");
-      } catch {}
+      } catch {
+        // A successful provider response may legitimately have no JSON body.
+      }
       return { sent: true, reason: "", provider: attempt.provider, patternCode, messageId };
     }
     lastReason = `pattern_http_${response.status}:${responseText.slice(0, 240)}`;
@@ -110,7 +112,10 @@ export async function sendWorkflowSms(mobile: string, message: string, event: st
   if (!mobile) return { sent: false, reason: "mobile_missing" };
   const patternCode = workflowPattern(settings, event);
   if (patternCode) {
-    return sendWorkflowThroughIranRelay(settings, mobile, patternValue || message, event, patternCode, patternParameters);
+    if (settings.SMS_RELAY_URL && settings.SMS_RELAY_SECRET) {
+      return sendWorkflowThroughIranRelay(settings, mobile, patternValue || message, event, patternCode, patternParameters);
+    }
+    return sendIpPanelPattern(settings, mobile, patternValue || message, patternCode);
   }
   if (!settings.SMS_RELAY_URL || !settings.SMS_RELAY_SECRET) return sendIpPanelWebservice(settings, mobile, message);
   const timestamp = Math.floor(Date.now() / 1000).toString();

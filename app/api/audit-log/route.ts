@@ -1,10 +1,10 @@
 import { ensureAuditSchema } from "../../../db/audit";
-import { isProductionManager, requireSessionUser } from "../../../db/auth";
+import { hasRolePermission, requireSessionUser } from "../../../db/auth";
 
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    if (!isProductionManager(user)) return Response.json({ error: "مشاهده گزارش ممیزی فقط برای مدیر تولید فعال است." }, { status: 403 });
+    if (!await hasRolePermission(user, "reports", "view")) return Response.json({ error: "دسترسی گزارش ممیزی برای نقش شما فعال نیست." }, { status: 403 });
     const d1 = await ensureAuditSchema();
     const url = new URL(request.url);
     const area = String(url.searchParams.get("area") || "").trim();

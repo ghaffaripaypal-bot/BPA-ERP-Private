@@ -61,7 +61,15 @@ export async function storeBackup(files: R2Bucket | undefined, snapshot: BackupS
   const key = `backups/${kind}/${suffix}.json`;
   await files.put(key, JSON.stringify(snapshot), {
     httpMetadata: { contentType: "application/json; charset=utf-8", contentDisposition: `attachment; filename="BPA-ERP-${kind}-${day}.json"` },
-    customMetadata: { system: "BPA ERP", format: snapshot.format, kind, exportedAt: snapshot.exportedAt },
+    customMetadata: {
+      system: "BPA ERP",
+      format: snapshot.format,
+      kind,
+      exportedAt: snapshot.exportedAt,
+      schemaVersion: String(snapshot.schemaVersion),
+      tableCount: String(snapshot.tables.length),
+      recordCount: String(backupRecordCount(snapshot)),
+    },
   });
   return key;
 }
@@ -70,18 +78,30 @@ async function listAll(files: R2Bucket, prefix: string) {
   const objects: R2Object[] = [];
   let cursor: string | undefined;
   do {
-    const page = await files.list({ prefix, cursor });
+    const page = await files.list({ prefix, cursor, include: ["customMetadata"] });
     objects.push(...page.objects);
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
   return objects;
 }
 
-export async function retainLatestDailyBackups(files: R2Bucket, keep = 7) {
-  const objects = (await listAll(files, "backups/daily/")).sort((a, b) => b.uploaded.getTime() - a.uploaded.getTime());
+export async function listStoredBackups(files: R2Bucket) {
+  const objects = [
+    ...(await listAll(files, "backups/daily/")),
+    ...(await listAll(files, "backups/manual/")),
+  ];
+  return objects.sort((a, b) => b.uploaded.getTime() - a.uploaded.getTime());
+}
+
+export async function retainLatestBackups(files: R2Bucket, keep = 7) {
+  const objects = await listStoredBackups(files);
   const expired = objects.slice(Math.max(1, keep));
   if (expired.length) await files.delete(expired.map((object) => object.key));
-  return { kept: Math.min(objects.length, keep), deleted: expired.length };
+  return { kept: Math.min(objects.length, Math.max(1, keep)), deleted: expired.length };
+}
+
+export async function retainLatestDailyBackups(files: R2Bucket, keep = 7) {
+  return retainLatestBackups(files, keep);
 }
 
 async function ensureBackupHistory(d1: D1Database) {
@@ -101,10 +121,10 @@ export async function runDailyBackup(bindings: BackupBindings) {
   await ensureBackupHistory(bindings.DB);
   const snapshot = await createBackupSnapshot(bindings.DB, "سامانه خودکار");
   const key = await storeBackup(bindings.BPA_FILES, snapshot, "daily");
-  const retention = await retainLatestDailyBackups(bindings.BPA_FILES!, 7);
+  const retention = await retainLatestBackups(bindings.BPA_FILES!, 7);
   await bindings.DB.prepare(`INSERT INTO maintenance_backup_history
     (id, action, file_name, schema_version, table_count, record_count, detail, created_by_user_id, created_by_name)
     VALUES (?, 'auto_export', ?, ?, ?, ?, ?, 'system', 'سامانه خودکار')`)
-    .bind(`BKH-${crypto.randomUUID()}`, key, snapshot.schemaVersion, snapshot.tables.length, backupRecordCount(snapshot), `پشتیبان روزانه R2؛ نگهداری ۷ نسخه آخر؛ حذف‌شده: ${retention.deleted}`).run();
+    .bind(`BKH-${crypto.randomUUID()}`, key, snapshot.schemaVersion, snapshot.tables.length, backupRecordCount(snapshot), `پشتیبان روزانه R2؛ نگهداری مجموعاً ۷ نسخه دستی و خودکار؛ حذف‌شده: ${retention.deleted}`).run();
   return { key, ...retention };
 }

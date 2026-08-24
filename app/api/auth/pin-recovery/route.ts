@@ -69,7 +69,7 @@ export async function POST(request: Request) {
     await resetPinWithSmsCode(String(payload.identity || ""), String(payload.code || ""), String(payload.newPin || ""));
     return Response.json({ reset: true, message: "رمز با موفقیت تغییر کرد؛ اکنون با رمز جدید وارد شوید." });
   } catch (error) {
-    const message = error instanceof Error && error.message === "PIN_SHORT" ? "PIN جدید حداقل ۶ رقم باشد." : "کد بازیابی نادرست یا منقضی شده است.";
+    const message = error instanceof Error && error.message === "PIN_SHORT" ? "رمز ورود جدید حداقل ۶ رقم باشد." : "کد بازیابی نادرست یا منقضی شده است.";
     return Response.json({ error: message }, { status: 400 });
   }
 }

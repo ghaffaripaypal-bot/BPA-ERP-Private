@@ -37,7 +37,7 @@ test("protects identity data and connects daily orders to production", async () 
   assert.match(login, /identity\?: string/);
   assert.doesNotMatch(login, /userId\?: string/);
   assert.match(usersRoute, /requireSessionUser/);
-  assert.match(usersRoute, /isProductionManager/);
+  assert.match(usersRoute, /hasRolePermission\(user, "admin", "view"\)/);
   assert.match(auth, /PBKDF2/);
   assert.match(auth, /100_000/);
   assert.match(auth, /failed_login_count/);
@@ -401,6 +401,39 @@ test("adds durable personal chat, groups, channels, and controlled backup restor
   assert.match(migration, /CREATE TABLE `conversations`/); assert.match(migration, /CREATE TABLE `maintenance_backup_history`/);
 });
 
+test("retains seven total backups, reads real snapshot counts, and keeps access rules authoritative", async () => {
+  const [page, css, auth, backups, backupEngine, catalog, masterDefinitions] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
+    readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/admin/backups/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../db/backups.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/catalog/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/master-definitions/route.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(backupEngine, /listStoredBackups/);
+  assert.match(backupEngine, /backups\/daily\//);
+  assert.match(backupEngine, /backups\/manual\//);
+  assert.match(backupEngine, /retainLatestBackups/);
+  assert.match(backupEngine, /tableCount: String\(snapshot\.tables\.length\)/);
+  assert.match(backupEngine, /recordCount: String\(backupRecordCount\(snapshot\)\)/);
+  assert.match(backups, /JSON\.parse\(await stored\.text\(\)\)/);
+  assert.match(backups, /storedBackupHistory/);
+  assert.doesNotMatch(backups, /schemaVersion: 0,[\s\S]*tableCount: 0,[\s\S]*recordCount: 0/);
+  assert.match(auth, /"master-definitions"/);
+  assert.match(auth, /if \(isSystemOwner\(user\)\) return true/);
+  assert.doesNotMatch(auth, /if \(isProductionManager\(user\)\) return true/);
+  assert.doesNotMatch(auth, /isYazdanOrAzizi/);
+  assert.match(page, /function GlobalSelectSearch/);
+  assert.match(page, /جست‌وجوی عنوان، کد یا گروه/);
+  assert.match(css, /select-search-dialog/);
+  assert.match(page, /توضیحات نسخه/);
+  assert.match(page, /۱۰، ۲۰، ۳۰… فاصله‌گذاری عمدی است/);
+  assert.match(page, /مسئول پیگیری/);
+  assert.match(catalog, /requireRolePermission\(user, "bom"/);
+  assert.match(masterDefinitions, /hasRolePermission\(user, "master-definitions"/);
+});
+
 test("adds PPC planning control and lets the planner revise active plans with audit history", async () => {
   const [page, auth, plans] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
@@ -447,6 +480,29 @@ test("adds personnel shifts payroll and preserves the digitized incoming QC cata
   const seeds = JSON.parse(incomingSeeds); assert.equal(seeds.length, 84); assert.ok(seeds.some((seed) => seed.productPattern === "کانولا سایز 10"));
 });
 
+test("supports monthly payroll imports, reconciliation, ranged leave and independent advances", async () => {
+  const [page, payroll, schema, migration, css] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/payroll/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
+    readFile(new URL("../drizzle/0042_payroll_import_leave_advances.sql", import.meta.url), "utf8"),
+    readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
+  ]);
+  for (const action of ["import-payroll", "import-attendance", "save-advance", "set-advance-status", "save-leave"]) assert.match(payroll, new RegExp(action));
+  for (const field of ["reported_leave_days", "reported_leave_minutes", "total_leave_used_text", "performance_fine", "covered_dates", "duration_days"]) assert.match(payroll, new RegExp(field));
+  for (const label of ["ورود و مغایرت‌گیری", "فایل حقوق ماه", "فایل دستگاه اثر انگشت", "دفتر مساعده‌ها", "تا تاریخ", "روز پیوسته"]) assert.match(page, new RegExp(label));
+  assert.match(page, /اطلاعات ثابت پرونده/);
+  assert.match(page, /localizedNumber/);
+  assert.match(page, /reportedLeaveMinutes/);
+  assert.match(schema, /payrollAdvances/);
+  assert.match(schema, /payrollImportBatches/);
+  assert.match(schema, /personnelLeaves/);
+  assert.match(migration, /CREATE TABLE `payroll_advances`/);
+  assert.match(migration, /CREATE TABLE `payroll_import_batches`/);
+  assert.match(css, /payroll-import-grid/);
+  assert.match(css, /reconciliation-status/);
+});
+
 test("routes purchase workflow notifications through the approved IPPanel patterns", async () => {
   const [sms, purchase, page, wrangler, relay] = await Promise.all([
     readFile(new URL("../db/sms.ts", import.meta.url), "utf8"),
@@ -459,7 +515,8 @@ test("routes purchase workflow notifications through the approved IPPanel patter
   assert.match(sms, /https:\/\/edge\.ippanel\.com\/v1\/api\/send/); assert.match(sms, /const params = \{ code: message \}/); assert.match(wrangler, /IP_PANEL_PURCHASE_MANAGER_PATTERN/); assert.match(wrangler, /IP_PANEL_PURCHASE_BUYER_PATTERN/);
   assert.match(sms, /ippanel_edge_retry/); assert.match(sms, /ippanel_api2/); assert.match(sms, /\[502, 503, 504\]/);
   assert.match(sms, /sendWorkflowThroughIranRelay/); assert.match(sms, /code: patternValue, event, patternCode, params/);
-  assert.match(sms, /if \(patternCode\) \{\s+return sendWorkflowThroughIranRelay/);
+  assert.match(sms, /if \(patternCode\) \{[\s\S]*settings\.SMS_RELAY_URL && settings\.SMS_RELAY_SECRET[\s\S]*return sendWorkflowThroughIranRelay/);
+  assert.match(sms, /return sendIpPanelPattern\(settings, mobile, patternValue \|\| message, patternCode\)/);
   assert.match(sms, /relayRequest = \{ url: settings\.SMS_RELAY_URL, body, timestamp, signature \}/);
   assert.match(relay, /purchase_created/); assert.match(relay, /purchase_approved/); assert.match(relay, /\$providedParams/); assert.match(relay, /'params' => \$params/);
   assert.match(relay, /Access-Control-Allow-Origin: https:\/\/kavkanabadi\.site/); assert.match(relay, /REQUEST_METHOD'\] === 'OPTIONS'/);
@@ -469,15 +526,19 @@ test("routes purchase workflow notifications through the approved IPPanel patter
   assert.match(page, /تست پیامک زمانی/); assert.match(page, /تست پیامک سقاییان/);
 });
 
-test("keeps purchase requests open to every user and separates buyer and warehouse archives", async () => {
+test("keeps purchase actions role-controlled and separates buyer and warehouse archives", async () => {
   const [auth, purchase, page] = await Promise.all([
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/purchase-requests/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
   ]);
-  assert.match(auth, /viewId === "purchase" && \(action === "view" \|\| action === "record"\)/);
+  assert.doesNotMatch(auth, /viewId === "purchase" && \(action === "view" \|\| action === "record"\)/);
+  assert.match(auth, /if \(isSystemOwner\(user\)\) return true/);
   assert.match(auth, /export function isPurchaser[\s\S]*usr-saghian[\s\S]*export function isPurchaseWarehouseReceiver[\s\S]*usr-ghavamzadeh/);
   assert.match(purchase, /ثبت رسید خرید فقط برای خانم قوام‌زاده فعال است/);
+  assert.doesNotMatch(purchase, /ویرایش درخواست خرید فقط برای مدیر تولید فعال است/);
+  assert.doesNotMatch(purchase, /تأیید یا رد خرید فقط برای مدیر تولید فعال است/);
+  assert.match(page, /canApprovePurchase/);
   assert.match(purchase, /WHERE requested_by_user_id = \?/);
   assert.match(page, /آرشیو خریدهای سقاییان/);
   assert.match(page, /آرشیو تحویل‌های قوام‌زاده/);
@@ -498,6 +559,8 @@ test("exports every workbook and printable report in Persian RTL without flashin
   assert.equal((page.match(/XLSX\.writeFile\(/g) || []).length, 1);
   assert.ok((page.match(/writeRtlWorkbook\(/g) || []).length >= 14);
   assert.match(css, /@font-face \{ font-family:"BPA-Vazir"; src:url\("\/fonts\/Vazir\.ttf\?v=1"\)/);
+  assert.match(css, /input\[type="number"\],input\[type="time"\],input\[inputmode="numeric"\],\[dir="ltr"\] \{ direction:ltr; unicode-bidi:isolate; \}/);
+  assert.match(css, /input\[dir="ltr"\],[\s\S]*input\[inputmode="numeric"\] \{ text-align:left; \}/);
   assert.match(css, /@media print[\s\S]*direction:rtl!important[\s\S]*BPA-Vazir[\s\S]*@page \{ size:A4 landscape/);
   assert.match(page, /const \[sessionResolved, setSessionResolved\]/);
   assert.match(page, /if \(!sessionResolved\)\s*return \(\s*<main className="session-loading"/);
@@ -694,6 +757,9 @@ test("keeps the notification center available during a fresh local schema startu
   const notifications = await readFile(new URL("../app/api/notifications/route.ts", import.meta.url), "utf8");
   assert.match(notifications, /try \{\s*await syncActionableNotifications/);
   assert.match(notifications, /Actionable notification sync was skipped/);
+  assert.match(notifications, /sqlite_master WHERE type = 'table'/);
+  assert.match(notifications, /hasPurchases/);
+  assert.match(notifications, /hasTransfers/);
   assert.match(notifications, /return Response\.json\(\{ notifications: notifications\.results \}\)/);
 });
 

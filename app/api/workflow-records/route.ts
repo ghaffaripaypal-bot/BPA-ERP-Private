@@ -130,6 +130,7 @@ async function ensureSchema() {
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
+    await requireRolePermission(user, "forms", "view");
     const d1 = await ensureSchema();
     const records = await d1.prepare(`${selectFields} ORDER BY created_at DESC LIMIT 200`).all();
     const visible = isProductionManager(user)

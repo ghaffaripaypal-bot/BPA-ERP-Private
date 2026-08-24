@@ -1,6 +1,6 @@
 import { getD1 } from "../../../db";
 import { env } from "cloudflare:workers";
-import { canViewModuleRecords, isProductionManager, requireRolePermission, requireSessionUser, roleAllowsModuleRecord } from "../../../db/auth";
+import { isProductionManager, requireRolePermission, requireSessionUser, roleAllowsModuleRecord } from "../../../db/auth";
 
 const createTableSql = `CREATE TABLE IF NOT EXISTS module_records (
   id TEXT PRIMARY KEY NOT NULL,
@@ -78,7 +78,7 @@ async function ensureSchema() {
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    if (!canViewModuleRecords(user)) return Response.json({ error: "مشاهده آمار ماژول برای نقش شما فعال نیست." }, { status: 403 });
+    await requireRolePermission(user, "module", "view");
     const d1 = await ensureSchema();
     const records = await d1.prepare(`SELECT
       id, work_date as workDate, operator_user_id as operatorUserId, operator_name as operatorName, shift,
@@ -114,8 +114,6 @@ export async function POST(request: Request) {
     }
     if (payload.action === "review-performance") {
       await requireRolePermission(user, "performance", "approve");
-      const canReview = isProductionManager(user) || user.roleTitle.includes("سرپرست تولید");
-      if (!canReview) return Response.json({ error: "تأیید عملکرد فقط برای سرپرست یا مدیر تولید مجاز است." }, { status: 403 });
       const recordId = String(payload.recordId ?? "").trim();
       const state = String(payload.performanceState ?? "").trim();
       if (!recordId || !["approved", "returned"].includes(state)) {

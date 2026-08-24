@@ -24,19 +24,18 @@ export type RolePermission = {
 
 export type PermissionAction = "view" | "record" | "edit" | "approve";
 
-const permissionViews = ["dashboard", "chat", "ppc", "module", "plan", "work-orders", "production-dossier", "progress", "injection-plan", "qc-inspections", "nonconformities", "bom", "material-needs", "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "purchase", "finance", "forms", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance", "payroll", "shift-definitions", "system-alerts", "admin", "backup"] as const;
+const permissionViews = ["dashboard", "chat", "ppc", "module", "plan", "work-orders", "production-dossier", "progress", "injection-plan", "qc-inspections", "nonconformities", "bom", "master-definitions", "material-needs", "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "purchase", "finance", "forms", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance", "payroll", "shift-definitions", "system-alerts", "admin", "backup"] as const;
 
 function defaultVisibleViews(roleTitle: string) {
-  // Purchase requests are a company-wide workflow: every current and future
-  // role can open the page and submit a request. The workflow actions remain
-  // protected separately by identity below.
+  // These values are only the initial seed for a newly discovered legacy role.
+  // Once stored, every permission can be changed through the access matrix.
   const base = ["dashboard", "chat", "purchase"];
   if (roleTitle.includes("مدیر تولید") || roleTitle.includes("مدیر کل") || roleTitle.includes("ادمین سیستم")) return [...permissionViews];
   if (/برنامه.?ریزی/.test(roleTitle)) return [...base, "ppc", "plan", "work-orders", "production-dossier", "progress", "injection-plan", "material-needs", "reports", "consumption-variance", "lot-traceability"];
-  if (/سرپرست تولید|کمک.?سرپرست تولید/.test(roleTitle)) return [...base, "module", "plan", "work-orders", "production-dossier", "progress", "forms", "qc-inspections", "nonconformities", "bom", "material-needs", "cleanroom-requests", "transfer", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance"];
-  if (roleTitle.includes("تزریق")) return [...base, "forms", "injection-plan", "qc-inspections", "warehouse", "transfer"];
+  if (/سرپرست تولید|کمک.?سرپرست تولید/.test(roleTitle)) return [...base, "module", "plan", "work-orders", "production-dossier", "progress", "forms", "qc-inspections", "nonconformities", "bom", "master-definitions", "material-needs", "cleanroom-requests", "transfer", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance"];
+  if (roleTitle.includes("تزریق")) return [...base, "forms", "injection-plan", "qc-inspections", "master-definitions", "warehouse", "transfer"];
   if (roleTitle.includes("QC")) return [...base, "qc-inspections", "nonconformities", "transfer", "lot-traceability"];
-  if (roleTitle.includes("سرپرست انبارها")) return [...base, "warehouse", "inventory-counts", "cleanroom-requests", "sterile-dispatch", "transfer", "purchase", "material-needs", "lot-traceability"];
+  if (roleTitle.includes("سرپرست انبارها")) return [...base, "bom", "master-definitions", "warehouse", "inventory-counts", "cleanroom-requests", "sterile-dispatch", "transfer", "purchase", "material-needs", "lot-traceability"];
   if (roleTitle.includes("انبار کلین")) return [...base, "warehouse", "inventory-counts", "cleanroom-requests", "transfer"];
   if (roleTitle.includes("بسته‌بندی")) return [...base, "forms", "module", "packaging", "warehouse", "transfer"];
   if (roleTitle.includes("اداری")) return [...base, "purchase", "finance", "payroll", "shift-definitions"];
@@ -203,17 +202,7 @@ export async function permissionsForRole(roleTitle: string) {
 }
 
 export async function hasRolePermission(user: AuthUser, viewId: string, action: PermissionAction = "view") {
-  if (isProductionManager(user)) return true;
-  // This invariant deliberately overrides old role_permission rows as well as
-  // defaults for roles created in the future. Fine-grained purchase actions
-  // are checked by the purchase endpoint after this page-level gate.
-  if (viewId === "purchase" && (action === "view" || action === "record")) return true;
-  const isYazdanOrAzizi = user.id === "usr-yazdan" || user.id === "usr-azizi" || user.username === "yazdan" || user.username === "azizi";
-  const isArefnia = user.id === "usr-arefnia" || user.username === "arefnia";
-  // Operational access is identity-bound so stale role rows cannot make the
-  // production and injection forms disappear for their assigned owners.
-  if (isYazdanOrAzizi && ["module", "work-orders", "production-dossier", "forms", "cleanroom-requests", "warehouse"].includes(viewId)) return true;
-  if (isArefnia && ["forms", "injection-plan"].includes(viewId)) return true;
+  if (isSystemOwner(user)) return true;
   const permissions = user.permissions?.length ? user.permissions : await permissionsForRole(user.roleTitle);
   const permission = permissions.find((row) => row.viewId === viewId);
   if (!permission) return false;
@@ -228,7 +217,7 @@ export async function requireRolePermission(user: AuthUser, viewId: string, acti
 }
 
 export async function listRoleAccess(manager: AuthUser) {
-  if (!isProductionManager(manager)) throw new Error("FORBIDDEN");
+  if (!await hasRolePermission(manager, "admin", "view")) throw new Error("FORBIDDEN");
   const d1 = await ensureAuthSchema();
   const storedRoles = await d1.prepare(`SELECT roleTitle FROM (
     SELECT DISTINCT role_title as roleTitle FROM factory_users WHERE role_title <> ''
@@ -247,16 +236,17 @@ export async function listRoleAccess(manager: AuthUser) {
 }
 
 export async function saveRoleAccess(manager: AuthUser, roleTitle: string, permissions: RolePermission[]) {
-  if (!isProductionManager(manager)) throw new Error("FORBIDDEN");
+  if (!await hasRolePermission(manager, "admin", "edit")) throw new Error("FORBIDDEN");
   const normalizedRole = roleTitle.trim();
   if (!normalizedRole) throw new Error("ROLE_REQUIRED");
   const d1 = await ensureAuthSchema();
   const byView = new Map(permissions.map((permission) => [permission.viewId, permission]));
   await d1.batch(permissionViews.map((viewId) => {
-    const permission = byView.get(viewId) ?? defaultPermission(normalizedRole, viewId);
-    const protectManager = normalizedRole.includes("مدیر تولید") && (viewId === "dashboard" || viewId === "admin");
+    const permission = byView.get(viewId) ?? { roleTitle: normalizedRole, viewId, canView: 0, canRecord: 0, canEdit: 0, canApprove: 0 };
     const hasActionAccess = Boolean(permission.canRecord || permission.canEdit || permission.canApprove);
-    const canView = protectManager ? 1 : Number(Boolean(permission.canView) || hasActionAccess);
+    // The dashboard is the safe application landing page. All other menu and
+    // action permissions, including admin and purchase, are fully role-driven.
+    const canView = viewId === "dashboard" ? 1 : Number(Boolean(permission.canView) || hasActionAccess);
     return d1.prepare(`INSERT INTO role_permissions
       (id, role_title, view_id, can_view, can_record, can_edit, can_approve, updated_by_user_id, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
@@ -354,14 +344,14 @@ export async function endSession(request: Request) {
 }
 
 export function roleAllowsWorkflow(user: AuthUser, formType: string) {
-  if (isProductionManager(user)) return formType !== "qc";
+  if (isSystemOwner(user)) return formType !== "qc";
   if (user.roleTitle.includes("تزریق")) return formType === "injection";
   if (user.roleTitle.includes("QC")) return false;
-  return /سرپرست تولید|کمک.?سرپرست تولید|بسته.?بندی/.test(user.roleTitle) && formType === "production";
+  return formType === "production";
 }
 
 export function roleAllowsModuleRecord(user: AuthUser) {
-  return isProductionManager(user) || /سرپرست تولید|کمک.?سرپرست تولید|بسته.?بندی/.test(user.roleTitle);
+  return Boolean(user.id) && !user.roleTitle.includes("QC");
 }
 
 export function canCreatePurchaseRequest(user: AuthUser) {
@@ -377,7 +367,11 @@ export function isPurchaseWarehouseReceiver(user: AuthUser) {
 }
 
 export function isProductionManager(user: AuthUser) {
-  return user.id === "usr-milad-zamani" || user.username === "milad.zamani" || user.displayName === "میلاد زمانی" || user.roleTitle.includes("مدیر تولید") || user.roleTitle.includes("مدیر کل") || user.roleTitle.includes("ادمین سیستم");
+  return isSystemOwner(user) || user.roleTitle.includes("مدیر تولید") || user.roleTitle.includes("مدیر کل") || user.roleTitle.includes("ادمین سیستم");
+}
+
+export function isSystemOwner(user: Pick<AuthUser, "id">) {
+  return user.id === "usr-milad-zamani";
 }
 
 export function isProductionPlanner(user: AuthUser) {
@@ -392,16 +386,12 @@ export function canViewPurchasing(user: AuthUser) {
   return Boolean(user.id);
 }
 
-export function canViewModuleRecords(user: AuthUser) {
-  return isProductionManager(user) || /سرپرست تولید|کمک.?سرپرست تولید|بسته.?بندی/.test(user.roleTitle);
-}
-
 export function canViewManagementReports(user: AuthUser) {
   return isProductionPlanner(user) || user.roleTitle.includes("سرپرست تولید");
 }
 
 export async function adminSaveUser(manager: AuthUser, payload: Record<string, unknown>) {
-  if (!isProductionManager(manager)) throw new Error("FORBIDDEN");
+  if (!await hasRolePermission(manager, "admin", "edit")) throw new Error("FORBIDDEN");
   const d1 = await ensureAuthSchema();
   const id = String(payload.id ?? "").trim();
   const username = String(payload.username ?? "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");

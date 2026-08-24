@@ -1,10 +1,10 @@
 import { listUsers } from "../../../db/auth";
-import { isProductionManager, requireSessionUser } from "../../../db/auth";
+import { hasRolePermission, requireSessionUser } from "../../../db/auth";
 
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    if (!isProductionManager(user)) return Response.json({ error: "فقط مدیر تولید مجاز است." }, { status: 403 });
+    if (!await hasRolePermission(user, "admin", "view")) return Response.json({ error: "دسترسی مشاهده کاربران برای نقش شما فعال نیست." }, { status: 403 });
     return Response.json({ users: await listUsers() });
   } catch (error) {
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;

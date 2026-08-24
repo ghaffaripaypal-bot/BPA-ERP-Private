@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { getD1 } from "../../../../db";
 import { writeAudit } from "../../../../db/audit";
-import { isProductionManager, requireSessionUser } from "../../../../db/auth";
-import { backupRecordCount, createBackupSnapshot, listBackupTables, storeBackup } from "../../../../db/backups";
+import { hasRolePermission, requireSessionUser } from "../../../../db/auth";
+import { backupRecordCount, createBackupSnapshot, listBackupTables, listStoredBackups, retainLatestBackups, storeBackup, type BackupSnapshot } from "../../../../db/backups";
 
 async function ensureSchema() {
   const d1 = getD1();
@@ -35,32 +35,78 @@ async function history(d1: D1Database) {
   return result.results;
 }
 
+type BackupHistoryRow = {
+  id: string;
+  action: string;
+  fileName: string;
+  schemaVersion: number;
+  tableCount: number;
+  recordCount: number;
+  detail: string;
+  createdByName: string;
+  createdAt: string;
+};
+
+async function storedBackupHistory(d1: D1Database, files?: R2Bucket) {
+  if (!files) {
+    return ((await history(d1)) as BackupHistoryRow[])
+      .filter((row) => row.action === "export" || row.action === "auto_export")
+      .slice(0, 7);
+  }
+  await retainLatestBackups(files, 7);
+  const objects = (await listStoredBackups(files)).slice(0, 7);
+  const saved = await d1.prepare(`SELECT id, action, file_name as fileName, schema_version as schemaVersion,
+    table_count as tableCount, record_count as recordCount, detail, created_by_name as createdByName,
+    created_at as createdAt FROM maintenance_backup_history
+    WHERE action IN ('export', 'auto_export') ORDER BY created_at DESC LIMIT 100`).all<BackupHistoryRow>();
+  const savedByFile = new Map<string, BackupHistoryRow>();
+  for (const row of saved.results) if (!savedByFile.has(row.fileName)) savedByFile.set(row.fileName, row);
+
+  return Promise.all(objects.map(async (object): Promise<BackupHistoryRow> => {
+    const matched = savedByFile.get(object.key);
+    const metadata = object.customMetadata || {};
+    let schemaVersion = matched?.schemaVersion ?? Number(metadata.schemaVersion || 0);
+    let tableCount = matched?.tableCount ?? Number(metadata.tableCount || 0);
+    let recordCount = matched?.recordCount ?? Number(metadata.recordCount || 0);
+    if (!matched && !metadata.tableCount) {
+      try {
+        const stored = await files.get(object.key);
+        if (stored) {
+          const snapshot = JSON.parse(await stored.text()) as BackupSnapshot;
+          if (snapshot.system === "BPA ERP" && snapshot.format === "bpa-backup-v1") {
+            schemaVersion = snapshot.schemaVersion;
+            tableCount = snapshot.tables.length;
+            recordCount = backupRecordCount(snapshot);
+          }
+        }
+      } catch (error) {
+        console.error("BACKUP_METADATA_READ_FAILED", object.key, error);
+      }
+    }
+    const daily = object.key.startsWith("backups/daily/");
+    return {
+      id: matched?.id || `R2-${object.key}`,
+      action: daily ? "auto_export" : "export",
+      fileName: object.key,
+      schemaVersion,
+      tableCount,
+      recordCount,
+      detail: matched?.detail || (daily ? "نسخه خودکار موجود در فضای خصوصی R2" : "نسخه دستی موجود در فضای خصوصی R2"),
+      createdByName: matched?.createdByName || (daily ? "سامانه خودکار" : "مدیر سامانه"),
+      createdAt: matched?.createdAt || metadata.exportedAt || object.uploaded.toISOString(),
+    };
+  }));
+}
+
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    if (!isProductionManager(user)) return Response.json({ error: "پشتیبان‌گیری فقط برای مدیر تولید فعال است." }, { status: 403 });
+    if (!await hasRolePermission(user, "backup", "view")) return Response.json({ error: "دسترسی پشتیبان‌گیری برای نقش شما فعال نیست." }, { status: 403 });
     const d1 = await ensureSchema();
     const url = new URL(request.url); const action = url.searchParams.get("action");
     if (!action) {
-      const historyRows = await history(d1) as Array<Record<string, unknown>>;
       const files = (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES;
-      if (!files) return Response.json({ history: historyRows });
-      const listed = await files.list({ prefix: "backups/daily/", limit: 7 });
-      const storedRows = listed.objects
-        .sort((left, right) => right.uploaded.getTime() - left.uploaded.getTime())
-        .map((object) => ({
-          id: `R2-${object.key}`,
-          action: "auto_export",
-          fileName: object.key,
-          schemaVersion: 0,
-          tableCount: 0,
-          recordCount: 0,
-          detail: "نسخه روزانه موجود در فضای خصوصی R2",
-          createdByName: "سامانه خودکار",
-          createdAt: object.uploaded.toISOString(),
-        }));
-      const nonAutomaticRows = historyRows.filter((row) => row.action !== "auto_export");
-      return Response.json({ history: [...storedRows, ...nonAutomaticRows] });
+      return Response.json({ history: await storedBackupHistory(d1, files) });
     }
     if (action === "stored") {
       const key = String(url.searchParams.get("key") || "");
@@ -73,15 +119,20 @@ export async function GET(request: Request) {
       const token = `${crypto.randomUUID()}${crypto.randomUUID()}`;
       await d1.prepare(`INSERT INTO maintenance_reset_tokens (id, token_hash, requested_by_user_id, expires_at)
         VALUES (?, ?, ?, datetime('now', '+30 minutes'))`).bind(`RST-${crypto.randomUUID()}`, await digest(token), user.id).run();
-      return Response.json({ backup, fileName: key, resetToken: token, history: await history(d1) });
+      return Response.json({ backup, fileName: key, resetToken: token, history: await storedBackupHistory(d1, files) });
     }
     if (action !== "export") return Response.json({ error: "عملیات معتبر نیست." }, { status: 400 });
+    if (!await hasRolePermission(user, "backup", "record")) return Response.json({ error: "اجازه ساخت نسخه پشتیبان برای نقش شما فعال نیست." }, { status: 403 });
     const backup = await createBackupSnapshot(d1, user.displayName);
     const recordCount = backupRecordCount(backup);
     const token = `${crypto.randomUUID()}${crypto.randomUUID()}`;
     const fileName = `BPA-ERP-backup-${backup.exportedAt.slice(0, 10)}.json`;
     let storedKey = "";
-    try { storedKey = await storeBackup((env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES, backup, "manual"); }
+    const files = (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES;
+    try {
+      storedKey = await storeBackup(files, backup, "manual");
+      if (files) await retainLatestBackups(files, 7);
+    }
     catch (storageError) { console.error("MANUAL_BACKUP_R2_FAILED", storageError); }
     await d1.batch([
       d1.prepare(`INSERT INTO maintenance_reset_tokens (id, token_hash, requested_by_user_id, expires_at)
@@ -92,7 +143,7 @@ export async function GET(request: Request) {
         .bind(`BKH-${crypto.randomUUID()}`, storedKey || fileName, backup.schemaVersion, backup.tables.length, recordCount, user.id, user.displayName),
     ]);
     await writeAudit(user, { area: "system", action: "backup_export", entityType: "backup", summary: `پشتیبان شامل ${recordCount} رکورد دریافت شد` });
-    return Response.json({ backup, fileName, resetToken: token, history: await history(d1) });
+    return Response.json({ backup, fileName, resetToken: token, history: await storedBackupHistory(d1, files) });
   } catch (error) {
     console.error("MANUAL_BACKUP_FAILED", error);
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
@@ -103,7 +154,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    if (!isProductionManager(user)) return Response.json({ error: "بازیابی فقط برای مدیر تولید فعال است." }, { status: 403 });
+    if (!await hasRolePermission(user, "backup", "approve")) return Response.json({ error: "اجازه بازیابی نسخه پشتیبان برای نقش شما فعال نیست." }, { status: 403 });
     const payload = await request.json() as Record<string, unknown>;
     if (String(payload.action || "") !== "restore") return Response.json({ error: "عملیات معتبر نیست." }, { status: 400 });
     if (String(payload.confirmation || "").trim() !== "بازیابی BPA") return Response.json({ error: "عبارت تأیید دقیق وارد نشده است." }, { status: 400 });
@@ -143,7 +194,12 @@ export async function POST(request: Request) {
         .bind(`BKH-${crypto.randomUUID()}`, String(payload.fileName || "backup.json").slice(0, 180), Number(backup.schemaVersion || 0), prepared.length, totalRows, user.id, user.displayName),
     ]);
     await writeAudit(user, { area: "system", action: "backup_restore", entityType: "backup", summary: `${totalRows} رکورد از فایل پشتیبان بازیابی شد` });
-    return Response.json({ restored: true, tableCount: prepared.length, recordCount: totalRows, history: await history(d1) });
+    return Response.json({
+      restored: true,
+      tableCount: prepared.length,
+      recordCount: totalRows,
+      history: await storedBackupHistory(d1, (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES),
+    });
   } catch (error) {
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "بازیابی فایل انجام نشد؛ داده فعلی را تغییر ندهید و فایل را بررسی کنید." }, { status });

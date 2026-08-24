@@ -19,7 +19,7 @@ import {
   modulesForProduct,
 } from "./data/factory-source-data";
 
-const APP_VERSION = "0.16.0";
+const APP_VERSION = "0.17.0";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -522,6 +522,9 @@ type PayrollEntry = {
   personnelId: string;
   personnelName: string;
   workDays: number;
+  reportedLeaveDays: number;
+  reportedLeaveMinutes: number;
+  totalLeaveUsedText: string;
   leaveDays: number;
   leaveMinutes: number;
   baseSalary: number;
@@ -531,6 +534,7 @@ type PayrollEntry = {
   undertimeAmount: number;
   lunchCost: number;
   disciplinaryFine: number;
+  performanceFine: number;
   performanceReward: number;
   advanceDeduction: number;
   advanceSequence: number;
@@ -572,11 +576,42 @@ type PersonnelLeave = {
   personnelName: string;
   leaveType: string;
   leaveDate: string;
+  leaveEndDate: string;
+  durationDays: number;
+  coveredDates: string;
   startTime: string;
   endTime: string;
   minutes: number;
   notes: string;
   status: string;
+  createdByName: string;
+  createdAt: string;
+};
+type PayrollAdvance = {
+  id: string;
+  advanceNo: string;
+  personnelId: string;
+  personnelName: string;
+  requestDate: string;
+  amount: number;
+  installmentCount: number;
+  installmentAmount: number;
+  firstDeductionPeriod: string;
+  status: "active" | "settled" | "cancelled";
+  notes: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+};
+type PayrollImportBatch = {
+  id: string;
+  importType: "payroll" | "attendance";
+  periodLabel: string;
+  sourceFile: string;
+  totalRows: number;
+  matchedRows: number;
+  unmatchedRows: number;
+  detailJson: string;
   createdByName: string;
   createdAt: string;
 };
@@ -1475,6 +1510,12 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
     group: "برنامه‌ریزی و تولید",
   },
   {
+    id: "progress",
+    label: "پیشرفت برنامه تولید",
+    icon: "◔",
+    group: "برنامه‌ریزی و تولید",
+  },
+  {
     id: "production-dossier",
     label: "پرونده تولید",
     icon: "◉",
@@ -1588,15 +1629,129 @@ function isFullAccessUser(
   user: Pick<FactoryUser, "id" | "username" | "displayName" | "roleTitle">,
 ) {
   return (
-    user.id === "usr-milad-zamani" ||
-    user.username === "milad.zamani" ||
-    user.displayName === "میلاد زمانی" ||
-    /مدیر تولید|مدیر کل|ادمین سیستم/.test(user.roleTitle)
+    user.id === "usr-milad-zamani"
+  );
+}
+
+function normalizeSelectSearch(value: string) {
+  return value
+    .toLocaleLowerCase("fa")
+    .replace(/[يى]/g, "ی")
+    .replace(/ك/g, "ک")
+    .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
+    .replace(/[\u064B-\u065F\u0670]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function GlobalSelectSearch() {
+  const [target, setTarget] = useState<HTMLSelectElement | null>(null);
+  const [query, setQuery] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const close = useCallback(() => {
+    const previous = target;
+    setTarget(null);
+    setQuery("");
+    window.requestAnimationFrame(() => previous?.focus());
+  }, [target]);
+
+  useEffect(() => {
+    const shouldEnhance = (element: EventTarget | null) => {
+      const select = element instanceof HTMLSelectElement ? element : null;
+      return select && !select.disabled && !select.multiple && select.dataset.nativeSelect !== "true"
+        ? select
+        : null;
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      const select = shouldEnhance(event.target);
+      if (!select) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setTarget(select);
+      setQuery("");
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      const select = shouldEnhance(event.target);
+      if (!select || !["Enter", " ", "ArrowDown", "ArrowUp"].includes(event.key)) return;
+      event.preventDefault();
+      setTarget(select);
+      setQuery("");
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!target) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 30);
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close();
+    };
+    document.addEventListener("keydown", onEscape);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("keydown", onEscape);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [close, target]);
+
+  if (!target) return null;
+  const normalizedQuery = normalizeSelectSearch(query);
+  const options = Array.from(target.options)
+    .map((option) => ({
+      value: option.value,
+      label: option.text.trim() || "بدون عنوان",
+      group: option.parentElement instanceof HTMLOptGroupElement ? option.parentElement.label : "",
+      disabled: option.disabled || Boolean(option.parentElement instanceof HTMLOptGroupElement && option.parentElement.disabled),
+    }))
+    .filter((option) => normalizeSelectSearch(`${option.label} ${option.group} ${option.value}`).includes(normalizedQuery));
+  const fieldLabel =
+    target.getAttribute("aria-label") ||
+    target.labels?.[0]?.firstChild?.textContent?.trim() ||
+    "انتخاب گزینه";
+  const choose = (value: string) => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(target, value);
+    target.dispatchEvent(new Event("input", { bubbles: true }));
+    target.dispatchEvent(new Event("change", { bubbles: true }));
+    close();
+  };
+  return (
+    <div className="select-search-backdrop" role="presentation" onMouseDown={(event) => {
+      if (event.target === event.currentTarget) close();
+    }}>
+      <section className="select-search-dialog" role="dialog" aria-modal="true" aria-label={fieldLabel}>
+        <header>
+          <div><small>انتخاب از فهرست</small><h2>{fieldLabel}</h2></div>
+          <button type="button" onClick={close} aria-label="بستن">×</button>
+        </header>
+        <div className="select-search-input-wrap">
+          <span aria-hidden="true">⌕</span>
+          <input ref={inputRef} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="جست‌وجوی عنوان، کد یا گروه…" autoComplete="off" />
+          {query && <button type="button" onClick={() => setQuery("")} aria-label="پاک‌کردن جست‌وجو">×</button>}
+        </div>
+        <div className="select-search-results" role="listbox">
+          {options.length ? options.map((option, index) => (
+            <button type="button" role="option" aria-selected={target.value === option.value} className={target.value === option.value ? "selected" : ""} disabled={option.disabled} key={`${option.value}-${index}`} onClick={() => choose(option.value)}>
+              <span><b>{option.label}</b>{option.group && <small>{option.group}</small>}</span>
+              {target.value === option.value && <i aria-hidden="true">✓</i>}
+            </button>
+          )) : <p>گزینه‌ای با این عبارت پیدا نشد.</p>}
+        </div>
+        <footer>{formatNumber(options.length)} گزینه پیدا شد</footer>
+      </section>
+    </div>
   );
 }
 
 function roleVisibleViews(roleTitle: string): Set<View> {
-  const base: View[] = ["dashboard", "chat", "purchase"];
+  const base: View[] = ["dashboard"];
   if (/مدیر تولید|مدیر کل|ادمین سیستم/.test(roleTitle))
     return new Set([...navItems.map((item) => item.id), "profile"]);
   if (/برنامه.?ریزی/.test(roleTitle))
@@ -1713,59 +1868,12 @@ function userVisibleViews(user: FactoryUser): Set<View> {
         .map((permission) => permission.viewId as View),
     );
     views.add("dashboard");
-    views.add("chat");
-    views.add("purchase");
     views.add("profile");
-    // QC تخصصی است: رکوردهای قدیمی مجوز «forms» نباید راه ثبت چک‌لیست عمومی را دوباره باز کنند.
-    if (user.roleTitle.includes("QC")) views.delete("forms");
-    if (user.id === "usr-ghavamzadeh" || user.username === "ghavamzadeh")
-      views.add("bom");
-    if (
-      ["usr-yazdan", "usr-azizi"].includes(user.id) ||
-      ["yazdan", "azizi"].includes(user.username)
-    ) {
-      (
-        [
-          "module",
-          "work-orders",
-          "production-dossier",
-          "forms",
-          "cleanroom-requests",
-          "warehouse",
-        ] as View[]
-      ).forEach((view) => views.add(view));
-      views.delete("plan");
-      views.delete("sterile-dispatch");
-    }
-    if (user.id === "usr-arefnia" || user.username === "arefnia") {
-      views.add("forms");
-      views.add("injection-plan");
-    }
     return views;
   }
-  const views = roleVisibleViews(user.roleTitle);
-  if (
-    ["usr-yazdan", "usr-azizi"].includes(user.id) ||
-    ["yazdan", "azizi"].includes(user.username)
-  ) {
-    (
-      [
-        "module",
-        "work-orders",
-        "production-dossier",
-        "forms",
-        "cleanroom-requests",
-        "warehouse",
-      ] as View[]
-    ).forEach((view) => views.add(view));
-    views.delete("plan");
-    views.delete("sterile-dispatch");
-  }
-  if (user.id === "usr-arefnia" || user.username === "arefnia") {
-    views.add("forms");
-    views.add("injection-plan");
-  }
-  return views;
+  // Missing permission data must fail closed. Dashboard and profile are the
+  // only shell pages that remain available while the session is refreshed.
+  return roleVisibleViews("__permission_data_missing__");
 }
 
 function WorkspaceSubnav({
@@ -1906,7 +2014,6 @@ function userCan(
   action: "record" | "edit" | "approve",
 ) {
   if (isFullAccessUser(user)) return true;
-  if (viewId === "purchase" && action === "record") return true;
   const permission = user.permissions?.find((row) => row.viewId === viewId);
   // سطح دسترسی باید پیش‌فرضِ بسته داشته باشد؛ نبودن رکورد مجوز به معنی اجازه‌دادن نیست.
   if (!permission) return false;
@@ -1947,7 +2054,7 @@ function useMasterDefinitions() {
   return { definitions, active, refresh };
 }
 
-function MasterDefinitionsView() {
+function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUser }) {
   const { openDialog, dialogNode } = useActionDialog();
   const { definitions, refresh } = useMasterDefinitions();
   const [category, setCategory] = useState("machine");
@@ -1955,6 +2062,8 @@ function MasterDefinitionsView() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
+  const canCreate = userCan(currentUser, "master-definitions", "record");
+  const canEdit = userCan(currentUser, "master-definitions", "edit");
   const categories = [
     ["machine", "دستگاه‌ها"],
     ["mold", "قالب‌ها و قطعات"],
@@ -1970,6 +2079,10 @@ function MasterDefinitionsView() {
   const rows = definitions.filter((row) => row.category === category);
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if ((editing && !canEdit) || (!editing && !canCreate)) {
+      setError("اجازه ثبت یا ویرایش تعریف پایه برای نقش شما فعال نیست.");
+      return;
+    }
     const form = new FormData(event.currentTarget);
     setSaving(true);
     setError("");
@@ -2010,7 +2123,7 @@ function MasterDefinitionsView() {
       body: JSON.stringify({
         action: "set-active",
         id: row.id,
-        isActive: !Boolean(row.isActive),
+        isActive: !row.isActive,
       }),
     });
     const data = (await response.json()) as { error?: string };
@@ -2098,13 +2211,14 @@ function MasterDefinitionsView() {
             <input name="name" defaultValue={editing?.name || ""} required />
           </label>
           <label>
-            ترتیب نمایش
+            ترتیب نمایش (عدد کمتر، بالاتر)
             <input
               name="sortOrder"
               type="number"
               min="0"
-              defaultValue={editing?.sortOrder || rows.length * 10 + 10}
+              defaultValue={editing?.sortOrder || Math.max(0, ...rows.map((row) => row.sortOrder)) + 10}
             />
+            <small>۱۰، ۲۰، ۳۰… فاصله‌گذاری عمدی است؛ مثلاً با ۱۵ می‌توانید گزینه‌ای را بین ۱۰ و ۲۰ قرار دهید.</small>
           </label>
         </div>
         {error && <div className="form-error">{error}</div>}
@@ -2154,27 +2268,27 @@ function MasterDefinitionsView() {
                   </td>
                   <td>
                     <div className="row-actions">
-                      <button
+                      {canEdit && <button
                         type="button"
                         className="row-edit"
                         onClick={() => setEditing(row)}
                       >
                         ویرایش
-                      </button>
-                      <button
+                      </button>}
+                      {canEdit && <button
                         type="button"
                         className={row.isActive ? "row-delete" : "secondary"}
                         onClick={() => void toggle(row)}
                       >
                         {row.isActive ? "بایگانی" : "بازگردانی"}
-                      </button>
-                      <button
+                      </button>}
+                      {canEdit && <button
                         type="button"
                         className="row-delete"
                         onClick={() => void remove(row)}
                       >
                         حذف کامل
-                      </button>
+                      </button>}
                     </div>
                   </td>
                 </tr>
@@ -2500,10 +2614,6 @@ function allowedWorkflowTypes(roleTitle: string): WorkflowRecord["formType"][] {
   return [];
 }
 
-function canRecordModuleStats(roleTitle: string) {
-  return /سرپرست تولید|کمک.سرپرست تولید|بسته.بندی/.test(roleTitle);
-}
-
 const persianDateFormatter = new Intl.DateTimeFormat("en-US-u-ca-persian", {
   year: "numeric",
   month: "2-digit",
@@ -2600,6 +2710,19 @@ function findGregorianDate(year: number, month: number, day: number) {
     }
   }
   return null;
+}
+
+function jalaliDateRange(startValue: string, endValue: string) {
+  const [startYear, startMonth, startDay] = startValue.split("/").map(Number);
+  const [endYear, endMonth, endDay] = endValue.split("/").map(Number);
+  const start = findGregorianDate(startYear, startMonth, startDay);
+  const end = findGregorianDate(endYear, endMonth, endDay);
+  if (!start || !end || end.getTime() < start.getTime()) return [];
+  const values: string[] = [];
+  for (let stamp = start.getTime(); stamp <= end.getTime() && values.length <= 366; stamp += 86_400_000) {
+    values.push(toJalaliString(new Date(stamp)));
+  }
+  return values.length <= 366 ? values : [];
 }
 
 function JalaliDatePicker({
@@ -2982,7 +3105,7 @@ function Login({
           <p className="eyebrow">ورود به سامانه</p>
           <h2>خوش آمدید</h2>
           <p className="muted">
-            نام کاربری و PIN شخصی خود را وارد کنید؛ دسترسی‌ها متناسب با نقش شما
+            نام کاربری و رمز ورود شخصی خود را وارد کنید؛ دسترسی‌ها متناسب با نقش شما
             اعمال می‌شود.
           </p>
           <form onSubmit={submit}>
@@ -2997,7 +3120,7 @@ function Login({
               />
             </label>
             <label>
-              PIN ورود
+              رمز ورود
               <input
                 type="password"
                 inputMode="numeric"
@@ -3034,7 +3157,7 @@ function Login({
               setRecoveryMessage("");
             }}
           >
-            PIN را فراموش کرده‌ام
+            رمز ورود را فراموش کرده‌ام
           </button>
           {!recoveryOpen && recoveryMessage && (
             <div className="profile-success">{recoveryMessage}</div>
@@ -3088,7 +3211,7 @@ function Login({
                 onSubmit={async (event) => {
                   event.preventDefault();
                   if (recoveryNewPin !== recoveryConfirmPin) {
-                    setRecoveryMessage("تکرار PIN یکسان نیست.");
+                    setRecoveryMessage("تکرار رمز ورود یکسان نیست.");
                     return;
                   }
                   setSubmitting(true);
@@ -3128,7 +3251,7 @@ function Login({
                 }}
               >
                 <p>
-                  کد پیامک‌شده و PIN جدید را وارد کنید. کد فقط ۵ دقیقه اعتبار
+                  کد پیامک‌شده و رمز ورود جدید را وارد کنید. کد فقط ۵ دقیقه اعتبار
                   دارد.
                 </p>
                 <label>
@@ -3142,7 +3265,7 @@ function Login({
                   />
                 </label>
                 <label>
-                  PIN جدید
+                  رمز ورود جدید
                   <input
                     value={recoveryNewPin}
                     onChange={(event) => setRecoveryNewPin(event.target.value)}
@@ -3153,7 +3276,7 @@ function Login({
                   />
                 </label>
                 <label>
-                  تکرار PIN جدید
+                  تکرار رمز ورود جدید
                   <input
                     value={recoveryConfirmPin}
                     onChange={(event) =>
@@ -3170,7 +3293,7 @@ function Login({
                   type="submit"
                   disabled={submitting}
                 >
-                  {submitting ? "در حال ثبت…" : "ثبت PIN جدید"}
+                  {submitting ? "در حال ثبت…" : "ثبت رمز ورود جدید"}
                 </button>
                 <button
                   type="button"
@@ -3722,10 +3845,7 @@ function ModuleForm({
         belongsToModule(line.section || "", module),
     )
     .map((line) => line.itemName);
-  const defectParts = useMemo(
-    () => partsForModule(module, productName, bomDefectParts),
-    [module, productName, bomDefectParts.join("|")],
-  );
+  const defectParts = partsForModule(module, productName, bomDefectParts);
   const actualMinutes = effectiveWorkMinutes(
     startTime,
     endTime,
@@ -4059,39 +4179,42 @@ function ModuleForm({
             </div>
           </div>
           <div className="fields four numeric-fields">
-            <label>
+            <label htmlFor="module-total-count">
               تعداد کل
-              <IntegerInput value={total} onValueChange={setTotal} />
+              <IntegerInput id="module-total-count" value={total} onValueChange={setTotal} />
             </label>
-            <label className="healthy">
+            <label className="healthy" htmlFor="module-healthy-count">
               تعداد سالم
-              <IntegerInput value={healthy} onValueChange={setHealthy} />
+              <IntegerInput id="module-healthy-count" value={healthy} onValueChange={setHealthy} />
             </label>
-            <label>
+            <label htmlFor="module-repair-count">
               تعداد تعمیری
               <IntegerInput
+                id="module-repair-count"
                 value={repairRequired}
                 onValueChange={setRepairRequired}
               />
             </label>
-            <label className="healthy">
+            <label className="healthy" htmlFor="module-repaired-corrected-count">
               تعمیری اصلاح‌شده
               <IntegerInput
+                id="module-repaired-corrected-count"
                 value={repairedCorrected}
                 onValueChange={setRepairedCorrected}
               />
               <small className="table-subline">زیرمجموعه تعداد سالم</small>
             </label>
-            <label>
+            <label htmlFor="module-previous-return-count">
               مرجوعی ماژول قبل
               <IntegerInput
+                id="module-previous-return-count"
                 value={previousModuleReturn}
                 onValueChange={setPreviousModuleReturn}
               />
             </label>
-            <label>
+            <label htmlFor="module-washing-count">
               تعداد شست‌وشو
-              <IntegerInput value={washing} onValueChange={setWashing} />
+              <IntegerInput id="module-washing-count" value={washing} onValueChange={setWashing} />
             </label>
           </div>
           <div
@@ -4480,6 +4603,7 @@ function ProductionPlan({
   const [planLines, setPlanLines] = useState([
     { key: "line-1", productId: "", targetCount: "", priority: "normal" },
   ]);
+  const planLineSequence = useRef(1);
   const activePlans = plans.filter((plan) => plan.status !== "closed");
   const archivedPlans = plans.filter((plan) => plan.status === "closed");
   const latestPlan = activePlans[0];
@@ -4534,7 +4658,7 @@ function ProductionPlan({
       formElement.reset();
       setPlanLines([
         {
-          key: `line-${Date.now()}`,
+          key: `line-${++planLineSequence.current}`,
           productId: activeProducts[0]?.id || "",
           targetCount: "",
           priority: "normal",
@@ -4793,9 +4917,10 @@ function ProductionPlan({
                     ))}
                   </select>
                 </label>
-                <label>
+                <label htmlFor={`plan-target-${line.key}`}>
                   تعداد هدف
                   <IntegerInput
+                    id={`plan-target-${line.key}`}
                     min={1}
                     value={line.targetCount}
                     onValueChange={(targetCount) =>
@@ -4851,7 +4976,7 @@ function ProductionPlan({
                 setPlanLines((current) => [
                   ...current,
                   {
-                    key: `line-${Date.now()}`,
+                    key: `line-${++planLineSequence.current}`,
                     productId: "",
                     targetCount: "",
                     priority: "normal",
@@ -5318,9 +5443,10 @@ function ProductionOrdersView({
             />
           </div>
           <div className="fields two">
-            <label>
+            <label htmlFor="production-order-target-count">
               تعداد این ابلاغ
               <IntegerInput
+                id="production-order-target-count"
                 name="targetCount"
                 min={1}
                 placeholder="مثلاً ۲٬۵۰۰"
@@ -6977,7 +7103,7 @@ function LegacyBomView({
   const [selectedProductId, setSelectedProductId] = useState("");
   const [selectedRevisionId, setSelectedRevisionId] = useState("");
   const [notice, setNotice] = useState("");
-  const isManager = currentUser.roleTitle.includes("مدیر تولید");
+  const isManager = userCan(currentUser, "bom", "record") || userCan(currentUser, "bom", "edit");
   const selectedProduct =
     products.find((product) => product.id === selectedProductId) ||
     products.find((product) => product.code === "BPD-10") ||
@@ -7056,10 +7182,10 @@ function LegacyBomView({
       confirmLabel: "ایجاد نسخه",
       fields: [
         {
-          name: "sourceName",
-          label: "مرجع نسخه",
-          placeholder: "مثلاً نام کاردکس",
-          required: true,
+          name: "notes",
+          label: "توضیحات نسخه",
+          placeholder: "اختیاری؛ مثلاً دلیل ایجاد این نسخه",
+          type: "textarea",
         },
       ],
     });
@@ -7068,8 +7194,8 @@ function LegacyBomView({
       await mutate({
         action: "create-revision",
         productId: selectedProduct.id,
-        sourceName: values.sourceName,
-        notes: "نسخه جدید توسط مدیر تولید",
+        sourceName: "",
+        notes: values.notes,
       });
       setNotice("نسخه جدید ساخته شد؛ اقلام آن را وارد کنید.");
     } catch (error) {
@@ -7224,7 +7350,7 @@ function LegacyBomView({
             <div>
               <h3>اقلام نسخه فعال</h3>
               <p>
-                {activeRevision?.sourceName ||
+                {activeRevision?.notes || activeRevision?.sourceName ||
                   "برای این مدل هنوز کاردکس وارد نشده است."}
               </p>
             </div>
@@ -7426,9 +7552,8 @@ function BomView({
     Record<string, string>
   >({});
   const isManager =
-    /مدیر تولید|ادمین سیستم/.test(currentUser.roleTitle) ||
-    currentUser.id === "usr-ghavamzadeh" ||
-    currentUser.username === "ghavamzadeh";
+    userCan(currentUser, "bom", "record") ||
+    userCan(currentUser, "bom", "edit");
   const selectedProduct =
     products.find((product) => product.id === selectedProductId) ||
     products.find((product) => product.code === "BPD-10") ||
@@ -7499,10 +7624,11 @@ function BomView({
           required: true,
         },
         {
-          name: "sourceName",
-          label: "مرجع / نام کاردکس",
-          value: activeRevision?.sourceName || "",
-          placeholder: "اختیاری",
+          name: "notes",
+          label: "توضیحات نسخه",
+          value: activeRevision?.notes || activeRevision?.sourceName || "",
+          placeholder: "اختیاری؛ دلیل یا نکته مهم این BOM",
+          type: "textarea",
         },
       ],
     });
@@ -7513,10 +7639,8 @@ function BomView({
         productId: selectedProduct.id,
         sourceRevisionId: activeRevision?.id || "",
         bomName: values.bomName.trim(),
-        sourceName: values.sourceName,
-        notes: activeRevision
-          ? `کپی از ${activeRevision.bomName || `BOM ${activeRevision.revisionNo}`}`
-          : "نسخه جدید توسط مدیر تولید",
+        sourceName: "",
+        notes: values.notes,
       });
       setSelectedRevisionId("");
       setNotice(
@@ -7535,7 +7659,7 @@ function BomView({
     const values = await openDialog({
       title: "ویرایش مشخصات BOM",
       description:
-        "نام، مرجع و یادداشت نسخه تغییر می‌کند؛ ردیف‌های BOM دست‌نخورده می‌مانند.",
+        "نام و توضیحات نسخه تغییر می‌کند؛ ردیف‌های BOM دست‌نخورده می‌مانند.",
       confirmLabel: "ذخیره ویرایش",
       fields: [
         {
@@ -7545,15 +7669,10 @@ function BomView({
           required: true,
         },
         {
-          name: "sourceName",
-          label: "مرجع / نام کاردکس",
-          value: activeRevision.sourceName,
-        },
-        {
           name: "notes",
-          label: "یادداشت",
+          label: "توضیحات نسخه",
           type: "textarea",
-          value: activeRevision.notes,
+          value: activeRevision.notes || activeRevision.sourceName,
         },
       ],
     });
@@ -7563,7 +7682,6 @@ function BomView({
         action: "update-revision",
         revisionId: activeRevision.id,
         bomName: values.bomName.trim(),
-        sourceName: values.sourceName,
         notes: values.notes,
       });
       setNotice("نام و مشخصات BOM ویرایش شد.");
@@ -7614,7 +7732,7 @@ function BomView({
     }
   };
   const changeProductStatus = async (product: CatalogProduct) => {
-    const restore = !Boolean(product.isActive);
+    const restore = !product.isActive;
     if (!restore) {
       const confirmed = await openDialog({
         title: "غیرفعال‌کردن محصول",
@@ -7810,7 +7928,7 @@ function BomView({
                   : "اقلام BOM"}
               </h3>
               <p>
-                {activeRevision?.sourceName ||
+                {activeRevision?.notes || activeRevision?.sourceName ||
                   "برای این مدل BOM آماده نشده است."}
               </p>
             </div>
@@ -9482,29 +9600,29 @@ function FormsView({
           <div
             className={`fields ${formType === "production" ? "three" : "three"} numeric-fields workflow-counts`}
           >
-            <label>
+            <label htmlFor="workflow-total-count">
               {formType === "qc" ? "تعداد نمونه" : "تعداد کل"}
-              <IntegerInput value={total} onValueChange={setTotal} />
+              <IntegerInput id="workflow-total-count" value={total} onValueChange={setTotal} />
             </label>
-            <label className="healthy">
+            <label className="healthy" htmlFor="workflow-accepted-count">
               {formType === "qc" ? "تعداد قبول" : "تعداد سالم"}
-              <IntegerInput value={accepted} onValueChange={setAccepted} />
+              <IntegerInput id="workflow-accepted-count" value={accepted} onValueChange={setAccepted} />
             </label>
             {formType === "production" && (
-              <label>
+              <label htmlFor="workflow-repaired-count">
                 تعمیری
-                <IntegerInput value={repaired} onValueChange={setRepaired} />
+                <IntegerInput id="workflow-repaired-count" value={repaired} onValueChange={setRepaired} />
               </label>
             )}
             {formType === "qc" ? (
-              <label className="scrap">
+              <label className="scrap" htmlFor="workflow-rejected-count">
                 تعداد رد
-                <IntegerInput value={rejected} onValueChange={setRejected} />
+                <IntegerInput id="workflow-rejected-count" value={rejected} onValueChange={setRejected} />
               </label>
             ) : formType === "injection" ? (
-              <label className="scrap">
+              <label className="scrap" htmlFor="workflow-scrap-count">
                 ضایعات
-                <IntegerInput value={scrap} onValueChange={setScrap} />
+                <IntegerInput id="workflow-scrap-count" value={scrap} onValueChange={setScrap} />
               </label>
             ) : null}
           </div>
@@ -9901,6 +10019,10 @@ type ActionAlert = {
   detail: string;
   target: View;
   count: number;
+  owner: string;
+  nextStep: string;
+  buttonLabel: string;
+  examples: string[];
 };
 function SystemAlertsView({
   items,
@@ -9922,6 +10044,7 @@ function SystemAlertsView({
   onNavigate: (view: View) => void;
 }) {
   const alerts = useMemo<ActionAlert[]>(() => {
+    const examples = (values: string[]) => [...new Set(values.filter(Boolean))].slice(0, 3);
     const negative = items.filter((item) => Number(item.currentQty) < 0);
     const reorder = items.filter(
       (item) =>
@@ -9929,6 +10052,7 @@ function SystemAlertsView({
         Number(item.currentQty) >= 0 &&
         Number(item.currentQty) <= Number(item.minQty),
     );
+    const withoutMinimum = items.filter((item) => Number(item.minQty) <= 0);
     const incompleteBom = products.filter(
       (product) =>
         Boolean(product.isActive) &&
@@ -9936,24 +10060,18 @@ function SystemAlertsView({
           const revision = revisions.find(
             (row) => row.productId === product.id && row.status === "active",
           );
-          return (
-            !revision ||
-            !lines.some(
-              (line) =>
-                line.bomRevisionId === revision.id && line.catalogItemId,
-            )
-          );
+          if (!revision) return true;
+          const revisionLines = lines.filter((line) => line.bomRevisionId === revision.id);
+          return !revisionLines.length || revisionLines.some((line) => !line.catalogItemId);
         })(),
     );
-    const pendingPurchase = purchases.filter(
-      (request) =>
-        request.status === "pending" || request.status === "approved",
-    );
-    const rejected = releases.filter(
-      (release) =>
-        release.status === "qc_rejected" || release.status === "pending_qc",
-    );
+    const pendingApproval = purchases.filter((request) => request.status === "pending");
+    const awaitingPurchase = purchases.filter((request) => request.status === "approved");
+    const awaitingReceipt = purchases.filter((request) => request.status === "purchased");
+    const rejected = releases.filter((release) => release.status === "qc_rejected");
+    const pendingQc = releases.filter((release) => release.status === "pending_qc");
     const openOrders = orders.filter((order) => order.status === "released");
+    const levelOrder = { critical: 0, warning: 1, info: 2 } as const;
     return [
       negative.length
         ? {
@@ -9963,6 +10081,10 @@ function SystemAlertsView({
             detail: "گردش انبار این اقلام باید قبل از ادامه ثبت اصلاح شود.",
             target: "warehouse",
             count: negative.length,
+            owner: "سرپرست انبار مربوط",
+            nextStep: "کاردکس کالا را باز کنید، گردش اشتباه را اصلاح و مانده را تأیید کنید.",
+            buttonLabel: "اصلاح موجودی",
+            examples: examples(negative.map((item) => item.itemName)),
           }
         : null,
       reorder.length
@@ -9973,6 +10095,24 @@ function SystemAlertsView({
             detail: "موجودی به حداقل تعریف‌شده رسیده و نیازمند تصمیم خرید است.",
             target: "warehouse",
             count: reorder.length,
+            owner: "انبار و واحد خرید",
+            nextStep: "موجودی واقعی و نیاز تولید را بررسی و در صورت نیاز درخواست خرید ثبت کنید.",
+            buttonLabel: "بررسی کسری‌ها",
+            examples: examples(reorder.map((item) => item.itemName)),
+          }
+        : null,
+      withoutMinimum.length
+        ? {
+            id: "minimum",
+            level: "info",
+            title: "کالاهای بدون حد سفارش",
+            detail: "برای این اقلام حداقل موجودی تعریف نشده؛ هشدار کمبود آن‌ها قابل محاسبه نیست.",
+            target: "warehouse",
+            count: withoutMinimum.length,
+            owner: "سرپرست انبار",
+            nextStep: "حداقل و مقدار سفارش هر کالای فعال را در اطلاعات موجودی تکمیل کنید.",
+            buttonLabel: "تکمیل حد سفارش",
+            examples: examples(withoutMinimum.map((item) => item.itemName)),
           }
         : null,
       incompleteBom.length
@@ -9984,26 +10124,80 @@ function SystemAlertsView({
               "تا اتصال همه اقلام به کد کالای مرکزی، محاسبه MRP قابل اتکا نیست.",
             target: "bom",
             count: incompleteBom.length,
+            owner: "مهندسی محصول / مدیر BOM",
+            nextStep: "ردیف‌های فاقد اتصال را به کالای مرکزی انبار متصل کنید.",
+            buttonLabel: "تکمیل BOM",
+            examples: examples(incompleteBom.map((product) => product.name)),
           }
         : null,
-      pendingPurchase.length
+      pendingApproval.length
         ? {
-            id: "purchase",
-            level: "info",
-            title: "درخواست‌های خرید باز",
-            detail: "درخواست‌های منتظر تأیید یا اقدام خرید هنوز بسته نشده‌اند.",
+            id: "purchase-approval",
+            level: "warning",
+            title: "خریدهای منتظر تأیید",
+            detail: "درخواست ثبت شده اما هنوز تأیید یا رد نشده است.",
             target: "purchase",
-            count: pendingPurchase.length,
+            count: pendingApproval.length,
+            owner: "تأییدکننده خرید",
+            nextStep: "ضرورت، مقدار و اولویت را بررسی و نتیجه را ثبت کنید.",
+            buttonLabel: "تأیید درخواست‌ها",
+            examples: examples(pendingApproval.map((request) => request.subject)),
+          }
+        : null,
+      awaitingPurchase.length
+        ? {
+            id: "purchase-order",
+            level: "info",
+            title: "خریدهای تأییدشده و انجام‌نشده",
+            detail: "درخواست تأیید شده اما خرید آن هنوز ثبت نشده است.",
+            target: "purchase",
+            count: awaitingPurchase.length,
+            owner: "مسئول خرید",
+            nextStep: "تأمین‌کننده و نتیجه خرید را ثبت کنید.",
+            buttonLabel: "ثبت نتیجه خرید",
+            examples: examples(awaitingPurchase.map((request) => request.subject)),
+          }
+        : null,
+      awaitingReceipt.length
+        ? {
+            id: "purchase-receipt",
+            level: "warning",
+            title: "خریدهای منتظر تحویل انبار",
+            detail: "خرید انجام شده اما رسید انبار هنوز نهایی نشده است.",
+            target: "purchase",
+            count: awaitingReceipt.length,
+            owner: "سرپرست انبار",
+            nextStep: "کالا را کنترل و تحویل انبار را در همان درخواست ثبت کنید.",
+            buttonLabel: "ثبت تحویل انبار",
+            examples: examples(awaitingReceipt.map((request) => request.subject)),
           }
         : null,
       rejected.length
         ? {
             id: "qc",
             level: "critical",
-            title: "بچ‌های QC نیازمند تعیین تکلیف",
-            detail: "شامل بچ ردشده یا منتظر کنترل کیفیت تخصصی.",
+            title: "بچ‌های ردشده در QC",
+            detail: "بچ رد شده و باید NCR، اصلاح یا تصمیم ضایعات برای آن ثبت شود.",
             target: "qc-inspections",
             count: rejected.length,
+            owner: "سرپرست QC و مسئول تولید",
+            nextStep: "علت عدم انطباق و تصمیم نهایی بچ را ثبت کنید.",
+            buttonLabel: "تعیین تکلیف QC",
+            examples: examples(rejected.map((release) => release.itemName)),
+          }
+        : null,
+      pendingQc.length
+        ? {
+            id: "qc-pending",
+            level: "warning",
+            title: "بچ‌های منتظر بازرسی QC",
+            detail: "بچ تحویل کنترل کیفیت شده اما نتیجه بازرسی ثبت نشده است.",
+            target: "qc-inspections",
+            count: pendingQc.length,
+            owner: "واحد کنترل کیفیت",
+            nextStep: "چک‌لیست را تکمیل و نتیجه تأیید یا رد را ثبت کنید.",
+            buttonLabel: "انجام بازرسی",
+            examples: examples(pendingQc.map((release) => release.itemName)),
           }
         : null,
       openOrders.length
@@ -10015,9 +10209,13 @@ function SystemAlertsView({
               "دستورهای تولیدی که هنوز تاریخ انجام واقعی و بستن ابلاغ ندارند.",
             target: "work-orders",
             count: openOrders.length,
+            owner: "مسئول تولید هر دستور",
+            nextStep: "پیشرفت واقعی را ثبت و دستورهای تکمیل‌شده را ببندید.",
+            buttonLabel: "پیگیری ابلاغ‌ها",
+            examples: examples(openOrders.map((order) => order.orderCode)),
           }
         : null,
-    ].filter(Boolean) as ActionAlert[];
+    ].filter((alert): alert is ActionAlert => Boolean(alert)).sort((left, right) => levelOrder[left.level] - levelOrder[right.level]);
   }, [items, lines, orders, products, purchases, releases, revisions]);
   return (
     <section>
@@ -10035,6 +10233,15 @@ function SystemAlertsView({
           مورد باز
         </span>
       </div>
+      <div className="action-summary" aria-label="خلاصه موارد نیازمند اقدام">
+        {(["critical", "warning", "info"] as const).map((level) => (
+          <article className={`panel ${level}`} key={level}>
+            <span>{level === "critical" ? "فوری" : level === "warning" ? "امروز" : "برنامه‌ریزی"}</span>
+            <strong>{formatNumber(alerts.filter((alert) => alert.level === level).reduce((sum, alert) => sum + alert.count, 0))}</strong>
+            <small>مورد باز</small>
+          </article>
+        ))}
+      </div>
       <div className="action-alert-grid">
         {alerts.length ? (
           alerts.map((alert) => (
@@ -10045,12 +10252,17 @@ function SystemAlertsView({
               <span className="badge">{formatNumber(alert.count)} مورد</span>
               <h3>{alert.title}</h3>
               <p>{alert.detail}</p>
+              {alert.examples.length > 0 && <small className="action-examples">نمونه: {alert.examples.join("، ")}</small>}
+              <dl>
+                <div><dt>مسئول پیگیری</dt><dd>{alert.owner}</dd></div>
+                <div><dt>اقدام بعدی</dt><dd>{alert.nextStep}</dd></div>
+              </dl>
               <button
                 type="button"
                 className="row-edit"
                 onClick={() => onNavigate(alert.target)}
               >
-                باز کردن بخش مربوط
+                {alert.buttonLabel}
               </button>
             </article>
           ))
@@ -10065,11 +10277,11 @@ function SystemAlertsView({
         )}
       </div>
       <article className="panel alert-guidance">
-        <h3>دامنه کنترل</h3>
+        <h3>منطق این صفحه</h3>
         <p>
-          پیامک ناموفق در تاریخچه عملیات خرید ثبت می‌شود؛ کنترل کامل خطاهای
-          سرویس خارجی در گزارش فنی/لاگ سرور نگهداری می‌شود تا با یک شکست موقت،
-          عملیات کارخانه متوقف نشود.
+          این فهرست زنده از وضعیت ثبت‌شده سامانه ساخته می‌شود و «کار»، «مسئول»
+          و «قدم بعدی» را نشان می‌دهد. پس از اصلاح داده در بخش مربوط، کارت
+          خودکار از این صفحه حذف یا تعدادش کم می‌شود.
         </p>
       </article>
     </section>
@@ -10377,7 +10589,7 @@ function WarehouseView({
     setMessage("شناسنامه کالا و موجودی‌های مرتبط به‌روزرسانی شد.");
   };
   const toggleCatalogItem = async (item: InventoryCatalogItem) => {
-    const active = !Boolean(item.isActive);
+    const active = !item.isActive;
     const confirmed = await openDialog({
       title: `${active ? "فعال‌کردن" : "غیرفعال‌کردن"} کالا`,
       description: `کالای «${item.name}» ${active ? "دوباره در فرم‌های جدید قابل انتخاب می‌شود" : "از انتخاب‌های جدید کنار گذاشته می‌شود؛ کاردکس و سوابق آن باقی می‌ماند"}.`,
@@ -12796,7 +13008,7 @@ function QcInspectionsView({
     );
   };
   const toggleTemplate = async (template: QcTemplate) => {
-    const active = !Boolean(template.isActive);
+    const active = !template.isActive;
     const confirmed = await openDialog({
       title: `${active ? "فعال‌کردن" : "غیرفعال‌کردن"} قالب QC`,
       description: `قالب «${template.name}» ${active ? "دوباره در ثبت‌های جدید قابل استفاده می‌شود" : "از انتخاب‌های جدید حذف می‌شود؛ سوابق کنترل قبلی باقی می‌ماند"}.`,
@@ -13407,8 +13619,10 @@ function QcInspectionsView({
             <label
               key={selectedRelease?.id || "release-finalize"}
               className="qc-finalize-check"
+              htmlFor="qc-finalize-release"
+              aria-label="پایان کنترل این بچ و تعیین تکلیف انبار"
             >
-              <input name="finalizeRelease" type="checkbox" />
+              <input id="qc-finalize-release" name="finalizeRelease" type="checkbox" />
               <span>
                 <b>پایان کنترل این بچ و تعیین تکلیف انبار</b>
                 <small>
@@ -14915,8 +15129,10 @@ function PurchaseView({
   useEffect(() => {
     if (initialShowForm) setShowForm(true);
   }, [initialShowForm]);
-  const isManager = isFullAccessUser(currentUser);
-  const isRequester = true;
+  const canApprovePurchase = userCan(currentUser, "purchase", "approve");
+  const canEditPurchase = userCan(currentUser, "purchase", "edit");
+  const isManager = canApprovePurchase || canEditPurchase;
+  const isRequester = userCan(currentUser, "purchase", "record");
   const isBuyer =
     currentUser.id === "usr-saghian" || currentUser.username === "saghian";
   const isWarehouseReceiver =
@@ -15046,7 +15262,9 @@ function PurchaseView({
       let receivedItems: { itemName: string }[] = [];
       try {
         receivedItems = JSON.parse(request.items);
-      } catch {}
+      } catch {
+        // Invalid legacy item payloads are handled as an empty list.
+      }
       const values = await openDialog({
         title: "ثبت تحویل خرید به انبار",
         description: `برای هر قلم درخواست ${request.requestNo} شماره Lot یا پارت دریافتی را ثبت کنید.`,
@@ -15090,7 +15308,9 @@ function PurchaseView({
     let parsed: PurchaseItem[] = [];
     try {
       parsed = JSON.parse(request.items);
-    } catch {}
+    } catch {
+      // Invalid legacy item payloads are handled as an empty list.
+    }
     const normalized = parsed.map((row) => ({
       ...emptyItem,
       ...row,
@@ -15734,16 +15954,16 @@ function PurchaseView({
                       >
                         جزئیات
                       </button>
-                      {isManager && request.status === "pending" && (
+                      {(canApprovePurchase || canEditPurchase) && request.status === "pending" && (
                         <>
-                          <button
+                          {canEditPurchase && <button
                             type="button"
                             className="secondary small-action"
                             onClick={() => startEdit(request)}
                           >
                             ویرایش
-                          </button>
-                          <button
+                          </button>}
+                          {canApprovePurchase && <button
                             type="button"
                             className="row-edit"
                             onClick={() =>
@@ -15751,14 +15971,14 @@ function PurchaseView({
                             }
                           >
                             تأیید
-                          </button>
-                          <button
+                          </button>}
+                          {canApprovePurchase && <button
                             type="button"
                             className="row-delete"
                             onClick={() => void changeStatus(request, "reject")}
                           >
                             رد
-                          </button>
+                          </button>}
                         </>
                       )}
                       {isBuyer && request.status === "approved" && (
@@ -15918,7 +16138,7 @@ function PurchaseView({
           </p>
         </div>
         <div className="row-actions">
-          {isManager && (
+          {canApprovePurchase && (
             <>
               <button
                 type="button"
@@ -16191,7 +16411,9 @@ function PurchaseView({
           let lines: PurchaseItem[] = [];
           try {
             lines = JSON.parse(detailRequest.items);
-          } catch {}
+          } catch {
+            // Invalid legacy item payloads are handled as an empty list.
+          }
           const requestHistory = history.filter(
             (row) => row.purchaseRequestId === detailRequest.id,
           );
@@ -16341,7 +16563,7 @@ function PurchaseView({
                         </span>
                       </td>
                       <td>
-                        {isManager && request.status === "pending" ? (
+                        {canApprovePurchase && request.status === "pending" ? (
                           <textarea
                             className="approval-comment"
                             value={reviewComments[request.id] || ""}
@@ -16369,16 +16591,16 @@ function PurchaseView({
                           >
                             مشاهده جزئیات
                           </button>
-                          {isManager && request.status === "pending" && (
+                          {(canApprovePurchase || canEditPurchase) && request.status === "pending" && (
                             <>
-                              <button
+                              {canEditPurchase && <button
                                 type="button"
                                 className="secondary small-action"
                                 onClick={() => startEdit(request)}
                               >
                                 ویرایش
-                              </button>
-                              <button
+                              </button>}
+                              {canApprovePurchase && <button
                                 type="button"
                                 className="row-edit"
                                 onClick={() =>
@@ -16386,8 +16608,8 @@ function PurchaseView({
                                 }
                               >
                                 تأیید
-                              </button>
-                              <button
+                              </button>}
+                              {canApprovePurchase && <button
                                 type="button"
                                 className="row-delete"
                                 onClick={() =>
@@ -16395,7 +16617,7 @@ function PurchaseView({
                                 }
                               >
                                 رد
-                              </button>
+                              </button>}
                             </>
                           )}
                           {isBuyer && request.status === "approved" && (
@@ -16482,6 +16704,8 @@ function UserAdminView({
     void refreshRoleAccess();
   }, [refreshRoleAccess]);
 
+  const accessNavItems = navItems.filter((item) => item.id !== "profile");
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const formElement = event.currentTarget;
@@ -16519,7 +16743,7 @@ function UserAdminView({
       setSaving(false);
     }
   };
-  const rolePermissions = navItems.map(
+  const rolePermissions = accessNavItems.map(
     (item) =>
       permissions.find(
         (permission) =>
@@ -16575,7 +16799,7 @@ function UserAdminView({
       ];
     });
   const toggleGroup = (group: NavGroup, enabled: boolean) =>
-    navItems
+    accessNavItems
       .filter((item) => item.group === group)
       .forEach((item) => {
         setPermission(item.id, "canView", enabled);
@@ -16782,8 +17006,13 @@ function UserAdminView({
             <span>ویرایش</span>
             <span>تأیید</span>
           </div>
+          <p className="muted permission-policy-note">
+            «نمای کلی» صفحه امن ورود و «پروفایل من» بخش شخصی هر کاربر است و
+            همیشه در دسترس می‌ماند. دسترسی حساب مالک سامانه نیز مستقل از نقش
+            حفظ می‌شود؛ سایر نقش‌ها دقیقاً از همین جدول پیروی می‌کنند.
+          </p>
           {navGroups.map((group) => {
-            const groupItems = navItems.filter((item) => item.group === group);
+            const groupItems = accessNavItems.filter((item) => item.group === group);
             const allChecked = groupItems.every((item) =>
               Boolean(
                 rolePermissions.find(
@@ -16839,11 +17068,7 @@ function UserAdminView({
                           <input
                             type="checkbox"
                             checked={Boolean(permission[field])}
-                            disabled={
-                              selectedRole.includes("مدیر تولید") &&
-                              field === "canView" &&
-                              (item.id === "dashboard" || item.id === "admin")
-                            }
+                            disabled={field === "canView" && item.id === "dashboard"}
                             onChange={(event) =>
                               setPermission(
                                 item.id,
@@ -16887,7 +17112,7 @@ function UserAdminView({
                     : "تعریف کاربر جدید"}
                 </h3>
                 <p>
-                  برای کاربر جدید PIN اولیه الزامی است و کاربر در اولین ورود
+                  برای کاربر جدید رمز ورود اولیه الزامی است و کاربر در اولین ورود
                   باید آن را تغییر دهد.
                 </p>
               </div>
@@ -16935,7 +17160,7 @@ function UserAdminView({
                 </select>
               </label>
               <label>
-                PIN جدید
+                رمز ورود جدید
                 <input
                   name="newPin"
                   type="password"
@@ -17080,7 +17305,7 @@ function ProfileView({
     setError("");
     setMessage("");
     if (newPin && newPin !== confirmPin) {
-      setError("PIN جدید و تکرار آن یکسان نیست.");
+      setError("رمز ورود جدید و تکرار آن یکسان نیست.");
       return;
     }
     setSaving(true);
@@ -17169,9 +17394,9 @@ function ProfileView({
       {currentUser.mustChangePin && (
         <div className="notice">
           <div className="pulse" />
-          <b>تغییر PIN الزامی است</b>
+          <b>تغییر رمز ورود الزامی است</b>
           <span>
-            برای ادامه کار در سامانه، PIN اولیه را همین حالا به PIN شخصی تغییر
+            برای ادامه کار در سامانه، رمز ورود اولیه را همین حالا به رمز شخصی تغییر
             دهید.
           </span>
         </div>
@@ -17181,8 +17406,8 @@ function ProfileView({
           <p className="eyebrow">حساب کاربری و اتصال‌ها</p>
           <h1>پروفایل {currentUser.displayName}</h1>
           <p className="muted">
-            شماره موبایل، ایمیل، عکس و PIN شخصی خود را مدیریت کنید. تغییر PIN
-            فقط با واردکردن PIN فعلی انجام می‌شود.
+            شماره موبایل، ایمیل، عکس و رمز ورود شخصی خود را مدیریت کنید. تغییر رمز
+            فقط با واردکردن رمز ورود فعلی انجام می‌شود.
           </p>
         </div>
         <span className="revision-chip">{currentUser.roleTitle}</span>
@@ -17252,13 +17477,13 @@ function ProfileView({
           <div className="form-section-head separated">
             <span>۱</span>
             <div>
-              <h3>تغییر PIN</h3>
-              <p>اگر قصد تغییر PIN ندارید، این بخش را خالی بگذارید.</p>
+              <h3>تغییر رمز ورود</h3>
+              <p>اگر قصد تغییر رمز ورود ندارید، این بخش را خالی بگذارید.</p>
             </div>
           </div>
           <div className="fields three">
             <label>
-              PIN فعلی
+              رمز ورود فعلی
               <input
                 type="password"
                 value={currentPin}
@@ -17266,7 +17491,7 @@ function ProfileView({
               />
             </label>
             <label>
-              PIN جدید
+              رمز ورود جدید
               <input
                 type="password"
                 minLength={6}
@@ -17275,7 +17500,7 @@ function ProfileView({
               />
             </label>
             <label>
-              تکرار PIN جدید
+              تکرار رمز ورود جدید
               <input
                 type="password"
                 minLength={6}
@@ -17700,9 +17925,10 @@ function InjectionWeeklyView({
             </label>
           </div>
           <div className="fields three">
-            <label>
+            <label htmlFor="injection-main-target-count">
               تعداد هدف قالب اصلی
               <IntegerInput
+                id="injection-main-target-count"
                 name="targetCount"
                 min={1}
                 defaultValue={editing?.targetCount || ""}
@@ -17748,9 +17974,10 @@ function InjectionWeeklyView({
                   ))}
               </select>
             </label>
-            <label>
+            <label htmlFor="injection-replacement-target-count">
               تعداد هدف قالب جایگزین
               <IntegerInput
+                id="injection-replacement-target-count"
                 name="replacementTargetCount"
                 min={0}
                 defaultValue={editing?.replacementTargetCount || ""}
@@ -19101,7 +19328,7 @@ function ProductionDossierView({
             <div>
               <span>نسخه ساخت</span>
               <b>{revision?.bomName || `BOM ${order.bomRevisionNo || "—"}`}</b>
-              <small>{revision?.sourceName || "مرجع ثبت نشده"}</small>
+              <small>{revision?.notes || revision?.sourceName || "توضیحی ثبت نشده"}</small>
             </div>
             <div>
               <span>مسئول تولید</span>
@@ -19861,7 +20088,10 @@ function InventoryCountsView({
     void load();
   }, [load]);
   const selected = counts.find((row) => row.id === selectedId);
-  const selectedLines = lines.filter((row) => row.countId === selectedId);
+  const selectedLines = useMemo(
+    () => lines.filter((row) => row.countId === selectedId),
+    [lines, selectedId],
+  );
   const canRecord = Boolean(
     selected && recordWarehouseIds.includes(selected.warehouseId),
   );
@@ -19887,7 +20117,7 @@ function InventoryCountsView({
         ]),
       ),
     );
-  }, [selectedId, lines]);
+  }, [selectedLines]);
   const counted = selectedLines.filter(
     (line) => draft[line.id]?.actualQty !== "",
   ).length;
@@ -23175,9 +23405,9 @@ function FinanceView() {
               نام بانک
               <input name="bankName" />
             </label>
-            <label>
+            <label htmlFor="finance-opening-balance">
               مانده آغازین (ریال)
-              <IntegerInput name="openingBalance" placeholder="اختیاری" />
+              <IntegerInput id="finance-opening-balance" name="openingBalance" placeholder="اختیاری" />
             </label>
           </div>
           <div className="fields three">
@@ -23243,13 +23473,13 @@ function FinanceView() {
               شرح ردیف
               <input name="description" required />
             </label>
-            <label>
+            <label htmlFor="finance-debit">
               دریافت / بدهکار (ریال)
-              <IntegerInput name="debit" placeholder="اختیاری" />
+              <IntegerInput id="finance-debit" name="debit" placeholder="اختیاری" />
             </label>
-            <label>
+            <label htmlFor="finance-credit">
               پرداخت / بستانکار (ریال)
-              <IntegerInput name="credit" placeholder="اختیاری" />
+              <IntegerInput id="finance-credit" name="credit" placeholder="اختیاری" />
             </label>
             <label>
               شماره سند
@@ -23462,20 +23692,22 @@ function FinanceView() {
 }
 
 function PayrollView({
-  initialTab = "payroll",
+  initialTab = "reconciliation",
 }: {
-  initialTab?: "payroll" | "attendance" | "personnel" | "leaves" | "shifts";
+  initialTab?: "payroll" | "reconciliation" | "attendance" | "personnel" | "leaves" | "advances" | "shifts";
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   useEffect(() => {
     void loadXlsx();
   }, []);
   const { active: activeDefinitions } = useMasterDefinitions();
-  const personnelDepartments = activeDefinitions("department").map(
-    (row) => row.name,
+  const personnelDepartments = useMemo(
+    () => activeDefinitions("department").map((row) => row.name),
+    [activeDefinitions],
   );
-  const personnelJobTitles = activeDefinitions("job_title").map(
-    (row) => row.name,
+  const personnelJobTitles = useMemo(
+    () => activeDefinitions("job_title").map((row) => row.name),
+    [activeDefinitions],
   );
   const [tab, setTab] = useState(initialTab);
   const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
@@ -23483,6 +23715,8 @@ function PayrollView({
   const [entries, setEntries] = useState<PayrollEntry[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
   const [leaves, setLeaves] = useState<PersonnelLeave[]>([]);
+  const [advances, setAdvances] = useState<PayrollAdvance[]>([]);
+  const [importBatches, setImportBatches] = useState<PayrollImportBatch[]>([]);
   const [permissions, setPermissions] = useState({
     canManage: false,
     canEditPersonnel: false,
@@ -23495,32 +23729,13 @@ function PayrollView({
   const [periodLabel, setPeriodLabel] = useState(
     toJalaliString(new Date()).slice(0, 7),
   );
+  const todayJalali = toJalaliString(new Date());
+  const [leaveType, setLeaveType] = useState<"daily" | "hourly">("daily");
+  const [leaveStartDate, setLeaveStartDate] = useState(todayJalali);
+  const [leaveEndDate, setLeaveEndDate] = useState(todayJalali);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
-  useEffect(() => {
-    const selector = document.querySelector<HTMLSelectElement>(
-      'select[name="leaveType"]',
-    );
-    if (!selector) return;
-    const form = selector.closest("form");
-    const start = form?.querySelector<HTMLInputElement>(
-      'input[name="startTime"]',
-    );
-    const end = form?.querySelector<HTMLInputElement>('input[name="endTime"]');
-    const syncLeaveTimeFields = () => {
-      const isHourly = selector.value === "hourly";
-      for (const field of [start, end]) {
-        if (!field) continue;
-        field.disabled = !isHourly;
-        field.required = isHourly;
-        if (!isHourly) field.value = "";
-      }
-    };
-    syncLeaveTimeFields();
-    selector.addEventListener("change", syncLeaveTimeFields);
-    return () => selector.removeEventListener("change", syncLeaveTimeFields);
-  });
   useEffect(() => {
     const attachList = (fieldName: string, id: string, values: string[]) => {
       let list = document.getElementById(id) as HTMLDataListElement | null;
@@ -23559,12 +23774,7 @@ function PayrollView({
       departments.remove();
       jobs.remove();
     };
-  }, [
-    tab,
-    selectedPerson,
-    personnelDepartments.join("|"),
-    personnelJobTitles.join("|"),
-  ]);
+  }, [tab, selectedPerson, personnelDepartments, personnelJobTitles]);
   const load = useCallback(async () => {
     try {
       const response = await fetch("/api/payroll", { cache: "no-store" });
@@ -23574,6 +23784,8 @@ function PayrollView({
         payrollEntries?: PayrollEntry[];
         attendance?: AttendanceRecord[];
         leaves?: PersonnelLeave[];
+        advances?: PayrollAdvance[];
+        importBatches?: PayrollImportBatch[];
         permissions?: { canManage: boolean; canEditPersonnel: boolean };
         error?: string;
       };
@@ -23584,6 +23796,8 @@ function PayrollView({
       setEntries(data.payrollEntries || []);
       setAttendance(data.attendance || []);
       setLeaves(data.leaves || []);
+      setAdvances(data.advances || []);
+      setImportBatches(data.importBatches || []);
       setPermissions(
         data.permissions || { canManage: false, canEditPersonnel: false },
       );
@@ -23614,6 +23828,18 @@ function PayrollView({
         payrollEntries?: PayrollEntry[];
         attendance?: AttendanceRecord[];
         leaves?: PersonnelLeave[];
+        advances?: PayrollAdvance[];
+        importBatches?: PayrollImportBatch[];
+        operationSummary?: {
+          type?: string;
+          totalRows?: number;
+          matchedRows?: number;
+          unmatchedRows?: number;
+          unmatched?: string[];
+          durationDays?: number;
+          advanceNo?: string;
+          installmentAmount?: number;
+        };
         error?: string;
       };
       if (!response.ok) throw new Error(data.error || "ذخیره انجام نشد.");
@@ -23622,7 +23848,10 @@ function PayrollView({
       setEntries(data.payrollEntries || []);
       setAttendance(data.attendance || []);
       setLeaves(data.leaves || []);
+      setAdvances(data.advances || []);
+      setImportBatches(data.importBatches || []);
       setMessage("اطلاعات با سابقه ممیزی ذخیره شد.");
+      return data.operationSummary;
     } finally {
       setSaving(false);
     }
@@ -23724,13 +23953,17 @@ function PayrollView({
       await mutate({
         action: "save-leave",
         personnelId: form.get("personnelId"),
-        leaveType: form.get("leaveType"),
-        leaveDate: form.get("leaveDate"),
+        leaveType,
+        leaveDate: leaveStartDate,
+        leaveEndDate: leaveType === "daily" ? leaveEndDate : leaveStartDate,
         startTime: form.get("startTime"),
         endTime: form.get("endTime"),
         notes: form.get("notes"),
       });
       formElement.reset();
+      setLeaveType("daily");
+      setLeaveStartDate(todayJalali);
+      setLeaveEndDate(todayJalali);
     } catch (saveError) {
       setError(
         saveError instanceof Error ? saveError.message : "مرخصی ذخیره نشد.",
@@ -23748,6 +23981,9 @@ function PayrollView({
         periodLabel: form.get("periodLabel"),
         personnelId: form.get("personnelId"),
         workDays: form.get("workDays"),
+        reportedLeaveDays: form.get("reportedLeaveDays"),
+        reportedLeaveMinutes: form.get("reportedLeaveMinutes"),
+        totalLeaveUsedText: form.get("totalLeaveUsedText"),
         baseSalary: form.get("baseSalary"),
         overtimeMinutes: form.get("overtimeMinutes"),
         overtimeAmount: form.get("overtimeAmount"),
@@ -23755,6 +23991,7 @@ function PayrollView({
         undertimeAmount: form.get("undertimeAmount"),
         lunchCost: form.get("lunchCost"),
         disciplinaryFine: form.get("disciplinaryFine"),
+        performanceFine: form.get("performanceFine"),
         performanceReward: form.get("performanceReward"),
         advanceDeduction: form.get("advanceDeduction"),
         advanceSequence: form.get("advanceSequence"),
@@ -23771,6 +24008,46 @@ function PayrollView({
       setError(
         saveError instanceof Error ? saveError.message : "حقوق ذخیره نشد.",
       );
+    }
+  };
+  const saveAdvance = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    try {
+      const summary = await mutate({
+        action: "save-advance",
+        personnelId: form.get("personnelId"),
+        requestDate: form.get("requestDate"),
+        amount: form.get("amount"),
+        installmentCount: form.get("installmentCount"),
+        firstDeductionPeriod: form.get("firstDeductionPeriod"),
+        notes: form.get("notes"),
+      });
+      formElement.reset();
+      setMessage(
+        summary?.advanceNo
+          ? `مساعده ${summary.advanceNo} ثبت شد؛ مبلغ هر قسط ${formatNumber(summary.installmentAmount || 0)} ریال است.`
+          : "مساعده ثبت شد.",
+      );
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "مساعده ذخیره نشد.");
+    }
+  };
+  const setAdvanceStatus = async (advance: PayrollAdvance, status: PayrollAdvance["status"]) => {
+    if (status !== "active") {
+      const confirmed = await openDialog({
+        title: status === "settled" ? "تسویه مساعده" : "لغو مساعده",
+        description: `وضعیت مساعده «${advance.advanceNo}» برای ${advance.personnelName} تغییر می‌کند و سابقه آن حذف نمی‌شود.`,
+        confirmLabel: status === "settled" ? "ثبت تسویه" : "لغو مساعده",
+        tone: status === "cancelled" ? "danger" : "default",
+      });
+      if (!confirmed) return;
+    }
+    try {
+      await mutate({ action: "set-advance-status", id: advance.id, status });
+    } catch (statusError) {
+      setError(statusError instanceof Error ? statusError.message : "وضعیت مساعده تغییر نکرد.");
     }
   };
   const visibleEntries = entries.filter(
@@ -23803,11 +24080,15 @@ function PayrollView({
         روز_کارکرد_ثبت_شده: entry.workDays,
         مرخصی_روزانه: entry.leaveDays || 0,
         مرخصی_ساعتی_دقیقه: entry.leaveMinutes || 0,
+        مرخصی_گزارش_فایل_روز: entry.reportedLeaveDays || 0,
+        مرخصی_گزارش_فایل_دقیقه: entry.reportedLeaveMinutes || 0,
+        کل_مرخصی_استفاده_شده: entry.totalLeaveUsedText || "",
         کارکرد_قابل_پرداخت: Number(payableWorkDays(entry).toFixed(3)),
         اضافه_کار_دقیقه: entry.overtimeMinutes,
         کسر_کار_دقیقه: entry.undertimeMinutes,
         هزینه_ناهار: entry.lunchCost,
         جریمه_انضباطی: entry.disciplinaryFine,
+        جریمه_عملکرد: entry.performanceFine,
         پاداش_عملکرد: entry.performanceReward,
         کسر_مساعده: entry.advanceDeduction,
         نوبت_مساعده_سال: entry.advanceSequence,
@@ -23834,11 +24115,135 @@ function PayrollView({
     initialTab === "shifts"
       ? [{ id: "shifts", label: "تعریف شیفت" }]
       : [
+          { id: "reconciliation", label: "ورود و مغایرت‌گیری" },
           { id: "payroll", label: "محاسبات دوره" },
           { id: "attendance", label: "حضور و غیاب" },
-          { id: "leaves", label: "مرخصی روزانه و ساعتی" },
+          { id: "leaves", label: "مرخصی" },
+          { id: "advances", label: "مساعده" },
           { id: "personnel", label: "فهرست پرسنل" },
         ];
+  const normalizeWorkbookText = (value: unknown) =>
+    String(value ?? "")
+      .trim()
+      .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
+      .replace(/[يى]/g, "ی")
+      .replace(/ك/g, "ک")
+      .replace(/[\s‌_()（）:：\-/]+/g, "")
+      .toLocaleLowerCase("fa-IR");
+  const localizedNumber = (value: unknown) => {
+    const normalized = String(value ?? "")
+      .trim()
+      .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
+      .replace(/[٬,،]/g, "")
+      .replace(/(\d)\/(\d)/g, "$1.$2")
+      .replace(/[^\d.eE+-]/g, "");
+    const parsed = Number(normalized);
+    return Number.isFinite(parsed) ? parsed : 0;
+  };
+  const leaveBreakdown = (value: unknown) => {
+    const normalized = String(value ?? "")
+      .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
+      .replace(/(\d)\/(\d)/g, "$1.$2");
+    const days = localizedNumber(normalized.match(/([\d.]+)\s*روز/)?.[1]);
+    const hours = localizedNumber(normalized.match(/([\d.]+)\s*ساعت/)?.[1]);
+    return { days, minutes: Math.round(hours * 60) };
+  };
+  const importPayroll = async (file?: File) => {
+    if (!file) return;
+    setSaving(true);
+    setError("");
+    try {
+      const spreadsheet = await loadXlsx();
+      const workbook = spreadsheet.read(await file.arrayBuffer(), { type: "array" });
+      const normalizedFileName = file.name.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)));
+      const sheetMonth = jalaliMonths.findIndex((month) => workbook.SheetNames[0]?.includes(month)) + 1;
+      const yearToken = normalizedFileName.match(/(?:^|\D)(1[34]\d{2}|\d{2})(?:\D|$)/)?.[1] || "";
+      const detectedYear = yearToken.length === 2 ? 1400 + Number(yearToken) : Number(yearToken);
+      const importPeriod = detectedYear >= 1300 && detectedYear <= 1499 && sheetMonth
+        ? `${detectedYear}/${String(sheetMonth).padStart(2, "0")}`
+        : periodLabel;
+      if (importPeriod !== periodLabel) setPeriodLabel(importPeriod);
+      const matrix = spreadsheet.utils.sheet_to_json<unknown[]>(
+        workbook.Sheets[workbook.SheetNames[0]],
+        { header: 1, raw: false, defval: "" },
+      );
+      const headerIndex = matrix.findIndex((row) =>
+        row.some((cell) => normalizeWorkbookText(cell).includes("نامونامخانوادگی")),
+      );
+      if (headerIndex < 0) throw new Error("ستون «نام و نام خانوادگی» در فایل حقوق پیدا نشد.");
+      const headers = matrix[headerIndex].map(normalizeWorkbookText);
+      const columnIndex = (...aliases: string[]) => {
+        const normalizedAliases = aliases.map(normalizeWorkbookText);
+        const exact = headers.findIndex((header) => normalizedAliases.includes(header));
+        return exact >= 0
+          ? exact
+          : headers.findIndex((header) => normalizedAliases.some((alias) => header.startsWith(alias)));
+      };
+      const indexes = {
+        personnelNo: columnIndex("شماره پرسنلی", "کد پرسنلی"),
+        personnelName: columnIndex("نام و نام خانوادگی", "نام پرسنل"),
+        employmentStartDate: columnIndex("تاریخ شروع به کار", "تاریخ استخدام"),
+        jobTitle: columnIndex("سمت"),
+        maritalChildren: columnIndex("تاهل/فرزند", "تأهل/فرزند"),
+        insuranceHistory: columnIndex("سوابق بیمه"),
+        netPay: columnIndex("حقوق دریافتی", "خالص پرداختی"),
+        cardNo: columnIndex("شماره کارت"),
+        iban: columnIndex("شماره شبا"),
+        bankName: columnIndex("بانک"),
+        workDays: columnIndex("روزهای کارکرد"),
+        overtime: columnIndex("ساعات اضافه کاری", "اضافه کاری"),
+        monthlyLeave: columnIndex("مرخصی مرداد", "مرخصی ماه"),
+        totalLeave: columnIndex("کل مرخصی استفاده شده"),
+        lunchCost: columnIndex("هزینه ناهار"),
+        disciplinaryFine: columnIndex("جریمه انضباطی"),
+        performanceFine: columnIndex("جریمه عملکرد"),
+        performanceReward: columnIndex("پاداش عملکرد"),
+        advanceDeduction: columnIndex("کسر مساعده"),
+        notes: columnIndex("توضیحات"),
+      };
+      const cell = (row: unknown[], index: number) => (index >= 0 ? row[index] : "");
+      const rows = matrix.slice(headerIndex + 1).flatMap((row) => {
+        const personnelName = String(cell(row, indexes.personnelName) || "").trim();
+        if (!personnelName) return [];
+        const maritalChildren = String(cell(row, indexes.maritalChildren) || "").trim().split(/[|/]/);
+        const monthlyLeave = leaveBreakdown(cell(row, indexes.monthlyLeave));
+        return [{
+          personnelNo: String(cell(row, indexes.personnelNo) || "").trim(),
+          personnelName,
+          employmentStartDate: String(cell(row, indexes.employmentStartDate) || "").trim(),
+          jobTitle: String(cell(row, indexes.jobTitle) || "").trim(),
+          maritalStatus: maritalChildren[0]?.trim() || "",
+          childrenCount: maritalChildren[1] === undefined ? "" : localizedNumber(maritalChildren[1]),
+          insuranceHistory: String(cell(row, indexes.insuranceHistory) || "").trim(),
+          cardNo: String(cell(row, indexes.cardNo) || "").trim(),
+          iban: String(cell(row, indexes.iban) || "").trim(),
+          bankName: String(cell(row, indexes.bankName) || "").trim(),
+          workDays: localizedNumber(cell(row, indexes.workDays)),
+          overtimeMinutes: Math.round(localizedNumber(cell(row, indexes.overtime)) * 60),
+          reportedLeaveDays: monthlyLeave.days,
+          reportedLeaveMinutes: monthlyLeave.minutes,
+          totalLeaveUsedText: String(cell(row, indexes.totalLeave) || "").trim(),
+          lunchCost: localizedNumber(cell(row, indexes.lunchCost)),
+          disciplinaryFine: localizedNumber(cell(row, indexes.disciplinaryFine)),
+          performanceFine: localizedNumber(cell(row, indexes.performanceFine)),
+          performanceReward: localizedNumber(cell(row, indexes.performanceReward)),
+          advanceDeduction: localizedNumber(cell(row, indexes.advanceDeduction)),
+          netPay: localizedNumber(cell(row, indexes.netPay)),
+          notes: String(cell(row, indexes.notes) || "").trim(),
+        }];
+      });
+      if (!rows.length) throw new Error("ردیف پرسنلی معتبری در فایل حقوق پیدا نشد.");
+      const summary = await mutate({ action: "import-payroll", periodLabel: importPeriod, sourceFile: file.name, rows });
+      const unmatchedDetail = summary?.unmatched?.length ? ` موارد بی‌تطبیق: ${summary.unmatched.join("، ")}` : "";
+      setMessage(
+        `${formatNumber(summary?.matchedRows || 0)} نفر از ${formatNumber(summary?.totalRows || rows.length)} ردیف فایل حقوق ثبت شدند؛ ${formatNumber(summary?.unmatchedRows || 0)} ردیف بی‌تطبیق بود.${unmatchedDetail}`,
+      );
+    } catch (importError) {
+      setError(importError instanceof Error ? importError.message : "ورود فایل حقوق انجام نشد.");
+    } finally {
+      setSaving(false);
+    }
+  };
   const timeMinutes = (value: unknown) => {
     const match = String(value || "")
       .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
@@ -23898,14 +24303,65 @@ function PayrollView({
           });
         }
       }
+      if (!rows.length) {
+        const headerIndex = raw.findIndex((row) => {
+          const headers = row.map(normalizeWorkbookText);
+          return headers.some((header) => header.includes("تاریخ"))
+            && headers.some((header) => /نام|پرسنل|شناسه/.test(header));
+        });
+        if (headerIndex >= 0) {
+          const headers = raw[headerIndex].map(normalizeWorkbookText);
+          const column = (...aliases: string[]) => {
+            const expected = aliases.map(normalizeWorkbookText);
+            return headers.findIndex((header) => expected.some((alias) => header === alias || header.startsWith(alias)));
+          };
+          const columns = {
+            deviceCode: column("شماره پرسنلی", "کد پرسنلی", "شناسه", "کد"),
+            personnelName: column("نام و نام خانوادگی", "نام پرسنل", "نام"),
+            workDate: column("تاریخ", "تاریخ کارکرد"),
+            weekday: column("روز هفته", "روز"),
+            status: column("وضعیت"),
+            firstIn: column("اولین ورود", "ورود"),
+            lastOut: column("آخرین خروج", "خروج"),
+            workedMinutes: column("کارکرد", "مدت کارکرد"),
+            overtimeMinutes: column("اضافه کار", "اضافه کاری"),
+            undertimeMinutes: column("کسر کار", "کسری کار"),
+            delayMinutes: column("تاخیر", "تأخیر"),
+            earlyLeaveMinutes: column("تعجیل", "خروج زودهنگام"),
+            hourlyLeaveMinutes: column("مرخصی ساعتی"),
+          };
+          const value = (row: unknown[], index: number) => index >= 0 ? row[index] : "";
+          for (const row of raw.slice(headerIndex + 1)) {
+            const workDate = String(value(row, columns.workDate) || "")
+              .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
+              .replaceAll("-", "/")
+              .slice(0, 10);
+            if (!/^1[34]\d{2}\/\d{2}\/\d{2}$/.test(workDate)) continue;
+            rows.push({
+              deviceCode: String(value(row, columns.deviceCode) || "").trim(),
+              personnelName: String(value(row, columns.personnelName) || "").trim(),
+              workDate,
+              weekday: value(row, columns.weekday), status: value(row, columns.status),
+              firstIn: value(row, columns.firstIn), lastOut: value(row, columns.lastOut),
+              workedMinutes: timeMinutes(value(row, columns.workedMinutes)),
+              overtimeMinutes: timeMinutes(value(row, columns.overtimeMinutes)),
+              undertimeMinutes: timeMinutes(value(row, columns.undertimeMinutes)),
+              delayMinutes: timeMinutes(value(row, columns.delayMinutes)),
+              earlyLeaveMinutes: timeMinutes(value(row, columns.earlyLeaveMinutes)),
+              hourlyLeaveMinutes: timeMinutes(value(row, columns.hourlyLeaveMinutes)),
+            });
+          }
+        }
+      }
       if (!rows.length) throw new Error("ساختار فایل حضور‌وغیاب شناخته نشد.");
-      await mutate({
+      const summary = await mutate({
         action: "import-attendance",
+        periodLabel,
         sourceFile: file.name,
         rows,
       });
       setMessage(
-        `${formatNumber(rows.length)} ردیف حضور‌وغیاب از فایل دستگاه وارد شد.`,
+        `${formatNumber(summary?.matchedRows || 0)} ردیف از ${formatNumber(summary?.totalRows || rows.length)} رکورد اثر انگشت به پرونده پرسنلی متصل شد؛ ${formatNumber(summary?.unmatchedRows || 0)} ردیف بی‌تطبیق است.`,
       );
     } catch (importError) {
       setError(
@@ -23917,6 +24373,95 @@ function PayrollView({
       setSaving(false);
     }
   };
+  const reconciliationRows = useMemo(() => {
+    type AttendanceAggregate = {
+      personnelId: string;
+      personnelName: string;
+      deviceCode: string;
+      workDates: Set<string>;
+      overtimeMinutes: number;
+      undertimeMinutes: number;
+      hourlyLeaveMinutes: number;
+    };
+    const attendanceByPerson = new Map<string, AttendanceAggregate>();
+    for (const row of attendance.filter((item) => item.workDate.startsWith(`${periodLabel}/`))) {
+      const key = row.personnelId || `device:${row.deviceCode || row.personnelName}`;
+      const current = attendanceByPerson.get(key) || {
+        personnelId: row.personnelId,
+        personnelName: row.personnelName,
+        deviceCode: row.deviceCode,
+        workDates: new Set<string>(),
+        overtimeMinutes: 0,
+        undertimeMinutes: 0,
+        hourlyLeaveMinutes: 0,
+      };
+      if (row.workedMinutes > 0 || row.firstIn || row.lastOut) current.workDates.add(row.workDate);
+      current.overtimeMinutes += Number(row.overtimeMinutes || 0);
+      current.undertimeMinutes += Number(row.undertimeMinutes || 0);
+      current.hourlyLeaveMinutes += Number(row.hourlyLeaveMinutes || 0);
+      attendanceByPerson.set(key, current);
+    }
+    const registeredLeaveMinutes = new Map<string, number>();
+    for (const leave of leaves.filter((item) => item.status === "registered")) {
+      let minutes = Number(leave.minutes || 0);
+      if (leave.leaveType === "daily") {
+        let covered: string[] = [];
+        try {
+          covered = JSON.parse(leave.coveredDates || "[]") as string[];
+        } catch {
+          covered = [leave.leaveDate];
+        }
+        if (!covered.length) covered = [leave.leaveDate];
+        minutes = covered.filter((date) => date.startsWith(`${periodLabel}/`)).length * 510;
+      } else if (!leave.leaveDate.startsWith(`${periodLabel}/`)) {
+        minutes = 0;
+      }
+      registeredLeaveMinutes.set(leave.personnelId, (registeredLeaveMinutes.get(leave.personnelId) || 0) + minutes);
+    }
+    const payrollByPerson = new Map(
+      entries.filter((entry) => entry.periodLabel === periodLabel).map((entry) => [entry.personnelId, entry]),
+    );
+    const keys = new Set([...payrollByPerson.keys(), ...attendanceByPerson.keys()]);
+    return [...keys].map((key) => {
+      const payroll = payrollByPerson.get(key);
+      const device = attendanceByPerson.get(key);
+      const reportedLeaveMinutes = Number(payroll?.reportedLeaveDays || 0) * 510 + Number(payroll?.reportedLeaveMinutes || 0);
+      const registeredMinutes = registeredLeaveMinutes.get(key) || 0;
+      const differences: string[] = [];
+      if (payroll && device) {
+        if (Math.abs(Number(payroll.overtimeMinutes || 0) - device.overtimeMinutes) > 1) differences.push("اضافه‌کار");
+        if (Math.abs(Number(payroll.undertimeMinutes || 0) - device.undertimeMinutes) > 1) differences.push("کسرکار");
+        if (reportedLeaveMinutes > 0 && Math.abs(reportedLeaveMinutes - registeredMinutes) > 1) differences.push("مرخصی");
+      }
+      const status = !payroll
+        ? "payroll-missing"
+        : !device
+          ? "attendance-missing"
+          : differences.length
+            ? "mismatch"
+            : "matched";
+      return {
+        key,
+        personnelName: payroll?.personnelName || device?.personnelName || "بدون نام",
+        deviceCode: device?.deviceCode || "—",
+        payrollWorkDays: Number(payroll?.workDays || 0),
+        attendanceDays: device?.workDates.size || 0,
+        payrollOvertime: Number(payroll?.overtimeMinutes || 0),
+        attendanceOvertime: device?.overtimeMinutes || 0,
+        payrollUndertime: Number(payroll?.undertimeMinutes || 0),
+        attendanceUndertime: device?.undertimeMinutes || 0,
+        reportedLeaveMinutes,
+        registeredLeaveMinutes: registeredMinutes,
+        differences,
+        status,
+      };
+    }).sort((left, right) => {
+      const weight = (status: string) => status === "mismatch" ? 0 : status.includes("missing") ? 1 : 2;
+      return weight(left.status) - weight(right.status) || left.personnelName.localeCompare(right.personnelName, "fa");
+    });
+  }, [attendance, entries, leaves, periodLabel]);
+  const reconciliationMismatchCount = reconciliationRows.filter((row) => row.status === "mismatch" || row.status === "payroll-missing").length;
+  const activeAdvances = advances.filter((advance) => advance.status === "active");
   return (
     <section className="payroll-page">
       <div className="welcome-row compact">
@@ -23924,8 +24469,8 @@ function PayrollView({
           <p className="eyebrow">پرونده پرسنلی، کارکرد و کسورات</p>
           <h1>حقوق و دستمزد</h1>
           <p className="muted">
-            روز کارکرد محدود به ۳۱ نیست؛ اضافه‌کار، کسرکار، ناهار، پاداش، جریمه،
-            مساعده، سایر کسورات و هزینه سرویس ثبت می‌شود.
+            پرونده ثابت پرسنل یک‌بار تکمیل می‌شود؛ فایل حقوق و حضور‌وغیاب هر ماه
+            وارد و ردیف‌های متفاوت برای بررسی جدا می‌شوند.
           </p>
         </div>
         <div className="row-actions">
@@ -23952,8 +24497,142 @@ function PayrollView({
           {error || message}
         </div>
       )}
-      {tab === "payroll" && (
+      {(tab === "payroll" || tab === "reconciliation") && (
         <PayrollPeriodPicker value={periodLabel} onChange={setPeriodLabel} />
+      )}
+      {initialTab !== "shifts" && (
+        <div className="payroll-kpis">
+          <article className="panel">
+            <span>ردیف حقوق دوره</span>
+            <strong>{formatNumber(visibleEntries.length)}</strong>
+            <small>{periodLabel}</small>
+          </article>
+          <article className="panel">
+            <span>خالص پرداختی ثبت‌شده</span>
+            <strong>{formatNumber(visibleEntries.reduce((sum, entry) => sum + Number(entry.netPay || 0), 0))}</strong>
+            <small>ریال</small>
+          </article>
+          <article className="panel">
+            <span>مساعده فعال</span>
+            <strong>{formatNumber(activeAdvances.length)}</strong>
+            <small>{formatNumber(activeAdvances.reduce((sum, advance) => sum + Number(advance.amount || 0), 0))} ریال</small>
+          </article>
+          <article className={`panel ${reconciliationMismatchCount ? "warning-card" : "ok-card"}`}>
+            <span>نیازمند بررسی</span>
+            <strong>{formatNumber(reconciliationMismatchCount)}</strong>
+            <small>مغایرت یا ردیف بدون حقوق</small>
+          </article>
+        </div>
+      )}
+      {tab === "reconciliation" && (
+        <>
+          <div className="payroll-import-grid">
+            <article className="panel payroll-import-card">
+              <div>
+                <span className="payroll-step">۱</span>
+                <h3>فایل حقوق ماه</h3>
+                <p>
+                  قالب فایل «حقوق مرداد ۰۵» شناخته می‌شود. اطلاعات ثابت پرونده
+                  فقط در صورت وجود مقدار جدید به‌روزرسانی می‌شوند.
+                </p>
+              </div>
+              <label className="backup-file">
+                انتخاب فایل حقوق
+                <input
+                  type="file"
+                  accept=".xlsx,.xls"
+                  disabled={saving}
+                  onChange={(event) => void importPayroll(event.target.files?.[0])}
+                />
+              </label>
+            </article>
+            <article className="panel payroll-import-card">
+              <div>
+                <span className="payroll-step">۲</span>
+                <h3>فایل دستگاه اثر انگشت</h3>
+                <p>
+                  پس از ورود فایل، شناسه دستگاه و نام با پرونده پرسنلی تطبیق و
+                  اضافه‌کار، کسرکار و مرخصی با فایل حقوق مقایسه می‌شود.
+                </p>
+              </div>
+              <label className="backup-file">
+                انتخاب فایل اثر انگشت
+                <input
+                  type="file"
+                  accept=".xlsx,.xls"
+                  disabled={saving}
+                  onChange={(event) => void importAttendance(event.target.files?.[0])}
+                />
+              </label>
+            </article>
+          </div>
+          <article className="panel table-panel payroll-reconciliation">
+            <div className="panel-head">
+              <div>
+                <h3>نتیجه مغایرت‌گیری {periodLabel}</h3>
+                <p>روز حضور فقط برای مشاهده است؛ وضعیت مغایرت بر اساس اضافه‌کار، کسرکار و مرخصی تعیین می‌شود.</p>
+              </div>
+              <span className={`badge ${reconciliationMismatchCount ? "red" : "green"}`}>
+                {formatNumber(reconciliationMismatchCount)} مورد نیازمند بررسی
+              </span>
+            </div>
+            <div className="responsive-table">
+              <table>
+                <thead>
+                  <tr>
+                    <th>پرسنل</th>
+                    <th>کارکرد حقوق / حضور</th>
+                    <th>اضافه‌کار حقوق / دستگاه</th>
+                    <th>کسرکار حقوق / دستگاه</th>
+                    <th>مرخصی فایل / ثبت سامانه</th>
+                    <th>نتیجه</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {reconciliationRows.length ? reconciliationRows.map((row) => (
+                    <tr key={row.key} className={row.status === "mismatch" ? "reconciliation-mismatch" : ""}>
+                      <td>
+                        <b>{row.personnelName}</b>
+                        <small className="table-subline">شناسه دستگاه: {row.deviceCode}</small>
+                      </td>
+                      <td>{formatNumber(row.payrollWorkDays)} / {formatNumber(row.attendanceDays)} روز</td>
+                      <td>{formatNumber(row.payrollOvertime)} / {formatNumber(row.attendanceOvertime)} دقیقه</td>
+                      <td>{formatNumber(row.payrollUndertime)} / {formatNumber(row.attendanceUndertime)} دقیقه</td>
+                      <td>{formatNumber(row.reportedLeaveMinutes)} / {formatNumber(row.registeredLeaveMinutes)} دقیقه</td>
+                      <td>
+                        <span className={`reconciliation-status ${row.status}`}>
+                          {row.status === "matched" ? "تطبیق" : row.status === "mismatch" ? `مغایرت: ${row.differences.join("، ")}` : row.status === "payroll-missing" ? "فاقد ردیف حقوق" : "فایل اثر انگشت وارد نشده"}
+                        </span>
+                      </td>
+                    </tr>
+                  )) : (
+                    <tr><td colSpan={6} className="empty-cell">ابتدا فایل حقوق و سپس فایل اثر انگشت این دوره را وارد کنید.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </article>
+          {importBatches.length > 0 && (
+            <article className="panel table-panel payroll-import-history">
+              <div className="panel-head"><div><h3>سابقه ورود فایل‌ها</h3><p>هر بار ورود با تعداد ردیف‌های بی‌تطبیق نگهداری می‌شود.</p></div></div>
+              <div className="responsive-table">
+                <table>
+                  <thead><tr><th>نوع</th><th>فایل / دوره</th><th>کل</th><th>تطبیق</th><th>بی‌تطبیق</th><th>ثبت‌کننده / زمان</th></tr></thead>
+                  <tbody>{importBatches.map((batch) => (
+                    <tr key={batch.id}>
+                      <td>{batch.importType === "payroll" ? "حقوق" : "اثر انگشت"}</td>
+                      <td><b>{batch.sourceFile}</b><small className="table-subline">{batch.periodLabel || "—"}</small></td>
+                      <td>{formatNumber(batch.totalRows)}</td>
+                      <td>{formatNumber(batch.matchedRows)}</td>
+                      <td>{formatNumber(batch.unmatchedRows)}</td>
+                      <td>{batch.createdByName}<small className="table-subline">{formatJalaliDateTime(batch.createdAt)}</small></td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            </article>
+          )}
+        </>
       )}
       {tab === "leaves" && (
         <>
@@ -23962,8 +24641,8 @@ function PayrollView({
               <div>
                 <h3>ثبت مرخصی پرسنل</h3>
                 <p>
-                  مرخصی روزانه یا ساعتی با تاریخ، ساعت و ثبت‌کننده نگهداری
-                  می‌شود.
+                  مرخصی روزانه می‌تواند یک روز یا یک بازه پیوسته باشد؛ روزهای
+                  هر ماه به‌صورت دقیق در محاسبات همان دوره شمرده می‌شوند.
                 </p>
               </div>
             </div>
@@ -23983,29 +24662,55 @@ function PayrollView({
               </label>
               <label>
                 نوع مرخصی
-                <select name="leaveType" defaultValue="daily">
+                <select
+                  name="leaveType"
+                  value={leaveType}
+                  onChange={(event) => setLeaveType(event.target.value as "daily" | "hourly")}
+                >
                   <option value="daily">روزانه</option>
                   <option value="hourly">ساعتی</option>
                 </select>
               </label>
               <JalaliDatePicker
-                label="تاریخ مرخصی"
+                label={leaveType === "daily" ? "از تاریخ" : "تاریخ مرخصی"}
                 name="leaveDate"
-                defaultValue={toJalaliString(new Date())}
+                value={leaveStartDate}
+                onChange={(value) => {
+                  setLeaveStartDate(value);
+                  if (leaveType === "hourly" || leaveEndDate < value) setLeaveEndDate(value);
+                }}
               />
-              <label>
-                شروع (ساعتی)
-                <input name="startTime" type="time" />
-              </label>
-              <label>
-                پایان (ساعتی)
-                <input name="endTime" type="time" />
-              </label>
+              {leaveType === "daily" ? (
+                <JalaliDatePicker
+                  label="تا تاریخ"
+                  name="leaveEndDate"
+                  value={leaveEndDate}
+                  onChange={setLeaveEndDate}
+                />
+              ) : (
+                <>
+                  <label>
+                    شروع
+                    <input name="startTime" type="time" required />
+                  </label>
+                  <label>
+                    پایان
+                    <input name="endTime" type="time" required />
+                  </label>
+                </>
+              )}
               <label>
                 توضیحات
                 <input name="notes" />
               </label>
             </div>
+            {leaveType === "daily" && (
+              <div className={`leave-duration-summary ${jalaliDateRange(leaveStartDate, leaveEndDate).length ? "valid" : "invalid"}`}>
+                {jalaliDateRange(leaveStartDate, leaveEndDate).length
+                  ? `${formatNumber(jalaliDateRange(leaveStartDate, leaveEndDate).length)} روز پیوسته از ${leaveStartDate} تا ${leaveEndDate}`
+                  : "تاریخ پایان باید مساوی یا بعد از تاریخ شروع باشد و بازه حداکثر ۳۶۶ روز است."}
+              </div>
+            )}
             <div className="form-actions">
               <button className="primary" disabled={saving}>
                 ثبت مرخصی
@@ -24017,7 +24722,7 @@ function PayrollView({
               <table>
                 <thead>
                   <tr>
-                    <th>تاریخ</th>
+                    <th>بازه</th>
                     <th>پرسنل</th>
                     <th>نوع</th>
                     <th>ساعت</th>
@@ -24030,7 +24735,12 @@ function PayrollView({
                   {leaves.length ? (
                     leaves.map((leave) => (
                       <tr key={leave.id}>
-                        <td>{leave.leaveDate}</td>
+                        <td>
+                          {leave.leaveDate}
+                          {leave.leaveType === "daily" && leave.leaveEndDate !== leave.leaveDate && (
+                            <small className="table-subline">تا {leave.leaveEndDate}</small>
+                          )}
+                        </td>
                         <td>
                           <b>{leave.personnelName}</b>
                         </td>
@@ -24045,7 +24755,7 @@ function PayrollView({
                         <td>
                           {leave.leaveType === "hourly"
                             ? `${formatNumber(leave.minutes)} دقیقه`
-                            : "۱ روز"}
+                            : `${formatNumber(leave.durationDays || 1)} روز`}
                         </td>
                         <td>{leave.notes || "—"}</td>
                         <td>{leave.createdByName}</td>
@@ -24058,6 +24768,85 @@ function PayrollView({
                       </td>
                     </tr>
                   )}
+                </tbody>
+              </table>
+            </div>
+          </article>
+        </>
+      )}
+      {tab === "advances" && (
+        <>
+          <form className="panel warehouse-form" onSubmit={saveAdvance}>
+            <div className="panel-head">
+              <div>
+                <h3>ثبت مساعده پرسنل</h3>
+                <p>
+                  مساعده مستقل از ردیف حقوق ثبت می‌شود؛ مبلغ هر قسط از مبلغ کل
+                  و تعداد اقساط محاسبه و سابقه تسویه یا لغو حفظ می‌شود.
+                </p>
+              </div>
+            </div>
+            <div className="fields four">
+              <label>
+                پرسنل
+                <select name="personnelId" required>
+                  <option value="">انتخاب پرسنل</option>
+                  {personnel.filter((person) => Boolean(person.isActive)).map((person) => (
+                    <option value={person.id} key={person.id}>{person.fullName} · {person.personnelNo}</option>
+                  ))}
+                </select>
+              </label>
+              <JalaliDatePicker label="تاریخ مساعده" name="requestDate" defaultValue={todayJalali} />
+              <label>
+                مبلغ مساعده (ریال)
+                <input name="amount" type="number" min="1" required />
+              </label>
+              <label>
+                تعداد اقساط
+                <input name="installmentCount" type="number" min="1" max="36" defaultValue="1" required />
+              </label>
+              <label>
+                اولین دوره کسر
+                <input name="firstDeductionPeriod" defaultValue={periodLabel} pattern="1[34][0-9]{2}/(0[1-9]|1[0-2])" placeholder="۱۴۰۵/۰۵" required />
+              </label>
+              <label className="span-two">
+                توضیحات
+                <input name="notes" placeholder="علت، توافق یا توضیح تکمیلی" />
+              </label>
+            </div>
+            <div className="form-actions"><button className="primary" disabled={saving}>ثبت مساعده</button></div>
+          </form>
+          <article className="panel table-panel">
+            <div className="panel-head">
+              <div><h3>دفتر مساعده‌ها</h3><p>{formatNumber(activeAdvances.length)} مساعده فعال از {formatNumber(advances.length)} سابقه</p></div>
+            </div>
+            <div className="responsive-table">
+              <table>
+                <thead><tr><th>شماره / تاریخ</th><th>پرسنل</th><th>مبلغ</th><th>اقساط</th><th>شروع کسر</th><th>وضعیت</th><th>توضیحات</th><th>عملیات</th></tr></thead>
+                <tbody>
+                  {advances.length ? advances.map((advance) => (
+                    <tr key={advance.id}>
+                      <td><b>{advance.advanceNo}</b><small className="table-subline">{advance.requestDate}</small></td>
+                      <td>{advance.personnelName}</td>
+                      <td>{formatNumber(advance.amount)} ریال</td>
+                      <td>{formatNumber(advance.installmentCount)} × {formatNumber(advance.installmentAmount)}</td>
+                      <td>{advance.firstDeductionPeriod}</td>
+                      <td><span className={`status ${advance.status === "active" ? "pending" : advance.status === "settled" ? "done" : "rejected"}`}>{advance.status === "active" ? "فعال" : advance.status === "settled" ? "تسویه‌شده" : "لغوشده"}</span></td>
+                      <td>{advance.notes || "—"}</td>
+                      <td>
+                        <div className="row-actions">
+                          {advance.status === "active" ? (
+                            <>
+                              <button type="button" className="row-edit" onClick={() => void setAdvanceStatus(advance, "settled")}>تسویه</button>
+                              <button type="button" className="row-delete" onClick={() => void setAdvanceStatus(advance, "cancelled")}>لغو</button>
+                            </>
+                          ) : (
+                            <button type="button" className="secondary" onClick={() => void setAdvanceStatus(advance, "active")}>بازفعال‌سازی</button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )) : <tr><td colSpan={8} className="empty-cell">هنوز مساعده‌ای ثبت نشده است.</td></tr>}
                 </tbody>
               </table>
             </div>
@@ -24605,6 +25394,33 @@ function PayrollView({
                 />
               </label>
               <label>
+                مرخصی فایل (روز)
+                <input
+                  name="reportedLeaveDays"
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  defaultValue={selectedEntry?.reportedLeaveDays || 0}
+                />
+              </label>
+              <label>
+                مرخصی فایل (دقیقه)
+                <input
+                  name="reportedLeaveMinutes"
+                  type="number"
+                  min="0"
+                  defaultValue={selectedEntry?.reportedLeaveMinutes || 0}
+                />
+              </label>
+              <label>
+                کل مرخصی استفاده‌شده
+                <input
+                  name="totalLeaveUsedText"
+                  defaultValue={selectedEntry?.totalLeaveUsedText || ""}
+                  placeholder="مثلاً ۱۴ روز + ۳ ساعت"
+                />
+              </label>
+              <label>
                 حقوق پایه
                 <input
                   name="baseSalary"
@@ -24665,6 +25481,15 @@ function PayrollView({
                   type="number"
                   min="0"
                   defaultValue={selectedEntry?.disciplinaryFine || 0}
+                />
+              </label>
+              <label>
+                جریمه عملکرد
+                <input
+                  name="performanceFine"
+                  type="number"
+                  min="0"
+                  defaultValue={selectedEntry?.performanceFine || 0}
                 />
               </label>
               <label>
@@ -24851,7 +25676,7 @@ function PayrollView({
   );
 }
 
-function BackupRestoreView() {
+function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
   const { openDialog, dialogNode } = useActionDialog();
   const [history, setHistory] = useState<BackupHistory[]>([]);
   const [backupFile, setBackupFile] = useState<{
@@ -24865,6 +25690,8 @@ function BackupRestoreView() {
   const [refreshing, setRefreshing] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const canCreateBackup = userCan(currentUser, "backup", "record");
+  const canRestoreBackup = userCan(currentUser, "backup", "approve");
   const load = useCallback(async (announce = false) => {
     setRefreshing(true);
     setError("");
@@ -24883,7 +25710,7 @@ function BackupRestoreView() {
       setHistory(data.history || []);
       if (announce)
         setMessage(
-          `تاریخچه به‌روز شد؛ ${formatNumber(data.history?.length || 0)} رویداد نمایش داده می‌شود.`,
+          `فهرست به‌روز شد؛ ${formatNumber(data.history?.length || 0)} نسخه پشتیبان نگهداری می‌شود.`,
         );
     } catch (loadError) {
       setError(
@@ -25193,7 +26020,7 @@ function BackupRestoreView() {
           <h1>پشتیبان‌گیری و بازیابی</h1>
           <p className="muted">
             تعاریف و داده‌های عملیاتی در فایل JSON ذخیره می‌شوند؛ حساب کاربران،
-            PIN و نشست‌های ورود وارد فایل نمی‌شوند.
+            رمزهای ورود و نشست‌های فعال وارد فایل نمی‌شوند.
           </p>
         </div>
         <span className="revision-chip">بازیابی کنترل‌شده</span>
@@ -25208,7 +26035,7 @@ function BackupRestoreView() {
         <span>✓</span>
         <b>
           پشتیبان خودکار هر روز ساعت ۰۰:۳۰ به وقت ایران در فضای خصوصی R2 ذخیره
-          می‌شود و فقط ۷ نسخه روزانه آخر باقی می‌ماند.
+          می‌شود و در مجموع فقط ۷ نسخه آخرِ دستی و خودکار باقی می‌ماند.
         </b>
       </div>
       <div className="backup-actions">
@@ -25223,7 +26050,7 @@ function BackupRestoreView() {
             <button
               type="button"
               className="primary"
-              disabled={saving}
+              disabled={saving || !canCreateBackup}
               onClick={() => void download()}
             >
               ⇩ پشتیبان‌گیری از وضعیت فعلی
@@ -25256,7 +26083,7 @@ function BackupRestoreView() {
             <button
               type="button"
               className="row-delete"
-              disabled={saving || !backupFile || !resetToken}
+              disabled={saving || !backupFile || !resetToken || !canRestoreBackup}
               onClick={() => void restore()}
             >
               بازیابی فایل انتخاب‌شده
@@ -25267,10 +26094,10 @@ function BackupRestoreView() {
       <article className="panel table-panel">
         <div className="panel-head">
           <div>
-            <h3>تاریخچه پشتیبان و بازیابی</h3>
+            <h3>۷ نسخه پشتیبان نگهداری‌شده</h3>
             <p>
-              نام کاربر، زمان، تعداد جدول و رکورد ثبت می‌شود. از همین جدول هم
-              می‌توانید نسخه را انتخاب کنید.
+              این فهرست مستقیماً از فایل‌های موجود در فضای خصوصی ساخته می‌شود؛
+              تعداد جدول و رکورد واقعی هر نسخه نیز نمایش داده می‌شود.
             </p>
           </div>
           <button
@@ -25384,7 +26211,7 @@ function BackupRestoreView() {
           <button
             type="button"
             className="secondary"
-            disabled={saving}
+            disabled={saving || !canCreateBackup}
             onClick={() => void prepareCleanup()}
           >
             ۱. دانلود نسخه ایمنی
@@ -25392,7 +26219,7 @@ function BackupRestoreView() {
           <button
             type="button"
             className="row-delete"
-            disabled={saving || !cleanupToken}
+            disabled={saving || !cleanupToken || !canRestoreBackup}
             onClick={() => void clearOperationalData()}
           >
             ۲. پاک‌سازی همه اطلاعات ثبت‌شده
@@ -25840,7 +26667,7 @@ export default function Home() {
       }
       if (view === "injection-plan") void refreshInjectionWeeklyPlans();
       if (
-        /مدیر تولید|ادمین سیستم/.test(currentUser.roleTitle) &&
+        userVisibleViews(currentUser).has("admin") &&
         ["admin", "warehouse", "payroll"].includes(view)
       )
         void refreshUsers();
@@ -25976,15 +26803,16 @@ export default function Home() {
     );
 
   const isManager = isFullAccessUser(currentUser);
+  const configuredForms = allowedWorkflowTypes(currentUser.roleTitle);
   const allowedForms = isManager
     ? (["production", "injection"] as WorkflowRecord["formType"][])
-    : allowedWorkflowTypes(currentUser.roleTitle);
-  const canReviewPerformance =
-    (isManager || currentUser.roleTitle.includes("سرپرست تولید")) &&
-    userCan(currentUser, "performance", "approve");
-  const canRecordModule =
-    (isManager || canRecordModuleStats(currentUser.roleTitle)) &&
-    userCan(currentUser, "module", "record");
+    : configuredForms.length
+      ? configuredForms
+      : userCan(currentUser, "forms", "record") && !currentUser.roleTitle.includes("QC")
+        ? (["production"] as WorkflowRecord["formType"][])
+        : [];
+  const canReviewPerformance = userCan(currentUser, "performance", "approve");
+  const canRecordModule = userCan(currentUser, "module", "record");
   const canUseForms =
     allowedForms.length > 0 && userCan(currentUser, "forms", "record");
   const allowedViews = userVisibleViews(currentUser);
@@ -26008,8 +26836,7 @@ export default function Home() {
         allowedViews.has(item.id) &&
         (item.id !== "module" || canRecordModule) &&
         (item.id !== "forms" || canUseForms) &&
-        (item.id !== "performance" || canReviewPerformance) &&
-        (item.id !== "admin" || isManager),
+        (item.id !== "performance" || canReviewPerformance),
     )
     .map((item) =>
       item.id === "forms" ? { ...item, label: roleFormLabel } : item,
@@ -26048,8 +26875,7 @@ export default function Home() {
     allowedViews.has(target) &&
     (target !== "forms" || canUseForms) &&
     (target !== "module" || canRecordModule) &&
-    (target !== "performance" || canReviewPerformance) &&
-    (target !== "admin" || isManager);
+    (target !== "performance" || canReviewPerformance);
   const activeView: View = currentUser.mustChangePin
     ? "profile"
     : !canOpenView(view)
@@ -26279,7 +27105,7 @@ export default function Home() {
         onChanged={refreshCatalog}
       />
     ),
-    "master-definitions": <MasterDefinitionsView />,
+    "master-definitions": <MasterDefinitionsView currentUser={currentUser} />,
     "material-needs": (
       <MaterialNeedsView
         plans={plans}
@@ -26289,7 +27115,7 @@ export default function Home() {
         items={inventoryItems}
         catalogItems={inventoryCatalogItems}
         canCreatePurchase={
-          isManager || currentUser.roleTitle.includes("سرپرست انبارها")
+          userCan(currentUser, "purchase", "record")
         }
         onOpenPurchase={() => {
           setPurchaseSection("new");
@@ -26511,7 +27337,7 @@ export default function Home() {
         onSessionChanged={setCurrentUser}
       />
     ),
-    backup: <BackupRestoreView />,
+    backup: <BackupRestoreView currentUser={currentUser} />,
     profile: (
       <ProfileView currentUser={currentUser} onChanged={setCurrentUser} />
     ),
@@ -26521,6 +27347,7 @@ export default function Home() {
       className={`app-shell ${sidebarCollapsed ? "sidebar-is-collapsed" : ""}`}
       dir="rtl"
     >
+      <GlobalSelectSearch />
       <aside
         className={`${menuOpen ? "sidebar open" : "sidebar"} ${sidebarCollapsed ? "collapsed" : ""}`}
       >

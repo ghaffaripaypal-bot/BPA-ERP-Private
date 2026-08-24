@@ -1,6 +1,6 @@
 import { getD1 } from "../../../db";
 import { writeAudit } from "../../../db/audit";
-import { isProductionManager, requireSessionUser } from "../../../db/auth";
+import { hasRolePermission, requireSessionUser } from "../../../db/auth";
 import { authoritativeInjectionMolds } from "../../data/factory-source-data";
 
 const seeds: Array<[string, string, string, number]> = [
@@ -67,14 +67,12 @@ async function readRows() {
     FROM master_definitions ORDER BY category, sort_order, name`).all()).results;
 }
 
-function canManage(user: Awaited<ReturnType<typeof requireSessionUser>>) {
-  return isProductionManager(user) || /سرپرست تولید|سرپرست تزریق|سرپرست انبار/.test(user.roleTitle);
-}
-
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    return Response.json({ definitions: await readRows(), permissions: { canManage: canManage(user) } });
+    // Active definition values are shared lookups used by permitted forms.
+    // The editor page and all writes remain permission-controlled.
+    return Response.json({ definitions: await readRows(), permissions: { canManage: await hasRolePermission(user, "master-definitions", "edit") } });
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : "دریافت تعاریف پایه انجام نشد." }, { status: 500 });
   }
@@ -83,18 +81,25 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    if (!canManage(user)) return Response.json({ error: "اجازه تغییر تعاریف پایه را ندارید." }, { status: 403 });
     const payload = await request.json() as Record<string, unknown>;
     const action = String(payload.action || ""); const category = String(payload.category || "").trim();
+    const requiredAction = action === "save" && !payload.id ? "record" : "edit";
+    if (!await hasRolePermission(user, "master-definitions", requiredAction)) return Response.json({ error: "اجازه تغییر تعاریف پایه برای نقش شما فعال نیست." }, { status: 403 });
     const code = String(payload.code || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, ""); const name = String(payload.name || "").trim();
     const d1 = await ensureSchema();
     if (action === "save") {
       if (!category || !code || !name) return Response.json({ error: "دسته، کد و عنوان الزامی است." }, { status: 400 });
       const id = String(payload.id || "") || `MASTER-${crypto.randomUUID().slice(0, 12).toUpperCase()}`;
+      const requestedSortOrder = String(payload.sortOrder ?? "").trim();
+      let sortOrder = Number(requestedSortOrder);
+      if (!requestedSortOrder || !Number.isFinite(sortOrder)) {
+        const last = await d1.prepare("SELECT MAX(sort_order) as maxOrder FROM master_definitions WHERE category = ?").bind(category).first<{ maxOrder?: number }>();
+        sortOrder = Number(last?.maxOrder || 0) + 10;
+      }
       if (payload.id) await d1.prepare("UPDATE master_definitions SET category = ?, code = ?, name = ?, sort_order = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
-        .bind(category, code, name, Number(payload.sortOrder) || 0, id).run();
+        .bind(category, code, name, sortOrder, id).run();
       else await d1.prepare("INSERT INTO master_definitions (id, category, code, name, sort_order, created_by_user_id, created_by_name) VALUES (?, ?, ?, ?, ?, ?, ?)")
-        .bind(id, category, code, name, Number(payload.sortOrder) || 0, user.id, user.displayName).run();
+        .bind(id, category, code, name, sortOrder, user.id, user.displayName).run();
       await writeAudit(user, { area: "master_data", action: payload.id ? "update" : "create", entityType: category, entityId: id, summary: `${payload.id ? "ویرایش" : "افزودن"} تعریف پایه «${name}»`, after: payload });
     } else if (action === "set-active") {
       const id = String(payload.id || ""); if (!id) return Response.json({ error: "شناسه تعریف الزامی است." }, { status: 400 });

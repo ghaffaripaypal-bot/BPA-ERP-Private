@@ -1,6 +1,6 @@
 import { getD1 } from "../../../../db";
 import { writeAudit } from "../../../../db/audit";
-import { isProductionManager, requireSessionUser } from "../../../../db/auth";
+import { hasRolePermission, requireSessionUser } from "../../../../db/auth";
 
 const transactionTables = [
   "module_records", "production_plans", "production_orders", "workflow_records",
@@ -48,7 +48,7 @@ async function counts(d1: D1Database) {
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    if (!isProductionManager(user)) return Response.json({ error: "آماده‌سازی بهره‌برداری فقط برای مدیر تولید فعال است." }, { status: 403 });
+    if (!await hasRolePermission(user, "backup", "record")) return Response.json({ error: "اجازه تهیه نسخه ایمنی برای نقش شما فعال نیست." }, { status: 403 });
     const d1 = await ensureSchema();
     const url = new URL(request.url);
     const tableCounts = await counts(d1);
@@ -73,7 +73,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    if (!isProductionManager(user)) return Response.json({ error: "پاک‌سازی داده‌های تست فقط برای مدیر تولید فعال است." }, { status: 403 });
+    if (!await hasRolePermission(user, "backup", "approve")) return Response.json({ error: "اجازه پاک‌سازی داده‌های عملیاتی برای نقش شما فعال نیست." }, { status: 403 });
     const payload = await request.json() as Record<string, unknown>;
     if (String(payload.confirmation || "").trim() !== "شروع واقعی BPA") return Response.json({ error: "عبارت تأیید دقیق وارد نشده است." }, { status: 400 });
     const token = String(payload.resetToken || "").trim();

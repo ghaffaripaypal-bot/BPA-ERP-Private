@@ -1,5 +1,5 @@
 import { getD1 } from "../../../db";
-import { canCreatePurchaseRequest, canViewPurchasing, isProductionManager, isPurchaseWarehouseReceiver, isPurchaser, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { canCreatePurchaseRequest, hasRolePermission, isPurchaseWarehouseReceiver, isPurchaser, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { storePrivateAttachment } from "../../../db/files";
 import { sendWorkflowSms, workflowSmsDateTime } from "../../../db/sms";
 
@@ -123,9 +123,10 @@ function todayJalali() {
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    if (!canViewPurchasing(user)) return Response.json({ error: "مشاهده خرید و تدارکات برای نقش شما فعال نیست." }, { status: 403 });
+    await requireRolePermission(user, "purchase", "view");
     const d1 = await ensureSchema();
-    const requestScope = isProductionManager(user)
+    const canManageRequests = await hasRolePermission(user, "purchase", "edit") || await hasRolePermission(user, "purchase", "approve");
+    const requestScope = canManageRequests
       ? ""
       : isPurchaser(user)
         ? " WHERE status IN ('approved', 'purchased', 'received')"
@@ -133,7 +134,7 @@ export async function GET(request: Request) {
           ? " WHERE status IN ('purchased', 'received')"
           : " WHERE requested_by_user_id = ?";
     const requestQuery = d1.prepare(`${selectFields}${requestScope} ORDER BY created_at DESC LIMIT 200`);
-    const requests = isProductionManager(user) || isPurchaser(user) || isPurchaseWarehouseReceiver(user)
+    const requests = canManageRequests || isPurchaser(user) || isPurchaseWarehouseReceiver(user)
       ? await requestQuery.all()
       : await requestQuery.bind(user.id).all();
     const visibleIds = (requests.results as Array<{ id: string }>).map((row) => row.id);
@@ -153,7 +154,7 @@ export async function POST(request: Request) {
     const payload = await request.json() as Record<string, unknown>;
     const action = text(payload, "action");
     if (action === "test-manager-sms" || action === "test-buyer-sms") {
-      if (!isProductionManager(user)) return Response.json({ error: "ارسال پیامک آزمایشی فقط برای مدیر تولید فعال است." }, { status: 403 });
+      if (!await hasRolePermission(user, "purchase", "approve")) return Response.json({ error: "اجازه آزمون پیامک خرید برای نقش شما فعال نیست." }, { status: 403 });
       const d1 = await ensureSchema();
       const isBuyerTest = action === "test-buyer-sms";
       const recipient = isBuyerTest
@@ -200,7 +201,6 @@ export async function POST(request: Request) {
     if (!current) return Response.json({ error: "درخواست خرید پیدا نشد." }, { status: 404 });
     let clientRelayRequest: unknown = null;
     if (action === "edit-request") {
-      if (!isProductionManager(user)) return Response.json({ error: "ویرایش درخواست خرید فقط برای مدیر تولید فعال است." }, { status: 403 });
       if (current.status !== "pending") return Response.json({ error: "فقط درخواست در انتظار تأیید قابل ویرایش است." }, { status: 400 });
       const items = Array.isArray(payload.items) ? payload.items.filter((item) => typeof item === "object") : [];
       const normalizedItems = readItems(JSON.stringify(items));
@@ -213,7 +213,6 @@ export async function POST(request: Request) {
       const after = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
       await addHistory(d1, id, current.requestNo, "edit", text(payload, "editComment") || "ویرایش درخواست پیش از تأیید", current, after, user);
     } else if (action === "approve" || action === "reject") {
-      if (!isProductionManager(user)) return Response.json({ error: "تأیید یا رد خرید فقط برای مدیر تولید فعال است." }, { status: 403 });
       if (current.status !== "pending") return Response.json({ error: "این درخواست قبلاً تعیین تکلیف شده است." }, { status: 400 });
       const status = action === "approve" ? "approved" : "rejected";
       await d1.prepare("UPDATE purchase_requests SET status = ?, approval_comment = ?, approved_by_user_id = ?, approved_by_name = ?, approved_at = CURRENT_TIMESTAMP WHERE id = ?").bind(status, text(payload, "approvalComment"), user.id, user.displayName, id).run();

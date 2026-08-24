@@ -1,6 +1,6 @@
 import { getD1 } from "../../../db";
 import { writeAudit } from "../../../db/audit";
-import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { requireRolePermission, requireSessionUser } from "../../../db/auth";
 
 type SeedLine = [string, string, string, string];
 type SeedProduct = { code: string; name: string; variant: string; source?: string; lines?: SeedLine[] };
@@ -46,7 +46,6 @@ const additionalProductBoms: Array<{ code: string; name: string; family: string;
   ] })),
 ];
 
-const isManager = (user: { id: string; username: string; displayName: string; roleTitle: string }) => isProductionManager(user);
 const asText = (payload: Record<string, unknown>, key: string) => String(payload[key] ?? "").trim();
 
 type CanonicalCatalogItem = { id: string; code: string; name: string; baseUnit: string };
@@ -174,6 +173,9 @@ async function readCatalog(d1: D1Database) {
 }
 
 export async function GET(request: Request) {
+  // Product/BOM names feed several permitted production forms. Navigation to
+  // the BOM editor is role-controlled in the UI; every mutation is enforced
+  // below, while this shared lookup remains available to authenticated users.
   try { await requireSessionUser(request); return Response.json(await readCatalog(await ensureSchema())); }
   catch (error) { return Response.json({ error: error instanceof Error ? error.message : "دریافت فهرست محصولات انجام نشد." }, { status: error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500 }); }
 }
@@ -181,12 +183,10 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    const canManageCatalog = isManager(user) || user.id === "usr-ghavamzadeh" || user.username === "ghavamzadeh";
-    if (!canManageCatalog) return Response.json({ error: "مدیریت محصول و BOM فقط برای مدیر تولید و سرپرست انبارها فعال است." }, { status: 403 });
     const payload = await request.json() as Record<string, unknown>;
     const d1 = await ensureSchema();
     const action = asText(payload, "action");
-    if (isManager(user)) await requireRolePermission(user, "bom", action === "create-product" || action === "create-revision" || action === "add-line" ? "record" : "edit");
+    await requireRolePermission(user, "bom", action === "create-product" || action === "create-revision" || action === "add-line" ? "record" : "edit");
     if (action === "create-product") {
       const code = asText(payload, "code").toUpperCase().replace(/[^A-Z0-9-]/g, ""); const name = asText(payload, "name");
       if (!code || !name) return Response.json({ error: "کد و نام محصول الزامی است." }, { status: 400 });
@@ -218,7 +218,7 @@ export async function POST(request: Request) {
       const revisionId = asText(payload, "revisionId");
       const bomName = asText(payload, "bomName");
       if (!revisionId || !bomName) return Response.json({ error: "نام BOM و نسخه موردنظر الزامی است." }, { status: 400 });
-      await d1.prepare("UPDATE bom_revisions SET bom_name = ?, source_name = ?, notes = ? WHERE id = ?").bind(bomName, asText(payload, "sourceName"), asText(payload, "notes"), revisionId).run();
+      await d1.prepare("UPDATE bom_revisions SET bom_name = ?, notes = ? WHERE id = ?").bind(bomName, asText(payload, "notes"), revisionId).run();
     } else if (action === "delete-revision") {
       const revisionId = asText(payload, "revisionId");
       const revision = await d1.prepare("SELECT product_id as productId FROM bom_revisions WHERE id = ?").bind(revisionId).first<{ productId: string }>();

@@ -97,6 +97,9 @@ export const payrollEntries = sqliteTable("payroll_entries", {
   personnelId: text("personnel_id").notNull(),
   personnelName: text("personnel_name").notNull(),
   workDays: real("work_days").notNull().default(0),
+  reportedLeaveDays: real("reported_leave_days").notNull().default(0),
+  reportedLeaveMinutes: integer("reported_leave_minutes").notNull().default(0),
+  totalLeaveUsedText: text("total_leave_used_text").notNull().default(""),
   baseSalary: real("base_salary").notNull().default(0),
   overtimeMinutes: integer("overtime_minutes").notNull().default(0),
   overtimeAmount: real("overtime_amount").notNull().default(0),
@@ -104,6 +107,7 @@ export const payrollEntries = sqliteTable("payroll_entries", {
   undertimeAmount: real("undertime_amount").notNull().default(0),
   lunchCost: real("lunch_cost").notNull().default(0),
   disciplinaryFine: real("disciplinary_fine").notNull().default(0),
+  performanceFine: real("performance_fine").notNull().default(0),
   performanceReward: real("performance_reward").notNull().default(0),
   advanceDeduction: real("advance_deduction").notNull().default(0),
   advanceSequence: integer("advance_sequence").notNull().default(0),
@@ -123,6 +127,63 @@ export const payrollEntries = sqliteTable("payroll_entries", {
 }, (table) => [
   uniqueIndex("idx_payroll_period_personnel").on(table.periodLabel, table.personnelId),
   index("idx_payroll_period_created").on(table.periodLabel, table.createdAt),
+]);
+
+export const personnelLeaves = sqliteTable("personnel_leaves", {
+  id: text("id").primaryKey(),
+  personnelId: text("personnel_id").notNull(),
+  personnelName: text("personnel_name").notNull(),
+  leaveType: text("leave_type").notNull(),
+  leaveDate: text("leave_date").notNull(),
+  leaveEndDate: text("leave_end_date").notNull().default(""),
+  durationDays: integer("duration_days").notNull().default(1),
+  coveredDates: text("covered_dates").notNull().default("[]"),
+  startTime: text("start_time").notNull().default(""),
+  endTime: text("end_time").notNull().default(""),
+  minutes: integer("minutes").notNull().default(0),
+  notes: text("notes").notNull().default(""),
+  status: text("status").notNull().default("registered"),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_personnel_leaves_date_person").on(table.leaveDate, table.personnelId),
+]);
+
+export const payrollAdvances = sqliteTable("payroll_advances", {
+  id: text("id").primaryKey(),
+  advanceNo: text("advance_no").notNull().unique(),
+  personnelId: text("personnel_id").notNull(),
+  personnelName: text("personnel_name").notNull(),
+  requestDate: text("request_date").notNull(),
+  amount: real("amount").notNull(),
+  installmentCount: integer("installment_count").notNull().default(1),
+  installmentAmount: real("installment_amount").notNull().default(0),
+  firstDeductionPeriod: text("first_deduction_period").notNull().default(""),
+  status: text("status").notNull().default("active"),
+  notes: text("notes").notNull().default(""),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_payroll_advances_person_status").on(table.personnelId, table.status, table.requestDate),
+]);
+
+export const payrollImportBatches = sqliteTable("payroll_import_batches", {
+  id: text("id").primaryKey(),
+  importType: text("import_type").notNull(),
+  periodLabel: text("period_label").notNull().default(""),
+  sourceFile: text("source_file").notNull(),
+  totalRows: integer("total_rows").notNull().default(0),
+  matchedRows: integer("matched_rows").notNull().default(0),
+  unmatchedRows: integer("unmatched_rows").notNull().default(0),
+  detailJson: text("detail_json").notNull().default("[]"),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_payroll_import_batches_created").on(table.createdAt),
 ]);
 
 export const appSessions = sqliteTable("app_sessions", {
