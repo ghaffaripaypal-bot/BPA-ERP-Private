@@ -29,7 +29,7 @@ import {
   isDailyLeaveStatus,
 } from "./lib/personnel-identity.mjs";
 
-const APP_VERSION = "0.19.8";
+const APP_VERSION = "0.19.9";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -7723,6 +7723,8 @@ function BomView({
   const [catalogLinkDrafts, setCatalogLinkDrafts] = useState<
     Record<string, string>
   >({});
+  const [catalogPickerLineId, setCatalogPickerLineId] = useState("");
+  const [catalogPickerQuery, setCatalogPickerQuery] = useState("");
   const isManager =
     userCan(currentUser, "bom", "record") ||
     userCan(currentUser, "bom", "edit");
@@ -8254,24 +8256,71 @@ function BomView({
                         </td>
                         <td data-label="کالای مرکزی انبار">
                           {isManager ? (
-                            <select
-                              aria-label={`کالای مرکزی ${row.itemName}`}
-                              value={
-                                catalogLinkDrafts[row.id] ??
-                                row.catalogItemId ??
-                                ""
-                              }
-                              onChange={(event) =>
-                                void updateCatalogLink(row, event.target.value)
-                              }
-                            >
-                              <option value="">نیازمند اتصال</option>
-                              {catalogItems.map((item) => (
-                                <option key={item.id} value={item.id}>
-                                  {item.code} — {item.name}
-                                </option>
-                              ))}
-                            </select>
+                            <div className="bom-catalog-picker">
+                              <button
+                                type="button"
+                                className="bom-catalog-picker-toggle"
+                                aria-expanded={catalogPickerLineId === row.id}
+                                aria-label={`کالای مرکزی ${row.itemName}`}
+                                onClick={() => {
+                                  setCatalogPickerLineId((current) => current === row.id ? "" : row.id);
+                                  setCatalogPickerQuery("");
+                                }}
+                              >
+                                <span>
+                                  <b>{linked ? `${linked.code} — ${linked.name}` : "نیازمند اتصال"}</b>
+                                  {linked && <small>{linked.baseUnit}</small>}
+                                </span>
+                                <i aria-hidden="true">{catalogPickerLineId === row.id ? "⌃" : "⌄"}</i>
+                              </button>
+                              {catalogPickerLineId === row.id && (
+                                <div className="bom-catalog-picker-menu">
+                                  <input
+                                    autoComplete="off"
+                                    aria-label={`جست‌وجوی کالای مرکزی ${row.itemName}`}
+                                    placeholder="جست‌وجوی کد یا نام کالا…"
+                                    value={catalogPickerQuery}
+                                    onChange={(event) => setCatalogPickerQuery(event.target.value)}
+                                  />
+                                  <div className="bom-catalog-picker-results" role="listbox">
+                                    <button
+                                      type="button"
+                                      role="option"
+                                      aria-selected={!linked}
+                                      onClick={() => {
+                                        setCatalogPickerLineId("");
+                                        setCatalogPickerQuery("");
+                                        void updateCatalogLink(row, "");
+                                      }}
+                                    >
+                                      <b>نیازمند اتصال</b>
+                                    </button>
+                                    {catalogItems
+                                      .filter((item) => {
+                                        const needle = normalizeSelectSearch(catalogPickerQuery);
+                                        return !needle || normalizeSelectSearch(`${item.code} ${item.name} ${item.category}`).includes(needle);
+                                      })
+                                      .map((item) => (
+                                        <button
+                                          key={item.id}
+                                          type="button"
+                                          role="option"
+                                          aria-selected={item.id === (catalogLinkDrafts[row.id] ?? row.catalogItemId)}
+                                          className={item.id === (catalogLinkDrafts[row.id] ?? row.catalogItemId) ? "selected" : ""}
+                                          onClick={() => {
+                                            setCatalogPickerLineId("");
+                                            setCatalogPickerQuery("");
+                                            void updateCatalogLink(row, item.id);
+                                          }}
+                                        >
+                                          <b>{item.code} — {item.name}</b>
+                                          <small>{item.baseUnit}{item.category ? ` · ${item.category}` : ""}</small>
+                                        </button>
+                                      ))}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
                           ) : linked ? (
                             <>
                               <b>{linked.code}</b>

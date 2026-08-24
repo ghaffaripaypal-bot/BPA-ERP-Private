@@ -891,6 +891,9 @@ test("renders BOM rows as complete labeled cards on mobile", async () => {
   }
   assert.match(css, /\.bom-lines-table tbody td\[data-label="عملیات"\]/);
   assert.match(css, /\.bom-product-picker-results/);
+  assert.match(page, /className="bom-catalog-picker"/);
+  assert.match(page, /aria-label=\{`جست‌وجوی کالای مرکزی \$\{row\.itemName\}`\}/);
+  assert.match(css, /\.bom-catalog-picker-results/);
 });
 
 test("uses an inline searchable central warehouse item picker on mobile", async () => {
