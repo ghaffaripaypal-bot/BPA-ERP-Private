@@ -899,4 +899,8 @@ test("keeps the central warehouse item picker native on mobile", async () => {
     page,
     /name="catalogItemId"[\s\S]{0,220}data-native-select="true"[\s\S]{0,180}aria-label="انتخاب کالای مرکزی انبار"/,
   );
+  assert.match(
+    page,
+    /select\.dataset\.nativeSelect !== "true"[\s\S]{0,140}select\.dataset\.searchableSelect !== "false"/,
+  );
 });

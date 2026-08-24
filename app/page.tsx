@@ -29,7 +29,7 @@ import {
   isDailyLeaveStatus,
 } from "./lib/personnel-identity.mjs";
 
-const APP_VERSION = "0.19.6";
+const APP_VERSION = "0.19.7";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -1734,7 +1734,12 @@ function GlobalSelectSearch() {
     observer.observe(document.body, { childList: true, subtree: true });
     const shouldEnhance = (element: EventTarget | null) => {
       const select = element instanceof HTMLSelectElement ? element : null;
-      return select && !select.disabled && !select.multiple && isSearchable(select)
+      return select &&
+        select.dataset.nativeSelect !== "true" &&
+        select.dataset.searchableSelect !== "false" &&
+        !select.disabled &&
+        !select.multiple &&
+        isSearchable(select)
         ? select
         : null;
     };
