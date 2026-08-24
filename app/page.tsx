@@ -1741,6 +1741,7 @@ function GlobalSelectSearch() {
       if (event.button !== 0) return;
       const select = shouldEnhance(event.target);
       if (!select) return;
+      lockedScrollY.current = window.scrollY;
       event.preventDefault();
       event.stopPropagation();
       setTarget(select);
@@ -1750,6 +1751,7 @@ function GlobalSelectSearch() {
     const onKeyDown = (event: KeyboardEvent) => {
       const select = shouldEnhance(event.target);
       if (!select || !["Enter", " ", "ArrowDown", "ArrowUp"].includes(event.key)) return;
+      lockedScrollY.current = window.scrollY;
       event.preventDefault();
       setTarget(select);
       setQuery("");
@@ -1773,7 +1775,6 @@ function GlobalSelectSearch() {
     if (!target) return;
     const body = document.body;
     const root = document.documentElement;
-    lockedScrollY.current = window.scrollY;
     const previous = {
       overflow: body.style.overflow,
       position: body.style.position,
