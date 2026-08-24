@@ -29,7 +29,7 @@ import {
   isDailyLeaveStatus,
 } from "./lib/personnel-identity.mjs";
 
-const APP_VERSION = "0.19.7";
+const APP_VERSION = "0.19.8";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -10562,6 +10562,9 @@ function WarehouseView({
     initialMovementType,
   );
   const [selectedWarehouseId, setSelectedWarehouseId] = useState("");
+  const [centralItemPickerOpen, setCentralItemPickerOpen] = useState(false);
+  const [centralItemPickerQuery, setCentralItemPickerQuery] = useState("");
+  const [selectedCentralItemId, setSelectedCentralItemId] = useState("");
   const [warehouseIdForImport, setWarehouseIdForImport] = useState("");
   const [movementError, setMovementError] = useState("");
   const [message, setMessage] = useState("");
@@ -10661,6 +10664,16 @@ function WarehouseView({
   const stockForMovement = items.filter(
     (item) =>
       item.warehouseId === selectedWarehouseId && Number(item.currentQty) > 0,
+  );
+  const activeCentralItems = catalogItems.filter((item) => Boolean(item.isActive));
+  const visibleCentralItems = activeCentralItems.filter((item) => {
+    const needle = normalizeSelectSearch(centralItemPickerQuery);
+    return !needle || normalizeSelectSearch(
+      `${item.code} ${item.name} ${item.category} ${item.baseUnit}`,
+    ).includes(needle);
+  });
+  const selectedCentralItem = activeCentralItems.find(
+    (item) => item.id === selectedCentralItemId,
   );
   const reorderAlerts = items.filter(
     (item) =>
@@ -11105,6 +11118,9 @@ function WarehouseView({
       if (!response.ok) throw new Error(data.error || "ثبت گردش انجام نشد.");
       applyResponse(data);
       formElement.reset();
+      setSelectedCentralItemId("");
+      setCentralItemPickerQuery("");
+      setCentralItemPickerOpen(false);
       setMessage(
         `${movementLabel} با نام درخواست‌کننده، تحویل‌دهنده و انباردار ثبت شد.`,
       );
@@ -12259,21 +12275,57 @@ function WarehouseView({
                   ))}
                 </select>
               ) : (
-                <select
-                  name="catalogItemId"
-                  required
-                  data-native-select="true"
-                  aria-label="انتخاب کالای مرکزی انبار"
-                >
-                  <option value="">انتخاب کد / کالا</option>
-                  {catalogItems
-                    .filter((item) => Boolean(item.isActive))
-                    .map((item) => (
-                      <option value={item.id} key={item.id}>
-                        {item.code} · {item.name} · {item.baseUnit}
-                      </option>
-                    ))}
-                </select>
+                <div className="central-item-picker">
+                  <input
+                    type="hidden"
+                    name="catalogItemId"
+                    value={selectedCentralItemId}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="central-item-picker-toggle"
+                    aria-expanded={centralItemPickerOpen}
+                    aria-label="انتخاب کالای مرکزی انبار"
+                    onClick={() => setCentralItemPickerOpen((open) => !open)}
+                  >
+                    <span>
+                      <b>{selectedCentralItem ? `${selectedCentralItem.code} · ${selectedCentralItem.name}` : "انتخاب کد / کالا"}</b>
+                      {selectedCentralItem && <small>{selectedCentralItem.baseUnit}{selectedCentralItem.category ? ` · ${selectedCentralItem.category}` : ""}</small>}
+                    </span>
+                    <i aria-hidden="true">{centralItemPickerOpen ? "⌃" : "⌄"}</i>
+                  </button>
+                  {centralItemPickerOpen && (
+                    <div className="central-item-picker-menu">
+                      <input
+                        autoComplete="off"
+                        aria-label="جست‌وجوی کالای مرکزی انبار"
+                        placeholder="جست‌وجوی کد یا نام کالا…"
+                        value={centralItemPickerQuery}
+                        onChange={(event) => setCentralItemPickerQuery(event.target.value)}
+                      />
+                      <div className="central-item-picker-results" role="listbox">
+                        {visibleCentralItems.length ? visibleCentralItems.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            role="option"
+                            aria-selected={item.id === selectedCentralItemId}
+                            className={item.id === selectedCentralItemId ? "selected" : ""}
+                            onClick={() => {
+                              setSelectedCentralItemId(item.id);
+                              setCentralItemPickerOpen(false);
+                              setCentralItemPickerQuery("");
+                            }}
+                          >
+                            <b>{item.code} · {item.name}</b>
+                            <small>{item.baseUnit}{item.category ? ` · ${item.category}` : ""}</small>
+                          </button>
+                        )) : <p>کالایی با این عبارت پیدا نشد.</p>}
+                      </div>
+                    </div>
+                  )}
+                </div>
               )}
             </label>
             <label>
