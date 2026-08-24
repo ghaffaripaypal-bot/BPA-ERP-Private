@@ -19,7 +19,7 @@ import {
   modulesForProduct,
 } from "./data/factory-source-data";
 
-const APP_VERSION = "0.15.1";
+const APP_VERSION = "0.16.0";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -434,7 +434,6 @@ type ModuleRecord = {
   repairPendingCount: number;
   washingCount: number;
   returnedCount: number;
-  scrapCount: number;
   actualMinutes: number;
   downtimeMinutes: number;
   downtimeReason: string;
@@ -3218,13 +3217,22 @@ function Dashboard({
     (sum, record) => ({
       total: sum.total + record.totalCount,
       healthy: sum.healthy + record.healthyCount,
-      scrap: sum.scrap + record.scrapCount,
+      repairRequired: sum.repairRequired + record.repairPendingCount,
+      repairedCorrected: sum.repairedCorrected + record.repairedCount,
+      previousReturns: sum.previousReturns + record.returnedCount,
       minutes: sum.minutes + record.actualMinutes,
     }),
-    { total: 0, healthy: 0, scrap: 0, minutes: 0 },
+    {
+      total: 0,
+      healthy: 0,
+      repairRequired: 0,
+      repairedCorrected: 0,
+      previousReturns: 0,
+      minutes: 0,
+    },
   );
-  const scrapRate = totals.total
-    ? Math.round((totals.scrap / totals.total) * 1000) / 10
+  const repairRate = totals.total
+    ? Math.round((totals.repairRequired / totals.total) * 1000) / 10
     : 0;
   const activePlans = plans.filter((plan) => plan.status === "active");
   const todayPlans = activePlans.filter(
@@ -3399,11 +3407,13 @@ function Dashboard({
         </article>
         <article className="kpi-card">
           <div className="kpi-top">
-            <span>نرخ ضایعات ثبت‌شده</span>
+            <span>نرخ تعمیری ثبت‌شده</span>
             <b className="badge amber">محاسبه خودکار</b>
           </div>
-          <strong>{scrapRate.toLocaleString("fa-IR")}٪</strong>
-          <small>{formatNumber(totals.scrap)} قطعه ضایعات ثبت‌شده</small>
+          <strong>{repairRate.toLocaleString("fa-IR")}٪</strong>
+          <small>
+            {formatNumber(totals.repairRequired)} تعمیری · {formatNumber(totals.repairedCorrected)} اصلاح‌شده
+          </small>
         </article>
       </section>
 
@@ -3552,8 +3562,9 @@ function Dashboard({
                   <div>
                     <b>{record.moduleName}</b>
                     <small>
-                      ثبت توسط {record.operatorName} · ضایعات قطعه‌ای{" "}
-                      {formatNumber(record.scrapCount)}
+                      ثبت توسط {record.operatorName} · تعمیری{" "}
+                      {formatNumber(record.repairPendingCount)} · مرجوعی مرحله قبل{" "}
+                      {formatNumber(record.returnedCount)}
                     </small>
                   </div>
                   <strong>{formatNumber(record.healthyCount)} سالم</strong>
@@ -3655,7 +3666,7 @@ function ModuleForm({
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   const { active: activeDefinitions } = useMasterDefinitions();
-  const defectReasonOptions = activeDefinitions("scrap_reason").map(
+  const returnReasonOptions = activeDefinitions("scrap_reason").map(
     (row) => row.name,
   );
   const moduleProducts = products.filter((product) =>
@@ -3668,22 +3679,24 @@ function ModuleForm({
   const [operatorName, setOperatorName] = useState("");
   const [total, setTotal] = useState(0);
   const [healthy, setHealthy] = useState(0);
+  const [repairRequired, setRepairRequired] = useState(0);
+  const [repairedCorrected, setRepairedCorrected] = useState(0);
   const [washing, setWashing] = useState(0);
-  const [returned, setReturned] = useState(0);
-  const [scrap, setScrap] = useState(0);
+  const [previousModuleReturn, setPreviousModuleReturn] = useState(0);
   const [startTime, setStartTime] = useState("07:00");
   const [endTime, setEndTime] = useState("17:00");
   const [downtimeMinutes, setDowntimeMinutes] = useState(0);
-  const [defectRows, setDefectRows] = useState([
+  const [returnRows, setReturnRows] = useState([
     { part: "سایر", count: 0, reason: "سایر", detail: "" },
   ]);
   const [savedId, setSavedId] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const accountedTotal = healthy;
+  const accountedTotal = healthy + repairRequired;
   const countsBalanced = accountedTotal === total;
+  const correctedCountValid = repairedCorrected <= healthy;
   const yieldRate = total ? Math.round((healthy / total) * 1000) / 10 : 0;
-  const defectTotal = defectRows.reduce(
+  const previousModuleReturnDetailTotal = returnRows.reduce(
     (sum, row) => sum + Number(row.count || 0),
     0,
   );
@@ -3772,7 +3785,7 @@ function ModuleForm({
   }, [module, moduleOptions]);
 
   useEffect(() => {
-    setDefectRows([
+    setReturnRows([
       { part: defectParts[0] || "سایر", count: 0, reason: "سایر", detail: "" },
     ]);
   }, [defectParts]);
@@ -3787,12 +3800,13 @@ function ModuleForm({
         module,
         total,
         healthy,
+        repairRequired,
+        repairedCorrected,
         washing,
-        returned,
-        scrap,
+        previousModuleReturn,
         actualMinutes,
         downtimeMinutes,
-        defectRows,
+        returnRows,
       }),
     );
     setSavedId("پیش‌نویس روی همین دستگاه ذخیره شد");
@@ -3801,7 +3815,7 @@ function ModuleForm({
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!countsBalanced) return;
+    if (!countsBalanced || !correctedCountValid) return;
     if (!productName || !module) {
       setError("ابتدا محصول و سپس ماژول همان محصول را انتخاب کنید.");
       return;
@@ -3816,8 +3830,12 @@ function ModuleForm({
       );
       return;
     }
-    if (scrap > 0 && defectTotal !== scrap) {
-      setError("جمع ردیف‌های جزئیات ضایعات باید با تعداد ضایعات برابر باشد.");
+    if (
+      previousModuleReturnDetailTotal !== previousModuleReturn
+    ) {
+      setError(
+        "جمع ردیف‌های مرجوعی ماژول قبل باید با تعداد مرجوعی برابر باشد.",
+      );
       return;
     }
     setSaving(true);
@@ -3837,17 +3855,18 @@ function ModuleForm({
           workOrder: `WO-${productName}`,
           totalCount: total,
           healthyCount: healthy,
-          repairedCount: 0,
-          repairPendingCount: 0,
+          repairedCount: repairedCorrected,
+          repairPendingCount: repairRequired,
           washingCount: washing,
-          returnedCount: returned,
-          scrapCount: scrap,
+          returnedCount: previousModuleReturn,
           startTime,
           endTime,
           actualMinutes,
           downtimeMinutes,
           downtimeReason: form.get("downtimeReason"),
-          scrapDetails: defectRows.filter((row) => Number(row.count) > 0),
+          previousModuleReturnDetails: returnRows.filter(
+            (row) => Number(row.count) > 0,
+          ),
           performanceMinPerHour: performanceStandard?.minPerHour || 0,
           performanceMaxPerHour: performanceStandard?.maxPerHour || 0,
           notes: form.get("notes"),
@@ -4048,30 +4067,48 @@ function ModuleForm({
               تعداد سالم
               <IntegerInput value={healthy} onValueChange={setHealthy} />
             </label>
-            <label className="scrap">
-              ضایعات
-              <IntegerInput value={scrap} onValueChange={setScrap} />
+            <label>
+              تعداد تعمیری
+              <IntegerInput
+                value={repairRequired}
+                onValueChange={setRepairRequired}
+              />
+            </label>
+            <label className="healthy">
+              تعمیری اصلاح‌شده
+              <IntegerInput
+                value={repairedCorrected}
+                onValueChange={setRepairedCorrected}
+              />
+              <small className="table-subline">زیرمجموعه تعداد سالم</small>
+            </label>
+            <label>
+              مرجوعی ماژول قبل
+              <IntegerInput
+                value={previousModuleReturn}
+                onValueChange={setPreviousModuleReturn}
+              />
             </label>
             <label>
               تعداد شست‌وشو
               <IntegerInput value={washing} onValueChange={setWashing} />
             </label>
-            <label>
-              تعداد برگشتی
-              <IntegerInput value={returned} onValueChange={setReturned} />
-            </label>
           </div>
-          <div className={`balance-check ${countsBalanced ? "ok" : "bad"}`}>
-            <span>{countsBalanced ? "✓" : "!"}</span>
+          <div
+            className={`balance-check ${countsBalanced && correctedCountValid ? "ok" : "bad"}`}
+          >
+            <span>{countsBalanced && correctedCountValid ? "✓" : "!"}</span>
             <div>
               <b>
-                {countsBalanced
+                {countsBalanced && correctedCountValid
                   ? "تراز تعداد صحیح است"
-                  : "تعداد سالم باید با تعداد کل ماژول برابر باشد"}
+                  : !countsBalanced
+                    ? "تعداد کل باید برابر سالم + تعمیری باشد"
+                    : "تعمیری اصلاح‌شده نمی‌تواند از تعداد سالم بیشتر باشد"}
               </b>
               <small>
-                ضایعات فقط در جزئیات قطعات ثبت می‌شود و به تفکیک ماژول و قطعه
-                نگهداری می‌شود.
+                تعمیری اصلاح‌شده داخل تعداد سالم است و دوباره به تعداد کل اضافه
+                نمی‌شود. مرجوعی ماژول قبل نیز آمار مرحله قبلی است.
               </small>
             </div>
             <strong>بازده {yieldRate.toLocaleString("fa-IR")}٪</strong>
@@ -4160,19 +4197,19 @@ function ModuleForm({
           <div className="form-section-head separated">
             <span>۴</span>
             <div>
-              <h3>ضایعات به تفکیک ماژول و قطعه</h3>
+              <h3>مرجوعی ماژول قبل به تفکیک قطعه</h3>
               <p>
-                ماژول «{module || "انتخاب نشده"}» ثابت است؛ قطعه، تعداد و علت هر
-                ضایعات جدا ثبت می‌شود.
+                قطعه معیوبی که از مرحله قبل تحویل شده است اینجا ثبت می‌شود تا
+                به عملکرد ماژول فعلی نسبت داده نشود.
               </p>
             </div>
           </div>
-          {defectRows.map((row, index) => (
+          {returnRows.map((row, index) => (
             <div className="defect-row detailed" key={index}>
               <select
                 value={row.part}
                 onChange={(event) =>
-                  setDefectRows((all) =>
+                  setReturnRows((all) =>
                     all.map((item, i) =>
                       i === index
                         ? { ...item, part: event.target.value }
@@ -4188,18 +4225,18 @@ function ModuleForm({
               <IntegerInput
                 value={row.count}
                 onValueChange={(count) =>
-                  setDefectRows((all) =>
+                  setReturnRows((all) =>
                     all.map((item, i) =>
                       i === index ? { ...item, count } : item,
                     ),
                   )
                 }
-                aria-label={`تعداد ضایعات ${index + 1}`}
+                aria-label={`تعداد مرجوعی ماژول قبل ${index + 1}`}
               />
               <select
                 value={row.reason}
                 onChange={(event) =>
-                  setDefectRows((all) =>
+                  setReturnRows((all) =>
                     all.map((item, i) =>
                       i === index
                         ? { ...item, reason: event.target.value }
@@ -4208,8 +4245,8 @@ function ModuleForm({
                   )
                 }
               >
-                {(defectReasonOptions.length
-                  ? defectReasonOptions
+                {(returnReasonOptions.length
+                  ? returnReasonOptions
                   : scrapReasonOptions
                 ).map((reason) => (
                   <option key={reason}>{reason}</option>
@@ -4218,7 +4255,7 @@ function ModuleForm({
               <input
                 value={row.detail}
                 onChange={(event) =>
-                  setDefectRows((all) =>
+                  setReturnRows((all) =>
                     all.map((item, i) =>
                       i === index
                         ? { ...item, detail: event.target.value }
@@ -4231,7 +4268,7 @@ function ModuleForm({
               <button
                 type="button"
                 onClick={() =>
-                  setDefectRows((all) =>
+                  setReturnRows((all) =>
                     all.length > 1 ? all.filter((_, i) => i !== index) : all,
                   )
                 }
@@ -4242,16 +4279,16 @@ function ModuleForm({
             </div>
           ))}
           <div
-            className={`form-hint ${scrap === defectTotal ? "" : "form-error"}`}
+            className={`form-hint ${previousModuleReturn === previousModuleReturnDetailTotal ? "" : "form-error"}`}
           >
-            جمع جزئیات ضایعات: {formatNumber(defectTotal)} از{" "}
-            {formatNumber(scrap)}
+            جمع جزئیات مرجوعی ماژول قبل: {formatNumber(previousModuleReturnDetailTotal)} از{" "}
+            {formatNumber(previousModuleReturn)}
           </div>
           <button
             type="button"
             className="add-row"
             onClick={() =>
-              setDefectRows((all) => [
+              setReturnRows((all) => [
                 ...all,
                 {
                   part: defectParts[0] || "سایر",
@@ -4262,7 +4299,7 @@ function ModuleForm({
               ])
             }
           >
-            ＋ افزودن ردیف ضایعات
+            ＋ افزودن ردیف مرجوعی
           </button>
           <label className="full-field note-field">
             توضیحات اپراتور
@@ -4286,7 +4323,8 @@ function ModuleForm({
               disabled={
                 saving ||
                 !countsBalanced ||
-                (scrap > 0 && defectTotal !== scrap)
+                !correctedCountValid ||
+                previousModuleReturnDetailTotal !== previousModuleReturn
               }
             >
               {saving ? "در حال ذخیره…" : "ثبت نهایی فرم"}
@@ -4307,8 +4345,20 @@ function ModuleForm({
                 <dd className="green-text">{formatNumber(healthy)}</dd>
               </div>
               <div>
-                <dt>ضایعات قطعه‌ای</dt>
-                <dd className="red-text">{formatNumber(scrap)}</dd>
+                <dt>تعداد تعمیری</dt>
+                <dd>{formatNumber(repairRequired)}</dd>
+              </div>
+              <div>
+                <dt>تعمیری اصلاح‌شده</dt>
+                <dd className="green-text">
+                  {formatNumber(repairedCorrected)}
+                </dd>
+              </div>
+              <div>
+                <dt>مرجوعی ماژول قبل</dt>
+                <dd className="red-text">
+                  {formatNumber(previousModuleReturn)}
+                </dd>
               </div>
               <div>
                 <dt>بازده</dt>
@@ -4345,8 +4395,9 @@ function ModuleForm({
                 <th>اپراتور</th>
                 <th>کل</th>
                 <th>سالم</th>
-                <th>اصلاح‌شده از سالم</th>
-                <th>ضایعات</th>
+                <th>تعمیری</th>
+                <th>تعمیری اصلاح‌شده</th>
+                <th>مرجوعی ماژول قبل</th>
                 <th>کارکرد واقعی</th>
                 <th>اصلاحیه</th>
               </tr>
@@ -4364,9 +4415,10 @@ function ModuleForm({
                     <td className="green-text">
                       {formatNumber(record.healthyCount)}
                     </td>
+                    <td>{formatNumber(record.repairPendingCount)}</td>
                     <td>{formatNumber(record.repairedCount)}</td>
                     <td className="red-text">
-                      {formatNumber(record.scrapCount)}
+                      {formatNumber(record.returnedCount)}
                     </td>
                     <td>{formatNumber(record.actualMinutes)} دقیقه</td>
                     <td>
@@ -19245,8 +19297,9 @@ function PerformanceReviewView({
           <p className="eyebrow">بررسی سرپرست تولید</p>
           <h1>عملکرد پرسنل مونتاژ</h1>
           <p className="muted">
-            مبنای ارزیابی: خروجی سالم و تعمیری اصلاح‌شده نسبت به ساعت مفید.
-            ضایعات در این محاسبه دخالت ندارد.
+            مبنای ارزیابی، تعداد سالم نسبت به ساعت مفید است؛ تعمیری اصلاح‌شده
+            داخل همین تعداد سالم ثبت می‌شود و مرجوعی ماژول قبل در عملکرد این
+            اپراتور دخالت ندارد.
           </p>
         </div>
         <span className="revision-chip">تأیید انسانی الزامی</span>
@@ -21414,11 +21467,19 @@ function ReportsView({
     (sum, record) => ({
       total: sum.total + record.totalCount,
       healthy: sum.healthy + record.healthyCount,
-      repaired: sum.repaired + record.repairedCount,
-      scrap: sum.scrap + record.scrapCount,
+      repairRequired: sum.repairRequired + record.repairPendingCount,
+      repairedCorrected: sum.repairedCorrected + record.repairedCount,
+      previousReturns: sum.previousReturns + record.returnedCount,
       minutes: sum.minutes + record.actualMinutes,
     }),
-    { total: 0, healthy: 0, repaired: 0, scrap: 0, minutes: 0 },
+    {
+      total: 0,
+      healthy: 0,
+      repairRequired: 0,
+      repairedCorrected: 0,
+      previousReturns: 0,
+      minutes: 0,
+    },
   );
   const target = productPlans.reduce(
     (sum, plan) => sum + Number(plan.targetCount),
@@ -21436,14 +21497,18 @@ function ReportsView({
         const current = map.get(record.moduleName) || {
           healthy: 0,
           minutes: 0,
-          scrap: 0,
+          repairRequired: 0,
+          repairedCorrected: 0,
+          previousReturns: 0,
         };
         current.healthy += record.healthyCount;
         current.minutes += record.actualMinutes;
-        current.scrap += record.scrapCount;
+        current.repairRequired += record.repairPendingCount;
+        current.repairedCorrected += record.repairedCount;
+        current.previousReturns += record.returnedCount;
         map.set(record.moduleName, current);
         return map;
-      }, new Map<string, { healthy: number; minutes: number; scrap: number }>())
+      }, new Map<string, { healthy: number; minutes: number; repairRequired: number; repairedCorrected: number; previousReturns: number }>())
       .entries(),
   );
   const injection = productWorkflowRecords.filter(
@@ -21545,7 +21610,9 @@ function ReportsView({
       ["برنامه تولید", target],
       ["تولید ناخالص ماژول‌ها", totals.total],
       ["خروجی قابل قبول", accepted],
-      ["ضایعات", totals.scrap],
+      ["تعداد تعمیری", totals.repairRequired],
+      ["تعمیری اصلاح‌شده (زیرمجموعه سالم)", totals.repairedCorrected],
+      ["مرجوعی ماژول قبل", totals.previousReturns],
       ["نفر-ساعت ثبت‌شده", (totals.minutes / 60).toFixed(1)],
       ["خروجی سالم تزریق", injectionTotals.accepted],
       ["قبول QC", qcTotals.accepted],
@@ -21553,12 +21620,21 @@ function ReportsView({
       ["اقلام موجود انبار", activeStock],
       ["درخواست خرید باز", openPurchases],
       [],
-      ["ماژول", "خروجی قابل قبول", "نفر-ساعت واقعی", "ضایعات"],
+      [
+        "ماژول",
+        "خروجی قابل قبول",
+        "تعداد تعمیری",
+        "تعمیری اصلاح‌شده",
+        "مرجوعی ماژول قبل",
+        "نفر-ساعت واقعی",
+      ],
       ...grouped.map(([name, item]) => [
         name,
         item.healthy,
+        item.repairRequired,
+        item.repairedCorrected,
+        item.previousReturns,
         (item.minutes / 60).toFixed(1),
-        item.scrap,
       ]),
     ];
     const workbook = XLSX.utils.book_new();
@@ -21751,11 +21827,25 @@ function ReportsView({
               <strong>{formatNumber(accepted)}</strong>
             </div>
             <div>
-              <span>ضایعات ثبت‌شده</span>
+              <span>تعداد تعمیری</span>
               <i>
-                <b style={{ width: percent(totals.scrap) }} />
+                <b style={{ width: percent(totals.repairRequired) }} />
               </i>
-              <strong>{formatNumber(totals.scrap)}</strong>
+              <strong>{formatNumber(totals.repairRequired)}</strong>
+            </div>
+            <div>
+              <span>تعمیری اصلاح‌شده</span>
+              <i>
+                <b style={{ width: percent(totals.repairedCorrected) }} />
+              </i>
+              <strong>{formatNumber(totals.repairedCorrected)}</strong>
+            </div>
+            <div>
+              <span>مرجوعی ماژول قبل</span>
+              <i>
+                <b style={{ width: percent(totals.previousReturns) }} />
+              </i>
+              <strong>{formatNumber(totals.previousReturns)}</strong>
             </div>
           </div>
         </article>
@@ -21778,10 +21868,16 @@ function ReportsView({
               <i className="lg-green" /> سالم {formatNumber(totals.healthy)}
             </span>
             <span>
-              <i className="lg-amber" /> تعمیری {formatNumber(totals.repaired)}
+              <i className="lg-amber" /> تعمیری{" "}
+              {formatNumber(totals.repairRequired)}
             </span>
             <span>
-              <i className="lg-red" /> ضایعات {formatNumber(totals.scrap)}
+              <i className="lg-blue" /> اصلاح‌شده{" "}
+              {formatNumber(totals.repairedCorrected)}
+            </span>
+            <span>
+              <i className="lg-red" /> مرجوعی مرحله قبل{" "}
+              {formatNumber(totals.previousReturns)}
             </span>
           </div>
         </article>
@@ -21799,10 +21895,12 @@ function ReportsView({
               <tr>
                 <th>ماژول</th>
                 <th>تعداد قابل قبول</th>
+                <th>تعداد تعمیری</th>
+                <th>تعمیری اصلاح‌شده</th>
+                <th>مرجوعی ماژول قبل</th>
                 <th>نفر–ساعت واقعی</th>
                 <th>نفر–ساعت استاندارد</th>
                 <th>انحراف زمان</th>
-                <th>ضایعات</th>
               </tr>
             </thead>
             <tbody>
@@ -21813,6 +21911,9 @@ function ReportsView({
                       <b>{name}</b>
                     </td>
                     <td>{formatNumber(item.healthy)}</td>
+                    <td>{formatNumber(item.repairRequired)}</td>
+                    <td>{formatNumber(item.repairedCorrected)}</td>
+                    <td>{formatNumber(item.previousReturns)}</td>
                     <td>
                       {(item.minutes / 60).toLocaleString("fa-IR", {
                         maximumFractionDigits: 1,
@@ -21820,12 +21921,11 @@ function ReportsView({
                     </td>
                     <td>—</td>
                     <td>—</td>
-                    <td>{formatNumber(item.scrap)}</td>
                   </tr>
                 ))
               ) : (
                 <tr>
-                  <td colSpan={6} className="empty-cell">
+                  <td colSpan={8} className="empty-cell">
                     هنوز فرم ماژولی ثبت نشده است.
                   </td>
                 </tr>

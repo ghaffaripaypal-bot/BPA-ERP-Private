@@ -391,6 +391,8 @@ table { width:100%; border-collapse:collapse; min-width:700px; } th { text-align
 @media(max-width:760px){.purchase-detail{padding:16px}.purchase-history-list>div{grid-template-columns:1fr;gap:4px}}
 @media(max-width:760px){.collapsible-filters{margin-bottom:12px}.collapsible-filters-toggle{padding:11px 12px}.collapsible-filters-body{padding:12px}.report-global-filters{grid-template-columns:1fr!important}.operation-feedback{left:12px;bottom:78px;right:12px;max-width:none}.operation-feedback .small-action{width:auto}}
 
+.lg-blue{background:#3976a4}
+
 /* UX baseline: readable hierarchy, touch-safe controls and compact mobile dashboards. */
 .sidebar nav button,.sidebar nav a{font-size:13px;min-height:44px}
 .sidebar-brand small{font-size:11px}

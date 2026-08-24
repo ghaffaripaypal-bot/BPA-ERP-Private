@@ -230,7 +230,9 @@ test("uses product-specific QC templates to gate warehouse receipt", async () =>
   assert.match(qcRoute, /part_name/);
   assert.match(qcRoute, /trace_reference/);
   assert.match(page, /کد ردیابی \/ مرجع/);
-  assert.match(page, /ضایعات فقط در جزئیات قطعات ثبت می‌شود/);
+  assert.match(page, /تعمیری اصلاح‌شده داخل تعداد سالم است/);
+  assert.match(page, /مرجوعی ماژول قبل به تفکیک قطعه/);
+  assert.doesNotMatch(page, /ضایعات فقط در جزئیات قطعات ثبت می‌شود/);
   assert.ok(incomingSeeds.length >= 80);
   assert.ok(incomingSeeds.reduce((sum, template) => sum + template.items.length, 0) >= 350);
   assert.match(qcRoute, /min_value as minValue/);
@@ -602,6 +604,21 @@ test("aligns trocar module QC and scrap choices with the signed FR-QC-02 source 
   assert.match(factorySource, /family: "stapler", moduleNo: "18"[\s\S]*"محافظ قفل"/);
   assert.match(factorySource, /family: "clip", moduleNo: "1"[\s\S]*"کاور XL"/);
   assert.match(page, /qcDefectPartOptions/);
+});
+
+test("records module repair statistics and attributes previous-stage returns correctly", async () => {
+  const [page, moduleRoute] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/module-records/route.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(page, /تعداد کل باید برابر سالم \+ تعمیری باشد/);
+  assert.match(page, /تعمیری اصلاح‌شده داخل تعداد سالم است/);
+  assert.match(page, /previousModuleReturnDetails/);
+  assert.match(page, /جمع جزئیات مرجوعی ماژول قبل/);
+  assert.match(moduleRoute, /healthyCount \+ repairPendingCount !== totalCount/);
+  assert.match(moduleRoute, /repairedCount > healthyCount/);
+  assert.match(moduleRoute, /returnedCount !== previousModuleReturnDetailTotal/);
+  assert.match(moduleRoute, /JSON\.stringify\(previousModuleReturnDetails\)/);
 });
 
 test("imports the authoritative personnel roster and prints a complete purchase request", async () => {

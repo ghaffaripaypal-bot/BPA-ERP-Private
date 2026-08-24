@@ -85,10 +85,10 @@ export async function GET(request: Request) {
       module_name as moduleName, product_name as productName, work_order as workOrder,
       total_count as totalCount, healthy_count as healthyCount,
       repaired_count as repairedCount, repair_pending_count as repairPendingCount,
-      washing_count as washingCount, returned_count as returnedCount, scrap_count as scrapCount,
+      washing_count as washingCount, returned_count as returnedCount,
       start_time as startTime, end_time as endTime, actual_minutes as actualMinutes,
       downtime_minutes as downtimeMinutes, downtime_reason as downtimeReason,
-      scrap_details as scrapDetails,
+      scrap_details as previousModuleReturnDetails,
       performance_min_per_hour as performanceMinPerHour, performance_max_per_hour as performanceMaxPerHour,
       performance_state as performanceState, supervisor_review_name as supervisorReviewName,
       supervisor_review_at as supervisorReviewAt, notes, created_at as createdAt
@@ -137,7 +137,24 @@ export async function POST(request: Request) {
     const repairPendingCount = number("repairPendingCount");
     const washingCount = number("washingCount");
     const returnedCount = number("returnedCount");
-    const scrapCount = number("scrapCount");
+    const previousModuleReturnDetails = Array.isArray(payload.previousModuleReturnDetails)
+      ? payload.previousModuleReturnDetails
+      : [];
+    const previousModuleReturnDetailTotal = previousModuleReturnDetails.reduce(
+      (sum, row) =>
+        sum +
+        Math.max(
+          0,
+          Math.trunc(
+            Number(
+              row && typeof row === "object" && "count" in row
+                ? (row as { count?: unknown }).count
+                : 0,
+            ) || 0,
+          ),
+        ),
+      0,
+    );
     const startTime = text("startTime");
     const endTime = text("endTime");
     const downtimeMinutes = number("downtimeMinutes");
@@ -146,8 +163,14 @@ export async function POST(request: Request) {
     if (!text("productName") || !text("moduleName") || !text("operatorName") || totalCount <= 0) {
       return Response.json({ error: "محصول، نام ماژول، اپراتور و تعداد کل الزامی است." }, { status: 400 });
     }
-    if (healthyCount !== totalCount || repairPendingCount !== 0 || repairedCount !== 0) {
-      return Response.json({ error: "در آمار ماژول، تعداد سالم باید با تعداد کل برابر باشد؛ وضعیت‌های تعمیری حذف شده‌اند." }, { status: 400 });
+    if (healthyCount + repairPendingCount !== totalCount) {
+      return Response.json({ error: "تعداد کل باید برابر مجموع تعداد سالم و تعداد تعمیری باشد." }, { status: 400 });
+    }
+    if (repairedCount > healthyCount) {
+      return Response.json({ error: "تعداد تعمیری اصلاح‌شده زیرمجموعه تعداد سالم است و نمی‌تواند از سالم بیشتر باشد." }, { status: 400 });
+    }
+    if (returnedCount !== previousModuleReturnDetailTotal) {
+      return Response.json({ error: "جمع جزئیات مرجوعی ماژول قبل باید با تعداد مرجوعی برابر باشد." }, { status: 400 });
     }
     if (!startTime || !endTime || actualMinutes <= 0) {
       return Response.json({ error: "ساعت شروع، پایان و مدت توقف باید کارکرد مفید بیشتر از صفر ایجاد کنند." }, { status: 400 });
@@ -176,13 +199,13 @@ export async function POST(request: Request) {
       repairPendingCount,
       washingCount,
       returnedCount,
-      scrapCount,
+      0,
       startTime,
       endTime,
       actualMinutes,
       downtimeMinutes,
       text("downtimeReason"),
-      JSON.stringify(payload.scrapDetails ?? []),
+      JSON.stringify(previousModuleReturnDetails),
       number("performanceMinPerHour"),
       number("performanceMaxPerHour"),
       number("performanceMaxPerHour") > 0 ? "pending_supervisor" : "not_applicable",
