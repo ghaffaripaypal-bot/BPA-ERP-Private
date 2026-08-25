@@ -16132,11 +16132,7 @@ function PurchaseView({
         <span>راهنمای اقدام شما</span>
         <b>{currentActionGuide}</b>
       </div>
-      {(error || message) && (
-        <div className={error ? "form-error" : "notice"}>
-          {error || message}
-        </div>
-      )}
+      <OperationFeedback error={error} message={message} />
       {showForm && (
         <form
           id="purchase-new-request"
@@ -19358,7 +19354,7 @@ function ProgressView({
           <p className="eyebrow">ثبت آقای یزدان در برابر هدف مدیر کارخانه</p>
           <h1>پیشرفت برنامه‌های تولید</h1>
           <p className="muted">
-            فقط فرم «تولید و مونتاژ» در این گزارش جمع می‌شود؛ BOM در این مرحله
+            فقط «ثبت تولید روزانه» در این گزارش جمع می‌شود؛ BOM در این مرحله
             دخالتی ندارد.
           </p>
         </div>
@@ -19670,7 +19666,7 @@ function ProductionDossierView({
           ? "ثبت تزریق"
           : record.formType === "qc"
             ? "ثبت QC"
-            : "ثبت تولید و مونتاژ",
+            : "ثبت تولید روزانه",
       detail: `${record.moduleName || record.productName} · ${formatNumber(record.totalCount)} عدد`,
       user: record.createdByName,
     })),
@@ -27367,7 +27363,7 @@ export default function Home() {
       ? "فرم روزانه تزریق"
       : allowedForms[0] === "qc"
         ? "فرم‌های کنترل کیفیت"
-        : "فرم تولید و مونتاژ";
+        : "ثبت تولید روزانه";
   const visibleNavItems = navItems
     .filter(
       (item) =>

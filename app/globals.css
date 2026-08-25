@@ -6569,6 +6569,60 @@ tbody tr:hover {
   padding: 9px 14px;
 }
 
+/* v0.20.1 UX: stable action hierarchy across all operational workspaces. */
+.form-actions > button,
+.row-actions > button,
+.page-actions > button,
+.row-edit,
+.row-delete,
+.secondary,
+.primary {
+  min-height: 36px;
+  transition: transform 120ms ease, box-shadow 120ms ease, filter 120ms ease;
+}
+.form-actions > button:focus-visible,
+.row-actions > button:focus-visible,
+.page-actions > button:focus-visible,
+.row-edit:focus-visible,
+.row-delete:focus-visible,
+.secondary:focus-visible,
+.primary:focus-visible {
+  outline: 3px solid rgba(45, 111, 147, 0.28);
+  outline-offset: 2px;
+}
+.primary:not(:disabled):hover,
+.row-edit:not(:disabled):hover,
+.secondary:not(:disabled):hover,
+.row-delete:not(:disabled):hover {
+  filter: brightness(0.98);
+  transform: translateY(-1px);
+}
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+  box-shadow: none;
+}
+.operation-feedback {
+  z-index: 190;
+}
+.operation-feedback.form-error {
+  position: fixed;
+  left: 25px;
+  bottom: 25px;
+  margin: 0;
+  max-width: min(520px, calc(100vw - 32px));
+  box-shadow: 0 12px 30px rgba(100, 49, 44, 0.16);
+}
+@media (max-width: 640px) {
+  .operation-feedback.form-error,
+  .operation-feedback.toast {
+    right: 16px;
+    left: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    max-width: none;
+  }
+}
+
 /* v0.20 UX: clear async states, role-specific next actions and reachable form actions. */
 .data-feedback,
 .role-action-guide {
