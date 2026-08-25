@@ -434,6 +434,8 @@ test("retains seven total backups, reads real snapshot counts, and keeps access 
   assert.match(page, /مسئول پیگیری/);
   assert.match(catalog, /requireRolePermission\(user, "bom"/);
   assert.match(masterDefinitions, /hasRolePermission\(user, "master-definitions"/);
+  assert.doesNotMatch(page, /event\.currentTarget\.reset\(\)/);
+  assert.match(page, /const formElement = event\.currentTarget;[\s\S]{0,1200}formElement\.reset\(\)/);
 });
 
 test("adds PPC planning control and lets the planner revise active plans with audit history", async () => {
