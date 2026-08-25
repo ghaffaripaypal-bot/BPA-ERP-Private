@@ -6186,6 +6186,16 @@ tbody tr:hover {
   background: #edf2f5;
   color: #5d707b;
 }
+.reconciliation-status.attendance-only {
+  background: #eef5fa;
+  color: #386d8e;
+}
+.payroll-attendance-note {
+  margin: 10px 0 0;
+  color: #547080;
+  font-size: 11px;
+  line-height: 1.9;
+}
 .leave-duration-summary {
   margin: 13px 0 0;
   padding: 10px 12px;
@@ -6707,5 +6717,37 @@ button:disabled {
   .production-plan-form > .form-actions,
   .purchase-form > .form-actions {
     bottom: 8px;
+  }
+}
+
+/* Desktop legibility: preserve compact layouts while making forms and numeric data easier to read. */
+@media (min-width: 641px) {
+  .content .responsive-table th,
+  .content .responsive-table td {
+    font-size: 12px;
+  }
+  .content .table-subline,
+  .content .panel-head p,
+  .content .panel small {
+    font-size: 10px;
+  }
+  .content input,
+  .content select,
+  .content textarea,
+  .content button {
+    font-size: 13px;
+  }
+  .content input[type="number"],
+  .content input[inputmode="numeric"],
+  .content .payroll-kpis strong,
+  .content .kpi-card strong {
+    font-variant-numeric: tabular-nums;
+  }
+  .content input[type="number"],
+  .content input[inputmode="numeric"] {
+    font-size: 14px;
+  }
+  .content .payroll-kpis strong {
+    font-size: 25px;
   }
 }

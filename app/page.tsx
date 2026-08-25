@@ -81,7 +81,23 @@ async function writeRtlWorkbook(workbook: WorkBook, fileName: string) {
     }));
     sheet["!rows"] = [{ hpt: 26 }];
   }
-  XLSX.writeFile(workbook, fileName);
+  await XLSX.writeFile(workbook, fileName);
+}
+
+async function exportVisibleTablesToExcel(viewLabel: string) {
+  const tables = Array.from(
+    document.querySelectorAll<HTMLTableElement>(".content table"),
+  ).filter((table) => table.getClientRects().length > 0);
+  if (!tables.length) return 0;
+  const XLSX = await loadXlsx();
+  const workbook = XLSX.utils.book_new();
+  tables.forEach((table, index) => {
+    const sheet = XLSX.utils.table_to_sheet(table, { raw: true });
+    XLSX.utils.book_append_sheet(workbook, sheet, `جدول ${index + 1}`);
+  });
+  const safeLabel = viewLabel.replace(/[\\/:*?"<>|]/g, "-").trim() || "report";
+  await writeRtlWorkbook(workbook, `BPA-${safeLabel}.xlsx`);
+  return tables.length;
 }
 
 type View =
@@ -24574,7 +24590,26 @@ function PayrollView({
       XLSX.utils.json_to_sheet(rows),
       "حقوق و دستمزد",
     );
-    writeRtlWorkbook(
+    const reconciliationExport = reconciliationRows.map((row) => ({
+      پرسنل: row.personnelName,
+      شناسه_دستگاه: row.deviceCode,
+      کارکرد_حقوق_روز: row.payrollWorkDays,
+      کارکرد_حضور_روز: row.attendanceDays,
+      اضافه_کار_حقوق_دقیقه: row.payrollOvertime,
+      اضافه_کار_دستگاه_دقیقه: row.attendanceOvertime,
+      کسرکار_حقوق_دقیقه: row.payrollUndertime,
+      کسرکار_دستگاه_دقیقه: row.attendanceUndertime,
+      مرخصی_حقوق_دقیقه: row.reportedLeaveMinutes,
+      مرخصی_دستگاه_دقیقه: row.attendanceLeaveMinutes,
+      مرخصی_ثبت_سامانه_دقیقه: row.registeredLeaveMinutes,
+      نتیجه: row.status === "matched" ? "تطبیق" : row.status === "attendance-only" ? "فقط در فایل دستگاه" : row.status === "attendance-missing" ? "فایل دستگاه وارد نشده" : `مغایرت: ${row.differences.join("، ")}`,
+    }));
+    XLSX.utils.book_append_sheet(
+      workbook,
+      XLSX.utils.json_to_sheet(reconciliationExport),
+      "مغایرت گیری",
+    );
+    await writeRtlWorkbook(
       workbook,
       `BPA-Payroll-${periodLabel.replaceAll("/", "-")}.xlsx`,
     );
@@ -24913,7 +24948,7 @@ function PayrollView({
         if (Math.abs(reportedLeaveMinutes - device.attendanceLeaveMinutes) > 1) differences.push("مرخصی");
       }
       const status = !payroll
-        ? "payroll-missing"
+        ? "attendance-only"
         : !device
           ? "attendance-missing"
           : differences.length
@@ -24940,7 +24975,12 @@ function PayrollView({
       return weight(left.status) - weight(right.status) || left.personnelName.localeCompare(right.personnelName, "fa");
     });
   }, [attendance, entries, leaves, periodLabel]);
-  const reconciliationMismatchCount = reconciliationRows.filter((row) => row.status === "mismatch" || row.status === "payroll-missing").length;
+  const reconciliationMismatchCount = reconciliationRows.filter((row) =>
+    row.status === "mismatch" || row.status === "attendance-missing",
+  ).length;
+  const attendanceOnlyCount = reconciliationRows.filter(
+    (row) => row.status === "attendance-only",
+  ).length;
   const activeAdvances = advances.filter((advance) => advance.status === "active");
   return (
     <section className="payroll-page">
@@ -25000,7 +25040,7 @@ function PayrollView({
           <article className={`panel ${reconciliationMismatchCount ? "warning-card" : "ok-card"}`}>
             <span>نیازمند بررسی</span>
             <strong>{formatNumber(reconciliationMismatchCount)}</strong>
-            <small>مغایرت یا ردیف بدون حقوق</small>
+            <small>فقط مغایرت واقعی یا حقوقِ بدون فایل دستگاه</small>
           </article>
         </div>
       )}
@@ -25050,7 +25090,7 @@ function PayrollView({
             <div className="panel-head">
               <div>
                 <h3>نتیجه مغایرت‌گیری {periodLabel}</h3>
-                <p>روز حضور فقط برای مشاهده است؛ وضعیت مغایرت بر اساس اضافه‌کار، کسرکار و مرخصی تعیین می‌شود.</p>
+                <p>روز حضور فقط برای مشاهده است؛ مغایرت بر اساس اضافه‌کار، کسرکار و مرخصی تعیین می‌شود. افرادِ فقط در فایل دستگاه، اطلاعاتی هستند و خطا محسوب نمی‌شوند.</p>
               </div>
               <span className={`badge ${reconciliationMismatchCount ? "red" : "green"}`}>
                 {formatNumber(reconciliationMismatchCount)} مورد نیازمند بررسی
@@ -25084,7 +25124,7 @@ function PayrollView({
                       </td>
                       <td>
                         <span className={`reconciliation-status ${row.status}`}>
-                          {row.status === "matched" ? "تطبیق" : row.status === "mismatch" ? `مغایرت: ${row.differences.join("، ")}` : row.status === "payroll-missing" ? "فاقد ردیف حقوق" : "فایل اثر انگشت وارد نشده"}
+                          {row.status === "matched" ? "تطبیق" : row.status === "mismatch" ? `مغایرت: ${row.differences.join("، ")}` : row.status === "attendance-only" ? "فقط در فایل دستگاه" : "فایل اثر انگشت وارد نشده"}
                         </span>
                       </td>
                     </tr>
@@ -25095,6 +25135,11 @@ function PayrollView({
               </table>
             </div>
           </article>
+          {attendanceOnlyCount > 0 && (
+            <p className="payroll-attendance-note">
+              {formatNumber(attendanceOnlyCount)} نفر فقط در فایل دستگاه دیده شدند؛ برای این دوره ردیف حقوق ندارند و در شمار مغایرت قرار نگرفته‌اند.
+            </p>
+          )}
           {importBatches.length > 0 && (
             <article className="panel table-panel payroll-import-history">
               <div className="panel-head"><div><h3>سابقه ورود فایل‌ها</h3><p>هر بار ورود با تعداد ردیف‌های بی‌تطبیق نگهداری می‌شود.</p></div></div>
@@ -27416,6 +27461,16 @@ export default function Home() {
       ? "dashboard"
       : view;
   const activeNavItem = navItems.find((item) => item.id === activeView);
+  const exportCurrentView = async () => {
+    const exported = await exportVisibleTablesToExcel(
+      activeNavItem?.label || "report",
+    );
+    setNavigationNotice(
+      exported
+        ? `${formatNumber(exported)} جدول این صفحه با چیدمان راست‌چین و فونت وزیر دریافت شد.`
+        : "در این صفحه جدول قابل خروجی وجود ندارد.",
+    );
+  };
   const confirmDiscardUnsavedChanges = useCallback(async () => {
     if (!hasUnsavedFormChanges) return true;
     const confirmed = await openUnsavedChangesDialog({
@@ -28083,6 +28138,14 @@ export default function Home() {
                 ذخیره PDF <span>⇩</span>
               </button>
             )}
+            <button
+              type="button"
+              className="header-report no-print"
+              onClick={() => void exportCurrentView()}
+              title="خروجی جدول‌های همین صفحه به Excel"
+            >
+              Excel <span>⇩</span>
+            </button>
             {allowedViews.has("reports") && (
               <button
                 type="button"

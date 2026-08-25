@@ -496,6 +496,8 @@ test("supports monthly payroll imports, reconciliation, ranged leave and indepen
   assert.match(page, /اطلاعات ثابت پرونده/);
   assert.match(page, /localizedNumber/);
   assert.match(page, /reportedLeaveMinutes/);
+  assert.match(page, /attendance-only/);
+  assert.match(page, /مغایرت گیری/);
   assert.match(schema, /payrollAdvances/);
   assert.match(schema, /payrollImportBatches/);
   assert.match(schema, /personnelLeaves/);
@@ -503,6 +505,7 @@ test("supports monthly payroll imports, reconciliation, ranged leave and indepen
   assert.match(migration, /CREATE TABLE `payroll_import_batches`/);
   assert.match(css, /payroll-import-grid/);
   assert.match(css, /reconciliation-status/);
+  assert.match(css, /payroll-attendance-note/);
 });
 
 test("routes purchase workflow notifications through the approved IPPanel patterns", async () => {
