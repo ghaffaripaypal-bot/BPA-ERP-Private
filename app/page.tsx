@@ -2339,7 +2339,9 @@ function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUser }) {
       setError("اجازه ثبت یا ویرایش تعریف پایه برای نقش شما فعال نیست.");
       return;
     }
-    const form = new FormData(event.currentTarget);
+    // React clears currentTarget after an awaited update; retain the form before saving.
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     setSaving(true);
     setError("");
     setMessage("");
@@ -2359,7 +2361,7 @@ function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUser }) {
       const data = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(data.error || "ذخیره تعریف انجام نشد.");
       setEditing(null);
-      event.currentTarget.reset();
+      formElement.reset();
       await refresh();
       setMessage("تعریف پایه ذخیره شد و در منوهای کشویی قابل استفاده است.");
     } catch (saveError) {
