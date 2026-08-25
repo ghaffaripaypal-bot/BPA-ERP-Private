@@ -1,0 +1,46 @@
+# توسعه و انتشار
+
+## شروع کار
+
+```powershell
+git status --short
+git branch --show-current
+pnpm install
+pnpm test
+```
+
+در Worktree جدید معمولاً Dependencyها جدا نصب می‌شوند. Worktree فقط برای تغییر موازی یا پرریسک ساخته شود؛ برنامه‌ریزی و بررسی ساده می‌تواند در Task بدون تغییر کد انجام شود.
+
+## قبل از Commit
+
+```powershell
+pnpm test
+pnpm lint
+git diff --check
+git status --short
+```
+
+تست محدود مرتبط را قبل از Suite کامل اجرا کن. خروجی‌های Build، Log، Backup، Package و پوشه‌های موقت وارد Git نشوند.
+
+## انتشار Cloudflare
+
+انتشار فقط وقتی درخواست شامل Deploy است:
+
+```powershell
+pnpm test
+pnpm exec wrangler deploy --config wrangler.production.jsonc --keep-vars
+```
+
+`--keep-vars` برای حفظ تنظیمات محیطی فعلی مهم است. بعد از Deploy، Commit، نسخه Package، شناسه Deployment و نسخه نمایش‌داده‌شده در سایت ثبت و جریان درخواستی Live تست شود.
+
+## عملیات حساس
+
+- Restore: ابتدا Backup ایمنی جدید، سپس اعتبارسنجی فایل و Restore کنترل‌شده.
+- Reset: فقط داده عملیاتی تعیین‌شده؛ Master Data حفظ شود.
+- SMS: گیرنده و متن تست تأیید شود؛ Secret و شماره کامل در Log نیاید.
+- R2/D1: تغییر Binding یا Migration مستقل از Deploy UI بررسی شود.
+- Secret/Token: فقط در Cloudflare/Environment؛ Credential افشاشده Rotate شود.
+
+## Git
+
+Branchهای Codex با پیشوند `codex/` ساخته شوند. Push یا Merge به `master` بعد از تست و وقتی درخواست شامل همگام‌سازی Remote است انجام شود.
