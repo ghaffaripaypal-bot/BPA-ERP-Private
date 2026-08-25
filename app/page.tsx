@@ -23,6 +23,7 @@ import {
   filterSelectOptions,
   nextEnabledOptionIndex,
   normalizeSelectSearch,
+  shouldUseSelectSearch,
 } from "./lib/select-search.mjs";
 import {
   extractAttendanceBlockIdentity,
@@ -421,6 +422,76 @@ function useResponsiveTableCards(viewKey: string) {
       window.cancelAnimationFrame(frame);
     };
   }, [viewKey]);
+}
+
+function useUnsavedFormChanges() {
+  const baselines = useRef(new WeakMap<HTMLFormElement, string>());
+  const dirtyForms = useRef(new Set<HTMLFormElement>());
+  const [hasUnsavedFormChanges, setHasUnsavedFormChanges] = useState(false);
+
+  const isTrackedForm = (form: HTMLFormElement) =>
+    Boolean(form.closest(".content")) &&
+    !form.hasAttribute("data-no-unsaved-guard") &&
+    !form.closest(".action-dialog");
+
+  const snapshot = (form: HTMLFormElement) =>
+    Array.from(new FormData(form).entries())
+      .map(([name, value]) => `${name}=${value instanceof File ? value.name : value}`)
+      .join("&");
+
+  const syncDirtyState = () => setHasUnsavedFormChanges(dirtyForms.current.size > 0);
+
+  useEffect(() => {
+    const formFor = (event: Event) => {
+      const target = event.target;
+      return target instanceof Element ? target.closest<HTMLFormElement>("form") : null;
+    };
+    const rememberBaseline = (form: HTMLFormElement) => {
+      if (!isTrackedForm(form) || baselines.current.has(form)) return;
+      baselines.current.set(form, snapshot(form));
+    };
+    const updateDirtyState = (event: Event) => {
+      const form = formFor(event);
+      if (!form || !isTrackedForm(form)) return;
+      rememberBaseline(form);
+      if (snapshot(form) === baselines.current.get(form)) dirtyForms.current.delete(form);
+      else dirtyForms.current.add(form);
+      syncDirtyState();
+    };
+    const resetForm = (event: Event) => {
+      const form = formFor(event);
+      if (!form || !isTrackedForm(form)) return;
+      window.setTimeout(() => {
+        baselines.current.set(form, snapshot(form));
+        dirtyForms.current.delete(form);
+        syncDirtyState();
+      });
+    };
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!dirtyForms.current.size) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    document.addEventListener("focusin", updateDirtyState, true);
+    document.addEventListener("input", updateDirtyState, true);
+    document.addEventListener("change", updateDirtyState, true);
+    document.addEventListener("reset", resetForm, true);
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      document.removeEventListener("focusin", updateDirtyState, true);
+      document.removeEventListener("input", updateDirtyState, true);
+      document.removeEventListener("change", updateDirtyState, true);
+      document.removeEventListener("reset", resetForm, true);
+      window.removeEventListener("beforeunload", onBeforeUnload);
+    };
+  }, []);
+
+  const discardUnsavedFormChanges = useCallback(() => {
+    dirtyForms.current.clear();
+    setHasUnsavedFormChanges(false);
+  }, []);
+
+  return { hasUnsavedFormChanges, discardUnsavedFormChanges };
 }
 
 type MasterDefinition = {
@@ -1694,7 +1765,6 @@ function GlobalSelectSearch() {
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const resultRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const lockedScrollY = useRef(0);
   const close = useCallback(() => {
     const previous = target;
     setTarget(null);
@@ -1704,18 +1774,16 @@ function GlobalSelectSearch() {
   }, [target]);
 
   useEffect(() => {
-    const isSearchable = (select: HTMLSelectElement) => {
-      if (select.dataset.searchableSelect === "false") return false;
-      if (select.dataset.searchableSelect === "true") return true;
-      return Array.from(select.options).filter((option) => !option.disabled)
-        .length >= 6;
-    };
+    const isSearchable = (select: HTMLSelectElement) =>
+      shouldUseSelectSearch({
+        searchableSelect: select.dataset.searchableSelect,
+        nativeSelect: select.dataset.nativeSelect,
+        disabled: select.disabled,
+        multiple: select.multiple,
+      });
     const markSearchableSelects = () => {
       document.querySelectorAll<HTMLSelectElement>("select").forEach((select) => {
-        const searchable =
-          !select.multiple &&
-          select.dataset.nativeSelect !== "true" &&
-          isSearchable(select);
+        const searchable = isSearchable(select);
         select.classList.toggle("searchable-select", searchable);
         if (searchable) {
           select.title = select.title || "برای جست‌وجو، فهرست را باز کنید";
@@ -1734,20 +1802,12 @@ function GlobalSelectSearch() {
     observer.observe(document.body, { childList: true, subtree: true });
     const shouldEnhance = (element: EventTarget | null) => {
       const select = element instanceof HTMLSelectElement ? element : null;
-      return select &&
-        select.dataset.nativeSelect !== "true" &&
-        select.dataset.searchableSelect !== "false" &&
-        !select.disabled &&
-        !select.multiple &&
-        isSearchable(select)
-        ? select
-        : null;
+      return select && isSearchable(select) ? select : null;
     };
     const onPointerDown = (event: PointerEvent) => {
       if (event.button !== 0) return;
       const select = shouldEnhance(event.target);
       if (!select) return;
-      lockedScrollY.current = window.scrollY;
       event.preventDefault();
       event.stopPropagation();
       setTarget(select);
@@ -1757,7 +1817,6 @@ function GlobalSelectSearch() {
     const onKeyDown = (event: KeyboardEvent) => {
       const select = shouldEnhance(event.target);
       if (!select || !["Enter", " ", "ArrowDown", "ArrowUp"].includes(event.key)) return;
-      lockedScrollY.current = window.scrollY;
       event.preventDefault();
       setTarget(select);
       setQuery("");
@@ -1783,15 +1842,9 @@ function GlobalSelectSearch() {
     const root = document.documentElement;
     const previous = {
       overflow: body.style.overflow,
-      position: body.style.position,
-      top: body.style.top,
-      width: body.style.width,
       overscrollBehavior: root.style.overscrollBehavior,
     };
     body.style.overflow = "hidden";
-    body.style.position = "fixed";
-    body.style.top = `-${lockedScrollY.current}px`;
-    body.style.width = "100%";
     root.style.overscrollBehavior = "none";
     const timer = window.setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 30);
     const onEscape = (event: KeyboardEvent) => {
@@ -1802,11 +1855,7 @@ function GlobalSelectSearch() {
       window.clearTimeout(timer);
       document.removeEventListener("keydown", onEscape);
       body.style.overflow = previous.overflow;
-      body.style.position = previous.position;
-      body.style.top = previous.top;
-      body.style.width = previous.width;
       root.style.overscrollBehavior = previous.overscrollBehavior;
-      window.scrollTo(0, lockedScrollY.current);
     };
   }, [close, target]);
 
@@ -26642,6 +26691,12 @@ export default function Home() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [navigationNotice, setNavigationNotice] = useState("");
   const navigationNoticeTimer = useRef<number | null>(null);
+  const { hasUnsavedFormChanges, discardUnsavedFormChanges } =
+    useUnsavedFormChanges();
+  const {
+    openDialog: openUnsavedChangesDialog,
+    dialogNode: unsavedChangesDialog,
+  } = useActionDialog();
   const [collapsedGroups, setCollapsedGroups] = useState<
     Record<string, boolean>
   >({});
@@ -27267,7 +27322,22 @@ export default function Home() {
       ? "dashboard"
       : view;
   const activeNavItem = navItems.find((item) => item.id === activeView);
+  const confirmDiscardUnsavedChanges = useCallback(async () => {
+    if (!hasUnsavedFormChanges) return true;
+    const confirmed = await openUnsavedChangesDialog({
+      title: "تغییرات ثبت نشده دارید",
+      description:
+        "اطلاعات واردشده در فرم ذخیره نشده است. با خروج از این بخش، این تغییرات از دست می‌روند.",
+      confirmLabel: "خروج بدون ذخیره",
+      cancelLabel: "ادامه و ذخیره",
+      tone: "danger",
+    });
+    if (!confirmed) return false;
+    discardUnsavedFormChanges();
+    return true;
+  }, [discardUnsavedFormChanges, hasUnsavedFormChanges, openUnsavedChangesDialog]);
   const logout = async () => {
+    if (!(await confirmDiscardUnsavedChanges())) return;
     try {
       await fetch("/api/auth/logout", { method: "POST" });
     } finally {
@@ -27283,18 +27353,19 @@ export default function Home() {
       setCurrentUser(null);
     }
   };
-  const navigateTo = (target: View, announce = true) => {
+  const navigateTo = async (target: View, announce = true) => {
     const targetItem = navItems.find((item) => item.id === target);
     if (!canOpenView(target)) {
       setNavigationNotice("دسترسی لازم برای این بخش به نقش شما داده نشده است.");
       setView("dashboard");
-      return;
+      return false;
     }
+    if (target !== view && !(await confirmDiscardUnsavedChanges())) return false;
     if (window.location.search !== `?view=${target}`)
       window.history.pushState({}, "", `/?view=${target}`);
     setView(target);
     setMenuOpen(false);
-    if (!announce) return;
+    if (!announce) return true;
     setNavigationNotice(`بخش «${targetItem?.label || "سامانه"}» باز شد.`);
     if (navigationNoticeTimer.current)
       window.clearTimeout(navigationNoticeTimer.current);
@@ -27302,12 +27373,13 @@ export default function Home() {
       () => setNavigationNotice(""),
       2600,
     );
+    return true;
   };
   const unreadNotifications = userNotifications.filter(
     (notification) => !notification.isRead,
   );
   const markNotification = async (notification: UserNotification) => {
-    setView(notification.targetView);
+    if (!(await navigateTo(notification.targetView, false))) return;
     setNotificationsOpen(false);
     if (!notification.isRead) {
       const response = await fetch("/api/notifications", {
@@ -27499,13 +27571,15 @@ export default function Home() {
         lines={bomLines}
         items={inventoryItems}
         catalogItems={inventoryCatalogItems}
-        canCreatePurchase={
-          userCan(currentUser, "purchase", "record")
-        }
-        onOpenPurchase={() => {
-          setPurchaseSection("new");
-          setView("purchase");
-        }}
+          canCreatePurchase={
+            userCan(currentUser, "purchase", "record")
+          }
+          onOpenPurchase={() => {
+            void (async () => {
+              if (!(await navigateTo("purchase"))) return;
+              setPurchaseSection("new");
+            })();
+          }}
       />
     ),
     warehouse: (
@@ -27790,8 +27864,9 @@ export default function Home() {
                         aria-current={
                           activeView === item.id ? "page" : undefined
                         }
-                        onClick={(event) => {
+                        onClick={async (event) => {
                           event.preventDefault();
+                          if (!(await navigateTo(item.id))) return;
                           setCollapsedGroups(
                             Object.fromEntries(
                               navGroups.map((title) => [
@@ -27800,7 +27875,6 @@ export default function Home() {
                               ]),
                             ),
                           );
-                          navigateTo(item.id);
                         }}
                       >
                         <span>{item.icon}</span>
@@ -27969,7 +28043,8 @@ export default function Home() {
               {item.label.split(" ")[0]}
             </a>
           ))}
-      </nav>
-    </main>
+        </nav>
+        {unsavedChangesDialog}
+      </main>
   );
 }

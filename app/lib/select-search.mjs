@@ -11,6 +11,13 @@ export function normalizeSelectSearch(value) {
     .trim();
 }
 
+// Search dialogs are intentionally opt-in. Turning every long native select
+// into a dialog made ordinary forms lose their expected focus and selection
+// behavior, especially on touch devices.
+export function shouldUseSelectSearch({ searchableSelect, nativeSelect, disabled, multiple } = {}) {
+  return searchableSelect === "true" && nativeSelect !== "true" && !disabled && !multiple;
+}
+
 export function filterSelectOptions(options, query, selectedValue = "", limit = 100) {
   const normalizedQuery = normalizeSelectSearch(query);
   const matches = options.filter((option) =>
