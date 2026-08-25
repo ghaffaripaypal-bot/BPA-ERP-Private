@@ -6568,3 +6568,90 @@ tbody tr:hover {
 .maintenance-counts td {
   padding: 9px 14px;
 }
+
+/* v0.20 UX: clear async states, role-specific next actions and reachable form actions. */
+.data-feedback,
+.role-action-guide {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid #c8dce9;
+  border-radius: 12px;
+  background: #f5faff;
+  color: #245573;
+}
+.data-feedback > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.data-feedback small {
+  color: #5e7787;
+}
+.data-feedback.error {
+  border-color: #efc4bf;
+  background: #fff5f3;
+  color: #9a443c;
+}
+.data-feedback.error > span {
+  display: grid;
+  width: 25px;
+  height: 25px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 50%;
+  background: #a95048;
+  color: #fff;
+  font-weight: 900;
+}
+.data-feedback > button {
+  margin-right: auto;
+  white-space: nowrap;
+}
+.role-action-guide {
+  border-color: #d4e4d9;
+  background: #f7fcf8;
+  color: #285d42;
+  font-size: 12px;
+}
+.role-action-guide > span {
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #dcefe2;
+  font-size: 10px;
+  font-weight: 850;
+  white-space: nowrap;
+}
+.role-action-guide > b {
+  line-height: 1.7;
+}
+.module-form > .form-actions,
+.production-plan-form > .form-actions,
+.purchase-form > .form-actions {
+  position: sticky;
+  bottom: 12px;
+  z-index: 4;
+  padding: 11px;
+  border: 1px solid #d6e4dd;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 10px 24px rgba(22, 63, 46, 0.12);
+}
+@media (max-width: 640px) {
+  .data-feedback,
+  .role-action-guide {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .data-feedback > button {
+    margin-right: 0;
+    width: 100%;
+  }
+  .module-form > .form-actions,
+  .production-plan-form > .form-actions,
+  .purchase-form > .form-actions {
+    bottom: 8px;
+  }
+}

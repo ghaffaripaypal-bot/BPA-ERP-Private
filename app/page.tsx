@@ -424,6 +424,44 @@ function useResponsiveTableCards(viewKey: string) {
   }, [viewKey]);
 }
 
+function DataFeedback({
+  loading = false,
+  error = "",
+  onRetry,
+  label = "اطلاعات",
+}: {
+  loading?: boolean;
+  error?: string;
+  onRetry?: () => void;
+  label?: string;
+}) {
+  if (loading)
+    return (
+      <div className="data-feedback loading" role="status" aria-live="polite">
+        <span className="section-loading-spinner" />
+        <div>
+          <b>در حال دریافت {label}…</b>
+          <small>لطفاً چند لحظه صبر کنید.</small>
+        </div>
+      </div>
+    );
+  if (!error) return null;
+  return (
+    <div className="data-feedback error" role="alert">
+      <span>!</span>
+      <div>
+        <b>دریافت {label} انجام نشد</b>
+        <small>{error}</small>
+      </div>
+      {onRetry && (
+        <button type="button" className="secondary" onClick={onRetry}>
+          تلاش دوباره
+        </button>
+      )}
+    </div>
+  );
+}
+
 function useUnsavedFormChanges() {
   const baselines = useRef(new WeakMap<HTMLFormElement, string>());
   const dirtyForms = useRef(new Set<HTMLFormElement>());
@@ -4785,16 +4823,20 @@ function ModuleForm({
 function ProductionPlan({
   plans,
   loading,
+  loadError,
   currentUser,
   products,
   onChanged,
+  onRetry,
 }: {
   plans: ProductionPlanRecord[];
   loading: boolean;
+  loadError: string;
   currentUser: FactoryUser;
   products: CatalogProduct[];
   revisions: BomRevision[];
   onChanged: () => Promise<void>;
+  onRetry: () => void;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   const [showForm, setShowForm] = useState(false);
@@ -5057,6 +5099,12 @@ function ProductionPlan({
           )}
         </div>
       </div>
+      <DataFeedback
+        loading={loading && !plans.length}
+        error={loadError}
+        onRetry={onRetry}
+        label="برنامه‌های تولید"
+      />
 
       {showForm && (
         <form className="panel production-plan-form" onSubmit={submit}>
@@ -7750,6 +7798,9 @@ function BomView({
   lines,
   catalogItems,
   onChanged,
+  loading,
+  loadError,
+  onRetry,
 }: {
   currentUser: FactoryUser;
   products: CatalogProduct[];
@@ -7757,6 +7808,9 @@ function BomView({
   lines: BomLine[];
   catalogItems: InventoryCatalogItem[];
   onChanged: () => Promise<void>;
+  loading: boolean;
+  loadError: string;
+  onRetry: () => void;
 }) {
   const { active: activeDefinitions } = useMasterDefinitions();
   const { openDialog, dialogNode } = useActionDialog();
@@ -7767,7 +7821,6 @@ function BomView({
   const [selectedRevisionId, setSelectedRevisionId] = useState("");
   const [productPickerOpen, setProductPickerOpen] = useState(false);
   const [productPickerQuery, setProductPickerQuery] = useState("");
-  const productPickerScrollY = useRef(0);
   const [notice, setNotice] = useState("");
   const [catalogLinkDrafts, setCatalogLinkDrafts] = useState<
     Record<string, string>
@@ -7801,17 +7854,9 @@ function BomView({
   });
 
   const selectBomProduct = (productId: string) => {
-    productPickerScrollY.current = window.scrollY;
     setSelectedProductId(productId);
     setProductPickerOpen(false);
     setProductPickerQuery("");
-    window.requestAnimationFrame(() => {
-      window.scrollTo({ top: productPickerScrollY.current, behavior: "auto" });
-      window.setTimeout(
-        () => window.scrollTo({ top: productPickerScrollY.current, behavior: "auto" }),
-        80,
-      );
-    });
   };
 
   useEffect(() => {
@@ -7827,22 +7872,32 @@ function BomView({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    const data = (await response.json()) as { error?: string };
+    const data = (await response.json()) as {
+      error?: string;
+      products?: CatalogProduct[];
+      revisions?: BomRevision[];
+      lines?: BomLine[];
+    };
     if (!response.ok) throw new Error(data.error || "ذخیره انجام نشد.");
     await onChanged();
+    return data;
   };
   const addProduct = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     try {
-      await mutate({
+      const data = await mutate({
         action: "create-product",
         code: form.get("code"),
         name: form.get("name"),
         family: form.get("family"),
         variant: form.get("variant"),
       });
+      const createdProduct = data.products?.find(
+        (product) => product.code === String(form.get("code") || "").toUpperCase(),
+      );
+      if (createdProduct) setSelectedProductId(createdProduct.id);
       setNotice("محصول جدید ثبت شد؛ اکنون می‌توانید برای آن BOM بسازید.");
       formElement.reset();
     } catch (error) {
@@ -7877,7 +7932,7 @@ function BomView({
     });
     if (!values?.bomName.trim()) return;
     try {
-      await mutate({
+      const data = await mutate({
         action: "create-revision",
         productId: selectedProduct.id,
         sourceRevisionId: activeRevision?.id || "",
@@ -7885,7 +7940,10 @@ function BomView({
         sourceName: "",
         notes: values.notes,
       });
-      setSelectedRevisionId("");
+      const createdRevision = data.revisions
+        ?.filter((revision) => revision.productId === selectedProduct.id)
+        .sort((first, second) => second.revisionNo - first.revisionNo)[0];
+      setSelectedRevisionId(createdRevision?.id || "");
       setNotice(
         activeRevision
           ? `«${values.bomName.trim()}» با قطعات نسخه قبلی ساخته شد؛ اکنون منبع ردیف‌ها را بررسی کنید.`
@@ -8136,6 +8194,12 @@ function BomView({
             : "نیازمند BOM"}
         </span>
       </div>
+      <DataFeedback
+        loading={loading && !products.length}
+        error={loadError}
+        onRetry={onRetry}
+        label="کاتالوگ محصول و BOM"
+      />
       <section className="bom-mobile-product-picker" aria-label="انتخاب محصول برای مدیریت BOM">
         <span>انتخاب محصول</span>
         <button
@@ -8187,7 +8251,7 @@ function BomView({
             </div>
           </div>
           <div className="tree">
-            {products.map((product) => (
+            {products.length ? products.map((product) => (
               <button
                 type="button"
                 className={`tree-node level-0 ${selectedProduct?.id === product.id ? "active" : ""}`}
@@ -8201,7 +8265,9 @@ function BomView({
                   {product.bomStatus === "ready" ? "BOM آماده" : "نیازمند BOM"}
                 </small>
               </button>
-            ))}
+            )) : !loading && !loadError && (
+              <p className="empty-tree">هنوز محصولی تعریف نشده است؛ ابتدا محصول جدید را ثبت کنید.</p>
+            )}
           </div>
         </article>
         <article className="panel bom-table">
@@ -15565,6 +15631,15 @@ function PurchaseView({
     purchased: "خرید انجام شد",
     received: "تحویل انبار",
   };
+  const currentActionGuide = isBuyer
+    ? "درخواست‌های تأییدشده را بررسی و فقط پس از انجام خرید، «ثبت خرید» را بزنید."
+    : isWarehouseReceiver
+      ? "فقط خریدهای ثبت‌شده را می‌بینید؛ هنگام تحویل، Lot هر قلم را ثبت کنید."
+      : isManager
+        ? "درخواست‌های در انتظار را تأیید یا رد کنید؛ پس از تأیید، مسئول خرید ادامه می‌دهد."
+        : isRequester
+          ? "درخواست جدید ثبت کنید و وضعیت آن را تا تحویل انبار پیگیری کنید."
+          : "در این بخش فقط درخواست‌های مجاز برای نقش شما نمایش داده می‌شود.";
   const openNewRequest = () => {
     setError("");
     setMessage("");
@@ -16052,6 +16127,10 @@ function PurchaseView({
             </button>
           )}
         </div>
+      </div>
+      <div className="role-action-guide" role="status">
+        <span>راهنمای اقدام شما</span>
+        <b>{currentActionGuide}</b>
       </div>
       {(error || message) && (
         <div className={error ? "form-error" : "notice"}>
@@ -26761,6 +26840,7 @@ export default function Home() {
     CleanroomRequestHistory[]
   >([]);
   const [plansLoading, setPlansLoading] = useState(false);
+  const [plansLoadError, setPlansLoadError] = useState("");
   const [workflowRecords, setWorkflowRecords] = useState<WorkflowRecord[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
@@ -26806,6 +26886,8 @@ export default function Home() {
   const [catalogProducts, setCatalogProducts] = useState<CatalogProduct[]>([]);
   const [bomRevisions, setBomRevisions] = useState<BomRevision[]>([]);
   const [bomLines, setBomLines] = useState<BomLine[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogLoadError, setCatalogLoadError] = useState("");
   const [clock, setClock] = useState(() => new Date());
   const today = useMemo(() => {
     const parts = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
@@ -26887,6 +26969,7 @@ export default function Home() {
 
   const refreshPlans = useCallback(async () => {
     setPlansLoading(true);
+    setPlansLoadError("");
     try {
       const response = await fetch("/api/production-plans", {
         cache: "no-store",
@@ -26895,7 +26978,12 @@ export default function Home() {
         plans?: ProductionPlanRecord[];
         error?: string;
       }>(response, "دریافت برنامه‌های تولید انجام نشد");
-      if (response.ok) setPlans(data.plans ?? []);
+      if (!response.ok) throw new Error(data.error || "دریافت برنامه‌های تولید انجام نشد.");
+      setPlans(data.plans ?? []);
+    } catch (error) {
+      setPlansLoadError(
+        error instanceof Error ? error.message : "دریافت برنامه‌های تولید انجام نشد.",
+      );
     } finally {
       setPlansLoading(false);
     }
@@ -26960,16 +27048,26 @@ export default function Home() {
   }, []);
 
   const refreshCatalog = useCallback(async () => {
-    const response = await fetch("/api/catalog", { cache: "no-store" });
-    const data = (await response.json()) as {
-      products?: CatalogProduct[];
-      revisions?: BomRevision[];
-      lines?: BomLine[];
-    };
-    if (response.ok) {
+    setCatalogLoading(true);
+    setCatalogLoadError("");
+    try {
+      const response = await fetch("/api/catalog", { cache: "no-store" });
+      const data = (await response.json()) as {
+        products?: CatalogProduct[];
+        revisions?: BomRevision[];
+        lines?: BomLine[];
+        error?: string;
+      };
+      if (!response.ok) throw new Error(data.error || "دریافت کاتالوگ و BOM انجام نشد.");
       setCatalogProducts(data.products ?? []);
       setBomRevisions(data.revisions ?? []);
       setBomLines(data.lines ?? []);
+    } catch (error) {
+      setCatalogLoadError(
+        error instanceof Error ? error.message : "دریافت کاتالوگ و BOM انجام نشد.",
+      );
+    } finally {
+      setCatalogLoading(false);
     }
   }, []);
 
@@ -27486,10 +27584,12 @@ export default function Home() {
       <ProductionPlan
         plans={plans}
         loading={plansLoading}
+        loadError={plansLoadError}
         currentUser={currentUser}
         products={catalogProducts}
         revisions={bomRevisions}
         onChanged={refreshPlans}
+        onRetry={() => void refreshPlans()}
       />
     ),
     "work-orders": (
@@ -27560,6 +27660,9 @@ export default function Home() {
         lines={bomLines}
         catalogItems={inventoryCatalogItems}
         onChanged={refreshCatalog}
+        loading={catalogLoading}
+        loadError={catalogLoadError}
+        onRetry={() => void refreshCatalog()}
       />
     ),
     "master-definitions": <MasterDefinitionsView currentUser={currentUser} />,
