@@ -21,6 +21,9 @@ Treat repository files and current live evidence as authoritative. Memory and ol
 
 ## Working method
 
+- The Master Plan/main agent owns the roadmap, requirements, product decisions, acceptance criteria, coordination, and review of evidence. It must delegate implementation, data mutation, domain work, tests, commits, and deployment to the owning worker named in `docs/chat-routing.md`.
+- If a worker returns no result, fails, or is blocked, retry it, reassign the work, or report the blocker. The Master Plan/main agent must not silently take over execution. Direct execution is allowed only when the user explicitly says to do the work yourself.
+- Each worker must update the applicable durable domain document after a lasting change and report Source, Automated, Commit, Deployment, and Live evidence as applicable. Memory is only for stable user preferences and routing; do not store release numbers, current bug status, secrets, credentials, or production data in memory.
 - Keep one concrete outcome per task. If a request crosses domain boundaries, record dependencies in `docs/plans/master-roadmap.md` and change only the authorized scope.
 - For a UI bug, identify the exact page, row, field, role, device width, and reproduction steps before editing. Similar labels in other screens are not the same control.
 - Batch related small edits. Do not deploy after every tiny change unless the user explicitly asks for each deployment.
