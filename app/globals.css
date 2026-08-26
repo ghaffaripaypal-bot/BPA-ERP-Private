@@ -2893,6 +2893,24 @@ tbody tr:hover {
 .bom-inline-line-form .form-actions {
   align-self: end;
 }
+.bom-add-line-picker,
+.bom-inline-line-form .form-actions.full-field {
+  grid-column: 1 / -1;
+}
+.bom-add-line-picker {
+  display: grid;
+  gap: 8px;
+}
+.bom-add-line-picker > span {
+  font-weight: 800;
+  color: var(--ink);
+}
+.bom-inline-line-form .form-actions.full-field {
+  margin-top: 4px;
+}
+.bom-inline-line-form .form-actions.full-field button {
+  min-height: 46px;
+}
 .bom-product-admin {
   grid-column: 1/-1;
 }

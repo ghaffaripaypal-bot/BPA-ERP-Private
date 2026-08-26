@@ -48,6 +48,13 @@ const additionalProductBoms: Array<{ code: string; name: string; family: string;
 
 const asText = (payload: Record<string, unknown>, key: string) => String(payload[key] ?? "").trim();
 
+const positiveBomQuantityPattern = /^(?:[0-9]+(?:\.[0-9]+)?)(?:\/[0-9]+(?:\.[0-9]+)?)?$/;
+
+function isPositiveBomQuantity(value: string) {
+  if (!positiveBomQuantityPattern.test(value)) return false;
+  return value.split("/").every((part) => Number.isFinite(Number(part)) && Number(part) > 0);
+}
+
 type CanonicalCatalogItem = { id: string; code: string; name: string; baseUnit: string };
 
 /**
@@ -260,9 +267,12 @@ export async function POST(request: Request) {
     } else if (action === "add-line") {
       const bomRevisionId = asText(payload, "bomRevisionId"); const itemName = asText(payload, "itemName");
       if (!bomRevisionId || (!itemName && !asText(payload, "catalogItemId"))) return Response.json({ error: "نسخه BOM و شرح قلم یا کالای مرکزی الزامی است." }, { status: 400 });
+      const quantity = asText(payload, "quantity");
+      if (!isPositiveBomQuantity(quantity)) return Response.json({ error: "مقدار مصرف باید عدد مثبت یا نسبت مثبت معتبر مانند 1/14 باشد." }, { status: 400 });
       const line = await canonicalBomLine(d1, payload);
+      if (!line.unit) return Response.json({ error: "واحد مصرف الزامی است." }, { status: 400 });
       await assertNoDuplicateBomLine(d1, { bomRevisionId, section: asText(payload, "section"), catalogItemId: line.catalogItemId, itemName: line.itemName });
-      await d1.prepare("INSERT INTO bom_lines (id, bom_revision_id, section, item_name, item_code, catalog_item_id, quantity, unit, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(`LINE-${crypto.randomUUID().slice(0, 8)}`, bomRevisionId, asText(payload, "section"), line.itemName, line.itemCode, line.catalogItemId, asText(payload, "quantity"), line.unit, asText(payload, "notes")).run();
+      await d1.prepare("INSERT INTO bom_lines (id, bom_revision_id, section, item_name, item_code, catalog_item_id, quantity, unit, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(`LINE-${crypto.randomUUID().slice(0, 8)}`, bomRevisionId, asText(payload, "section"), line.itemName, line.itemCode, line.catalogItemId, quantity, line.unit, asText(payload, "notes")).run();
     } else if (action === "update-line") {
       const lineId = asText(payload, "lineId"); const itemName = asText(payload, "itemName");
       if (!lineId || !itemName) return Response.json({ error: "شرح قلم الزامی است." }, { status: 400 });

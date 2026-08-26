@@ -896,6 +896,67 @@ test("renders BOM rows as complete labeled cards on mobile", async () => {
   assert.match(css, /\.bom-catalog-picker-results/);
 });
 
+test("keeps new BOM rows searchable, validated, reset between revisions, and locked while saving", async () => {
+  const [page, catalogRoute, css] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/catalog/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
+  ]);
+  assert.match(page, /aria-label="جست‌وجوی کالای مرکزی برای ردیف جدید BOM"/);
+  assert.match(page, /name="catalogItemId"[\s\S]{0,120}value=\{newLineCatalogItemId\}/);
+  assert.match(page, /name="quantity"[\s\S]{0,180}type="text"[\s\S]{0,240}pattern="\[0-9\]\+\(\?:\\\.\[0-9\]\+\)\?\(\?:\/\[0-9\]\+\(\?:\\\.\[0-9\]\+\)\?\)\?"/);
+  assert.match(page, /disabled=\{addingLine\}/);
+  assert.match(page, /در حال ثبت ردیف…/);
+  assert.match(
+    page,
+    /useEffect\(\(\) => \{[\s\S]{0,240}setNewLineCatalogItemId\(""\)[\s\S]{0,160}setNewLineCatalogPickerOpen\(false\)[\s\S]{0,160}setNewLineCatalogPickerQuery\(""\)[\s\S]{0,80}\}, \[activeRevision\?\.id\]\)/,
+  );
+  assert.match(catalogRoute, /مقدار مصرف باید عدد مثبت یا نسبت مثبت معتبر مانند 1\/14 باشد/);
+  assert.match(catalogRoute, /واحد مصرف الزامی است/);
+  const quantityPatternSource = catalogRoute.match(
+    /const positiveBomQuantityPattern = \/\^\(\?:([^\n]+)\$\//,
+  )?.[1];
+  assert.ok(quantityPatternSource, "BOM quantity validation pattern is present");
+  const quantityPattern = new RegExp(`^(?:${quantityPatternSource}$`);
+  for (const valid of ["1", "1.25", "1/14", "1/700", "0.5/2"]) {
+    assert.equal(quantityPattern.test(valid), true, `${valid} must be accepted`);
+    assert.equal(
+      valid.split("/").every((part) => Number.isFinite(Number(part)) && Number(part) > 0),
+      true,
+    );
+  }
+  for (const invalid of ["0", "-1", "text", "1/0", "0/14", "1//14", "1/abc"]) {
+    const structurallyValid = quantityPattern.test(invalid);
+    const partsArePositive = invalid
+      .split("/")
+      .every((part) => Number.isFinite(Number(part)) && Number(part) > 0);
+    assert.equal(structurallyValid && partsArePositive, false, `${invalid} must be rejected`);
+  }
+  const legacyCompatibleUpdate = catalogRoute.slice(
+    catalogRoute.indexOf('action === "update-line"'),
+    catalogRoute.indexOf('action === "delete-line"'),
+  );
+  assert.doesNotMatch(
+    legacyCompatibleUpdate,
+    /isPositiveBomQuantity|مقدار مصرف باید عدد مثبت یا نسبت مثبت معتبر/,
+  );
+  assert.match(css, /\.bom-add-line-picker/);
+});
+
+test("renders active purchase requests before their archive", async () => {
+  const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const activeReturn = page.slice(
+    page.indexOf('<p className="eyebrow">درخواست، تأیید، خرید و رسید انبار</p>'),
+    page.indexOf("const lineEditor =", page.indexOf('<p className="eyebrow">درخواست، تأیید، خرید و رسید انبار</p>')),
+  );
+  assert.ok(activeReturn.indexOf('className="panel table-panel purchase-table"') >= 0);
+  assert.ok(activeReturn.indexOf("{historyPanel}") >= 0);
+  assert.ok(
+    activeReturn.indexOf('className="panel table-panel purchase-table"') <
+      activeReturn.indexOf("{historyPanel}"),
+  );
+});
+
 test("uses an inline searchable central warehouse item picker on mobile", async () => {
   const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
   assert.match(page, /className="central-item-picker"/);

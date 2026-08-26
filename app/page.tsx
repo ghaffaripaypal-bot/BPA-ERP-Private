@@ -29,7 +29,7 @@ import {
   isDailyLeaveStatus,
 } from "./lib/personnel-identity.mjs";
 
-const APP_VERSION = "0.19.9";
+const APP_VERSION = "0.19.10";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -7694,6 +7694,17 @@ function LegacyBomView({
 }
 
 /* eslint-enable @typescript-eslint/no-unused-vars */
+const positiveBomQuantityPattern =
+  /^(?:[0-9]+(?:\.[0-9]+)?)(?:\/[0-9]+(?:\.[0-9]+)?)?$/;
+
+function isPositiveBomQuantity(value: string) {
+  const normalized = value.trim();
+  if (!positiveBomQuantityPattern.test(normalized)) return false;
+  return normalized
+    .split("/")
+    .every((part) => Number.isFinite(Number(part)) && Number(part) > 0);
+}
+
 function BomView({
   currentUser,
   products,
@@ -7725,6 +7736,12 @@ function BomView({
   >({});
   const [catalogPickerLineId, setCatalogPickerLineId] = useState("");
   const [catalogPickerQuery, setCatalogPickerQuery] = useState("");
+  const [newLineCatalogItemId, setNewLineCatalogItemId] = useState("");
+  const [newLineCatalogPickerOpen, setNewLineCatalogPickerOpen] =
+    useState(false);
+  const [newLineCatalogPickerQuery, setNewLineCatalogPickerQuery] =
+    useState("");
+  const [addingLine, setAddingLine] = useState(false);
   const isManager =
     userCan(currentUser, "bom", "record") ||
     userCan(currentUser, "bom", "edit");
@@ -7750,6 +7767,25 @@ function BomView({
       `${product.name} ${product.code} ${product.variant} ${product.family}`,
     ).includes(needle);
   });
+  const selectedNewLineCatalogItem = catalogItems.find(
+    (item) => item.id === newLineCatalogItemId,
+  );
+  const visibleNewLineCatalogItems = catalogItems.filter((item) => {
+    if (!item.isActive) return false;
+    const needle = normalizeSelectSearch(newLineCatalogPickerQuery);
+    return (
+      !needle ||
+      normalizeSelectSearch(
+        `${item.code} ${item.name} ${item.category} ${item.baseUnit}`,
+      ).includes(needle)
+    );
+  });
+  const newLineUnitOptions = [
+    ...(unitDefinitions.length
+      ? unitDefinitions.map((row) => row.name)
+      : ["عدد", "گرم", "کیلوگرم", "رول", "بسته"]),
+    selectedNewLineCatalogItem?.baseUnit || "",
+  ].filter((unit, index, all) => unit && all.indexOf(unit) === index);
 
   const selectBomProduct = (productId: string) => {
     productPickerScrollY.current = window.scrollY;
@@ -7772,6 +7808,11 @@ function BomView({
   useEffect(() => {
     setSelectedRevisionId("");
   }, [selectedProductId]);
+  useEffect(() => {
+    setNewLineCatalogItemId("");
+    setNewLineCatalogPickerOpen(false);
+    setNewLineCatalogPickerQuery("");
+  }, [activeRevision?.id]);
   const mutate = async (payload: Record<string, unknown>) => {
     const response = await fetch("/api/catalog", {
       method: "POST",
@@ -7954,9 +7995,17 @@ function BomView({
   };
   const addLine = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!activeRevision) return;
+    if (!activeRevision || addingLine) return;
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
+    const quantity = String(form.get("quantity") ?? "").trim();
+    if (!isPositiveBomQuantity(quantity)) {
+      setNotice(
+        "مقدار مصرف باید عدد مثبت یا نسبت مثبت معتبر مانند 1/14 باشد.",
+      );
+      return;
+    }
+    setAddingLine(true);
     try {
       await mutate({
         action: "add-line",
@@ -7965,13 +8014,18 @@ function BomView({
         itemName: form.get("itemName"),
         itemCode: form.get("itemCode"),
         catalogItemId: form.get("catalogItemId"),
-        quantity: form.get("quantity"),
+        quantity,
         unit: form.get("unit"),
       });
       setNotice("قلم به BOM فعال اضافه شد.");
       formElement.reset();
+      setNewLineCatalogItemId("");
+      setNewLineCatalogPickerOpen(false);
+      setNewLineCatalogPickerQuery("");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "ثبت قلم انجام نشد.");
+    } finally {
+      setAddingLine(false);
     }
   };
   const editLine = async (line: BomLine) => {
@@ -8373,52 +8427,152 @@ function BomView({
               key={`add-line-${activeRevision.id}`}
               className="bom-inline-line-form fields four"
               onSubmit={addLine}
+              aria-busy={addingLine}
             >
+              <div className="bom-add-line-picker full-field">
+                <span>کالای مرکزی / منبع</span>
+                <input
+                  type="hidden"
+                  name="catalogItemId"
+                  value={newLineCatalogItemId}
+                  readOnly
+                />
+                <button
+                  type="button"
+                  className="bom-catalog-picker-toggle"
+                  aria-expanded={newLineCatalogPickerOpen}
+                  aria-controls="bom-add-line-catalog-menu"
+                  onClick={() =>
+                    setNewLineCatalogPickerOpen((current) => !current)
+                  }
+                >
+                  <span>
+                    <b>
+                      {selectedNewLineCatalogItem
+                        ? `${selectedNewLineCatalogItem.code} — ${selectedNewLineCatalogItem.name}`
+                        : "انتخاب کالای مرکزی یا ورود دستی"}
+                    </b>
+                    <small>
+                      {selectedNewLineCatalogItem
+                        ? `${selectedNewLineCatalogItem.category || "بدون گروه"} · واحد پایه ${selectedNewLineCatalogItem.baseUnit}`
+                        : "برای جست‌وجو بر اساس نام، کد یا گروه باز کنید"}
+                    </small>
+                  </span>
+                  <i aria-hidden="true">
+                    {newLineCatalogPickerOpen ? "⌃" : "⌄"}
+                  </i>
+                </button>
+                {newLineCatalogPickerOpen && (
+                  <div
+                    id="bom-add-line-catalog-menu"
+                    className="bom-catalog-picker-menu"
+                  >
+                    <input
+                      autoComplete="off"
+                      aria-label="جست‌وجوی کالای مرکزی برای ردیف جدید BOM"
+                      placeholder="جست‌وجوی کد، نام یا گروه کالا…"
+                      value={newLineCatalogPickerQuery}
+                      onChange={(event) =>
+                        setNewLineCatalogPickerQuery(event.target.value)
+                      }
+                    />
+                    <div
+                      className="bom-catalog-picker-results"
+                      role="listbox"
+                    >
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={!newLineCatalogItemId}
+                        onClick={() => {
+                          setNewLineCatalogItemId("");
+                          setNewLineCatalogPickerOpen(false);
+                          setNewLineCatalogPickerQuery("");
+                        }}
+                      >
+                        <b>بدون اتصال مرکزی — ورود دستی</b>
+                      </button>
+                      {visibleNewLineCatalogItems.length ? (
+                        visibleNewLineCatalogItems.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            role="option"
+                            aria-selected={newLineCatalogItemId === item.id}
+                            className={
+                              newLineCatalogItemId === item.id ? "selected" : ""
+                            }
+                            onClick={() => {
+                              setNewLineCatalogItemId(item.id);
+                              setNewLineCatalogPickerOpen(false);
+                              setNewLineCatalogPickerQuery("");
+                            }}
+                          >
+                            <b>
+                              {item.code} — {item.name}
+                            </b>
+                            <small>
+                              {item.category || "بدون گروه"} · {item.baseUnit}
+                            </small>
+                          </button>
+                        ))
+                      ) : (
+                        <p>کالای فعالی با این عبارت پیدا نشد.</p>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
               <label>
                 گروه
                 <input name="section" placeholder="قطعات اصلی / مواد اولیه" />
               </label>
-              <label>
-                کالای مرکزی / منبع
-                <select name="catalogItemId">
-                  <option value="">بدون اتصال مرکزی</option>
-                  {catalogItems.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.code} — {item.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                شرح قلم دستی
-                <input
-                  name="itemName"
-                  placeholder="اگر منبع مرکزی انتخاب نشده"
-                />
-              </label>
-              <label>
-                کد / گرید
-                <input name="itemCode" />
-              </label>
+              {!selectedNewLineCatalogItem && (
+                <>
+                  <label>
+                    شرح قلم دستی
+                    <input name="itemName" required />
+                  </label>
+                  <label>
+                    کد / گرید
+                    <input name="itemCode" />
+                  </label>
+                </>
+              )}
               <label>
                 مقدار
-                <input name="quantity" required />
+                <input
+                  name="quantity"
+                  type="text"
+                  inputMode="text"
+                  dir="ltr"
+                  pattern="[0-9]+(?:\.[0-9]+)?(?:/[0-9]+(?:\.[0-9]+)?)?"
+                  placeholder="مثلاً 1.25 یا 1/14"
+                  title="عدد مثبت یا نسبت مثبت مانند 1/14 وارد کنید."
+                  aria-describedby="bom-quantity-help"
+                  required
+                />
+                <small id="bom-quantity-help">
+                  عدد اعشاری مثبت یا نسبت مثبت مانند 1/14
+                </small>
               </label>
               <label>
-                واحد
-                <select name="unit" required>
+                واحد مصرف
+                <select
+                  key={`new-line-unit-${newLineCatalogItemId || "manual"}`}
+                  name="unit"
+                  defaultValue={selectedNewLineCatalogItem?.baseUnit || ""}
+                  required
+                >
                   <option value="">انتخاب واحد</option>
-                  {(unitDefinitions.length
-                    ? unitDefinitions.map((row) => row.name)
-                    : ["عدد", "گرم", "کیلوگرم", "رول", "بسته"]
-                  ).map((unit) => (
+                  {newLineUnitOptions.map((unit) => (
                     <option key={unit}>{unit}</option>
                   ))}
                 </select>
               </label>
-              <div className="form-actions">
-                <button className="primary" type="submit">
-                  ＋ افزودن ردیف به همین BOM
+              <div className="form-actions full-field">
+                <button className="primary" type="submit" disabled={addingLine}>
+                  {addingLine ? "در حال ثبت ردیف…" : "＋ افزودن ردیف به همین BOM"}
                 </button>
               </div>
             </form>
@@ -16250,7 +16404,6 @@ function PurchaseView({
           </div>
         </article>
       )}
-      {historyPanel}
       <article className="panel table-panel purchase-table">
         <div className="panel-head">
           <div>
@@ -16356,6 +16509,7 @@ function PurchaseView({
           </table>
         </div>
       </article>
+      {historyPanel}
     </section>
   );
   const lineEditor = (
