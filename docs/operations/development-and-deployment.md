@@ -33,6 +33,8 @@ pnpm exec wrangler deploy --config wrangler.production.jsonc --keep-vars
 
 `--keep-vars` برای حفظ تنظیمات محیطی فعلی مهم است. بعد از Deploy، Commit، نسخه Package، شناسه Deployment و نسخه نمایش‌داده‌شده در سایت ثبت و جریان درخواستی Live تست شود.
 
+برای پوسته Client-driven فعلی ERP، Build باید `dist/client/index.html` تولید کند و تنظیم `assets.run_worker_first` در Production برابر `false` بماند تا Navigationهای صفحه بدون SSR و CPU Worker سرو شوند. قبل از Release، تست Platform و Dry-run باید وجود این Asset و Dynamic ماندن Routeهای API را تأیید کنند؛ افزایش `limits.cpu_ms` فقط پس از تأیید Paid بودن Plan مجاز است.
+
 ## عملیات حساس
 
 - Restore: ابتدا Backup ایمنی جدید، سپس اعتبارسنجی فایل و Restore کنترل‌شده.
