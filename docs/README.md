@@ -17,6 +17,7 @@
 | تقسیم کار بین Taskها | [chat-routing.md](chat-routing.md) |
 | توسعه، Git و انتشار | [operations/development-and-deployment.md](operations/development-and-deployment.md) |
 | تست و مدرک پذیرش | [operations/testing-and-evidence.md](operations/testing-and-evidence.md) |
+| آخرین مدرک انتشار | [releases/0.19.12.md](releases/0.19.12.md) |
 
 ## سلسله‌مراتب اعتبار
 

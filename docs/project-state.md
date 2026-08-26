@@ -5,13 +5,14 @@
 ## مبنای فنی
 
 - شاخه فعلی Release: `codex/bom-purchase-ui-v0.19.10`
-- Commit منتشرشده: `4177ff94`
-- نسخه Package: `0.19.11`
+- Commit منتشرشده: `767f0ca8` (شامل اصلاح دامنه‌ای `90f0fdf0`)
+- نسخه Package: `0.19.12`
 - Worktree پس از Release تمیز است؛ Branch انتشار فقط محلی است و Push یا Merge نشده است.
 - سطح UI شامل ۳۴ نمای اصلی، حدود ۴۰ مسیر API، ۴۳ Migration و چهار فایل تست خودکار است.
-- آخرین مدرک ثبت‌شده برای تست خودکار: ۵۶ تست موفق در Commit منتشرشده؛ Lint، `git diff --check` و Dry-run انتشار نیز موفق بودند.
+- آخرین مدرک ثبت‌شده برای تست خودکار: ۶۱ تست موفق در Commit منتشرشده؛ Lint بدون خطا، `git diff --check`، Build و Dry-run با config تولید نیز موفق بودند.
 - نسخه `0.19.10` با Deployment ID `b68d500c-2eaa-4a07-be46-baa6118a9b38` روی SSR پوسته در حساب Free به سقف CPU برخورد کرد و به‌صورت متناوب Error 1102 داد. در 2026-08-26 ساعت 18:13 UTC برای Recovery فوری، Deployment به نسخه پایدار `d5f3f60b-6b2b-4567-b786-1b5b372f1ee1` Rollback شد.
 - نسخه `0.19.11` با Deployment ID `7513827a-5203-41d8-94fa-7e59def787bc` پوسته کاملاً Client-driven را هنگام Build پیش‌رندر می‌کند و `index.html` را Asset-first تحویل می‌دهد؛ APIها همچنان از Worker عبور می‌کنند. در دامنه عملیاتی، `/`، BOM، Warehouse و Purchase روی `1440×900` و `390×844` نسخه درست، Login، نبود 1102، نبود Overflow و Console بدون خطا را نشان دادند. ۴۸ Probe صفحه همگی 200 بودند و Tail همان بازه ۱۲ درخواست `auth/me` را `Ok` و بدون 1102 ثبت کرد؛ نبود درخواست صفحه در Tail، Asset-first بودن را تأیید کرد. Smoke احراز هویت‌شده چهار View باید از نشست موجود کاربر جداگانه ثبت شود و تا آن زمان پذیرش P1 کامل محسوب نمی‌شود.
+- نسخه `0.19.12` با Deployment ID `cce3e4db-bdd2-41be-bac0-1c9a1cec3df5` سه اصلاح BOM را منتشر کرد: توقف PPC/MRP/دستور تولید برای محصول بدون BOM فعال و دارای ردیف، نمایش Legacy Quantity بدون واحد تکراری، و برچسب یکتای دسترس‌پذیری عملیات هر قلم. Smoke عمومی `/`، Dashboard، BOM، Warehouse و Purchase در `1440×900` و `390×844` نسخه درست، نبود 1102، نبود Overflow و Console بدون خطا را نشان داد. در نشست احراز هویت‌شده نیز P1 برای محصول بدون BOM بدون Submit، P2 برای `ET053` با نمایش دقیق `2 عدد` و P3 با ۴۴ برچسب یکتای ویرایش/حذف تأیید شد. Tail محدود همان بازه فقط درخواست‌های API را روی Version ID جدید با `outcome: ok` و بدون Exception یا 1102 ثبت کرد؛ Routeهای صفحه Asset-first ماندند. Push، Merge و D1 mutation انجام نشد.
 
 ## آنچه در کد وجود دارد
 
