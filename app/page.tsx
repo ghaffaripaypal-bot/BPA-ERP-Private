@@ -25,6 +25,10 @@ import {
   normalizeSelectSearch,
 } from "./lib/select-search.mjs";
 import {
+  formatBomQuantity,
+  parseBomQuantity,
+} from "./lib/bom-quantity.mjs";
+import {
   extractAttendanceBlockIdentity,
   isDailyLeaveStatus,
 } from "./lib/personnel-identity.mjs";
@@ -897,6 +901,7 @@ type ConsumptionVarianceRow = {
   itemCode: string;
   bomQuantity: string;
   unit: string;
+  quantityError: string;
   perUnitQty: number;
   basisQty: number;
   standardQty: number;
@@ -5435,7 +5440,12 @@ function ProductionOrdersView({
     selectedPlan?.productName || "",
   );
   const matchingRevisions = revisions
-    .filter((revision) => revision.productId === selectedProduct?.id)
+    .filter(
+      (revision) =>
+        revision.productId === selectedProduct?.id &&
+        revision.status === "active" &&
+        lines.some((line) => line.bomRevisionId === revision.id),
+    )
     .sort((a, b) => b.revisionNo - a.revisionNo);
   const canCreate =
     /مدیر تولید|برنامه.?ریزی/.test(currentUser.roleTitle) &&
@@ -5555,6 +5565,13 @@ function ProductionOrdersView({
               </p>
             </div>
           </div>
+          {selectedPlan && !matchingRevisions.length && (
+            <div className="form-error">
+              برای محصول «{selectedPlan.productName}» BOM فعال و دارای ردیف
+              وجود ندارد؛ ادامه برنامه‌ریزی و صدور دستور متوقف شد. {" "}
+              <a href="?view=bom">تکمیل BOM</a>
+            </div>
+          )}
           <div className="fields three">
             <label>
               محصول از برنامه ماهانه
@@ -5754,29 +5771,32 @@ function ProductionOrdersView({
   );
 }
 
-function parseBomQuantity(value: string) {
-  const normalized = value
-    .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
-    .replace(/[٫,]/g, ".")
-    .trim();
-  // مقدارهای BOM معمولاً همراه واحد ثبت شده‌اند: «۸ عدد»، «۴۸٫۳۱ گرم» یا «۱/۷۲».
-  // Number("۸ عدد") صفر می‌شد و باعث می‌شد MRP فقط چند ردیف کسری را ببیند.
-  const fraction = normalized.match(/(-?\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/);
-  if (fraction)
-    return Number(fraction[2]) ? Number(fraction[1]) / Number(fraction[2]) : 0;
-  const number = normalized.match(/-?\d+(?:\.\d+)?/);
-  return number ? Number(number[0]) || 0 : 0;
+function centralBomUnit(
+  line: BomLine,
+  catalogItems: InventoryCatalogItem[] = [],
+) {
+  const linked = catalogItems.find((item) => item.id === line.catalogItemId);
+  return linked?.baseUnit?.trim() || line.unit?.trim() || "";
 }
 
-function bomLineUnit(line: BomLine) {
-  if (line.unit?.trim()) return line.unit.trim();
-  const quantity = line.quantity || "";
-  if (/گرم|g\b/i.test(quantity)) return "گرم";
-  if (/کیلو|kg\b/i.test(quantity)) return "کیلوگرم";
-  if (/رول/i.test(quantity)) return "رول";
-  if (/بسته/i.test(quantity)) return "بسته";
-  if (/cc|سی\s*سی/i.test(quantity)) return "cc";
-  return "عدد";
+function BomQuantityValue({
+  line,
+  catalogItems = [],
+}: {
+  line: BomLine;
+  catalogItems?: InventoryCatalogItem[];
+}) {
+  const formatted = formatBomQuantity(
+    line.quantity,
+    centralBomUnit(line, catalogItems),
+  );
+  if (!formatted.ok)
+    return (
+      <span className="status danger" title={formatted.error}>
+        خطای مقدار BOM
+      </span>
+    );
+  return <>{formatted.display}</>;
 }
 
 function normalizeMaterialKey(value: string) {
@@ -5820,6 +5840,8 @@ function calculateMaterialNeeds(
   items: InventoryItem[],
   catalogItems: InventoryCatalogItem[] = [],
 ) {
+  const errors: string[] = [];
+  const plansWithoutBom: ProductionPlanRecord[] = [];
   const grouped = new Map<
     string,
     {
@@ -5835,19 +5857,35 @@ function calculateMaterialNeeds(
   for (const plan of plans.filter((item) => item.status === "active")) {
     const product = catalogProductForPlan(products, plan.productName);
     const revision = revisions
-      .filter((item) => item.productId === product?.id)
+      .filter(
+        (item) =>
+          item.productId === product?.id &&
+          item.status === "active" &&
+          lines.some((line) => line.bomRevisionId === item.id),
+      )
       .sort(
-        (a, b) =>
-          (a.status === "active" ? -1 : 0) - (b.status === "active" ? -1 : 0) ||
-          b.revisionNo - a.revisionNo,
+        (a, b) => b.revisionNo - a.revisionNo,
       )[0];
-    if (!revision) continue;
+    if (!revision) {
+      plansWithoutBom.push(plan);
+      continue;
+    }
     for (const line of lines.filter(
       (item) => item.bomRevisionId === revision.id,
     )) {
-      const perUnit = parseBomQuantity(line.quantity);
-      if (!perUnit) continue;
-      const unit = bomLineUnit(line);
+      const unit = centralBomUnit(line, catalogItems);
+      const parsed = parseBomQuantity(line.quantity, unit);
+      if (!parsed.ok) {
+        errors.push(`${line.itemCode || line.itemName}: ${parsed.error}`);
+        continue;
+      }
+      if (parsed.value <= 0) {
+        errors.push(
+          `${line.itemCode || line.itemName}: مقدار مصرف BOM باید بزرگ‌تر از صفر باشد.`,
+        );
+        continue;
+      }
+      const perUnit = parsed.value;
       const catalogItemId = line.catalogItemId?.trim() || "";
       const key = catalogItemId
         ? `catalog-${catalogItemId}-${normalizeMaterialKey(unit)}`
@@ -5876,7 +5914,7 @@ function calculateMaterialNeeds(
       grouped.set(key, current);
     }
   }
-  return Array.from(grouped.values())
+  const needs = Array.from(grouped.values())
     .map((need) => {
       const matchingItems = need.catalogItemIds.length
         ? items.filter((item) =>
@@ -5925,6 +5963,11 @@ function calculateMaterialNeeds(
       (a, b) =>
         b.shortage - a.shortage || a.itemName.localeCompare(b.itemName, "fa"),
     );
+  return {
+    needs: plansWithoutBom.length || errors.length ? [] : needs,
+    errors,
+    plansWithoutBom,
+  };
 }
 
 function isAssemblyBomLine(line: BomLine) {
@@ -5997,14 +6040,32 @@ function CleanroomRequestsView({
       (line) =>
         line.bomRevisionId === order?.bomRevisionId && isAssemblyBomLine(line),
     );
+    const parsedLines = lines.map((line) => ({
+      line,
+      parsed: parseBomQuantity(line.quantity, line.unit),
+    }));
+    const invalid = parsedLines.find(
+      (entry) => !entry.parsed.ok || entry.parsed.value <= 0,
+    );
+    if (invalid) {
+      setSelectedLineIds([]);
+      setQuantities({});
+      setError(
+        !invalid.parsed.ok
+          ? `${invalid.line.itemCode || invalid.line.itemName}: ${invalid.parsed.error}`
+          : `${invalid.line.itemCode || invalid.line.itemName}: مقدار مصرف BOM باید بزرگ‌تر از صفر باشد.`,
+      );
+      return;
+    }
+    setError("");
     setSelectedLineIds(lines.map((line) => line.id));
     setQuantities(
       Object.fromEntries(
-        lines.map((line) => [
+        parsedLines.map(({ line, parsed }) => [
           line.id,
           String(
             Math.round(
-              parseBomQuantity(line.quantity) *
+              (parsed.ok ? parsed.value : Number.NaN) *
                 Number(order?.targetCount || 0) *
                 1000,
             ) / 1000,
@@ -6184,7 +6245,7 @@ function CleanroomRequestsView({
                         </td>
                         <td>{line.itemCode || "—"}</td>
                         <td>
-                          {line.quantity} {line.unit}
+                          <BomQuantityValue line={line} />
                         </td>
                         <td>
                           <input
@@ -6508,16 +6569,36 @@ function PackagingView({
   };
   const updatePackedQty = (value: number) => {
     const safeValue = Math.max(0, value);
+    const parsedLines = packagingLines.map((line) => ({
+      line,
+      parsed: parseBomQuantity(line.quantity, line.unit),
+    }));
+    const invalid = parsedLines.find(
+      (entry) => !entry.parsed.ok || entry.parsed.value <= 0,
+    );
+    if (invalid) {
+      setError(
+        !invalid.parsed.ok
+          ? `${invalid.line.itemCode || invalid.line.itemName}: ${invalid.parsed.error}`
+          : `${invalid.line.itemCode || invalid.line.itemName}: مقدار مصرف BOM باید بزرگ‌تر از صفر باشد.`,
+      );
+      setDraft({});
+      return;
+    }
+    setError("");
     setPackedQty(safeValue);
     setDraft((current) =>
       Object.fromEntries(
-        packagingLines.map((line) => [
+        parsedLines.map(({ line, parsed }) => [
           line.id,
           {
             inventoryItemId: current[line.id]?.inventoryItemId || "",
             quantity: String(
-              Math.round(parseBomQuantity(line.quantity) * safeValue * 1000) /
-                1000,
+              Math.round(
+                (parsed.ok ? parsed.value : Number.NaN) *
+                  safeValue *
+                  1000,
+              ) / 1000,
             ),
           },
         ]),
@@ -6745,7 +6826,7 @@ function PackagingView({
                             </small>
                           </td>
                           <td>
-                            {line.quantity} {line.unit}
+                            <BomQuantityValue line={line} />
                           </td>
                           <td>
                             <select
@@ -7551,7 +7632,7 @@ function LegacyBomView({
                       </td>
                       <td>{row.itemCode || "—"}</td>
                       <td>
-                        {row.quantity} {row.unit}
+                        <BomQuantityValue line={row} />
                       </td>
                       {isManager && (
                         <td>
@@ -8389,13 +8470,17 @@ function BomView({
                           )}
                         </td>
                         <td data-label="مقدار مصرف">
-                          {row.quantity} {row.unit}
+                          <BomQuantityValue
+                            line={row}
+                            catalogItems={catalogItems}
+                          />
                         </td>
                         {isManager && (
                           <td data-label="عملیات">
                             <button
                               type="button"
                               className="row-edit"
+                              aria-label={`ویرایش ${row.itemCode || "بدون کد"} — ${row.itemName} — ${row.section || "بدون گروه"}`}
                               onClick={() => void editLine(row)}
                             >
                               ویرایش
@@ -8403,6 +8488,7 @@ function BomView({
                             <button
                               type="button"
                               className="row-delete"
+                              aria-label={`حذف ${row.itemCode || "بدون کد"} — ${row.itemName} — ${row.section || "بدون گروه"}`}
                               onClick={() => void deleteLine(row)}
                             >
                               حذف
@@ -10298,7 +10384,7 @@ function MaterialNeedsView({
       : activePlans.filter((plan) => plan.id === selectedPlanId);
   // محاسبه باید دقیقاً با همان انتخاب فعلی کاربر انجام شود؛ با تغییر برنامه،
   // حتی اگر داده های انبار هنوز در حال تازه سازی باشند، نتیجه قبلی نمایش داده نشود.
-  const needs = calculateMaterialNeeds(
+  const calculation = calculateMaterialNeeds(
     filteredPlans,
     products,
     revisions,
@@ -10306,6 +10392,7 @@ function MaterialNeedsView({
     availableItems,
     availableCatalogItems,
   );
+  const { needs } = calculation;
   const shortageCount = needs.filter((item) => item.shortage > 0).length;
   // دکمهٔ اقدام PPC باید حتماً فرم خرید را باز کند، حتی اگر مرورگر رویداد کلیک را از
   // دکمهٔ والد دریافت کرده باشد. این مسیر به همان state اصلی خرید وصل است.
@@ -10365,6 +10452,25 @@ function MaterialNeedsView({
           </div>
         </div>
       </article>
+      {(calculation.plansWithoutBom.length > 0 ||
+        calculation.errors.length > 0) && (
+        <article className="notice">
+          <div className="pulse" />
+          <div>
+            <b>محاسبه MRP متوقف شد</b>
+            <span>
+              {calculation.plansWithoutBom.length
+                ? `برای ${calculation.plansWithoutBom
+                    .map((plan) => `${plan.productName} (${plan.planCode})`)
+                    .join("، ")} BOM فعال و دارای ردیف وجود ندارد.`
+                : calculation.errors.join("؛ ")}
+            </span>
+          </div>
+          <a className="row-edit" href="?view=bom">
+            تکمیل BOM
+          </a>
+        </article>
+      )}
       <div className="report-kpis">
         <article className="panel">
           <span>برنامه در محاسبه</span>
@@ -18942,7 +19048,7 @@ function PpcView({
   const totalOpenOrders = orders.filter(
     (order) => order.status === "released",
   ).length;
-  const allMaterialNeeds = calculateMaterialNeeds(
+  const allMaterialCalculation = calculateMaterialNeeds(
     activePlans,
     products,
     revisions,
@@ -18950,11 +19056,12 @@ function PpcView({
     availableItems,
     availableCatalogItems,
   );
+  const allMaterialNeeds = allMaterialCalculation.needs;
   const filteredMrpPlans =
     mrpPlanFilter === "all"
       ? activePlans
       : activePlans.filter((plan) => plan.id === mrpPlanFilter);
-  const materialNeeds = calculateMaterialNeeds(
+  const materialCalculation = calculateMaterialNeeds(
     filteredMrpPlans,
     products,
     revisions,
@@ -18962,16 +19069,9 @@ function PpcView({
     availableItems,
     availableCatalogItems,
   );
+  const materialNeeds = materialCalculation.needs;
   const materialRows = allMaterialNeeds.filter((row) => row.shortage > 0);
-  const plansWithoutBom = activePlans.filter((plan) => {
-    const product = catalogProductForPlan(products, plan.productName);
-    return !revisions.some(
-      (revision) =>
-        revision.productId === product?.id &&
-        revision.status === "active" &&
-        lines.some((line) => line.bomRevisionId === revision.id),
-    );
-  });
+  const plansWithoutBom = allMaterialCalculation.plansWithoutBom;
   const tabs = [
     { id: "overview", label: "نمای کلی" },
     { id: "schedule", label: "زمان‌بندی" },
@@ -19050,13 +19150,9 @@ function PpcView({
               ؛ تا تعریف BOM کامل، MRP و ابلاغ تولید برای این ردیف صادر نمی‌شود.
             </span>
           </div>
-          <button
-            type="button"
-            className="row-edit"
-            onClick={() => onNavigate("bom")}
-          >
+          <a className="row-edit" href="?view=bom">
             تکمیل BOM
-          </button>
+          </a>
         </article>
       )}
       {tab === "overview" && (
@@ -19280,6 +19376,18 @@ function PpcView({
                 : "نیاز و کسری فقط برای برنامه انتخاب‌شده محاسبه می‌شود."}
             </div>
           </div>
+          {(materialCalculation.plansWithoutBom.length > 0 ||
+            materialCalculation.errors.length > 0) && (
+            <div className="form-error">
+              محاسبه MRP متوقف شد: {" "}
+              {materialCalculation.plansWithoutBom.length
+                ? `برای ${materialCalculation.plansWithoutBom
+                    .map((plan) => `${plan.productName} (${plan.planCode})`)
+                    .join("، ")} BOM فعال و دارای ردیف وجود ندارد.`
+                : materialCalculation.errors.join("؛ ")} {" "}
+              <a href="?view=bom">تکمیل BOM</a>
+            </div>
+          )}
           <div className="responsive-table">
             <table>
               <thead>
@@ -21536,6 +21644,11 @@ function ConsumptionVarianceView() {
                               ? ` · ثبت‌شده: ${row.actualItemName}`
                               : ""}
                           </small>
+                          {row.quantityError && (
+                            <small className="table-subline red-text">
+                              {row.quantityError}
+                            </small>
+                          )}
                         </td>
                         <td>
                           {row.perUnitQty

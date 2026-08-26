@@ -94,16 +94,30 @@ export async function POST(request: Request) {
     const responsibleName = String(payload.responsibleName ?? "").trim();
     const lotNumber = String(payload.lotNumber ?? "").trim();
     const targetCount = Math.max(0, Math.trunc(Number(payload.targetCount) || 0));
-    if (!planId || !bomRevisionId || !workDate || !responsibleName || targetCount <= 0) return Response.json({ error: "برنامه، BOM، تاریخ، مسئول و تعداد دستور الزامی است." }, { status: 400 });
+    if (!planId || !workDate || !responsibleName || targetCount <= 0) return Response.json({ error: "برنامه، تاریخ، مسئول و تعداد دستور الزامی است." }, { status: 400 });
     const responsible = await d1.prepare(`SELECT id, display_name as displayName FROM factory_users
       WHERE display_name = ? AND is_active = 1 AND (role_title LIKE '%سرپرست تولید%' OR role_title LIKE '%کمک%سرپرست تولید%') LIMIT 1`)
       .bind(responsibleName).first<{ id: string; displayName: string }>();
     if (!responsible) return Response.json({ error: "مجری باید از سرپرست یا کمک‌سرپرست فعال تولید انتخاب شود." }, { status: 400 });
     const plan = await d1.prepare("SELECT id, plan_code as planCode, product_name as productName, lot_number as lotNumber, target_count as targetCount FROM production_plans WHERE id = ? AND status = 'active'").bind(planId).first<{ id: string; planCode: string; productName: string; lotNumber: string; targetCount: number }>();
     if (!plan) return Response.json({ error: "برنامه فعال پیدا نشد." }, { status: 400 });
-    const revision = await d1.prepare(`SELECT r.id, r.revision_no as revisionNo, p.name as productName, p.code as productCode FROM bom_revisions r
-      JOIN products p ON p.id = r.product_id WHERE r.id = ? LIMIT 1`).bind(bomRevisionId).first<{ id: string; revisionNo: number; productName: string; productCode: string }>();
-    if (!revision || !sameProduct(plan.productName, { name: revision.productName, code: revision.productCode })) return Response.json({ error: "BOM انتخاب‌شده با محصول برنامه مطابقت ندارد." }, { status: 400 });
+    const activeRevisions = await d1.prepare(`SELECT r.id, r.revision_no as revisionNo,
+      p.name as productName, p.code as productCode FROM bom_revisions r
+      JOIN products p ON p.id = r.product_id
+      WHERE r.status = 'active'
+        AND EXISTS (SELECT 1 FROM bom_lines l WHERE l.bom_revision_id = r.id)`)
+      .all<{ id: string; revisionNo: number; productName: string; productCode: string }>();
+    const matchingActiveRevisions = activeRevisions.results.filter((candidate) =>
+      sameProduct(plan.productName, { name: candidate.productName, code: candidate.productCode }),
+    );
+    if (!matchingActiveRevisions.length) return Response.json({
+      error: `برای محصول «${plan.productName}» BOM فعال و دارای ردیف وجود ندارد؛ ابتدا BOM را تکمیل کنید.`,
+      targetView: "bom",
+      targetHref: "?view=bom",
+    }, { status: 409 });
+    if (!bomRevisionId) return Response.json({ error: "BOM فعال این محصول را انتخاب کنید." }, { status: 400 });
+    const revision = matchingActiveRevisions.find((candidate) => candidate.id === bomRevisionId);
+    if (!revision) return Response.json({ error: "BOM انتخاب‌شده باید فعال، دارای ردیف و متعلق به محصول برنامه باشد." }, { status: 400 });
     const completed = await d1.prepare("SELECT COALESCE(SUM(target_count), 0) as total FROM production_orders WHERE plan_id = ? AND status <> 'cancelled'").bind(planId).first<{ total: number }>();
     if (Number(completed?.total || 0) + targetCount > Number(plan.targetCount)) return Response.json({ error: "جمع دستورهای روزانه از تعداد برنامه ماهانه بیشتر می‌شود." }, { status: 400 });
     const id = `PO-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;

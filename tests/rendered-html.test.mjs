@@ -63,6 +63,29 @@ test("keeps monthly planning independent from BOM and Lot", async () => {
   assert.match(planRoute, /lot_number = ''/);
 });
 
+test("fails closed at PPC, MRP, and production-order boundaries without an active populated BOM", async () => {
+  const [page, orderRoute, planRoute] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/production-orders/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/production-plans/route.ts", import.meta.url), "utf8"),
+  ]);
+
+  assert.match(orderRoute, /WHERE r\.status = 'active'/);
+  assert.match(orderRoute, /EXISTS \(SELECT 1 FROM bom_lines l WHERE l\.bom_revision_id = r\.id\)/);
+  assert.match(orderRoute, /if \(!matchingActiveRevisions\.length\) return Response\.json/);
+  assert.match(orderRoute, /targetHref: "\?view=bom"/);
+  assert.match(orderRoute, /matchingActiveRevisions\.find\(\(candidate\) => candidate\.id === bomRevisionId\)/);
+
+  assert.match(page, /revision\.status === "active"[\s\S]{0,120}lines\.some\(\(line\) => line\.bomRevisionId === revision\.id\)/);
+  assert.match(page, /محاسبه MRP متوقف شد/);
+  assert.match(page, /href="\?view=bom"/);
+  assert.match(page, /!matchingRevisions\.length/);
+
+  // ثبت و اصلاح هدف ماهانه عمداً مستقل از BOM می‌ماند؛ Guard از مرحله PPC شروع می‌شود.
+  assert.match(planRoute, /payload\.action === "create-batch"/);
+  assert.doesNotMatch(planRoute, /targetHref: "\?view=bom"/);
+});
+
 test("manages menu permissions by role and keeps product deletion recoverable", async () => {
   const [page, auth, rolesRoute, catalogRoute, migration] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
@@ -123,6 +146,9 @@ test("connects cleanroom part requests to BOM, inventory, audit history, and not
   assert.match(page, /قلم موجودی کلین‌روم/);
   assert.match(route, /production_orders/);
   assert.match(route, /bom_lines/);
+  assert.match(route, /parseBomQuantity\(source\.quantity, source\.unit\)/);
+  assert.match(route, /invalidBomLine/);
+  assert.doesNotMatch(route, /positiveNumber\(line\.source\.quantity\)/);
   assert.match(route, /current_qty = current_qty -/);
   assert.match(route, /partially_delivered/);
   assert.match(route, /cleanroom_material_request_history/);
@@ -437,10 +463,11 @@ test("retains seven total backups, reads real snapshot counts, and keeps access 
 });
 
 test("adds PPC planning control and lets the planner revise active plans with audit history", async () => {
-  const [page, auth, plans] = await Promise.all([
+  const [page, auth, plans, quantityParser] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/production-plans/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/lib/bom-quantity.mjs", import.meta.url), "utf8"),
   ]);
   assert.match(page, /مرکز برنامه‌ریزی PPC/);
   assert.match(page, /نیاز مواد MRP/);
@@ -461,7 +488,9 @@ test("adds PPC planning control and lets the planner revise active plans with au
   assert.match(page, /برنامه بدون BOM فعال/);
   assert.match(page, /نیاز مواد MRP از BOM فعال/);
   assert.match(page, /خردکردن و ابلاغ تولید/);
-  assert.match(page, /Number\("۸ عدد"\) صفر می‌شد/);
+  assert.match(page, /parseBomQuantity\(line\.quantity, unit\)/);
+  assert.match(quantityParser, /unit-mismatch/);
+  assert.match(quantityParser, /parts\[0\] \/ parts\[1\]/);
 });
 
 test("adds personnel shifts payroll and preserves the digitized incoming QC catalog", async () => {
@@ -893,6 +922,8 @@ test("renders BOM rows as complete labeled cards on mobile", async () => {
   assert.match(css, /\.bom-product-picker-results/);
   assert.match(page, /className="bom-catalog-picker"/);
   assert.match(page, /aria-label=\{`جست‌وجوی کالای مرکزی \$\{row\.itemName\}`\}/);
+  assert.match(page, /aria-label=\{`ویرایش \$\{row\.itemCode \|\| "بدون کد"\} — \$\{row\.itemName\} — \$\{row\.section \|\| "بدون گروه"\}`\}/);
+  assert.match(page, /aria-label=\{`حذف \$\{row\.itemCode \|\| "بدون کد"\} — \$\{row\.itemName\} — \$\{row\.section \|\| "بدون گروه"\}`\}/);
   assert.match(css, /\.bom-catalog-picker-results/);
 });
 

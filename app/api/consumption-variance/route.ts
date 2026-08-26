@@ -1,16 +1,9 @@
 import { getD1 } from "../../../db";
 import { AuthUser, isProductionManager, requireSessionUser } from "../../../db/auth";
+import { parseBomQuantity } from "../../lib/bom-quantity.mjs";
 
 function canView(user: AuthUser) {
   return isProductionManager(user) || /سرپرست تولید|کمک.?سرپرست تولید|سرپرست انبارها/.test(user.roleTitle);
-}
-
-function parseBomQuantity(value: string) {
-  const normalized = value.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit))).replace(/[٫,]/g, ".");
-  const match = normalized.match(/(\d+(?:\.\d+)?)(?:\s*\/\s*(\d+(?:\.\d+)?))?/);
-  if (!match) return 0;
-  const numerator = Number(match[1]); const denominator = Number(match[2] || 1);
-  return denominator ? Math.round((numerator / denominator) * 1000000) / 1000000 : 0;
 }
 
 function stageFor(line: { section: string; itemName: string }) {
@@ -73,12 +66,15 @@ export async function GET(request: Request) {
       const stage = stageFor(line) as "assembly" | "packaging";
       const actual = (stage === "assembly" ? assemblyByLine : packagingByLine).get(line.id);
       const basisQty = stage === "assembly" ? Number(production?.accepted || 0) : Number(packaging?.packed || 0);
-      const perUnitQty = parseBomQuantity(line.quantity); const standardQty = rounded(perUnitQty * basisQty);
+      const parsedQuantity = parseBomQuantity(line.quantity, line.unit || actual?.unit || "");
+      const perUnitQty = parsedQuantity.ok ? parsedQuantity.value : 0;
+      const quantityError = parsedQuantity.ok ? "" : parsedQuantity.error;
+      const standardQty = rounded(perUnitQty * basisQty);
       const actualQty = rounded(Number(actual?.actualQty || 0)); const varianceQty = rounded(actualQty - standardQty);
       const variancePercent = standardQty > 0 ? Math.round((varianceQty / standardQty) * 1000) / 10 : null;
       const status = basisQty <= 0 ? "no_basis" : perUnitQty <= 0 ? "unconfigured" : actualQty === 0 && standardQty > 0 ? "missing_actual" : varianceQty > 0.0001 ? "over" : varianceQty < -0.0001 ? "under" : "balanced";
       return { bomLineId: line.id, stage, section: line.section, itemName: line.itemName, itemCode: line.itemCode,
-        bomQuantity: line.quantity, unit: line.unit || actual?.unit || "واحد", perUnitQty, basisQty,
+        bomQuantity: line.quantity, unit: line.unit || actual?.unit || "واحد", quantityError, perUnitQty, basisQty,
         standardQty, actualQty, varianceQty, variancePercent, actualItemName: actual?.itemName || "", status };
     });
     const excludedRows = bomLines.results.filter((line) => stageFor(line) === "excluded").map((line) => ({
