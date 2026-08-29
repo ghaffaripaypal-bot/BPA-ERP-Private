@@ -12,6 +12,7 @@
 | قالب و پرسنل | `لیست کل قالب ها.xlsx`، `لیست ماژول ها و زیر قطعات.xlsx`، `نام و سمت پرسنل.xlsx` | Master Data | تکراری‌ها با مرجع کارخانه حل شوند؛ حدس ممنوع |
 | حقوق و حضور | `حقوق مرداد 05.xlsx`، `Report.xlsx` | پروفایل حقوق، حضور، مرخصی و مغایرت | تطبیق نام/کد و نتیجه Import کنترل شود |
 | QC | فرم‌ها و PDFهای QC ارسال‌شده در Chat قدیمی | Template، پارامتر و تناوب بازرسی | برای هر محصول/ماژول تأیید رسمی لازم است |
+| Product Master | `C:\Hermes-Workspace\BPA\outputs\master\official-product-master-and-erp-corrections.md` (`LOCKED v1`) | کد رسمی محصول و Blueprint اصلاح ERP | اصلاح محلی `PA-BF-23` در Migration `0043` آماده شده؛ اجرای D1/Production انجام نشده است |
 
 ## روش ورود منبع جدید
 
