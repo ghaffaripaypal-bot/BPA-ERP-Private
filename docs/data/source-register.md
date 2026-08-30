@@ -14,6 +14,14 @@
 | QC | فرم‌ها و PDFهای QC ارسال‌شده در Chat قدیمی | Template، پارامتر و تناوب بازرسی | برای هر محصول/ماژول تأیید رسمی لازم است |
 | Product Master | `C:\Hermes-Workspace\BPA\outputs\master\official-product-master-and-erp-corrections.md` (`LOCKED v1`) | کد رسمی محصول و Blueprint اصلاح ERP | اصلاح محلی `PA-BF-23` در Migration `0043` آماده شده؛ اجرای D1/Production انجام نشده است |
 
+## CS-02 — اصلاح Local-only bootstrap محصول Optical
+
+- مبنای این Change Set همان Product Master قفل‌شده v1 است: فقط `BPO12` محصول Optical رسمی و ACTIVE است و تا دریافت منبع کارخانه، `bom_status=needs_source` و فاقد BOM Revision/Line می‌ماند.
+- در bootstrap دیتابیس واقعاً خالی، رکورد Optical تازه با کد رسمی `BPO12` ساخته می‌شود؛ `BPO05` و `BPO10` ساخته نمی‌شوند و هیچ Optical در فهرست Productهای Pending قرار ندارد.
+- دیتابیس non-empty در CS-02 از نظر Product Identity و داده‌های Optical دست‌نخورده می‌ماند: رکورد Legacy با کد `BPO-12` Rename نمی‌شود، `BPO12` تکراری ساخته نمی‌شود، `BPO-5/BPO-10` پاک‌سازی نمی‌شوند و BOM جدیدی از این bootstrap ساخته نمی‌شود.
+- تفاوت `BPO12` در fresh bootstrap با `BPO-12` موجود در دیتابیس Legacy عمدی است. Migration کد Legacy به Change Set مستقل وابسته به dependency map و rollback plan منتقل شده است.
+- وضعیت این ثبت فقط `Local-only` است؛ هیچ Migration یا write روی D1، R2 یا Production اجرا نشده است.
+
 ## روش ورود منبع جدید
 
 1. نام، تاریخ، مالک، بازه و نسخه فایل ثبت شود.

@@ -12,18 +12,38 @@ const seedProducts: SeedProduct[] = [
   { code: "BPS-10", name: "تروکار 10 سینگل", variant: "سینگل", source: "کاردکس اردیبهشت اصلاح‌شده · تروکار 10 سینگل", lines: [["ماندرین 10", "شفت سایز 10", "AL-LY12", "1 عدد"],["ماندرین 10", "تیغ سایز 10", "420J2", "1 عدد"],["ماندرین 10", "پین", "SS303", "2 عدد"],["ماندرین 10", "فنر پین", "/", "2 عدد"],["ماندرین 10", "فنر وسط", "/", "1 عدد"],["ماندرین 10", "فنر کلید", "/", "1 عدد"],["کانولا 10", "فنر قفل کانولا", "/", "4 عدد"],["کانولا 10", "سیلیکون 10", "LSR Valve 1", "1 عدد"],["التراسونیک 10", "سیلیکون 4 تکه", "Valve 3", "4 عدد"],["التراسونیک 10", "سیلیکون کف", "Valve 2", "1 عدد"],["التراسونیک 10", "سیلیکون کامل کوچک", "Valve 4", "1 عدد"],["مواد اولیه", "ABS", "757K", "32.53 گرم"],["مواد اولیه", "PC121", "121R", "41.2 گرم"],["مواد اولیه", "PE", "LDPE-MG70", "1.7 گرم"],["مواد اولیه", "TPE", "/", "15.99 گرم"],["موارد مصرفی", "روغن سیلیکون", "/", "0.4 گرم"],["موارد مصرفی", "حلال پلی‌کربنات", "/", "0.19 cc"],["بسته‌بندی", "تایوک سایز 10", "15cm", "1 عدد"],["بسته‌بندی", "جعبه سایز 10", "/", "1/6"],["بسته‌بندی", "کارتن مادر سایز 10", "/", "1/72"],["بسته‌بندی", "لیبل 4 تکه", "/", "1 عدد"],["بسته‌بندی", "لیبل اصالت کالا", "/", "1 عدد"]] },
   { code: "BPD-12", name: "تروکار 12 دوقلو", variant: "دوقلو", source: "کاردکس تیر اصلاح‌شده · تروکار 12 دوقلو", lines: [["ماندرین 12", "شفت سایز 12", "AL-LY12", "1 عدد"],["ماندرین 12", "تیغ سایز 12", "420J2", "1 عدد"],["ماندرین 12", "پین", "SS303", "2 عدد"],["ماندرین 12", "فنر پین", "/", "2 عدد"],["ماندرین 12", "فنر وسط", "/", "1 عدد"],["ماندرین 12", "فنر کلید", "/", "1 عدد"],["کانولا 12", "فنر قفل کانولا", "/", "8 عدد"],["کانولا 12", "سیلیکون 12", "LSR Valve 1", "2 عدد"],["التراسونیک 12", "سیلیکون 4 تکه", "Valve 3", "8 عدد"],["التراسونیک 12", "سیلیکون کف", "Valve 2", "2 عدد"],["التراسونیک 12", "سیلیکون کامل کوچک", "Valve 4", "2 عدد"],["مواد اولیه", "ABS", "757K", "48.31 گرم"],["مواد اولیه", "PC121", "121R", "68.72 گرم"],["مواد اولیه", "PE", "LDPE-MG70", "3.41 گرم"],["مواد اولیه", "TPE", "/", "15.99 گرم"],["موارد مصرفی", "روغن سیلیکون", "/", "0.2 گرم"],["موارد مصرفی", "حلال پلی‌کربنات", "/", "0.2 گرم"],["بسته‌بندی", "پاکت چاپدار سایز 12", "20cm", "0.28/200m رول"],["بسته‌بندی", "جعبه سایز 12", "/", "1/6"],["بسته‌بندی", "کارتن مادر سایز 12", "/", "1/72"],["بسته‌بندی", "لیبل 4 تکه", "/", "1 عدد"],["بسته‌بندی", "لیبل اصالت کالا", "/", "1 عدد"]] },
   { code: "BPS-12", name: "تروکار 12 سینگل", variant: "سینگل", source: "کاردکس اردیبهشت اصلاح‌شده · تروکار 12 سینگل", lines: [["ماندرین 12", "شفت سایز 12", "AL-LY12", "1 عدد"],["ماندرین 12", "تیغ سایز 12", "420J2", "1 عدد"],["ماندرین 12", "پین", "SS303", "2 عدد"],["ماندرین 12", "فنر پین", "/", "2 عدد"],["ماندرین 12", "فنر وسط", "/", "1 عدد"],["ماندرین 12", "فنر کلید", "/", "1 عدد"],["کانولا 12", "فنر قفل کانولا", "/", "4 عدد"],["کانولا 12", "سیلیکون 12", "LSR Valve 1", "1 عدد"],["التراسونیک 12", "سیلیکون 4 تکه", "Valve 3", "4 عدد"],["التراسونیک 12", "سیلیکون کف", "Valve 2", "1 عدد"],["التراسونیک 12", "سیلیکون کامل کوچک", "Valve 4", "1 عدد"],["مواد اولیه", "ABS", "757K", "33.9 گرم"],["مواد اولیه", "PC121", "121R", "41.55 گرم"],["مواد اولیه", "TPE", "/", "15.99 گرم"],["مواد اولیه", "PE", "LDPE-MG70", "1.7 گرم"],["موارد مصرفی", "روغن سیلیکون", "/", "0.2 گرم"],["موارد مصرفی", "حلال پلی‌کربنات", "/", "2.81 cc"],["بسته‌بندی", "تایوک سایز 12", "15cm", "1 عدد"],["بسته‌بندی", "جعبه سایز 12", "/", "1/6"],["بسته‌بندی", "کارتن مادر سایز 12", "/", "1/72"],["بسته‌بندی", "لیبل 4 تکه", "/", "1 عدد"],["بسته‌بندی", "لیبل اصالت کالا", "/", "1 عدد"]] },
-  ...[5, 10, 12].map((size) => ({ code: `BPO-${size}`, name: `تروکار ${size} اپتیک`, variant: "اپتیک" })),
 ];
 
 const pendingMasterProducts = [
-  { code: "BPO-5", name: "تروکار 5 اپتیک", family: "تروکار", variant: "اپتیک" },
-  { code: "BPO-10", name: "تروکار 10 اپتیک", family: "تروکار", variant: "اپتیک" },
-  { code: "BPO-12", name: "تروکار 12 اپتیک", family: "تروکار", variant: "اپتیک" },
   { code: "HMC-M", name: "هموکلیپس Medium", family: "هموکلیپس", variant: "Medium" },
   { code: "HMC-L", name: "هموکلیپس Large", family: "هموکلیپس", variant: "Large" },
   { code: "HMC-XL", name: "هموکلیپس XLarge", family: "هموکلیپس", variant: "XLarge" },
   { code: "STP-60P", name: "استپلر 60P", family: "استپلر", variant: "60P" },
 ] as const;
+
+async function bootstrapCatalogIfEmpty(d1: D1Database) {
+  const existing = await d1.prepare("SELECT count(*) as total FROM products").first<{ total: number }>();
+  if (Number(existing?.total)) return;
+  for (const source of seedProducts) {
+    const productId = `PRD-${source.code}`;
+    await d1.prepare("INSERT INTO products (id, code, name, family, variant, bom_status, created_by_user_id) VALUES (?, ?, ?, 'تروکار', ?, ?, 'system')").bind(productId, source.code, source.name, source.variant, source.lines ? "ready" : "needs_source").run();
+    if (source.lines) {
+      const revisionId = `BOM-${source.code}-1`;
+      await d1.prepare("INSERT INTO bom_revisions (id, product_id, revision_no, status, source_name, notes) VALUES (?, ?, 1, 'active', ?, 'ورود اولیه از کاردکس‌های ارسالی')").bind(revisionId, productId, source.source || "").run();
+      await d1.batch(source.lines.map(([section, itemName, itemCode, quantity], index) => d1.prepare("INSERT INTO bom_lines (id, bom_revision_id, section, item_name, item_code, quantity, unit) VALUES (?, ?, ?, ?, ?, ?, '')").bind(`LINE-${source.code}-${index + 1}`, revisionId, section, itemName, itemCode, quantity)));
+    }
+  }
+  for (const product of pendingMasterProducts) {
+    await d1.prepare(`INSERT OR IGNORE INTO products
+      (id, code, name, family, variant, bom_status, created_by_user_id)
+      VALUES (?, ?, ?, ?, ?, 'needs_source', 'system')`)
+      .bind(`PRD-${product.code}`, product.code, product.name, product.family, product.variant).run();
+  }
+  await d1.prepare(`INSERT INTO products
+    (id, code, name, family, variant, bom_status, is_active, created_by_user_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 'system')`)
+    .bind("PRD-BPO12", "BPO12", "تروکار 12 اپتیک", "تروکار", "اپتیک", "needs_source", 1).run();
+}
 
 const additionalProductBoms: Array<{ code: string; name: string; family: string; variant: string; source: string; lines: SeedLine[] }> = [
   { code: "STP-60P", name: "استپلر 60P", family: "استپلر", variant: "60P", source: "استپلر اصلاحی.xlsx · BOM", lines: [
@@ -111,24 +131,7 @@ async function ensureSchema() {
   // Existing source-derived lines remain untouched.  From this version onward,
   // selecting a central item stores its code/name atomically; this avoids
   // overwriting authoritative engineering grades during migration.
-  const existing = await d1.prepare("SELECT count(*) as total FROM products").first<{ total: number }>();
-  if (!Number(existing?.total)) {
-    for (const source of seedProducts) {
-      const productId = `PRD-${source.code}`;
-      await d1.prepare("INSERT INTO products (id, code, name, family, variant, bom_status, created_by_user_id) VALUES (?, ?, ?, 'تروکار', ?, ?, 'system')").bind(productId, source.code, source.name, source.variant, source.lines ? "ready" : "needs_source").run();
-      if (source.lines) {
-        const revisionId = `BOM-${source.code}-1`;
-        await d1.prepare("INSERT INTO bom_revisions (id, product_id, revision_no, status, source_name, notes) VALUES (?, ?, 1, 'active', ?, 'ورود اولیه از کاردکس‌های ارسالی')").bind(revisionId, productId, source.source || "").run();
-        await d1.batch(source.lines.map(([section, itemName, itemCode, quantity], index) => d1.prepare("INSERT INTO bom_lines (id, bom_revision_id, section, item_name, item_code, quantity, unit) VALUES (?, ?, ?, ?, ?, ?, '')").bind(`LINE-${source.code}-${index + 1}`, revisionId, section, itemName, itemCode, quantity)));
-      }
-    }
-    for (const product of pendingMasterProducts) {
-      await d1.prepare(`INSERT OR IGNORE INTO products
-        (id, code, name, family, variant, bom_status, created_by_user_id)
-        VALUES (?, ?, ?, ?, ?, 'needs_source', 'system')`)
-        .bind(`PRD-${product.code}`, product.code, product.name, product.family, product.variant).run();
-    }
-  }
+  await bootstrapCatalogIfEmpty(d1);
   for (const source of additionalProductBoms) {
     const productId = `PRD-${source.code}`;
     await d1.prepare(`INSERT OR IGNORE INTO products (id, code, name, family, variant, bom_status, created_by_user_id)

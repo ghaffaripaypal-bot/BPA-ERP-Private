@@ -7687,13 +7687,13 @@ function LegacyBomView({
             <div className="fields two">
               <label>
                 کد محصول
-                <input name="code" placeholder="مثلاً BPO-10" required />
+                <input name="code" placeholder="کد رسمی محصول" required />
               </label>
               <label>
                 نام محصول
                 <input
                   name="name"
-                  placeholder="مثلاً تروکار 10 اپتیک"
+                  placeholder="نام رسمی محصول"
                   required
                 />
               </label>
@@ -8693,13 +8693,13 @@ function BomView({
             <div className="fields two">
               <label>
                 کد محصول
-                <input name="code" placeholder="مثلاً BPO-10" required />
+                <input name="code" placeholder="کد رسمی محصول" required />
               </label>
               <label>
                 نام محصول
                 <input
                   name="name"
-                  placeholder="مثلاً تروکار 10 اپتیک"
+                  placeholder="نام رسمی محصول"
                   required
                 />
               </label>
