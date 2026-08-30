@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { ESLint } from "eslint";
+
+const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
 
 const productionConfig = JSON.parse(
   readFileSync(new URL("../wrangler.production.jsonc", import.meta.url), "utf8"),
@@ -33,4 +37,16 @@ test("production Worker persists invocation logs and sampled traces", () => {
   assert.equal(productionConfig.observability?.traces?.enabled, true);
   assert.equal(productionConfig.observability?.traces?.head_sampling_rate, 0.01);
   assert.equal(productionConfig.observability?.traces?.persist, true);
+});
+
+test("ESLint ignores only root site-package artifacts, not application source", async () => {
+  const eslint = new ESLint({ cwd: repositoryRoot });
+
+  assert.equal(
+    await eslint.isPathIgnored(
+      ".site-package-sample/dist/server/ssr/index.js",
+    ),
+    true,
+  );
+  assert.equal(await eslint.isPathIgnored("app/page.tsx"), false);
 });

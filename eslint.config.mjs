@@ -13,6 +13,7 @@ const eslintConfig = defineConfig([
     "dist/**",
     "out/**",
     "build/**",
+    ".site-package-*/**",
     "next-env.d.ts",
   ]),
   eslint.configs.recommended,
