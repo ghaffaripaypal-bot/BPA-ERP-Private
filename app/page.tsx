@@ -15715,6 +15715,7 @@ function PurchaseView({
     attachmentData: "",
   };
   const [showForm, setShowForm] = useState(initialShowForm);
+  const newRequestFormRef = useRef<HTMLFormElement>(null);
   const [rows, setRows] = useState<PurchaseItem[]>([{ ...emptyItem }]);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -15733,6 +15734,13 @@ function PurchaseView({
   useEffect(() => {
     if (initialShowForm) setShowForm(true);
   }, [initialShowForm]);
+  useEffect(() => {
+    if (!showForm) return;
+    newRequestFormRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  }, [showForm]);
   const canApprovePurchase = userCan(currentUser, "purchase", "approve");
   const canEditPurchase = userCan(currentUser, "purchase", "edit");
   const isManager = canApprovePurchase || canEditPurchase;
@@ -15779,12 +15787,14 @@ function PurchaseView({
   const openNewRequest = () => {
     setError("");
     setMessage("");
+    if (showForm) {
+      newRequestFormRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+      return;
+    }
     setShowForm(true);
-    requestAnimationFrame(() =>
-      document
-        .getElementById("purchase-new-request")
-        ?.scrollIntoView({ behavior: "smooth", block: "start" }),
-    );
   };
   const uploadLineAttachment = async (
     file: File | undefined,
@@ -16264,6 +16274,111 @@ function PurchaseView({
           )}
         </div>
       </div>
+      <article className="panel table-panel purchase-table">
+        <div className="panel-head">
+          <div>
+            <h3>کارپوشه درخواست‌های خرید</h3>
+            <p>برای دیدن هر قلم و وضعیت آن، جزئیات را باز کنید.</p>
+          </div>
+        </div>
+        <div className="responsive-table">
+          <table>
+            <thead>
+              <tr>
+                <th>شماره</th>
+                <th>اقلام</th>
+                <th>درخواست‌کننده</th>
+                <th>وضعیت</th>
+                <th>عملیات</th>
+              </tr>
+            </thead>
+            <tbody>
+              {requests.map((request) => (
+                <tr key={request.id}>
+                  <td>
+                    {request.requestNo}
+                    <small className="table-subline">
+                      {normalizeJalaliDate(request.createdAt)}
+                    </small>
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => setDetailRequest(request)}
+                    >
+                      {request.subject}
+                    </button>
+                  </td>
+                  <td>{request.requestedByName}</td>
+                  <td>{labels[request.status]}</td>
+                  <td>
+                    <div className="row-actions">
+                      <button
+                        type="button"
+                        className="secondary small-action"
+                        onClick={() => setDetailRequest(request)}
+                      >
+                        جزئیات
+                      </button>
+                      {(canApprovePurchase || canEditPurchase) && request.status === "pending" && (
+                        <>
+                          {canEditPurchase && <button
+                            type="button"
+                            className="secondary small-action"
+                            onClick={() => startEdit(request)}
+                          >
+                            ویرایش
+                          </button>}
+                          {canApprovePurchase && <button
+                            type="button"
+                            className="row-edit"
+                            onClick={() =>
+                              void changeStatus(request, "approve")
+                            }
+                          >
+                            تأیید
+                          </button>}
+                          {canApprovePurchase && <button
+                            type="button"
+                            className="row-delete"
+                            onClick={() => void changeStatus(request, "reject")}
+                          >
+                            رد
+                          </button>}
+                        </>
+                      )}
+                      {isBuyer && request.status === "approved" && (
+                        <button
+                          type="button"
+                          className="row-edit"
+                          onClick={() =>
+                            void changeStatus(request, "mark-purchased")
+                          }
+                        >
+                          ثبت خرید
+                        </button>
+                      )}
+                      {isWarehouseReceiver &&
+                        request.status === "purchased" && (
+                          <button
+                            type="button"
+                            className="row-edit"
+                            onClick={() =>
+                              void changeStatus(request, "mark-received")
+                            }
+                          >
+                            تحویل انبار
+                          </button>
+                        )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </article>
       {(error || message) && (
         <div className={error ? "form-error" : "notice"}>
           {error || message}
@@ -16272,6 +16387,7 @@ function PurchaseView({
       {showForm && (
         <form
           id="purchase-new-request"
+          ref={newRequestFormRef}
           className="panel purchase-form"
           onSubmit={submit}
         >
@@ -16510,111 +16626,6 @@ function PurchaseView({
           </div>
         </article>
       )}
-      <article className="panel table-panel purchase-table">
-        <div className="panel-head">
-          <div>
-            <h3>کارپوشه درخواست‌های خرید</h3>
-            <p>برای دیدن هر قلم و وضعیت آن، جزئیات را باز کنید.</p>
-          </div>
-        </div>
-        <div className="responsive-table">
-          <table>
-            <thead>
-              <tr>
-                <th>شماره</th>
-                <th>اقلام</th>
-                <th>درخواست‌کننده</th>
-                <th>وضعیت</th>
-                <th>عملیات</th>
-              </tr>
-            </thead>
-            <tbody>
-              {requests.map((request) => (
-                <tr key={request.id}>
-                  <td>
-                    {request.requestNo}
-                    <small className="table-subline">
-                      {normalizeJalaliDate(request.createdAt)}
-                    </small>
-                  </td>
-                  <td>
-                    <button
-                      type="button"
-                      className="text-button"
-                      onClick={() => setDetailRequest(request)}
-                    >
-                      {request.subject}
-                    </button>
-                  </td>
-                  <td>{request.requestedByName}</td>
-                  <td>{labels[request.status]}</td>
-                  <td>
-                    <div className="row-actions">
-                      <button
-                        type="button"
-                        className="secondary small-action"
-                        onClick={() => setDetailRequest(request)}
-                      >
-                        جزئیات
-                      </button>
-                      {(canApprovePurchase || canEditPurchase) && request.status === "pending" && (
-                        <>
-                          {canEditPurchase && <button
-                            type="button"
-                            className="secondary small-action"
-                            onClick={() => startEdit(request)}
-                          >
-                            ویرایش
-                          </button>}
-                          {canApprovePurchase && <button
-                            type="button"
-                            className="row-edit"
-                            onClick={() =>
-                              void changeStatus(request, "approve")
-                            }
-                          >
-                            تأیید
-                          </button>}
-                          {canApprovePurchase && <button
-                            type="button"
-                            className="row-delete"
-                            onClick={() => void changeStatus(request, "reject")}
-                          >
-                            رد
-                          </button>}
-                        </>
-                      )}
-                      {isBuyer && request.status === "approved" && (
-                        <button
-                          type="button"
-                          className="row-edit"
-                          onClick={() =>
-                            void changeStatus(request, "mark-purchased")
-                          }
-                        >
-                          ثبت خرید
-                        </button>
-                      )}
-                      {isWarehouseReceiver &&
-                        request.status === "purchased" && (
-                          <button
-                            type="button"
-                            className="row-edit"
-                            onClick={() =>
-                              void changeStatus(request, "mark-received")
-                            }
-                          >
-                            تحویل انبار
-                          </button>
-                        )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </article>
       {historyPanel}
     </section>
   );

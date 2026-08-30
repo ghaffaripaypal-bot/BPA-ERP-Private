@@ -974,17 +974,59 @@ test("keeps new BOM rows searchable, validated, reset between revisions, and loc
   assert.match(css, /\.bom-add-line-picker/);
 });
 
-test("renders active purchase requests before their archive", async () => {
+test("keeps the active purchase worklist first and opens the new-request form after commit", async () => {
   const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
-  const activeReturn = page.slice(
-    page.indexOf('<p className="eyebrow">درخواست، تأیید، خرید و رسید انبار</p>'),
-    page.indexOf("const lineEditor =", page.indexOf('<p className="eyebrow">درخواست، تأیید، خرید و رسید انبار</p>')),
+  const purchaseView = page.slice(
+    page.indexOf("function PurchaseView("),
+    page.indexOf("const lineEditor =", page.indexOf("function PurchaseView(")),
   );
-  assert.ok(activeReturn.indexOf('className="panel table-panel purchase-table"') >= 0);
-  assert.ok(activeReturn.indexOf("{historyPanel}") >= 0);
-  assert.ok(
-    activeReturn.indexOf('className="panel table-panel purchase-table"') <
-      activeReturn.indexOf("{historyPanel}"),
+  const activeReturn = purchaseView.slice(
+    purchaseView.indexOf('<p className="eyebrow">درخواست، تأیید، خرید و رسید انبار</p>'),
+  );
+  const worklistIndex = activeReturn.indexOf(
+    'className="panel table-panel purchase-table"',
+  );
+  const newFormIndex = activeReturn.indexOf("{showForm && (");
+  const editFormIndex = activeReturn.indexOf("{editingRequest && (");
+  const detailIndex = activeReturn.indexOf("{detailRequest && (");
+  const archiveIndex = activeReturn.indexOf("{historyPanel}");
+  assert.ok(worklistIndex >= 0, "active purchase worklist is rendered");
+  assert.ok(newFormIndex >= 0, "new-request form is rendered conditionally");
+  assert.ok(editFormIndex >= 0, "edit form is rendered conditionally");
+  assert.ok(detailIndex >= 0, "detail panel is rendered conditionally");
+  assert.ok(archiveIndex >= 0, "purchase archive/history is rendered");
+  assert.ok(worklistIndex < newFormIndex, "worklist precedes the new form");
+  assert.ok(worklistIndex < editFormIndex, "worklist precedes the edit form");
+  assert.ok(worklistIndex < detailIndex, "worklist precedes request details");
+  assert.ok(worklistIndex < archiveIndex, "worklist precedes archive/history");
+  assert.ok(newFormIndex < archiveIndex, "new form remains above archive/history");
+  assert.ok(editFormIndex < archiveIndex, "edit form remains above archive/history");
+  assert.ok(detailIndex < archiveIndex, "details remain above archive/history");
+
+  assert.match(
+    purchaseView,
+    /const newRequestFormRef = useRef<HTMLFormElement>\(null\)/,
+  );
+  assert.match(
+    purchaseView,
+    /useEffect\(\(\) => \{[\s\S]{0,160}if \(!showForm\) return;[\s\S]{0,200}newRequestFormRef\.current\?\.scrollIntoView\([\s\S]{0,120}\);[\s\S]{0,80}\}, \[showForm\]\);/,
+  );
+  const openNewRequest = purchaseView.slice(
+    purchaseView.indexOf("const openNewRequest = () =>"),
+    purchaseView.indexOf("const uploadLineAttachment"),
+  );
+  assert.match(
+    openNewRequest,
+    /if \(showForm\) \{[\s\S]{0,200}newRequestFormRef\.current\?\.scrollIntoView\([\s\S]{0,120}\);[\s\S]{0,80}return;[\s\S]{0,80}\}[\s\S]{0,80}setShowForm\(true\);/,
+  );
+  assert.doesNotMatch(openNewRequest, /requestAnimationFrame|getElementById/);
+  assert.match(
+    activeReturn,
+    /\{isRequester && \([\s\S]{0,180}onClick=\{openNewRequest\}/,
+  );
+  assert.match(
+    activeReturn,
+    /\{showForm && \([\s\S]{0,180}<form[\s\S]{0,160}ref=\{newRequestFormRef\}/,
   );
 });
 
