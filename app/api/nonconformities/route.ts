@@ -1,4 +1,4 @@
-import { getD1 } from "../../../db";
+import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { AuthUser, isProductionManager, requireSessionUser } from "../../../db/auth";
 
 const ncrFields = `SELECT n.id, n.ncr_no as ncrNo, n.inspection_id as inspectionId,
@@ -17,29 +17,6 @@ function canCompleteRework(user: AuthUser, assignedToUserId: string) {
   return user.id === assignedToUserId || /سرپرست تولید|کمک.?سرپرست تولید|سرپرست تزریق/.test(user.roleTitle);
 }
 function text(payload: Record<string, unknown>, key: string) { return String(payload[key] ?? "").trim(); }
-
-async function ensureSchema() {
-  const d1 = getD1();
-  await d1.batch([
-    d1.prepare(`CREATE TABLE IF NOT EXISTS quality_nonconformities (
-      id TEXT PRIMARY KEY NOT NULL, ncr_no TEXT NOT NULL UNIQUE, inspection_id TEXT NOT NULL,
-      source_release_id TEXT NOT NULL, product_name TEXT NOT NULL, lot_number TEXT NOT NULL DEFAULT '',
-      source_type TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT 'عدد', rejected_qty REAL NOT NULL DEFAULT 0,
-      status TEXT NOT NULL DEFAULT 'awaiting_disposition', disposition TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '',
-      assigned_to_user_id TEXT NOT NULL DEFAULT '', assigned_to_name TEXT NOT NULL DEFAULT '', due_date TEXT NOT NULL DEFAULT '',
-      disposition_notes TEXT NOT NULL DEFAULT '', followup_release_id TEXT NOT NULL DEFAULT '',
-      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, closed_by_name TEXT NOT NULL DEFAULT '', closed_at TEXT NOT NULL DEFAULT '')`),
-    d1.prepare(`CREATE TABLE IF NOT EXISTS quality_nonconformity_history (
-      id TEXT PRIMARY KEY NOT NULL, ncr_id TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '',
-      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_quality_ncr_status_created ON quality_nonconformities(status, created_at DESC)"),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_quality_ncr_release ON quality_nonconformities(source_release_id)"),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_quality_ncr_followup_release ON quality_nonconformities(followup_release_id)"),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_quality_ncr_history_ncr_created ON quality_nonconformity_history(ncr_id, created_at DESC)"),
-  ]);
-  return d1;
-}
 
 async function loadData(d1: D1Database, user: AuthUser) {
   const [ncrs, history, people, warehouses] = await Promise.all([
@@ -64,16 +41,17 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     if (!canView(user)) return Response.json({ error: "دسترسی مشاهده عدم انطباق برای شما فعال نیست." }, { status: 403 });
-    return Response.json(await loadData(await ensureSchema(), user));
+    return Response.json(await loadData(getRuntimeD1(), user));
   } catch (error) {
-    return Response.json({ error: error instanceof Error && error.message === "AUTH_REQUIRED" ? "ابتدا وارد سامانه شوید." : "دریافت عدم انطباق‌ها انجام نشد." }, { status: error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500 });
+    const unauthorized = error instanceof Error && error.message === "AUTH_REQUIRED";
+    return Response.json({ error: unauthorized ? "ابتدا وارد سامانه شوید." : runtimeSchemaErrorMessage(error, "دریافت عدم انطباق‌ها انجام نشد.") }, { status: unauthorized ? 401 : 500 });
   }
 }
 
 export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request); const payload = await request.json() as Record<string, unknown>;
-    const d1 = await ensureSchema(); const action = text(payload, "action"); const id = text(payload, "id");
+    const d1 = getRuntimeD1(); const action = text(payload, "action"); const id = text(payload, "id");
     const current = id ? await d1.prepare(`${ncrFields} WHERE n.id = ?`).bind(id).first<{
       id: string; ncrNo: string; sourceReleaseId: string; sourceType: string; productName: string; lotNumber: string;
       unit: string; rejectedQty: number; status: string; assignedToUserId: string;
@@ -144,6 +122,6 @@ export async function POST(request: Request) {
     return Response.json(await loadData(d1, user), { status: 201 });
   } catch (error) {
     const unauthorized = error instanceof Error && error.message === "AUTH_REQUIRED";
-    return Response.json({ error: unauthorized ? "ابتدا وارد سامانه شوید." : error instanceof Error ? error.message : "ثبت اقدام عدم انطباق انجام نشد." }, { status: unauthorized ? 401 : 500 });
+    return Response.json({ error: unauthorized ? "ابتدا وارد سامانه شوید." : runtimeSchemaErrorMessage(error, "ثبت اقدام عدم انطباق انجام نشد.") }, { status: unauthorized ? 401 : 500 });
   }
 }

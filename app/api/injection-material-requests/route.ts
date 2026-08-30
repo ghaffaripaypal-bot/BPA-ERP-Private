@@ -1,4 +1,4 @@
-import { getD1 } from "../../../db";
+import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 
 const fields = `SELECT id, request_no as requestNo, request_date as requestDate, machine_code as machineCode,
@@ -8,26 +8,6 @@ const fields = `SELECT id, request_no as requestNo, request_date as requestDate,
   color_weight_kg as colorWeightKg, color_percent as colorPercent, drying_temperature as dryingTemperature,
   status, notes, requested_by_name as requestedByName, approved_by_name as approvedByName, approved_at as approvedAt,
   delivered_by_name as deliveredByName, delivered_at as deliveredAt, created_at as createdAt FROM injection_material_requests`;
-
-async function ensureSchema() {
-  const d1 = getD1();
-  await d1.batch([
-    d1.prepare(`CREATE TABLE IF NOT EXISTS injection_material_requests (
-      id TEXT PRIMARY KEY NOT NULL, request_no TEXT NOT NULL UNIQUE, request_date TEXT NOT NULL,
-      machine_code TEXT NOT NULL, mold_code TEXT NOT NULL DEFAULT '', part_name TEXT NOT NULL DEFAULT '',
-      material_item_id TEXT NOT NULL, material_name TEXT NOT NULL, material_lot TEXT NOT NULL DEFAULT '',
-      requested_kg REAL NOT NULL, approved_kg REAL NOT NULL DEFAULT 0, delivered_kg REAL NOT NULL DEFAULT 0,
-      consumed_kg REAL NOT NULL DEFAULT 0, color_type TEXT NOT NULL DEFAULT '', color_name TEXT NOT NULL DEFAULT '',
-      color_code TEXT NOT NULL DEFAULT '', color_weight_kg REAL NOT NULL DEFAULT 0, color_percent REAL NOT NULL DEFAULT 0,
-      drying_temperature REAL NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'requested', notes TEXT NOT NULL DEFAULT '',
-      requested_by_user_id TEXT NOT NULL, requested_by_name TEXT NOT NULL, approved_by_name TEXT NOT NULL DEFAULT '',
-      approved_at TEXT NOT NULL DEFAULT '', delivered_by_name TEXT NOT NULL DEFAULT '', delivered_at TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_injection_material_requests_status_date ON injection_material_requests(status, request_date)"),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_injection_material_requests_material ON injection_material_requests(material_item_id, material_lot)"),
-  ]);
-  return d1;
-}
 
 async function data(d1: D1Database) {
   const [requests, materials] = await Promise.all([
@@ -43,8 +23,11 @@ function value(payload: Record<string, unknown>, key: string) { return String(pa
 function amount(payload: Record<string, unknown>, key: string) { return Math.max(0, Number(payload[key]) || 0); }
 
 export async function GET(request: Request) {
-  try { await requireSessionUser(request); return Response.json(await data(await ensureSchema())); }
-  catch (error) { return Response.json({ error: error instanceof Error ? error.message : "دریافت درخواست مواد تزریق انجام نشد." }, { status: 500 }); }
+  try { await requireSessionUser(request); return Response.json(await data(getRuntimeD1())); }
+  catch (error) {
+    const unauthorized = error instanceof Error && error.message === "AUTH_REQUIRED";
+    return Response.json({ error: unauthorized ? "ابتدا وارد سامانه شوید." : runtimeSchemaErrorMessage(error, "دریافت درخواست مواد تزریق انجام نشد.") }, { status: unauthorized ? 401 : 500 });
+  }
 }
 
 export async function POST(request: Request) {
@@ -52,7 +35,7 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = value(payload, "action") || "create";
-    const d1 = await ensureSchema();
+    const d1 = getRuntimeD1();
     if (action === "create") {
       await requireRolePermission(user, "forms", "record");
       if (!user.roleTitle.includes("تزریق") && !isProductionManager(user)) return Response.json({ error: "ثبت درخواست مواد فقط برای سرپرست تزریق فعال است." }, { status: 403 });
@@ -110,7 +93,7 @@ export async function POST(request: Request) {
     }
     return Response.json(await data(d1), { status: 201 });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "ثبت درخواست مواد انجام نشد.";
+    const message = runtimeSchemaErrorMessage(error, "ثبت درخواست مواد انجام نشد.");
     return Response.json({ error: message }, { status: message === "ROLE_PERMISSION_DENIED" ? 403 : 500 });
   }
 }

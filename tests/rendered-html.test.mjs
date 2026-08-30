@@ -102,7 +102,12 @@ test("manages menu permissions by role and keeps product deletion recoverable", 
   assert.match(page, /انتخاب همه زیرمنوها/);
   assert.match(page, /افزودن محصول/);
   assert.match(auth, /saveRoleAccess/);
-  assert.match(auth, /for \(const \{ roleTitle \} of roles\) await permissionsForRole/);
+  assert.doesNotMatch(auth, /for \(const \{ roleTitle \} of roles\) await permissionsForRole/);
+  const permissionRead = auth.slice(
+    auth.indexOf("export async function permissionsForRole"),
+    auth.indexOf("export async function hasRolePermission"),
+  );
+  assert.doesNotMatch(permissionRead, /INSERT|UPDATE|DELETE/);
   assert.match(auth, /roles: roles\.map/);
   assert.match(rolesRoute, /listRoleAccess/);
   assert.match(catalogRoute, /deactivate-product/);
@@ -472,7 +477,6 @@ test("adds PPC planning control and lets the planner revise active plans with au
   assert.match(page, /مرکز برنامه‌ریزی PPC/);
   assert.match(page, /نیاز مواد MRP/);
   assert.match(page, /ویرایش با سابقه/);
-  assert.match(auth, /مسئول برنامه‌ریزی/);
   assert.match(auth, /isProductionPlanner/);
   assert.match(plans, /action === "update"/);
   assert.match(plans, /update_plan/);
@@ -644,7 +648,7 @@ test("lets managers switch BOM revisions and manage every dropdown master", asyn
   assert.match(definitions, /\["department", "PRODUCTION", "تولید"/);
   assert.match(definitions, /\["job_title", "OPERATOR", "اپراتور"/);
   assert.match(auth, /user\.id === "usr-milad-zamani"/);
-  assert.match(auth, /role_title = 'مدیر تولید', is_active = 1/);
+  assert.doesNotMatch(auth, /role_title = 'مدیر تولید', is_active = 1/);
 });
 
 test("shows one human-readable application version on login and inside the ERP", async () => {
@@ -748,7 +752,7 @@ test("provides role-aware tasks, responsive table cards, accessible live message
   assert.match(page, /کارهای من/);
   assert.match(page, /aria-live/);
   assert.match(page, /function ActionDialog/);
-  assert.match(page, /field\.type === "number"\s*\?\s*\(\s*<IntegerInput/);
+  assert.match(page, /field\.type === "integer"\s*\?\s*\(\s*<IntegerInput/);
   assert.match(page, /const cancelDialog = useCallback/);
   assert.match(page, /onCancel=\{cancelDialog\}[\s\S]{0,80}onConfirm=\{confirmDialog\}/);
   assert.doesNotMatch(page, /<ActionDialog options=\{options\} onCancel=\{\(\) => close\(null\)\}/);

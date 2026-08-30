@@ -1,4 +1,4 @@
-import { getD1 } from "../../../db";
+import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { writeAudit } from "../../../db/audit";
 import { AuthUser, isProductionManager, requireSessionUser } from "../../../db/auth";
 
@@ -19,120 +19,8 @@ const selectMovements = `SELECT m.id, m.movement_type as movementType, m.warehou
   m.created_by_name as createdByName, m.created_at as createdAt FROM inventory_movements m
   JOIN warehouses w ON w.id = m.warehouse_id`;
 
-const defaultWarehouses = [
-  ["WH-RAW", "انبار مواد اولیه", "raw"],
-  ["WH-FIN", "انبار محصول نهایی", "finished"],
-  ["WH-CONS", "انبار مصرفی", "consumable"],
-  ["WH-LABEL", "انبار لیبل", "label"],
-  ["WH-SCRAP", "انبار ضایعات", "scrap"],
-  ["WH-MILL", "انبار آسیاب", "scrap"],
-  ["WH-CLEAN", "انبار کلین‌روم", "cleanroom"],
-  ["WH-PACK", "انبار بسته‌بندی", "packaging"],
-] as const;
-
 function isWarehouseManager(user: AuthUser) {
   return isProductionManager(user) || user.roleTitle.includes("سرپرست انبارها");
-}
-
-async function ensureSchema() {
-  const d1 = getD1();
-  await d1.batch([
-    d1.prepare(`CREATE TABLE IF NOT EXISTS warehouses (
-      id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
-      warehouse_type TEXT NOT NULL DEFAULT 'general', keeper_user_id TEXT NOT NULL DEFAULT '',
-      keeper_name TEXT NOT NULL DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1,
-      created_by_user_id TEXT NOT NULL DEFAULT 'system', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`),
-    d1.prepare(`CREATE TABLE IF NOT EXISTS inventory_items (
-      id TEXT PRIMARY KEY NOT NULL, warehouse_id TEXT NOT NULL, catalog_item_id TEXT NOT NULL DEFAULT '', item_name TEXT NOT NULL, barcode TEXT NOT NULL DEFAULT '',
-      item_category TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT 'عدد', supplier TEXT NOT NULL DEFAULT '',
-      lot_number TEXT NOT NULL DEFAULT '', current_qty REAL NOT NULL DEFAULT 0, min_qty REAL NOT NULL DEFAULT 0, reorder_qty REAL NOT NULL DEFAULT 0,
-      last_movement_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`),
-    d1.prepare(`CREATE TABLE IF NOT EXISTS inventory_movements (
-      id TEXT PRIMARY KEY NOT NULL, movement_type TEXT NOT NULL, warehouse_id TEXT NOT NULL,
-      item_id TEXT NOT NULL DEFAULT '', item_name TEXT NOT NULL, unit TEXT NOT NULL, quantity REAL NOT NULL,
-      supplier TEXT NOT NULL DEFAULT '', lot_number TEXT NOT NULL DEFAULT '', movement_date TEXT NOT NULL,
-      requester_user_id TEXT NOT NULL DEFAULT '', requester_name TEXT NOT NULL DEFAULT '',
-      deliverer_user_id TEXT NOT NULL DEFAULT '', deliverer_name TEXT NOT NULL DEFAULT '',
-      keeper_user_id TEXT NOT NULL DEFAULT '', keeper_name TEXT NOT NULL DEFAULT '',
-      reference_no TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
-      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_inventory_items_warehouse_lot ON inventory_items(warehouse_id, item_name, lot_number)"),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_inventory_movements_warehouse_created ON inventory_movements(warehouse_id, created_at DESC)"),
-    d1.prepare(`CREATE TABLE IF NOT EXISTS warehouse_user_access (
-      id TEXT PRIMARY KEY NOT NULL, warehouse_id TEXT NOT NULL, user_id TEXT NOT NULL,
-      can_view INTEGER NOT NULL DEFAULT 1, can_record INTEGER NOT NULL DEFAULT 0,
-      can_edit INTEGER NOT NULL DEFAULT 0, can_approve INTEGER NOT NULL DEFAULT 0,
-      updated_by_user_id TEXT NOT NULL DEFAULT 'system', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_warehouse_user_access_warehouse_user ON warehouse_user_access(warehouse_id, user_id)"),
-    d1.prepare(`CREATE TABLE IF NOT EXISTS inventory_catalog (
-      id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL UNIQUE,
-      category TEXT NOT NULL DEFAULT '', base_unit TEXT NOT NULL DEFAULT 'عدد', barcode TEXT NOT NULL DEFAULT '',
-      description TEXT NOT NULL DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1,
-      created_by_user_id TEXT NOT NULL DEFAULT 'system', created_by_name TEXT NOT NULL DEFAULT 'سیستم',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_inventory_catalog_active_name ON inventory_catalog(is_active, name)"),
-    d1.prepare(`CREATE TABLE IF NOT EXISTS stock_reservations (
-      id TEXT PRIMARY KEY NOT NULL, warehouse_id TEXT NOT NULL, catalog_item_id TEXT NOT NULL DEFAULT '', item_name TEXT NOT NULL,
-      source_type TEXT NOT NULL, source_id TEXT NOT NULL, source_line_id TEXT NOT NULL,
-      quantity REAL NOT NULL, fulfilled_qty REAL NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active',
-      needed_date TEXT NOT NULL DEFAULT '', created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`),
-    d1.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_stock_reservations_source_line ON stock_reservations(source_type, source_line_id)"),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_stock_reservations_item_status ON stock_reservations(warehouse_id, item_name, status)"),
-  ]);
-  const itemColumns = await d1.prepare("PRAGMA table_info(inventory_items)").all<{ name: string }>();
-  if (!itemColumns.results.some((column) => column.name === "barcode")) {
-    await d1.prepare("ALTER TABLE inventory_items ADD COLUMN barcode TEXT NOT NULL DEFAULT ''").run();
-  }
-  if (!itemColumns.results.some((column) => column.name === "catalog_item_id")) {
-    await d1.prepare("ALTER TABLE inventory_items ADD COLUMN catalog_item_id TEXT NOT NULL DEFAULT ''").run();
-  }
-  await d1.prepare("CREATE INDEX IF NOT EXISTS idx_inventory_items_catalog_warehouse ON inventory_items(catalog_item_id, warehouse_id)").run();
-  const count = await d1.prepare("SELECT count(*) as total FROM warehouses").first<{ total: number }>();
-  if (!Number(count?.total)) {
-    await d1.batch(defaultWarehouses.map(([code, name, type]) => d1.prepare(`INSERT INTO warehouses
-      (id, code, name, warehouse_type, keeper_user_id, keeper_name, created_by_user_id)
-      VALUES (?, ?, ?, ?, 'usr-ghavamzadeh', 'خانم قوام‌زاده', 'system')`)
-      .bind(`WHS-${code}`, code, name, type)));
-  }
-  await d1.batch(defaultWarehouses.map(([code, name, type]) => d1.prepare(`INSERT OR IGNORE INTO warehouses
-    (id, code, name, warehouse_type, keeper_user_id, keeper_name, created_by_user_id)
-    VALUES (?, ?, ?, ?, 'usr-ghavamzadeh', 'خانم قوام‌زاده', 'system')`)
-    .bind(`WHS-${code}`, code, name, type)));
-  await d1.prepare(`INSERT OR IGNORE INTO warehouses
-    (id, code, name, warehouse_type, keeper_user_id, keeper_name, created_by_user_id)
-    VALUES ('WHS-WH-ASSEMBLY', 'WH-ASSEMBLY', 'انبار مونتاژ', 'assembly', 'usr-yazdan', 'آقای یزدان', 'system')`).run();
-  await d1.prepare(`UPDATE warehouses SET keeper_user_id = 'usr-yazdan', keeper_name = 'آقای یزدان', is_active = 1
-    WHERE code = 'WH-ASSEMBLY'`).run();
-  await d1.prepare(`INSERT INTO warehouse_user_access
-    (id, warehouse_id, user_id, can_view, can_record, can_edit, can_approve, updated_by_user_id)
-    VALUES ('ACCESS-WHS-WH-ASSEMBLY-usr-yazdan', 'WHS-WH-ASSEMBLY', 'usr-yazdan', 1, 1, 1, 1, 'system')
-    ON CONFLICT(id) DO UPDATE SET can_view = 1, can_record = 1, can_edit = 1, can_approve = 1, updated_at = CURRENT_TIMESTAMP`).run();
-  await d1.prepare(`INSERT OR IGNORE INTO warehouse_user_access (id, warehouse_id, user_id, can_view, can_record, can_edit, can_approve, updated_by_user_id)
-    SELECT 'ACCESS-' || w.id || '-' || w.keeper_user_id, w.id, w.keeper_user_id, 1, 1, 1, 1, 'system'
-    FROM warehouses w WHERE w.keeper_user_id <> ''`).run();
-  const unmappedNames = await d1.prepare("SELECT DISTINCT item_name as name, unit, barcode, item_category as category FROM inventory_items WHERE catalog_item_id = '' AND item_name <> ''").all<{ name: string; unit: string; barcode: string; category: string }>();
-  if (unmappedNames.results.length) {
-    await d1.batch(unmappedNames.results.map((row) => d1.prepare(`INSERT OR IGNORE INTO inventory_catalog
-      (id, code, name, category, base_unit, barcode) VALUES (?, ?, ?, ?, ?, ?)`)
-      .bind(`CAT-${crypto.randomUUID().slice(0, 10)}`, `ITM-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, row.name, row.category, row.unit || "عدد", row.barcode || "")));
-    await d1.prepare(`UPDATE inventory_items SET catalog_item_id = COALESCE((SELECT c.id FROM inventory_catalog c WHERE c.name = inventory_items.item_name LIMIT 1), '') WHERE catalog_item_id = ''`).run();
-  }
-  // Older Excel imports stored the real AnbarOnline item code in `barcode` and
-  // temporarily generated an ITM code for the central catalog.  The imported
-  // business code is authoritative, so restore it without touching any stock,
-  // Lot, movement, or catalog id relationship.
-  await d1.prepare(`UPDATE inventory_catalog AS target SET code = target.barcode, updated_at = CURRENT_TIMESTAMP
-    WHERE target.code LIKE 'ITM-%' AND target.barcode <> ''
-      AND NOT EXISTS (SELECT 1 FROM inventory_catalog AS other WHERE other.code = target.barcode AND other.id <> target.id)`).run();
-  return d1;
 }
 
 function text(payload: Record<string, unknown>, key: string) {
@@ -189,7 +77,7 @@ async function readData(d1: D1Database, user?: AuthUser) {
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    const d1 = await ensureSchema();
+    const d1 = getRuntimeD1();
     const url = new URL(request.url);
     const catalogItemId = url.searchParams.get("catalogItemId") || "";
     const warehouseId = url.searchParams.get("warehouseId") || "";
@@ -219,7 +107,7 @@ export async function GET(request: Request) {
     return Response.json({ ...data, permissions: { canManage: isWarehouseManager(user), canMove, access: ownAccess } });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
-    return Response.json({ error: error instanceof Error ? error.message : "دریافت اطلاعات انبار انجام نشد." }, { status: 500 });
+    return Response.json({ error: runtimeSchemaErrorMessage(error, "دریافت اطلاعات انبار انجام نشد.") }, { status: 500 });
   }
 }
 
@@ -228,7 +116,7 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = text(payload, "action");
-    const d1 = await ensureSchema();
+    const d1 = getRuntimeD1();
 
     if (["create-catalog-item", "update-catalog-item", "set-catalog-item-active"].includes(action)) {
       if (!isWarehouseManager(user)) return Response.json({ error: "مدیریت شناسنامه کالا فقط برای مدیر تولید و سرپرست انبارها فعال است." }, { status: 403 });
@@ -449,6 +337,6 @@ export async function POST(request: Request) {
     return Response.json({ error: "عملیات انبار شناخته نشد." }, { status: 400 });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
-    return Response.json({ error: error instanceof Error ? error.message : "ثبت عملیات انبار انجام نشد." }, { status: 500 });
+    return Response.json({ error: runtimeSchemaErrorMessage(error, "ثبت عملیات انبار انجام نشد.") }, { status: 500 });
   }
 }

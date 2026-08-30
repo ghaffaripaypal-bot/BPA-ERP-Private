@@ -1,4 +1,4 @@
-import { getD1 } from "../../../db";
+import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { isProductionPlanner, requireRolePermission, requireSessionUser } from "../../../db/auth";
 
 const fields = `SELECT id, order_code as orderCode, plan_id as planId, plan_code as planCode,
@@ -20,38 +20,11 @@ function sameProduct(planName: string, product: { name: string; code: string }) 
   return Boolean(size && prefix && product.code === `${prefix}-${size}`);
 }
 
-async function ensureSchema() {
-  const d1 = getD1();
-  await d1.batch([
-    d1.prepare(`CREATE TABLE IF NOT EXISTS production_orders (
-      id TEXT PRIMARY KEY NOT NULL, order_code TEXT NOT NULL UNIQUE, plan_id TEXT NOT NULL,
-      plan_code TEXT NOT NULL, product_name TEXT NOT NULL, bom_revision_id TEXT NOT NULL,
-      bom_revision_no INTEGER NOT NULL, work_date TEXT NOT NULL, lot_number TEXT NOT NULL DEFAULT '', target_count INTEGER NOT NULL,
-      responsible_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'released', notes TEXT NOT NULL DEFAULT '',
-      completed_date TEXT NOT NULL DEFAULT '', completed_by_name TEXT NOT NULL DEFAULT '', closed_at TEXT NOT NULL DEFAULT '',
-      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_production_orders_plan_date ON production_orders(plan_id, work_date, created_at DESC)"),
-    d1.prepare(`CREATE TABLE IF NOT EXISTS user_notifications (
-      id TEXT PRIMARY KEY NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL,
-      title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', target_view TEXT NOT NULL DEFAULT 'dashboard',
-      is_read INTEGER NOT NULL DEFAULT 0, read_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
-  ]);
-  const columns = await d1.prepare("PRAGMA table_info(production_orders)").all<{ name: string }>();
-  const existing = new Set(columns.results.map((column) => column.name));
-  if (!existing.has("completed_date")) await d1.prepare("ALTER TABLE production_orders ADD COLUMN completed_date TEXT NOT NULL DEFAULT ''").run();
-  if (!existing.has("completed_by_name")) await d1.prepare("ALTER TABLE production_orders ADD COLUMN completed_by_name TEXT NOT NULL DEFAULT ''").run();
-  if (!existing.has("closed_at")) await d1.prepare("ALTER TABLE production_orders ADD COLUMN closed_at TEXT NOT NULL DEFAULT ''").run();
-  if (!existing.has("lot_number")) await d1.prepare("ALTER TABLE production_orders ADD COLUMN lot_number TEXT NOT NULL DEFAULT ''").run();
-  return d1;
-}
-
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     if (!isProductionPlanner(user) && !canExecuteOrders(user.roleTitle)) return Response.json({ error: "مشاهده دستورهای تولید برای نقش شما فعال نیست." }, { status: 403 });
-    const d1 = await ensureSchema();
+    const d1 = getRuntimeD1();
     const orders = isProductionPlanner(user)
       ? await d1.prepare(`${fields} ORDER BY work_date DESC, created_at DESC LIMIT 300`).all()
       : await d1.prepare(`${fields} WHERE responsible_name = ? AND status = 'released' ORDER BY work_date DESC, created_at DESC LIMIT 300`).bind(user.displayName).all();
@@ -64,7 +37,7 @@ export async function GET(request: Request) {
     return Response.json({ orders: orders.results, executors: executors.results });
   } catch (error) {
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
-    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت دستورهای تولید انجام نشد." }, { status });
+    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : runtimeSchemaErrorMessage(error, "دریافت دستورهای تولید انجام نشد.") }, { status });
   }
 }
 
@@ -72,7 +45,7 @@ export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
-    const d1 = await ensureSchema();
+    const d1 = getRuntimeD1();
     const action = String(payload.action ?? "create");
     if (action === "close") {
       if (!isProductionPlanner(user) && !canExecuteOrders(user.roleTitle)) return Response.json({ error: "بستن دستور تولید برای نقش شما مجاز نیست." }, { status: 403 });
@@ -135,6 +108,6 @@ export async function POST(request: Request) {
     return Response.json({ order }, { status: 201 });
   } catch (error) {
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
-    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : error instanceof Error ? error.message : "ثبت دستور تولید انجام نشد." }, { status });
+    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : runtimeSchemaErrorMessage(error, "ثبت دستور تولید انجام نشد.") }, { status });
   }
 }

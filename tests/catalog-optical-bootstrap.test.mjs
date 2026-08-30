@@ -181,13 +181,15 @@ test("non-empty catalog with legacy BPO-12 receives no bootstrap mutation", asyn
   assert.equal(database.tables.bom_revisions.some((revision) => revision.product_id.startsWith("LEGACY-BPO")), false);
   assert.equal(database.tables.bom_lines.some((line) => line.bom_revision_id.startsWith("BOM-BPO")), false);
 
-  const ensureSchema = routeSource.slice(
-    routeSource.indexOf("async function ensureSchema()"),
-    routeSource.indexOf("async function countProductReferences"),
+  const readRoute = routeSource.slice(
+    routeSource.indexOf("export async function GET"),
+    routeSource.indexOf("export async function POST"),
   );
-  assert.match(ensureSchema, /await bootstrapCatalogIfEmpty\(d1\)/);
-  assert.doesNotMatch(ensureSchema, /UPDATE products SET code/);
-  assert.doesNotMatch(ensureSchema, /DELETE FROM products/);
+  const writeRoute = routeSource.slice(routeSource.indexOf("export async function POST"));
+  assert.doesNotMatch(readRoute, /bootstrapCatalogIfEmpty|INSERT|UPDATE|DELETE|CREATE|ALTER/);
+  assert.match(writeRoute, /action === "initialize-catalog-v1"/);
+  assert.match(writeRoute, /await bootstrapCatalogIfEmpty\(d1\)/);
+  assert.doesNotMatch(writeRoute, /UPDATE products SET code/);
 });
 
 test("product forms use neutral official product placeholders", async () => {

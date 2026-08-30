@@ -1,4 +1,4 @@
-import { getD1 } from "../../../db";
+import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { canCreatePurchaseRequest, hasRolePermission, isPurchaseWarehouseReceiver, isPurchaser, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { storePrivateAttachment } from "../../../db/files";
 import { sendWorkflowSms, workflowSmsDateTime } from "../../../db/sms";
@@ -28,62 +28,6 @@ function purchaseSmsParameters(requestNo: string, actorName: string, subject = "
     datetime: stamp,
     subject: subject || "درخواست خرید BPA",
   };
-}
-
-async function ensureSchema() {
-  const d1 = getD1();
-  await d1.batch([
-    d1.prepare(`CREATE TABLE IF NOT EXISTS warehouses (
-      id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
-      warehouse_type TEXT NOT NULL DEFAULT 'general', keeper_user_id TEXT NOT NULL DEFAULT '',
-      keeper_name TEXT NOT NULL DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1,
-      created_by_user_id TEXT NOT NULL DEFAULT 'system', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`),
-    d1.prepare(`CREATE TABLE IF NOT EXISTS inventory_items (
-      id TEXT PRIMARY KEY NOT NULL, warehouse_id TEXT NOT NULL, item_name TEXT NOT NULL,
-      item_category TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT 'عدد', supplier TEXT NOT NULL DEFAULT '',
-      lot_number TEXT NOT NULL DEFAULT '', current_qty REAL NOT NULL DEFAULT 0, min_qty REAL NOT NULL DEFAULT 0,
-      last_movement_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`),
-    d1.prepare(`CREATE TABLE IF NOT EXISTS inventory_movements (
-      id TEXT PRIMARY KEY NOT NULL, movement_type TEXT NOT NULL, warehouse_id TEXT NOT NULL,
-      item_id TEXT NOT NULL DEFAULT '', item_name TEXT NOT NULL, unit TEXT NOT NULL, quantity REAL NOT NULL,
-      supplier TEXT NOT NULL DEFAULT '', lot_number TEXT NOT NULL DEFAULT '', movement_date TEXT NOT NULL,
-      requester_user_id TEXT NOT NULL DEFAULT '', requester_name TEXT NOT NULL DEFAULT '',
-      deliverer_user_id TEXT NOT NULL DEFAULT '', deliverer_name TEXT NOT NULL DEFAULT '',
-      keeper_user_id TEXT NOT NULL DEFAULT '', keeper_name TEXT NOT NULL DEFAULT '',
-      reference_no TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
-      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`),
-    d1.prepare(`CREATE TABLE IF NOT EXISTS purchase_requests (
-      id TEXT PRIMARY KEY NOT NULL, request_no TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'pending',
-      subject TEXT NOT NULL, warehouse_id TEXT NOT NULL DEFAULT '', supplier_name TEXT NOT NULL DEFAULT '',
-      priority TEXT NOT NULL DEFAULT 'normal', items TEXT NOT NULL DEFAULT '[]', notes TEXT NOT NULL DEFAULT '', approval_comment TEXT NOT NULL DEFAULT '',
-      attachment_url TEXT NOT NULL DEFAULT '', requested_by_user_id TEXT NOT NULL, requested_by_name TEXT NOT NULL,
-      approved_by_user_id TEXT NOT NULL DEFAULT '', approved_by_name TEXT NOT NULL DEFAULT '', approved_at TEXT NOT NULL DEFAULT '',
-      buyer_user_id TEXT NOT NULL DEFAULT '', buyer_name TEXT NOT NULL DEFAULT '', purchased_at TEXT NOT NULL DEFAULT '',
-      received_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_purchase_requests_status_created ON purchase_requests(status, created_at DESC)"),
-    d1.prepare(`CREATE TABLE IF NOT EXISTS purchase_request_history (
-      id TEXT PRIMARY KEY NOT NULL, purchase_request_id TEXT NOT NULL, request_no TEXT NOT NULL,
-      action TEXT NOT NULL, comment TEXT NOT NULL DEFAULT '', before_data TEXT NOT NULL DEFAULT '{}', after_data TEXT NOT NULL DEFAULT '{}',
-      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_purchase_history_request_created ON purchase_request_history(purchase_request_id, created_at DESC)"),
-  ]);
-  const purchaseColumns = await d1.prepare("PRAGMA table_info(purchase_requests)").all<{ name: string }>();
-  if (!purchaseColumns.results.some((column) => column.name === "approval_comment")) {
-    await d1.prepare("ALTER TABLE purchase_requests ADD COLUMN approval_comment TEXT NOT NULL DEFAULT ''").run();
-  }
-  const attachmentColumns = [
-    ["attachment_name", "ALTER TABLE purchase_requests ADD COLUMN attachment_name TEXT NOT NULL DEFAULT ''"],
-    ["attachment_type", "ALTER TABLE purchase_requests ADD COLUMN attachment_type TEXT NOT NULL DEFAULT ''"],
-    ["attachment_data", "ALTER TABLE purchase_requests ADD COLUMN attachment_data TEXT NOT NULL DEFAULT ''"],
-  ] as const;
-  const missingAttachmentColumns = attachmentColumns.filter(([name]) => !purchaseColumns.results.some((column) => column.name === name));
-  if (missingAttachmentColumns.length) await d1.batch(missingAttachmentColumns.map(([, sql]) => d1.prepare(sql)));
-  return d1;
 }
 
 async function addHistory(d1: D1Database, requestId: string, requestNo: string, action: string, comment: string, before: unknown, after: unknown, user: { id: string; displayName: string }) {
@@ -124,7 +68,7 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     await requireRolePermission(user, "purchase", "view");
-    const d1 = await ensureSchema();
+    const d1 = getRuntimeD1();
     const canManageRequests = await hasRolePermission(user, "purchase", "edit") || await hasRolePermission(user, "purchase", "approve");
     const requestScope = canManageRequests
       ? ""
@@ -144,7 +88,7 @@ export async function GET(request: Request) {
     return Response.json({ requests: requests.results, history: history.results });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
-    return Response.json({ error: error instanceof Error ? error.message : "دریافت درخواست‌های خرید انجام نشد." }, { status: 500 });
+    return Response.json({ error: runtimeSchemaErrorMessage(error, "دریافت درخواست‌های خرید انجام نشد.") }, { status: 500 });
   }
 }
 
@@ -155,7 +99,7 @@ export async function POST(request: Request) {
     const action = text(payload, "action");
     if (action === "test-manager-sms" || action === "test-buyer-sms") {
       if (!await hasRolePermission(user, "purchase", "approve")) return Response.json({ error: "اجازه آزمون پیامک خرید برای نقش شما فعال نیست." }, { status: 403 });
-      const d1 = await ensureSchema();
+      const d1 = getRuntimeD1();
       const isBuyerTest = action === "test-buyer-sms";
       const recipient = isBuyerTest
         ? await d1.prepare("SELECT mobile FROM factory_users WHERE id = 'usr-saghian' OR username = 'saghian' ORDER BY CASE WHEN id = 'usr-saghian' THEN 0 ELSE 1 END LIMIT 1").first<{ mobile: string }>()
@@ -169,9 +113,15 @@ export async function POST(request: Request) {
       return Response.json({ sent: sms.sent, reason: sms.reason || "", provider: sms.provider || "", patternCode: "patternCode" in sms ? sms.patternCode : "", messageId: "messageId" in sms ? sms.messageId : "", relayRequest, message, recipient: isBuyerTest ? "خانم سقاییان" : "میلاد زمانی", mobile: recipient?.mobile ? `${recipient.mobile.slice(0, 4)}***${recipient.mobile.slice(-3)}` : "" }, { status: sms.sent || relayRequest ? 200 : 502 });
     }
     await requireRolePermission(user, "purchase", action === "approve" || action === "reject" ? "approve" : action === "edit-request" ? "edit" : "record");
-    const d1 = await ensureSchema();
+    const d1 = getRuntimeD1();
     if (action === "create") {
       if (!canCreatePurchaseRequest(user)) return Response.json({ error: "ثبت درخواست خرید برای این حساب فعال نیست." }, { status: 403 });
+      const idempotencyKey = text(payload, "idempotencyKey").slice(0, 128);
+      if (idempotencyKey && !/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) return Response.json({ error: "کلید جلوگیری از ثبت تکراری معتبر نیست." }, { status: 400 });
+      if (idempotencyKey) {
+        const existingRequest = await d1.prepare(`${selectFields} WHERE requested_by_user_id = ? AND idempotency_key = ? LIMIT 1`).bind(user.id, idempotencyKey).first();
+        if (existingRequest) return Response.json({ purchaseRequest: existingRequest, relayRequest: null, idempotent: true });
+      }
       const items = Array.isArray(payload.items) ? payload.items.filter((item) => typeof item === "object") : [];
       const normalizedItems = readItems(JSON.stringify(items));
       if (!normalizedItems.length || normalizedItems.some((item) => !item.warehouseId)) return Response.json({ error: "برای هر قلم، انبار مقصد و مقدار معتبر را انتخاب کنید." }, { status: 400 });
@@ -186,8 +136,16 @@ export async function POST(request: Request) {
       const attachmentData = String(attachment?.data || "");
       if (attachmentData && (!attachmentName || (!attachmentData.startsWith("data:") && !attachmentData.startsWith("r2:")) || (attachmentData.startsWith("data:") && attachmentData.length > 2_800_000))) return Response.json({ error: "پیوست معتبر نیست." }, { status: 400 });
       const storedAttachment = attachmentData ? await storePrivateAttachment({ kind: "purchase", ownerUserId: user.id, requestId: id }, attachmentName, attachmentType, attachmentData) : "";
-      await d1.prepare(`INSERT INTO purchase_requests (id, request_no, status, subject, warehouse_id, supplier_name, priority, items, notes, attachment_url, attachment_name, attachment_type, attachment_data, requested_by_user_id, requested_by_name)
-        VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, requestNo, generatedSubject, uniqueWarehouses.length === 1 ? uniqueWarehouses[0] : "", uniqueSuppliers.length === 1 ? uniqueSuppliers[0] : "", text(payload, "priority") || "normal", JSON.stringify(normalizedItems), text(payload, "notes"), "", attachmentName, attachmentType, storedAttachment, user.id, user.displayName).run();
+      try {
+        await d1.prepare(`INSERT INTO purchase_requests (id, request_no, status, subject, warehouse_id, supplier_name, priority, items, notes, attachment_url, attachment_name, attachment_type, attachment_data, requested_by_user_id, requested_by_name, idempotency_key)
+          VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, requestNo, generatedSubject, uniqueWarehouses.length === 1 ? uniqueWarehouses[0] : "", uniqueSuppliers.length === 1 ? uniqueSuppliers[0] : "", text(payload, "priority") || "normal", JSON.stringify(normalizedItems), text(payload, "notes"), "", attachmentName, attachmentType, storedAttachment, user.id, user.displayName, idempotencyKey).run();
+      } catch (createError) {
+        if (idempotencyKey) {
+          const existingRequest = await d1.prepare(`${selectFields} WHERE requested_by_user_id = ? AND idempotency_key = ? LIMIT 1`).bind(user.id, idempotencyKey).first();
+          if (existingRequest) return Response.json({ purchaseRequest: existingRequest, relayRequest: null, idempotent: true });
+        }
+        throw createError;
+      }
       const purchaseRequest = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
       await addHistory(d1, id, requestNo, "create", "ثبت درخواست خرید", {}, purchaseRequest, user);
       const manager = await d1.prepare("SELECT mobile FROM factory_users WHERE role_title LIKE '%مدیر تولید%' AND is_active = 1 ORDER BY CASE WHEN id = 'usr-milad-zamani' THEN 0 ELSE 1 END LIMIT 1").first<{ mobile: string }>();

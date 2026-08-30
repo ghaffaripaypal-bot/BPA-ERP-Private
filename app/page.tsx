@@ -32,6 +32,11 @@ import {
   extractAttendanceBlockIdentity,
   isDailyLeaveStatus,
 } from "./lib/personnel-identity.mjs";
+import {
+  canonicalDecimalValue,
+  sanitizeDecimalInput,
+  validateDecimalInput,
+} from "./lib/numeric-input.mjs";
 
 const APP_VERSION = "0.19.12";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
@@ -129,7 +134,7 @@ type ActionDialogField = {
   value?: string | number;
   placeholder?: string;
   required?: boolean;
-  type?: "text" | "number" | "textarea";
+  type?: "text" | "integer" | "decimal" | "textarea";
   min?: number;
   step?: number;
   hint?: string;
@@ -218,8 +223,17 @@ function ActionDialog({
                     placeholder={field.placeholder}
                     required={field.required}
                   />
-                ) : field.type === "number" ? (
+                ) : field.type === "integer" ? (
                   <IntegerInput
+                    name={field.name}
+                    defaultValue={field.value}
+                    placeholder={field.placeholder}
+                    required={field.required}
+                    min={field.min}
+                    step={field.step}
+                  />
+                ) : field.type === "decimal" ? (
+                  <DecimalInput
                     name={field.name}
                     defaultValue={field.value}
                     placeholder={field.placeholder}
@@ -2166,6 +2180,77 @@ function IntegerInput({
   );
 }
 
+type DecimalInputProps = Omit<
+  InputHTMLAttributes<HTMLInputElement>,
+  "type" | "value" | "defaultValue" | "onChange" | "min" | "step"
+> & {
+  value?: number | string;
+  defaultValue?: number | string;
+  min?: number;
+  step?: number;
+  onValueChange?: (value: string) => void;
+};
+
+function DecimalInput({
+  name,
+  value,
+  defaultValue,
+  min,
+  step,
+  required = false,
+  onValueChange,
+  ...rest
+}: DecimalInputProps) {
+  const controlled = value !== undefined;
+  const [internal, setInternal] = useState(
+    sanitizeDecimalInput(defaultValue ?? ""),
+  );
+  const raw = controlled ? sanitizeDecimalInput(value ?? "") : internal;
+  const validation = validateDecimalInput(raw, { min, step });
+  const canonical = raw === "" ? "" : canonicalDecimalValue(raw);
+  const validationMessage =
+    raw === "" && !required
+      ? ""
+      : validation.valid
+        ? ""
+        : validation.reason === "min"
+          ? `مقدار باید حداقل ${min} باشد.`
+          : validation.reason === "step"
+            ? `مقدار باید با گام ${step} وارد شود.`
+            : "مقدار اعشاری معتبر وارد کنید.";
+  return (
+    <>
+      <input
+        {...rest}
+        type="text"
+        inputMode="decimal"
+        value={raw}
+        required={required}
+        aria-invalid={Boolean(validationMessage)}
+        onChange={(event) => {
+          const next = sanitizeDecimalInput(event.target.value);
+          const nextValidation = validateDecimalInput(next, { min, step });
+          event.currentTarget.setCustomValidity(
+            next === "" && !required
+              ? ""
+              : nextValidation.valid
+                ? ""
+                : nextValidation.reason === "min"
+                  ? `مقدار باید حداقل ${min} باشد.`
+                  : nextValidation.reason === "step"
+                    ? `مقدار باید با گام ${step} وارد شود.`
+                    : "مقدار اعشاری معتبر وارد کنید.",
+          );
+          if (!controlled) setInternal(next);
+          onValueChange?.(canonicalDecimalValue(next));
+        }}
+        onInvalid={(event) => event.currentTarget.setCustomValidity(validationMessage)}
+      />
+      {name && <input type="hidden" name={name} value={canonical} />}
+    </>
+  );
+}
+
 function userCan(
   user: FactoryUser,
   viewId: View,
@@ -3953,7 +4038,7 @@ function ModuleForm({
   const moduleProducts = products.filter((product) =>
     Boolean(product.isActive),
   );
-  const [productName, setProductName] = useState(moduleProducts[0]?.name || "");
+  const [productName, setProductName] = useState("");
   const [module, setModule] = useState("");
   const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
   const [shifts, setShifts] = useState<WorkShift[]>([]);
@@ -4050,16 +4135,14 @@ function ModuleForm({
 
   useEffect(() => {
     if (
-      moduleProducts.length &&
+      productName &&
       !moduleProducts.some((product) => product.name === productName)
     )
-      setProductName(moduleProducts[0].name);
+      setProductName("");
   }, [moduleProducts, productName]);
 
   useEffect(() => {
-    if (moduleOptions.length && !moduleOptions.includes(module))
-      setModule(moduleOptions[0]);
-    if (!moduleOptions.length && module) setModule("");
+    if (module && !moduleOptions.includes(module)) setModule("");
   }, [module, moduleOptions]);
 
   useEffect(() => {
@@ -4845,7 +4928,7 @@ function ProductionPlan({
         {
           name: "targetCount",
           label: "تعداد هدف جدید",
-          type: "number",
+          type: "integer",
           min: 1,
           value: plan.targetCount,
           required: true,
@@ -8865,7 +8948,7 @@ function InjectionMaterialRequestsPanel({
           {
             name: "weight",
             label: "وزن (کیلوگرم)",
-            type: "number",
+            type: "decimal",
             min: 0.001,
             step: 0.001,
             value: suggested,
@@ -9167,12 +9250,8 @@ function FormsView({
     allowedFormTypes[0] || "production";
   const [formType, setFormType] =
     useState<WorkflowRecord["formType"]>(roleDefault);
-  const [selectedPlanId, setSelectedPlanId] = useState(
-    plans.find((plan) => plan.status === "active")?.id || plans[0]?.id || "",
-  );
-  const [selectedOrderId, setSelectedOrderId] = useState(
-    productionOrders.find((order) => order.status === "released")?.id || "",
-  );
+  const [selectedPlanId, setSelectedPlanId] = useState("");
+  const [selectedOrderId, setSelectedOrderId] = useState("");
   const [selectedCleanroomRequestId, setSelectedCleanroomRequestId] =
     useState("");
   const [total, setTotal] = useState(0);
@@ -9197,10 +9276,9 @@ function FormsView({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [savedId, setSavedId] = useState("");
-  const selectedOrder =
-    productionOrders.find(
-      (order) => order.id === selectedOrderId && order.status === "released",
-    ) || productionOrders.find((order) => order.status === "released");
+  const selectedOrder = productionOrders.find(
+    (order) => order.id === selectedOrderId && order.status === "released",
+  );
   const eligibleCleanroomRequests = cleanroomRequests.filter(
     (request) =>
       request.productionOrderId === selectedOrder?.id &&
@@ -9213,9 +9291,9 @@ function FormsView({
   const selectedPlan =
     formType === "production" && selectedOrder
       ? plans.find((plan) => plan.id === selectedOrder.planId)
-      : plans.find((plan) => plan.id === selectedPlanId) ||
-        plans.find((plan) => plan.status === "active") ||
-        plans[0];
+      : plans.find(
+          (plan) => plan.id === selectedPlanId && plan.status === "active",
+        );
   const selectedProduct = catalogProductForPlan(
     products,
     selectedPlan?.productName || "",
@@ -9244,6 +9322,12 @@ function FormsView({
   const selectedInjectionRequest = usableInjectionRequests.find(
     (row) => row.id === injectionMaterialRequestId,
   );
+  const contextReady =
+    formType === "injection"
+      ? Boolean(selectedInjectionRequest)
+      : formType === "production"
+        ? Boolean(selectedOrder && selectedPlan && selectedProduct)
+        : Boolean(selectedPlan && selectedProduct);
   const workOrderCode =
     formType === "production"
       ? selectedOrder?.orderCode || "—"
@@ -9316,27 +9400,23 @@ function FormsView({
   };
 
   useEffect(() => {
-    const firstActivePlan =
-      plans.find((plan) => plan.status === "active") || plans[0];
     if (
-      firstActivePlan &&
-      (!selectedPlanId ||
-        !plans.some(
-          (plan) => plan.id === selectedPlanId && plan.status === "active",
-        ))
+      selectedPlanId &&
+      !plans.some(
+        (plan) => plan.id === selectedPlanId && plan.status === "active",
+      )
     )
-      setSelectedPlanId(firstActivePlan.id);
+      setSelectedPlanId("");
   }, [plans, selectedPlanId]);
 
   useEffect(() => {
     if (
+      selectedOrderId &&
       !productionOrders.some(
         (order) => order.id === selectedOrderId && order.status === "released",
       )
     )
-      setSelectedOrderId(
-        productionOrders.find((order) => order.status === "released")?.id || "",
-      );
+      setSelectedOrderId("");
   }, [productionOrders, selectedOrderId]);
 
   useEffect(() => {
@@ -9389,6 +9469,10 @@ function FormsView({
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    if (!contextReady) {
+      setError("ابتدا برنامه، دستور و محصول عملیاتی را انتخاب کنید.");
+      return;
+    }
     if (
       !allowedFormTypes.includes(formType) ||
       (formType !== "injection" && !selectedPlan) ||
@@ -9660,6 +9744,7 @@ function FormsView({
                     setSelectedCleanroomRequestId("");
                   }}
                 >
+                  <option value="">انتخاب دستور تولید</option>
                   {productionOrders
                     .filter((order) => order.status === "released")
                     .map((order) => (
@@ -9691,6 +9776,7 @@ function FormsView({
                     setSelectedBomRevisionId("");
                   }}
                 >
+                  <option value="">انتخاب برنامه تولید</option>
                   {plans
                     .filter((plan) => plan.status === "active")
                     .map((plan) => (
@@ -11007,19 +11093,6 @@ function WarehouseView({
   const [accessLevel, setAccessLevel] = useState("view");
 
   useEffect(() => {
-    if (!selectedWarehouseId && activeWarehouses.length)
-      setSelectedWarehouseId(activeWarehouses[0].id);
-    if (!warehouseIdForImport && activeWarehouses.length)
-      setWarehouseIdForImport(activeWarehouses[0].id);
-    if (!accessWarehouseId && activeWarehouses.length)
-      setAccessWarehouseId(activeWarehouses[0].id);
-  }, [
-    accessWarehouseId,
-    activeWarehouses,
-    selectedWarehouseId,
-    warehouseIdForImport,
-  ]);
-  useEffect(() => {
     const input = document.querySelector<HTMLInputElement>(
       '.warehouse-movement-form input[name="itemName"]',
     );
@@ -11341,7 +11414,7 @@ function WarehouseView({
         {
           name: "minQty",
           label: "حداقل موجودی هشدار",
-          type: "number",
+          type: item.unit === "عدد" ? "integer" : "decimal",
           value: item.minQty || 0,
           min: 0,
           step: item.unit === "عدد" ? 1 : 0.001,
@@ -11351,7 +11424,7 @@ function WarehouseView({
         {
           name: "reorderQty",
           label: "حداقل مقدار سفارش پیشنهادی",
-          type: "number",
+          type: item.unit === "عدد" ? "integer" : "decimal",
           value: item.reorderQty || 0,
           min: 0,
           step: item.unit === "عدد" ? 1 : 0.001,
@@ -11393,6 +11466,10 @@ function WarehouseView({
     const formElement = event.currentTarget;
     setMovementError("");
     setMessage("");
+    if (!selectedWarehouseId) {
+      setMovementError("ابتدا انبار عملیات را انتخاب کنید.");
+      return;
+    }
     setSaving(true);
     try {
       const form = new FormData(formElement);
@@ -11799,13 +11876,17 @@ function WarehouseView({
   const importInitial = async () => {
     setMovementError("");
     setMessage("");
+    if (!warehouseIdForImport) {
+      setMovementError("ابتدا انبار مقصد موجودی اولیه را انتخاب کنید.");
+      return;
+    }
     if (invalidImportRows.length) {
       setMovementError(
         `${formatNumber(invalidImportRows.length)} ردیف دارای مقدار خالی، نامعتبر یا منفی است. مقدار هر ردیف را در Excel اصلاح کنید.`,
       );
       return;
     }
-    if (!warehouseIdForImport || !normalizedImportRows.length) {
+    if (!normalizedImportRows.length) {
       setMovementError(
         "ستون نام کالا و مقدار را انتخاب کنید تا حداقل یک ردیف معتبر پیدا شود.",
       );
@@ -12094,6 +12175,7 @@ function WarehouseView({
                     setWarehouseIdForImport(event.target.value)
                   }
                 >
+                  <option value="">انتخاب انبار مقصد</option>
                   {activeWarehouses.map((warehouse) => (
                     <option key={warehouse.id} value={warehouse.id}>
                       {warehouse.name}
@@ -12196,6 +12278,7 @@ function WarehouseView({
                     onClick={() => void importInitial()}
                     disabled={
                       importing ||
+                      !warehouseIdForImport ||
                       !normalizedImportRows.length ||
                       Boolean(invalidImportRows.length)
                     }
@@ -12562,6 +12645,7 @@ function WarehouseView({
                 value={selectedWarehouseId}
                 onChange={(event) => setSelectedWarehouseId(event.target.value)}
               >
+                <option value="">انتخاب انبار</option>
                 {activeWarehouses.map((warehouse) => (
                   <option key={warehouse.id} value={warehouse.id}>
                     {warehouse.name} · {warehouse.code}
@@ -12726,7 +12810,11 @@ function WarehouseView({
             </b>
           </div>
           <div className="form-actions">
-            <button className="primary" type="submit" disabled={saving}>
+            <button
+              className="primary"
+              type="submit"
+              disabled={saving || !selectedWarehouseId}
+            >
               {saving ? "در حال ثبت…" : `ثبت ${movementLabel}`}
             </button>
           </div>
@@ -14820,7 +14908,7 @@ function NonconformitiesView({
         {
           name: "quantity",
           label: "تعداد اصلاح‌شده",
-          type: "number",
+          type: "decimal",
           min: 0.001,
           step: 0.001,
           value: ncr.rejectedQty,
@@ -15722,6 +15810,13 @@ function PurchaseView({
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
+  const createInFlightRef = useRef(false);
+  const createIdempotencyKeyRef = useRef("");
+  const [notificationWarning, setNotificationWarning] = useState<{
+    message: string;
+    relayRequest: SmsRelayRequest;
+  } | null>(null);
+  const [notificationRetrying, setNotificationRetrying] = useState(false);
   const [smsTesting, setSmsTesting] = useState(false);
   const [editingRequest, setEditingRequest] = useState<PurchaseRequest | null>(
     null,
@@ -15832,10 +15927,41 @@ function PurchaseView({
       );
     }
   };
+  const deliverPurchaseNotification = async (
+    relayRequest?: SmsRelayRequest | null,
+  ) => {
+    if (!relayRequest) {
+      setNotificationWarning(null);
+      return;
+    }
+    try {
+      await deliverSignedSmsRelay(relayRequest);
+      setNotificationWarning(null);
+    } catch (notificationError) {
+      setNotificationWarning({
+        relayRequest,
+        message:
+          notificationError instanceof Error
+            ? notificationError.message
+            : "ارسال اعلان پیامکی انجام نشد.",
+      });
+    }
+  };
+  const retryPurchaseNotification = async () => {
+    if (!notificationWarning || notificationRetrying) return;
+    setNotificationRetrying(true);
+    await deliverPurchaseNotification(notificationWarning.relayRequest);
+    setNotificationRetrying(false);
+  };
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (createInFlightRef.current || saving) return;
+    createInFlightRef.current = true;
     setSaving(true);
     setError("");
+    setNotificationWarning(null);
+    if (!createIdempotencyKeyRef.current)
+      createIdempotencyKeyRef.current = crypto.randomUUID();
     const form = new FormData(event.currentTarget);
     const items = rows.filter(
       (row) => row.itemName && Number(row.quantity) > 0,
@@ -15849,6 +15975,7 @@ function PurchaseView({
           priority: form.get("priority"),
           notes: form.get("notes"),
           items,
+          idempotencyKey: createIdempotencyKeyRef.current,
         }),
       });
       const data = (await response.json()) as {
@@ -15856,13 +15983,16 @@ function PurchaseView({
         relayRequest?: SmsRelayRequest | null;
       };
       if (!response.ok) throw new Error(data.error || "ثبت درخواست انجام نشد.");
-      await deliverSignedSmsRelay(data.relayRequest);
       setShowForm(false);
       setRows([{ ...emptyItem }]);
+      setMessage("درخواست خرید ثبت شد.");
       await onChanged();
+      createIdempotencyKeyRef.current = "";
+      await deliverPurchaseNotification(data.relayRequest);
     } catch (e) {
       setError(e instanceof Error ? e.message : "ثبت درخواست انجام نشد.");
     } finally {
+      createInFlightRef.current = false;
       setSaving(false);
     }
   };
@@ -15921,9 +16051,9 @@ function PurchaseView({
       setError(data.error || "عملیات انجام نشد.");
       return;
     }
-    await deliverSignedSmsRelay(data.relayRequest);
     setReviewComments((comments) => ({ ...comments, [request.id]: "" }));
     await onChanged();
+    await deliverPurchaseNotification(data.relayRequest);
   };
   const startEdit = (request: PurchaseRequest) => {
     let parsed: PurchaseItem[] = [];
@@ -16391,6 +16521,20 @@ function PurchaseView({
           {error || message}
         </div>
       )}
+      {notificationWarning && (
+        <div className="notice" role="status">
+          <b>درخواست خرید ثبت شده است؛ فقط اعلان پیامکی ارسال نشد.</b>
+          <span>{notificationWarning.message}</span>
+          <button
+            type="button"
+            className="secondary"
+            disabled={notificationRetrying}
+            onClick={() => void retryPurchaseNotification()}
+          >
+            {notificationRetrying ? "در حال ارسال اعلان…" : "تلاش دوباره برای اعلان"}
+          </button>
+        </div>
+      )}
       {showForm && (
         <form
           id="purchase-new-request"
@@ -16790,6 +16934,20 @@ function PurchaseView({
       {(error || message) && (
         <div className={error ? "form-error" : "notice"}>
           {error || message}
+        </div>
+      )}
+      {notificationWarning && (
+        <div className="notice" role="status">
+          <b>درخواست خرید ثبت شده است؛ فقط اعلان پیامکی ارسال نشد.</b>
+          <span>{notificationWarning.message}</span>
+          <button
+            type="button"
+            className="secondary"
+            disabled={notificationRetrying}
+            onClick={() => void retryPurchaseNotification()}
+          >
+            {notificationRetrying ? "در حال ارسال اعلان…" : "تلاش دوباره برای اعلان"}
+          </button>
         </div>
       )}
       {showForm && (

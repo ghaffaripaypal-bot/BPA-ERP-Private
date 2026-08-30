@@ -1,102 +1,5 @@
-import { getD1 } from "../../../db";
+import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { isProductionManager, requireRolePermission, requireSessionUser, roleAllowsWorkflow } from "../../../db/auth";
-
-const createTableSql = `CREATE TABLE IF NOT EXISTS workflow_records (
-  id TEXT PRIMARY KEY NOT NULL,
-  form_type TEXT NOT NULL,
-  plan_id TEXT NOT NULL,
-  plan_code TEXT NOT NULL,
-  work_order_code TEXT NOT NULL,
-  cleanroom_request_id TEXT NOT NULL DEFAULT '',
-  injection_material_request_id TEXT NOT NULL DEFAULT '',
-  product_name TEXT NOT NULL,
-  bom_revision_id TEXT NOT NULL DEFAULT '',
-  bom_revision_no INTEGER NOT NULL DEFAULT 0,
-  work_date TEXT NOT NULL,
-  shift TEXT NOT NULL DEFAULT '1',
-  module_name TEXT NOT NULL DEFAULT '',
-  machine_code TEXT NOT NULL DEFAULT '',
-  mold_code TEXT NOT NULL DEFAULT '',
-  material_name TEXT NOT NULL DEFAULT '',
-  color_name TEXT NOT NULL DEFAULT '',
-  material_lot TEXT NOT NULL DEFAULT '',
-  qc_stage TEXT NOT NULL DEFAULT '',
-  planned_count INTEGER NOT NULL DEFAULT 0,
-  total_count INTEGER NOT NULL DEFAULT 0,
-  accepted_count INTEGER NOT NULL DEFAULT 0,
-  repaired_count INTEGER NOT NULL DEFAULT 0,
-  scrap_count INTEGER NOT NULL DEFAULT 0,
-  rejected_count INTEGER NOT NULL DEFAULT 0,
-  cycle_seconds REAL NOT NULL DEFAULT 0,
-  material_kg REAL NOT NULL DEFAULT 0,
-  start_time TEXT NOT NULL DEFAULT '',
-  end_time TEXT NOT NULL DEFAULT '',
-  result TEXT NOT NULL DEFAULT '',
-  inspection_details TEXT NOT NULL DEFAULT '[]',
-  notes TEXT NOT NULL DEFAULT '',
-  created_by_user_id TEXT NOT NULL,
-  created_by_name TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-)`;
-
-const createIndexSql = `CREATE INDEX IF NOT EXISTS idx_workflow_records_plan_type
-ON workflow_records(plan_id, form_type, created_at DESC)`;
-
-const createWarehouseTablesSql = [
-  `CREATE TABLE IF NOT EXISTS injection_material_requests (
-    id TEXT PRIMARY KEY NOT NULL, request_no TEXT NOT NULL UNIQUE, request_date TEXT NOT NULL,
-    machine_code TEXT NOT NULL, mold_code TEXT NOT NULL DEFAULT '', part_name TEXT NOT NULL DEFAULT '',
-    material_item_id TEXT NOT NULL, material_name TEXT NOT NULL, material_lot TEXT NOT NULL DEFAULT '',
-    requested_kg REAL NOT NULL, approved_kg REAL NOT NULL DEFAULT 0, delivered_kg REAL NOT NULL DEFAULT 0,
-    consumed_kg REAL NOT NULL DEFAULT 0, color_type TEXT NOT NULL DEFAULT '', color_name TEXT NOT NULL DEFAULT '',
-    color_code TEXT NOT NULL DEFAULT '', color_weight_kg REAL NOT NULL DEFAULT 0, color_percent REAL NOT NULL DEFAULT 0,
-    drying_temperature REAL NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'requested', notes TEXT NOT NULL DEFAULT '',
-    requested_by_user_id TEXT NOT NULL, requested_by_name TEXT NOT NULL, approved_by_name TEXT NOT NULL DEFAULT '',
-    approved_at TEXT NOT NULL DEFAULT '', delivered_by_name TEXT NOT NULL DEFAULT '', delivered_at TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )`,
-  `CREATE TABLE IF NOT EXISTS warehouses (
-    id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
-    warehouse_type TEXT NOT NULL DEFAULT 'general', keeper_user_id TEXT NOT NULL DEFAULT '',
-    keeper_name TEXT NOT NULL DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1,
-    created_by_user_id TEXT NOT NULL DEFAULT 'system', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )`,
-  `CREATE TABLE IF NOT EXISTS inventory_items (
-    id TEXT PRIMARY KEY NOT NULL, warehouse_id TEXT NOT NULL, item_name TEXT NOT NULL,
-    item_category TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT 'عدد', supplier TEXT NOT NULL DEFAULT '',
-    lot_number TEXT NOT NULL DEFAULT '', current_qty REAL NOT NULL DEFAULT 0, min_qty REAL NOT NULL DEFAULT 0, reorder_qty REAL NOT NULL DEFAULT 0,
-    last_movement_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )`,
-  `CREATE TABLE IF NOT EXISTS inventory_movements (
-    id TEXT PRIMARY KEY NOT NULL, movement_type TEXT NOT NULL, warehouse_id TEXT NOT NULL,
-    item_id TEXT NOT NULL DEFAULT '', item_name TEXT NOT NULL, unit TEXT NOT NULL, quantity REAL NOT NULL,
-    supplier TEXT NOT NULL DEFAULT '', lot_number TEXT NOT NULL DEFAULT '', movement_date TEXT NOT NULL,
-    requester_user_id TEXT NOT NULL DEFAULT '', requester_name TEXT NOT NULL DEFAULT '',
-    deliverer_user_id TEXT NOT NULL DEFAULT '', deliverer_name TEXT NOT NULL DEFAULT '',
-    keeper_user_id TEXT NOT NULL DEFAULT '', keeper_name TEXT NOT NULL DEFAULT '',
-    reference_no TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
-    created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )`,
-  `CREATE TABLE IF NOT EXISTS quality_releases (
-    id TEXT PRIMARY KEY NOT NULL, release_no TEXT NOT NULL UNIQUE, source_type TEXT NOT NULL, source_record_id TEXT NOT NULL,
-    target_warehouse_id TEXT NOT NULL, item_name TEXT NOT NULL, unit TEXT NOT NULL DEFAULT 'عدد', quantity REAL NOT NULL,
-    lot_number TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending_qc', qc_by_user_id TEXT NOT NULL DEFAULT '',
-    qc_by_name TEXT NOT NULL DEFAULT '', qc_comment TEXT NOT NULL DEFAULT '', qc_at TEXT NOT NULL DEFAULT '',
-    received_by_user_id TEXT NOT NULL DEFAULT '', received_by_name TEXT NOT NULL DEFAULT '', received_at TEXT NOT NULL DEFAULT '',
-    created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )`,
-  `CREATE TABLE IF NOT EXISTS assembly_consumptions (
-    id TEXT PRIMARY KEY NOT NULL, workflow_record_id TEXT NOT NULL, production_order_id TEXT NOT NULL,
-    cleanroom_request_id TEXT NOT NULL, request_line_id TEXT NOT NULL, item_name TEXT NOT NULL,
-    unit TEXT NOT NULL, quantity REAL NOT NULL, created_by_user_id TEXT NOT NULL,
-    created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )`,
-  "CREATE INDEX IF NOT EXISTS idx_inventory_items_warehouse_lot ON inventory_items(warehouse_id, item_name, lot_number)",
-  "CREATE INDEX IF NOT EXISTS idx_quality_releases_status_created ON quality_releases(status, created_at DESC)",
-  "CREATE INDEX IF NOT EXISTS idx_assembly_consumptions_request_line ON assembly_consumptions(cleanroom_request_id, request_line_id)",
-  "CREATE INDEX IF NOT EXISTS idx_assembly_consumptions_workflow ON assembly_consumptions(workflow_record_id)",
-];
 
 const selectFields = `SELECT id, form_type as formType, plan_id as planId,
   plan_code as planCode, work_order_code as workOrderCode, cleanroom_request_id as cleanroomRequestId,
@@ -112,26 +15,11 @@ const selectFields = `SELECT id, form_type as formType, plan_id as planId,
   end_time as endTime, result, inspection_details as inspectionDetails, notes, created_by_user_id as createdByUserId,
   created_by_name as createdByName, created_at as createdAt FROM workflow_records`;
 
-async function ensureSchema() {
-  const d1 = getD1();
-  await d1.batch([d1.prepare(createTableSql), d1.prepare(createIndexSql), ...createWarehouseTablesSql.map((sql) => d1.prepare(sql))]);
-  const columns = await d1.prepare("PRAGMA table_info(workflow_records)").all<{ name: string }>();
-  const statements = [];
-  if (!columns.results.some((column) => column.name === "color_name")) statements.push(d1.prepare("ALTER TABLE workflow_records ADD COLUMN color_name TEXT NOT NULL DEFAULT ''"));
-  if (!columns.results.some((column) => column.name === "inspection_details")) statements.push(d1.prepare("ALTER TABLE workflow_records ADD COLUMN inspection_details TEXT NOT NULL DEFAULT '[]'"));
-  if (!columns.results.some((column) => column.name === "bom_revision_id")) statements.push(d1.prepare("ALTER TABLE workflow_records ADD COLUMN bom_revision_id TEXT NOT NULL DEFAULT ''"));
-  if (!columns.results.some((column) => column.name === "bom_revision_no")) statements.push(d1.prepare("ALTER TABLE workflow_records ADD COLUMN bom_revision_no INTEGER NOT NULL DEFAULT 0"));
-  if (!columns.results.some((column) => column.name === "cleanroom_request_id")) statements.push(d1.prepare("ALTER TABLE workflow_records ADD COLUMN cleanroom_request_id TEXT NOT NULL DEFAULT ''"));
-  if (!columns.results.some((column) => column.name === "injection_material_request_id")) statements.push(d1.prepare("ALTER TABLE workflow_records ADD COLUMN injection_material_request_id TEXT NOT NULL DEFAULT ''"));
-  if (statements.length) await d1.batch(statements);
-  return d1;
-}
-
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     await requireRolePermission(user, "forms", "view");
-    const d1 = await ensureSchema();
+    const d1 = getRuntimeD1();
     const records = await d1.prepare(`${selectFields} ORDER BY created_at DESC LIMIT 200`).all();
     const visible = isProductionManager(user)
       ? records.results
@@ -139,7 +27,7 @@ export async function GET(request: Request) {
     return Response.json({ records: visible });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
-    return Response.json({ error: error instanceof Error ? error.message : "خطا در دریافت فرم‌های متصل" }, { status: 500 });
+    return Response.json({ error: runtimeSchemaErrorMessage(error, "خطا در دریافت فرم‌های متصل") }, { status: 500 });
   }
 }
 
@@ -152,7 +40,7 @@ export async function POST(request: Request) {
     const text = (key: string) => String(payload[key] ?? "").trim();
     const number = (key: string) => Math.max(0, Number(payload[key]) || 0);
     const integer = (key: string) => Math.trunc(number(key));
-    const d1 = await ensureSchema();
+    const d1 = getRuntimeD1();
 
     if (payload.action === "delete" || payload.action === "update") {
       return Response.json({ error: "فرم‌های عملیاتی پس از ثبت قابل ویرایش یا حذف نیستند. اصلاح بعدی به‌صورت یک ثبت اصلاحیِ دارای تاریخ و نام کاربر انجام می‌شود." }, { status: 403 });
@@ -327,6 +215,6 @@ export async function POST(request: Request) {
     return Response.json({ record }, { status: 201 });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
-    return Response.json({ error: error instanceof Error ? error.message : "خطا در ثبت فرم متصل" }, { status: 500 });
+    return Response.json({ error: runtimeSchemaErrorMessage(error, "خطا در ثبت فرم متصل") }, { status: 500 });
   }
 }
