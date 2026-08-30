@@ -15678,6 +15678,7 @@ function PurchaseView({
   requests: allRequests,
   history,
   onChanged,
+  onOpenNewRequest,
   initialShowForm = false,
 }: {
   currentUser: FactoryUser;
@@ -15685,6 +15686,7 @@ function PurchaseView({
   requests: PurchaseRequest[];
   history: PurchaseHistory[];
   onChanged: () => Promise<void>;
+  onOpenNewRequest?: () => void;
   initialShowForm?: boolean;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
@@ -15787,6 +15789,11 @@ function PurchaseView({
   const openNewRequest = () => {
     setError("");
     setMessage("");
+    if (!showForm && onOpenNewRequest) {
+      onOpenNewRequest();
+      setShowForm(true);
+      return;
+    }
     if (showForm) {
       newRequestFormRef.current?.scrollIntoView({
         behavior: "smooth",
@@ -27906,6 +27913,7 @@ export default function Home() {
         <PurchaseView
           key={purchaseSection}
           initialShowForm={purchaseSection === "new"}
+          onOpenNewRequest={() => setPurchaseSection("new")}
           currentUser={currentUser}
           warehouses={warehouses}
           requests={purchaseRequests}

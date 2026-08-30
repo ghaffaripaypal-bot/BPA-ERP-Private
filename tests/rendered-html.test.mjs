@@ -1028,6 +1028,23 @@ test("keeps the active purchase worklist first and opens the new-request form af
     activeReturn,
     /\{showForm && \([\s\S]{0,180}<form[\s\S]{0,160}ref=\{newRequestFormRef\}/,
   );
+  assert.match(
+    purchaseView,
+    /onOpenNewRequest[\s\S]{0,240}onOpenNewRequest\?: \(\) => void/,
+  );
+  assert.match(
+    openNewRequest,
+    /if \(!showForm && onOpenNewRequest\) \{[\s\S]{0,80}onOpenNewRequest\(\);[\s\S]{0,80}setShowForm\(true\);[\s\S]{0,80}return;/,
+    "the button reopens the form when the workspace is already in new mode after cancel",
+  );
+  const purchaseWorkspace = page.slice(
+    page.indexOf("purchase: ("),
+    page.indexOf("finance:", page.indexOf("purchase: (")),
+  );
+  assert.match(
+    purchaseWorkspace,
+    /<PurchaseView[\s\S]{0,240}onOpenNewRequest=\{\(\) => setPurchaseSection\("new"\)\}/,
+  );
 });
 
 test("uses an inline searchable central warehouse item picker on mobile", async () => {
