@@ -4900,7 +4900,7 @@ function ProductionPlan({
       setPlanLines([
         {
           key: `line-${++planLineSequence.current}`,
-          productId: activeProducts[0]?.id || "",
+          productId: "",
           targetCount: "",
           priority: "normal",
         },
@@ -5510,14 +5510,13 @@ function ProductionOrdersView({
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   const activePlans = plans.filter((plan) => plan.status === "active");
-  const [selectedPlanId, setSelectedPlanId] = useState(
-    activePlans[0]?.id || "",
-  );
+  const [selectedPlanId, setSelectedPlanId] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const selectedPlan =
-    activePlans.find((plan) => plan.id === selectedPlanId) || activePlans[0];
+  const selectedPlan = activePlans.find(
+    (plan) => plan.id === selectedPlanId,
+  );
   const selectedProduct = catalogProductForPlan(
     products,
     selectedPlan?.productName || "",
@@ -7909,10 +7908,9 @@ function BomView({
   const isManager =
     userCan(currentUser, "bom", "record") ||
     userCan(currentUser, "bom", "edit");
-  const selectedProduct =
-    products.find((product) => product.id === selectedProductId) ||
-    products.find((product) => product.code === "BPD-10") ||
-    products[0];
+  const selectedProduct = products.find(
+    (product) => product.id === selectedProductId,
+  );
   const productRevisions = revisions.filter(
     (revision) => revision.productId === selectedProduct?.id,
   );
@@ -7964,11 +7962,6 @@ function BomView({
       );
     });
   };
-
-  useEffect(() => {
-    if (!selectedProductId && selectedProduct)
-      setSelectedProductId(selectedProduct.id);
-  }, [selectedProduct, selectedProductId]);
   useEffect(() => {
     setSelectedRevisionId("");
   }, [selectedProductId]);
@@ -15831,13 +15824,27 @@ function PurchaseView({
   useEffect(() => {
     if (initialShowForm) setShowForm(true);
   }, [initialShowForm]);
-  useEffect(() => {
-    if (!showForm) return;
-    newRequestFormRef.current?.scrollIntoView({
+  const revealNewRequestForm = useCallback(() => {
+    const form = newRequestFormRef.current;
+    if (!form) return;
+    form.scrollIntoView({
       behavior: "smooth",
       block: "start",
     });
-  }, [showForm]);
+    const firstField = Array.from(
+      form.querySelectorAll<HTMLInputElement>("input"),
+    ).find(
+      (field) =>
+        !field.disabled &&
+        !field.hidden &&
+        field.getClientRects().length > 0,
+    );
+    firstField?.focus({ preventScroll: true });
+  }, []);
+  useEffect(() => {
+    if (!showForm) return;
+    revealNewRequestForm();
+  }, [showForm, revealNewRequestForm]);
   const canApprovePurchase = userCan(currentUser, "purchase", "approve");
   const canEditPurchase = userCan(currentUser, "purchase", "edit");
   const isManager = canApprovePurchase || canEditPurchase;
@@ -15890,10 +15897,7 @@ function PurchaseView({
       return;
     }
     if (showForm) {
-      newRequestFormRef.current?.scrollIntoView({
-        behavior: "smooth",
-        block: "start",
-      });
+      revealNewRequestForm();
       return;
     }
     setShowForm(true);
@@ -19800,23 +19804,69 @@ function ProductionDossierView({
   );
   const [showArchive, setShowArchive] = useState(false);
   const visibleOrders = showArchive ? archivedOrders : activeOrders;
-  const [selectedOrderId, setSelectedOrderId] = useState(
-    activeOrders[0]?.id || "",
-  );
+  const [selectedOrderId, setSelectedOrderId] = useState("");
   const [query, setQuery] = useState("");
   useEffect(() => {
-    if (!visibleOrders.some((order) => order.id === selectedOrderId))
-      setSelectedOrderId(visibleOrders[0]?.id || "");
+    if (
+      selectedOrderId &&
+      !visibleOrders.some((order) => order.id === selectedOrderId)
+    )
+      setSelectedOrderId("");
   }, [visibleOrders, selectedOrderId]);
   const filteredOrders = visibleOrders.filter((order) =>
     `${order.orderCode} ${order.planCode} ${order.productName} ${order.responsibleName}`.includes(
       query.trim(),
     ),
   );
-  const order =
-    visibleOrders.find((item) => item.id === selectedOrderId) ||
-    filteredOrders[0] ||
-    visibleOrders[0];
+  const order = visibleOrders.find((item) => item.id === selectedOrderId);
+  if (!order && visibleOrders.length)
+    return (
+      <section className="production-dossier-page">
+        <div className="welcome-row compact">
+          <div>
+            <p className="eyebrow">زنجیره یکپارچه برنامه تا خروج کارخانه</p>
+            <h1>{showArchive ? "آرشیو پرونده تولید" : "پرونده تولید"}</h1>
+            <p className="muted">
+              برای مشاهده پرونده و ورود به عملیات مرتبط، یک دستور تولید را صریحاً
+              انتخاب کنید.
+            </p>
+          </div>
+          <span className="revision-chip">انتخاب نشده</span>
+        </div>
+        <article className="panel">
+          <div className="row-actions">
+            <button
+              type="button"
+              className={showArchive ? "secondary" : "row-edit"}
+              onClick={() => setShowArchive(false)}
+            >
+              جاری ({activeOrders.length})
+            </button>
+            <button
+              type="button"
+              className={showArchive ? "row-edit" : "secondary"}
+              onClick={() => setShowArchive(true)}
+            >
+              آرشیو ({archivedOrders.length})
+            </button>
+          </div>
+          <label className="full-field">
+            دستور تولید
+            <select
+              value={selectedOrderId}
+              onChange={(event) => setSelectedOrderId(event.target.value)}
+            >
+              <option value="">انتخاب دستور تولید</option>
+              {filteredOrders.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.productName} · {item.orderCode} · {item.workDate}
+                </option>
+              ))}
+            </select>
+          </label>
+        </article>
+      </section>
+    );
   if (!order)
     return (
       <section>

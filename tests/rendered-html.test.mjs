@@ -1013,7 +1013,11 @@ test("keeps the active purchase worklist first and opens the new-request form af
   );
   assert.match(
     purchaseView,
-    /useEffect\(\(\) => \{[\s\S]{0,160}if \(!showForm\) return;[\s\S]{0,200}newRequestFormRef\.current\?\.scrollIntoView\([\s\S]{0,120}\);[\s\S]{0,80}\}, \[showForm\]\);/,
+    /const revealNewRequestForm = useCallback\(\(\) => \{[\s\S]{0,120}form\.scrollIntoView\([\s\S]{0,320}getClientRects\(\)\.length > 0[\s\S]{0,120}focus\(\{ preventScroll: true \}\);/,
+  );
+  assert.match(
+    purchaseView,
+    /useEffect\(\(\) => \{[\s\S]{0,80}if \(!showForm\) return;[\s\S]{0,80}revealNewRequestForm\(\);[\s\S]{0,80}\}, \[showForm, revealNewRequestForm\]\);/,
   );
   const openNewRequest = purchaseView.slice(
     purchaseView.indexOf("const openNewRequest = () =>"),
@@ -1021,7 +1025,7 @@ test("keeps the active purchase worklist first and opens the new-request form af
   );
   assert.match(
     openNewRequest,
-    /if \(showForm\) \{[\s\S]{0,200}newRequestFormRef\.current\?\.scrollIntoView\([\s\S]{0,120}\);[\s\S]{0,80}return;[\s\S]{0,80}\}[\s\S]{0,80}setShowForm\(true\);/,
+    /if \(showForm\) \{[\s\S]{0,80}revealNewRequestForm\(\);[\s\S]{0,80}return;[\s\S]{0,80}\}[\s\S]{0,80}setShowForm\(true\);/,
   );
   assert.doesNotMatch(openNewRequest, /requestAnimationFrame|getElementById/);
   assert.match(
