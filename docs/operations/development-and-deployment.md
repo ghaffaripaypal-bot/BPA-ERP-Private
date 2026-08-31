@@ -26,6 +26,13 @@ git status --short
 
 انتشار فقط وقتی درخواست شامل Deploy است:
 
+### قانون نسخه انتشار
+
+- هر Deploy به Production باید Patch Version را دقیقاً یک واحد افزایش دهد.
+- توسعه، تست یا Commit محلی بدون Deploy موجب افزایش نسخه نمی‌شود.
+- گزارش درخواست تأیید Deploy باید نسخه جاری Production و نسخه پیشنهادی را اعلام کند.
+- پس از Deploy، Smoke زنده باید نسخه جدید قابل‌مشاهده را تأیید کند.
+
 ```powershell
 pnpm test
 pnpm exec wrangler deploy --config wrangler.production.jsonc --keep-vars
