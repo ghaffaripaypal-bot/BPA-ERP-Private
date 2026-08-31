@@ -1,113 +1,91 @@
-# اصلاح کنترل‌شده schema زمان اجرا
+# اصلاح کنترل‌شده‌ی schema زمان اجرا
 
-این runbook مرز `UX-015` را برای routeهای allowlist ثبت می‌کند. هدف migration
-`drizzle/0044_controlled_runtime_schema.sql` انتقال آخرین تغییرات schema از مسیر
-درخواست عادی به زنجیره migration نسخه‌دار است. جدول‌ها و indexهای قبلی این
-routeها در migrationهای `0000` تا `0043` وجود دارند؛ `0044` فقط ستون‌های
-runtime-only باقیمانده، default ثابت آن‌ها و index یکتای idempotency خرید را
-اضافه می‌کند.
+این runbook مرز `UX-015` و راهبرد دو baseline برای migrationهای `0043` و `0044` را ثبت می‌کند. GET/Auth عادی نباید DDL، seed یا bootstrap اجرا کند. هر اجرای Production/D1 یک اقدام مستقل و نیازمند مجوز صریح است؛ این بسته فقط Source، Migration، Test و Doc محلی را تغییر می‌دهد.
 
-## دامنه migration
+## علت و راهبرد
 
-| جدول | افزوده‌های 0044 |
+یازده ستون زیر در migrationهای `0000` تا `0042` وجود نداشتند و فقط توسط DDL قدیمی زمان اجرا ساخته می‌شدند:
+
+| جدول | ستون‌های runtime-only |
 |---|---|
-| `factory_users` | `mobile TEXT NOT NULL DEFAULT ''`، `last_seen_at TEXT NOT NULL DEFAULT ''` |
-| `bom_revisions` | `bom_name TEXT NOT NULL DEFAULT ''` |
-| `bom_lines` | `catalog_item_id TEXT NOT NULL DEFAULT ''` |
-| `production_orders` | `completed_date`، `completed_by_name` و `closed_at` همگی `TEXT NOT NULL DEFAULT ''` |
-| `purchase_requests` | `approval_comment`، `attachment_name`، `attachment_type`، `attachment_data` و `idempotency_key` همگی `TEXT NOT NULL DEFAULT ''` |
-| index | `idx_purchase_request_requester_idempotency` روی requester و کلید غیرخالی |
+| `factory_users` | `mobile`، `last_seen_at` |
+| `bom_revisions` | `bom_name` |
+| `bom_lines` | `catalog_item_id` |
+| `production_orders` | `completed_date`، `completed_by_name`، `closed_at` |
+| `purchase_requests` | `approval_comment`، `attachment_name`، `attachment_type`، `attachment_data` |
 
-`ALTER TABLE ... ADD COLUMN` با default ثابت، ردیف‌های موجود را حذف یا بازنویسی
-نمی‌کند و برای ردیف‌های قبلی مقدار سازگار ایجاد می‌کند. SQLite/D1 دستور قابل
-اتکای `ADD COLUMN IF NOT EXISTS` ندارد؛ بنابراین شرط ادامه، تأیید schema دقیق
-در Preflight است. اگر حتی یکی از ستون‌های بالا از قبل وجود داشت، apply متوقف
-می‌شود و 0044 نباید دستی ویرایش، تکه‌تکه یا با نادیده‌گرفتن خطا اجرا شود.
+SQLite/D1 دستور قابل اتکای `ADD COLUMN IF NOT EXISTS` یا DDL شرطی پویا ندارد. خطای duplicate نیز نباید catch/ignore شود. بنابراین دو مسیر صریح و نسخه‌دار داریم:
 
-## Data bootstrap boundary
+- **Fresh:** مسیر استاندارد `drizzle/`؛ فایل 0044 همه‌ی یازده ستون، `idempotency_key`، index جزئی و marker برابر `fresh-chain` را اضافه می‌کند.
+- **Production-drift:** مسیر `drizzle-production-drift/` با config اختصاصی `wrangler.migrations.production-drift.jsonc`؛ 0043 آن بایت‌به‌بایت با 0043 canonical یکسان است و 0044 فقط `idempotency_key`، index جزئی و marker برابر `production-runtime-drift` را اضافه می‌کند.
 
-GET/Auth عادی هیچ Seed یا اصلاح Master Data اجرا نمی‌کند. مقداردهی کاتالوگ خالی
-فقط از POST صریح `initialize-catalog-v1` در Route کاتالوگ، با Session معتبر،
-مجوز و Audit انجام می‌شود؛ این Action در Batch حاضر اجرا نشده است. Helper ابتدا
-تعداد Product را می‌خواند و روی Catalog غیرخالی کاملاً no-op است؛ تست Optical
-هم empty و non-empty را از Helper واقعی پوشش می‌دهد.
+هر دو marker در جدول `schema_migration_baselines` با logical version یکسان `0044-controlled-runtime-schema` ثبت می‌شوند. نام migration ثبت‌شده توسط Wrangler به‌علاوه‌ی این metadata مشخص می‌کند کدام baseline اعمال شده است. اجرای دوباره‌ی مستقیم SQL قرارداد نیست؛ Wrangler migration اعمال‌شده را بر اساس نام دوباره اجرا نمی‌کند.
 
-Provisioning کاربران در Database کاملاً خالی عمداً به این Migration اضافه نشده
-است، چون PIN/Identity/Role Master نیازمند Approval و منبع تأییدشده جداست. محیط‌های
-موجود ردیف‌های User را حفظ می‌کنند و Auth read دیگر آن‌ها را Seed/Update نمی‌کند؛
-برای نصب کاملاً تازه، Identity bootstrap یک Controlled Batch مستقل است.
+## Preflight فقط‌خواندنی و انتخاب مسیر
 
-## Local Preflight
+پیش از هر backup یا apply، نام DB، فهرست migrationهای اعمال‌شده/pending، ستون‌های پنج جدول، indexها، marker و count جدول‌های تجاری باید فقط با `migrations list`، `PRAGMA` و `SELECT` خوانده و در evidence ثبت شوند. مسیر هرگز در Production به‌صورت خودکار حدس زده نمی‌شود.
 
-این مراحل باید در checkout تمیز و در یک state محلی جدا انجام شوند. مسیر
-`--persist-to` خارج از state روزمره پروژه است؛ حذف state موجود لازم نیست.
+قانون انتخاب:
+
+- اگر یازده ستون runtime-only، `idempotency_key` و index همگی غایب‌اند و زنجیره از ابتدا ساخته می‌شود: **Fresh**.
+- اگر migrationهای framework تا `0042` اعمال شده‌اند، هر یازده ستون runtime-only حاضرند و فقط `purchase_requests.idempotency_key` و `idx_purchase_request_requester_idempotency` غایب‌اند: **Production-drift**.
+- هر ترکیب دیگر، marker موجود/متناقض، pending غیرمنتظره یا اختلاف count: **STOP**؛ نه apply، نه ویرایش `d1_migrations` و نه catch/ignore.
+
+Production فعلی طبق preflight تأییدشده در baseline دوم است؛ بنابراین فقط config drift برای آن مجاز است و `drizzle/0044_controlled_runtime_schema.sql` خام هرگز نباید روی Production فعلی اعمال شود.
+
+## Local Preflight ایزوله
+
+برای Fresh یک state یکتای جدید بسازید، apply و rerun/list را با config استاندارد اجرا کنید و state را برای evidence حذف نکنید:
 
 ```powershell
-pnpm exec wrangler --version
-$Bpa0044Local = Join-Path $env:TEMP "bpa-erp-0044-preflight"
-pnpm exec wrangler d1 migrations list bpa-erp-db --local --config wrangler.jsonc --persist-to $Bpa0044Local
-pnpm exec wrangler d1 migrations apply bpa-erp-db --local --config wrangler.jsonc --persist-to $Bpa0044Local
-pnpm exec wrangler d1 migrations list bpa-erp-db --local --config wrangler.jsonc --persist-to $Bpa0044Local
-pnpm exec wrangler d1 execute bpa-erp-db --local --config wrangler.jsonc --persist-to $Bpa0044Local --command "PRAGMA table_info(factory_users); PRAGMA table_info(bom_revisions); PRAGMA table_info(bom_lines); PRAGMA table_info(production_orders); PRAGMA table_info(purchase_requests); PRAGMA index_list(purchase_requests);"
+$BpaFreshState = Join-Path $env:TEMP ("bpa-0044-fresh-" + [guid]::NewGuid().ToString("N"))
+pnpm exec wrangler d1 migrations apply bpa-erp-db --local --config wrangler.jsonc --persist-to $BpaFreshState
+pnpm exec wrangler d1 migrations apply bpa-erp-db --local --config wrangler.jsonc --persist-to $BpaFreshState
+pnpm exec wrangler d1 migrations list bpa-erp-db --local --config wrangler.jsonc --persist-to $BpaFreshState
+pnpm exec wrangler d1 execute bpa-erp-db --local --config wrangler.jsonc --persist-to $BpaFreshState --command "PRAGMA table_info(factory_users); PRAGMA table_info(bom_revisions); PRAGMA table_info(bom_lines); PRAGMA table_info(production_orders); PRAGMA table_info(purchase_requests); PRAGMA index_list(purchase_requests); SELECT logical_version, baseline_marker FROM schema_migration_baselines;"
 ```
 
-پذیرش local یعنی migrationها بدون خطا اعمال شوند، فهرست pending خالی شود، تمام
-ستون‌های جدول بالا با `notnull=1` و default مورد انتظار دیده شوند و index خرید
-وجود داشته باشد. سپس پنج تست متمرکز، suite کامل، lint هدفمند و build اجرا می‌شوند.
-
-## Backup prerequisite برای اجرای remote آینده
-
-اجرای remote یک اقدام مستقل و نیازمند مجوز صریح است. پیش از آن، operator باید
-هویت حساب و نام DB را تأیید کند، pending migrationها را ببیند و export کامل
-schema+data را در مسیر امن خارج از Git بگیرد:
+برای Production-like drift، در یک state یکتای دیگر ابتدا فقط `0000` تا `0042` را با migration directory/config موقت اعمال کنید. سپس دقیقاً یازده `ALTER` canonical را بدون `idempotency_key` اجرا کنید، فقط هشت ردیف synthetic معتبر خرید و candidate مصنوعی `ITM-E72434FC` با barcode خالی بسازید، و config drift را اعمال کنید. هیچ clone یا داده‌ی Production استفاده نمی‌شود؛ فایل‌های temp و state برای evidence حذف نشوند.
 
 ```powershell
-pnpm exec wrangler whoami
-pnpm exec wrangler d1 migrations list bpa-erp-db --remote --config wrangler.production.jsonc
-$BpaD1BackupRoot = Join-Path $env:USERPROFILE "BPA-Backups\D1"
-New-Item -ItemType Directory -Force -Path $BpaD1BackupRoot
-$BpaD1Backup = Join-Path $BpaD1BackupRoot "bpa-erp-db-before-0044.sql"
-pnpm exec wrangler d1 export bpa-erp-db --remote --config wrangler.production.jsonc --output $BpaD1Backup
-Get-Item $BpaD1Backup
-Get-FileHash -Algorithm SHA256 $BpaD1Backup
+$BpaDriftState = Join-Path $env:TEMP ("bpa-0044-drift-" + [guid]::NewGuid().ToString("N"))
+# temp config/directory contains canonical 0000..0042 only
+pnpm exec wrangler d1 migrations apply bpa-erp-db --local --config $BpaThrough0042Config --persist-to $BpaDriftState
+# execute the eleven canonical runtime ALTER statements and synthetic INSERT statements only
+pnpm exec wrangler d1 migrations apply bpa-erp-db --local --config wrangler.migrations.production-drift.jsonc --persist-to $BpaDriftState
+pnpm exec wrangler d1 migrations apply bpa-erp-db --local --config wrangler.migrations.production-drift.jsonc --persist-to $BpaDriftState
+pnpm exec wrangler d1 migrations list bpa-erp-db --local --config wrangler.migrations.production-drift.jsonc --persist-to $BpaDriftState
 ```
 
-فایل export، اندازه غیرصفر و SHA-256 آن باید در evidence عملیاتی خارج از Git
-ثبت شوند. همچنین schema remote باید جداگانه خوانده شود. اگر هر ستون هدف 0044
-از قبل وجود داشت یا `0044` تنها pending migration نبود، forward apply ممنوع است
-تا migration سازگار با همان snapshot در batch جدا طراحی و دوباره local آزمایش شود.
+پذیرش Local شامل این موارد است: pending خالی؛ حفظ دقیق هشت ردیف و ستون‌های تجاری؛ no-op بودن 0043 برای barcode خالی؛ حضور یازده ستون قدیمی، idempotency و index؛ marker صحیح؛ هم‌زیستی کلیدهای خالی؛ رد کلید غیرخالی تکراری برای requester یکسان؛ و پذیرش همان کلید برای requester متفاوت.
 
-## Forward apply در batch مجاز آینده
+## ترتیب اجرای آینده در Production
 
-فقط پس از PASS شدن Preflight، تأیید backup و مجوز صریح Production/D1:
+این ترتیب قابل جابه‌جایی نیست:
+
+1. **Schema preflight:** فقط‌خواندنی؛ migration list، `PRAGMA`، marker و countها ثبت شوند.
+2. **Choose track:** نتیجه‌ی preflight با قواعد بالا تطبیق و انتخاب Fresh یا Production-drift به‌صورت صریح ثبت شود. برای Production فعلی فقط `wrangler.migrations.production-drift.jsonc`.
+3. **Backup gate:** export کامل schema+data در مسیر امن خارج Git، اندازه‌ی غیرصفر، SHA-256، timestamp و امکان بازیابی تأیید شود. بدون backup معتبر STOP.
+4. **Apply 0043/0044:** فقط با مجوز جدید Production/D1 و config انتخاب‌شده. `d1_migrations` هرگز دستی تغییر نکند.
+5. **Schema/count verification:** migration list، marker، ستون/default/index، count همه‌ی جدول‌های درگیر و نمونه‌های ازپیش‌ثبت‌شده با preflight تطبیق داده شوند.
+6. **Source deploy:** اقدامی مستقل؛ فقط commit تأییدشده و config عادی deploy، نه config migration-only.
+7. **Smoke:** Login/Auth و routeهای allowlist با نقش و viewport مقرر؛ نبود `RUNTIME_SCHEMA_MISSING`، خطای 5xx، DDL یا seed زمان خواندن ثبت شود.
+
+فرمان apply آینده برای Production فعلی، فقط پس از مجوز صریح و عبور gateها:
 
 ```powershell
-pnpm exec wrangler d1 migrations apply bpa-erp-db --remote --config wrangler.production.jsonc
-pnpm exec wrangler d1 migrations list bpa-erp-db --remote --config wrangler.production.jsonc
-pnpm exec wrangler d1 execute bpa-erp-db --remote --config wrangler.production.jsonc --command "PRAGMA table_info(factory_users); PRAGMA table_info(bom_revisions); PRAGMA table_info(bom_lines); PRAGMA table_info(production_orders); PRAGMA table_info(purchase_requests); PRAGMA index_list(purchase_requests);"
+pnpm exec wrangler d1 migrations apply bpa-erp-db --remote --config wrangler.migrations.production-drift.jsonc
+pnpm exec wrangler d1 migrations list bpa-erp-db --remote --config wrangler.migrations.production-drift.jsonc
 ```
 
-پس از apply باید count ردیف پنج جدول با preflight برابر باشد، ستون‌ها/defaultها و
-index تأیید شوند و routeهای allowlist فقط با نقش و viewport مقرر smoke شوند.
+## Backup و Rollback / recovery
 
-## Rollback / restore strategy
+قبل از apply، export کامل باید خارج از repository نگه‌داری شود و hash/size/timestamp آن در evidence عملیاتی ثبت شود. 0044ها فقط schema را توسعه می‌دهند؛ `DROP COLUMN`، `DROP TABLE`، حذف داده، ویرایش دستی `d1_migrations` یا نادیده‌گرفتن duplicate مجاز نیست.
 
-0044 فقط ستون و index اضافه می‌کند؛ rollback با `DROP COLUMN` یا ویرایش دستی
-`d1_migrations` مجاز نیست. اگر apply شکست بخورد، Wrangler همان migration ناموفق
-را rollback می‌کند و migrationهای موفق قبلی باقی می‌مانند. اگر apply موفق شود
-ولی صحت داده یا routeها رد شود، نوشتن برنامه متوقف، deployment سازگار قبلی حفظ
-و recovery از export کاملِ prerequisite در یک D1 جایگزین انجام می‌شود. سپس binding
-فقط پس از تطبیق schema، count و نمونه داده، در اقدام Production مستقل جابه‌جا
-می‌شود. Time Travel یا restore مستقیم نیز فقط با مجوز صریح و ثبت timestamp قبل
-از migration قابل استفاده است؛ export مستقل همچنان prerequisite باقی می‌ماند.
+- اگر migration داخل transaction شکست خورد، اجرای source/deploy متوقف و وضعیت Wrangler/marker/countها فقط‌خواندنی ثبت شود.
+- اگر apply موفق بود ولی verification یا smoke رد شد، writeها متوقف و deployment قبلی سازگار حفظ می‌شود.
+- recovery داده فقط از export تأییدشده در یک D1 جایگزین یا Time Travel با مجوز مستقل انجام می‌شود؛ binding تنها پس از تطبیق schema، count و نمونه‌ها تغییر می‌کند.
 
-## Deferred routes و مرز این batch
+## Data bootstrap و محدوده deferred
 
-routeهای خارج از allowlist که هنوز runtime DDL یا seed دارند deferred هستند و
-در این batch تغییر نمی‌کنند. این سند مجوز پاک‌سازی آن‌ها، تغییر master data،
-reset، deploy یا migration دیگری نیست.
-
-در این batch زنجیره migration `0000` تا `0044` یک‌بار روی state موقت و ایزوله
-Local اجرا شد و PASS گرفت؛ سپس فقط با `SELECT` و `PRAGMA` ستون/idempotency index
-بررسی شد. هیچ فرمان remote، Production/D1 write، backup remote، deploy، stage،
-commit یا push انجام نشد. فرمان‌های بخش remote صرفاً runbook اجرای آینده‌اند.
+GET/Auth عادی هیچ seed یا اصلاح Master Data انجام نمی‌دهد. مقداردهی کاتالوگ خالی فقط از action صریح و مجاز `initialize-catalog-v1` با audit انجام می‌شود. routeهای خارج allowlist که runtime DDL یا seed دارند deferred و خارج از این batch هستند. این سند مجوز deploy، reset، R2/D1 write، backup remote یا هیچ اقدام Production نیست.

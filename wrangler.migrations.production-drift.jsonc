@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "bpa-erp-migrations-production-drift",
+  "compatibility_date": "2026-08-12",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "bpa-erp-db",
+      "database_id": "450ab97e-c0c1-4ecb-a6c6-be6a857af3cf",
+      "migrations_dir": "drizzle-production-drift"
+    }
+  ]
+}

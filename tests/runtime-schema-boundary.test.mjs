@@ -31,10 +31,12 @@ test("UX-015 scoped runtime sources contain no DDL or bootstrap seed", async () 
   }
 });
 
-test("UX-015 uses a versioned migration and emits a clear missing-schema error", async () => {
-  const [runtime, migration, doc, loginRoute, meRoute, catalogRoute] = await Promise.all([
+test("UX-015 uses explicit versioned migration baselines and emits a clear missing-schema error", async () => {
+  const [runtime, freshMigration, driftMigration, driftConfig, doc, loginRoute, meRoute, catalogRoute] = await Promise.all([
     readFile(new URL("../db/runtime-schema.ts", import.meta.url), "utf8"),
     readFile(new URL("../drizzle/0044_controlled_runtime_schema.sql", import.meta.url), "utf8"),
+    readFile(new URL("../drizzle-production-drift/0044_controlled_runtime_schema.sql", import.meta.url), "utf8"),
+    readFile(new URL("../wrangler.migrations.production-drift.jsonc", import.meta.url), "utf8"),
     readFile(new URL("../docs/operations/runtime-schema-remediation.md", import.meta.url), "utf8"),
     readFile(new URL("../app/api/auth/login/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/auth/me/route.ts", import.meta.url), "utf8"),
@@ -42,8 +44,14 @@ test("UX-015 uses a versioned migration and emits a clear missing-schema error",
   ]);
   assert.match(runtime, /RUNTIME_SCHEMA_MISSING/);
   assert.match(runtime, /no such (?:table|column)/i);
-  assert.match(migration, /idempotency_key/i);
+  assert.match(freshMigration, /idempotency_key/i);
+  assert.match(freshMigration, /fresh-chain/);
+  assert.match(driftMigration, /production-runtime-drift/);
+  assert.doesNotMatch(driftMigration, /ADD `mobile`|ADD `last_seen_at`|ADD `bom_name`|ADD `catalog_item_id`/);
+  assert.match(driftConfig, /"migrations_dir"\s*:\s*"drizzle-production-drift"/);
   assert.match(doc, /Preflight/i);
+  assert.match(doc, /Fresh/);
+  assert.match(doc, /Production-drift/);
   assert.match(doc, /Rollback/i);
   assert.match(doc, /deferred/i);
   assert.match(doc, /Production\/D1/i);
