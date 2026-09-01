@@ -276,12 +276,64 @@ export const workflowRecords = sqliteTable("workflow_records", {
   endTime: text("end_time").notNull().default(""),
   result: text("result").notNull().default(""),
   inspectionDetails: text("inspection_details").notNull().default("[]"),
+  operatorPersonnelId: text("operator_personnel_id").notNull().default(""),
+  operatorNameSnapshot: text("operator_name_snapshot").notNull().default(""),
   notes: text("notes").notNull().default(""),
   createdByUserId: text("created_by_user_id").notNull(),
   createdByName: text("created_by_name").notNull(),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, (table) => [
   index("idx_workflow_records_plan_type").on(table.planId, table.formType, table.createdAt),
+]);
+
+export const productionWasteRows = sqliteTable("production_waste_rows", {
+  id: text("id").primaryKey(),
+  workflowRecordId: text("workflow_record_id").notNull().references(() => workflowRecords.id, { onDelete: "restrict" }),
+  sortOrder: integer("sort_order").notNull(),
+  itemName: text("item_name").notNull(),
+  quantity: integer("quantity").notNull(),
+  reason: text("reason").notNull().default(""),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_production_waste_workflow_order").on(table.workflowRecordId, table.sortOrder, table.createdAt),
+]);
+
+export const productionInProcessInspections = sqliteTable("production_in_process_inspections", {
+  id: text("id").primaryKey(),
+  workflowRecordId: text("workflow_record_id").notNull().references(() => workflowRecords.id, { onDelete: "restrict" }),
+  sortOrder: integer("sort_order").notNull(),
+  productNameSnapshot: text("product_name_snapshot").notNull(),
+  productFamilySnapshot: text("product_family_snapshot").notNull(),
+  operatorPersonnelId: text("operator_personnel_id").notNull().references(() => personnel.id, { onDelete: "restrict" }),
+  operatorNameSnapshot: text("operator_name_snapshot").notNull(),
+  inspectionTime: text("inspection_time").notNull(),
+  cumulativeTotalCount: integer("cumulative_total_count").notNull(),
+  sampleCount: integer("sample_count").notNull(),
+  healthyCount: integer("healthy_count").notNull(),
+  rejectedCount: integer("rejected_count").notNull(),
+  result: text("result").notNull(),
+  notes: text("notes").notNull().default(""),
+  criteriaTemplateId: text("criteria_template_id").notNull().default(""),
+  criteriaTemplateNameSnapshot: text("criteria_template_name_snapshot").notNull().default(""),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_production_inspection_workflow_order").on(table.workflowRecordId, table.sortOrder, table.inspectionTime, table.createdAt),
+]);
+
+export const productionInspectionParameterResults = sqliteTable("production_inspection_parameter_results", {
+  id: text("id").primaryKey(),
+  inspectionId: text("inspection_id").notNull().references(() => productionInProcessInspections.id, { onDelete: "restrict" }),
+  sortOrder: integer("sort_order").notNull(),
+  criteriaTemplateId: text("criteria_template_id").notNull(),
+  criterionId: text("criterion_id").notNull(),
+  criterionSnapshot: text("criterion_snapshot").notNull(),
+  specificationSnapshot: text("specification_snapshot").notNull().default(""),
+  resultValue: text("result_value").notNull().default(""),
+  status: text("status").notNull(),
+  notes: text("notes").notNull().default(""),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_production_parameter_inspection_order").on(table.inspectionId, table.sortOrder, table.createdAt),
 ]);
 
 export const assemblyConsumptions = sqliteTable("assembly_consumptions", {
@@ -647,12 +699,24 @@ export const qcTemplates = sqliteTable("qc_templates", {
   productPattern: text("product_pattern").notNull().default("*"),
   modulePattern: text("module_pattern").notNull().default("*"),
   sourceType: text("source_type").notNull().default(""),
+  governanceStatus: text("governance_status").notNull().default("Candidate"),
+  erpReady: integer("erp_ready", { mode: "boolean" }).notNull().default(false),
+  productId: text("product_id").notNull().default(""),
+  productFamily: text("product_family").notNull().default(""),
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
   createdByUserId: text("created_by_user_id").notNull().default("system"),
   createdByName: text("created_by_name").notNull().default("سیستم"),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, (table) => [
   index("idx_qc_templates_stage_active").on(table.stage, table.isActive),
+  index("idx_qc_templates_official_product").on(
+    table.stage,
+    table.governanceStatus,
+    table.erpReady,
+    table.productId,
+    table.productFamily,
+    table.isActive,
+  ),
 ]);
 
 export const qcTemplateItems = sqliteTable("qc_template_items", {
@@ -687,6 +751,7 @@ export const qcInspections = sqliteTable("qc_inspections", {
   moduleName: text("module_name").notNull().default(""),
   sourceMachine: text("source_machine").notNull().default(""),
   sourceMaterial: text("source_material").notNull().default(""),
+  sourceOperatorPersonnelId: text("source_operator_personnel_id").notNull().default(""),
   sourceOperator: text("source_operator").notNull().default(""),
   stopFormNo: text("stop_form_no").notNull().default(""),
   productionDate: text("production_date").notNull().default(""),
