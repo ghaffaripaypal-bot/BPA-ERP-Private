@@ -1851,6 +1851,160 @@ textarea:focus {
   font-size: 10px;
   font-weight: bold;
 }
+.production-parent-section {
+  margin-top: 18px;
+}
+.production-qc-gap {
+  display: grid;
+  gap: 5px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid #ead9ad;
+  border-radius: 10px;
+  background: #fffaf0;
+  color: #745d22;
+}
+.production-qc-gap b {
+  font-size: 11px;
+}
+.production-qc-gap span {
+  font-size: 10px;
+  line-height: 1.8;
+}
+.production-child-section {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.production-child-head,
+.production-child-head > div,
+.production-inspection-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.production-child-head > div {
+  justify-content: flex-start;
+}
+.production-child-head > div > span {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: #e8f3ee;
+  color: var(--green);
+  font-weight: 900;
+}
+.production-child-head h3,
+.production-child-head p {
+  margin: 0;
+}
+.production-child-head h3 {
+  font-size: 15px;
+}
+.production-child-head p,
+.production-child-empty {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.8;
+}
+.production-child-head .add-row {
+  margin-top: 0;
+  flex: 0 0 auto;
+}
+.production-child-list {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+.production-waste-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.5fr) minmax(100px, 0.55fr) minmax(160px, 1fr) 42px;
+  gap: 10px;
+  align-items: end;
+  padding: 12px;
+  border: 1px solid #dce8e3;
+  border-radius: 11px;
+  background: #fbfdfc;
+}
+.production-row-remove {
+  width: 42px;
+  min-width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 9px;
+  background: #f8e9e7;
+  color: #b44b44;
+  font-size: 20px;
+}
+.production-inspection-card {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid #d8e5df;
+  border-radius: 12px;
+  background: #fbfdfc;
+}
+.production-inspection-card-head {
+  padding-bottom: 10px;
+  border-bottom: 1px solid #e4ece8;
+}
+.production-inspection-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.production-inspection-grid > * {
+  min-width: 0;
+}
+.production-inspection-notes {
+  grid-column: span 3;
+}
+.production-count-check {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 10px;
+}
+.production-count-check.ok {
+  background: #ebf6f1;
+  color: #23674f;
+}
+.production-count-check.bad {
+  background: #fff0ee;
+  color: #9f413c;
+}
+.production-criteria-results {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #d8e5df;
+}
+.production-criterion-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.4fr) minmax(150px, 0.8fr) minmax(150px, 1fr);
+  gap: 10px;
+  align-items: end;
+  padding: 10px;
+  border-radius: 9px;
+  background: #f4f8f6;
+}
+.production-criterion-row > div {
+  display: grid;
+  gap: 4px;
+  align-self: center;
+}
+.production-criterion-row > div span {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.7;
+}
 .note-field textarea {
   min-height: 75px;
   resize: vertical;
@@ -4340,6 +4494,36 @@ tbody tr:hover {
     min-width: 0;
     box-sizing: border-box;
   }
+  .production-child-head {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .production-child-head .add-row {
+    width: 100%;
+    min-height: 42px;
+  }
+  .production-waste-row {
+    grid-template-columns: minmax(0, 1fr) minmax(92px, 0.45fr);
+  }
+  .production-waste-row > label:nth-of-type(3) {
+    grid-column: 1 / -1;
+  }
+  .production-waste-row .production-row-remove {
+    grid-column: 2;
+    justify-self: end;
+  }
+  .production-inspection-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .production-criterion-row {
+    grid-template-columns: minmax(0, 1fr) minmax(140px, 0.75fr);
+  }
+  .production-criterion-row > label:last-child {
+    grid-column: 1 / -1;
+  }
+  .production-inspection-notes {
+    grid-column: 1 / -1;
+  }
   .page-actions,
   .row-actions,
   .form-actions {
@@ -4491,6 +4675,17 @@ tbody tr:hover {
   .fields.four,
   .fields.two {
     grid-template-columns: 1fr;
+  }
+  .production-waste-row,
+  .production-inspection-grid,
+  .production-criterion-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .production-waste-row > label:nth-of-type(3),
+  .production-waste-row .production-row-remove,
+  .production-inspection-notes,
+  .production-criterion-row > label:last-child {
+    grid-column: 1;
   }
   .login-panel {
     align-items: start;

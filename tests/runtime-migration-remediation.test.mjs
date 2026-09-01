@@ -123,6 +123,33 @@ function seedPurchaseRows(database) {
   }
 }
 
+function seedProductionHistory(database) {
+  database.prepare(`
+    INSERT INTO workflow_records (
+      id, form_type, plan_id, plan_code, work_order_code, product_name, work_date,
+      total_count, accepted_count, repaired_count, inspection_details,
+      created_by_user_id, created_by_name
+    ) VALUES (?, 'production', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    "workflow-production-history",
+    "plan-history",
+    "PLAN-HISTORY",
+    "WO-HISTORY",
+    "Historical product",
+    "1405/06/01",
+    12,
+    11,
+    1,
+    '[{"legacy":true}]',
+    "user-history",
+    "Historical user",
+  );
+  database.prepare(`
+    INSERT INTO qc_templates (id, name, stage, product_pattern, source_type)
+    VALUES (?, ?, ?, ?, ?)
+  `).run("template-history", "Historical candidate", "in_process", "Historical product", "production");
+}
+
 function assertIdempotencyIndexSemantics(database) {
   const insert = database.prepare(`
     INSERT INTO purchase_requests (id, request_no, subject, requested_by_user_id, requested_by_name, idempotency_key)
@@ -190,6 +217,8 @@ test("production-drift track preserves eight business rows, leaves unverified 00
 
     seedPurchaseRows(database);
     const rowsBefore = purchaseBusinessRows(database);
+    seedProductionHistory(database);
+    const workflowBefore = { ...database.prepare("SELECT * FROM workflow_records WHERE id = ?").get("workflow-production-history") };
     database.prepare(`
       INSERT INTO inventory_catalog (id, code, name, barcode, created_by_user_id, created_by_name)
       VALUES (?, ?, ?, ?, ?, ?)
@@ -198,6 +227,7 @@ test("production-drift track preserves eight business rows, leaves unverified 00
     assert.deepEqual(await applyMigrations(database, "drizzle-production-drift"), [
       "0043_pa_bf_23_catalog_code.sql",
       "0044_controlled_runtime_schema.sql",
+      "0045_production_inspection_children.sql",
     ]);
 
     assert.deepEqual(
@@ -205,6 +235,20 @@ test("production-drift track preserves eight business rows, leaves unverified 00
       { code: "ITM-E72434FC", barcode: "" },
     );
     assert.deepEqual(purchaseBusinessRows(database), rowsBefore);
+    const workflowAfter = { ...database.prepare("SELECT * FROM workflow_records WHERE id = ?").get("workflow-production-history") };
+    assert.deepEqual(
+      Object.fromEntries(Object.entries(workflowAfter).filter(([key]) => !["operator_personnel_id", "operator_name_snapshot"].includes(key))),
+      workflowBefore,
+    );
+    assert.equal(workflowAfter.operator_personnel_id, "");
+    assert.equal(workflowAfter.operator_name_snapshot, "");
+    assert.equal(database.prepare("SELECT COUNT(*) AS count FROM production_waste_rows").get().count, 0);
+    assert.equal(database.prepare("SELECT COUNT(*) AS count FROM production_in_process_inspections").get().count, 0);
+    assert.equal(database.prepare("SELECT COUNT(*) AS count FROM production_inspection_parameter_results").get().count, 0);
+    assert.deepEqual(
+      { ...database.prepare("SELECT governance_status, erp_ready, product_id, product_family FROM qc_templates WHERE id = ?").get("template-history") },
+      { governance_status: "Candidate", erp_ready: 0, product_id: "", product_family: "" },
+    );
     assert.equal(tableColumns(database, "purchase_requests").has("idempotency_key"), true);
     assert.ok(database.prepare("SELECT name FROM sqlite_schema WHERE type = 'index' AND name = ?").get("idx_purchase_request_requester_idempotency"));
     assert.deepEqual(baseline(database), {
@@ -232,13 +276,37 @@ test("framework rerun skips recorded migration names while direct 0044 rerun rem
   }
 });
 
-test("canonical and production-drift 0043 are byte-identical and the migration-only config selects the drift directory", async () => {
-  const [canonical0043, drift0043, config] = await Promise.all([
+test("production-drift framework lists 0045 once and skips it on rerun", async () => {
+  const database = new DatabaseSync(":memory:");
+  try {
+    await applyMigrations(database, "drizzle", 42);
+    const fresh0044 = await readMigration("drizzle", "0044_controlled_runtime_schema.sql");
+    const runtimeAlters = [...fresh0044.matchAll(/^ALTER TABLE[^\r\n]*;/gim)]
+      .map(([statement]) => statement)
+      .filter((statement) => !/idempotency_key/i.test(statement));
+    for (const alter of runtimeAlters) database.exec(alter);
+    assert.deepEqual(await applyMigrations(database, "drizzle-production-drift"), [
+      "0043_pa_bf_23_catalog_code.sql",
+      "0044_controlled_runtime_schema.sql",
+      "0045_production_inspection_children.sql",
+    ]);
+    assert.deepEqual(await applyMigrations(database, "drizzle-production-drift"), []);
+    assert.equal(database.prepare("SELECT COUNT(*) AS count FROM d1_migrations WHERE name = ?").get("0045_production_inspection_children.sql").count, 1);
+  } finally {
+    database.close();
+  }
+});
+
+test("canonical and production-drift 0043/0045 are byte-identical and the migration-only config selects the drift directory", async () => {
+  const [canonical0043, drift0043, canonical0045, drift0045, config] = await Promise.all([
     readMigration("drizzle", "0043_pa_bf_23_catalog_code.sql"),
     readMigration("drizzle-production-drift", "0043_pa_bf_23_catalog_code.sql"),
+    readMigration("drizzle", "0045_production_inspection_children.sql"),
+    readMigration("drizzle-production-drift", "0045_production_inspection_children.sql"),
     readFile(new URL("../wrangler.migrations.production-drift.jsonc", import.meta.url), "utf8"),
   ]);
   assert.equal(drift0043, canonical0043);
+  assert.equal(drift0045, canonical0045);
   assert.match(config, /"migrations_dir"\s*:\s*"drizzle-production-drift"/);
   assert.doesNotMatch(config, /"assets"|"triggers"|"r2_buckets"/);
 });

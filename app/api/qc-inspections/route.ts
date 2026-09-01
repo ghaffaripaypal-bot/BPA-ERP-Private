@@ -4,6 +4,7 @@ import { AuthUser, hasRolePermission, isProductionManager, requireRolePermission
 import incomingSeedData from "./incoming-seeds.generated.json";
 
 type TemplateSeed = { id: string; name: string; stage: string; productPattern: string; modulePattern?: string; sourceType: string; items: Array<[string, string, string, string, number | null, number | null, string, string?, string?]> };
+const OFFICIAL_CONTROLLED_CURRENT = "Official Controlled Current";
 
 const seeds: TemplateSeed[] = [
   { id: "QCT-INCOMING-GENERAL", name: "کنترل کیفی اقلام ورودی", stage: "incoming", productPattern: "*", sourceType: "", items: [
@@ -201,6 +202,8 @@ async function ensureSchema() {
   await d1.batch([
     d1.prepare(`CREATE TABLE IF NOT EXISTS qc_templates (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL,
       stage TEXT NOT NULL, product_pattern TEXT NOT NULL DEFAULT '*', module_pattern TEXT NOT NULL DEFAULT '*', source_type TEXT NOT NULL DEFAULT '',
+      governance_status TEXT NOT NULL DEFAULT 'Candidate', erp_ready INTEGER NOT NULL DEFAULT 0,
+      product_id TEXT NOT NULL DEFAULT '', product_family TEXT NOT NULL DEFAULT '',
       is_active INTEGER NOT NULL DEFAULT 1, created_by_user_id TEXT NOT NULL DEFAULT 'system',
       created_by_name TEXT NOT NULL DEFAULT 'سیستم', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
     d1.prepare(`CREATE TABLE IF NOT EXISTS qc_template_items (id TEXT PRIMARY KEY NOT NULL, template_id TEXT NOT NULL,
@@ -213,7 +216,8 @@ async function ensureSchema() {
       inspection_no TEXT NOT NULL UNIQUE, template_id TEXT NOT NULL, template_name TEXT NOT NULL,
       stage TEXT NOT NULL, source_release_id TEXT NOT NULL DEFAULT '', product_name TEXT NOT NULL,
       lot_number TEXT NOT NULL DEFAULT '', supplier_name TEXT NOT NULL DEFAULT '', module_name TEXT NOT NULL DEFAULT '', part_name TEXT NOT NULL DEFAULT '', trace_reference TEXT NOT NULL DEFAULT '',
-      source_machine TEXT NOT NULL DEFAULT '', source_material TEXT NOT NULL DEFAULT '', source_operator TEXT NOT NULL DEFAULT '', stop_form_no TEXT NOT NULL DEFAULT '',
+      source_machine TEXT NOT NULL DEFAULT '', source_material TEXT NOT NULL DEFAULT '',
+      source_operator_personnel_id TEXT NOT NULL DEFAULT '', source_operator TEXT NOT NULL DEFAULT '', stop_form_no TEXT NOT NULL DEFAULT '',
       production_date TEXT NOT NULL DEFAULT '', batch_counter TEXT NOT NULL DEFAULT '', inspection_time TEXT NOT NULL DEFAULT '', received_qty REAL NOT NULL DEFAULT 0,
       sample_size INTEGER NOT NULL DEFAULT 0, accepted_qty REAL NOT NULL DEFAULT 0, rejected_qty REAL NOT NULL DEFAULT 0,
       result TEXT NOT NULL, finalized_release INTEGER NOT NULL DEFAULT 0, notes TEXT NOT NULL DEFAULT '', inspected_by_user_id TEXT NOT NULL,
@@ -244,13 +248,23 @@ async function ensureSchema() {
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_quality_ncr_followup_release ON quality_nonconformities(followup_release_id)"),
   ]);
   const templateColumns = await d1.prepare("PRAGMA table_info(qc_templates)").all<{ name: string }>();
-  if (!templateColumns.results.some((column) => column.name === "module_pattern")) await d1.prepare("ALTER TABLE qc_templates ADD COLUMN module_pattern TEXT NOT NULL DEFAULT '*'").run();
+  const templateAdditions = [
+    ["module_pattern", "ALTER TABLE qc_templates ADD COLUMN module_pattern TEXT NOT NULL DEFAULT '*'"],
+    ["governance_status", "ALTER TABLE qc_templates ADD COLUMN governance_status TEXT NOT NULL DEFAULT 'Candidate'"],
+    ["erp_ready", "ALTER TABLE qc_templates ADD COLUMN erp_ready INTEGER NOT NULL DEFAULT 0"],
+    ["product_id", "ALTER TABLE qc_templates ADD COLUMN product_id TEXT NOT NULL DEFAULT ''"],
+    ["product_family", "ALTER TABLE qc_templates ADD COLUMN product_family TEXT NOT NULL DEFAULT ''"],
+  ] as const;
+  const missingTemplateAdditions = templateAdditions.filter(([name]) => !templateColumns.results.some((column: { name: string }) => column.name === name));
+  if (missingTemplateAdditions.length) await d1.batch(missingTemplateAdditions.map(([, sql]) => d1.prepare(sql)));
+  await d1.prepare(`CREATE INDEX IF NOT EXISTS idx_qc_templates_official_product
+    ON qc_templates(stage, governance_status, erp_ready, product_id, product_family, is_active)`).run();
   const itemColumns = await d1.prepare("PRAGMA table_info(qc_template_items)").all<{ name: string }>();
   const itemAdditions = [
     ["method_tool", "ALTER TABLE qc_template_items ADD COLUMN method_tool TEXT NOT NULL DEFAULT ''"],
     ["check_frequency", "ALTER TABLE qc_template_items ADD COLUMN check_frequency TEXT NOT NULL DEFAULT ''"],
   ] as const;
-  const missingItemAdditions = itemAdditions.filter(([name]) => !itemColumns.results.some((column) => column.name === name));
+  const missingItemAdditions = itemAdditions.filter(([name]) => !itemColumns.results.some((column: { name: string }) => column.name === name));
   if (missingItemAdditions.length) await d1.batch(missingItemAdditions.map(([, sql]) => d1.prepare(sql)));
   const inspectionColumns = await d1.prepare("PRAGMA table_info(qc_inspections)").all<{ name: string }>();
   const inspectionAdditions = [
@@ -263,10 +277,11 @@ async function ensureSchema() {
     ["finalized_release", "ALTER TABLE qc_inspections ADD COLUMN finalized_release INTEGER NOT NULL DEFAULT 0"],
     ["source_machine", "ALTER TABLE qc_inspections ADD COLUMN source_machine TEXT NOT NULL DEFAULT ''"],
     ["source_material", "ALTER TABLE qc_inspections ADD COLUMN source_material TEXT NOT NULL DEFAULT ''"],
+    ["source_operator_personnel_id", "ALTER TABLE qc_inspections ADD COLUMN source_operator_personnel_id TEXT NOT NULL DEFAULT ''"],
     ["source_operator", "ALTER TABLE qc_inspections ADD COLUMN source_operator TEXT NOT NULL DEFAULT ''"],
     ["stop_form_no", "ALTER TABLE qc_inspections ADD COLUMN stop_form_no TEXT NOT NULL DEFAULT ''"],
   ] as const;
-  const missingInspectionAdditions = inspectionAdditions.filter(([name]) => !inspectionColumns.results.some((column) => column.name === name));
+  const missingInspectionAdditions = inspectionAdditions.filter(([name]) => !inspectionColumns.results.some((column: { name: string }) => column.name === name));
   if (missingInspectionAdditions.length) await d1.batch(missingInspectionAdditions.map(([, sql]) => d1.prepare(sql)));
   // v2 re-runs INSERT OR IGNORE for the 84 part-specific incoming templates and
   // the module-specific in-process templates. Existing forms and records remain untouched.
@@ -328,8 +343,9 @@ async function ensureSchema() {
 }
 
 async function loadData(d1: D1Database) {
-  const [templates, items, releases, inspections, results] = await Promise.all([
+  const [templates, items, releases, inspections, results, personnel] = await Promise.all([
     d1.prepare(`SELECT id, name, stage, product_pattern as productPattern, module_pattern as modulePattern, source_type as sourceType,
+      governance_status as governanceStatus, erp_ready as ready, product_id as productId, product_family as productFamily,
       is_active as isActive, created_by_name as createdByName, created_at as createdAt
       FROM qc_templates ORDER BY stage, name`).all<Record<string, unknown>>(),
     d1.prepare(`SELECT id, template_id as templateId, sort_order as sortOrder, category, criterion,
@@ -337,19 +353,25 @@ async function loadData(d1: D1Database) {
       max_value as maxValue, unit, method_tool as methodTool, check_frequency as checkFrequency, is_required as isRequired FROM qc_template_items
       ORDER BY template_id, sort_order`).all<Record<string, unknown>>(),
     d1.prepare(`SELECT q.id, q.release_no as releaseNo, q.source_type as sourceType, q.item_name as itemName,
-      COALESCE((SELECT module_name FROM workflow_records w WHERE w.id = q.source_record_id), '') as moduleName,
+      COALESCE(w.module_name, '') as moduleName, COALESCE(p.id, '') as productId, COALESCE(p.family, '') as productFamily,
       q.unit, q.quantity, q.lot_number as lotNumber, q.status, q.created_by_name as createdByName,
-      q.created_at as createdAt FROM quality_releases q WHERE q.status = 'pending_qc' ORDER BY q.created_at`).all<Record<string, unknown>>(),
+      q.created_at as createdAt FROM quality_releases q
+      LEFT JOIN workflow_records w ON w.id = q.source_record_id
+      LEFT JOIN products p ON p.name = w.product_name AND p.is_active = 1
+      WHERE q.status = 'pending_qc' ORDER BY q.created_at`).all<Record<string, unknown>>(),
     d1.prepare(`SELECT id, inspection_no as inspectionNo, template_id as templateId, template_name as templateName,
       stage, source_release_id as sourceReleaseId, product_name as productName, lot_number as lotNumber,
       supplier_name as supplierName, module_name as moduleName, part_name as partName, trace_reference as traceReference, source_machine as sourceMachine,
-      source_material as sourceMaterial, source_operator as sourceOperator, stop_form_no as stopFormNo, production_date as productionDate,
+      source_material as sourceMaterial, source_operator_personnel_id as sourceOperatorPersonnelId,
+      source_operator as sourceOperator, stop_form_no as stopFormNo, production_date as productionDate,
       batch_counter as batchCounter, inspection_time as inspectionTime, received_qty as receivedQty, sample_size as sampleSize,
       accepted_qty as acceptedQty, rejected_qty as rejectedQty, result, finalized_release as finalizedRelease, notes,
       inspected_by_name as inspectedByName, inspected_at as inspectedAt
       FROM qc_inspections ORDER BY inspected_at DESC LIMIT 300`).all<Record<string, unknown>>(),
     d1.prepare(`SELECT id, inspection_id as inspectionId, template_item_id as templateItemId, criterion,
       specification, result_value as resultValue, status, notes FROM qc_inspection_results`).all<Record<string, unknown>>(),
+    d1.prepare(`SELECT id, personnel_no as personnelNo, full_name as fullName, department, job_title as jobTitle
+      FROM personnel WHERE is_active = 1 ORDER BY full_name, personnel_no`).all<Record<string, unknown>>(),
   ]);
   const groupedItems = new Map<string, Record<string, unknown>[]>();
   for (const item of items.results) groupedItems.set(String(item.templateId), [...(groupedItems.get(String(item.templateId)) || []), item]);
@@ -360,15 +382,16 @@ async function loadData(d1: D1Database) {
     const references = await d1.prepare(`SELECT name FROM products WHERE is_active = 1
       UNION SELECT item_name as name FROM inventory_items
       UNION SELECT item_name as name FROM bom_lines ORDER BY name`).all<{ name: string }>();
-    referenceItems = references.results.map((row) => row.name).filter(Boolean);
+    referenceItems = references.results.map((row: { name: string }) => row.name).filter(Boolean);
   } catch { referenceItems = []; }
   return {
-    templates: templates.results.map((row) => ({ ...row, items: groupedItems.get(String(row.id)) || [] })),
+    templates: templates.results.map((row: Record<string, unknown>) => ({ ...row, items: groupedItems.get(String(row.id)) || [] })),
     releases: releases.results,
-    inspections: inspections.results.map((row) => ({ ...row, results: groupedResults.get(String(row.id)) || [] })),
+    inspections: inspections.results.map((row: Record<string, unknown>) => ({ ...row, results: groupedResults.get(String(row.id)) || [] })),
+    personnel: personnel.results,
     referenceItems,
-    incomingItems: templates.results.filter((row) => row.stage === "incoming" && row.productPattern !== "*")
-      .map((row) => String(row.productPattern)).sort((a, b) => a.localeCompare(b, "fa")),
+    incomingItems: templates.results.filter((row: Record<string, unknown>) => row.stage === "incoming" && row.productPattern !== "*")
+      .map((row: Record<string, unknown>) => String(row.productPattern)).sort((a: string, b: string) => a.localeCompare(b, "fa")),
   };
 }
 
@@ -381,6 +404,10 @@ function templateMatches(template: Record<string, unknown>, stage: string, sourc
   const modulePattern = String(template.modulePattern || "*");
   return String(template.stage) === stage && (!template.sourceType || sourceType.startsWith(String(template.sourceType)))
     && (pattern === "*" || productName.includes(pattern)) && (modulePattern === "*" || moduleName.includes(modulePattern));
+}
+
+function isOperationalQcTemplate(template: Record<string, unknown>) {
+  return template.governanceStatus === OFFICIAL_CONTROLLED_CURRENT && Number(template.ready) === 1;
 }
 
 export async function GET(request: Request) {
@@ -476,19 +503,29 @@ export async function POST(request: Request) {
     if (action !== "inspect-release" && action !== "inspect-incoming" && action !== "inspect-independent") return Response.json({ error: "عملیات QC شناخته نشد." }, { status: 400 });
     if (!canInspect(user)) return Response.json({ error: "ثبت نتیجه فقط برای کاربران QC فعال است." }, { status: 403 });
     const templateId = text(payload, "templateId");
-    const template = await d1.prepare(`SELECT id, name, stage, product_pattern as productPattern, module_pattern as modulePattern, source_type as sourceType
+    const template = await d1.prepare(`SELECT id, name, stage, product_pattern as productPattern, module_pattern as modulePattern, source_type as sourceType,
+      governance_status as governanceStatus, erp_ready as ready, product_id as productId, product_family as productFamily
       FROM qc_templates WHERE id = ? AND is_active = 1`).bind(templateId).first<Record<string, unknown>>();
     if (!template) return Response.json({ error: "قالب فعال QC پیدا نشد." }, { status: 400 });
+    if (!isOperationalQcTemplate(template)) {
+      return Response.json({ error: "قالب Candidate/Legacy یا NOT_READY در ثبت عملیاتی QC قابل استفاده نیست؛ فقط Official Controlled Current + ERP READY مجاز است." }, { status: 400 });
+    }
     let sourceReleaseId = ""; let productName = text(payload, "productName"); let lotNumber = text(payload, "lotNumber");
     let receivedQty = Number(payload.receivedQty || 0); let sourceType = "incoming"; let unit = text(payload, "unit") || "عدد"; let moduleName = text(payload, "moduleName"); let partName = text(payload, "partName");
+    let authoritativeProduct: { id: string; name: string; family: string } | null = null;
     if (action === "inspect-release") {
       sourceReleaseId = text(payload, "sourceReleaseId");
       const release = await d1.prepare(`SELECT q.id, q.source_type as sourceType, q.item_name as itemName, q.unit, q.quantity,
-        q.lot_number as lotNumber, q.status, COALESCE((SELECT module_name FROM workflow_records w WHERE w.id = q.source_record_id), '') as moduleName
-        FROM quality_releases q WHERE q.id = ?`).bind(sourceReleaseId)
-        .first<{ id: string; sourceType: string; itemName: string; unit: string; quantity: number; lotNumber: string; status: string; moduleName: string }>();
+        q.lot_number as lotNumber, q.status, COALESCE(w.module_name, '') as moduleName,
+        COALESCE(p.id, '') as productId, COALESCE(p.name, '') as productMasterName, COALESCE(p.family, '') as productFamily
+        FROM quality_releases q
+        LEFT JOIN workflow_records w ON w.id = q.source_record_id
+        LEFT JOIN products p ON p.name = w.product_name AND p.is_active = 1
+        WHERE q.id = ?`).bind(sourceReleaseId)
+        .first<{ id: string; sourceType: string; itemName: string; unit: string; quantity: number; lotNumber: string; status: string; moduleName: string; productId: string; productMasterName: string; productFamily: string }>();
       if (!release || release.status !== "pending_qc") return Response.json({ error: "بچ در انتظار QC پیدا نشد یا قبلاً تعیین تکلیف شده است." }, { status: 400 });
       productName = release.itemName; lotNumber = release.lotNumber; receivedQty = Number(release.quantity); sourceType = release.sourceType; unit = release.unit; moduleName = release.moduleName; partName = release.itemName;
+      if (release.productId) authoritativeProduct = { id: release.productId, name: release.productMasterName, family: release.productFamily };
       if (!templateMatches(template, releaseStage(sourceType), sourceType, productName, moduleName)) return Response.json({ error: "قالب انتخابی با نوع بچ، محصول یا ماژول تطابق ندارد." }, { status: 400 });
     } else if (action === "inspect-incoming") {
       if (String(template.stage) !== "incoming" || !productName) return Response.json({ error: "برای کنترل ورودی، شرح کالا و قالب ورودی الزامی است." }, { status: 400 });
@@ -498,7 +535,32 @@ export async function POST(request: Request) {
       const stage = text(payload, "stage");
       sourceType = stage === "injection" ? "injection" : stage === "final" ? "packaging" : "production";
       if (!productName || !["injection", "in_process", "final"].includes(stage)) return Response.json({ error: "برای کنترل مستقل، مرحله و محصول الزامی است." }, { status: 400 });
+      const productId = text(payload, "productId");
+      authoritativeProduct = productId
+        ? await d1.prepare("SELECT id, name, family FROM products WHERE id = ? AND name = ? AND is_active = 1")
+            .bind(productId, productName).first<{ id: string; name: string; family: string }>()
+        : null;
       if (!templateMatches(template, stage, sourceType, productName, moduleName)) return Response.json({ error: "قالب انتخابی با محصول، ماژول یا قطعه انتخاب‌شده تطابق ندارد." }, { status: 400 });
+    }
+    if (String(template.stage) === "in_process") {
+      if (!authoritativeProduct) {
+        return Response.json({ error: "هویت دقیق محصول فعال در Product Master برای معیار حین فرآیند پیدا نشد." }, { status: 400 });
+      }
+      if (String(template.productId) !== authoritativeProduct.id || String(template.productFamily) !== authoritativeProduct.family) {
+        return Response.json({ error: "قالب رسمی با Product ID و خانواده دقیق محصول تطابق ندارد." }, { status: 400 });
+      }
+    }
+    const sourceOperatorPersonnelId = text(payload, "sourceOperatorPersonnelId");
+    const sourceOperatorRequired = action === "inspect-independent" && String(template.stage) === "in_process";
+    if (sourceOperatorRequired && !sourceOperatorPersonnelId) {
+      return Response.json({ error: "برای بازرسی حین تولید / مونتاژ، انتخاب اپراتور فعال از Personnel Master الزامی است." }, { status: 400 });
+    }
+    const sourceOperator = sourceOperatorPersonnelId
+      ? await d1.prepare("SELECT id, full_name as fullName FROM personnel WHERE id = ? AND is_active = 1")
+          .bind(sourceOperatorPersonnelId).first<{ id: string; fullName: string }>()
+      : null;
+    if (sourceOperatorPersonnelId && !sourceOperator) {
+      return Response.json({ error: "اپراتور انتخاب‌شده در Personnel Master فعال نیست." }, { status: 400 });
     }
     const itemRows = await d1.prepare(`SELECT id, criterion, specification, result_type as resultType,
       min_value as minValue, max_value as maxValue, is_required as isRequired FROM qc_template_items
@@ -526,12 +588,12 @@ export async function POST(request: Request) {
     const notes = text(payload, "notes");
     const statements: D1PreparedStatement[] = [d1.prepare(`INSERT INTO qc_inspections (id, inspection_no,
       template_id, template_name, stage, source_release_id, product_name, lot_number, supplier_name, module_name, part_name, trace_reference,
-      source_machine, source_material, source_operator, stop_form_no, production_date, batch_counter, inspection_time,
+      source_machine, source_material, source_operator_personnel_id, source_operator, stop_form_no, production_date, batch_counter, inspection_time,
       received_qty, sample_size, accepted_qty, rejected_qty, result, finalized_release, notes, inspected_by_user_id, inspected_by_name)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(inspectionId, inspectionNo, templateId, String(template.name), String(template.stage), sourceReleaseId,
         productName, lotNumber, text(payload, "supplierName"), moduleName, partName, text(payload, "traceReference"), text(payload, "sourceMachine"), text(payload, "sourceMaterial"),
-        text(payload, "sourceOperator"), text(payload, "stopFormNo"), text(payload, "productionDate"), text(payload, "batchCounter"), text(payload, "inspectionTime"),
+        sourceOperator?.id || "", sourceOperator?.fullName || "", text(payload, "stopFormNo"), text(payload, "productionDate"), text(payload, "batchCounter"), text(payload, "inspectionTime"),
         receivedQty, Math.max(0, Math.trunc(Number(payload.sampleSize || 0))),
         acceptedQty, rejectedQty, overall, finalizeRelease ? 1 : 0, notes, user.id, user.displayName)];
     for (const row of normalized) statements.push(d1.prepare(`INSERT INTO qc_inspection_results (id, inspection_id,

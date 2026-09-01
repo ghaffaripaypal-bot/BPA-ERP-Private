@@ -1,5 +1,14 @@
 import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { isProductionManager, requireRolePermission, requireSessionUser, roleAllowsWorkflow } from "../../../db/auth";
+import {
+  canonicalizeProductionInspections,
+  resolveInProcessCriteria,
+  validateProductionChildren,
+} from "../../lib/production-inspection.mjs";
+import type {
+  ProductionInspectionRow,
+  ProductionWasteRow,
+} from "../../lib/production-inspection";
 
 const selectFields = `SELECT id, form_type as formType, plan_id as planId,
   plan_code as planCode, work_order_code as workOrderCode, cleanroom_request_id as cleanroomRequestId,
@@ -12,19 +21,139 @@ const selectFields = `SELECT id, form_type as formType, plan_id as planId,
   accepted_count as acceptedCount, repaired_count as repairedCount,
   scrap_count as scrapCount, rejected_count as rejectedCount,
   cycle_seconds as cycleSeconds, material_kg as materialKg, start_time as startTime,
-  end_time as endTime, result, inspection_details as inspectionDetails, notes, created_by_user_id as createdByUserId,
+  end_time as endTime, result, inspection_details as inspectionDetails,
+  operator_personnel_id as operatorPersonnelId, operator_name_snapshot as operatorNameSnapshot,
+  notes, created_by_user_id as createdByUserId,
   created_by_name as createdByName, created_at as createdAt FROM workflow_records`;
+
+type ProductionWasteRecord = ProductionWasteRow & {
+  id: string;
+  workflowRecordId: string;
+  sortOrder: number;
+  createdAt: string;
+};
+
+type ProductionInspectionRecord = ProductionInspectionRow & {
+  id: string;
+  workflowRecordId: string;
+  sortOrder: number;
+  productNameSnapshot: string;
+  productFamilySnapshot: string;
+  operatorPersonnelId: string;
+  operatorNameSnapshot: string;
+  criteriaTemplateId: string;
+  criteriaTemplateNameSnapshot: string;
+  createdAt: string;
+};
+
+type ProductionParameterRecord = {
+  id: string;
+  inspectionId: string;
+  sortOrder: number;
+  criteriaTemplateId: string;
+  criterionId: string;
+  criterionSnapshot: string;
+  specificationSnapshot: string;
+  resultValue: string;
+  status: "healthy" | "rejected";
+  notes: string;
+  createdAt: string;
+};
+
+function attachProductionChildren(
+  records: Record<string, unknown>[],
+  wasteRows: ProductionWasteRecord[],
+  inspections: ProductionInspectionRecord[],
+  parameterResults: ProductionParameterRecord[],
+) {
+  const parametersByInspection = new Map<string, ProductionParameterRecord[]>();
+  for (const parameter of parameterResults) {
+    const current = parametersByInspection.get(parameter.inspectionId) || [];
+    current.push(parameter);
+    parametersByInspection.set(parameter.inspectionId, current);
+  }
+  const wasteByParent = new Map<string, ProductionWasteRecord[]>();
+  for (const waste of wasteRows) {
+    const current = wasteByParent.get(waste.workflowRecordId) || [];
+    current.push(waste);
+    wasteByParent.set(waste.workflowRecordId, current);
+  }
+  const inspectionsByParent = new Map<string, ProductionInspectionRecord[]>();
+  for (const inspection of inspections) {
+    const current = inspectionsByParent.get(inspection.workflowRecordId) || [];
+    current.push({
+      ...inspection,
+      parameterResults: parametersByInspection.get(inspection.id) || [],
+    });
+    inspectionsByParent.set(inspection.workflowRecordId, current);
+  }
+  return records.map((record) => ({
+    ...record,
+    wasteRows: wasteByParent.get(String(record.id || "")) || [],
+    inspections: inspectionsByParent.get(String(record.id || "")) || [],
+  }));
+}
 
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     await requireRolePermission(user, "forms", "view");
     const d1 = getRuntimeD1();
-    const records = await d1.prepare(`${selectFields} ORDER BY created_at DESC LIMIT 200`).all();
-    const visible = isProductionManager(user)
+    const [records, wasteRows, inspections, parameterResults, personnel, criteriaTemplates, criteriaItems] = await Promise.all([
+      d1.prepare(`${selectFields} ORDER BY created_at DESC LIMIT 200`).all<Record<string, unknown>>(),
+      d1.prepare(`SELECT id, workflow_record_id as workflowRecordId, sort_order as sortOrder,
+        item_name as itemName, quantity, reason, created_at as createdAt
+        FROM production_waste_rows ORDER BY workflow_record_id, sort_order, created_at, id`).all<ProductionWasteRecord>(),
+      d1.prepare(`SELECT id, workflow_record_id as workflowRecordId, sort_order as sortOrder,
+        product_name_snapshot as productNameSnapshot, product_family_snapshot as productFamilySnapshot,
+        operator_personnel_id as operatorPersonnelId, operator_name_snapshot as operatorNameSnapshot,
+        inspection_time as inspectionTime, cumulative_total_count as cumulativeTotalCount,
+        sample_count as sampleCount, healthy_count as healthyCount, rejected_count as rejectedCount,
+        result, notes, criteria_template_id as criteriaTemplateId,
+        criteria_template_name_snapshot as criteriaTemplateNameSnapshot, created_at as createdAt
+        FROM production_in_process_inspections
+        ORDER BY workflow_record_id, sort_order, inspection_time, created_at, id`).all<ProductionInspectionRecord>(),
+      d1.prepare(`SELECT id, inspection_id as inspectionId, sort_order as sortOrder,
+        criteria_template_id as criteriaTemplateId, criterion_id as criterionId,
+        criterion_snapshot as criterionSnapshot, specification_snapshot as specificationSnapshot,
+        result_value as resultValue, status, notes, created_at as createdAt
+        FROM production_inspection_parameter_results
+        ORDER BY inspection_id, sort_order, created_at, id`).all<ProductionParameterRecord>(),
+      d1.prepare(`SELECT id, personnel_no as personnelNo, full_name as fullName, department, job_title as jobTitle
+        FROM personnel WHERE is_active = 1 ORDER BY full_name, personnel_no`).all(),
+      d1.prepare(`SELECT id, name, governance_status as governanceStatus, erp_ready as ready,
+          product_id as productId, product_family as productFamily
+        FROM qc_templates
+        WHERE stage = 'in_process' AND is_active = 1
+          AND governance_status = 'Official Controlled Current' AND erp_ready = 1
+        ORDER BY product_family, product_id, id`).all<Record<string, unknown>>(),
+       d1.prepare(`SELECT id, template_id as templateId, criterion, specification,
+           result_type as resultType, min_value as minValue, max_value as maxValue,
+           unit, is_required as isRequired
+        FROM qc_template_items ORDER BY template_id, sort_order, id`).all<Record<string, unknown>>(),
+    ]);
+    const visibleParents = isProductionManager(user)
       ? records.results
-      : records.results.filter((record) => roleAllowsWorkflow(user, String((record as { formType?: string }).formType ?? "")));
-    return Response.json({ records: visible });
+      : records.results.filter((record: Record<string, unknown>) => roleAllowsWorkflow(user, String(record.formType ?? "")));
+    const visibleIds = new Set(visibleParents.map((record: Record<string, unknown>) => String(record.id || "")));
+    const visibleInspections = inspections.results.filter((row: ProductionInspectionRecord) => visibleIds.has(row.workflowRecordId));
+    const visibleInspectionIds = new Set(visibleInspections.map((row: ProductionInspectionRecord) => row.id));
+    return Response.json({
+      records: attachProductionChildren(
+        visibleParents,
+        wasteRows.results.filter((row: ProductionWasteRecord) => visibleIds.has(row.workflowRecordId)),
+        visibleInspections,
+        parameterResults.results.filter((row: ProductionParameterRecord) => visibleInspectionIds.has(row.inspectionId)),
+      ),
+      personnel: personnel.results,
+      criteriaTemplates: criteriaTemplates.results.map((template: Record<string, unknown>) => ({
+        ...template,
+        ready: Number(template.ready) === 1,
+        parameters: criteriaItems.results.filter(
+          (item: Record<string, unknown>) => String(item.templateId || "") === String(template.id || ""),
+        ),
+      })),
+    });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json({ error: runtimeSchemaErrorMessage(error, "خطا در دریافت فرم‌های متصل") }, { status: 500 });
@@ -58,7 +187,11 @@ export async function POST(request: Request) {
     let productionOrderTarget = 0;
     if (formType === "production") {
       if (!bomRevisionId || !bomRevisionNo) return Response.json({ error: "در فرم تولید، نسخه BOM مصرف‌شده را مشخص کنید." }, { status: 400 });
-      const revision = await d1.prepare(`SELECT r.id FROM bom_revisions r JOIN products p ON p.id = r.product_id WHERE r.id = ? AND r.revision_no = ? AND p.name = ?`).bind(bomRevisionId, bomRevisionNo, text("productName")).first<{ id: string }>();
+      const revision = await d1.prepare(`SELECT r.id FROM bom_revisions r JOIN products p ON p.id = r.product_id
+        WHERE r.id = ? AND r.revision_no = ? AND p.name = ? AND p.is_active = 1 AND r.status = 'active'
+          AND r.revision_no = (SELECT MAX(current.revision_no) FROM bom_revisions current
+            WHERE current.product_id = p.id AND current.status = 'active')`)
+        .bind(bomRevisionId, bomRevisionNo, text("productName")).first<{ id: string }>();
       if (!revision) return Response.json({ error: "BOM انتخاب‌شده با محصول برنامه مطابقت ندارد." }, { status: 400 });
       productionOrderId = text("productionOrderId");
       if (!productionOrderId) return Response.json({ error: "فرم تولید باید از یک دستور تولید روزانه باز ثبت شود." }, { status: 400 });
@@ -72,11 +205,17 @@ export async function POST(request: Request) {
       actualWorkOrderCode = order.orderCode;
       productionOrderTarget = Number(order.targetCount);
     }
-    const totalCount = integer("totalCount");
-    const acceptedCount = integer("acceptedCount");
-    const repairedCount = integer("repairedCount");
-    const scrapCount = integer("scrapCount");
-    const rejectedCount = integer("rejectedCount");
+    const parentCounts = [
+      payload.totalCount,
+      payload.acceptedCount,
+      payload.repairedCount,
+      payload.scrapCount,
+      payload.rejectedCount,
+    ].map((value) => Number(value));
+    if (!parentCounts.every((value) => Number.isInteger(value) && value >= 0)) {
+      return Response.json({ error: "شمارش‌های فرم باید عدد صحیح نامنفی باشند." }, { status: 400 });
+    }
+    const [totalCount, acceptedCount, repairedCount, scrapCount, rejectedCount] = parentCounts;
     if (totalCount <= 0) return Response.json({ error: "تعداد کل باید بیشتر از صفر باشد." }, { status: 400 });
     if (formType === "production" && acceptedCount + repairedCount !== totalCount) {
       return Response.json({ error: "در فرم تولید، جمع سالم و تعمیری باید با تعداد کل برابر باشد." }, { status: 400 });
@@ -86,6 +225,130 @@ export async function POST(request: Request) {
     }
     if (formType === "qc" && acceptedCount + rejectedCount !== totalCount) {
       return Response.json({ error: "در فرم QC، جمع قبول و رد باید با تعداد نمونه برابر باشد." }, { status: 400 });
+    }
+
+    const wasteRows: ProductionWasteRow[] = Array.isArray(payload.wasteRows)
+      ? payload.wasteRows.map((value) => {
+          const row = value && typeof value === "object" ? value as Record<string, unknown> : {};
+          return {
+            itemName: String(row.itemName || "").trim(),
+            quantity: Number(row.quantity),
+            reason: String(row.reason || "").trim(),
+          };
+        })
+      : [];
+    let inspections: ProductionInspectionRow[] = Array.isArray(payload.inspections)
+      ? payload.inspections.map((value) => {
+          const row = value && typeof value === "object" ? value as Record<string, unknown> : {};
+          return {
+            inspectionTime: String(row.inspectionTime || "").trim(),
+            cumulativeTotalCount: Number(row.cumulativeTotalCount),
+            sampleCount: Number(row.sampleCount),
+            healthyCount: Number(row.healthyCount),
+            rejectedCount: Number(row.rejectedCount),
+            result: String(row.result || "") as "healthy" | "rejected",
+            notes: String(row.notes || "").trim(),
+            criteriaTemplateId: String(row.criteriaTemplateId || "").trim(),
+            criteriaTemplateNameSnapshot: String(row.criteriaTemplateNameSnapshot || "").trim(),
+            parameterResults: Array.isArray(row.parameterResults)
+              ? row.parameterResults.map((parameterValue) => {
+                  const parameter = parameterValue && typeof parameterValue === "object"
+                    ? parameterValue as Record<string, unknown>
+                    : {};
+                  return {
+                    criterionId: String(parameter.criterionId || "").trim(),
+                    criterionSnapshot: String(parameter.criterionSnapshot || "").trim(),
+                    specificationSnapshot: String(parameter.specificationSnapshot || "").trim(),
+                    resultValue: String(parameter.resultValue || "").trim(),
+                    status: String(parameter.status || "") as "healthy" | "rejected",
+                    notes: String(parameter.notes || "").trim(),
+                  };
+                })
+              : [],
+          };
+        })
+      : [];
+
+    let productionPersonnel: { id: string; fullName: string } | null = null;
+    let productionProduct: { id: string; name: string; family: string } | null = null;
+    if (formType === "production") {
+      const operatorPersonnelId = text("operatorPersonnelId");
+      productionPersonnel = await d1.prepare(
+        "SELECT id, full_name as fullName FROM personnel WHERE id = ? AND is_active = 1",
+      ).bind(operatorPersonnelId).first<{ id: string; fullName: string }>();
+      if (!productionPersonnel) {
+        return Response.json({ error: "پرسنل انتخاب‌شده در Personnel Master فعال نیست." }, { status: 400 });
+      }
+      productionProduct = await d1.prepare(`SELECT p.id, p.name, p.family
+        FROM products p JOIN bom_revisions r ON r.product_id = p.id
+        WHERE r.id = ? AND r.revision_no = ? AND p.name = ? AND p.is_active = 1
+          AND r.status = 'active'
+          AND r.revision_no = (SELECT MAX(current.revision_no) FROM bom_revisions current
+            WHERE current.product_id = p.id AND current.status = 'active') LIMIT 1`)
+        .bind(bomRevisionId, bomRevisionNo, text("productName"))
+        .first<{ id: string; name: string; family: string }>();
+      if (!productionProduct) {
+        return Response.json({ error: "محصول فعال و خانواده آن در Product Master برای این BOM پیدا نشد." }, { status: 400 });
+      }
+      const officialTemplates = await d1.prepare(`SELECT id, name,
+          governance_status as governanceStatus, erp_ready as ready,
+          product_id as productId, product_family as productFamily
+        FROM qc_templates
+        WHERE stage = 'in_process' AND is_active = 1
+          AND governance_status = 'Official Controlled Current' AND erp_ready = 1
+          AND product_id = ? AND product_family = ?
+        ORDER BY id`)
+        .bind(productionProduct.id, productionProduct.family)
+        .all<Record<string, unknown>>();
+      const officialTemplateIds = officialTemplates.results.map((template: Record<string, unknown>) => String(template.id || ""));
+      const officialItems = officialTemplateIds.length === 1
+         ? await d1.prepare(`SELECT id, template_id as templateId, criterion, specification,
+             result_type as resultType, min_value as minValue, max_value as maxValue,
+             unit, is_required as isRequired
+          FROM qc_template_items WHERE template_id = ? ORDER BY sort_order, id`)
+            .bind(officialTemplateIds[0]).all<Record<string, unknown>>()
+        : { results: [] as Record<string, unknown>[] };
+      const criteriaResolution = resolveInProcessCriteria(
+        productionProduct,
+        officialTemplates.results.map((template: Record<string, unknown>) => ({
+          ...template,
+          ready: Number(template.ready) === 1,
+          parameters: officialItems.results.filter(
+            (item: Record<string, unknown>) => String(item.templateId || "") === String(template.id || ""),
+          ),
+        })),
+      );
+      const childValidation = validateProductionChildren({
+        totalCount,
+        operatorPersonnelId,
+        wasteRows,
+        inspections,
+        criteriaResolution,
+      });
+      if (!childValidation.ok) {
+        return Response.json({ error: childValidation.error }, { status: 400 });
+      }
+      inspections = canonicalizeProductionInspections(inspections, criteriaResolution);
+      if (wasteRows.length) {
+        const bomItems = await d1.prepare(
+          "SELECT item_name as itemName FROM bom_lines WHERE bom_revision_id = ?",
+        ).bind(bomRevisionId).all<{ itemName: string }>();
+        const allowedItems = new Set(bomItems.results.map((row: { itemName: string }) => row.itemName.trim()));
+        const invalidWaste = wasteRows.find((row) => !allowedItems.has(row.itemName));
+        if (invalidWaste) {
+          return Response.json({ error: `قلم ضایعات «${invalidWaste.itemName}» در BOM همین محصول وجود ندارد.` }, { status: 400 });
+        }
+        const allowedReasons = new Set([
+          "پلیسه", "جوش ناقص", "شکستگی", "آلودگی ظاهری",
+          "عدم انطباق ابعادی", "تغییر رنگ", "نشتی", "سایر", "",
+        ]);
+        const invalidReason = wasteRows.find((row) => !allowedReasons.has(String(row.reason || "")));
+        if (invalidReason) {
+          return Response.json({ error: "علت ضایعات خارج از فهرست معتبر فعلی است." }, { status: 400 });
+        }
+      }
+    } else if (wasteRows.length || inspections.length) {
+      return Response.json({ error: "ضایعات چندردیفی و بازرسی حین فرآیند فقط برای فرم Production پذیرفته می‌شود." }, { status: 400 });
     }
 
     type AssemblyRequestLine = { id: string; itemName: string; unit: string; requestedQty: number; deliveredQty: number; consumedQty: number };
@@ -157,15 +420,51 @@ export async function POST(request: Request) {
       id, form_type, plan_id, plan_code, work_order_code, cleanroom_request_id, injection_material_request_id, product_name, bom_revision_id, bom_revision_no, work_date, shift,
       module_name, machine_code, mold_code, material_name, color_name, material_lot, qc_stage,
       planned_count, total_count, accepted_count, repaired_count, scrap_count, rejected_count,
-      cycle_seconds, material_kg, start_time, end_time, result, inspection_details, notes, created_by_user_id, created_by_name
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+      cycle_seconds, material_kg, start_time, end_time, result, inspection_details,
+      operator_personnel_id, operator_name_snapshot, notes, created_by_user_id, created_by_name
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
       id, formType, text("planId"), text("planCode"), actualWorkOrderCode, cleanroomRequestId, injectionMaterialRequestId, text("productName") || "تروکار 10D", bomRevisionId, bomRevisionNo,
       text("workDate"), text("shift") || "1", text("moduleName"), text("machineCode"), text("moldCode"),
       actualMaterialName, text("colorName"), actualMaterialLot, text("qcStage"), integer("plannedCount"), totalCount,
       acceptedCount, repairedCount, scrapCount, rejectedCount, number("cycleSeconds"), number("materialKg"),
-      text("startTime"), text("endTime"), text("result"), text("inspectionDetails") || "[]", text("notes"), user.id, user.displayName,
+      text("startTime"), text("endTime"), text("result"), text("inspectionDetails") || "[]",
+      productionPersonnel?.id || "", productionPersonnel?.fullName || "", text("notes"), user.id, user.displayName,
     )];
     if (formType === "production") {
+      for (const [sortOrder, row] of wasteRows.entries()) {
+        statements.push(d1.prepare(`INSERT INTO production_waste_rows
+          (id, workflow_record_id, sort_order, item_name, quantity, reason)
+          VALUES (?, ?, ?, ?, ?, ?)`)
+          .bind(`PWR-${crypto.randomUUID()}`, id, sortOrder, row.itemName, row.quantity, row.reason || ""));
+      }
+      for (const [sortOrder, row] of inspections.entries()) {
+        const inspectionId = `PIN-${crypto.randomUUID()}`;
+        statements.push(d1.prepare(`INSERT INTO production_in_process_inspections
+          (id, workflow_record_id, sort_order, product_name_snapshot, product_family_snapshot,
+           operator_personnel_id, operator_name_snapshot, inspection_time, cumulative_total_count,
+           sample_count, healthy_count, rejected_count, result, notes,
+           criteria_template_id, criteria_template_name_snapshot)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          .bind(
+            inspectionId, id, sortOrder, productionProduct?.name || text("productName"),
+            productionProduct?.family || "", productionPersonnel?.id || "",
+            productionPersonnel?.fullName || "", row.inspectionTime, row.cumulativeTotalCount,
+            row.sampleCount, row.healthyCount, row.rejectedCount, row.result, row.notes || "",
+            row.criteriaTemplateId || "", row.criteriaTemplateNameSnapshot || "",
+          ));
+        for (const [parameterSortOrder, parameter] of (row.parameterResults || []).entries()) {
+          statements.push(d1.prepare(`INSERT INTO production_inspection_parameter_results
+            (id, inspection_id, sort_order, criteria_template_id, criterion_id, criterion_snapshot,
+             specification_snapshot, result_value, status, notes)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+            .bind(
+              `PIP-${crypto.randomUUID()}`, inspectionId, parameterSortOrder,
+              row.criteriaTemplateId || "", parameter.criterionId || "",
+              parameter.criterionSnapshot || "", parameter.specificationSnapshot || "",
+              parameter.resultValue || "", parameter.status || "healthy", parameter.notes || "",
+            ));
+        }
+      }
       for (const line of assemblyRequestLines) {
         const consumptionQty = Math.round((totalCount * Number(line.requestedQty) / productionOrderTarget) * 1000) / 1000;
         if (consumptionQty <= 0) continue;
@@ -211,8 +510,34 @@ export async function POST(request: Request) {
         )`).bind(productionOrderId, actualWorkOrderCode));
     }
     await d1.batch(statements);
-    const record = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
-    return Response.json({ record }, { status: 201 });
+    const [record, createdWasteRows, createdInspections, createdParameters] = await Promise.all([
+      d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first<Record<string, unknown>>(),
+      d1.prepare(`SELECT id, workflow_record_id as workflowRecordId, sort_order as sortOrder,
+        item_name as itemName, quantity, reason, created_at as createdAt
+        FROM production_waste_rows WHERE workflow_record_id = ?
+        ORDER BY sort_order, created_at, id`).bind(id).all<ProductionWasteRecord>(),
+      d1.prepare(`SELECT id, workflow_record_id as workflowRecordId, sort_order as sortOrder,
+        product_name_snapshot as productNameSnapshot, product_family_snapshot as productFamilySnapshot,
+        operator_personnel_id as operatorPersonnelId, operator_name_snapshot as operatorNameSnapshot,
+        inspection_time as inspectionTime, cumulative_total_count as cumulativeTotalCount,
+        sample_count as sampleCount, healthy_count as healthyCount, rejected_count as rejectedCount,
+        result, notes, criteria_template_id as criteriaTemplateId,
+        criteria_template_name_snapshot as criteriaTemplateNameSnapshot, created_at as createdAt
+        FROM production_in_process_inspections WHERE workflow_record_id = ?
+        ORDER BY sort_order, inspection_time, created_at, id`).bind(id).all<ProductionInspectionRecord>(),
+      d1.prepare(`SELECT p.id, p.inspection_id as inspectionId, p.sort_order as sortOrder,
+        p.criteria_template_id as criteriaTemplateId, p.criterion_id as criterionId,
+        p.criterion_snapshot as criterionSnapshot, p.specification_snapshot as specificationSnapshot,
+        p.result_value as resultValue, p.status, p.notes, p.created_at as createdAt
+        FROM production_inspection_parameter_results p
+        JOIN production_in_process_inspections i ON i.id = p.inspection_id
+        WHERE i.workflow_record_id = ? ORDER BY p.inspection_id, p.sort_order, p.created_at, p.id`)
+        .bind(id).all<ProductionParameterRecord>(),
+    ]);
+    const created = record
+      ? attachProductionChildren([record], createdWasteRows.results, createdInspections.results, createdParameters.results)[0]
+      : null;
+    return Response.json({ record: created }, { status: 201 });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json({ error: runtimeSchemaErrorMessage(error, "خطا در ثبت فرم متصل") }, { status: 500 });
