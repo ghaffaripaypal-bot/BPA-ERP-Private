@@ -924,6 +924,9 @@ textarea:focus {
 .purchase-mode-requests .purchase-form:not(.purchase-edit-form) {
   display: none;
 }
+.purchase-mode-requests .purchase-form.purchase-form-open {
+  display: block;
+}
 .purchase-mode-new .purchase-history,
 .purchase-mode-new .purchase-table {
   display: none;

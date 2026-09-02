@@ -16798,7 +16798,7 @@ function PurchaseView({
       {showForm && (
         <form
           id="purchase-new-request"
-          className="panel purchase-form"
+          className={`panel purchase-form${showForm ? " purchase-form-open" : ""}`}
           onSubmit={submit}
         >
           <div className="panel-head">
@@ -17303,7 +17303,7 @@ function PurchaseView({
       {showForm && (
         <form
           id="purchase-new-request"
-          className="panel purchase-form"
+          className={`panel purchase-form${showForm ? " purchase-form-open" : ""}`}
           onSubmit={submit}
         >
           <div className="panel-head">
