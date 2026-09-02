@@ -1,6 +1,6 @@
 # اصلاح کنترل‌شده‌ی schema زمان اجرا
 
-این runbook مرز `UX-015` و راهبرد دو baseline برای migrationهای `0043` و `0044` را ثبت می‌کند. GET/Auth عادی نباید DDL، seed یا bootstrap اجرا کند. هر اجرای Production/D1 یک اقدام مستقل و نیازمند مجوز صریح است؛ این بسته فقط Source، Migration، Test و Doc محلی را تغییر می‌دهد.
+این runbook مرز `UX-015` و راهبرد دو baseline برای migrationهای `0044` و سپس `0045` را ثبت می‌کند. GET/Auth عادی نباید DDL، seed یا bootstrap اجرا کند. هر اجرای Production/D1 یک اقدام مستقل و نیازمند مجوز صریح است؛ این بسته فقط Source، Migration، Test و Doc محلی را تغییر می‌دهد.
 
 ## علت و راهبرد
 
@@ -17,7 +17,7 @@
 SQLite/D1 دستور قابل اتکای `ADD COLUMN IF NOT EXISTS` یا DDL شرطی پویا ندارد. خطای duplicate نیز نباید catch/ignore شود. بنابراین دو مسیر صریح و نسخه‌دار داریم:
 
 - **Fresh:** مسیر استاندارد `drizzle/`؛ فایل 0044 همه‌ی یازده ستون، `idempotency_key`، index جزئی و marker برابر `fresh-chain` را اضافه می‌کند.
-- **Production-drift:** مسیر `drizzle-production-drift/` با config اختصاصی `wrangler.migrations.production-drift.jsonc`؛ 0043 آن بایت‌به‌بایت با 0043 canonical یکسان است و 0044 فقط `idempotency_key`، index جزئی و marker برابر `production-runtime-drift` را اضافه می‌کند.
+- **Production-drift:** مسیر `drizzle-production-drift/` با config اختصاصی `wrangler.migrations.production-drift.jsonc`؛ 0044 فقط `idempotency_key`، index جزئی و marker برابر `production-runtime-drift` را اضافه می‌کند و سپس 0045 اعمال می‌شود.
 
 هر دو marker در جدول `schema_migration_baselines` با logical version یکسان `0044-controlled-runtime-schema` ثبت می‌شوند. نام migration ثبت‌شده توسط Wrangler به‌علاوه‌ی این metadata مشخص می‌کند کدام baseline اعمال شده است. اجرای دوباره‌ی مستقیم SQL قرارداد نیست؛ Wrangler migration اعمال‌شده را بر اساس نام دوباره اجرا نمی‌کند.
 
@@ -57,7 +57,7 @@ pnpm exec wrangler d1 migrations apply bpa-erp-db --local --config wrangler.migr
 pnpm exec wrangler d1 migrations list bpa-erp-db --local --config wrangler.migrations.production-drift.jsonc --persist-to $BpaDriftState
 ```
 
-پذیرش Local شامل این موارد است: pending خالی؛ حفظ دقیق هشت ردیف و ستون‌های تجاری؛ no-op بودن 0043 برای barcode خالی؛ حضور یازده ستون قدیمی، idempotency و index؛ marker صحیح؛ هم‌زیستی کلیدهای خالی؛ رد کلید غیرخالی تکراری برای requester یکسان؛ و پذیرش همان کلید برای requester متفاوت.
+پذیرش Local شامل این موارد است: pending خالی پس از اعمال 0044 و سپس 0045؛ حفظ دقیق هشت ردیف و ستون‌های تجاری؛ حضور یازده ستون قدیمی، idempotency و index؛ marker صحیح؛ هم‌زیستی کلیدهای خالی؛ رد کلید غیرخالی تکراری برای requester یکسان؛ و پذیرش همان کلید برای requester متفاوت.
 
 ## ترتیب اجرای آینده در Production
 
@@ -66,7 +66,7 @@ pnpm exec wrangler d1 migrations list bpa-erp-db --local --config wrangler.migra
 1. **Schema preflight:** فقط‌خواندنی؛ migration list، `PRAGMA`، marker و countها ثبت شوند.
 2. **Choose track:** نتیجه‌ی preflight با قواعد بالا تطبیق و انتخاب Fresh یا Production-drift به‌صورت صریح ثبت شود. برای Production فعلی فقط `wrangler.migrations.production-drift.jsonc`.
 3. **Backup gate:** export کامل schema+data در مسیر امن خارج Git، اندازه‌ی غیرصفر، SHA-256، timestamp و امکان بازیابی تأیید شود. بدون backup معتبر STOP.
-4. **Apply 0043/0044:** فقط با مجوز جدید Production/D1 و config انتخاب‌شده. `d1_migrations` هرگز دستی تغییر نکند.
+4. **Apply 0044 then 0045:** فقط با مجوز جدید Production/D1 و config انتخاب‌شده. `d1_migrations` هرگز دستی تغییر نکند.
 5. **Schema/count verification:** migration list، marker، ستون/default/index، count همه‌ی جدول‌های درگیر و نمونه‌های ازپیش‌ثبت‌شده با preflight تطبیق داده شوند.
 6. **Source deploy:** اقدامی مستقل؛ فقط commit تأییدشده و config عادی deploy، نه config migration-only.
 7. **Smoke:** Login/Auth و routeهای allowlist با نقش و viewport مقرر؛ نبود `RUNTIME_SCHEMA_MISSING`، خطای 5xx، DDL یا seed زمان خواندن ثبت شود.
