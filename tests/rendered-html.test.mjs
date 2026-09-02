@@ -79,7 +79,10 @@ test("manages menu permissions by role and keeps product deletion recoverable", 
   assert.match(page, /انتخاب همه زیرمنوها/);
   assert.match(page, /افزودن محصول/);
   assert.match(auth, /saveRoleAccess/);
-  assert.match(auth, /for \(const \{ roleTitle \} of roles\) await permissionsForRole/);
+  const permissionsForRoleSource = auth.match(/export async function permissionsForRole[\s\S]*?(?=\nexport async function hasRolePermission)/)?.[0] ?? "";
+  assert.match(permissionsForRoleSource, /const d1 = getRuntimeD1\(\)/);
+  assert.match(permissionsForRoleSource, /SELECT[\s\S]*FROM role_permissions WHERE role_title = \?/);
+  assert.doesNotMatch(permissionsForRoleSource, /ensureAuthSchema|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|\.run\(|\.batch\(/);
   assert.match(auth, /roles: roles\.map/);
   assert.match(rolesRoute, /listRoleAccess/);
   assert.match(catalogRoute, /deactivate-product/);
@@ -439,15 +442,16 @@ test("retains seven total backups, reads real snapshot counts, and keeps access 
 });
 
 test("adds PPC planning control and lets the planner revise active plans with audit history", async () => {
-  const [page, auth, plans] = await Promise.all([
+  const [page, auth, plans, masterDefinitions] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/production-plans/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/master-definitions/route.ts", import.meta.url), "utf8"),
   ]);
   assert.match(page, /مرکز برنامه‌ریزی PPC/);
   assert.match(page, /نیاز مواد MRP/);
   assert.match(page, /ویرایش با سابقه/);
-  assert.match(auth, /مسئول برنامه‌ریزی/);
+  assert.match(masterDefinitions, /\["department", "PPC", "برنامه‌ریزی", 80\]/);
   assert.match(auth, /isProductionPlanner/);
   assert.match(plans, /action === "update"/);
   assert.match(plans, /update_plan/);
@@ -620,7 +624,10 @@ test("lets managers switch BOM revisions and manage every dropdown master", asyn
   assert.match(definitions, /\["department", "PRODUCTION", "تولید"/);
   assert.match(definitions, /\["job_title", "OPERATOR", "اپراتور"/);
   assert.match(auth, /user\.id === "usr-milad-zamani"/);
-  assert.match(auth, /role_title = 'مدیر تولید', is_active = 1/);
+  const listRoleAccessSource = auth.match(/export async function listRoleAccess[\s\S]*?(?=\nexport async function saveRoleAccess)/)?.[0] ?? "";
+  assert.match(listRoleAccessSource, /const d1 = getRuntimeD1\(\)/);
+  assert.match(listRoleAccessSource, /SELECT[\s\S]*FROM role_permissions ORDER BY role_title, view_id/);
+  assert.doesNotMatch(listRoleAccessSource, /ensureAuthSchema|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|\.run\(|\.batch\(/);
 });
 
 test("shows one human-readable application version on login and inside the ERP", async () => {
@@ -791,8 +798,10 @@ test("starts locally on Windows and keeps production compatibility settings isol
 
 test("keeps the notification center available during a fresh local schema startup", async () => {
   const notifications = await readFile(new URL("../app/api/notifications/route.ts", import.meta.url), "utf8");
-  assert.match(notifications, /try \{\s*await syncActionableNotifications/);
-  assert.match(notifications, /Actionable notification sync was skipped/);
+  const notificationsGet = notifications.match(/export async function GET[\s\S]*?(?=\nexport async function POST)/)?.[0] ?? "";
+  assert.match(notificationsGet, /const d1 = getRuntimeD1\(\)/);
+  assert.match(notificationsGet, /SELECT[\s\S]*FROM user_notifications WHERE user_id = \?/);
+  assert.doesNotMatch(notificationsGet, /syncActionableNotifications|ensureSchema|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|\.run\(|\.batch\(/);
   assert.match(notifications, /sqlite_master WHERE type = 'table'/);
   assert.match(notifications, /hasPurchases/);
   assert.match(notifications, /hasTransfers/);
