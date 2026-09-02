@@ -24,6 +24,7 @@ test("UX-015 six Dossier GETs and Auth reads contain no DDL or bootstrap seed", 
     assert.doesNotMatch(readSource, /ensureSchema|ensureAuthSchema|ensureApiTokenSchema/, relativePath);
     assert.match(readSource, /getRuntimeD1\(\)/, relativePath);
     assert.doesNotMatch(readSource, /bootstrapCatalogIfEmpty/i, relativePath);
+    assert.doesNotMatch(readSource, /syncActionableNotifications/i, relativePath);
     assert.doesNotMatch(readSource, /INSERT\s+OR\s+IGNORE\s+INTO\s+(?:factory_users|warehouses|products|bom_revisions|bom_lines)/i, relativePath);
   }
 });

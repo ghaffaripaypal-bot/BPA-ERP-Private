@@ -822,13 +822,14 @@ test("starts locally on Windows and keeps production compatibility settings isol
   assert.match(page, /<h1>برنامه اجرایی تولید<\/h1>/);
 });
 
-test("keeps the notification center available during a fresh local schema startup", async () => {
+test("keeps notification GET read-only and bounded to the signed-in user's stored rows", async () => {
   const notifications = await readFile(new URL("../app/api/notifications/route.ts", import.meta.url), "utf8");
-  assert.match(notifications, /try \{\s*await syncActionableNotifications/);
-  assert.match(notifications, /Actionable notification sync was skipped/);
-  assert.match(notifications, /sqlite_master WHERE type = 'table'/);
-  assert.match(notifications, /hasPurchases/);
-  assert.match(notifications, /hasTransfers/);
+  const getStart = notifications.indexOf("export async function GET");
+  const postStart = notifications.indexOf("export async function POST", getStart);
+  const get = notifications.slice(getStart, postStart);
+  assert.doesNotMatch(get, /syncActionableNotifications|INSERT|UPDATE|CREATE\s+(?:TABLE|INDEX)/i);
+  assert.match(get, /FROM user_notifications WHERE user_id = \?/);
+  assert.match(get, /\.bind\(user\.id\)\.all\(\)/);
   assert.match(notifications, /return Response\.json\(\{ notifications: notifications\.results \}\)/);
 });
 
