@@ -26813,6 +26813,8 @@ export default function Home() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [navigationNotice, setNavigationNotice] = useState("");
   const navigationNoticeTimer = useRef<number | null>(null);
+  const pollRefreshInFlight = useRef<Promise<void> | null>(null);
+  const lastPollRefreshStartedAt = useRef(0);
   const { hasUnsavedFormChanges, discardUnsavedFormChanges } =
     useUnsavedFormChanges();
   const {
@@ -27282,43 +27284,103 @@ export default function Home() {
     if (!loggedIn || !currentUser || currentUser.mustChangePin) return;
     const refreshVisibleData = () => {
       if (document.visibilityState !== "visible") return;
-      void refreshNotifications();
+      const now = Date.now();
       if (
-        [
-          "dashboard",
-          "ppc",
-          "material-needs",
-          "plan",
-          "work-orders",
-          "production-dossier",
-        ].includes(view)
-      ) {
-        void Promise.all([
-          refreshPlans(),
-          refreshProductionOrders(),
-          refreshWorkflowRecords(),
-          refreshWarehouses(),
-          refreshCatalog(),
-        ]);
-      } else if (view === "bom") {
-        void Promise.all([refreshCatalog(), refreshWarehouses()]);
-      } else if (
-        [
-          "warehouse",
-          "purchase",
-          "transfer",
-          "packaging",
-          "sterile-dispatch",
-        ].includes(view)
-      ) {
-        void Promise.all([
-          refreshWarehouses(),
-          refreshPurchaseRequests(),
-          refreshWarehouseTransfers(),
-          refreshPackaging(),
-          refreshSterileDispatches(),
-        ]);
-      }
+        pollRefreshInFlight.current ||
+        now - lastPollRefreshStartedAt.current < 1000
+      )
+        return;
+
+      const request = (async () => {
+        switch (view) {
+          case "dashboard":
+            await Promise.all([
+              refreshRecords(),
+              refreshPlans(),
+              refreshWarehouses(),
+              refreshWarehouseTransfers(),
+            ]);
+            break;
+          case "ppc":
+            await Promise.all([
+              refreshPlans(),
+              refreshProductionOrders(),
+              refreshInjectionWeeklyPlans(),
+              refreshWorkflowRecords(),
+              refreshCatalog(),
+              refreshWarehouses(),
+            ]);
+            break;
+          case "material-needs":
+            await Promise.all([
+              refreshPlans(),
+              refreshCatalog(),
+              refreshWarehouses(),
+            ]);
+            break;
+          case "plan":
+            await Promise.all([refreshPlans(), refreshCatalog()]);
+            break;
+          case "work-orders":
+            await Promise.all([
+              refreshPlans(),
+              refreshProductionOrders(),
+              refreshCatalog(),
+            ]);
+            break;
+          case "production-dossier":
+            await Promise.all([
+              refreshPlans(),
+              refreshProductionOrders(),
+              refreshWorkflowRecords(),
+              refreshCleanroomRequests(),
+              refreshQualityReleases(),
+              refreshPackaging(),
+              refreshSterileDispatches(),
+              refreshCatalog(),
+            ]);
+            break;
+          case "bom":
+            await Promise.all([refreshCatalog(), refreshWarehouses()]);
+            break;
+          case "warehouse":
+            await refreshWarehouses();
+            break;
+          case "purchase":
+            await Promise.all([
+              refreshPurchaseRequests(),
+              refreshWarehouses(),
+            ]);
+            break;
+          case "transfer":
+            await Promise.all([
+              refreshWarehouseTransfers(),
+              refreshQualityReleases(),
+              refreshWarehouses(),
+            ]);
+            break;
+          case "packaging":
+            await Promise.all([
+              refreshPackaging(),
+              refreshWarehouses(),
+            ]);
+            break;
+          case "sterile-dispatch":
+            await refreshSterileDispatches();
+            break;
+          case "injection-plan":
+            await refreshInjectionWeeklyPlans();
+            break;
+        }
+      })().catch((error) => {
+        console.warn("ACTIVE_VIEW_REFRESH_FAILED", error);
+      });
+      lastPollRefreshStartedAt.current = now;
+      pollRefreshInFlight.current = request;
+      void request.finally(() => {
+        if (pollRefreshInFlight.current === request)
+          pollRefreshInFlight.current = null;
+      });
     };
     const timer = window.setInterval(refreshVisibleData, 30000);
     window.addEventListener("focus", refreshVisibleData);
@@ -27332,12 +27394,14 @@ export default function Home() {
     currentUser,
     loggedIn,
     refreshCatalog,
+    refreshCleanroomRequests,
     refreshInjectionWeeklyPlans,
-    refreshNotifications,
     refreshPackaging,
     refreshPlans,
     refreshProductionOrders,
     refreshPurchaseRequests,
+    refreshQualityReleases,
+    refreshRecords,
     refreshSterileDispatches,
     refreshWarehouseTransfers,
     refreshWarehouses,
@@ -27603,6 +27667,7 @@ export default function Home() {
       >
         <LazyChatView
           key={chatSection}
+          active={activeView === "chat"}
           currentUser={currentUser}
           users={users}
           initialMode={chatSection}

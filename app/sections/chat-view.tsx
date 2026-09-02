@@ -108,7 +108,7 @@ function useActionDialog() {
   return { openDialog, dialogNode };
 }
 
-export default function ChatView({ currentUser, users, initialMode }: { currentUser: FactoryUser; users: FactoryUser[]; initialMode: ChatMode }) {
+export default function ChatView({ active, currentUser, users, initialMode }: { active: boolean; currentUser: FactoryUser; users: FactoryUser[]; initialMode: ChatMode }) {
   const { openDialog, dialogNode } = useActionDialog();
   const [mode, setMode] = useState<ChatMode>(initialMode);
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
@@ -205,11 +205,38 @@ export default function ChatView({ currentUser, users, initialMode }: { currentU
     if (!conversations.some((item) => item.id === selectedId && item.type === mode)) setSelectedId(first?.id || "");
   }, [conversations, mode, selectedId]);
   useEffect(() => {
-    if (!selectedId) { setMessages([]); return; }
-    void loadMessages(selectedId);
-    const timer = window.setInterval(() => void loadMessages(selectedId, true), 5000);
-    return () => window.clearInterval(timer);
-  }, [loadMessages, selectedId]);
+    if (!active || !selectedId) { setMessages([]); return; }
+    let timer: number | undefined;
+    let pollInFlight: Promise<void> | null = null;
+    const stopPolling = () => {
+      if (timer !== undefined) window.clearInterval(timer);
+      timer = undefined;
+    };
+    const poll = (quiet: boolean) => {
+      if (document.visibilityState !== "visible" || pollInFlight) return;
+      const request = loadMessages(selectedId, quiet);
+      pollInFlight = request;
+      void request.finally(() => {
+        if (pollInFlight === request) pollInFlight = null;
+      });
+    };
+    const startPolling = () => {
+      stopPolling();
+      if (document.visibilityState !== "visible") return;
+      poll(false);
+      timer = window.setInterval(() => poll(true), 5000);
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") startPolling();
+      else stopPolling();
+    };
+    startPolling();
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      stopPolling();
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [active, loadMessages, selectedId]);
   useEffect(() => {
     const handleEnter = (event: KeyboardEvent) => {
       const target = event.target as HTMLTextAreaElement | null;

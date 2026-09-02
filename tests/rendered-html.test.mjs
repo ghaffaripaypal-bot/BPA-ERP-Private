@@ -789,14 +789,14 @@ test("starts locally on Windows and keeps production compatibility settings isol
   assert.match(page, /<h1>برنامه اجرایی تولید<\/h1>/);
 });
 
-test("keeps the notification center available during a fresh local schema startup", async () => {
+test("keeps notifications GET read-only and scoped to the signed-in user", async () => {
   const notifications = await readFile(new URL("../app/api/notifications/route.ts", import.meta.url), "utf8");
-  assert.match(notifications, /try \{\s*await syncActionableNotifications/);
-  assert.match(notifications, /Actionable notification sync was skipped/);
-  assert.match(notifications, /sqlite_master WHERE type = 'table'/);
-  assert.match(notifications, /hasPurchases/);
-  assert.match(notifications, /hasTransfers/);
-  assert.match(notifications, /return Response\.json\(\{ notifications: notifications\.results \}\)/);
+  const getRoute = notifications.slice(notifications.indexOf("export async function GET"), notifications.indexOf("export async function POST"));
+  assert.match(getRoute, /const d1 = getD1\(\)/);
+  assert.match(getRoute, /FROM user_notifications WHERE user_id = \?/);
+  assert.match(getRoute, /\.bind\(user\.id\)\.all\(\)/);
+  assert.doesNotMatch(getRoute, /ensureSchema|syncActionableNotifications|INSERT|UPDATE|CREATE TABLE|CREATE INDEX/);
+  assert.match(getRoute, /return Response\.json\(\{ notifications: notifications\.results \}\)/);
 });
 
 test("lets several users hold and manage independent access to one warehouse", async () => {

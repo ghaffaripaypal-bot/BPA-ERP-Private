@@ -1,5 +1,9 @@
 export type BackupBindings = { DB: D1Database; BPA_FILES?: R2Bucket };
 
+// Emergency D1 read hotfix: retain the cron and backup implementation, but do
+// not allow the scheduled full-table export to consume the daily read budget.
+export const AUTOMATIC_D1_BACKUP_ENABLED = false;
+
 export type BackupSnapshot = {
   system: "BPA ERP";
   format: "bpa-backup-v1";
@@ -118,6 +122,10 @@ async function ensureBackupHistory(d1: D1Database) {
 }
 
 export async function runDailyBackup(bindings: BackupBindings) {
+  if (!AUTOMATIC_D1_BACKUP_ENABLED) {
+    console.warn("DAILY_BACKUP_TEMPORARILY_DISABLED");
+    return { skipped: true as const, reason: "emergency-d1-read-hotfix" };
+  }
   await ensureBackupHistory(bindings.DB);
   const snapshot = await createBackupSnapshot(bindings.DB, "سامانه خودکار");
   const key = await storeBackup(bindings.BPA_FILES, snapshot, "daily");
