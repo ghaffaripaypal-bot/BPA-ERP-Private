@@ -16445,6 +16445,66 @@ function PurchaseView({
     historyLabels[entry.action] || "ثبت گردش";
   const historyDetail = (entry: PurchaseHistory) =>
     entry.action === "edit" && entry.comment ? entry.comment : "—";
+  // Older requests can predate purchase_request_history. Preserve their
+  // already-recorded lifecycle fields in the visible timeline so the archive
+  // remains useful after an upgrade.
+  const displayedHistory = history.length
+    ? history
+    : allRequests.flatMap((request) => {
+        const entries: PurchaseHistory[] = [
+          {
+            id: `legacy-${request.id}-create`,
+            purchaseRequestId: request.id,
+            requestNo: request.requestNo,
+            action: "create",
+            comment: "ثبت درخواست خرید",
+            beforeData: "{}",
+            afterData: "{}",
+            createdByName: request.requestedByName,
+            createdAt: request.createdAt,
+          },
+        ];
+        if (request.approvedAt) {
+          entries.push({
+            id: `legacy-${request.id}-approve`,
+            purchaseRequestId: request.id,
+            requestNo: request.requestNo,
+            action: request.status === "rejected" ? "reject" : "approve",
+            comment: request.approvalComment || "",
+            beforeData: "{}",
+            afterData: "{}",
+            createdByName: request.approvedByName || "مدیر تولید",
+            createdAt: request.approvedAt,
+          });
+        }
+        if (request.purchasedAt) {
+          entries.push({
+            id: `legacy-${request.id}-purchased`,
+            purchaseRequestId: request.id,
+            requestNo: request.requestNo,
+            action: "mark-purchased",
+            comment: "ثبت انجام خرید",
+            beforeData: "{}",
+            afterData: "{}",
+            createdByName: request.buyerName || "مسئول خرید",
+            createdAt: request.purchasedAt,
+          });
+        }
+        if (request.receivedAt) {
+          entries.push({
+            id: `legacy-${request.id}-received`,
+            purchaseRequestId: request.id,
+            requestNo: request.requestNo,
+            action: "mark-received",
+            comment: "تحویل به انبار",
+            beforeData: "{}",
+            afterData: "{}",
+            createdByName: "انباردار",
+            createdAt: request.receivedAt,
+          });
+        }
+        return entries;
+      });
   const historyPanel = (
     <>
       <article className="panel table-panel archive-panel purchase-archive">
@@ -16544,8 +16604,8 @@ function PurchaseView({
               </tr>
             </thead>
             <tbody>
-              {history.length ? (
-                [...history]
+              {displayedHistory.length ? (
+                [...displayedHistory]
                   .sort(
                     (left, right) =>
                       left.createdAt.localeCompare(right.createdAt) ||
@@ -16964,7 +17024,7 @@ function PurchaseView({
           </div>
           <div className="purchase-history-list">
             <h4>تاریخچه کامل درخواست</h4>
-            {history
+            {displayedHistory
               .filter((entry) => entry.purchaseRequestId === detailRequest.id)
               .map((entry) => (
                 <div key={entry.id}>
@@ -28122,6 +28182,12 @@ export default function Home() {
     );
     return true;
   };
+  const openPurchaseRequest = async () => {
+    // Set the destination tab before the async navigation so the newly mounted
+    // PurchaseView cannot lose the user's requested form state during loading.
+    setPurchaseSection("new");
+    await navigateTo("purchase");
+  };
   const unreadNotifications = userNotifications.filter(
     (notification) => !notification.isRead,
   );
@@ -28326,12 +28392,7 @@ export default function Home() {
           canCreatePurchase={
             userCan(currentUser, "purchase", "record")
           }
-          onOpenPurchase={() => {
-            void (async () => {
-              if (!(await navigateTo("purchase"))) return;
-              setPurchaseSection("new");
-            })();
-          }}
+          onOpenPurchase={() => void openPurchaseRequest()}
       />
     ),
     warehouse: (
