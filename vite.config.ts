@@ -51,7 +51,10 @@ export default defineConfig(async ({ command }) => {
       ? { watch: { useFsEvents: false, usePolling: true } }
       : undefined,
     plugins: [
-      vinext(),
+      // The ERP shell is entirely client-driven. Pre-render it once at build
+      // time so document navigations are served by Cloudflare Assets instead
+      // of spending Worker CPU on an identical SSR shell for every view.
+      vinext({ prerender: { routes: "*" } }),
       sites(),
       cloudflare({
         viteEnvironment: { name: "rsc", childEnvironments: ["ssr"] },

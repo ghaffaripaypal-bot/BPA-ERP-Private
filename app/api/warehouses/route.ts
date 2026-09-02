@@ -1,4 +1,5 @@
 import { getD1 } from "../../../db";
+import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { writeAudit } from "../../../db/audit";
 import { AuthUser, isProductionManager, requireSessionUser } from "../../../db/auth";
 
@@ -189,7 +190,7 @@ async function readData(d1: D1Database, user?: AuthUser) {
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    const d1 = await ensureSchema();
+    const d1 = getRuntimeD1();
     const url = new URL(request.url);
     const catalogItemId = url.searchParams.get("catalogItemId") || "";
     const warehouseId = url.searchParams.get("warehouseId") || "";

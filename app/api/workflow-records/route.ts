@@ -1,4 +1,5 @@
 import { getD1 } from "../../../db";
+import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { isProductionManager, requireRolePermission, requireSessionUser, roleAllowsWorkflow } from "../../../db/auth";
 import {
   canonicalizeProductionInspections,
@@ -248,7 +249,7 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     await requireRolePermission(user, "forms", "view");
-    const d1 = await ensureSchema();
+    const d1 = getRuntimeD1();
     const [records, wasteRows, inspections, parameterResults, personnel, criteriaTemplates, criteriaItems] = await Promise.all([
       d1.prepare(`${selectFields} ORDER BY created_at DESC LIMIT 200`).all<Record<string, unknown>>(),
       d1.prepare(`SELECT id, workflow_record_id as workflowRecordId, sort_order as sortOrder,
