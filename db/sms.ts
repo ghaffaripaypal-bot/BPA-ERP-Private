@@ -44,11 +44,11 @@ function workflowPattern(settings: SmsSettings, event: string) {
   return "";
 }
 
-async function sendIpPanelPattern(settings: SmsSettings, mobile: string, message: string, patternCode: string) {
+async function sendIpPanelPattern(settings: SmsSettings, mobile: string, message: string, patternCode: string, patternParameters: PatternParameters = {}) {
   if (!settings.IP_PANEL_API_TOKEN || !settings.IP_PANEL_SENDER || !patternCode) return { sent: false, reason: "pattern_not_configured", provider: "ippanel_pattern" };
   const sender = e164Iran(settings.IP_PANEL_SENDER);
   const receiver = e164Iran(mobile);
-  const params = { code: message };
+  const params = normalizePatternParameters(message, patternParameters);
   const edgeBody = JSON.stringify({ sending_type: "pattern", from_number: sender, code: patternCode, recipients: [receiver], params });
   const attempts = [
     { provider: "ippanel_edge", endpoint: "https://edge.ippanel.com/v1/api/send", headers: { "Content-Type": "application/json", Authorization: settings.IP_PANEL_API_TOKEN }, body: edgeBody },
@@ -115,7 +115,7 @@ export async function sendWorkflowSms(mobile: string, message: string, event: st
     if (settings.SMS_RELAY_URL && settings.SMS_RELAY_SECRET) {
       return sendWorkflowThroughIranRelay(settings, mobile, patternValue || message, event, patternCode, patternParameters);
     }
-    return sendIpPanelPattern(settings, mobile, patternValue || message, patternCode);
+    return sendIpPanelPattern(settings, mobile, patternValue || message, patternCode, patternParameters);
   }
   if (!settings.SMS_RELAY_URL || !settings.SMS_RELAY_SECRET) return sendIpPanelWebservice(settings, mobile, message);
   const timestamp = Math.floor(Date.now() / 1000).toString();
