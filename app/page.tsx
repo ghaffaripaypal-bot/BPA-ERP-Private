@@ -16783,6 +16783,26 @@ function PurchaseView({
           </p>
         </div>
         <div className="row-actions">
+          {canApprovePurchase && (
+            <>
+              <button
+                type="button"
+                className="secondary"
+                disabled={smsTesting}
+                onClick={() => void testPurchaseSms("manager")}
+              >
+                {smsTesting ? "در حال ارسال…" : "تست پیامک زمانی"}
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                disabled={smsTesting}
+                onClick={() => void testPurchaseSms("buyer")}
+              >
+                {smsTesting ? "در حال ارسال…" : "تست پیامک سقاییان"}
+              </button>
+            </>
+          )}
           {isRequester && (
             <button type="button" className="primary" onClick={openNewRequest}>
               ＋ درخواست خرید جدید
