@@ -66,7 +66,7 @@ async function canonicalBomLine(d1: D1Database, payload: Record<string, unknown>
   const item = await d1.prepare("SELECT id, code, name, base_unit as baseUnit FROM inventory_catalog WHERE id = ? AND is_active = 1 LIMIT 1")
     .bind(catalogItemId).first<CanonicalCatalogItem>();
   if (!item) throw new Error("کالای مرکزی انتخاب‌شده معتبر یا فعال نیست.");
-  return { catalogItemId: item.id, itemName: item.name, itemCode: item.code, unit: enteredUnit || item.baseUnit || "عدد" };
+  return { catalogItemId: item.id, itemName: item.name, itemCode: item.code, unit: item.baseUnit || "عدد" };
 }
 
 async function assertNoDuplicateBomLine(d1: D1Database, params: { bomRevisionId: string; section: string; catalogItemId: string; itemName: string; exceptId?: string }) {

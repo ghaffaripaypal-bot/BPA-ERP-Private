@@ -5930,7 +5930,9 @@ function parseBomQuantity(value: string) {
   return number ? Number(number[0]) || 0 : 0;
 }
 
-function bomLineUnit(line: BomLine) {
+function bomLineUnit(line: BomLine, catalogItems: InventoryCatalogItem[] = []) {
+  const linked = catalogItems.find((item) => item.id === line.catalogItemId);
+  if (linked?.baseUnit?.trim()) return linked.baseUnit.trim();
   if (line.unit?.trim()) return line.unit.trim();
   const quantity = line.quantity || "";
   if (/گرم|g\b/i.test(quantity)) return "گرم";
@@ -6009,7 +6011,7 @@ function calculateMaterialNeeds(
     )) {
       const perUnit = parseBomQuantity(line.quantity);
       if (!perUnit) continue;
-      const unit = bomLineUnit(line);
+      const unit = bomLineUnit(line, catalogItems);
       const catalogItemId = line.catalogItemId?.trim() || "";
       const key = catalogItemId
         ? `catalog-${catalogItemId}-${normalizeMaterialKey(unit)}`
@@ -7532,7 +7534,6 @@ function LegacyBomView({
         itemName: form.get("itemName"),
         itemCode: form.get("itemCode"),
         quantity: form.get("quantity"),
-        unit: form.get("unit"),
       });
       setNotice("قلم به نسخه فعال BOM اضافه شد.");
       formElement.reset();
@@ -7892,6 +7893,7 @@ function BomView({
   >({});
   const [catalogPickerLineId, setCatalogPickerLineId] = useState("");
   const [catalogPickerQuery, setCatalogPickerQuery] = useState("");
+  const [addLineCatalogItemId, setAddLineCatalogItemId] = useState("");
   const isManager =
     userCan(currentUser, "bom", "record") ||
     userCan(currentUser, "bom", "edit");
@@ -8142,6 +8144,7 @@ function BomView({
       });
       setNotice("قلم به BOM فعال اضافه شد.");
       formElement.reset();
+      setAddLineCatalogItemId("");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "ثبت قلم انجام نشد.");
     }
@@ -8166,7 +8169,9 @@ function BomView({
           value: line.quantity,
           required: true,
         },
-        { name: "unit", label: "واحد", value: line.unit, required: true },
+        ...(linkedCatalogItem
+          ? []
+          : [{ name: "unit", label: "واحد", value: line.unit, required: true }]),
       ],
     });
     if (!values?.itemName.trim()) return;
@@ -8179,7 +8184,7 @@ function BomView({
         itemCode: values.itemCode,
         catalogItemId: line.catalogItemId,
         quantity: values.quantity,
-        unit: values.unit,
+        unit: linkedCatalogItem?.baseUnit || values.unit,
       });
       setNotice("ردیف BOM ویرایش شد.");
     } catch (error) {
@@ -8215,7 +8220,7 @@ function BomView({
         itemCode: catalogItem?.code || line.itemCode,
         catalogItemId,
         quantity: line.quantity,
-        unit: line.unit || catalogItem?.baseUnit || "",
+        unit: catalogItem?.baseUnit || "",
         notes: line.notes,
       });
       setCatalogLinkDrafts((drafts) => {
@@ -8515,7 +8520,7 @@ function BomView({
                           )}
                         </td>
                         <td data-label="مقدار مصرف">
-                          {row.quantity} {row.unit}
+                          {row.quantity} {linked?.baseUnit || row.unit}
                         </td>
                         {isManager && (
                           <td data-label="عملیات">
@@ -8560,7 +8565,11 @@ function BomView({
               </label>
               <label>
                 کالای مرکزی / منبع
-                <select name="catalogItemId">
+                <select
+                  name="catalogItemId"
+                  value={addLineCatalogItemId}
+                  onChange={(event) => setAddLineCatalogItemId(event.target.value)}
+                >
                   <option value="">بدون اتصال مرکزی</option>
                   {catalogItems.map((item) => (
                     <option key={item.id} value={item.id}>
@@ -8586,7 +8595,13 @@ function BomView({
               </label>
               <label>
                 واحد
-                <select name="unit" required>
+                <select
+                  name="unit"
+                  required={!addLineCatalogItemId}
+                  disabled={Boolean(addLineCatalogItemId)}
+                  value={catalogItems.find((item) => item.id === addLineCatalogItemId)?.baseUnit || ""}
+                  onChange={() => undefined}
+                >
                   <option value="">انتخاب واحد</option>
                   {(unitDefinitions.length
                     ? unitDefinitions.map((row) => row.name)
