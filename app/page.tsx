@@ -43,7 +43,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.18";
+const APP_VERSION = "0.19.19";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -4638,7 +4638,7 @@ function ModuleForm({
               </p>
             </div>
           </div>
-          {returnRows.map((row, index) => (
+          {returnRows.length ? returnRows.map((row, index) => (
             <div className="defect-row detailed" key={index}>
               <select
                 value={row.part}
@@ -4703,7 +4703,7 @@ function ModuleForm({
                 type="button"
                 onClick={() =>
                   setReturnRows((all) =>
-                    all.length > 1 ? all.filter((_, i) => i !== index) : all,
+                    all.filter((_, i) => i !== index),
                   )
                 }
                 aria-label="حذف ردیف"
@@ -4711,7 +4711,9 @@ function ModuleForm({
                 ×
               </button>
             </div>
-          ))}
+          )) : (
+            <div className="form-hint">هنوز ردیف مرجوعی ثبت نشده است؛ برای افزودن ردیف روی دکمه زیر بزنید.</div>
+          )}
           <div
             className={`form-hint ${previousModuleReturn === previousModuleReturnDetailTotal ? "" : "form-error"}`}
           >
