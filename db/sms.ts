@@ -48,7 +48,8 @@ async function sendIpPanelPattern(settings: SmsSettings, mobile: string, message
   if (!settings.IP_PANEL_API_TOKEN || !settings.IP_PANEL_SENDER || !patternCode) return { sent: false, reason: "pattern_not_configured", provider: "ippanel_pattern" };
   const sender = e164Iran(settings.IP_PANEL_SENDER);
   const receiver = e164Iran(mobile);
-  const params = normalizePatternParameters(message, patternParameters);
+  const params = { code: message };
+  Object.assign(params, normalizePatternParameters(message, patternParameters));
   const edgeBody = JSON.stringify({ sending_type: "pattern", from_number: sender, code: patternCode, recipients: [receiver], params });
   const attempts = [
     { provider: "ippanel_edge", endpoint: "https://edge.ippanel.com/v1/api/send", headers: { "Content-Type": "application/json", Authorization: settings.IP_PANEL_API_TOKEN }, body: edgeBody },
