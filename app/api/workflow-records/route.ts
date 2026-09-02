@@ -320,7 +320,7 @@ export async function POST(request: Request) {
     const text = (key: string) => String(payload[key] ?? "").trim();
     const number = (key: string) => Math.max(0, Number(payload[key]) || 0);
     const integer = (key: string) => Math.trunc(number(key));
-    const d1 = await ensureSchema();
+    const d1 = getRuntimeD1();
 
     if (payload.action === "delete" || payload.action === "update") {
       return Response.json({ error: "فرم‌های عملیاتی پس از ثبت قابل ویرایش یا حذف نیستند. اصلاح بعدی به‌صورت یک ثبت اصلاحیِ دارای تاریخ و نام کاربر انجام می‌شود." }, { status: 403 });
@@ -691,6 +691,6 @@ export async function POST(request: Request) {
     return Response.json({ record: created }, { status: 201 });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
-    return Response.json({ error: error instanceof Error ? error.message : "خطا در ثبت فرم متصل" }, { status: 500 });
+    return Response.json({ error: runtimeSchemaErrorMessage(error, "خطا در ثبت فرم متصل") }, { status: 500 });
   }
 }

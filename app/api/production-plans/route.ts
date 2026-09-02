@@ -3,42 +3,6 @@ import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-sch
 import { canViewProductionData, isProductionPlanner, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { writeAudit } from "../../../db/audit";
 
-const createTableSql = `CREATE TABLE IF NOT EXISTS production_plans (
-  id TEXT PRIMARY KEY NOT NULL,
-  plan_code TEXT NOT NULL UNIQUE,
-  plan_batch_code TEXT NOT NULL DEFAULT '',
-  plan_month TEXT NOT NULL,
-  product_name TEXT NOT NULL,
-  bom_revision_id TEXT NOT NULL DEFAULT '',
-  bom_revision_no INTEGER NOT NULL DEFAULT 0,
-  target_count INTEGER NOT NULL,
-  start_date TEXT NOT NULL,
-  due_date TEXT NOT NULL,
-  lot_number TEXT NOT NULL DEFAULT '',
-  priority TEXT NOT NULL DEFAULT 'normal',
-  status TEXT NOT NULL DEFAULT 'active',
-  notes TEXT NOT NULL DEFAULT '',
-  created_by_user_id TEXT NOT NULL,
-  created_by_name TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-)`;
-
-const createDateIndexSql = `CREATE INDEX IF NOT EXISTS idx_production_plans_created_at
-ON production_plans(created_at DESC)`;
-
-async function ensureSchema() {
-  const d1 = getD1();
-  await d1.batch([
-    d1.prepare(createTableSql),
-    d1.prepare(createDateIndexSql),
-  ]);
-  const columns = await d1.prepare("PRAGMA table_info(production_plans)").all<{ name: string }>();
-  if (!columns.results.some((column) => column.name === "plan_batch_code")) {
-    await d1.prepare("ALTER TABLE production_plans ADD COLUMN plan_batch_code TEXT NOT NULL DEFAULT ''").run();
-  }
-  return d1;
-}
-
 const selectFields = `SELECT id, plan_code as planCode, plan_batch_code as planBatchCode, plan_month as planMonth,
   product_name as productName, bom_revision_id as bomRevisionId, bom_revision_no as bomRevisionNo, target_count as targetCount, start_date as startDate,
   due_date as dueDate, lot_number as lotNumber, priority, status, notes,
@@ -108,7 +72,7 @@ export async function POST(request: Request) {
     await requireRolePermission(user, "plan", action === "update" || action === "close" ? "edit" : "record");
     if (!isProductionPlanner(user)) return Response.json({ error: "ثبت و ویرایش برنامه تولید فقط برای مدیر تولید یا مسئول برنامه‌ریزی فعال است." }, { status: 403 });
     const text = (key: string) => String(payload[key] ?? "").trim();
-    const d1 = await ensureSchema();
+    const d1 = getRuntimeD1();
 
     if (payload.action === "close") {
       const planId = text("planId");
@@ -203,7 +167,7 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json(
-      { error: error instanceof Error ? error.message : "خطا در ثبت برنامه تولید" },
+      { error: runtimeSchemaErrorMessage(error, "خطا در ثبت برنامه تولید") },
       { status: 500 },
     );
   }

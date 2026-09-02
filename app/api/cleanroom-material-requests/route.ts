@@ -1,5 +1,6 @@
 import { getD1 } from "../../../db";
 import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { parseBomQuantity } from "../../lib/bom-quantity.mjs";
 
 type RequestLineInput = { bomLineId?: unknown; requestedQty?: unknown };
 type FulfillmentInput = { lineId?: unknown; inventoryItemId?: unknown; quantity?: unknown };
@@ -155,8 +156,25 @@ export async function POST(request: Request) {
       const bomLines = await d1.prepare(`SELECT id, section, item_name as itemName, item_code as itemCode,
         quantity, unit FROM bom_lines WHERE bom_revision_id = ?`).bind(order.bomRevisionId).all<{ id: string; section: string; itemName: string; itemCode: string; quantity: string; unit: string }>();
       const bomById = new Map(bomLines.results.map((line) => [line.id, line]));
-      const selected = inputLines.map((line) => ({ source: bomById.get(String(line.bomLineId || "")), requestedQty: positiveNumber(line.requestedQty) })).filter((line) => line.source && line.requestedQty > 0) as Array<{ source: { id: string; section: string; itemName: string; itemCode: string; quantity: string; unit: string }; requestedQty: number }>;
+      const selected = inputLines.map((line) => {
+        const source = bomById.get(String(line.bomLineId || ""));
+        return {
+          source,
+          requestedQty: positiveNumber(line.requestedQty),
+          parsedBomQuantity: source ? parseBomQuantity(source.quantity, source.unit) : null,
+        };
+      }).filter((line) => line.source && line.requestedQty > 0) as Array<{
+        source: { id: string; section: string; itemName: string; itemCode: string; quantity: string; unit: string };
+        requestedQty: number;
+        parsedBomQuantity: ReturnType<typeof parseBomQuantity>;
+      }>;
       if (!selected.length) return Response.json({ error: "اقلام انتخاب‌شده با BOM این دستور مطابقت ندارند." }, { status: 400 });
+      const invalidBomLine = selected.find((line) => !line.parsedBomQuantity.ok || line.parsedBomQuantity.value <= 0);
+      if (invalidBomLine) return Response.json({
+        error: !invalidBomLine.parsedBomQuantity.ok
+          ? `${invalidBomLine.source.itemCode || invalidBomLine.source.itemName}: ${invalidBomLine.parsedBomQuantity.error}`
+          : `${invalidBomLine.source.itemCode || invalidBomLine.source.itemName}: مقدار مصرف BOM باید بزرگ‌تر از صفر باشد.`,
+      }, { status: 409 });
       const id = `CRQ-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
       const requestNo = `CR-${String(Date.now()).slice(-9)}`;
       const statements: D1PreparedStatement[] = [
@@ -182,7 +200,9 @@ export async function POST(request: Request) {
         statements.push(d1.prepare(`INSERT INTO cleanroom_material_request_lines (id, request_id, bom_line_id,
           section, item_name, item_code, unit, per_product_qty, requested_qty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
           .bind(lineId, id, line.source.id, line.source.section, line.source.itemName,
-            line.source.itemCode, line.source.unit || "عدد", positiveNumber(line.source.quantity), line.requestedQty));
+            line.source.itemCode, line.source.unit || "عدد",
+            line.parsedBomQuantity.ok ? line.parsedBomQuantity.value : Number.NaN,
+            line.requestedQty));
         statements.push(d1.prepare(`INSERT INTO stock_reservations (id, warehouse_id, catalog_item_id, item_name, source_type,
           source_id, source_line_id, quantity, needed_date, created_by_user_id, created_by_name)
           VALUES (?, ?, ?, ?, 'cleanroom_request', ?, ?, ?, ?, ?, ?)`)

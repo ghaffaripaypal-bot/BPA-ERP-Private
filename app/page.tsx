@@ -26,6 +26,10 @@ import {
   shouldUseSelectSearch,
 } from "./lib/select-search.mjs";
 import {
+  formatBomQuantity,
+  parseBomQuantity,
+} from "./lib/bom-quantity.mjs";
+import {
   extractAttendanceBlockIdentity,
   isDailyLeaveStatus,
 } from "./lib/personnel-identity.mjs";
@@ -42,6 +46,11 @@ import type {
   ProductionInspectionRow,
   ProductionWasteRow,
 } from "./lib/production-inspection";
+import {
+  canonicalDecimalValue,
+  sanitizeDecimalInput,
+  validateDecimalInput,
+} from "./lib/numeric-input.mjs";
 
 const APP_VERSION = "0.19.15";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
@@ -155,7 +164,7 @@ type ActionDialogField = {
   value?: string | number;
   placeholder?: string;
   required?: boolean;
-  type?: "text" | "number" | "textarea";
+  type?: "text" | "integer" | "decimal" | "textarea";
   min?: number;
   step?: number;
   hint?: string;
@@ -244,8 +253,17 @@ function ActionDialog({
                     placeholder={field.placeholder}
                     required={field.required}
                   />
-                ) : field.type === "number" ? (
+                ) : field.type === "integer" ? (
                   <IntegerInput
+                    name={field.name}
+                    defaultValue={field.value}
+                    placeholder={field.placeholder}
+                    required={field.required}
+                    min={field.min}
+                    step={field.step}
+                  />
+                ) : field.type === "decimal" ? (
+                  <DecimalInput
                     name={field.name}
                     defaultValue={field.value}
                     placeholder={field.placeholder}
@@ -1035,6 +1053,7 @@ type ConsumptionVarianceRow = {
   itemCode: string;
   bomQuantity: string;
   unit: string;
+  quantityError: string;
   perUnitQty: number;
   basisQty: number;
   standardQty: number;
@@ -2308,6 +2327,77 @@ function IntegerInput({
       {name && (
         <input type="hidden" name={name} value={digits === "" ? "" : numeric} />
       )}
+    </>
+  );
+}
+
+type DecimalInputProps = Omit<
+  InputHTMLAttributes<HTMLInputElement>,
+  "type" | "value" | "defaultValue" | "onChange" | "min" | "step"
+> & {
+  value?: number | string;
+  defaultValue?: number | string;
+  min?: number;
+  step?: number;
+  onValueChange?: (value: string) => void;
+};
+
+function DecimalInput({
+  name,
+  value,
+  defaultValue,
+  min,
+  step,
+  required = false,
+  onValueChange,
+  ...rest
+}: DecimalInputProps) {
+  const controlled = value !== undefined;
+  const [internal, setInternal] = useState(
+    sanitizeDecimalInput(defaultValue ?? ""),
+  );
+  const raw = controlled ? sanitizeDecimalInput(value ?? "") : internal;
+  const validation = validateDecimalInput(raw, { min, step });
+  const canonical = raw === "" ? "" : canonicalDecimalValue(raw);
+  const validationMessage =
+    raw === "" && !required
+      ? ""
+      : validation.valid
+        ? ""
+        : validation.reason === "min"
+          ? `مقدار باید حداقل ${min} باشد.`
+          : validation.reason === "step"
+            ? `مقدار باید با گام ${step} وارد شود.`
+            : "مقدار اعشاری معتبر وارد کنید.";
+  return (
+    <>
+      <input
+        {...rest}
+        type="text"
+        inputMode="decimal"
+        value={raw}
+        required={required}
+        aria-invalid={Boolean(validationMessage)}
+        onChange={(event) => {
+          const next = sanitizeDecimalInput(event.target.value);
+          const nextValidation = validateDecimalInput(next, { min, step });
+          event.currentTarget.setCustomValidity(
+            next === "" && !required
+              ? ""
+              : nextValidation.valid
+                ? ""
+                : nextValidation.reason === "min"
+                  ? `مقدار باید حداقل ${min} باشد.`
+                  : nextValidation.reason === "step"
+                    ? `مقدار باید با گام ${step} وارد شود.`
+                    : "مقدار اعشاری معتبر وارد کنید.",
+          );
+          if (!controlled) setInternal(next);
+          onValueChange?.(canonicalDecimalValue(next));
+        }}
+        onInvalid={(event) => event.currentTarget.setCustomValidity(validationMessage)}
+      />
+      {name && <input type="hidden" name={name} value={canonical} />}
     </>
   );
 }
@@ -4100,7 +4190,7 @@ function ModuleForm({
   const moduleProducts = products.filter((product) =>
     Boolean(product.isActive),
   );
-  const [productName, setProductName] = useState(moduleProducts[0]?.name || "");
+  const [productName, setProductName] = useState("");
   const [module, setModule] = useState("");
   const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
   const [shifts, setShifts] = useState<WorkShift[]>([]);
@@ -4197,16 +4287,14 @@ function ModuleForm({
 
   useEffect(() => {
     if (
-      moduleProducts.length &&
+      productName &&
       !moduleProducts.some((product) => product.name === productName)
     )
-      setProductName(moduleProducts[0].name);
+      setProductName("");
   }, [moduleProducts, productName]);
 
   useEffect(() => {
-    if (moduleOptions.length && !moduleOptions.includes(module))
-      setModule(moduleOptions[0]);
-    if (!moduleOptions.length && module) setModule("");
+    if (module && !moduleOptions.includes(module)) setModule("");
   }, [module, moduleOptions]);
 
   useEffect(() => {
@@ -4968,7 +5056,7 @@ function ProductionPlan({
       setPlanLines([
         {
           key: `line-${++planLineSequence.current}`,
-          productId: activeProducts[0]?.id || "",
+          productId: "",
           targetCount: "",
           priority: "normal",
         },
@@ -4996,7 +5084,7 @@ function ProductionPlan({
         {
           name: "targetCount",
           label: "تعداد هدف جدید",
-          type: "number",
+          type: "integer",
           min: 1,
           value: plan.targetCount,
           required: true,
@@ -5584,20 +5672,24 @@ function ProductionOrdersView({
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   const activePlans = plans.filter((plan) => plan.status === "active");
-  const [selectedPlanId, setSelectedPlanId] = useState(
-    activePlans[0]?.id || "",
-  );
+  const [selectedPlanId, setSelectedPlanId] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const selectedPlan =
-    activePlans.find((plan) => plan.id === selectedPlanId) || activePlans[0];
+  const selectedPlan = activePlans.find(
+    (plan) => plan.id === selectedPlanId,
+  );
   const selectedProduct = catalogProductForPlan(
     products,
     selectedPlan?.productName || "",
   );
   const matchingRevisions = revisions
-    .filter((revision) => revision.productId === selectedProduct?.id)
+    .filter(
+      (revision) =>
+        revision.productId === selectedProduct?.id &&
+        revision.status === "active" &&
+        lines.some((line) => line.bomRevisionId === revision.id),
+    )
     .sort((a, b) => b.revisionNo - a.revisionNo);
   const canCreate =
     /مدیر تولید|برنامه.?ریزی/.test(currentUser.roleTitle) &&
@@ -5717,6 +5809,13 @@ function ProductionOrdersView({
               </p>
             </div>
           </div>
+          {selectedPlan && !matchingRevisions.length && (
+            <div className="form-error">
+              برای محصول «{selectedPlan.productName}» BOM فعال و دارای ردیف
+              وجود ندارد؛ ادامه برنامه‌ریزی و صدور دستور متوقف شد. {" "}
+              <a href="?view=bom">تکمیل BOM</a>
+            </div>
+          )}
           <div className="fields three">
             <label>
               محصول از برنامه ماهانه
@@ -5916,29 +6015,32 @@ function ProductionOrdersView({
   );
 }
 
-function parseBomQuantity(value: string) {
-  const normalized = value
-    .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
-    .replace(/[٫,]/g, ".")
-    .trim();
-  // مقدارهای BOM معمولاً همراه واحد ثبت شده‌اند: «۸ عدد»، «۴۸٫۳۱ گرم» یا «۱/۷۲».
-  // Number("۸ عدد") صفر می‌شد و باعث می‌شد MRP فقط چند ردیف کسری را ببیند.
-  const fraction = normalized.match(/(-?\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/);
-  if (fraction)
-    return Number(fraction[2]) ? Number(fraction[1]) / Number(fraction[2]) : 0;
-  const number = normalized.match(/-?\d+(?:\.\d+)?/);
-  return number ? Number(number[0]) || 0 : 0;
+function centralBomUnit(
+  line: BomLine,
+  catalogItems: InventoryCatalogItem[] = [],
+) {
+  const linked = catalogItems.find((item) => item.id === line.catalogItemId);
+  return linked?.baseUnit?.trim() || line.unit?.trim() || "";
 }
 
-function bomLineUnit(line: BomLine) {
-  if (line.unit?.trim()) return line.unit.trim();
-  const quantity = line.quantity || "";
-  if (/گرم|g\b/i.test(quantity)) return "گرم";
-  if (/کیلو|kg\b/i.test(quantity)) return "کیلوگرم";
-  if (/رول/i.test(quantity)) return "رول";
-  if (/بسته/i.test(quantity)) return "بسته";
-  if (/cc|سی\s*سی/i.test(quantity)) return "cc";
-  return "عدد";
+function BomQuantityValue({
+  line,
+  catalogItems = [],
+}: {
+  line: BomLine;
+  catalogItems?: InventoryCatalogItem[];
+}) {
+  const formatted = formatBomQuantity(
+    line.quantity,
+    centralBomUnit(line, catalogItems),
+  );
+  if (!formatted.ok)
+    return (
+      <span className="status danger" title={formatted.error}>
+        خطای مقدار BOM
+      </span>
+    );
+  return <>{formatted.display}</>;
 }
 
 function normalizeMaterialKey(value: string) {
@@ -5982,6 +6084,8 @@ function calculateMaterialNeeds(
   items: InventoryItem[],
   catalogItems: InventoryCatalogItem[] = [],
 ) {
+  const errors: string[] = [];
+  const plansWithoutBom: ProductionPlanRecord[] = [];
   const grouped = new Map<
     string,
     {
@@ -5997,19 +6101,35 @@ function calculateMaterialNeeds(
   for (const plan of plans.filter((item) => item.status === "active")) {
     const product = catalogProductForPlan(products, plan.productName);
     const revision = revisions
-      .filter((item) => item.productId === product?.id)
+      .filter(
+        (item) =>
+          item.productId === product?.id &&
+          item.status === "active" &&
+          lines.some((line) => line.bomRevisionId === item.id),
+      )
       .sort(
-        (a, b) =>
-          (a.status === "active" ? -1 : 0) - (b.status === "active" ? -1 : 0) ||
-          b.revisionNo - a.revisionNo,
+        (a, b) => b.revisionNo - a.revisionNo,
       )[0];
-    if (!revision) continue;
+    if (!revision) {
+      plansWithoutBom.push(plan);
+      continue;
+    }
     for (const line of lines.filter(
       (item) => item.bomRevisionId === revision.id,
     )) {
-      const perUnit = parseBomQuantity(line.quantity);
-      if (!perUnit) continue;
-      const unit = bomLineUnit(line);
+      const unit = centralBomUnit(line, catalogItems);
+      const parsed = parseBomQuantity(line.quantity, unit);
+      if (!parsed.ok) {
+        errors.push(`${line.itemCode || line.itemName}: ${parsed.error}`);
+        continue;
+      }
+      if (parsed.value <= 0) {
+        errors.push(
+          `${line.itemCode || line.itemName}: مقدار مصرف BOM باید بزرگ‌تر از صفر باشد.`,
+        );
+        continue;
+      }
+      const perUnit = parsed.value;
       const catalogItemId = line.catalogItemId?.trim() || "";
       const key = catalogItemId
         ? `catalog-${catalogItemId}-${normalizeMaterialKey(unit)}`
@@ -6038,7 +6158,7 @@ function calculateMaterialNeeds(
       grouped.set(key, current);
     }
   }
-  return Array.from(grouped.values())
+  const needs = Array.from(grouped.values())
     .map((need) => {
       const matchingItems = need.catalogItemIds.length
         ? items.filter((item) =>
@@ -6087,6 +6207,11 @@ function calculateMaterialNeeds(
       (a, b) =>
         b.shortage - a.shortage || a.itemName.localeCompare(b.itemName, "fa"),
     );
+  return {
+    needs: plansWithoutBom.length || errors.length ? [] : needs,
+    errors,
+    plansWithoutBom,
+  };
 }
 
 function isAssemblyBomLine(line: BomLine) {
@@ -6159,14 +6284,32 @@ function CleanroomRequestsView({
       (line) =>
         line.bomRevisionId === order?.bomRevisionId && isAssemblyBomLine(line),
     );
+    const parsedLines = lines.map((line) => ({
+      line,
+      parsed: parseBomQuantity(line.quantity, line.unit),
+    }));
+    const invalid = parsedLines.find(
+      (entry) => !entry.parsed.ok || entry.parsed.value <= 0,
+    );
+    if (invalid) {
+      setSelectedLineIds([]);
+      setQuantities({});
+      setError(
+        !invalid.parsed.ok
+          ? `${invalid.line.itemCode || invalid.line.itemName}: ${invalid.parsed.error}`
+          : `${invalid.line.itemCode || invalid.line.itemName}: مقدار مصرف BOM باید بزرگ‌تر از صفر باشد.`,
+      );
+      return;
+    }
+    setError("");
     setSelectedLineIds(lines.map((line) => line.id));
     setQuantities(
       Object.fromEntries(
-        lines.map((line) => [
+        parsedLines.map(({ line, parsed }) => [
           line.id,
           String(
             Math.round(
-              parseBomQuantity(line.quantity) *
+              (parsed.ok ? parsed.value : Number.NaN) *
                 Number(order?.targetCount || 0) *
                 1000,
             ) / 1000,
@@ -6346,7 +6489,7 @@ function CleanroomRequestsView({
                         </td>
                         <td>{line.itemCode || "—"}</td>
                         <td>
-                          {line.quantity} {line.unit}
+                          <BomQuantityValue line={line} />
                         </td>
                         <td>
                           <input
@@ -6670,16 +6813,36 @@ function PackagingView({
   };
   const updatePackedQty = (value: number) => {
     const safeValue = Math.max(0, value);
+    const parsedLines = packagingLines.map((line) => ({
+      line,
+      parsed: parseBomQuantity(line.quantity, line.unit),
+    }));
+    const invalid = parsedLines.find(
+      (entry) => !entry.parsed.ok || entry.parsed.value <= 0,
+    );
+    if (invalid) {
+      setError(
+        !invalid.parsed.ok
+          ? `${invalid.line.itemCode || invalid.line.itemName}: ${invalid.parsed.error}`
+          : `${invalid.line.itemCode || invalid.line.itemName}: مقدار مصرف BOM باید بزرگ‌تر از صفر باشد.`,
+      );
+      setDraft({});
+      return;
+    }
+    setError("");
     setPackedQty(safeValue);
     setDraft((current) =>
       Object.fromEntries(
-        packagingLines.map((line) => [
+        parsedLines.map(({ line, parsed }) => [
           line.id,
           {
             inventoryItemId: current[line.id]?.inventoryItemId || "",
             quantity: String(
-              Math.round(parseBomQuantity(line.quantity) * safeValue * 1000) /
-                1000,
+              Math.round(
+                (parsed.ok ? parsed.value : Number.NaN) *
+                  safeValue *
+                  1000,
+              ) / 1000,
             ),
           },
         ]),
@@ -6907,7 +7070,7 @@ function PackagingView({
                             </small>
                           </td>
                           <td>
-                            {line.quantity} {line.unit}
+                            <BomQuantityValue line={line} />
                           </td>
                           <td>
                             <select
@@ -7713,7 +7876,7 @@ function LegacyBomView({
                       </td>
                       <td>{row.itemCode || "—"}</td>
                       <td>
-                        {row.quantity} {row.unit}
+                        <BomQuantityValue line={row} />
                       </td>
                       {isManager && (
                         <td>
@@ -7856,6 +8019,17 @@ function LegacyBomView({
 }
 
 /* eslint-enable @typescript-eslint/no-unused-vars */
+const positiveBomQuantityPattern =
+  /^(?:[0-9]+(?:\.[0-9]+)?)(?:\/[0-9]+(?:\.[0-9]+)?)?$/;
+
+function isPositiveBomQuantity(value: string) {
+  const normalized = value.trim();
+  if (!positiveBomQuantityPattern.test(normalized)) return false;
+  return normalized
+    .split("/")
+    .every((part) => Number.isFinite(Number(part)) && Number(part) > 0);
+}
+
 function BomView({
   currentUser,
   products,
@@ -7892,13 +8066,18 @@ function BomView({
   >({});
   const [catalogPickerLineId, setCatalogPickerLineId] = useState("");
   const [catalogPickerQuery, setCatalogPickerQuery] = useState("");
+  const [newLineCatalogItemId, setNewLineCatalogItemId] = useState("");
+  const [newLineCatalogPickerOpen, setNewLineCatalogPickerOpen] =
+    useState(false);
+  const [newLineCatalogPickerQuery, setNewLineCatalogPickerQuery] =
+    useState("");
+  const [addingLine, setAddingLine] = useState(false);
   const isManager =
     userCan(currentUser, "bom", "record") ||
     userCan(currentUser, "bom", "edit");
-  const selectedProduct =
-    products.find((product) => product.id === selectedProductId) ||
-    products.find((product) => product.code === "BPD-10") ||
-    products[0];
+  const selectedProduct = products.find(
+    (product) => product.id === selectedProductId,
+  );
   const productRevisions = revisions.filter(
     (revision) => revision.productId === selectedProduct?.id,
   );
@@ -7917,20 +8096,39 @@ function BomView({
       `${product.name} ${product.code} ${product.variant} ${product.family}`,
     ).includes(needle);
   });
+  const selectedNewLineCatalogItem = catalogItems.find(
+    (item) => item.id === newLineCatalogItemId,
+  );
+  const visibleNewLineCatalogItems = catalogItems.filter((item) => {
+    if (!item.isActive) return false;
+    const needle = normalizeSelectSearch(newLineCatalogPickerQuery);
+    return (
+      !needle ||
+      normalizeSelectSearch(
+        `${item.code} ${item.name} ${item.category} ${item.baseUnit}`,
+      ).includes(needle)
+    );
+  });
+  const newLineUnitOptions = [
+    ...(unitDefinitions.length
+      ? unitDefinitions.map((row) => row.name)
+      : ["عدد", "گرم", "کیلوگرم", "رول", "بسته"]),
+    selectedNewLineCatalogItem?.baseUnit || "",
+  ].filter((unit, index, all) => unit && all.indexOf(unit) === index);
 
   const selectBomProduct = (productId: string) => {
     setSelectedProductId(productId);
     setProductPickerOpen(false);
     setProductPickerQuery("");
   };
-
-  useEffect(() => {
-    if (!selectedProductId && selectedProduct)
-      setSelectedProductId(selectedProduct.id);
-  }, [selectedProduct, selectedProductId]);
   useEffect(() => {
     setSelectedRevisionId("");
   }, [selectedProductId]);
+  useEffect(() => {
+    setNewLineCatalogItemId("");
+    setNewLineCatalogPickerOpen(false);
+    setNewLineCatalogPickerQuery("");
+  }, [activeRevision?.id]);
   const mutate = async (payload: Record<string, unknown>) => {
     const response = await fetch("/api/catalog", {
       method: "POST",
@@ -8126,9 +8324,17 @@ function BomView({
   };
   const addLine = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!activeRevision) return;
+    if (!activeRevision || addingLine) return;
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
+    const quantity = String(form.get("quantity") ?? "").trim();
+    if (!isPositiveBomQuantity(quantity)) {
+      setNotice(
+        "مقدار مصرف باید عدد مثبت یا نسبت مثبت معتبر مانند 1/14 باشد.",
+      );
+      return;
+    }
+    setAddingLine(true);
     try {
       await mutate({
         action: "add-line",
@@ -8137,13 +8343,18 @@ function BomView({
         itemName: form.get("itemName"),
         itemCode: form.get("itemCode"),
         catalogItemId: form.get("catalogItemId"),
-        quantity: form.get("quantity"),
+        quantity,
         unit: form.get("unit"),
       });
       setNotice("قلم به BOM فعال اضافه شد.");
       formElement.reset();
+      setNewLineCatalogItemId("");
+      setNewLineCatalogPickerOpen(false);
+      setNewLineCatalogPickerQuery("");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "ثبت قلم انجام نشد.");
+    } finally {
+      setAddingLine(false);
     }
   };
   const editLine = async (line: BomLine) => {
@@ -8515,13 +8726,17 @@ function BomView({
                           )}
                         </td>
                         <td data-label="مقدار مصرف">
-                          {row.quantity} {row.unit}
+                          <BomQuantityValue
+                            line={row}
+                            catalogItems={catalogItems}
+                          />
                         </td>
                         {isManager && (
                           <td data-label="عملیات">
                             <button
                               type="button"
                               className="row-edit"
+                              aria-label={`ویرایش ${row.itemCode || "بدون کد"} — ${row.itemName} — ${row.section || "بدون گروه"}`}
                               onClick={() => void editLine(row)}
                             >
                               ویرایش
@@ -8529,6 +8744,7 @@ function BomView({
                             <button
                               type="button"
                               className="row-delete"
+                              aria-label={`حذف ${row.itemCode || "بدون کد"} — ${row.itemName} — ${row.section || "بدون گروه"}`}
                               onClick={() => void deleteLine(row)}
                             >
                               حذف
@@ -8553,52 +8769,152 @@ function BomView({
               key={`add-line-${activeRevision.id}`}
               className="bom-inline-line-form fields four"
               onSubmit={addLine}
+              aria-busy={addingLine}
             >
+              <div className="bom-add-line-picker full-field">
+                <span>کالای مرکزی / منبع</span>
+                <input
+                  type="hidden"
+                  name="catalogItemId"
+                  value={newLineCatalogItemId}
+                  readOnly
+                />
+                <button
+                  type="button"
+                  className="bom-catalog-picker-toggle"
+                  aria-expanded={newLineCatalogPickerOpen}
+                  aria-controls="bom-add-line-catalog-menu"
+                  onClick={() =>
+                    setNewLineCatalogPickerOpen((current) => !current)
+                  }
+                >
+                  <span>
+                    <b>
+                      {selectedNewLineCatalogItem
+                        ? `${selectedNewLineCatalogItem.code} — ${selectedNewLineCatalogItem.name}`
+                        : "انتخاب کالای مرکزی یا ورود دستی"}
+                    </b>
+                    <small>
+                      {selectedNewLineCatalogItem
+                        ? `${selectedNewLineCatalogItem.category || "بدون گروه"} · واحد پایه ${selectedNewLineCatalogItem.baseUnit}`
+                        : "برای جست‌وجو بر اساس نام، کد یا گروه باز کنید"}
+                    </small>
+                  </span>
+                  <i aria-hidden="true">
+                    {newLineCatalogPickerOpen ? "⌃" : "⌄"}
+                  </i>
+                </button>
+                {newLineCatalogPickerOpen && (
+                  <div
+                    id="bom-add-line-catalog-menu"
+                    className="bom-catalog-picker-menu"
+                  >
+                    <input
+                      autoComplete="off"
+                      aria-label="جست‌وجوی کالای مرکزی برای ردیف جدید BOM"
+                      placeholder="جست‌وجوی کد، نام یا گروه کالا…"
+                      value={newLineCatalogPickerQuery}
+                      onChange={(event) =>
+                        setNewLineCatalogPickerQuery(event.target.value)
+                      }
+                    />
+                    <div
+                      className="bom-catalog-picker-results"
+                      role="listbox"
+                    >
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={!newLineCatalogItemId}
+                        onClick={() => {
+                          setNewLineCatalogItemId("");
+                          setNewLineCatalogPickerOpen(false);
+                          setNewLineCatalogPickerQuery("");
+                        }}
+                      >
+                        <b>بدون اتصال مرکزی — ورود دستی</b>
+                      </button>
+                      {visibleNewLineCatalogItems.length ? (
+                        visibleNewLineCatalogItems.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            role="option"
+                            aria-selected={newLineCatalogItemId === item.id}
+                            className={
+                              newLineCatalogItemId === item.id ? "selected" : ""
+                            }
+                            onClick={() => {
+                              setNewLineCatalogItemId(item.id);
+                              setNewLineCatalogPickerOpen(false);
+                              setNewLineCatalogPickerQuery("");
+                            }}
+                          >
+                            <b>
+                              {item.code} — {item.name}
+                            </b>
+                            <small>
+                              {item.category || "بدون گروه"} · {item.baseUnit}
+                            </small>
+                          </button>
+                        ))
+                      ) : (
+                        <p>کالای فعالی با این عبارت پیدا نشد.</p>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
               <label>
                 گروه
                 <input name="section" placeholder="قطعات اصلی / مواد اولیه" />
               </label>
-              <label>
-                کالای مرکزی / منبع
-                <select name="catalogItemId">
-                  <option value="">بدون اتصال مرکزی</option>
-                  {catalogItems.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.code} — {item.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                شرح قلم دستی
-                <input
-                  name="itemName"
-                  placeholder="اگر منبع مرکزی انتخاب نشده"
-                />
-              </label>
-              <label>
-                کد / گرید
-                <input name="itemCode" />
-              </label>
+              {!selectedNewLineCatalogItem && (
+                <>
+                  <label>
+                    شرح قلم دستی
+                    <input name="itemName" required />
+                  </label>
+                  <label>
+                    کد / گرید
+                    <input name="itemCode" />
+                  </label>
+                </>
+              )}
               <label>
                 مقدار
-                <input name="quantity" required />
+                <input
+                  name="quantity"
+                  type="text"
+                  inputMode="text"
+                  dir="ltr"
+                  pattern="[0-9]+(?:\.[0-9]+)?(?:/[0-9]+(?:\.[0-9]+)?)?"
+                  placeholder="مثلاً 1.25 یا 1/14"
+                  title="عدد مثبت یا نسبت مثبت مانند 1/14 وارد کنید."
+                  aria-describedby="bom-quantity-help"
+                  required
+                />
+                <small id="bom-quantity-help">
+                  عدد اعشاری مثبت یا نسبت مثبت مانند 1/14
+                </small>
               </label>
               <label>
-                واحد
-                <select name="unit" required>
+                واحد مصرف
+                <select
+                  key={`new-line-unit-${newLineCatalogItemId || "manual"}`}
+                  name="unit"
+                  defaultValue={selectedNewLineCatalogItem?.baseUnit || ""}
+                  required
+                >
                   <option value="">انتخاب واحد</option>
-                  {(unitDefinitions.length
-                    ? unitDefinitions.map((row) => row.name)
-                    : ["عدد", "گرم", "کیلوگرم", "رول", "بسته"]
-                  ).map((unit) => (
+                  {newLineUnitOptions.map((unit) => (
                     <option key={unit}>{unit}</option>
                   ))}
                 </select>
               </label>
-              <div className="form-actions">
-                <button className="primary" type="submit">
-                  ＋ افزودن ردیف به همین BOM
+              <div className="form-actions full-field">
+                <button className="primary" type="submit" disabled={addingLine}>
+                  {addingLine ? "در حال ثبت ردیف…" : "＋ افزودن ردیف به همین BOM"}
                 </button>
               </div>
             </form>
@@ -8805,7 +9121,7 @@ function InjectionMaterialRequestsPanel({
           {
             name: "weight",
             label: "وزن (کیلوگرم)",
-            type: "number",
+            type: "decimal",
             min: 0.001,
             step: 0.001,
             value: suggested,
@@ -9113,12 +9429,8 @@ export function FormsView({
     allowedFormTypes[0] || "production";
   const [formType, setFormType] =
     useState<WorkflowRecord["formType"]>(roleDefault);
-  const [selectedPlanId, setSelectedPlanId] = useState(
-    plans.find((plan) => plan.status === "active")?.id || plans[0]?.id || "",
-  );
-  const [selectedOrderId, setSelectedOrderId] = useState(
-    productionOrders.find((order) => order.status === "released")?.id || "",
-  );
+  const [selectedPlanId, setSelectedPlanId] = useState("");
+  const [selectedOrderId, setSelectedOrderId] = useState("");
   const [selectedCleanroomRequestId, setSelectedCleanroomRequestId] =
     useState("");
   const [operatorPersonnelId, setOperatorPersonnelId] = useState("");
@@ -9149,10 +9461,9 @@ export function FormsView({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [savedId, setSavedId] = useState("");
-  const selectedOrder =
-    productionOrders.find(
-      (order) => order.id === selectedOrderId && order.status === "released",
-    ) || productionOrders.find((order) => order.status === "released");
+  const selectedOrder = productionOrders.find(
+    (order) => order.id === selectedOrderId && order.status === "released",
+  );
   const eligibleCleanroomRequests = cleanroomRequests.filter(
     (request) =>
       request.productionOrderId === selectedOrder?.id &&
@@ -9165,9 +9476,9 @@ export function FormsView({
   const selectedPlan =
     formType === "production" && selectedOrder
       ? plans.find((plan) => plan.id === selectedOrder.planId)
-      : plans.find((plan) => plan.id === selectedPlanId) ||
-        plans.find((plan) => plan.status === "active") ||
-        plans[0];
+      : plans.find(
+          (plan) => plan.id === selectedPlanId && plan.status === "active",
+        );
   const selectedProduct = catalogProductForPlan(
     products,
     selectedPlan?.productName || "",
@@ -9229,6 +9540,12 @@ export function FormsView({
   const selectedInjectionRequest = usableInjectionRequests.find(
     (row) => row.id === injectionMaterialRequestId,
   );
+  const contextReady =
+    formType === "injection"
+      ? Boolean(selectedInjectionRequest)
+      : formType === "production"
+        ? Boolean(selectedOrder && selectedPlan && selectedProduct)
+        : Boolean(selectedPlan && selectedProduct);
   const workOrderCode =
     formType === "production"
       ? selectedOrder?.orderCode || "—"
@@ -9301,27 +9618,23 @@ export function FormsView({
   };
 
   useEffect(() => {
-    const firstActivePlan =
-      plans.find((plan) => plan.status === "active") || plans[0];
     if (
-      firstActivePlan &&
-      (!selectedPlanId ||
-        !plans.some(
-          (plan) => plan.id === selectedPlanId && plan.status === "active",
-        ))
+      selectedPlanId &&
+      !plans.some(
+        (plan) => plan.id === selectedPlanId && plan.status === "active",
+      )
     )
-      setSelectedPlanId(firstActivePlan.id);
+      setSelectedPlanId("");
   }, [plans, selectedPlanId]);
 
   useEffect(() => {
     if (
+      selectedOrderId &&
       !productionOrders.some(
         (order) => order.id === selectedOrderId && order.status === "released",
       )
     )
-      setSelectedOrderId(
-        productionOrders.find((order) => order.status === "released")?.id || "",
-      );
+      setSelectedOrderId("");
   }, [productionOrders, selectedOrderId]);
 
   useEffect(() => {
@@ -9405,6 +9718,10 @@ export function FormsView({
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    if (!contextReady) {
+      setError("ابتدا برنامه، دستور و محصول عملیاتی را انتخاب کنید.");
+      return;
+    }
     if (
       !allowedFormTypes.includes(formType) ||
       (formType !== "injection" && !selectedPlan) ||
@@ -9685,6 +10002,7 @@ export function FormsView({
                     setSelectedCleanroomRequestId("");
                   }}
                 >
+                  <option value="">انتخاب دستور تولید</option>
                   {productionOrders
                     .filter((order) => order.status === "released")
                     .map((order) => (
@@ -9716,6 +10034,7 @@ export function FormsView({
                     setSelectedBomRevisionId("");
                   }}
                 >
+                  <option value="">انتخاب برنامه تولید</option>
                   {plans
                     .filter((plan) => plan.status === "active")
                     .map((plan) => (
@@ -10820,7 +11139,7 @@ function MaterialNeedsView({
       : activePlans.filter((plan) => plan.id === selectedPlanId);
   // محاسبه باید دقیقاً با همان انتخاب فعلی کاربر انجام شود؛ با تغییر برنامه،
   // حتی اگر داده های انبار هنوز در حال تازه سازی باشند، نتیجه قبلی نمایش داده نشود.
-  const needs = calculateMaterialNeeds(
+  const calculation = calculateMaterialNeeds(
     filteredPlans,
     products,
     revisions,
@@ -10828,6 +11147,7 @@ function MaterialNeedsView({
     availableItems,
     availableCatalogItems,
   );
+  const { needs } = calculation;
   const shortageCount = needs.filter((item) => item.shortage > 0).length;
   // دکمهٔ اقدام PPC باید حتماً فرم خرید را باز کند، حتی اگر مرورگر رویداد کلیک را از
   // دکمهٔ والد دریافت کرده باشد. این مسیر به همان state اصلی خرید وصل است.
@@ -10887,6 +11207,25 @@ function MaterialNeedsView({
           </div>
         </div>
       </article>
+      {(calculation.plansWithoutBom.length > 0 ||
+        calculation.errors.length > 0) && (
+        <article className="notice">
+          <div className="pulse" />
+          <div>
+            <b>محاسبه MRP متوقف شد</b>
+            <span>
+              {calculation.plansWithoutBom.length
+                ? `برای ${calculation.plansWithoutBom
+                    .map((plan) => `${plan.productName} (${plan.planCode})`)
+                    .join("، ")} BOM فعال و دارای ردیف وجود ندارد.`
+                : calculation.errors.join("؛ ")}
+            </span>
+          </div>
+          <a className="row-edit" href="?view=bom">
+            تکمیل BOM
+          </a>
+        </article>
+      )}
       <div className="report-kpis">
         <article className="panel">
           <span>برنامه در محاسبه</span>
@@ -11423,19 +11762,6 @@ function WarehouseView({
   const [accessLevel, setAccessLevel] = useState("view");
 
   useEffect(() => {
-    if (!selectedWarehouseId && activeWarehouses.length)
-      setSelectedWarehouseId(activeWarehouses[0].id);
-    if (!warehouseIdForImport && activeWarehouses.length)
-      setWarehouseIdForImport(activeWarehouses[0].id);
-    if (!accessWarehouseId && activeWarehouses.length)
-      setAccessWarehouseId(activeWarehouses[0].id);
-  }, [
-    accessWarehouseId,
-    activeWarehouses,
-    selectedWarehouseId,
-    warehouseIdForImport,
-  ]);
-  useEffect(() => {
     const input = document.querySelector<HTMLInputElement>(
       '.warehouse-movement-form input[name="itemName"]',
     );
@@ -11757,7 +12083,7 @@ function WarehouseView({
         {
           name: "minQty",
           label: "حداقل موجودی هشدار",
-          type: "number",
+          type: item.unit === "عدد" ? "integer" : "decimal",
           value: item.minQty || 0,
           min: 0,
           step: item.unit === "عدد" ? 1 : 0.001,
@@ -11767,7 +12093,7 @@ function WarehouseView({
         {
           name: "reorderQty",
           label: "حداقل مقدار سفارش پیشنهادی",
-          type: "number",
+          type: item.unit === "عدد" ? "integer" : "decimal",
           value: item.reorderQty || 0,
           min: 0,
           step: item.unit === "عدد" ? 1 : 0.001,
@@ -11809,6 +12135,10 @@ function WarehouseView({
     const formElement = event.currentTarget;
     setMovementError("");
     setMessage("");
+    if (!selectedWarehouseId) {
+      setMovementError("ابتدا انبار عملیات را انتخاب کنید.");
+      return;
+    }
     setSaving(true);
     try {
       const form = new FormData(formElement);
@@ -12215,13 +12545,17 @@ function WarehouseView({
   const importInitial = async () => {
     setMovementError("");
     setMessage("");
+    if (!warehouseIdForImport) {
+      setMovementError("ابتدا انبار مقصد موجودی اولیه را انتخاب کنید.");
+      return;
+    }
     if (invalidImportRows.length) {
       setMovementError(
         `${formatNumber(invalidImportRows.length)} ردیف دارای مقدار خالی، نامعتبر یا منفی است. مقدار هر ردیف را در Excel اصلاح کنید.`,
       );
       return;
     }
-    if (!warehouseIdForImport || !normalizedImportRows.length) {
+    if (!normalizedImportRows.length) {
       setMovementError(
         "ستون نام کالا و مقدار را انتخاب کنید تا حداقل یک ردیف معتبر پیدا شود.",
       );
@@ -12510,6 +12844,7 @@ function WarehouseView({
                     setWarehouseIdForImport(event.target.value)
                   }
                 >
+                  <option value="">انتخاب انبار مقصد</option>
                   {activeWarehouses.map((warehouse) => (
                     <option key={warehouse.id} value={warehouse.id}>
                       {warehouse.name}
@@ -12612,6 +12947,7 @@ function WarehouseView({
                     onClick={() => void importInitial()}
                     disabled={
                       importing ||
+                      !warehouseIdForImport ||
                       !normalizedImportRows.length ||
                       Boolean(invalidImportRows.length)
                     }
@@ -12978,6 +13314,7 @@ function WarehouseView({
                 value={selectedWarehouseId}
                 onChange={(event) => setSelectedWarehouseId(event.target.value)}
               >
+                <option value="">انتخاب انبار</option>
                 {activeWarehouses.map((warehouse) => (
                   <option key={warehouse.id} value={warehouse.id}>
                     {warehouse.name} · {warehouse.code}
@@ -13142,7 +13479,11 @@ function WarehouseView({
             </b>
           </div>
           <div className="form-actions">
-            <button className="primary" type="submit" disabled={saving}>
+            <button
+              className="primary"
+              type="submit"
+              disabled={saving || !selectedWarehouseId}
+            >
               {saving ? "در حال ثبت…" : `ثبت ${movementLabel}`}
             </button>
           </div>
@@ -15294,7 +15635,7 @@ function NonconformitiesView({
         {
           name: "quantity",
           label: "تعداد اصلاح‌شده",
-          type: "number",
+          type: "decimal",
           min: 0.001,
           step: 0.001,
           value: ncr.rejectedQty,
@@ -16152,6 +16493,7 @@ function PurchaseView({
   requests: allRequests,
   history,
   onChanged,
+  onOpenNewRequest,
   initialShowForm = false,
 }: {
   currentUser: FactoryUser;
@@ -16159,6 +16501,7 @@ function PurchaseView({
   requests: PurchaseRequest[];
   history: PurchaseHistory[];
   onChanged: () => Promise<void>;
+  onOpenNewRequest?: () => void;
   initialShowForm?: boolean;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
@@ -16189,10 +16532,18 @@ function PurchaseView({
     attachmentData: "",
   };
   const [showForm, setShowForm] = useState(initialShowForm);
+  const newRequestFormRef = useRef<HTMLFormElement>(null);
   const [rows, setRows] = useState<PurchaseItem[]>([{ ...emptyItem }]);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
+  const createInFlightRef = useRef(false);
+  const createIdempotencyKeyRef = useRef("");
+  const [notificationWarning, setNotificationWarning] = useState<{
+    message: string;
+    relayRequest: SmsRelayRequest;
+  } | null>(null);
+  const [notificationRetrying, setNotificationRetrying] = useState(false);
   const [smsTesting, setSmsTesting] = useState(false);
   const [editingRequest, setEditingRequest] = useState<PurchaseRequest | null>(
     null,
@@ -16207,6 +16558,27 @@ function PurchaseView({
   useEffect(() => {
     if (initialShowForm) setShowForm(true);
   }, [initialShowForm]);
+  const revealNewRequestForm = useCallback(() => {
+    const form = newRequestFormRef.current;
+    if (!form) return;
+    form.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+    const firstField = Array.from(
+      form.querySelectorAll<HTMLInputElement>("input"),
+    ).find(
+      (field) =>
+        !field.disabled &&
+        !field.hidden &&
+        field.getClientRects().length > 0,
+    );
+    firstField?.focus({ preventScroll: true });
+  }, []);
+  useEffect(() => {
+    if (!showForm) return;
+    revealNewRequestForm();
+  }, [showForm, revealNewRequestForm]);
   const canApprovePurchase = userCan(currentUser, "purchase", "approve");
   const canEditPurchase = userCan(currentUser, "purchase", "edit");
   const isManager = canApprovePurchase || canEditPurchase;
@@ -16262,12 +16634,16 @@ function PurchaseView({
   const openNewRequest = () => {
     setError("");
     setMessage("");
+    if (!showForm && onOpenNewRequest) {
+      onOpenNewRequest();
+      setShowForm(true);
+      return;
+    }
+    if (showForm) {
+      revealNewRequestForm();
+      return;
+    }
     setShowForm(true);
-    requestAnimationFrame(() =>
-      document
-        .getElementById("purchase-new-request")
-        ?.scrollIntoView({ behavior: "smooth", block: "start" }),
-    );
   };
   const uploadLineAttachment = async (
     file: File | undefined,
@@ -16298,10 +16674,41 @@ function PurchaseView({
       );
     }
   };
+  const deliverPurchaseNotification = async (
+    relayRequest?: SmsRelayRequest | null,
+  ) => {
+    if (!relayRequest) {
+      setNotificationWarning(null);
+      return;
+    }
+    try {
+      await deliverSignedSmsRelay(relayRequest);
+      setNotificationWarning(null);
+    } catch (notificationError) {
+      setNotificationWarning({
+        relayRequest,
+        message:
+          notificationError instanceof Error
+            ? notificationError.message
+            : "ارسال اعلان پیامکی انجام نشد.",
+      });
+    }
+  };
+  const retryPurchaseNotification = async () => {
+    if (!notificationWarning || notificationRetrying) return;
+    setNotificationRetrying(true);
+    await deliverPurchaseNotification(notificationWarning.relayRequest);
+    setNotificationRetrying(false);
+  };
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (createInFlightRef.current || saving) return;
+    createInFlightRef.current = true;
     setSaving(true);
     setError("");
+    setNotificationWarning(null);
+    if (!createIdempotencyKeyRef.current)
+      createIdempotencyKeyRef.current = crypto.randomUUID();
     const form = new FormData(event.currentTarget);
     const items = rows.filter(
       (row) => row.itemName && Number(row.quantity) > 0,
@@ -16315,6 +16722,7 @@ function PurchaseView({
           priority: form.get("priority"),
           notes: form.get("notes"),
           items,
+          idempotencyKey: createIdempotencyKeyRef.current,
         }),
       });
       const data = (await response.json()) as {
@@ -16322,13 +16730,16 @@ function PurchaseView({
         relayRequest?: SmsRelayRequest | null;
       };
       if (!response.ok) throw new Error(data.error || "ثبت درخواست انجام نشد.");
-      await deliverSignedSmsRelay(data.relayRequest);
       setShowForm(false);
       setRows([{ ...emptyItem }]);
+      setMessage("درخواست خرید ثبت شد.");
       await onChanged();
+      createIdempotencyKeyRef.current = "";
+      await deliverPurchaseNotification(data.relayRequest);
     } catch (e) {
       setError(e instanceof Error ? e.message : "ثبت درخواست انجام نشد.");
     } finally {
+      createInFlightRef.current = false;
       setSaving(false);
     }
   };
@@ -16387,9 +16798,9 @@ function PurchaseView({
       setError(data.error || "عملیات انجام نشد.");
       return;
     }
-    await deliverSignedSmsRelay(data.relayRequest);
     setReviewComments((comments) => ({ ...comments, [request.id]: "" }));
     await onChanged();
+    await deliverPurchaseNotification(data.relayRequest);
   };
   const startEdit = (request: PurchaseRequest) => {
     let parsed: PurchaseItem[] = [];
@@ -16752,9 +17163,129 @@ function PurchaseView({
         <b>{currentActionGuide}</b>
       </div>
       <OperationFeedback error={error} message={message} />
+      <article className="panel table-panel purchase-table">
+        <div className="panel-head">
+          <div>
+            <h3>کارپوشه درخواست‌های خرید</h3>
+            <p>برای دیدن هر قلم و وضعیت آن، جزئیات را باز کنید.</p>
+          </div>
+        </div>
+        <div className="responsive-table">
+          <table>
+            <thead>
+              <tr>
+                <th>شماره</th>
+                <th>اقلام</th>
+                <th>درخواست‌کننده</th>
+                <th>وضعیت</th>
+                <th>عملیات</th>
+              </tr>
+            </thead>
+            <tbody>
+              {requests.map((request) => (
+                <tr key={request.id}>
+                  <td>
+                    {request.requestNo}
+                    <small className="table-subline">
+                      {normalizeJalaliDate(request.createdAt)}
+                    </small>
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => setDetailRequest(request)}
+                    >
+                      {request.subject}
+                    </button>
+                  </td>
+                  <td>{request.requestedByName}</td>
+                  <td>{labels[request.status]}</td>
+                  <td>
+                    <div className="row-actions">
+                      <button
+                        type="button"
+                        className="secondary small-action"
+                        onClick={() => setDetailRequest(request)}
+                      >
+                        جزئیات
+                      </button>
+                      {(canApprovePurchase || canEditPurchase) && request.status === "pending" && (
+                        <>
+                          {canEditPurchase && <button
+                            type="button"
+                            className="secondary small-action"
+                            onClick={() => startEdit(request)}
+                          >
+                            ویرایش
+                          </button>}
+                          {canApprovePurchase && <button
+                            type="button"
+                            className="row-edit"
+                            onClick={() =>
+                              void changeStatus(request, "approve")
+                            }
+                          >
+                            تأیید
+                          </button>}
+                          {canApprovePurchase && <button
+                            type="button"
+                            className="row-delete"
+                            onClick={() => void changeStatus(request, "reject")}
+                          >
+                            رد
+                          </button>}
+                        </>
+                      )}
+                      {isBuyer && request.status === "approved" && (
+                        <button
+                          type="button"
+                          className="row-edit"
+                          onClick={() =>
+                            void changeStatus(request, "mark-purchased")
+                          }
+                        >
+                          ثبت خرید
+                        </button>
+                      )}
+                      {isWarehouseReceiver &&
+                        request.status === "purchased" && (
+                          <button
+                            type="button"
+                            className="row-edit"
+                            onClick={() =>
+                              void changeStatus(request, "mark-received")
+                            }
+                          >
+                            تحویل انبار
+                          </button>
+                        )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </article>
+      {notificationWarning && (
+        <div className="notice" role="status">
+          <b>درخواست خرید ثبت شده است؛ فقط اعلان پیامکی ارسال نشد.</b>
+          <span>{notificationWarning.message}</span>
+          <button
+            type="button"
+            className="secondary"
+            disabled={notificationRetrying}
+            onClick={() => void retryPurchaseNotification()}
+          >
+            {notificationRetrying ? "در حال ارسال اعلان…" : "تلاش دوباره برای اعلان"}
+          </button>
+        </div>
+      )}
       {showForm && (
         <form
           id="purchase-new-request"
+          ref={newRequestFormRef}
           className="panel purchase-form"
           onSubmit={submit}
         >
@@ -16994,111 +17525,6 @@ function PurchaseView({
         </article>
       )}
       {historyPanel}
-      <article className="panel table-panel purchase-table">
-        <div className="panel-head">
-          <div>
-            <h3>کارپوشه درخواست‌های خرید</h3>
-            <p>برای دیدن هر قلم و وضعیت آن، جزئیات را باز کنید.</p>
-          </div>
-        </div>
-        <div className="responsive-table">
-          <table>
-            <thead>
-              <tr>
-                <th>شماره</th>
-                <th>اقلام</th>
-                <th>درخواست‌کننده</th>
-                <th>وضعیت</th>
-                <th>عملیات</th>
-              </tr>
-            </thead>
-            <tbody>
-              {requests.map((request) => (
-                <tr key={request.id}>
-                  <td>
-                    {request.requestNo}
-                    <small className="table-subline">
-                      {normalizeJalaliDate(request.createdAt)}
-                    </small>
-                  </td>
-                  <td>
-                    <button
-                      type="button"
-                      className="text-button"
-                      onClick={() => setDetailRequest(request)}
-                    >
-                      {request.subject}
-                    </button>
-                  </td>
-                  <td>{request.requestedByName}</td>
-                  <td>{labels[request.status]}</td>
-                  <td>
-                    <div className="row-actions">
-                      <button
-                        type="button"
-                        className="secondary small-action"
-                        onClick={() => setDetailRequest(request)}
-                      >
-                        جزئیات
-                      </button>
-                      {(canApprovePurchase || canEditPurchase) && request.status === "pending" && (
-                        <>
-                          {canEditPurchase && <button
-                            type="button"
-                            className="secondary small-action"
-                            onClick={() => startEdit(request)}
-                          >
-                            ویرایش
-                          </button>}
-                          {canApprovePurchase && <button
-                            type="button"
-                            className="row-edit"
-                            onClick={() =>
-                              void changeStatus(request, "approve")
-                            }
-                          >
-                            تأیید
-                          </button>}
-                          {canApprovePurchase && <button
-                            type="button"
-                            className="row-delete"
-                            onClick={() => void changeStatus(request, "reject")}
-                          >
-                            رد
-                          </button>}
-                        </>
-                      )}
-                      {isBuyer && request.status === "approved" && (
-                        <button
-                          type="button"
-                          className="row-edit"
-                          onClick={() =>
-                            void changeStatus(request, "mark-purchased")
-                          }
-                        >
-                          ثبت خرید
-                        </button>
-                      )}
-                      {isWarehouseReceiver &&
-                        request.status === "purchased" && (
-                          <button
-                            type="button"
-                            className="row-edit"
-                            onClick={() =>
-                              void changeStatus(request, "mark-received")
-                            }
-                          >
-                            تحویل انبار
-                          </button>
-                        )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </article>
     </section>
   );
   const lineEditor = (
@@ -17255,6 +17681,20 @@ function PurchaseView({
       {(error || message) && (
         <div className={error ? "form-error" : "notice"}>
           {error || message}
+        </div>
+      )}
+      {notificationWarning && (
+        <div className="notice" role="status">
+          <b>درخواست خرید ثبت شده است؛ فقط اعلان پیامکی ارسال نشد.</b>
+          <span>{notificationWarning.message}</span>
+          <button
+            type="button"
+            className="secondary"
+            disabled={notificationRetrying}
+            onClick={() => void retryPurchaseNotification()}
+          >
+            {notificationRetrying ? "در حال ارسال اعلان…" : "تلاش دوباره برای اعلان"}
+          </button>
         </div>
       )}
       {showForm && (
@@ -19531,7 +19971,7 @@ function PpcView({
   const totalOpenOrders = orders.filter(
     (order) => order.status === "released",
   ).length;
-  const allMaterialNeeds = calculateMaterialNeeds(
+  const allMaterialCalculation = calculateMaterialNeeds(
     activePlans,
     products,
     revisions,
@@ -19539,11 +19979,12 @@ function PpcView({
     availableItems,
     availableCatalogItems,
   );
+  const allMaterialNeeds = allMaterialCalculation.needs;
   const filteredMrpPlans =
     mrpPlanFilter === "all"
       ? activePlans
       : activePlans.filter((plan) => plan.id === mrpPlanFilter);
-  const materialNeeds = calculateMaterialNeeds(
+  const materialCalculation = calculateMaterialNeeds(
     filteredMrpPlans,
     products,
     revisions,
@@ -19551,16 +19992,9 @@ function PpcView({
     availableItems,
     availableCatalogItems,
   );
+  const materialNeeds = materialCalculation.needs;
   const materialRows = allMaterialNeeds.filter((row) => row.shortage > 0);
-  const plansWithoutBom = activePlans.filter((plan) => {
-    const product = catalogProductForPlan(products, plan.productName);
-    return !revisions.some(
-      (revision) =>
-        revision.productId === product?.id &&
-        revision.status === "active" &&
-        lines.some((line) => line.bomRevisionId === revision.id),
-    );
-  });
+  const plansWithoutBom = allMaterialCalculation.plansWithoutBom;
   const tabs = [
     { id: "overview", label: "نمای کلی" },
     { id: "schedule", label: "زمان‌بندی" },
@@ -19639,13 +20073,9 @@ function PpcView({
               ؛ تا تعریف BOM کامل، MRP و ابلاغ تولید برای این ردیف صادر نمی‌شود.
             </span>
           </div>
-          <button
-            type="button"
-            className="row-edit"
-            onClick={() => onNavigate("bom")}
-          >
+          <a className="row-edit" href="?view=bom">
             تکمیل BOM
-          </button>
+          </a>
         </article>
       )}
       {tab === "overview" && (
@@ -19869,6 +20299,18 @@ function PpcView({
                 : "نیاز و کسری فقط برای برنامه انتخاب‌شده محاسبه می‌شود."}
             </div>
           </div>
+          {(materialCalculation.plansWithoutBom.length > 0 ||
+            materialCalculation.errors.length > 0) && (
+            <div className="form-error">
+              محاسبه MRP متوقف شد: {" "}
+              {materialCalculation.plansWithoutBom.length
+                ? `برای ${materialCalculation.plansWithoutBom
+                    .map((plan) => `${plan.productName} (${plan.planCode})`)
+                    .join("، ")} BOM فعال و دارای ردیف وجود ندارد.`
+                : materialCalculation.errors.join("؛ ")} {" "}
+              <a href="?view=bom">تکمیل BOM</a>
+            </div>
+          )}
           <div className="responsive-table">
             <table>
               <thead>
@@ -20105,23 +20547,69 @@ function ProductionDossierView({
   );
   const [showArchive, setShowArchive] = useState(false);
   const visibleOrders = showArchive ? archivedOrders : activeOrders;
-  const [selectedOrderId, setSelectedOrderId] = useState(
-    activeOrders[0]?.id || "",
-  );
+  const [selectedOrderId, setSelectedOrderId] = useState("");
   const [query, setQuery] = useState("");
   useEffect(() => {
-    if (!visibleOrders.some((order) => order.id === selectedOrderId))
-      setSelectedOrderId(visibleOrders[0]?.id || "");
+    if (
+      selectedOrderId &&
+      !visibleOrders.some((order) => order.id === selectedOrderId)
+    )
+      setSelectedOrderId("");
   }, [visibleOrders, selectedOrderId]);
   const filteredOrders = visibleOrders.filter((order) =>
     `${order.orderCode} ${order.planCode} ${order.productName} ${order.responsibleName}`.includes(
       query.trim(),
     ),
   );
-  const order =
-    visibleOrders.find((item) => item.id === selectedOrderId) ||
-    filteredOrders[0] ||
-    visibleOrders[0];
+  const order = visibleOrders.find((item) => item.id === selectedOrderId);
+  if (!order && visibleOrders.length)
+    return (
+      <section className="production-dossier-page">
+        <div className="welcome-row compact">
+          <div>
+            <p className="eyebrow">زنجیره یکپارچه برنامه تا خروج کارخانه</p>
+            <h1>{showArchive ? "آرشیو پرونده تولید" : "پرونده تولید"}</h1>
+            <p className="muted">
+              برای مشاهده پرونده و ورود به عملیات مرتبط، یک دستور تولید را صریحاً
+              انتخاب کنید.
+            </p>
+          </div>
+          <span className="revision-chip">انتخاب نشده</span>
+        </div>
+        <article className="panel">
+          <div className="row-actions">
+            <button
+              type="button"
+              className={showArchive ? "secondary" : "row-edit"}
+              onClick={() => setShowArchive(false)}
+            >
+              جاری ({activeOrders.length})
+            </button>
+            <button
+              type="button"
+              className={showArchive ? "row-edit" : "secondary"}
+              onClick={() => setShowArchive(true)}
+            >
+              آرشیو ({archivedOrders.length})
+            </button>
+          </div>
+          <label className="full-field">
+            دستور تولید
+            <select
+              value={selectedOrderId}
+              onChange={(event) => setSelectedOrderId(event.target.value)}
+            >
+              <option value="">انتخاب دستور تولید</option>
+              {filteredOrders.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.productName} · {item.orderCode} · {item.workDate}
+                </option>
+              ))}
+            </select>
+          </label>
+        </article>
+      </section>
+    );
   if (!order)
     return (
       <section>
@@ -22125,6 +22613,11 @@ function ConsumptionVarianceView() {
                               ? ` · ثبت‌شده: ${row.actualItemName}`
                               : ""}
                           </small>
+                          {row.quantityError && (
+                            <small className="table-subline red-text">
+                              {row.quantityError}
+                            </small>
+                          )}
                         </td>
                         <td>
                           {row.perUnitQty
@@ -28471,6 +28964,7 @@ export default function Home() {
         <PurchaseView
           key={purchaseSection}
           initialShowForm={purchaseSection === "new"}
+          onOpenNewRequest={() => setPurchaseSection("new")}
           currentUser={currentUser}
           warehouses={warehouses}
           requests={purchaseRequests}

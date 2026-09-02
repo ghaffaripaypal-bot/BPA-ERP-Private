@@ -21,33 +21,6 @@ function sameProduct(planName: string, product: { name: string; code: string }) 
   return Boolean(size && prefix && product.code === `${prefix}-${size}`);
 }
 
-async function ensureSchema() {
-  const d1 = getD1();
-  await d1.batch([
-    d1.prepare(`CREATE TABLE IF NOT EXISTS production_orders (
-      id TEXT PRIMARY KEY NOT NULL, order_code TEXT NOT NULL UNIQUE, plan_id TEXT NOT NULL,
-      plan_code TEXT NOT NULL, product_name TEXT NOT NULL, bom_revision_id TEXT NOT NULL,
-      bom_revision_no INTEGER NOT NULL, work_date TEXT NOT NULL, lot_number TEXT NOT NULL DEFAULT '', target_count INTEGER NOT NULL,
-      responsible_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'released', notes TEXT NOT NULL DEFAULT '',
-      completed_date TEXT NOT NULL DEFAULT '', completed_by_name TEXT NOT NULL DEFAULT '', closed_at TEXT NOT NULL DEFAULT '',
-      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_production_orders_plan_date ON production_orders(plan_id, work_date, created_at DESC)"),
-    d1.prepare(`CREATE TABLE IF NOT EXISTS user_notifications (
-      id TEXT PRIMARY KEY NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL,
-      title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', target_view TEXT NOT NULL DEFAULT 'dashboard',
-      is_read INTEGER NOT NULL DEFAULT 0, read_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
-  ]);
-  const columns = await d1.prepare("PRAGMA table_info(production_orders)").all<{ name: string }>();
-  const existing = new Set(columns.results.map((column) => column.name));
-  if (!existing.has("completed_date")) await d1.prepare("ALTER TABLE production_orders ADD COLUMN completed_date TEXT NOT NULL DEFAULT ''").run();
-  if (!existing.has("completed_by_name")) await d1.prepare("ALTER TABLE production_orders ADD COLUMN completed_by_name TEXT NOT NULL DEFAULT ''").run();
-  if (!existing.has("closed_at")) await d1.prepare("ALTER TABLE production_orders ADD COLUMN closed_at TEXT NOT NULL DEFAULT ''").run();
-  if (!existing.has("lot_number")) await d1.prepare("ALTER TABLE production_orders ADD COLUMN lot_number TEXT NOT NULL DEFAULT ''").run();
-  return d1;
-}
-
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
@@ -73,7 +46,7 @@ export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
-    const d1 = await ensureSchema();
+    const d1 = getRuntimeD1();
     const action = String(payload.action ?? "create");
     if (action === "close") {
       if (!isProductionPlanner(user) && !canExecuteOrders(user.roleTitle)) return Response.json({ error: "بستن دستور تولید برای نقش شما مجاز نیست." }, { status: 403 });
@@ -95,16 +68,30 @@ export async function POST(request: Request) {
     const responsibleName = String(payload.responsibleName ?? "").trim();
     const lotNumber = String(payload.lotNumber ?? "").trim();
     const targetCount = Math.max(0, Math.trunc(Number(payload.targetCount) || 0));
-    if (!planId || !bomRevisionId || !workDate || !responsibleName || targetCount <= 0) return Response.json({ error: "برنامه، BOM، تاریخ، مسئول و تعداد دستور الزامی است." }, { status: 400 });
+    if (!planId || !workDate || !responsibleName || targetCount <= 0) return Response.json({ error: "برنامه، تاریخ، مسئول و تعداد دستور الزامی است." }, { status: 400 });
     const responsible = await d1.prepare(`SELECT id, display_name as displayName FROM factory_users
       WHERE display_name = ? AND is_active = 1 AND (role_title LIKE '%سرپرست تولید%' OR role_title LIKE '%کمک%سرپرست تولید%') LIMIT 1`)
       .bind(responsibleName).first<{ id: string; displayName: string }>();
     if (!responsible) return Response.json({ error: "مجری باید از سرپرست یا کمک‌سرپرست فعال تولید انتخاب شود." }, { status: 400 });
     const plan = await d1.prepare("SELECT id, plan_code as planCode, product_name as productName, lot_number as lotNumber, target_count as targetCount FROM production_plans WHERE id = ? AND status = 'active'").bind(planId).first<{ id: string; planCode: string; productName: string; lotNumber: string; targetCount: number }>();
     if (!plan) return Response.json({ error: "برنامه فعال پیدا نشد." }, { status: 400 });
-    const revision = await d1.prepare(`SELECT r.id, r.revision_no as revisionNo, p.name as productName, p.code as productCode FROM bom_revisions r
-      JOIN products p ON p.id = r.product_id WHERE r.id = ? LIMIT 1`).bind(bomRevisionId).first<{ id: string; revisionNo: number; productName: string; productCode: string }>();
-    if (!revision || !sameProduct(plan.productName, { name: revision.productName, code: revision.productCode })) return Response.json({ error: "BOM انتخاب‌شده با محصول برنامه مطابقت ندارد." }, { status: 400 });
+    const activeRevisions = await d1.prepare(`SELECT r.id, r.revision_no as revisionNo,
+      p.name as productName, p.code as productCode FROM bom_revisions r
+      JOIN products p ON p.id = r.product_id
+      WHERE r.status = 'active'
+        AND EXISTS (SELECT 1 FROM bom_lines l WHERE l.bom_revision_id = r.id)`)
+      .all<{ id: string; revisionNo: number; productName: string; productCode: string }>();
+    const matchingActiveRevisions = activeRevisions.results.filter((candidate) =>
+      sameProduct(plan.productName, { name: candidate.productName, code: candidate.productCode }),
+    );
+    if (!matchingActiveRevisions.length) return Response.json({
+      error: `برای محصول «${plan.productName}» BOM فعال و دارای ردیف وجود ندارد؛ ابتدا BOM را تکمیل کنید.`,
+      targetView: "bom",
+      targetHref: "?view=bom",
+    }, { status: 409 });
+    if (!bomRevisionId) return Response.json({ error: "BOM فعال این محصول را انتخاب کنید." }, { status: 400 });
+    const revision = matchingActiveRevisions.find((candidate) => candidate.id === bomRevisionId);
+    if (!revision) return Response.json({ error: "BOM انتخاب‌شده باید فعال، دارای ردیف و متعلق به محصول برنامه باشد." }, { status: 400 });
     const completed = await d1.prepare("SELECT COALESCE(SUM(target_count), 0) as total FROM production_orders WHERE plan_id = ? AND status <> 'cancelled'").bind(planId).first<{ total: number }>();
     if (Number(completed?.total || 0) + targetCount > Number(plan.targetCount)) return Response.json({ error: "جمع دستورهای روزانه از تعداد برنامه ماهانه بیشتر می‌شود." }, { status: 400 });
     const id = `PO-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
@@ -122,6 +109,6 @@ export async function POST(request: Request) {
     return Response.json({ order }, { status: 201 });
   } catch (error) {
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
-    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : error instanceof Error ? error.message : "ثبت دستور تولید انجام نشد." }, { status });
+    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : runtimeSchemaErrorMessage(error, "ثبت دستور تولید انجام نشد.") }, { status });
   }
 }

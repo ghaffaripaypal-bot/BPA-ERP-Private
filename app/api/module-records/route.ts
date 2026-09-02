@@ -1,40 +1,6 @@
-import { getD1 } from "../../../db";
+import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { env } from "cloudflare:workers";
 import { isProductionManager, requireRolePermission, requireSessionUser, roleAllowsModuleRecord } from "../../../db/auth";
-
-const createTableSql = `CREATE TABLE IF NOT EXISTS module_records (
-  id TEXT PRIMARY KEY NOT NULL,
-  work_date TEXT NOT NULL,
-  operator_user_id TEXT NOT NULL DEFAULT '',
-  operator_name TEXT NOT NULL,
-  shift TEXT NOT NULL DEFAULT '1',
-  module_name TEXT NOT NULL,
-  product_name TEXT NOT NULL,
-  work_order TEXT NOT NULL,
-  total_count INTEGER NOT NULL,
-  healthy_count INTEGER NOT NULL,
-  repaired_count INTEGER NOT NULL DEFAULT 0,
-  repair_pending_count INTEGER NOT NULL DEFAULT 0,
-  washing_count INTEGER NOT NULL DEFAULT 0,
-  returned_count INTEGER NOT NULL DEFAULT 0,
-  scrap_count INTEGER NOT NULL DEFAULT 0,
-  start_time TEXT NOT NULL,
-  end_time TEXT NOT NULL,
-  actual_minutes INTEGER NOT NULL,
-  downtime_minutes INTEGER NOT NULL DEFAULT 0,
-  downtime_reason TEXT NOT NULL DEFAULT '',
-  scrap_details TEXT NOT NULL DEFAULT '[]',
-  performance_min_per_hour REAL NOT NULL DEFAULT 0,
-  performance_max_per_hour REAL NOT NULL DEFAULT 0,
-  performance_state TEXT NOT NULL DEFAULT 'not_applicable',
-  supervisor_review_name TEXT NOT NULL DEFAULT '',
-  supervisor_review_at TEXT NOT NULL DEFAULT '',
-  notes TEXT NOT NULL DEFAULT '',
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-)`;
-
-const createDateIndexSql = `CREATE INDEX IF NOT EXISTS idx_module_records_work_date
-ON module_records(work_date, created_at DESC)`;
 
 function effectiveWorkMinutes(startTime: string, endTime: string, downtimeMinutes: number) {
   const toMinutes = (value: string) => {
@@ -49,37 +15,11 @@ function effectiveWorkMinutes(startTime: string, endTime: string, downtimeMinute
   return Math.max(0, elapsed - Math.max(0, downtimeMinutes));
 }
 
-async function ensureSchema() {
-  const d1 = getD1();
-  await d1.batch([
-    d1.prepare(createTableSql),
-    d1.prepare(createDateIndexSql),
-  ]);
-  const columns = await d1.prepare("PRAGMA table_info(module_records)").all<{ name: string }>();
-  if (!columns.results.some((column) => column.name === "operator_user_id")) {
-    await d1.prepare("ALTER TABLE module_records ADD COLUMN operator_user_id TEXT NOT NULL DEFAULT ''").run();
-  }
-  const additions = [
-    ["performance_min_per_hour", "ALTER TABLE module_records ADD COLUMN performance_min_per_hour REAL NOT NULL DEFAULT 0"],
-    ["performance_max_per_hour", "ALTER TABLE module_records ADD COLUMN performance_max_per_hour REAL NOT NULL DEFAULT 0"],
-    ["performance_state", "ALTER TABLE module_records ADD COLUMN performance_state TEXT NOT NULL DEFAULT 'not_applicable'"],
-    ["supervisor_review_name", "ALTER TABLE module_records ADD COLUMN supervisor_review_name TEXT NOT NULL DEFAULT ''"],
-    ["supervisor_review_at", "ALTER TABLE module_records ADD COLUMN supervisor_review_at TEXT NOT NULL DEFAULT ''"],
-    ["repair_pending_count", "ALTER TABLE module_records ADD COLUMN repair_pending_count INTEGER NOT NULL DEFAULT 0"],
-    ["washing_count", "ALTER TABLE module_records ADD COLUMN washing_count INTEGER NOT NULL DEFAULT 0"],
-    ["returned_count", "ALTER TABLE module_records ADD COLUMN returned_count INTEGER NOT NULL DEFAULT 0"],
-  ] as const;
-  const existingColumns = new Set(columns.results.map((column) => column.name));
-  const missingAdditions = additions.filter(([name]) => !existingColumns.has(name));
-  if (missingAdditions.length) await d1.batch(missingAdditions.map(([, statement]) => d1.prepare(statement)));
-  return d1;
-}
-
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     await requireRolePermission(user, "module", "view");
-    const d1 = await ensureSchema();
+    const d1 = getRuntimeD1();
     const records = await d1.prepare(`SELECT
       id, work_date as workDate, operator_user_id as operatorUserId, operator_name as operatorName, shift,
       module_name as moduleName, product_name as productName, work_order as workOrder,
@@ -98,7 +38,7 @@ export async function GET(request: Request) {
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json(
-      { error: error instanceof Error ? error.message : "خطا در دریافت ثبت‌ها" },
+      { error: runtimeSchemaErrorMessage(error, "خطا در دریافت ثبت‌ها") },
       { status: 500 },
     );
   }
@@ -119,7 +59,7 @@ export async function POST(request: Request) {
       if (!recordId || !["approved", "returned"].includes(state)) {
         return Response.json({ error: "وضعیت تأیید معتبر نیست." }, { status: 400 });
       }
-      const d1 = await ensureSchema();
+      const d1 = getRuntimeD1();
       await d1.prepare(`UPDATE module_records
         SET performance_state = ?, supervisor_review_name = ?, supervisor_review_at = CURRENT_TIMESTAMP
         WHERE id = ?`).bind(state, user.displayName, recordId).run();
@@ -176,7 +116,7 @@ export async function POST(request: Request) {
 
     if (!roleAllowsModuleRecord(user)) return Response.json({ error: "ثبت آمار ماژول فقط برای مسئولان تولید و بسته‌بندی فعال است؛ مدیر تولید فقط گزارش‌ها را مشاهده می‌کند." }, { status: 403 });
     const id = `MOD-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
-    const d1 = await ensureSchema();
+    const d1 = getRuntimeD1();
     await d1.prepare(`INSERT INTO module_records (
       id, work_date, operator_user_id, operator_name, shift, module_name, product_name, work_order,
       total_count, healthy_count, repaired_count, repair_pending_count, washing_count, returned_count, scrap_count, start_time, end_time,
@@ -215,7 +155,7 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json(
-      { error: error instanceof Error ? error.message : "خطا در ثبت فرم" },
+      { error: runtimeSchemaErrorMessage(error, "خطا در ثبت فرم") },
       { status: 500 },
     );
   }
@@ -229,14 +169,14 @@ async function resetModuleRecords(suppliedKey: string | null) {
       return Response.json({ error: "دسترسی به پاک‌سازی داده‌ها مجاز نیست." }, { status: 403 });
     }
 
-    const d1 = await ensureSchema();
+    const d1 = getRuntimeD1();
     const before = await d1.prepare("SELECT COUNT(*) AS count FROM module_records").first<{ count: number }>();
     await d1.prepare("DELETE FROM module_records").run();
 
     return Response.json({ deletedCount: Number(before?.count ?? 0) });
   } catch (error) {
     return Response.json(
-      { error: error instanceof Error ? error.message : "خطا در پاک‌سازی داده‌های آزمایشی" },
+      { error: runtimeSchemaErrorMessage(error, "خطا در پاک‌سازی داده‌های آزمایشی") },
       { status: 500 },
     );
   }
