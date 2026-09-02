@@ -10829,23 +10829,6 @@ function MaterialNeedsView({
     availableCatalogItems,
   );
   const shortageCount = needs.filter((item) => item.shortage > 0).length;
-  // دکمهٔ اقدام PPC باید حتماً فرم خرید را باز کند، حتی اگر مرورگر رویداد کلیک را از
-  // دکمهٔ والد دریافت کرده باشد. این مسیر به همان state اصلی خرید وصل است.
-  useEffect(() => {
-    const button = Array.from(
-      document.querySelectorAll<HTMLButtonElement>(
-        ".welcome-row button.primary",
-      ),
-    ).find((candidate) => candidate.textContent?.includes("ثبت درخواست خرید"));
-    if (!button) return;
-    const open = (event: MouseEvent) => {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      onOpenPurchase();
-    };
-    button.addEventListener("click", open, true);
-    return () => button.removeEventListener("click", open, true);
-  }, [onOpenPurchase]);
   return (
     <section>
       <div className="welcome-row compact">
@@ -10858,7 +10841,7 @@ function MaterialNeedsView({
           </p>
         </div>
         {canCreatePurchase && (
-          <button className="primary" onClick={onOpenPurchase}>
+          <button type="button" className="primary" onClick={onOpenPurchase}>
             ثبت درخواست خرید
           </button>
         )}
@@ -16993,7 +16976,6 @@ function PurchaseView({
           </div>
         </article>
       )}
-      {historyPanel}
       <article className="panel table-panel purchase-table">
         <div className="panel-head">
           <div>
@@ -17746,6 +17728,7 @@ function PurchaseView({
           </table>
         </div>
       </article>
+      {historyPanel}
       {dialogNode}
     </section>
   );
