@@ -16428,8 +16428,36 @@ function PurchaseView({
   // Kept only for compatibility with the older, unreachable form markup below;
   // the public interface no longer exposes SMS test controls.
   const testPurchaseSms = async (recipient: "manager" | "buyer") => {
-    void recipient;
-    setSmsTesting(false);
+    setSmsTesting(true);
+    setError("");
+    setMessage("");
+    try {
+      const action = recipient === "manager" ? "test-manager-sms" : "test-buyer-sms";
+      const response = await fetch("/api/purchase-requests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const data = (await response.json()) as {
+        sent?: boolean;
+        relayRequest?: unknown;
+        provider?: string;
+        reason?: string;
+        error?: string;
+      };
+      if (!response.ok) throw new Error(data.error || data.reason || "آزمون پیامک انجام نشد.");
+      setMessage(
+        data.sent
+          ? `آزمون پیامک ${recipient === "manager" ? "زمانی" : "سقاییان"} با موفقیت به سرویس ارسال تحویل شد${data.provider ? ` (${data.provider})` : ""}.`
+          : data.relayRequest
+            ? `آزمون پیامک ${recipient === "manager" ? "زمانی" : "سقاییان"} در صف ارسال قرار گرفت.`
+            : data.reason || "سرویس پیامک ارسال را تأیید نکرد.",
+      );
+    } catch (smsError) {
+      setError(smsError instanceof Error ? smsError.message : "آزمون پیامک انجام نشد.");
+    } finally {
+      setSmsTesting(false);
+    }
   };
   const historyLabels: Record<string, string> = {
     create: "ثبت درخواست",
