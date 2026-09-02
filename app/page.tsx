@@ -43,7 +43,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.16";
+const APP_VERSION = "0.19.17";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -2273,6 +2273,7 @@ function IntegerInput({
 }: IntegerInputProps) {
   const controlled = value !== undefined;
   const [internal, setInternal] = useState(String(defaultValue ?? ""));
+  const [focused, setFocused] = useState(false);
   const raw = controlled ? String(value ?? "") : internal;
   const digits = raw
     .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
@@ -2281,7 +2282,7 @@ function IntegerInput({
     digits === "" || digits === "-"
       ? 0
       : Math.max(min, Math.trunc(Number(digits) || 0));
-  const display = digits === "" ? "" : numeric.toLocaleString("en-US");
+  const display = digits === "" ? "" : focused ? digits : numeric.toLocaleString("en-US");
   return (
     <>
       <input
@@ -2293,6 +2294,8 @@ function IntegerInput({
         readOnly={readOnly}
         required={required}
         placeholder={placeholder}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         onChange={(event) => {
           const nextDigits = event.target.value
             .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
