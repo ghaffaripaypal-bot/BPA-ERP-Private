@@ -63,6 +63,29 @@ test("keeps monthly planning independent from BOM and Lot", async () => {
   assert.match(planRoute, /lot_number = ''/);
 });
 
+test("fails closed at PPC, MRP, and production-order boundaries without an active populated BOM", async () => {
+  const [page, orderRoute, planRoute] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/production-orders/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/production-plans/route.ts", import.meta.url), "utf8"),
+  ]);
+
+  assert.match(orderRoute, /WHERE r\.status = 'active'/);
+  assert.match(orderRoute, /EXISTS \(SELECT 1 FROM bom_lines l WHERE l\.bom_revision_id = r\.id\)/);
+  assert.match(orderRoute, /if \(!matchingActiveRevisions\.length\) return Response\.json/);
+  assert.match(orderRoute, /targetHref: "\?view=bom"/);
+  assert.match(orderRoute, /matchingActiveRevisions\.find\(\(candidate\) => candidate\.id === bomRevisionId\)/);
+
+  assert.match(page, /revision\.status === "active"[\s\S]{0,120}lines\.some\(\(line\) => line\.bomRevisionId === revision\.id\)/);
+  assert.match(page, /محاسبه MRP متوقف شد/);
+  assert.match(page, /href="\?view=bom"/);
+  assert.match(page, /!matchingRevisions\.length/);
+
+  // ثبت و اصلاح هدف ماهانه عمداً مستقل از BOM می‌ماند؛ Guard از مرحله PPC شروع می‌شود.
+  assert.match(planRoute, /payload\.action === "create-batch"/);
+  assert.doesNotMatch(planRoute, /targetHref: "\?view=bom"/);
+});
+
 test("manages menu permissions by role and keeps product deletion recoverable", async () => {
   const [page, auth, rolesRoute, catalogRoute, migration] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
@@ -79,7 +102,12 @@ test("manages menu permissions by role and keeps product deletion recoverable", 
   assert.match(page, /انتخاب همه زیرمنوها/);
   assert.match(page, /افزودن محصول/);
   assert.match(auth, /saveRoleAccess/);
-  assert.match(auth, /for \(const \{ roleTitle \} of roles\) await permissionsForRole/);
+  assert.doesNotMatch(auth, /for \(const \{ roleTitle \} of roles\) await permissionsForRole/);
+  const permissionRead = auth.slice(
+    auth.indexOf("export async function permissionsForRole"),
+    auth.indexOf("export async function hasRolePermission"),
+  );
+  assert.doesNotMatch(permissionRead, /INSERT|UPDATE|DELETE/);
   assert.match(auth, /roles: roles\.map/);
   assert.match(rolesRoute, /listRoleAccess/);
   assert.match(catalogRoute, /deactivate-product/);
@@ -123,6 +151,9 @@ test("connects cleanroom part requests to BOM, inventory, audit history, and not
   assert.match(page, /قلم موجودی کلین‌روم/);
   assert.match(route, /production_orders/);
   assert.match(route, /bom_lines/);
+  assert.match(route, /parseBomQuantity\(source\.quantity, source\.unit\)/);
+  assert.match(route, /invalidBomLine/);
+  assert.doesNotMatch(route, /positiveNumber\(line\.source\.quantity\)/);
   assert.match(route, /current_qty = current_qty -/);
   assert.match(route, /partially_delivered/);
   assert.match(route, /cleanroom_material_request_history/);
@@ -439,15 +470,15 @@ test("retains seven total backups, reads real snapshot counts, and keeps access 
 });
 
 test("adds PPC planning control and lets the planner revise active plans with audit history", async () => {
-  const [page, auth, plans] = await Promise.all([
+  const [page, auth, plans, quantityParser] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../db/auth.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/production-plans/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/lib/bom-quantity.mjs", import.meta.url), "utf8"),
   ]);
   assert.match(page, /مرکز برنامه‌ریزی PPC/);
   assert.match(page, /نیاز مواد MRP/);
   assert.match(page, /ویرایش با سابقه/);
-  assert.match(auth, /مسئول برنامه‌ریزی/);
   assert.match(auth, /isProductionPlanner/);
   assert.match(plans, /action === "update"/);
   assert.match(plans, /update_plan/);
@@ -463,7 +494,9 @@ test("adds PPC planning control and lets the planner revise active plans with au
   assert.match(page, /برنامه بدون BOM فعال/);
   assert.match(page, /نیاز مواد MRP از BOM فعال/);
   assert.match(page, /خردکردن و ابلاغ تولید/);
-  assert.match(page, /Number\("۸ عدد"\) صفر می‌شد/);
+  assert.match(page, /parseBomQuantity\(line\.quantity, unit\)/);
+  assert.match(quantityParser, /unit-mismatch/);
+  assert.match(quantityParser, /parts\[0\] \/ parts\[1\]/);
 });
 
 test("adds personnel shifts payroll and preserves the digitized incoming QC catalog", async () => {
@@ -620,7 +653,7 @@ test("lets managers switch BOM revisions and manage every dropdown master", asyn
   assert.match(definitions, /\["department", "PRODUCTION", "تولید"/);
   assert.match(definitions, /\["job_title", "OPERATOR", "اپراتور"/);
   assert.match(auth, /user\.id === "usr-milad-zamani"/);
-  assert.match(auth, /role_title = 'مدیر تولید', is_active = 1/);
+  assert.doesNotMatch(auth, /role_title = 'مدیر تولید', is_active = 1/);
 });
 
 test("shows one human-readable application version on login and inside the ERP", async () => {
@@ -724,7 +757,7 @@ test("provides role-aware tasks, responsive table cards, accessible live message
   assert.match(page, /کارهای من/);
   assert.match(page, /aria-live/);
   assert.match(page, /function ActionDialog/);
-  assert.match(page, /field\.type === "number"\s*\?\s*\(\s*<IntegerInput/);
+  assert.match(page, /field\.type === "integer"\s*\?\s*\(\s*<IntegerInput/);
   assert.match(page, /const cancelDialog = useCallback/);
   assert.match(page, /onCancel=\{cancelDialog\}[\s\S]{0,80}onConfirm=\{confirmDialog\}/);
   assert.doesNotMatch(page, /<ActionDialog options=\{options\} onCancel=\{\(\) => close\(null\)\}/);
@@ -898,7 +931,144 @@ test("renders BOM rows as complete labeled cards on mobile", async () => {
   assert.match(css, /\.bom-product-picker-results/);
   assert.match(page, /className="bom-catalog-picker"/);
   assert.match(page, /aria-label=\{`جست‌وجوی کالای مرکزی \$\{row\.itemName\}`\}/);
+  assert.match(page, /aria-label=\{`ویرایش \$\{row\.itemCode \|\| "بدون کد"\} — \$\{row\.itemName\} — \$\{row\.section \|\| "بدون گروه"\}`\}/);
+  assert.match(page, /aria-label=\{`حذف \$\{row\.itemCode \|\| "بدون کد"\} — \$\{row\.itemName\} — \$\{row\.section \|\| "بدون گروه"\}`\}/);
   assert.match(css, /\.bom-catalog-picker-results/);
+});
+
+test("keeps new BOM rows searchable, validated, reset between revisions, and locked while saving", async () => {
+  const [page, catalogRoute, css] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/catalog/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
+  ]);
+  assert.match(page, /aria-label="جست‌وجوی کالای مرکزی برای ردیف جدید BOM"/);
+  assert.match(page, /name="catalogItemId"[\s\S]{0,120}value=\{newLineCatalogItemId\}/);
+  assert.match(page, /name="quantity"[\s\S]{0,180}type="text"[\s\S]{0,240}pattern="\[0-9\]\+\(\?:\\\.\[0-9\]\+\)\?\(\?:\/\[0-9\]\+\(\?:\\\.\[0-9\]\+\)\?\)\?"/);
+  assert.match(page, /disabled=\{addingLine\}/);
+  assert.match(page, /در حال ثبت ردیف…/);
+  assert.match(
+    page,
+    /useEffect\(\(\) => \{[\s\S]{0,240}setNewLineCatalogItemId\(""\)[\s\S]{0,160}setNewLineCatalogPickerOpen\(false\)[\s\S]{0,160}setNewLineCatalogPickerQuery\(""\)[\s\S]{0,80}\}, \[activeRevision\?\.id\]\)/,
+  );
+  assert.match(catalogRoute, /مقدار مصرف باید عدد مثبت یا نسبت مثبت معتبر مانند 1\/14 باشد/);
+  assert.match(catalogRoute, /واحد مصرف الزامی است/);
+  const quantityPatternSource = catalogRoute.match(
+    /const positiveBomQuantityPattern = \/\^\(\?:([^\n]+)\$\//,
+  )?.[1];
+  assert.ok(quantityPatternSource, "BOM quantity validation pattern is present");
+  const quantityPattern = new RegExp(`^(?:${quantityPatternSource}$`);
+  for (const valid of ["1", "1.25", "1/14", "1/700", "0.5/2"]) {
+    assert.equal(quantityPattern.test(valid), true, `${valid} must be accepted`);
+    assert.equal(
+      valid.split("/").every((part) => Number.isFinite(Number(part)) && Number(part) > 0),
+      true,
+    );
+  }
+  for (const invalid of ["0", "-1", "text", "1/0", "0/14", "1//14", "1/abc"]) {
+    const structurallyValid = quantityPattern.test(invalid);
+    const partsArePositive = invalid
+      .split("/")
+      .every((part) => Number.isFinite(Number(part)) && Number(part) > 0);
+    assert.equal(structurallyValid && partsArePositive, false, `${invalid} must be rejected`);
+  }
+  const legacyCompatibleUpdate = catalogRoute.slice(
+    catalogRoute.indexOf('action === "update-line"'),
+    catalogRoute.indexOf('action === "delete-line"'),
+  );
+  assert.doesNotMatch(
+    legacyCompatibleUpdate,
+    /isPositiveBomQuantity|مقدار مصرف باید عدد مثبت یا نسبت مثبت معتبر/,
+  );
+  assert.match(css, /\.bom-add-line-picker/);
+});
+
+test("keeps the active purchase worklist first and opens the new-request form after commit", async () => {
+  const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const purchaseStart = page.indexOf("function PurchaseView(");
+  const purchaseView = page.slice(
+    purchaseStart,
+    page.indexOf("function UserAdminView(", purchaseStart),
+  );
+  const activeReturn = purchaseView.slice(
+    purchaseView.indexOf('<p className="eyebrow">درخواست، تأیید، خرید و رسید انبار</p>'),
+  );
+  const worklistIndex = activeReturn.indexOf(
+    'className="panel table-panel purchase-table"',
+  );
+  const newFormIndex = activeReturn.indexOf("{showForm && (");
+  const editFormIndex = activeReturn.indexOf("{editingRequest && (");
+  const detailIndex = activeReturn.indexOf("{detailRequest && (");
+  const archiveIndex = activeReturn.indexOf("{historyPanel}");
+  assert.ok(worklistIndex >= 0, "active purchase worklist is rendered");
+  assert.ok(newFormIndex >= 0, "new-request form is rendered conditionally");
+  assert.ok(editFormIndex >= 0, "edit form is rendered conditionally");
+  assert.ok(detailIndex >= 0, "detail panel is rendered conditionally");
+  assert.ok(archiveIndex >= 0, "purchase archive/history is rendered");
+  assert.ok(worklistIndex < newFormIndex, "worklist precedes the new form");
+  assert.ok(worklistIndex < editFormIndex, "worklist precedes the edit form");
+  assert.ok(worklistIndex < detailIndex, "worklist precedes request details");
+  assert.ok(worklistIndex < archiveIndex, "worklist precedes archive/history");
+  assert.ok(newFormIndex < archiveIndex, "new form remains above archive/history");
+  assert.ok(editFormIndex < archiveIndex, "edit form remains above archive/history");
+  assert.ok(detailIndex < archiveIndex, "details remain above archive/history");
+  assert.equal(
+    (purchaseView.match(/className="panel table-panel purchase-table"/g) ?? []).length,
+    1,
+    "PurchaseView renders exactly one worklist instead of retaining an unreachable duplicate",
+  );
+  assert.match(
+    activeReturn,
+    /\{historyPanel\}[\s\S]{0,80}\{dialogNode\}[\s\S]{0,80}<\/section>/,
+    "the active purchase return preserves action dialogs",
+  );
+
+  assert.match(
+    purchaseView,
+    /const newRequestFormRef = useRef<HTMLFormElement>\(null\)/,
+  );
+  assert.match(
+    purchaseView,
+    /const revealNewRequestForm = useCallback\(\(\) => \{[\s\S]{0,120}form\.scrollIntoView\([\s\S]{0,320}getClientRects\(\)\.length > 0[\s\S]{0,120}focus\(\{ preventScroll: true \}\);/,
+  );
+  assert.match(
+    purchaseView,
+    /useEffect\(\(\) => \{[\s\S]{0,80}if \(!showForm\) return;[\s\S]{0,80}revealNewRequestForm\(\);[\s\S]{0,80}\}, \[showForm, revealNewRequestForm\]\);/,
+  );
+  const openNewRequest = purchaseView.slice(
+    purchaseView.indexOf("const openNewRequest = () =>"),
+    purchaseView.indexOf("const uploadLineAttachment"),
+  );
+  assert.match(
+    openNewRequest,
+    /if \(showForm\) \{[\s\S]{0,80}revealNewRequestForm\(\);[\s\S]{0,80}return;[\s\S]{0,80}\}[\s\S]{0,80}setShowForm\(true\);/,
+  );
+  assert.doesNotMatch(openNewRequest, /requestAnimationFrame|getElementById/);
+  assert.match(
+    activeReturn,
+    /\{isRequester && \([\s\S]{0,180}onClick=\{openNewRequest\}/,
+  );
+  assert.match(
+    activeReturn,
+    /\{showForm && \([\s\S]{0,180}<form[\s\S]{0,160}ref=\{newRequestFormRef\}/,
+  );
+  assert.match(
+    purchaseView,
+    /onOpenNewRequest[\s\S]{0,240}onOpenNewRequest\?: \(\) => void/,
+  );
+  assert.match(
+    openNewRequest,
+    /if \(!showForm && onOpenNewRequest\) \{[\s\S]{0,80}onOpenNewRequest\(\);[\s\S]{0,80}setShowForm\(true\);[\s\S]{0,80}return;/,
+    "the button reopens the form when the workspace is already in new mode after cancel",
+  );
+  const purchaseWorkspace = page.slice(
+    page.indexOf("purchase: ("),
+    page.indexOf("finance:", page.indexOf("purchase: (")),
+  );
+  assert.match(
+    purchaseWorkspace,
+    /<PurchaseView[\s\S]{0,240}onOpenNewRequest=\{\(\) => setPurchaseSection\("new"\)\}/,
+  );
 });
 
 test("uses an inline searchable central warehouse item picker on mobile", async () => {
