@@ -1,4 +1,5 @@
 import { getD1 } from "../../../db";
+import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { canViewProductionData, isProductionPlanner, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { writeAudit } from "../../../db/audit";
 
@@ -86,14 +87,14 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     if (!canViewProductionData(user)) return Response.json({ error: "مشاهده برنامه تولید برای نقش شما فعال نیست." }, { status: 403 });
-    const d1 = await ensureSchema();
+    const d1 = getRuntimeD1();
     const plans = await d1.prepare(`${selectFields} ORDER BY created_at DESC`).all();
     return Response.json({ plans: plans.results });
   } catch (error) {
     console.error("production-plans POST failed", error);
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json(
-      { error: error instanceof Error ? error.message : "خطا در دریافت برنامه‌های تولید" },
+      { error: runtimeSchemaErrorMessage(error, "خطا در دریافت برنامه‌های تولید") },
       { status: 500 },
     );
   }

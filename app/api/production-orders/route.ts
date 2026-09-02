@@ -1,4 +1,5 @@
 import { getD1 } from "../../../db";
+import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { isProductionPlanner, requireRolePermission, requireSessionUser } from "../../../db/auth";
 
 const fields = `SELECT id, order_code as orderCode, plan_id as planId, plan_code as planCode,
@@ -51,7 +52,7 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     if (!isProductionPlanner(user) && !canExecuteOrders(user.roleTitle)) return Response.json({ error: "مشاهده دستورهای تولید برای نقش شما فعال نیست." }, { status: 403 });
-    const d1 = await ensureSchema();
+    const d1 = getRuntimeD1();
     const orders = isProductionPlanner(user)
       ? await d1.prepare(`${fields} ORDER BY work_date DESC, created_at DESC LIMIT 300`).all()
       : await d1.prepare(`${fields} WHERE responsible_name = ? AND status = 'released' ORDER BY work_date DESC, created_at DESC LIMIT 300`).bind(user.displayName).all();
@@ -64,7 +65,7 @@ export async function GET(request: Request) {
     return Response.json({ orders: orders.results, executors: executors.results });
   } catch (error) {
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
-    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت دستورهای تولید انجام نشد." }, { status });
+    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : runtimeSchemaErrorMessage(error, "دریافت دستورهای تولید انجام نشد.") }, { status });
   }
 }
 

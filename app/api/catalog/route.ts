@@ -1,4 +1,5 @@
 import { getD1 } from "../../../db";
+import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { writeAudit } from "../../../db/audit";
 import { requireRolePermission, requireSessionUser } from "../../../db/auth";
 
@@ -176,8 +177,8 @@ export async function GET(request: Request) {
   // Product/BOM names feed several permitted production forms. Navigation to
   // the BOM editor is role-controlled in the UI; every mutation is enforced
   // below, while this shared lookup remains available to authenticated users.
-  try { await requireSessionUser(request); return Response.json(await readCatalog(await ensureSchema())); }
-  catch (error) { return Response.json({ error: error instanceof Error ? error.message : "دریافت فهرست محصولات انجام نشد." }, { status: error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500 }); }
+  try { await requireSessionUser(request); return Response.json(await readCatalog(getRuntimeD1())); }
+  catch (error) { return Response.json({ error: runtimeSchemaErrorMessage(error, "دریافت فهرست محصولات انجام نشد.") }, { status: error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500 }); }
 }
 
 export async function POST(request: Request) {

@@ -1,4 +1,5 @@
 import { getD1 } from "../../../db";
+import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { isProductionManager, requireSessionUser } from "../../../db/auth";
 
 async function ensureSchema() {
@@ -104,7 +105,7 @@ async function syncActionableNotifications(d1: D1Database, user: { id: string; u
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    const d1 = await ensureSchema();
+    const d1 = getRuntimeD1();
     // Notification sync reads several operational tables. On a fresh local
     // database those tables can be created concurrently by their own screens;
     // the notification center must still open instead of turning that harmless
@@ -119,7 +120,7 @@ export async function GET(request: Request) {
     return Response.json({ notifications: notifications.results });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
-    return Response.json({ error: error instanceof Error ? error.message : "دریافت اعلان‌ها انجام نشد." }, { status: 500 });
+    return Response.json({ error: runtimeSchemaErrorMessage(error, "دریافت اعلان‌ها انجام نشد.") }, { status: 500 });
   }
 }
 

@@ -1,4 +1,5 @@
 import { getD1 } from "../../../db";
+import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { isProductionManager, requireRolePermission, requireSessionUser, roleAllowsWorkflow } from "../../../db/auth";
 import {
   canonicalizeProductionInspections,
@@ -248,7 +249,7 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     await requireRolePermission(user, "forms", "view");
-    const d1 = await ensureSchema();
+    const d1 = getRuntimeD1();
     const [records, wasteRows, inspections, parameterResults, personnel, criteriaTemplates, criteriaItems] = await Promise.all([
       d1.prepare(`${selectFields} ORDER BY created_at DESC LIMIT 200`).all<Record<string, unknown>>(),
       d1.prepare(`SELECT id, workflow_record_id as workflowRecordId, sort_order as sortOrder,
@@ -306,7 +307,7 @@ export async function GET(request: Request) {
     });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
-    return Response.json({ error: error instanceof Error ? error.message : "خطا در دریافت فرم‌های متصل" }, { status: 500 });
+    return Response.json({ error: runtimeSchemaErrorMessage(error, "خطا در دریافت فرم‌های متصل") }, { status: 500 });
   }
 }
 

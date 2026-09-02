@@ -1,4 +1,5 @@
 import { startSession } from "../../../../db/auth";
+import { RUNTIME_SCHEMA_MISSING, runtimeSchemaErrorMessage } from "../../../../db/runtime-schema";
 
 export async function POST(request: Request) {
   try {
@@ -12,6 +13,9 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     console.error("AUTH_LOGIN_FAILED", error);
+    const schemaMessage = runtimeSchemaErrorMessage(error, "");
+    if (schemaMessage.startsWith(RUNTIME_SCHEMA_MISSING))
+      return Response.json({ error: schemaMessage }, { status: 503 });
     return Response.json({ error: "ورود انجام نشد. دوباره تلاش کنید." }, { status: 400 });
   }
 }
