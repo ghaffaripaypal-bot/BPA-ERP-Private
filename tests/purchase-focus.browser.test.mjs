@@ -82,6 +82,7 @@ async function evaluate(client, expression) {
 
 test("purchase focus and multi-plan/multi-order contexts require explicit interaction", async (t) => {
   const vite = await createViteServer({
+    configFile: false,
     root: repositoryRoot,
     logLevel: "error",
     plugins: [

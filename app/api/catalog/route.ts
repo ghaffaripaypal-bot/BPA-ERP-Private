@@ -68,10 +68,6 @@ async function bootstrapCatalogIfEmpty(d1: D1Database) {
       VALUES (?, ?, ?, ?, ?, 'needs_source', 'system')`)
       .bind(`PRD-${product.code}`, product.code, product.name, product.family, product.variant).run();
   }
-  await d1.prepare(`INSERT INTO products
-    (id, code, name, family, variant, bom_status, is_active, created_by_user_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 'system')`)
-    .bind("PRD-BPO12", "BPO12", "تروکار 12 اپتیک", "تروکار", "اپتیک", "needs_source", 1).run();
   return true;
 }
 

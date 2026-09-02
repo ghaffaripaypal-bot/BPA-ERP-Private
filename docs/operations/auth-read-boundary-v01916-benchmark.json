@@ -1,0 +1,311 @@
+{
+  "methodology": {
+    "baselineCommit": "649d46b",
+    "candidate": "working-tree",
+    "runtime": "v22.23.2",
+    "platform": "win32/x64",
+    "sequentialIterations": 21,
+    "representative": "bounded synthetic D1 fixture; median after one warm-up",
+    "large": "100x synthetic stress fixture; not Cloudflare and not error 1102 execution"
+  },
+  "representative": {
+    "A": {
+      "sequential": {
+        "notifications": {
+          "cpuMs": 0,
+          "wallMs": 0.14859599999999773,
+          "statements": 8,
+          "writes": 3,
+          "rows": 101,
+          "responseBytes": 12299,
+          "status": 200
+        },
+        "production-plans": {
+          "cpuMs": 0.3,
+          "wallMs": 0.1833380000000034,
+          "statements": 7,
+          "writes": 3,
+          "rows": 81,
+          "responseBytes": 30221,
+          "status": 200
+        },
+        "production-orders": {
+          "cpuMs": 0.32,
+          "wallMs": 0.36016600000000837,
+          "statements": 12,
+          "writes": 7,
+          "rows": 101,
+          "responseBytes": 34146,
+          "status": 200
+        },
+        "workflow-records": {
+          "cpuMs": 0.64,
+          "wallMs": 0.6493440000000009,
+          "statements": 36,
+          "writes": 26,
+          "rows": 401,
+          "responseBytes": 105527,
+          "status": 200
+        },
+        "warehouses": {
+          "cpuMs": 1.24,
+          "wallMs": 1.229444000000003,
+          "statements": 129,
+          "writes": 117,
+          "rows": 406,
+          "responseBytes": 96739,
+          "status": 200
+        },
+        "catalog": {
+          "cpuMs": 0.62,
+          "wallMs": 0.5956620000000111,
+          "statements": 278,
+          "writes": 266,
+          "rows": 266,
+          "responseBytes": 42548,
+          "status": 200
+        }
+      },
+      "sixConcurrent": {
+        "cpuMs": 0,
+        "wallMs": 2.5935000000008586,
+        "statements": 470,
+        "writes": 422,
+        "rows": 1356,
+        "responseBytes": 321480,
+        "statuses": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          200
+        ]
+      }
+    },
+    "B": {
+      "sequential": {
+        "notifications": {
+          "cpuMs": 0,
+          "wallMs": 0.07631599999993341,
+          "statements": 3,
+          "writes": 0,
+          "rows": 101,
+          "responseBytes": 12299,
+          "status": 200
+        },
+        "production-plans": {
+          "cpuMs": 0,
+          "wallMs": 0.14045200000000477,
+          "statements": 3,
+          "writes": 0,
+          "rows": 81,
+          "responseBytes": 30221,
+          "status": 200
+        },
+        "production-orders": {
+          "cpuMs": 0.32,
+          "wallMs": 0.26380599999996773,
+          "statements": 4,
+          "writes": 0,
+          "rows": 101,
+          "responseBytes": 34146,
+          "status": 200
+        },
+        "workflow-records": {
+          "cpuMs": 0.62,
+          "wallMs": 0.5695599999999831,
+          "statements": 9,
+          "writes": 0,
+          "rows": 401,
+          "responseBytes": 105527,
+          "status": 200
+        },
+        "warehouses": {
+          "cpuMs": 1.24,
+          "wallMs": 1.1665819999999802,
+          "statements": 9,
+          "writes": 0,
+          "rows": 325,
+          "responseBytes": 96739,
+          "status": 200
+        },
+        "catalog": {
+          "cpuMs": 0.32,
+          "wallMs": 0.4151480000000447,
+          "statements": 5,
+          "writes": 0,
+          "rows": 261,
+          "responseBytes": 42548,
+          "status": 200
+        }
+      },
+      "sixConcurrent": {
+        "cpuMs": 0,
+        "wallMs": 2.6098999999994703,
+        "statements": 33,
+        "writes": 0,
+        "rows": 1270,
+        "responseBytes": 321480,
+        "statuses": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          200
+        ]
+      }
+    }
+  },
+  "large": {
+    "A": {
+      "sequential": {
+        "notifications": {
+          "cpuMs": 0,
+          "wallMs": 0.07380000000011933,
+          "statements": 8,
+          "writes": 3,
+          "rows": 101,
+          "responseBytes": 12299,
+          "status": 200
+        },
+        "production-plans": {
+          "cpuMs": 15,
+          "wallMs": 13.034600000000864,
+          "statements": 7,
+          "writes": 3,
+          "rows": 8001,
+          "responseBytes": 3068681,
+          "status": 200
+        },
+        "production-orders": {
+          "cpuMs": 0,
+          "wallMs": 2.665000000000873,
+          "statements": 12,
+          "writes": 7,
+          "rows": 2301,
+          "responseBytes": 306066,
+          "status": 200
+        },
+        "workflow-records": {
+          "cpuMs": 63,
+          "wallMs": 67.54989999999998,
+          "statements": 36,
+          "writes": 26,
+          "rows": 36201,
+          "responseBytes": 9201329,
+          "status": 200
+        },
+        "warehouses": {
+          "cpuMs": 1000,
+          "wallMs": 994.8633000000009,
+          "statements": 8049,
+          "writes": 8037,
+          "rows": 30652,
+          "responseBytes": 5073379,
+          "status": 200
+        },
+        "catalog": {
+          "cpuMs": 62,
+          "wallMs": 57.836300000002666,
+          "statements": 278,
+          "writes": 266,
+          "rows": 26006,
+          "responseBytes": 4477388,
+          "status": 200
+        }
+      },
+      "sixConcurrent": {
+        "cpuMs": 1468,
+        "wallMs": 1397.9524999999994,
+        "statements": 8390,
+        "writes": 8342,
+        "rows": 103262,
+        "responseBytes": 22139142,
+        "statuses": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          200
+        ]
+      }
+    },
+    "B": {
+      "sequential": {
+        "notifications": {
+          "cpuMs": 0,
+          "wallMs": 0.08000000000174623,
+          "statements": 3,
+          "writes": 0,
+          "rows": 101,
+          "responseBytes": 12299,
+          "status": 200
+        },
+        "production-plans": {
+          "cpuMs": 16,
+          "wallMs": 12.64089999999851,
+          "statements": 3,
+          "writes": 0,
+          "rows": 8001,
+          "responseBytes": 3068681,
+          "status": 200
+        },
+        "production-orders": {
+          "cpuMs": 0,
+          "wallMs": 2.967399999997724,
+          "statements": 4,
+          "writes": 0,
+          "rows": 2301,
+          "responseBytes": 306066,
+          "status": 200
+        },
+        "workflow-records": {
+          "cpuMs": 62,
+          "wallMs": 58.72869999999966,
+          "statements": 9,
+          "writes": 0,
+          "rows": 36201,
+          "responseBytes": 9201329,
+          "status": 200
+        },
+        "warehouses": {
+          "cpuMs": 985,
+          "wallMs": 1012.0210000000006,
+          "statements": 9,
+          "writes": 0,
+          "rows": 22651,
+          "responseBytes": 5073379,
+          "status": 200
+        },
+        "catalog": {
+          "cpuMs": 109,
+          "wallMs": 46.45599999999831,
+          "statements": 5,
+          "writes": 0,
+          "rows": 26001,
+          "responseBytes": 4477388,
+          "status": 200
+        }
+      },
+      "sixConcurrent": {
+        "cpuMs": 1423,
+        "wallMs": 1367.754399999998,
+        "statements": 33,
+        "writes": 0,
+        "rows": 95256,
+        "responseBytes": 22139142,
+        "statuses": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          200
+        ]
+      }
+    }
+  }
+}

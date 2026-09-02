@@ -59,3 +59,13 @@ test("UX-015 uses explicit versioned migration baselines and emits a clear missi
   assert.match(meRoute, /RUNTIME_SCHEMA_MISSING[\s\S]{0,180}503/);
   assert.match(catalogRoute, /action === "initialize-catalog-v1"[\s\S]{0,180}requireRolePermission\(user, "admin", "edit"\)/);
 });
+
+test("excluded f17d57 BPO12 bootstrap decision is absent without removing legacy Optical seeds", async () => {
+  const catalogRoute = await readFile(new URL("../app/api/catalog/route.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(catalogRoute, /["`]PRD-BPO12["`]/);
+  assert.doesNotMatch(catalogRoute, /["`]BPO12["`]/);
+  assert.match(catalogRoute, /code: "BPO-5"/);
+  assert.match(catalogRoute, /code: "BPO-10"/);
+  assert.match(catalogRoute, /code: "BPO-12"/);
+  assert.match(catalogRoute, /action === "initialize-catalog-v1"/);
+});

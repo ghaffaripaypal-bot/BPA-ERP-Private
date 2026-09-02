@@ -1,4 +1,3 @@
-import { getD1 } from "../../../db";
 import { getRuntimeD1, runtimeSchemaErrorMessage } from "../../../db/runtime-schema";
 import { writeAudit } from "../../../db/audit";
 import { AuthUser, isProductionManager, requireSessionUser } from "../../../db/auth";
