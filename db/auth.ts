@@ -373,10 +373,9 @@ export async function authenticateApiRequest(request: Request) {
   if (!token.startsWith("bpa_live_")) return null;
   const d1 = getRuntimeD1();
   const tokenRow = await d1.prepare(`SELECT u.id as id, u.username as username, u.display_name as displayName,
-    u.role_title as roleTitle, u.email as email, t.id as tokenId FROM api_access_tokens t
+    u.role_title as roleTitle, u.email as email FROM api_access_tokens t
     JOIN factory_users u ON u.id = t.user_id
-    WHERE t.token_hash = ? AND t.revoked_at = '' AND u.is_active = 1`).bind(await tokenHash(token)).first<AuthUser & { tokenId: string }>();
+    WHERE t.token_hash = ? AND t.revoked_at = '' AND u.is_active = 1`).bind(await tokenHash(token)).first<AuthUser>();
   if (!tokenRow) return null;
-  await d1.prepare("UPDATE api_access_tokens SET last_used_at = CURRENT_TIMESTAMP WHERE id = ?").bind(tokenRow.tokenId).run();
   return tokenRow;
 }
