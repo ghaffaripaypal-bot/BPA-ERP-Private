@@ -17141,6 +17141,7 @@ function PurchaseView({
           </table>
         </div>
       </article>
+      {historyPanel}
     </section>
   );
   const lineEditor = (
