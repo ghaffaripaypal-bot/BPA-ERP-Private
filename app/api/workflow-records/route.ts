@@ -270,7 +270,8 @@ export async function GET(request: Request) {
         result_value as resultValue, status, notes, created_at as createdAt
         FROM production_inspection_parameter_results
         ORDER BY inspection_id, sort_order, created_at, id`).all<ProductionParameterRecord>(),
-      d1.prepare(`SELECT id, personnel_no as personnelNo, full_name as fullName, department, job_title as jobTitle
+      d1.prepare(`SELECT id, personnel_no as personnelNo, full_name as fullName, department, job_title as jobTitle,
+        default_shift_id as defaultShiftId
         FROM personnel WHERE is_active = 1 ORDER BY full_name, personnel_no`).all(),
       d1.prepare(`SELECT id, name, governance_status as governanceStatus, erp_ready as ready,
           product_id as productId, product_family as productFamily
@@ -321,6 +322,11 @@ export async function POST(request: Request) {
     const number = (key: string) => Math.max(0, Number(payload[key]) || 0);
     const integer = (key: string) => Math.trunc(number(key));
     const d1 = await ensureSchema();
+    const shiftCode = text("shift");
+    const shift = shiftCode
+      ? await d1.prepare("SELECT id FROM work_shifts WHERE code = ? AND is_active = 1 LIMIT 1").bind(shiftCode).first()
+      : null;
+    if (!shift) return Response.json({ error: "یک شیفت فعال و معتبر انتخاب کنید." }, { status: 400 });
 
     if (payload.action === "delete" || payload.action === "update") {
       return Response.json({ error: "فرم‌های عملیاتی پس از ثبت قابل ویرایش یا حذف نیستند. اصلاح بعدی به‌صورت یک ثبت اصلاحیِ دارای تاریخ و نام کاربر انجام می‌شود." }, { status: 403 });
@@ -575,7 +581,7 @@ export async function POST(request: Request) {
       operator_personnel_id, operator_name_snapshot, notes, created_by_user_id, created_by_name
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
       id, formType, text("planId"), text("planCode"), actualWorkOrderCode, cleanroomRequestId, injectionMaterialRequestId, text("productName") || "تروکار 10D", bomRevisionId, bomRevisionNo,
-      text("workDate"), text("shift") || "1", text("moduleName"), text("machineCode"), text("moldCode"),
+      text("workDate"), shiftCode, text("moduleName"), text("machineCode"), text("moldCode"),
       actualMaterialName, text("colorName"), actualMaterialLot, text("qcStage"), integer("plannedCount"), totalCount,
       acceptedCount, repairedCount, scrapCount, rejectedCount, number("cycleSeconds"), number("materialKg"),
       text("startTime"), text("endTime"), text("result"), text("inspectionDetails") || "[]",

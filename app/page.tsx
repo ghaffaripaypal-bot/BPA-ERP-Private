@@ -43,7 +43,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.29";
+const APP_VERSION = "0.19.30";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -1686,7 +1686,12 @@ type WorkflowRecord = {
 
 type ProductionPersonnel = Pick<
   PersonnelRecord,
-  "id" | "personnelNo" | "fullName" | "department" | "jobTitle"
+  | "id"
+  | "personnelNo"
+  | "fullName"
+  | "department"
+  | "jobTitle"
+  | "defaultShiftId"
 >;
 
 function emptyProductionInspection(): ProductionInspectionRow {
@@ -9166,6 +9171,8 @@ export function FormsView({
     useState("");
   const [operatorPersonnelId, setOperatorPersonnelId] = useState("");
   const [personnelSearch, setPersonnelSearch] = useState("");
+  const [shifts, setShifts] = useState<WorkShift[]>([]);
+  const [shiftCode, setShiftCode] = useState("");
   const [wasteRows, setWasteRows] = useState<ProductionWasteRow[]>([]);
   const [inspectionRows, setInspectionRows] = useState<ProductionInspectionRow[]>([
     emptyProductionInspection(),
@@ -9235,6 +9242,13 @@ export function FormsView({
         .map((line) => line.itemName.trim())
         .filter(Boolean),
     ),
+  );
+  const activeShifts = useMemo(
+    () => shifts.filter((shift) => Boolean(shift.isActive)),
+    [shifts],
+  );
+  const selectedOperator = personnel.find(
+    (person) => person.id === operatorPersonnelId,
   );
   const visiblePersonnel = personnel.filter((person) => {
     const query = personnelSearch.trim().toLocaleLowerCase("fa");
@@ -9342,6 +9356,26 @@ export function FormsView({
     setSavedId("اصلاحیه با سابقه ثبت شد");
     window.setTimeout(() => setSavedId(""), 4000);
   };
+
+  useEffect(() => {
+    void fetch("/api/payroll", { cache: "no-store" }).then(async (response) => {
+      const data = (await response.json()) as { shifts?: WorkShift[] };
+      if (response.ok) setShifts(data.shifts || []);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (activeShifts.some((shift) => shift.code === shiftCode)) return;
+    setShiftCode(activeShifts[0]?.code || "");
+  }, [activeShifts, shiftCode]);
+
+  useEffect(() => {
+    if (!selectedOperator) return;
+    const defaultShift = activeShifts.find(
+      (shift) => shift.id === selectedOperator.defaultShiftId,
+    );
+    if (defaultShift) setShiftCode(defaultShift.code);
+  }, [activeShifts, selectedOperator]);
 
   useEffect(() => {
     const firstActivePlan =
@@ -9509,7 +9543,7 @@ export function FormsView({
           cleanroomRequestId:
             formType === "production" ? selectedCleanroomRequest?.id || "" : "",
           workDate: form.get("workDate"),
-          shift: "",
+          shift: shiftCode,
           moduleName:
             formType === "injection"
               ? form.get("outputItemName")
@@ -9717,7 +9751,7 @@ export function FormsView({
               </div>
             )}
           </div>
-          <div className="fields two">
+          <div className="fields three">
             {formType === "production" ? (
               <label>
                 محصول از دستور تولید باز
@@ -9781,6 +9815,25 @@ export function FormsView({
                 selectedOrder?.workDate || toJalaliString(new Date())
               }
             />
+            <label>
+              شیفت کاری
+              <select
+                name="shift"
+                value={shiftCode}
+                onChange={(event) => setShiftCode(event.target.value)}
+                required
+                disabled={!activeShifts.length}
+              >
+                <option value="">
+                  {activeShifts.length ? "انتخاب شیفت" : "شیفت فعال تعریف نشده"}
+                </option>
+                {activeShifts.map((shift) => (
+                  <option value={shift.code} key={shift.id}>
+                    {shift.name} · {shift.startTime} تا {shift.endTime}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
           {formType === "production" && (
             <>
