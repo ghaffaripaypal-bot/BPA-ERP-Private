@@ -71,6 +71,12 @@ async function ensureSchema() {
       created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_purchase_history_request_created ON purchase_request_history(purchase_request_id, created_at DESC)"),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS user_notifications (
+      id TEXT PRIMARY KEY NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL,
+      title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', target_view TEXT NOT NULL DEFAULT 'dashboard',
+      is_read INTEGER NOT NULL DEFAULT 0, read_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
+    d1.prepare("CREATE INDEX IF NOT EXISTS idx_user_notifications_user_created ON user_notifications(user_id, created_at DESC)"),
   ]);
   const purchaseColumns = await d1.prepare("PRAGMA table_info(purchase_requests)").all<{ name: string }>();
   if (!purchaseColumns.results.some((column) => column.name === "approval_comment")) {
@@ -84,6 +90,21 @@ async function ensureSchema() {
   const missingAttachmentColumns = attachmentColumns.filter(([name]) => !purchaseColumns.results.some((column) => column.name === name));
   if (missingAttachmentColumns.length) await d1.batch(missingAttachmentColumns.map(([, sql]) => d1.prepare(sql)));
   return d1;
+}
+
+async function addPurchaseNotification(
+  d1: D1Database,
+  userId: string,
+  dedupeKey: string,
+  title: string,
+  detail: string,
+) {
+  if (!userId) return;
+  await d1.prepare(`INSERT OR IGNORE INTO user_notifications
+    (id, dedupe_key, user_id, title, detail, target_view)
+    VALUES (?, ?, ?, ?, ?, 'purchase')`)
+    .bind(`NTF-${crypto.randomUUID().slice(0, 12)}`, dedupeKey, userId, title, detail)
+    .run();
 }
 
 async function addHistory(d1: D1Database, requestId: string, requestNo: string, action: string, comment: string, before: unknown, after: unknown, user: { id: string; displayName: string }) {
@@ -190,14 +211,15 @@ export async function POST(request: Request) {
         VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, requestNo, generatedSubject, uniqueWarehouses.length === 1 ? uniqueWarehouses[0] : "", uniqueSuppliers.length === 1 ? uniqueSuppliers[0] : "", text(payload, "priority") || "normal", JSON.stringify(normalizedItems), text(payload, "notes"), "", attachmentName, attachmentType, storedAttachment, user.id, user.displayName).run();
       const purchaseRequest = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
       await addHistory(d1, id, requestNo, "create", "ثبت درخواست خرید", {}, purchaseRequest, user);
-      const manager = await d1.prepare("SELECT mobile FROM factory_users WHERE role_title LIKE '%مدیر تولید%' AND is_active = 1 ORDER BY CASE WHEN id = 'usr-milad-zamani' THEN 0 ELSE 1 END LIMIT 1").first<{ mobile: string }>();
+      const manager = await d1.prepare("SELECT id, mobile FROM factory_users WHERE role_title LIKE '%مدیر تولید%' AND is_active = 1 ORDER BY CASE WHEN id = 'usr-milad-zamani' THEN 0 ELSE 1 END LIMIT 1").first<{ id: string; mobile: string }>();
+      await addPurchaseNotification(d1, manager?.id || "", `purchase-approve-${id}-${manager?.id || ""}`, "تأیید درخواست خرید", `${requestNo} · ${generatedSubject}`);
       const sms = await sendWorkflowSms(manager?.mobile || "", `درخواست خرید ${requestNo} توسط ${user.displayName} در ${workflowSmsDateTime()} ثبت شد و منتظر تأیید شماست. اقلام: ${generatedSubject}`, "purchase_created", requestNo.slice(-6), purchaseSmsParameters(requestNo, user.displayName, generatedSubject));
       const relayRequest = "relayRequest" in sms ? sms.relayRequest : null;
       await addHistory(d1, id, requestNo, "sms_manager", sms.sent ? "اطلاع به مدیر ارسال شد" : relayRequest ? "اطلاع به مدیر در صف ارسال است" : "ارسال اطلاع به مدیر ناموفق بود", {}, {}, user);
       return Response.json({ purchaseRequest, relayRequest }, { status: 201 });
     }
     const id = text(payload, "id");
-    const current = id ? await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first<{ status: string; warehouseId: string; items: string; supplierName: string; requestNo: string; notes: string; requestedByUserId: string; requestedByName: string; buyerUserId: string; buyerName: string }>() : null;
+    const current = id ? await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first<{ status: string; subject: string; warehouseId: string; items: string; supplierName: string; requestNo: string; notes: string; requestedByUserId: string; requestedByName: string; buyerUserId: string; buyerName: string }>() : null;
     if (!current) return Response.json({ error: "درخواست خرید پیدا نشد." }, { status: 404 });
     let clientRelayRequest: unknown = null;
     if (action === "edit-request") {
@@ -219,10 +241,13 @@ export async function POST(request: Request) {
       const after = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
       await addHistory(d1, id, current.requestNo, action, text(payload, "approvalComment"), current, after, user);
       if (action === "approve") {
-        const buyer = await d1.prepare("SELECT mobile FROM factory_users WHERE id = 'usr-saghian' OR username = 'saghian' ORDER BY CASE WHEN id = 'usr-saghian' THEN 0 ELSE 1 END LIMIT 1").first<{ mobile: string }>();
+        const buyer = await d1.prepare("SELECT id, mobile FROM factory_users WHERE id = 'usr-saghian' OR username = 'saghian' ORDER BY CASE WHEN id = 'usr-saghian' THEN 0 ELSE 1 END LIMIT 1").first<{ id: string; mobile: string }>();
+        await addPurchaseNotification(d1, buyer?.id || "", `purchase-buy-${id}-${buyer?.id || ""}`, "درخواست آماده خرید", `${current.requestNo} · ${current.subject}`);
         const sms = await sendWorkflowSms(buyer?.mobile || "", `درخواست خرید ${current.requestNo} در ${workflowSmsDateTime()} توسط ${user.displayName} تأیید شد و برای اقدام خرید به شما ارجاع شد.`, "purchase_approved", current.requestNo.slice(-6), purchaseSmsParameters(current.requestNo, user.displayName));
         clientRelayRequest = "relayRequest" in sms ? sms.relayRequest : null;
         await addHistory(d1, id, current.requestNo, "sms_buyer", sms.sent ? "اطلاع به مسئول خرید ارسال شد" : clientRelayRequest ? "اطلاع به مسئول خرید در صف ارسال است" : "ارسال اطلاع به مسئول خرید ناموفق بود", {}, {}, user);
+      } else {
+        await addPurchaseNotification(d1, current.requestedByUserId, `purchase-rejected-${id}-${current.requestedByUserId}`, "درخواست خرید رد شد", `${current.requestNo} · ${text(payload, "approvalComment") || current.subject}`);
       }
     } else if (action === "mark-purchased") {
       if (!isPurchaser(user)) return Response.json({ error: "ثبت خرید فقط برای مسئول خرید فعال است." }, { status: 403 });
@@ -230,6 +255,7 @@ export async function POST(request: Request) {
       await d1.prepare("UPDATE purchase_requests SET status = 'purchased', buyer_user_id = ?, buyer_name = ?, purchased_at = CURRENT_TIMESTAMP WHERE id = ?").bind(user.id, user.displayName, id).run();
       const after = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
       await addHistory(d1, id, current.requestNo, "mark-purchased", "ثبت انجام خرید", current, after, user);
+      await addPurchaseNotification(d1, current.requestedByUserId, `purchase-receive-${id}-${current.requestedByUserId}`, "خرید آماده تحویل به انبار", `${current.requestNo} · ${current.subject}`);
     } else if (action === "mark-received") {
       if (!isPurchaseWarehouseReceiver(user)) return Response.json({ error: "ثبت رسید خرید فقط برای خانم قوام‌زاده فعال است." }, { status: 403 });
       if (current.status !== "purchased") return Response.json({ error: "فقط خرید انجام‌شده قابل تحویل به انبار است." }, { status: 400 });

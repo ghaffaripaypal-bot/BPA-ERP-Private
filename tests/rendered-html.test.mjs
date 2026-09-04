@@ -527,7 +527,7 @@ test("routes purchase workflow notifications through the approved IPPanel patter
   assert.match(sms, /ippanel_edge_retry/); assert.match(sms, /ippanel_api2/); assert.match(sms, /\[502, 503, 504\]/);
   assert.match(sms, /sendWorkflowThroughIranRelay/); assert.match(sms, /code: patternValue, event, patternCode, params/);
   assert.match(sms, /if \(patternCode\) \{[\s\S]*settings\.SMS_RELAY_URL && settings\.SMS_RELAY_SECRET[\s\S]*return sendWorkflowThroughIranRelay/);
-  assert.match(sms, /return sendIpPanelPattern\(settings, mobile, patternValue \|\| message, patternCode\)/);
+  assert.match(sms, /return sendIpPanelPattern\(settings, mobile, patternValue \|\| message, patternCode, patternParameters\)/);
   assert.match(sms, /relayRequest = \{ url: settings\.SMS_RELAY_URL, body, timestamp, signature \}/);
   assert.match(relay, /purchase_created/); assert.match(relay, /purchase_approved/); assert.match(relay, /\$providedParams/); assert.match(relay, /'params' => \$params/);
   assert.match(relay, /Access-Control-Allow-Origin: https:\/\/kavkanabadi\.site/); assert.match(relay, /REQUEST_METHOD'\] === 'OPTIONS'/);
