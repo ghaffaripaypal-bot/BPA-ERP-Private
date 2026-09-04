@@ -1,6 +1,6 @@
 import { getD1 } from "../../../db";
 import { env } from "cloudflare:workers";
-import { isProductionManager, requireRolePermission, requireSessionUser, roleAllowsModuleRecord } from "../../../db/auth";
+import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 
 const createTableSql = `CREATE TABLE IF NOT EXISTS module_records (
   id TEXT PRIMARY KEY NOT NULL,
@@ -174,7 +174,6 @@ export async function POST(request: Request) {
       return Response.json({ error: "ساعت شروع، پایان و مدت توقف باید کارکرد مفید بیشتر از صفر ایجاد کنند." }, { status: 400 });
     }
 
-    if (!roleAllowsModuleRecord(user)) return Response.json({ error: "ثبت آمار ماژول فقط برای مسئولان تولید و بسته‌بندی فعال است؛ مدیر تولید فقط گزارش‌ها را مشاهده می‌کند." }, { status: 403 });
     const id = `MOD-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
     const d1 = await ensureSchema();
     await d1.prepare(`INSERT INTO module_records (

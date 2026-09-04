@@ -426,7 +426,8 @@ test("retains seven total backups, reads real snapshot counts, and keeps access 
   assert.match(backups, /storedBackupHistory/);
   assert.doesNotMatch(backups, /schemaVersion: 0,[\s\S]*tableCount: 0,[\s\S]*recordCount: 0/);
   assert.match(auth, /"master-definitions"/);
-  assert.match(auth, /if \(isSystemOwner\(user\)\) return true/);
+  assert.doesNotMatch(auth, /if \(isSystemOwner\(user\)\) return true/);
+  assert.match(auth, /if \(action === "record"\) return Boolean\(permission\.canView\) && Boolean\(permission\.canRecord\)/);
   assert.doesNotMatch(auth, /if \(isProductionManager\(user\)\) return true/);
   assert.doesNotMatch(auth, /isYazdanOrAzizi/);
   assert.match(page, /function GlobalSelectSearch/);
@@ -544,7 +545,8 @@ test("keeps purchase actions role-controlled and separates buyer and warehouse a
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
   ]);
   assert.doesNotMatch(auth, /viewId === "purchase" && \(action === "view" \|\| action === "record"\)/);
-  assert.match(auth, /if \(isSystemOwner\(user\)\) return true/);
+  assert.doesNotMatch(auth, /if \(isSystemOwner\(user\)\) return true/);
+  assert.match(auth, /if \(action === "record"\) return Boolean\(permission\.canView\) && Boolean\(permission\.canRecord\)/);
   assert.match(auth, /export function isPurchaser[\s\S]*usr-saghian[\s\S]*export function isPurchaseWarehouseReceiver[\s\S]*usr-ghavamzadeh/);
   assert.match(purchase, /ثبت رسید خرید فقط برای خانم قوام‌زاده فعال است/);
   assert.doesNotMatch(purchase, /ویرایش درخواست خرید فقط برای مدیر تولید فعال است/);

@@ -56,7 +56,6 @@ export async function permissionsForRole(roleTitle: string) {
 }
 
 export async function hasRolePermission(user: AuthUser, viewId: string, action: PermissionAction = "view") {
-  if (isSystemOwner(user)) return true;
   const permissions = user.permissions?.length ? user.permissions : await permissionsForRole(user.roleTitle);
   const permission = permissions.find((row) => row.viewId === viewId);
   if (!permission) return false;
@@ -201,10 +200,6 @@ export function roleAllowsWorkflow(user: AuthUser, formType: string) {
   if (user.roleTitle.includes("تزریق")) return formType === "injection";
   if (user.roleTitle.includes("QC")) return false;
   return formType === "production";
-}
-
-export function roleAllowsModuleRecord(user: AuthUser) {
-  return Boolean(user.id) && !user.roleTitle.includes("QC");
 }
 
 export function canCreatePurchaseRequest(user: AuthUser) {

@@ -43,7 +43,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.25";
+const APP_VERSION = "0.19.26";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -1853,14 +1853,6 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
   { id: "profile", label: "پروفایل من", icon: "◉", group: "تنظیمات" },
 ];
 
-function isFullAccessUser(
-  user: Pick<FactoryUser, "id" | "username" | "displayName" | "roleTitle">,
-) {
-  return (
-    user.id === "usr-milad-zamani"
-  );
-}
-
 function GlobalSelectSearch() {
   const [target, setTarget] = useState<HTMLSelectElement | null>(null);
   const [query, setQuery] = useState("");
@@ -2163,8 +2155,6 @@ function roleVisibleViews(roleTitle: string): Set<View> {
 }
 
 function userVisibleViews(user: FactoryUser): Set<View> {
-  if (isFullAccessUser(user))
-    return new Set([...navItems.map((item) => item.id), "profile"]);
   if (user.permissions?.length) {
     const views = new Set(
       user.permissions
@@ -2323,11 +2313,10 @@ function userCan(
   viewId: View,
   action: "record" | "edit" | "approve",
 ) {
-  if (isFullAccessUser(user)) return true;
   const permission = user.permissions?.find((row) => row.viewId === viewId);
   // سطح دسترسی باید پیش‌فرضِ بسته داشته باشد؛ نبودن رکورد مجوز به معنی اجازه‌دادن نیست.
   if (!permission) return false;
-  return Boolean(
+  return Boolean(permission.canView) && Boolean(
     action === "record"
       ? permission.canRecord
       : action === "edit"
@@ -4090,6 +4079,7 @@ function ModuleForm({
   products,
   revisions,
   bomLines,
+  canRecord,
 }: {
   onSaved: () => Promise<void>;
   records: ModuleRecord[];
@@ -4097,6 +4087,7 @@ function ModuleForm({
   products: CatalogProduct[];
   revisions: BomRevision[];
   bomLines: BomLine[];
+  canRecord: boolean;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   const { active: activeDefinitions } = useMasterDefinitions();
@@ -4369,6 +4360,14 @@ function ModuleForm({
     window.setTimeout(() => setSavedId(""), 4000);
   };
 
+  if (!canRecord) return (
+    <section className="form-page module-readonly">
+      <div className="welcome-row compact"><div><p className="eyebrow">ثبت آمار ماژول · فقط مشاهده</p><h1>گزارش آمار ماژول</h1><p className="muted">نقش شما اجازهٔ مشاهده دارد؛ برای ثبت یا اصلاح، سطح «ثبت» یا «ویرایش» این بخش را در مدیریت نقش‌ها فعال کنید.</p></div><span className="draft-chip">● فقط مشاهده</span></div>
+      <div className="notice"><div className="pulse" /><span>فرم ثبت برای این نقش بسته است و هیچ درخواست ثبتی از این صفحه ارسال نمی‌شود.</span></div>
+      <article className="panel table-panel"><div className="panel-head"><div><h3>آخرین ثبت‌های ماژول</h3><p>تاریخچهٔ قابل مشاهده برای این نقش</p></div><span className="badge blue">{formatNumber(records.length)} ردیف</span></div><div className="table-wrap"><table><thead><tr><th>تاریخ</th><th>محصول / ماژول</th><th>اپراتور</th><th>تعداد کل</th><th>سالم</th><th>شیفت</th></tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td>{record.workDate}</td><td>{record.productName} · {record.moduleName}</td><td>{record.operatorName}</td><td>{formatNumber(record.totalCount)}</td><td>{formatNumber(record.healthyCount)}</td><td>{record.shift}</td></tr>) : <tr><td colSpan={6} className="empty-cell">هنوز رکوردی برای نمایش وجود ندارد.</td></tr>}</tbody></table></div></article>
+      {dialogNode}
+    </section>
+  );
   return (
     <section className="form-page">
       <div className="welcome-row compact">
@@ -18217,8 +18216,8 @@ function UserAdminView({
           </div>
           <p className="muted permission-policy-note">
             «نمای کلی» صفحه امن ورود و «پروفایل من» بخش شخصی هر کاربر است و
-            همیشه در دسترس می‌ماند. دسترسی حساب مالک سامانه نیز مستقل از نقش
-            حفظ می‌شود؛ سایر نقش‌ها دقیقاً از همین جدول پیروی می‌کنند.
+            همیشه در دسترس می‌ماند. همهٔ نقش‌ها، از جمله مدیر سامانه، دقیقاً از
+            همین جدول پیروی می‌کنند.
           </p>
           {navGroups.map((group) => {
             const groupItems = accessNavItems.filter((item) => item.group === group);
@@ -28150,7 +28149,7 @@ export default function Home() {
       />
     );
 
-  const isManager = isFullAccessUser(currentUser);
+  const isManager = userCan(currentUser, "admin", "edit");
   const configuredForms = allowedWorkflowTypes(currentUser.roleTitle);
   const allowedForms = isManager
     ? (["production", "injection"] as WorkflowRecord["formType"][])
@@ -28182,7 +28181,6 @@ export default function Home() {
     .filter(
       (item) =>
         allowedViews.has(item.id) &&
-        (item.id !== "module" || canRecordModule) &&
         (item.id !== "forms" || canUseForms) &&
         (item.id !== "performance" || canReviewPerformance),
     )
@@ -28222,7 +28220,6 @@ export default function Home() {
   const canOpenView = (target: View) =>
     allowedViews.has(target) &&
     (target !== "forms" || canUseForms) &&
-    (target !== "module" || canRecordModule) &&
     (target !== "performance" || canReviewPerformance);
   const activeView: View = currentUser.mustChangePin
     ? "profile"
@@ -28390,6 +28387,7 @@ export default function Home() {
         products={catalogProducts}
         revisions={bomRevisions}
         bomLines={bomLines}
+        canRecord={canRecordModule}
       />
     ),
     plan: (
