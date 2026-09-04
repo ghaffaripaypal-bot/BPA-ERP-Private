@@ -43,7 +43,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.41"
+const APP_VERSION = "0.19.42"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -118,7 +118,6 @@ type View =
   | "chat"
   | "ppc"
   | "module"
-  | "stapler-pilot"
   | "plan"
   | "work-orders"
   | "production-dossier"
@@ -1761,7 +1760,6 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
   },
   { id: "injection-plan", label: "برنامه تزریق", icon: "◫", group: "تزریق" },
   { id: "module", label: "ثبت آمار ماژول", icon: "＋", group: "تولید" },
-  { id: "stapler-pilot", label: "پایلوت استپلر 60P", icon: "◫", group: "تولید" },
   { id: "forms", label: "ثبت روزانه واحد", icon: "□", group: "تولید" },
   {
     id: "cleanroom-requests",
@@ -4321,10 +4319,11 @@ function ModuleForm({
       });
       const data = (await response.json()) as {
         record?: { id?: string };
+        inventoryUpdated?: boolean;
         error?: string;
       };
       if (!response.ok) throw new Error(data.error || "ثبت فرم انجام نشد.");
-      setSavedId(data.record?.id || "ثبت جدید");
+      setSavedId(data.inventoryUpdated ? "ثبت شد و موجودی لحظه‌ای مونتاژ به‌روزرسانی شد" : data.record?.id || "ثبت جدید");
       await onSaved();
       window.setTimeout(() => setSavedId(""), 4500);
     } catch (submitError) {
@@ -28358,9 +28357,6 @@ export default function Home() {
   const canUseForms =
     allowedForms.length > 0 && userCan(currentUser, "forms", "record");
   const allowedViews = userVisibleViews(currentUser);
-  // The Stapler pilot shares the existing production-order permission until its
-  // workflow is accepted as a separate controlled module.
-  if (allowedViews.has("work-orders")) allowedViews.add("stapler-pilot");
   if (
     warehousePermissions.canManage ||
     warehousePermissions.canMove ||
@@ -28849,7 +28845,6 @@ export default function Home() {
         }}
       />
     ),
-    "stapler-pilot": <StaplerPilotView canInitialize={isManager} canRecord={userCan(currentUser, "work-orders", "record")} />,
     reports: (
       <ManagementReportsView
         key={reportSection}
