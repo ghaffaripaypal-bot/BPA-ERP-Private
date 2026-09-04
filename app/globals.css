@@ -648,7 +648,22 @@ textarea:focus {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 0 1px 12px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(162, 197, 222, 0.55) transparent;
+  padding: 0 5px 12px 1px;
+}
+.sidebar nav::-webkit-scrollbar {
+  width: 6px;
+}
+.sidebar nav::-webkit-scrollbar-track {
+  background: transparent;
+}
+.sidebar nav::-webkit-scrollbar-thumb {
+  background: rgba(162, 197, 222, 0.5);
+  border-radius: 999px;
+}
+.sidebar nav::-webkit-scrollbar-button {
+  display: none;
 }
 .nav-group {
   display: grid;
@@ -941,14 +956,14 @@ textarea:focus {
 .sidebar-bottom {
   flex: 0 0 auto;
   margin-top: 0;
-  padding-top: 12px;
+  padding-top: 9px;
   border-top: 1px solid rgba(255, 255, 255, 0.09);
 }
 .shift-card {
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 12px;
-  padding: 13px;
+  padding: 10px 12px;
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 5px;
@@ -973,8 +988,8 @@ textarea:focus {
 }
 .logout {
   width: 100%;
-  margin-top: 12px;
-  padding: 10px 12px;
+  margin-top: 8px;
+  padding: 9px 12px;
   display: flex;
   justify-content: space-between;
   align-items: center;
