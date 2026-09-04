@@ -43,7 +43,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.36";
+const APP_VERSION = "0.19.37"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -6161,6 +6161,9 @@ function CleanroomRequestsView({
       .toLocaleLowerCase("fa-IR")
       .includes(itemSearch.trim().toLocaleLowerCase("fa-IR")),
   );
+  const hasCompleteSelectedQuantities =
+    selectedItemIds.length > 0 &&
+    selectedItemIds.every((id) => Number(quantities[id]) > 0);
   const canCreate = /سرپرست تولید|کمک.?سرپرست تولید/.test(
     currentUser.roleTitle,
   );
@@ -6295,8 +6298,9 @@ function CleanroomRequestsView({
           </div>
           <p className="form-hint">
             هر تعداد ردیف را انتخاب کنید و مقدار هر ردیف را جدا وارد کنید. فهرست فقط موجودی مثبت انبار کلین‌روم است.
+            {selectedItemIds.length > 0 && ` · ${formatNumber(selectedItemIds.length)} ردیف انتخاب شده`}
           </p>
-          <div className="responsive-table">
+          <div className="responsive-table cleanroom-request-items">
             <table>
               <thead>
                 <tr>
@@ -6367,7 +6371,7 @@ function CleanroomRequestsView({
           <div className="form-actions">
             <button
               className="primary"
-              disabled={saving || !selectedItemIds.length}
+              disabled={saving || !hasCompleteSelectedQuantities}
             >
               {saving ? "در حال ثبت…" : "ارسال درخواست به کلین‌روم"}
             </button>
