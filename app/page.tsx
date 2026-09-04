@@ -43,7 +43,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.34";
+const APP_VERSION = "0.19.35";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -881,6 +881,8 @@ type InventoryItem = {
   reorderQty: number;
   lastMovementAt: string;
 };
+type CleanroomStockItem = Pick<InventoryItem, "id" | "itemName" | "unit" | "lotNumber" | "currentQty">;
+
 type InventoryCatalogItem = {
   id: string;
   code: string;
@@ -6137,6 +6139,7 @@ function CleanroomRequestsView({
   bomLines,
   warehouses,
   inventoryItems,
+  cleanroomStock,
   requests,
   history,
   onChanged,
@@ -6146,6 +6149,7 @@ function CleanroomRequestsView({
   bomLines: BomLine[];
   warehouses: Warehouse[];
   inventoryItems: InventoryItem[];
+  cleanroomStock: CleanroomStockItem[];
   requests: CleanroomMaterialRequest[];
   history: CleanroomRequestHistory[];
   onChanged: () => Promise<void>;
@@ -6179,9 +6183,7 @@ function CleanroomRequestsView({
   const cleanroom =
     warehouses.find((warehouse) => warehouse.code === "WH-CLEAN") ||
     warehouses.find((warehouse) => warehouse.warehouseType === "cleanroom");
-  const cleanroomItems = inventoryItems.filter(
-    (item) => item.warehouseId === cleanroom?.id,
-  );
+  const cleanroomItems = cleanroomStock;
   const canCreate = /سرپرست تولید|کمک.?سرپرست تولید/.test(
     currentUser.roleTitle,
   );
@@ -27774,6 +27776,7 @@ export default function Home() {
   const [cleanroomRequestHistory, setCleanroomRequestHistory] = useState<
     CleanroomRequestHistory[]
   >([]);
+  const [cleanroomStock, setCleanroomStock] = useState<CleanroomStockItem[]>([]);
   const [plansLoading, setPlansLoading] = useState(false);
   const [plansLoadError, setPlansLoadError] = useState("");
   const [workflowRecords, setWorkflowRecords] = useState<WorkflowRecord[]>([]);
@@ -27949,10 +27952,12 @@ export default function Home() {
     const data = (await response.json()) as {
       requests?: CleanroomMaterialRequest[];
       history?: CleanroomRequestHistory[];
+      stock?: CleanroomStockItem[];
     };
     if (response.ok) {
       setCleanroomRequests(data.requests ?? []);
       setCleanroomRequestHistory(data.history ?? []);
+      setCleanroomStock(data.stock ?? []);
     }
   }, []);
 
@@ -28125,6 +28130,7 @@ export default function Home() {
           "forms",
           "module",
           "bom",
+          "cleanroom-requests",
         ].includes(view)
       ) {
         void Promise.all([
@@ -28710,6 +28716,7 @@ export default function Home() {
         bomLines={bomLines}
         warehouses={warehouses}
         inventoryItems={inventoryItems}
+        cleanroomStock={cleanroomStock}
         requests={cleanroomRequests}
         history={cleanroomRequestHistory}
         onChanged={async () => {

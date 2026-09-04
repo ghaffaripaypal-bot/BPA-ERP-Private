@@ -123,7 +123,13 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     if (!canView(user)) return Response.json({ error: "مشاهده درخواست‌های کلین‌روم برای نقش شما فعال نیست." }, { status: 403 });
     const d1 = await ensureSchema();
-    return Response.json(await loadRequests(d1));
+    const cleanroom = await cleanroomWarehouse(d1);
+    const stock = cleanroom
+      ? await d1.prepare(`SELECT id, item_name as itemName, unit, lot_number as lotNumber,
+          current_qty as currentQty FROM inventory_items
+          WHERE warehouse_id = ? AND current_qty > 0 ORDER BY item_name, lot_number`).bind(cleanroom.id).all()
+      : { results: [] };
+    return Response.json({ ...(await loadRequests(d1)), stock: stock.results });
   } catch (error) {
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت درخواست‌های کلین‌روم انجام نشد." }, { status });
