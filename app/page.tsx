@@ -43,7 +43,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.32";
+const APP_VERSION = "0.19.33";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -1740,7 +1740,7 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
     id: "work-orders",
     label: "برنامه اجرایی تولید",
     icon: "☷",
-    group: "برنامه‌ریزی و تولید",
+    group: "تولید",
   },
   {
     id: "progress",
@@ -1752,11 +1752,11 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
     id: "production-dossier",
     label: "پرونده تولید",
     icon: "◉",
-    group: "تولید",
+    group: "برنامه‌ریزی و تولید",
   },
   { id: "injection-plan", label: "برنامه تزریق", icon: "◫", group: "تزریق" },
-  { id: "forms", label: "ثبت روزانه واحد", icon: "□", group: "تولید" },
   { id: "module", label: "ثبت آمار ماژول", icon: "＋", group: "تولید" },
+  { id: "forms", label: "ثبت روزانه واحد", icon: "□", group: "تولید" },
   {
     id: "cleanroom-requests",
     label: "درخواست قطعه از انبار کلین‌روم",
@@ -6171,7 +6171,7 @@ function CleanroomRequestsView({
   const selectedOrder = openOrders.find((order) => order.id === orderId);
   const suggestedLines = bomLines.filter(
     (line) =>
-      line.bomRevisionId === selectedOrder?.bomRevisionId &&
+      (!selectedOrder || line.bomRevisionId === selectedOrder.bomRevisionId) &&
       isAssemblyBomLine(line),
   );
   const cleanroom =
@@ -6327,9 +6327,8 @@ function CleanroomRequestsView({
               <select
                 value={orderId}
                 onChange={(event) => chooseOrder(event.target.value)}
-                required
               >
-                <option value="">انتخاب دستور باز</option>
+                <option value="">درخواست عمومی بدون ابلاغ</option>
                 {openOrders.map((order) => (
                   <option key={order.id} value={order.id}>
                     {order.orderCode} · {order.productName} ·{" "}
