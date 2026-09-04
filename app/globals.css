@@ -5318,6 +5318,9 @@ tbody tr:hover {
   align-items: center;
   gap: 10px;
 }
+.chat-mobile-back {
+  display: none;
+}
 .chat-room > header > div > span:last-child {
   display: grid;
 }
@@ -5490,6 +5493,34 @@ tbody tr:hover {
   }
   .chat-room {
     height: 520px;
+  }
+  .chat-layout:not(.mobile-room-open) .chat-room,
+  .chat-layout.mobile-room-open .chat-list {
+    display: none;
+  }
+  .chat-layout.mobile-room-open .chat-room {
+    height: min(620px, calc(100vh - 174px));
+  }
+  .chat-mobile-back {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    min-height: 36px;
+    border: 0;
+    border-radius: 10px;
+    padding: 7px 9px;
+    background: #eaf4fb;
+    color: #2674a8;
+    font: inherit;
+    font-size: 10px;
+    font-weight: 900;
+  }
+  .chat-room > header {
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .chat-room > header > div {
+    min-width: 0;
   }
   .chat-bubble {
     max-width: 88%;
