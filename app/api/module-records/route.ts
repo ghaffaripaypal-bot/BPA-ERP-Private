@@ -10,6 +10,8 @@ const createTableSql = `CREATE TABLE IF NOT EXISTS module_records (
   shift TEXT NOT NULL DEFAULT '1',
   module_name TEXT NOT NULL,
   product_name TEXT NOT NULL,
+  activity_type TEXT NOT NULL DEFAULT 'production',
+  activity_name TEXT NOT NULL DEFAULT '',
   work_order TEXT NOT NULL,
   total_count INTEGER NOT NULL,
   healthy_count INTEGER NOT NULL,
@@ -68,6 +70,8 @@ async function ensureSchema() {
     ["repair_pending_count", "ALTER TABLE module_records ADD COLUMN repair_pending_count INTEGER NOT NULL DEFAULT 0"],
     ["washing_count", "ALTER TABLE module_records ADD COLUMN washing_count INTEGER NOT NULL DEFAULT 0"],
     ["returned_count", "ALTER TABLE module_records ADD COLUMN returned_count INTEGER NOT NULL DEFAULT 0"],
+    ["activity_type", "ALTER TABLE module_records ADD COLUMN activity_type TEXT NOT NULL DEFAULT 'production'"],
+    ["activity_name", "ALTER TABLE module_records ADD COLUMN activity_name TEXT NOT NULL DEFAULT ''"],
   ] as const;
   const existingColumns = new Set(columns.results.map((column) => column.name));
   const missingAdditions = additions.filter(([name]) => !existingColumns.has(name));
@@ -82,7 +86,8 @@ export async function GET(request: Request) {
     const d1 = await ensureSchema();
     const records = await d1.prepare(`SELECT
       id, work_date as workDate, operator_user_id as operatorUserId, operator_name as operatorName, shift,
-      module_name as moduleName, product_name as productName, work_order as workOrder,
+      module_name as moduleName, product_name as productName,
+      activity_type as activityType, activity_name as activityName, work_order as workOrder,
       total_count as totalCount, healthy_count as healthyCount,
       repaired_count as repairedCount, repair_pending_count as repairPendingCount,
       washing_count as washingCount, returned_count as returnedCount,
@@ -129,6 +134,12 @@ export async function POST(request: Request) {
 
     const number = (key: string) => Math.max(0, Math.trunc(Number(payload[key]) || 0));
     const text = (key: string) => String(payload[key] ?? "").trim();
+    const activityType = text("activityType") || "production";
+    const activityName = text("activityName");
+    const isSupportActivity = activityType === "support";
+    const allowedSupportActivities = new Set(["نظافت", "پلیسه‌گیری", "تزریق"]);
+    if (!["production", "support"].includes(activityType)) return Response.json({ error: "نوع فعالیت معتبر نیست." }, { status: 400 });
+    if (isSupportActivity && !allowedSupportActivities.has(activityName)) return Response.json({ error: "فعالیت جانبی را از فهرست رسمی انتخاب کنید." }, { status: 400 });
     const totalCount = number("totalCount");
     const healthyCount = number("healthyCount");
     const repairedCount = number("repairedCount");
@@ -158,16 +169,17 @@ export async function POST(request: Request) {
     const downtimeMinutes = number("downtimeMinutes");
     const actualMinutes = effectiveWorkMinutes(startTime, endTime, downtimeMinutes);
 
-    if (!text("productName") || !text("moduleName") || !text("operatorName") || totalCount <= 0) {
-      return Response.json({ error: "محصول، نام ماژول، اپراتور و تعداد کل الزامی است." }, { status: 400 });
+    if (!text("operatorName")) return Response.json({ error: "نام پرسنل الزامی است." }, { status: 400 });
+    if (!isSupportActivity && (!text("productName") || !text("moduleName") || totalCount <= 0)) {
+      return Response.json({ error: "محصول، نام ماژول و تعداد کل برای تولید الزامی است." }, { status: 400 });
     }
-    if (healthyCount + repairPendingCount !== totalCount) {
+    if (!isSupportActivity && healthyCount + repairPendingCount !== totalCount) {
       return Response.json({ error: "تعداد کل باید برابر مجموع تعداد سالم و تعداد تعمیری باشد." }, { status: 400 });
     }
-    if (repairedCount > healthyCount) {
+    if (!isSupportActivity && repairedCount > healthyCount) {
       return Response.json({ error: "تعداد تعمیری اصلاح‌شده زیرمجموعه تعداد سالم است و نمی‌تواند از سالم بیشتر باشد." }, { status: 400 });
     }
-    if (returnedCount !== previousModuleReturnDetailTotal) {
+    if (!isSupportActivity && returnedCount !== previousModuleReturnDetailTotal) {
       return Response.json({ error: "جمع جزئیات مرجوعی ماژول قبل باید با تعداد مرجوعی برابر باشد." }, { status: 400 });
     }
     if (!startTime || !endTime || actualMinutes <= 0) {
@@ -177,35 +189,37 @@ export async function POST(request: Request) {
     const id = `MOD-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
     const d1 = await ensureSchema();
     await d1.prepare(`INSERT INTO module_records (
-      id, work_date, operator_user_id, operator_name, shift, module_name, product_name, work_order,
+      id, work_date, operator_user_id, operator_name, shift, module_name, product_name, activity_type, activity_name, work_order,
       total_count, healthy_count, repaired_count, repair_pending_count, washing_count, returned_count, scrap_count, start_time, end_time,
       actual_minutes, downtime_minutes, downtime_reason, scrap_details,
       performance_min_per_hour, performance_max_per_hour, performance_state, notes
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
       id,
       text("workDate") || new Date().toISOString().slice(0, 10),
-      user.id,
+      text("operatorUserId") || user.id,
       text("operatorName") || user.displayName,
       text("shift") || "1",
-      text("moduleName"),
-      text("productName") || "تروکار 10D",
-      text("workOrder") || "WO-1405-04-10D-03",
-      totalCount,
-      healthyCount,
-      repairedCount,
-      repairPendingCount,
-      washingCount,
-      returnedCount,
+      isSupportActivity ? activityName : text("moduleName"),
+      isSupportActivity ? "" : text("productName"),
+      activityType,
+      isSupportActivity ? activityName : "",
+      isSupportActivity ? "" : text("workOrder"),
+      isSupportActivity ? 0 : totalCount,
+      isSupportActivity ? 0 : healthyCount,
+      isSupportActivity ? 0 : repairedCount,
+      isSupportActivity ? 0 : repairPendingCount,
+      isSupportActivity ? 0 : washingCount,
+      isSupportActivity ? 0 : returnedCount,
       0,
       startTime,
       endTime,
       actualMinutes,
       downtimeMinutes,
       text("downtimeReason"),
-      JSON.stringify(previousModuleReturnDetails),
-      number("performanceMinPerHour"),
-      number("performanceMaxPerHour"),
-      number("performanceMaxPerHour") > 0 ? "pending_supervisor" : "not_applicable",
+      JSON.stringify(isSupportActivity ? [] : previousModuleReturnDetails),
+      isSupportActivity ? 0 : number("performanceMinPerHour"),
+      isSupportActivity ? 0 : number("performanceMaxPerHour"),
+      !isSupportActivity && number("performanceMaxPerHour") > 0 ? "pending_supervisor" : "not_applicable",
       text("notes"),
     ).run();
 

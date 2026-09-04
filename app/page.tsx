@@ -43,7 +43,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.38"
+const APP_VERSION = "0.19.39"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -579,6 +579,8 @@ type ModuleRecord = {
   shift: string;
   moduleName: string;
   productName: string;
+  activityType: "production" | "support";
+  activityName: string;
   workOrder: string;
   totalCount: number;
   healthyCount: number;
@@ -4106,6 +4108,10 @@ function ModuleForm({
   );
   const [productName, setProductName] = useState(moduleProducts[0]?.name || "");
   const [module, setModule] = useState("");
+  const [activityType, setActivityType] = useState<"production" | "support">("production");
+  const [activityName, setActivityName] = useState("");
+  const supportActivities = ["نظافت", "پلیسه‌گیری", "تزریق"] as const;
+  const isSupportActivity = activityType === "support";
   const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
   const [shifts, setShifts] = useState<WorkShift[]>([]);
   const [operatorName, setOperatorName] = useState("");
@@ -4200,11 +4206,7 @@ function ModuleForm({
     });
   }, []);
 
-  const assemblyOperators = personnel.filter(
-    (person) =>
-      Boolean(person.isActive) &&
-      /مونتاژ|بسته.?بندی/.test(`${person.jobTitle} ${person.department}`),
-  );
+  const assemblyOperators = personnel.filter((person) => Boolean(person.isActive));
 
   useEffect(() => {
     if (
@@ -4251,13 +4253,17 @@ function ModuleForm({
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!countsBalanced || !correctedCountValid) return;
-    if (!productName || !module) {
+    if (!isSupportActivity && (!countsBalanced || !correctedCountValid)) return;
+    if (!isSupportActivity && (!productName || !module)) {
       setError("ابتدا محصول و سپس ماژول همان محصول را انتخاب کنید.");
       return;
     }
+    if (isSupportActivity && !activityName) {
+      setError("فعالیت جانبی را انتخاب کنید.");
+      return;
+    }
     if (!operatorName) {
-      setError("نام پرسنل مونتاژ را انتخاب کنید.");
+      setError("نام پرسنل را انتخاب کنید.");
       return;
     }
     if (actualMinutes <= 0) {
@@ -4267,6 +4273,7 @@ function ModuleForm({
       return;
     }
     if (
+      !isSupportActivity &&
       previousModuleReturnDetailTotal !== previousModuleReturn
     ) {
       setError(
@@ -4283,28 +4290,30 @@ function ModuleForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           workDate: form.get("workDate"),
-          operatorUserId: currentUser.id,
+          operatorUserId: personnel.find((person) => person.fullName === operatorName)?.id || currentUser.id,
           operatorName,
           shift: form.get("shift"),
-          moduleName: module,
-          productName,
-          workOrder: `WO-${productName}`,
-          totalCount: total,
-          healthyCount: healthy,
-          repairedCount: repairedCorrected,
-          repairPendingCount: repairRequired,
-          washingCount: washing,
-          returnedCount: previousModuleReturn,
+          activityType,
+          activityName,
+          moduleName: isSupportActivity ? activityName : module,
+          productName: isSupportActivity ? "" : productName,
+          workOrder: isSupportActivity ? "" : `WO-${productName}`,
+          totalCount: isSupportActivity ? 0 : total,
+          healthyCount: isSupportActivity ? 0 : healthy,
+          repairedCount: isSupportActivity ? 0 : repairedCorrected,
+          repairPendingCount: isSupportActivity ? 0 : repairRequired,
+          washingCount: isSupportActivity ? 0 : washing,
+          returnedCount: isSupportActivity ? 0 : previousModuleReturn,
           startTime,
           endTime,
           actualMinutes,
           downtimeMinutes,
           downtimeReason: form.get("downtimeReason"),
-          previousModuleReturnDetails: returnRows.filter(
+          previousModuleReturnDetails: isSupportActivity ? [] : returnRows.filter(
             (row) => Number(row.count) > 0,
           ),
-          performanceMinPerHour: performanceStandard?.minPerHour || 0,
-          performanceMaxPerHour: performanceStandard?.maxPerHour || 0,
+          performanceMinPerHour: isSupportActivity ? 0 : performanceStandard?.minPerHour || 0,
+          performanceMaxPerHour: isSupportActivity ? 0 : performanceStandard?.maxPerHour || 0,
           notes: form.get("notes"),
         }),
       });
@@ -4403,98 +4412,73 @@ function ModuleForm({
               defaultValue={toJalaliString(new Date())}
             />
             <label>
-              محصول
+              نوع ثبت
               <select
-                value={productName}
+                value={activityType}
                 onChange={(event) => {
-                  setProductName(event.target.value);
-                  setModule("");
+                  const next = event.target.value as "production" | "support";
+                  setActivityType(next);
+                  if (next === "production") setActivityName("");
                 }}
-                required
               >
-                <option value="">انتخاب محصول</option>
-                {moduleProducts.map((product) => (
-                  <option key={product.id} value={product.name}>
-                    {product.name}
-                  </option>
-                ))}
+                <option value="production">تولید مستقیم محصول</option>
+                <option value="support">فعالیت جانبی / پشتیبان</option>
               </select>
             </label>
+            {isSupportActivity ? (
+              <label>
+                فعالیت جانبی
+                <select value={activityName} onChange={(event) => setActivityName(event.target.value)} required>
+                  <option value="">انتخاب فعالیت</option>
+                  {supportActivities.map((item) => <option key={item} value={item}>{item}</option>)}
+                </select>
+              </label>
+            ) : (
+              <label>
+                محصول
+                <select
+                  value={productName}
+                  onChange={(event) => { setProductName(event.target.value); setModule(""); }}
+                  required
+                >
+                  <option value="">انتخاب محصول</option>
+                  {moduleProducts.map((product) => <option key={product.id} value={product.name}>{product.name}</option>)}
+                </select>
+              </label>
+            )}
             <label>
-              پرسنل مونتاژ
-              <select
-                name="operatorName"
-                value={operatorName}
-                onChange={(event) => setOperatorName(event.target.value)}
-                required
-              >
-                <option value="">
-                  {assemblyOperators.length
-                    ? "انتخاب پرسنل"
-                    : "ابتدا فهرست پرسنل را تعریف کنید"}
-                </option>
-                {assemblyOperators.map((person) => (
-                  <option key={person.id} value={person.fullName}>
-                    {person.fullName} · {person.personnelNo}
-                  </option>
-                ))}
+              پرسنل
+              <select name="operatorName" value={operatorName} onChange={(event) => setOperatorName(event.target.value)} required>
+                <option value="">{assemblyOperators.length ? "انتخاب پرسنل" : "ابتدا فهرست پرسنل را تعریف کنید"}</option>
+                {assemblyOperators.map((person) => <option key={person.id} value={person.fullName}>{person.fullName} · {person.personnelNo}</option>)}
               </select>
             </label>
             <label>
               شیفت
-              <select
-                name="shift"
-                defaultValue={
-                  shifts.find((shift) => Boolean(shift.isActive))?.code || "1"
-                }
-              >
-                {shifts
-                  .filter((shift) => Boolean(shift.isActive))
-                  .map((shift) => (
-                    <option value={shift.code} key={shift.id}>
-                      {shift.name} · {shift.startTime} تا {shift.endTime}
-                    </option>
-                  ))}
+              <select name="shift" defaultValue={shifts.find((shift) => Boolean(shift.isActive))?.code || "1"}>
+                {shifts.filter((shift) => Boolean(shift.isActive)).map((shift) => <option value={shift.code} key={shift.id}>{shift.name} · {shift.startTime} تا {shift.endTime}</option>)}
               </select>
             </label>
           </div>
-          <label className="full-field">
-            نام ماژول
-            <select
-              value={module}
-              onChange={(e) => setModule(e.target.value)}
-              required
-              disabled={!productName || !moduleOptions.length}
-            >
-              <option value="">
-                {productName
-                  ? moduleOptions.length
-                    ? "انتخاب ماژول"
-                    : "برای این محصول هنوز ماژول تعریف نشده"
-                  : "ابتدا محصول را انتخاب کنید"}
-              </option>
-              {moduleOptions.map((item) => {
-                const standard = performanceStandards.find(
-                  (row) => row.moduleName === item,
-                );
-                return (
-                  <option key={item} value={item}>
-                    {item}
-                    {standard
-                      ? ` · استاندارد ${standard.minPerHour} تا ${standard.maxPerHour} در ساعت`
-                      : ""}
-                  </option>
-                );
-              })}
-            </select>
-          </label>
-          <div className="context-strip">
-            <span>محصول مرتبط</span>
-            <b>{productName || "انتخاب نشده"}</b>
-            <span>ماژول‌های قابل انتخاب</span>
-            <b>{formatNumber(moduleOptions.length)} مورد</b>
-          </div>
+          {!isSupportActivity && <>
+            <label className="full-field">
+              نام ماژول
+              <select value={module} onChange={(e) => setModule(e.target.value)} required disabled={!productName || !moduleOptions.length}>
+                <option value="">{productName ? moduleOptions.length ? "انتخاب ماژول" : "برای این محصول هنوز ماژول تعریف نشده" : "ابتدا محصول را انتخاب کنید"}</option>
+                {moduleOptions.map((item) => {
+                  const standard = performanceStandards.find((row) => row.moduleName === item);
+                  return <option key={item} value={item}>{item}{standard ? ` · استاندارد ${standard.minPerHour} تا ${standard.maxPerHour} در ساعت` : ""}</option>;
+                })}
+              </select>
+            </label>
+            <div className="context-strip">
+              <span>محصول مرتبط</span><b>{productName || "انتخاب نشده"}</b>
+              <span>ماژول‌های قابل انتخاب</span><b>{formatNumber(moduleOptions.length)} مورد</b>
+            </div>
+          </>}
+          {isSupportActivity && <div className="context-strip"><span>ثبت ساعت فعالیت</span><b>{activityName || "انتخاب نشده"}</b><span>خروجی و ضایعات تزریق</span><b>فقط در فرم تخصصی تزریق</b></div>}
 
+          {!isSupportActivity && <>
           <div className="form-section-head separated">
             <span>۲</span>
             <div>
@@ -4561,8 +4545,9 @@ function ModuleForm({
             <strong>بازده {yieldRate.toLocaleString("fa-IR")}٪</strong>
           </div>
 
+          </>}
           <div className="form-section-head separated">
-            <span>۳</span>
+            <span>{isSupportActivity ? "۲" : "۳"}</span>
             <div>
               <h3>زمان و توقف</h3>
               <p>زمان خالص کارکرد از زمان حضور جدا ثبت می‌شود.</p>
@@ -4626,7 +4611,7 @@ function ModuleForm({
               </select>
             </label>
           </div>
-          <div
+          {!isSupportActivity && <div
             className={`balance-check ${performanceResult === "داخل بازه" ? "ok" : performanceResult === "ثبت ساعت مفید لازم است" ? "" : "bad"}`}
           >
             <span>◷</span>
@@ -4639,8 +4624,9 @@ function ModuleForm({
               </small>
             </div>
             <strong>{performanceResult}</strong>
-          </div>
+          </div>}
 
+          {!isSupportActivity && <>
           <div className="form-section-head separated">
             <span>۴</span>
             <div>
@@ -4750,6 +4736,7 @@ function ModuleForm({
           >
             ＋ افزودن ردیف مرجوعی
           </button>
+          </>}
           <label className="full-field note-field">
             توضیحات اپراتور
             <textarea
@@ -4771,9 +4758,7 @@ function ModuleForm({
               type="submit"
               disabled={
                 saving ||
-                !countsBalanced ||
-                !correctedCountValid ||
-                previousModuleReturnDetailTotal !== previousModuleReturn
+                (!isSupportActivity && (!countsBalanced || !correctedCountValid || previousModuleReturnDetailTotal !== previousModuleReturn))
               }
             >
               {saving ? "در حال ذخیره…" : "ثبت نهایی فرم"}
@@ -23485,6 +23470,7 @@ type ManagementReportTab =
   | "quality"
   | "inventory"
   | "performance"
+  | "labor"
   | "audit";
 
 function ManagementReportsView({
@@ -23599,6 +23585,7 @@ function ManagementReportsView({
   const filteredModules = records.filter(
     (row) =>
       inRange(row.workDate || row.createdAt) &&
+      (row.activityType || "production") === "production" &&
       (!product || row.productName === product) &&
       (!person || row.operatorName === person),
   );
@@ -23660,6 +23647,23 @@ function ManagementReportsView({
   const openPurchases = purchaseRequests.filter(
     (row) => !["received", "rejected"].includes(row.status),
   );
+  const laborRows = Array.from(
+    records
+      .filter((row) => inRange(row.workDate || row.createdAt))
+      .reduce((groups, row) => {
+        const support = row.activityType === "support";
+        const name = support ? row.activityName || row.moduleName : row.productName;
+        if (!name) return groups;
+        const key = `${support ? "support" : "product"}:${name}`;
+        const entry = groups.get(key) || { name, kind: support ? "کار جانبی" : "تولید مستقیم", minutes: 0, people: new Set<string>(), records: 0 };
+        entry.minutes += Number(row.actualMinutes) || 0;
+        entry.people.add(row.operatorUserId || row.operatorName);
+        entry.records += 1;
+        groups.set(key, entry);
+        return groups;
+      }, new Map<string, { name: string; kind: string; minutes: number; people: Set<string>; records: number }>())
+      .values(),
+  ).map((row) => ({ ...row, uniquePeople: row.people.size, hours: Math.round((row.minutes / 60) * 10) / 10 })).sort((a, b) => b.minutes - a.minutes || a.name.localeCompare(b.name, "fa"));
   const performanceRows = filteredModules.map((row) => {
     const hours = Number(row.actualMinutes) / 60;
     const output = Number(row.healthyCount);
@@ -23762,7 +23766,12 @@ function ManagementReportsView({
                     row.unit,
                   ]),
                 ]
-              : tab === "performance"
+              : tab === "labor"
+                ? [
+                    ["محصول / فعالیت", "دسته", "نفر یکتا", "نفر-ساعت", "تعداد ثبت"],
+                    ...laborRows.map((row) => [row.name, row.kind, row.uniquePeople, row.hours, row.records]),
+                  ]
+                : tab === "performance"
                 ? [
                     [
                       "تاریخ",
@@ -23826,7 +23835,7 @@ function ManagementReportsView({
     <section className="management-reports">
       <div className="welcome-row compact">
         <div>
-          <p className="eyebrow">شش کارپوشه مدیریتی · داده زنده سامانه</p>
+          <p className="eyebrow">هفت کارپوشه مدیریتی · داده زنده سامانه</p>
           <h1>گزارش‌های مدیریتی BPA</h1>
           <p className="muted">
             هر گزارش صفحه و خروجی مستقل دارد؛ اعداد فقط از ثبت‌های واقعی تولید،
@@ -23877,7 +23886,7 @@ function ManagementReportsView({
             value={toDate}
             onChange={setToDate}
           />
-          {tab !== "audit" && (
+          {tab !== "audit" && tab !== "labor" && (
             <label>
               محصول
               <select
@@ -23976,6 +23985,22 @@ function ManagementReportsView({
                 </tbody>
               </table>
             </div>
+          </article>
+        </>
+      )}
+      {tab === "labor" && (
+        <>
+          <div className="report-kpis">
+            {card("محصول / فعالیت", laborRows.length, "در بازه انتخابی")}
+            {card("نفر-ساعت", Math.round(laborRows.reduce((sum, row) => sum + row.hours, 0) * 10) / 10, "جمع زمان ثبت‌شده")}
+            {card("تولید مستقیم", laborRows.filter((row) => row.kind === "تولید مستقیم").length, "محصول دارای ثبت")}
+            {card("فعالیت جانبی", laborRows.filter((row) => row.kind === "کار جانبی").length, "نظافت، پلیسه‌گیری و تزریق")}
+          </div>
+          <article className="panel table-panel">
+            <div className="panel-head"><div><h3>نفر-ساعت به تفکیک محصول و فعالیت</h3><p>نفر یکتا تعداد افراد متفاوت در بازه است؛ نام هیچ فردی در این گزارش نمایش داده نمی‌شود. تزریق فقط نفر-ساعت دارد و خروجی و ضایعات آن از فرم تخصصی تزریق خوانده می‌شود.</p></div></div>
+            <div className="responsive-table"><table><thead><tr><th>محصول / فعالیت</th><th>دسته</th><th>نفر یکتا</th><th>نفر-ساعت</th><th>تعداد ثبت</th></tr></thead><tbody>
+              {laborRows.length ? laborRows.map((row) => <tr key={`${row.kind}-${row.name}`}><td><b>{row.name}</b></td><td>{row.kind}</td><td>{formatNumber(row.uniquePeople)}</td><td>{row.hours.toLocaleString("fa-IR")}</td><td>{formatNumber(row.records)}</td></tr>) : <tr><td colSpan={5} className="empty-cell">در بازه انتخابی هنوز ثبت ماژول یا فعالیتی وجود ندارد.</td></tr>}
+            </tbody></table></div>
           </article>
         </>
       )}
