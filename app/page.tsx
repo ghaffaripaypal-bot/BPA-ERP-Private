@@ -43,7 +43,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.26";
+const APP_VERSION = "0.19.27";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -9706,7 +9706,7 @@ export function FormsView({
           <div className="fields two">
             {formType === "production" ? (
               <label>
-                محصول از برنامه اجرایی
+                محصول از دستور تولید باز
                 <select
                   value={selectedOrder?.id || ""}
                   onChange={(event) => {
@@ -9723,6 +9723,10 @@ export function FormsView({
                       </option>
                     ))}
                 </select>
+                <small className="form-hint">
+                  فقط دستورهای «ابلاغ‌شده» برای ثبت عملیاتی نمایش داده می‌شوند؛
+                  تعریف محصول در Product Master به‌تنهایی مجوز ثبت تولید نیست.
+                </small>
               </label>
             ) : formType === "injection" ? (
               <label>
@@ -9885,11 +9889,15 @@ export function FormsView({
                   </label>
                 </div>
                 <div className="production-qc-gap" role="status">
-                  <b>وضعیت معیار رسمی بازرسی حین فرآیند</b>
+                  <b>
+                    {criteriaResolution.ready
+                      ? "معیار رسمی بازرسی حین فرآیند"
+                      : "ثبت دستی بازرسی حین فرآیند"}
+                  </b>
                   <span>
                     {criteriaResolution.ready
                       ? criteriaResolution.templateName
-                      : criteriaResolution.message || OFFICIAL_CRITERIA_GAP_MESSAGE}
+                      : `${criteriaResolution.message || OFFICIAL_CRITERIA_GAP_MESSAGE} ساعت بازرسی، کل تولید تا آن ساعت و تعداد نمونه را می‌توانید در ردیف‌های پایین ثبت کنید. معیار تخصصی QC پس از تصویب و نگاشت الگوی رسمی به این محصول افزوده می‌شود.`}
                   </span>
                 </div>
               </div>
@@ -10103,10 +10111,10 @@ export function FormsView({
                   <b>
                     چک‌لیست{" "}
                     {qcStage === "final"
-                      ? "محصول نهایی تروکار 10"
+                      ? `محصول نهایی ${selectedOrder?.productName || selectedPlan?.productName || "انتخاب‌شده"}`
                       : qcStage === "incoming"
                         ? "اقلام ورودی"
-                        : "حین تولید تروکار 10"}
+                        : `حین تولید ${selectedOrder?.productName || selectedPlan?.productName || "انتخاب‌شده"}`}
                   </b>
                   <small>وضعیت همه موارد را قبل از ثبت مشخص کنید.</small>
                 </div>
