@@ -43,7 +43,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.21";
+const APP_VERSION = "0.19.22";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -27534,10 +27534,28 @@ export default function Home() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const notificationCenterRef = useRef<HTMLDivElement | null>(null);
   const [navigationNotice, setNavigationNotice] = useState("");
   const navigationNoticeTimer = useRef<number | null>(null);
   const { hasUnsavedFormChanges, discardUnsavedFormChanges } =
     useUnsavedFormChanges();
+
+  useEffect(() => {
+    if (!notificationsOpen) return;
+    const closeWhenOutside = (event: MouseEvent) => {
+      if (!notificationCenterRef.current?.contains(event.target as Node))
+        setNotificationsOpen(false);
+    };
+    const closeWithEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setNotificationsOpen(false);
+    };
+    document.addEventListener("mousedown", closeWhenOutside);
+    document.addEventListener("keydown", closeWithEscape);
+    return () => {
+      document.removeEventListener("mousedown", closeWhenOutside);
+      document.removeEventListener("keydown", closeWithEscape);
+    };
+  }, [notificationsOpen]);
   const {
     openDialog: openUnsavedChangesDialog,
     dialogNode: unsavedChangesDialog,
@@ -28804,7 +28822,10 @@ export default function Home() {
         <header className="topbar">
           <button
             className="menu-button"
-            onClick={() => setMenuOpen(!menuOpen)}
+            onClick={() => {
+              setNotificationsOpen(false);
+              setMenuOpen((open) => !open);
+            }}
           >
             ☰
           </button>
@@ -28814,13 +28835,16 @@ export default function Home() {
             <time dir="ltr">{currentTime}</time>
           </div>
           <div className="top-actions">
-            <div className="notification-center">
+            <div className="notification-center" ref={notificationCenterRef}>
               <button
                 type="button"
                 className="notification-button"
                 aria-label="اعلان‌ها"
                 aria-expanded={notificationsOpen}
-                onClick={() => setNotificationsOpen((open) => !open)}
+                onClick={() => {
+                  setMenuOpen(false);
+                  setNotificationsOpen((open) => !open);
+                }}
               >
                 <span aria-hidden="true">🔔</span>
                 {unreadNotifications.length > 0 && (
