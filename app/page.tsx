@@ -43,7 +43,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.40"
+const APP_VERSION = "0.19.41"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -118,6 +118,7 @@ type View =
   | "chat"
   | "ppc"
   | "module"
+  | "stapler-pilot"
   | "plan"
   | "work-orders"
   | "production-dossier"
@@ -1760,6 +1761,7 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
   },
   { id: "injection-plan", label: "برنامه تزریق", icon: "◫", group: "تزریق" },
   { id: "module", label: "ثبت آمار ماژول", icon: "＋", group: "تولید" },
+  { id: "stapler-pilot", label: "پایلوت استپلر 60P", icon: "◫", group: "تولید" },
   { id: "forms", label: "ثبت روزانه واحد", icon: "□", group: "تولید" },
   {
     id: "cleanroom-requests",
@@ -23464,6 +23466,78 @@ function ReportsView({
   );
 }
 
+type StaplerPilotStage = {
+  id: string;
+  order: number;
+  name: string;
+  output: string;
+  qualityOnly?: boolean;
+  inputs: Array<{ kind: "consume" | "wip" | "reusable"; name: string; quantity: number }>;
+};
+type StaplerPilotStock = { id: string; itemName: string; lotNumber: string; currentQty: number; unit: string; warehouseCode: string };
+type StaplerPilotMapping = {
+  stageId: string;
+  stageName: string;
+  input: string;
+  kind: "consume" | "wip" | "reusable";
+  quantity: number;
+  item?: { id: string; code: string; name: string; baseUnit: string } | [string, string] | null;
+};
+
+function StaplerPilotView({ canInitialize, canRecord }: { canInitialize: boolean; canRecord: boolean }) {
+  const [stages, setStages] = useState<StaplerPilotStage[]>([]);
+  const [mappings, setMappings] = useState<StaplerPilotMapping[]>([]);
+  const [gaps, setGaps] = useState<StaplerPilotMapping[]>([]);
+  const [ready, setReady] = useState(false);
+  const [stock, setStock] = useState<StaplerPilotStock[]>([]);
+  const [selectedStageId, setSelectedStageId] = useState("");
+  const [totalQty, setTotalQty] = useState("");
+  const [acceptedQty, setAcceptedQty] = useState("");
+  const [scrapQty, setScrapQty] = useState("0");
+  const [sourceIds, setSourceIds] = useState<Record<string, string>>({});
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const load = useCallback(async () => {
+    setError("");
+    const response = await fetch("/api/stapler-pilot", { cache: "no-store" });
+    const data = await response.json() as { stages?: StaplerPilotStage[]; mappings?: StaplerPilotMapping[]; stock?: StaplerPilotStock[]; mappingGaps?: StaplerPilotMapping[]; readyToInitialize?: boolean; error?: string };
+    if (!response.ok) { setError(data.error || "دریافت پایلوت استپلر انجام نشد."); return; }
+    setStages(data.stages || []); setMappings(data.mappings || []); setStock(data.stock || []); setGaps(data.mappingGaps || []); setReady(Boolean(data.readyToInitialize));
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  const initialize = async () => {
+    setSaving(true); setError(""); setMessage("");
+    try {
+      const response = await fetch("/api/stapler-pilot", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "initialize" }) });
+      const data = await response.json() as { error?: string; stageCount?: number; wipCount?: number };
+      if (!response.ok) throw new Error(data.error || "راه‌اندازی پایلوت انجام نشد.");
+      setMessage(`${formatNumber(data.stageCount || 0)} مرحله و ${formatNumber(data.wipCount || 0)} میان‌ساخت برای پایلوت آماده شد.`);
+      await load();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "راه‌اندازی پایلوت انجام نشد."); }
+    finally { setSaving(false); }
+  };
+  const selectedStage = stages.find((stage) => stage.id === selectedStageId);
+  const record = async () => {
+    setSaving(true); setError(""); setMessage("");
+    try {
+      const response = await fetch("/api/stapler-pilot", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "record", stageId: selectedStageId, totalQty, acceptedQty, scrapQty, inputItemIds: sourceIds }) });
+      const data = await response.json() as { error?: string; lot?: string };
+      if (!response.ok) throw new Error(data.error || "ثبت مرحله انجام نشد.");
+      setMessage(`مرحله ثبت شد؛ Lot خروجی: ${data.lot || "—"}`); setTotalQty(""); setAcceptedQty(""); setScrapQty("0"); setSourceIds({}); await load();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "ثبت مرحله انجام نشد."); }
+    finally { setSaving(false); }
+  };
+  return <section className="form-page">
+    <div className="welcome-row compact"><div><p className="eyebrow">پایلوت کنترل‌شده · فقط استپلر 60P</p><h1>Routing و میان‌ساخت‌های استپلر</h1><p className="muted">اقلام چرخشی خط مصرف نمی‌شوند؛ هولدر کارتریج و لوله نصفه فقط در صورت ضایعات از موجودی کم خواهند شد.</p></div><span className={`draft-chip ${ready ? "" : "warning"}`}>{ready ? "● نگاشت آماده" : "! نگاشت ناقص"}</span></div>
+    {error && <div className="form-error">{error}</div>}{message && <div className="profile-success">{message}</div>}
+    <div className="report-kpis"><article className="panel"><span>مراحل Routing</span><strong>{formatNumber(stages.length)}</strong><small>از ربات پوشر تا بسته‌بندی</small></article><article className="panel"><span>اقلام نیازمند نگاشت</span><strong>{formatNumber(gaps.length)}</strong><small>فقط اقلام مصرفی</small></article><article className="panel"><span>اقلام چرخشی خط</span><strong>۲</strong><small>مصرف استاندارد صفر</small></article></div>
+    <article className="panel table-panel"><div className="panel-head"><div><h3>نقشه مراحل</h3><p>تست عملکرد یک کنترل WIP است و حرکت موجودی نمی‌سازد.</p></div></div><div className="responsive-table"><table><thead><tr><th>ترتیب</th><th>مرحله</th><th>ورودی‌ها</th><th>خروجی</th></tr></thead><tbody>{stages.map((stage) => <tr key={stage.id}><td>{formatNumber(stage.order / 10)}</td><td><b>{stage.name}</b>{stage.qualityOnly && <small className="table-subline">کنترل عملکرد؛ بدون تبدیل موجودی</small>}</td><td>{stage.inputs.map((input) => <small className="table-subline" key={`${stage.id}-${input.name}`}>{input.kind === "reusable" ? "چرخشی خط" : input.kind === "wip" ? "میان‌ساخت" : "مصرف"} · {input.name}{input.quantity ? ` × ${formatNumber(input.quantity)}` : ""}</small>)}</td><td>{stage.output || "بدون خروجی مستقل"}</td></tr>)}</tbody></table></div></article>
+    <article className="panel table-panel"><div className="panel-head"><div><h3>وضعیت نگاشت کاتالوگ</h3><p>راه‌اندازی فقط وقتی فعال است که همه اقلام مصرفی به کالای مرکزی وصل شده باشند.</p></div>{canInitialize && <button className="primary" type="button" disabled={!ready || saving} onClick={() => void initialize()}>{saving ? "در حال راه‌اندازی…" : "راه‌اندازی پایلوت"}</button>}</div><div className="responsive-table"><table><thead><tr><th>مرحله</th><th>قلم</th><th>نوع</th><th>کالای مرکزی</th></tr></thead><tbody>{mappings.map((row) => { const item = Array.isArray(row.item) ? { code: row.item[0], name: row.item[1] } : row.item; return <tr key={`${row.stageId}-${row.input}`}><td>{row.stageName}</td><td>{row.input}</td><td>{row.kind === "reusable" ? "چرخشی خط" : row.kind === "wip" ? "میان‌ساخت" : "مصرفی"}</td><td className={item ? "green-text" : "red-text"}>{item ? `${item.name} · ${item.code}` : "نیازمند نگاشت"}</td></tr>; })}</tbody></table></div></article>
+    {canRecord && <article className="panel"><div className="panel-head"><div><h3>ثبت تبدیل مرحله</h3><p>برای هر ورودی مصرفی یا میان‌ساخت، Lot واقعی انبار را انتخاب کنید.</p></div></div><div className="form-grid"><label>مرحله<select value={selectedStageId} onChange={(event) => { setSelectedStageId(event.target.value); setSourceIds({}); }}><option value="">انتخاب مرحله</option>{stages.map((stage) => <option value={stage.id} key={stage.id}>{formatNumber(stage.order / 10)}. {stage.name}</option>)}</select></label><label>تعداد کل<input inputMode="decimal" value={totalQty} onChange={(event) => setTotalQty(event.target.value)} /></label><label>تعداد سالم<input inputMode="decimal" value={acceptedQty} onChange={(event) => setAcceptedQty(event.target.value)} /></label><label>تعداد ضایعات<input inputMode="decimal" value={scrapQty} onChange={(event) => setScrapQty(event.target.value)} /></label>{selectedStage?.inputs.filter((input) => input.kind !== "reusable").map((input) => <label key={input.name}>{input.name} · Lot ورودی<select value={sourceIds[input.name] || ""} onChange={(event) => setSourceIds((current) => ({ ...current, [input.name]: event.target.value }))}><option value="">انتخاب از موجودی</option>{stock.map((item) => <option key={item.id} value={item.id}>{item.itemName} · Lot {item.lotNumber || "—"} · {formatNumber(item.currentQty)} {item.unit} · {item.warehouseCode}</option>)}</select></label>)}</div>{selectedStage?.inputs.some((input) => input.kind === "reusable") && <p className="muted">هولدر کارتریج و لولهٔ نصفه چرخشی‌اند و با این ثبت از موجودی کم نمی‌شوند.</p>}<button className="primary" type="button" disabled={!selectedStageId || saving} onClick={() => void record()}>{saving ? "در حال ثبت…" : "ثبت مرحله و ایجاد خروجی"}</button></article>}
+  </section>;
+}
+
 type ManagementReportTab =
   | "production"
   | "injection"
@@ -28284,6 +28358,9 @@ export default function Home() {
   const canUseForms =
     allowedForms.length > 0 && userCan(currentUser, "forms", "record");
   const allowedViews = userVisibleViews(currentUser);
+  // The Stapler pilot shares the existing production-order permission until its
+  // workflow is accepted as a separate controlled module.
+  if (allowedViews.has("work-orders")) allowedViews.add("stapler-pilot");
   if (
     warehousePermissions.canManage ||
     warehousePermissions.canMove ||
@@ -28772,6 +28849,7 @@ export default function Home() {
         }}
       />
     ),
+    "stapler-pilot": <StaplerPilotView canInitialize={isManager} canRecord={userCan(currentUser, "work-orders", "record")} />,
     reports: (
       <ManagementReportsView
         key={reportSection}
