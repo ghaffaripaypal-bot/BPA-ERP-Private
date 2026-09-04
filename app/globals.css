@@ -7266,3 +7266,19 @@ button:disabled {
     font-size: 25px;
   }
 }
+
+@media (min-width: 761px) {
+  .sidebar nav {
+    gap: 5px;
+  }
+  .sidebar nav .nav-group-toggle {
+    min-height: 38px;
+    padding: 8px 11px;
+    font-size: 12px;
+  }
+  .sidebar nav .nav-section-items > a {
+    min-height: 40px;
+    padding: 7px 10px !important;
+    font-size: 12px !important;
+  }
+}
