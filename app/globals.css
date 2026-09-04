@@ -5491,6 +5491,216 @@ tbody tr:hover {
   }
 }
 
+/* سازمان‌دهی دوبارهٔ گفت‌وگو: فهرست و پیام‌ها مانند یک پیام‌رسان داخلی واحد دیده شوند. */
+.chat-page {
+  --chat-accent: #2674a8;
+  --chat-accent-soft: #eaf4fb;
+  --chat-surface: #f5f8fa;
+}
+.chat-page > .welcome-row {
+  align-items: center;
+  margin-bottom: 12px;
+  padding: 18px 20px;
+  border: 1px solid #dce7ed;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #f8fcff 0%, #edf6fb 100%);
+}
+.chat-page > .welcome-row h1 {
+  margin-bottom: 3px;
+}
+.chat-page > .welcome-row .primary {
+  min-height: 44px;
+  border-radius: 13px;
+  background: var(--chat-accent);
+  box-shadow: 0 8px 20px rgba(38, 116, 168, 0.2);
+}
+.chat-mode-tabs {
+  width: fit-content;
+  max-width: 100%;
+  padding: 5px;
+  gap: 5px;
+  border: 1px solid #dfe8ed;
+  border-radius: 16px;
+  background: #fff;
+}
+.chat-mode-tabs button {
+  min-width: 130px;
+  border: 0;
+  border-radius: 11px;
+  padding: 11px 14px;
+  color: #64756f;
+}
+.chat-mode-tabs button.active {
+  background: var(--chat-accent);
+  box-shadow: 0 5px 12px rgba(38, 116, 168, 0.2);
+}
+.chat-layout {
+  margin-top: 4px;
+  border: 1px solid #dbe6eb;
+  border-radius: 20px;
+  box-shadow: 0 15px 40px rgba(32, 67, 75, 0.08);
+  background: #fff;
+}
+.chat-list {
+  background: #fbfdfe;
+}
+.chat-search {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 14px;
+  background: #fbfdfe;
+}
+.chat-search input {
+  min-height: 42px;
+  border-color: #d8e4ea;
+  border-radius: 12px;
+  background: #fff;
+}
+.chat-list > div > button {
+  grid-template-columns: 46px minmax(0, 1fr) auto;
+  gap: 11px;
+  min-height: 70px;
+  padding: 11px 14px;
+  transition: background 0.15s ease, box-shadow 0.15s ease;
+}
+.chat-list > div > button:hover {
+  background: #f0f8fc;
+}
+.chat-list > div > button.active {
+  background: #e9f5fb;
+  box-shadow: inset -4px 0 var(--chat-accent);
+}
+.chat-list > div > button b {
+  font-size: 13px;
+}
+.chat-list > div > button small {
+  margin-top: 3px;
+  font-size: 10px;
+  line-height: 1.6;
+}
+.chat-list > div > button i {
+  background: var(--chat-accent);
+}
+.chat-avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: #e5f0f7;
+  color: var(--chat-accent);
+}
+.chat-avatar.large {
+  width: 48px;
+  height: 48px;
+}
+.chat-room {
+  background: var(--chat-surface);
+}
+.chat-room > header {
+  min-height: 72px;
+  padding: 12px 18px;
+  border-bottom-color: #dce7eb;
+}
+.chat-room > header b {
+  font-size: 14px;
+}
+.chat-messages {
+  padding: 22px;
+  gap: 13px;
+  background-image: radial-gradient(#dce9e7 0.75px, transparent 0.75px);
+  background-size: 16px 16px;
+}
+.chat-bubble {
+  border: 0;
+  border-radius: 18px 18px 18px 5px;
+  padding: 11px 14px;
+  box-shadow: 0 5px 14px rgba(30, 61, 52, 0.08);
+}
+.chat-bubble.mine {
+  background: #dff3ec;
+  border-radius: 18px 18px 5px 18px;
+}
+.chat-bubble > div {
+  color: var(--chat-accent);
+}
+.chat-bubble p {
+  font-size: 12px;
+  line-height: 2;
+}
+.chat-compose {
+  gap: 8px;
+  padding: 12px 14px;
+  border-top-color: #dce7eb;
+}
+.chat-compose textarea {
+  min-height: 50px;
+  border-radius: 14px;
+  border-color: #d5e2e8;
+}
+.chat-compose .primary {
+  min-height: 50px;
+  border-radius: 13px;
+  background: var(--chat-accent);
+}
+
+@media (max-width: 650px) {
+  .chat-page > .welcome-row {
+    padding: 13px 14px;
+    border-radius: 15px;
+  }
+  .chat-page > .welcome-row .eyebrow,
+  .chat-page > .welcome-row .muted {
+    display: none;
+  }
+  .chat-page > .welcome-row h1 {
+    font-size: 18px;
+  }
+  .chat-page > .welcome-row .primary {
+    min-height: 40px;
+    padding: 8px 11px;
+    font-size: 10px;
+  }
+  .chat-mode-tabs {
+    width: 100%;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .chat-mode-tabs button {
+    min-width: 0;
+    justify-content: center;
+    padding: 11px 6px;
+    font-size: 11px;
+  }
+  .chat-layout {
+    border-radius: 15px;
+  }
+  .chat-list {
+    max-height: 310px;
+  }
+  .chat-list > div > button {
+    min-height: 66px;
+    padding: 10px 12px;
+  }
+  .chat-room {
+    height: min(620px, calc(100vh - 174px));
+  }
+  .chat-messages {
+    padding: 14px 12px;
+  }
+  .chat-bubble {
+    max-width: 91%;
+  }
+  .chat-compose {
+    grid-template-columns: minmax(0, 1fr) 42px;
+  }
+  .chat-compose .primary {
+    grid-column: 1 / -1;
+    min-height: 42px;
+  }
+  .chat-attachment-button {
+    width: 42px;
+  }
+}
+
 .dossier-layout {
   display: grid;
   grid-template-columns: 280px minmax(0, 1fr);
