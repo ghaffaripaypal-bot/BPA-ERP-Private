@@ -43,7 +43,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.23";
+const APP_VERSION = "0.19.24";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -28734,7 +28734,13 @@ export default function Home() {
           <button
             type="button"
             className="sidebar-collapse-toggle"
-            onClick={() => setSidebarCollapsed((value) => !value)}
+            onClick={() => {
+              if (window.matchMedia("(max-width: 760px)").matches) {
+                setMenuOpen(false);
+                return;
+              }
+              setSidebarCollapsed((value) => !value);
+            }}
             aria-label={
               sidebarCollapsed ? "باز کردن منوی سمت راست" : "بستن منوی سمت راست"
             }
@@ -28818,6 +28824,14 @@ export default function Home() {
           </button>
         </div>
       </aside>
+      {menuOpen && (
+        <button
+          type="button"
+          className="sidebar-backdrop"
+          aria-label="بستن منوی اصلی"
+          onClick={() => setMenuOpen(false)}
+        />
+      )}
       <div className="main-area">
         <header className="topbar">
           <button

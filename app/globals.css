@@ -605,6 +605,9 @@ textarea:focus {
   display: flex;
   flex-direction: column;
 }
+.sidebar-backdrop {
+  display: none;
+}
 .sidebar-brand {
   display: flex;
   align-items: center;
@@ -4192,6 +4195,15 @@ tbody tr:hover {
   }
   .sidebar.open {
     transform: translateX(0);
+  }
+  .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 80;
+    border: 0;
+    background: rgba(11, 31, 48, 0.38);
+    cursor: pointer;
   }
   .main-area {
     margin-right: 0;
