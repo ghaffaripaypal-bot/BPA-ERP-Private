@@ -6146,9 +6146,10 @@ function CleanroomRequestsView({
   history: CleanroomRequestHistory[];
   onChanged: () => Promise<void>;
 }) {
-  const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
-  const [quantities, setQuantities] = useState<Record<string, string>>({});
-  const [itemSearch, setItemSearch] = useState("");
+  const [requestRows, setRequestRows] = useState([
+    { id: "row-1", inventoryItemId: "", quantity: "" },
+  ]);
+  const [nextRowNumber, setNextRowNumber] = useState(2);
   const [deliveryDraft, setDeliveryDraft] = useState<
     Record<string, { inventoryItemId: string; quantity: string }>
   >({});
@@ -6156,14 +6157,27 @@ function CleanroomRequestsView({
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const cleanroomItems = cleanroomStock;
-  const matchingCleanroomItems = cleanroomItems.filter((item) =>
-    `${item.itemName} ${item.lotNumber} ${item.unit}`
-      .toLocaleLowerCase("fa-IR")
-      .includes(itemSearch.trim().toLocaleLowerCase("fa-IR")),
-  );
-  const hasCompleteSelectedQuantities =
-    selectedItemIds.length > 0 &&
-    selectedItemIds.every((id) => Number(quantities[id]) > 0);
+  const hasCompleteRequestRows =
+    requestRows.length > 0 &&
+    requestRows.every((row) => row.inventoryItemId && Number(row.quantity) > 0) &&
+    new Set(requestRows.map((row) => row.inventoryItemId)).size === requestRows.length;
+  const updateRequestRow = (
+    id: string,
+    field: "inventoryItemId" | "quantity",
+    value: string,
+  ) =>
+    setRequestRows((rows) =>
+      rows.map((row) => (row.id === id ? { ...row, [field]: value } : row)),
+    );
+  const addRequestRow = () => {
+    setRequestRows((rows) => [
+      ...rows,
+      { id: `row-${nextRowNumber}`, inventoryItemId: "", quantity: "" },
+    ]);
+    setNextRowNumber((value) => value + 1);
+  };
+  const removeRequestRow = (id: string) =>
+    setRequestRows((rows) => rows.length > 1 ? rows.filter((row) => row.id !== id) : rows);
   const canCreate = /سرپرست تولید|کمک.?سرپرست تولید/.test(
     currentUser.roleTitle,
   );
@@ -6185,18 +6199,17 @@ function CleanroomRequestsView({
           action: "create",
           neededDate: form.get("neededDate"),
           notes: form.get("notes"),
-          lines: selectedItemIds.map((inventoryItemId) => ({
-            inventoryItemId,
-            requestedQty: quantities[inventoryItemId],
+          lines: requestRows.map((row) => ({
+            inventoryItemId: row.inventoryItemId,
+            requestedQty: row.quantity,
           })),
         }),
       });
       const data = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(data.error || "ثبت درخواست انجام نشد.");
       setMessage("درخواست قطعات کلین‌روم ثبت و برای مسئول انبار ارسال شد.");
-      setSelectedItemIds([]);
-      setQuantities({});
-      setItemSearch("");
+      setRequestRows([{ id: "row-1", inventoryItemId: "", quantity: "" }]);
+      setNextRowNumber(2);
       await onChanged();
     } catch (requestError) {
       setError(
@@ -6276,93 +6289,77 @@ function CleanroomRequestsView({
             <div>
               <h3>درخواست جدید مونتاژ</h3>
               <p>
-                تاریخ نیاز را وارد کنید، قطعات را از موجودی کلین‌روم جست‌وجو و چند ردیف را یک‌جا ثبت کنید.
+                هر تعداد ردیف بسازید، کالای هر ردیف را از فهرست قابل جست‌وجوی موجودی انتخاب و همه را یک‌جا ثبت کنید.
               </p>
             </div>
           </div>
-          <div className="fields two">
-            <JalaliDatePicker
-              label="تاریخ نیاز"
-              name="neededDate"
-              defaultValue={toJalaliString(new Date())}
-            />
-            <label>
-              جست‌وجوی قطعه
-              <input
-                type="search"
-                value={itemSearch}
-                onChange={(event) => setItemSearch(event.target.value)}
-                placeholder="نام قطعه، Lot یا واحد را بنویسید"
-              />
-            </label>
-          </div>
+          <JalaliDatePicker
+            label="تاریخ نیاز"
+            name="neededDate"
+            defaultValue={toJalaliString(new Date())}
+          />
           <p className="form-hint">
-            هر تعداد ردیف را انتخاب کنید و مقدار هر ردیف را جدا وارد کنید. فهرست فقط موجودی مثبت انبار کلین‌روم است.
-            {selectedItemIds.length > 0 && ` · ${formatNumber(selectedItemIds.length)} ردیف انتخاب شده`}
+            در هر ردیف کالا را انتخاب کنید؛ با بازشدن فهرست، جست‌وجو در نام، Lot و واحد در دسترس است. هر ردیف مقدار مستقل دارد.
           </p>
-          <div className="responsive-table cleanroom-request-items">
-            <table>
-              <thead>
-                <tr>
-                  <th>انتخاب</th>
-                  <th>قطعه</th>
-                  <th>Lot</th>
-                  <th>موجودی</th>
-                  <th>تعداد درخواستی</th>
-                </tr>
-              </thead>
-              <tbody>
-                {matchingCleanroomItems.length ? (
-                  matchingCleanroomItems.map((item) => {
-                    const selected = selectedItemIds.includes(item.id);
-                    return (
-                      <tr key={item.id}>
-                        <td>
-                          <input
-                            type="checkbox"
-                            aria-label={`انتخاب ${item.itemName}`}
-                            checked={selected}
-                            onChange={(event) =>
-                              setSelectedItemIds((ids) =>
-                                event.target.checked
-                                  ? [...ids, item.id]
-                                  : ids.filter((id) => id !== item.id),
-                              )
-                            }
-                          />
-                        </td>
-                        <td><b>{item.itemName}</b></td>
-                        <td>{item.lotNumber || "—"}</td>
-                        <td>{formatNumber(item.currentQty)} {item.unit}</td>
-                        <td>
-                          <input
-                            className="table-input"
-                            type="number"
-                            min="0.001"
-                            step="0.001"
-                            value={quantities[item.id] || ""}
-                            onChange={(event) =>
-                              setQuantities((values) => ({
-                                ...values,
-                                [item.id]: event.target.value,
-                              }))
-                            }
-                            disabled={!selected}
-                            aria-label={`تعداد درخواستی ${item.itemName}`}
-                          />
-                        </td>
-                      </tr>
-                    );
-                  })
-                ) : (
-                  <tr>
-                    <td colSpan={5} className="empty-cell">
-                      {itemSearch ? "قطعه‌ای با این جست‌وجو پیدا نشد." : "موجودی مثبت در انبار کلین‌روم ثبت نشده است."}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+          <div className="cleanroom-request-rows">
+            {requestRows.map((row, index) => (
+              <div className="fields three cleanroom-request-row" key={row.id}>
+                <label>
+                  کالا · ردیف {formatNumber(index + 1)}
+                  <select
+                    data-searchable-select="true"
+                    value={row.inventoryItemId}
+                    onChange={(event) =>
+                      updateRequestRow(row.id, "inventoryItemId", event.target.value)
+                    }
+                    aria-label={`انتخاب کالای ردیف ${index + 1}`}
+                  >
+                    <option value="">انتخاب کالا از موجودی کلین‌روم</option>
+                    {cleanroomItems.map((item) => (
+                      <option
+                        key={item.id}
+                        value={item.id}
+                        disabled={requestRows.some(
+                          (other) =>
+                            other.id !== row.id && other.inventoryItemId === item.id,
+                        )}
+                      >
+                        {item.itemName} · Lot {item.lotNumber || "—"} · موجودی {formatNumber(item.currentQty)} {item.unit}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  تعداد درخواستی
+                  <input
+                    type="number"
+                    min="0.001"
+                    step="0.001"
+                    value={row.quantity}
+                    onChange={(event) =>
+                      updateRequestRow(row.id, "quantity", event.target.value)
+                    }
+                    aria-label={`تعداد درخواستی ردیف ${index + 1}`}
+                  />
+                </label>
+                <div className="form-actions cleanroom-row-actions">
+                  {requestRows.length > 1 && (
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => removeRequestRow(row.id)}
+                    >
+                      حذف ردیف
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="form-actions">
+            <button type="button" className="secondary" onClick={addRequestRow}>
+              ＋ افزودن ردیف قطعه
+            </button>
           </div>
           <label className="full-field note-field">
             توضیحات درخواست
@@ -6371,7 +6368,7 @@ function CleanroomRequestsView({
           <div className="form-actions">
             <button
               className="primary"
-              disabled={saving || !hasCompleteSelectedQuantities}
+              disabled={saving || !hasCompleteRequestRows}
             >
               {saving ? "در حال ثبت…" : "ارسال درخواست به کلین‌روم"}
             </button>
