@@ -43,7 +43,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.35";
+const APP_VERSION = "0.19.36";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -6135,85 +6135,38 @@ function isAssemblyBomLine(line: BomLine) {
 
 function CleanroomRequestsView({
   currentUser,
-  orders,
-  bomLines,
-  warehouses,
-  inventoryItems,
   cleanroomStock,
   requests,
   history,
   onChanged,
 }: {
   currentUser: FactoryUser;
-  orders: ProductionOrder[];
-  bomLines: BomLine[];
-  warehouses: Warehouse[];
-  inventoryItems: InventoryItem[];
   cleanroomStock: CleanroomStockItem[];
   requests: CleanroomMaterialRequest[];
   history: CleanroomRequestHistory[];
   onChanged: () => Promise<void>;
 }) {
-  const openOrders = orders.filter(
-    (order) =>
-      order.status === "released" &&
-      !requests.some(
-        (request) =>
-          request.productionOrderId === order.id &&
-          request.status !== "cancelled",
-      ),
-  );
-  const [orderId, setOrderId] = useState("");
-  const [selectedLineIds, setSelectedLineIds] = useState<string[]>([]);
+  const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
   const [quantities, setQuantities] = useState<Record<string, string>>({});
-  const [manualInventoryItemId, setManualInventoryItemId] = useState("");
-  const [manualQuantity, setManualQuantity] = useState("");
+  const [itemSearch, setItemSearch] = useState("");
   const [deliveryDraft, setDeliveryDraft] = useState<
     Record<string, { inventoryItemId: string; quantity: string }>
   >({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const selectedOrder = openOrders.find((order) => order.id === orderId);
-  const suggestedLines = bomLines.filter(
-    (line) =>
-      (!selectedOrder || line.bomRevisionId === selectedOrder.bomRevisionId) &&
-      isAssemblyBomLine(line),
-  );
-  const cleanroom =
-    warehouses.find((warehouse) => warehouse.code === "WH-CLEAN") ||
-    warehouses.find((warehouse) => warehouse.warehouseType === "cleanroom");
   const cleanroomItems = cleanroomStock;
+  const matchingCleanroomItems = cleanroomItems.filter((item) =>
+    `${item.itemName} ${item.lotNumber} ${item.unit}`
+      .toLocaleLowerCase("fa-IR")
+      .includes(itemSearch.trim().toLocaleLowerCase("fa-IR")),
+  );
   const canCreate = /سرپرست تولید|کمک.?سرپرست تولید/.test(
     currentUser.roleTitle,
   );
   const canDeliver =
     currentUser.roleTitle.includes("انبار کلین‌روم") ||
     currentUser.roleTitle.includes("سرپرست انبارها");
-
-  const chooseOrder = (id: string) => {
-    setOrderId(id);
-    const order = openOrders.find((item) => item.id === id);
-    const lines = bomLines.filter(
-      (line) =>
-        line.bomRevisionId === order?.bomRevisionId && isAssemblyBomLine(line),
-    );
-    setSelectedLineIds(lines.map((line) => line.id));
-    setQuantities(
-      Object.fromEntries(
-        lines.map((line) => [
-          line.id,
-          String(
-            Math.round(
-              parseBomQuantity(line.quantity) *
-                Number(order?.targetCount || 0) *
-                1000,
-            ) / 1000,
-          ),
-        ]),
-      ),
-    );
-  };
 
   const createRequest = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -6227,24 +6180,20 @@ function CleanroomRequestsView({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "create",
-          productionOrderId: orderId,
           neededDate: form.get("neededDate"),
           notes: form.get("notes"),
-          lines: selectedOrder
-            ? selectedLineIds.map((bomLineId) => ({
-                bomLineId,
-                requestedQty: quantities[bomLineId],
-              }))
-            : [{
-                inventoryItemId: manualInventoryItemId,
-                requestedQty: manualQuantity,
-              }],
+          lines: selectedItemIds.map((inventoryItemId) => ({
+            inventoryItemId,
+            requestedQty: quantities[inventoryItemId],
+          })),
         }),
       });
       const data = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(data.error || "ثبت درخواست انجام نشد.");
       setMessage("درخواست قطعات کلین‌روم ثبت و برای مسئول انبار ارسال شد.");
-      setOrderId("");
+      setSelectedItemIds([]);
+      setQuantities({});
+      setItemSearch("");
       await onChanged();
     } catch (requestError) {
       setError(
@@ -6307,8 +6256,7 @@ function CleanroomRequestsView({
           <p className="eyebrow">اتصال BOM، دستور تولید و موجودی</p>
           <h1>درخواست قطعات از انبار کلین‌روم</h1>
           <p className="muted">
-            سرپرست تولید درخواست را از روی BOM می‌سازد؛ مسئول کلین‌روم قلم واقعی
-            موجودی و تعداد تحویلی را دستی ثبت می‌کند.
+            سرپرست تولید چند قلم را مستقیم از موجودی واقعی کلین‌روم انتخاب می‌کند؛ مسئول کلین‌روم مقدار تحویلی را ثبت می‌کند.
           </p>
         </div>
         <span className="revision-chip">
@@ -6325,121 +6273,93 @@ function CleanroomRequestsView({
             <div>
               <h3>درخواست جدید مونتاژ</h3>
               <p>
-                اقلام غیرمونتاژی مثل پلیمر، مواد تزریق و بسته‌بندی از پیشنهاد
-                خودکار کنار گذاشته شده‌اند.
+                تاریخ نیاز را وارد کنید، قطعات را از موجودی کلین‌روم جست‌وجو و چند ردیف را یک‌جا ثبت کنید.
               </p>
             </div>
           </div>
           <div className="fields two">
-            <label>
-              دستور تولید
-              <select
-                value={orderId}
-                onChange={(event) => chooseOrder(event.target.value)}
-              >
-                <option value="">درخواست عمومی بدون ابلاغ</option>
-                {openOrders.map((order) => (
-                  <option key={order.id} value={order.id}>
-                    {order.orderCode} · {order.productName} ·{" "}
-                    {formatNumber(order.targetCount)} عدد · BOM{" "}
-                    {order.bomRevisionNo}
-                  </option>
-                ))}
-              </select>
-            </label>
             <JalaliDatePicker
               label="تاریخ نیاز"
               name="neededDate"
               defaultValue={toJalaliString(new Date())}
             />
+            <label>
+              جست‌وجوی قطعه
+              <input
+                type="search"
+                value={itemSearch}
+                onChange={(event) => setItemSearch(event.target.value)}
+                placeholder="نام قطعه، Lot یا واحد را بنویسید"
+              />
+            </label>
           </div>
-          {!selectedOrder && (
-            <div className="fields two">
-              <label>
-                قطعه موجود در انبار کلین‌روم
-                <select value={manualInventoryItemId} onChange={(event) => setManualInventoryItemId(event.target.value)} required>
-                  <option value="">انتخاب قطعه از موجودی واقعی</option>
-                  {cleanroomItems.filter((item) => Number(item.currentQty) > 0).map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.itemName} · Lot {item.lotNumber || "—"} · موجودی {formatNumber(item.currentQty)} {item.unit}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                تعداد درخواستی
-                <input type="number" min="0.001" step="0.001" value={manualQuantity} onChange={(event) => setManualQuantity(event.target.value)} required />
-              </label>
-              <p className="form-hint">فهرست فقط از موجودی مثبت انبار کلین‌روم خوانده می‌شود؛ Lot و واحد هر قلم در انتخاب مشخص است.</p>
-            </div>
-          )}
-          {selectedOrder && (
-            <div className="responsive-table">
-              <table>
-                <thead>
-                  <tr>
-                    <th>انتخاب</th>
-                    <th>ماژول / گروه</th>
-                    <th>قطعه</th>
-                    <th>کد</th>
-                    <th>مصرف BOM</th>
-                    <th>تعداد درخواستی</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {suggestedLines.length ? (
-                    suggestedLines.map((line) => (
-                      <tr key={line.id}>
+          <p className="form-hint">
+            هر تعداد ردیف را انتخاب کنید و مقدار هر ردیف را جدا وارد کنید. فهرست فقط موجودی مثبت انبار کلین‌روم است.
+          </p>
+          <div className="responsive-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>انتخاب</th>
+                  <th>قطعه</th>
+                  <th>Lot</th>
+                  <th>موجودی</th>
+                  <th>تعداد درخواستی</th>
+                </tr>
+              </thead>
+              <tbody>
+                {matchingCleanroomItems.length ? (
+                  matchingCleanroomItems.map((item) => {
+                    const selected = selectedItemIds.includes(item.id);
+                    return (
+                      <tr key={item.id}>
                         <td>
                           <input
                             type="checkbox"
-                            checked={selectedLineIds.includes(line.id)}
+                            aria-label={`انتخاب ${item.itemName}`}
+                            checked={selected}
                             onChange={(event) =>
-                              setSelectedLineIds((ids) =>
+                              setSelectedItemIds((ids) =>
                                 event.target.checked
-                                  ? [...ids, line.id]
-                                  : ids.filter((id) => id !== line.id),
+                                  ? [...ids, item.id]
+                                  : ids.filter((id) => id !== item.id),
                               )
                             }
                           />
                         </td>
-                        <td>{line.section || "—"}</td>
-                        <td>
-                          <b>{line.itemName}</b>
-                        </td>
-                        <td>{line.itemCode || "—"}</td>
-                        <td>
-                          {line.quantity} {line.unit}
-                        </td>
+                        <td><b>{item.itemName}</b></td>
+                        <td>{item.lotNumber || "—"}</td>
+                        <td>{formatNumber(item.currentQty)} {item.unit}</td>
                         <td>
                           <input
                             className="table-input"
                             type="number"
                             min="0.001"
                             step="0.001"
-                            value={quantities[line.id] || ""}
+                            value={quantities[item.id] || ""}
                             onChange={(event) =>
                               setQuantities((values) => ({
                                 ...values,
-                                [line.id]: event.target.value,
+                                [item.id]: event.target.value,
                               }))
                             }
-                            disabled={!selectedLineIds.includes(line.id)}
+                            disabled={!selected}
+                            aria-label={`تعداد درخواستی ${item.itemName}`}
                           />
                         </td>
                       </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan={6} className="empty-cell">
-                        در BOM این دستور، ردیف مونتاژی قابل پیشنهاد پیدا نشد.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
+                    );
+                  })
+                ) : (
+                  <tr>
+                    <td colSpan={5} className="empty-cell">
+                      {itemSearch ? "قطعه‌ای با این جست‌وجو پیدا نشد." : "موجودی مثبت در انبار کلین‌روم ثبت نشده است."}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
           <label className="full-field note-field">
             توضیحات درخواست
             <textarea name="notes" placeholder="اولویت یا توضیح مونتاژ" />
@@ -6447,7 +6367,7 @@ function CleanroomRequestsView({
           <div className="form-actions">
             <button
               className="primary"
-              disabled={saving || !selectedLineIds.length}
+              disabled={saving || !selectedItemIds.length}
             >
               {saving ? "در حال ثبت…" : "ارسال درخواست به کلین‌روم"}
             </button>
@@ -28712,10 +28632,6 @@ export default function Home() {
     "cleanroom-requests": (
       <CleanroomRequestsView
         currentUser={currentUser}
-        orders={productionOrders}
-        bomLines={bomLines}
-        warehouses={warehouses}
-        inventoryItems={inventoryItems}
         cleanroomStock={cleanroomStock}
         requests={cleanroomRequests}
         history={cleanroomRequestHistory}
