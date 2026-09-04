@@ -43,7 +43,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.28";
+const APP_VERSION = "0.19.29";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -5632,6 +5632,15 @@ function ProductionOrdersView({
       Boolean(person.isActive) &&
       /سرپرست تولید|کمک.?سرپرست تولید/.test(person.roleTitle),
   );
+  const workOrderSetupIssue = !activePlans.length
+    ? "برای ثبت ابلاغ، ابتدا یک برنامه ماهانه فعال ثبت یا فعال کنید."
+    : !selectedProduct
+      ? "محصول برنامه در فهرست محصول‌ها پیدا نشد؛ ابتدا تعاریف محصول را تکمیل کنید."
+      : !matchingRevisions.length
+        ? "برای محصول انتخاب‌شده BOM فعال تعریف نشده است؛ ابتدا BOM را تکمیل و فعال کنید."
+        : !executors.length
+          ? "برای ابلاغ، حداقل یک سرپرست یا کمک‌سرپرست تولیدِ فعال لازم است."
+          : "";
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSaving(true);
@@ -5806,6 +5815,11 @@ function ProductionOrdersView({
               placeholder="اولویت، شیفت یا توضیح اجرایی PPC"
             />
           </label>
+          {workOrderSetupIssue && (
+            <p className="form-hint" role="status">
+              {workOrderSetupIssue}
+            </p>
+          )}
           <OperationFeedback error={error} message={message} />
           <div className="form-actions">
             <button
@@ -27571,6 +27585,7 @@ export default function Home() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const notificationCenterRef = useRef<HTMLDivElement | null>(null);
   const [navigationNotice, setNavigationNotice] = useState("");
+  const [hasExportableTable, setHasExportableTable] = useState(false);
   const navigationNoticeTimer = useRef<number | null>(null);
   const { hasUnsavedFormChanges, discardUnsavedFormChanges } =
     useUnsavedFormChanges();
@@ -27632,6 +27647,14 @@ export default function Home() {
       /* optional preference only */
     }
   }, [collapsedGroups]);
+  useEffect(() => {
+    if (!currentUser || !/برنامه.?ریزی/.test(currentUser.roleTitle)) return;
+    setCollapsedGroups((current) =>
+      current["برنامه‌ریزی و تولید"] === false
+        ? current
+        : { ...current, "برنامه‌ریزی و تولید": false },
+    );
+  }, [currentUser?.id, currentUser?.roleTitle]);
   useEffect(() => {
     const applyUrlView = () => {
       const requested = new URLSearchParams(window.location.search).get(
@@ -28147,6 +28170,32 @@ export default function Home() {
     view,
   ]);
 
+  useEffect(() => {
+    if (!loggedIn) {
+      setHasExportableTable(false);
+      return;
+    }
+    const refreshExportAvailability = () => {
+      const hasTable = Array.from(
+        document.querySelectorAll<HTMLTableElement>(".content table"),
+      ).some((table) => table.getClientRects().length > 0);
+      setHasExportableTable(hasTable);
+    };
+    const refreshTimer = window.setTimeout(refreshExportAvailability, 0);
+    const contentNode = document.querySelector(".content");
+    if (!contentNode) return () => window.clearTimeout(refreshTimer);
+    const observer = new MutationObserver(refreshExportAvailability);
+    observer.observe(contentNode, {
+      attributes: true,
+      childList: true,
+      subtree: true,
+    });
+    return () => {
+      window.clearTimeout(refreshTimer);
+      observer.disconnect();
+    };
+  }, [loggedIn, view]);
+
   if (!sessionResolved)
     return (
       <main className="session-loading" role="status" aria-live="polite">
@@ -28263,6 +28312,9 @@ export default function Home() {
       ? "dashboard"
       : view;
   const activeNavItem = navItems.find((item) => item.id === activeView);
+  const accessNotice = !canOpenView(view)
+    ? "این بخش برای نقش شما مجاز نیست؛ به نمای کلی هدایت شدید."
+    : navigationNotice;
   const exportCurrentView = async () => {
     const exported = await exportVisibleTablesToExcel(
       activeNavItem?.label || "report",
@@ -28951,14 +29003,16 @@ export default function Home() {
                 ذخیره PDF <span>⇩</span>
               </button>
             )}
-            <button
-              type="button"
-              className="header-report no-print"
-              onClick={() => void exportCurrentView()}
-              title="خروجی جدول‌های همین صفحه به Excel"
-            >
-              Excel <span>⇩</span>
-            </button>
+            {hasExportableTable && (
+              <button
+                type="button"
+                className="header-report no-print"
+                onClick={() => void exportCurrentView()}
+                title="خروجی جدول‌های همین صفحه به Excel"
+              >
+                Excel <span>⇩</span>
+              </button>
+            )}
             {allowedViews.has("reports") && (
               <button
                 type="button"
@@ -28990,7 +29044,7 @@ export default function Home() {
           </div>
         </header>
         <div className="content">
-          <PageContext item={activeNavItem} notice={navigationNotice} />
+          <PageContext item={activeNavItem} notice={accessNotice} />
           {content}
         </div>
       </div>
