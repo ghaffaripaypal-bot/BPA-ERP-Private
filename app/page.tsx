@@ -43,7 +43,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.33";
+const APP_VERSION = "0.19.34";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -6162,6 +6162,8 @@ function CleanroomRequestsView({
   const [orderId, setOrderId] = useState("");
   const [selectedLineIds, setSelectedLineIds] = useState<string[]>([]);
   const [quantities, setQuantities] = useState<Record<string, string>>({});
+  const [manualInventoryItemId, setManualInventoryItemId] = useState("");
+  const [manualQuantity, setManualQuantity] = useState("");
   const [deliveryDraft, setDeliveryDraft] = useState<
     Record<string, { inventoryItemId: string; quantity: string }>
   >({});
@@ -6226,10 +6228,15 @@ function CleanroomRequestsView({
           productionOrderId: orderId,
           neededDate: form.get("neededDate"),
           notes: form.get("notes"),
-          lines: selectedLineIds.map((bomLineId) => ({
-            bomLineId,
-            requestedQty: quantities[bomLineId],
-          })),
+          lines: selectedOrder
+            ? selectedLineIds.map((bomLineId) => ({
+                bomLineId,
+                requestedQty: quantities[bomLineId],
+              }))
+            : [{
+                inventoryItemId: manualInventoryItemId,
+                requestedQty: manualQuantity,
+              }],
         }),
       });
       const data = (await response.json()) as { error?: string };
@@ -6344,6 +6351,26 @@ function CleanroomRequestsView({
               defaultValue={toJalaliString(new Date())}
             />
           </div>
+          {!selectedOrder && (
+            <div className="fields two">
+              <label>
+                قطعه موجود در انبار کلین‌روم
+                <select value={manualInventoryItemId} onChange={(event) => setManualInventoryItemId(event.target.value)} required>
+                  <option value="">انتخاب قطعه از موجودی واقعی</option>
+                  {cleanroomItems.filter((item) => Number(item.currentQty) > 0).map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.itemName} · Lot {item.lotNumber || "—"} · موجودی {formatNumber(item.currentQty)} {item.unit}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                تعداد درخواستی
+                <input type="number" min="0.001" step="0.001" value={manualQuantity} onChange={(event) => setManualQuantity(event.target.value)} required />
+              </label>
+              <p className="form-hint">فهرست فقط از موجودی مثبت انبار کلین‌روم خوانده می‌شود؛ Lot و واحد هر قلم در انتخاب مشخص است.</p>
+            </div>
+          )}
           {selectedOrder && (
             <div className="responsive-table">
               <table>

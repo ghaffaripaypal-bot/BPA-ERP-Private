@@ -1,7 +1,7 @@
 import { getD1 } from "../../../db";
 import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 
-type RequestLineInput = { bomLineId?: unknown; requestedQty?: unknown };
+type RequestLineInput = { bomLineId?: unknown; inventoryItemId?: unknown; requestedQty?: unknown };
 type FulfillmentInput = { lineId?: unknown; inventoryItemId?: unknown; quantity?: unknown };
 
 const requestFields = `SELECT r.id, r.request_no as requestNo, r.production_order_id as productionOrderId,
@@ -159,8 +159,17 @@ export async function POST(request: Request) {
       const bomLines = await d1.prepare(`SELECT id, section, item_name as itemName, item_code as itemCode,
         quantity, unit FROM bom_lines ${order ? "WHERE bom_revision_id = ?" : ""}`).bind(...(order ? [order.bomRevisionId] : [])).all<{ id: string; section: string; itemName: string; itemCode: string; quantity: string; unit: string }>();
       const bomById = new Map(bomLines.results.map((line) => [line.id, line]));
-      const selected = inputLines.map((line) => ({ source: bomById.get(String(line.bomLineId || "")), requestedQty: positiveNumber(line.requestedQty) })).filter((line) => line.source && line.requestedQty > 0) as Array<{ source: { id: string; section: string; itemName: string; itemCode: string; quantity: string; unit: string }; requestedQty: number }>;
-      if (!selected.length) return Response.json({ error: "اقلام انتخاب‌شده با BOM این دستور مطابقت ندارند." }, { status: 400 });
+      const selected = [] as Array<{ source: { id: string; section: string; itemName: string; itemCode: string; quantity: string; unit: string }; requestedQty: number }>;
+      for (const line of inputLines) {
+        const requestedQty = positiveNumber(line.requestedQty);
+        const bomLine = bomById.get(String(line.bomLineId || ""));
+        if (bomLine && requestedQty > 0) { selected.push({ source: bomLine, requestedQty }); continue; }
+        const inventoryItemId = String(line.inventoryItemId || "").trim();
+        if (!inventoryItemId || requestedQty <= 0) continue;
+        const item = await d1.prepare("SELECT id, item_name as itemName, unit FROM inventory_items WHERE id = ? AND warehouse_id = ? AND current_qty > 0").bind(inventoryItemId, cleanroom.id).first<{ id: string; itemName: string; unit: string }>();
+        if (item) selected.push({ source: { id: item.id, section: "موجودی کلین‌روم", itemName: item.itemName, itemCode: "", quantity: "0", unit: item.unit }, requestedQty });
+      }
+      if (!selected.length) return Response.json({ error: "حداقل یک قلم موجودی معتبر با مقدار مثبت انتخاب کنید." }, { status: 400 });
       const id = `CRQ-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
       const requestNo = `CR-${String(Date.now()).slice(-9)}`;
       const statements: D1PreparedStatement[] = [
