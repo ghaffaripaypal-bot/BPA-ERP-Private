@@ -43,7 +43,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.39"
+const APP_VERSION = "0.19.40"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -23521,6 +23521,11 @@ function ManagementReportsView({
         id: "performance",
         label: "عملکرد پرسنل",
         hint: "ساعت مفید و بازه استاندارد",
+      },
+      {
+        id: "labor",
+        label: "نفر-ساعت محصول",
+        hint: "محصول و فعالیت، بدون نام افراد",
       },
       { id: "audit", label: "تاریخچه ممیزی", hint: "کاربر، زمان و تغییر" },
     ];
