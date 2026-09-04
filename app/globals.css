@@ -4905,6 +4905,24 @@ tbody tr:hover {
 .permission-group-head small {
   color: #6e817a;
 }
+.permission-group-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.permission-group-toggle {
+  border: 1px solid #b9d6c8;
+  background: #fff;
+  color: #27634c;
+  border-radius: 9px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+}
+.permission-group-toggle:hover {
+  background: #f7fcf9;
+}
 .permission-row {
   padding: 11px 14px;
   border-top: 1px solid #edf1ef;
@@ -5551,6 +5569,26 @@ tbody tr:hover {
 .chat-page > .welcome-row h1 {
   margin-bottom: 3px;
 }
+.chat-welcome-row {
+  min-height: 92px;
+}
+.chat-mode-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.chat-mode-toolbar .chat-mode-tabs {
+  margin-bottom: 0;
+}
+.chat-create-button {
+  min-height: 44px;
+  border-radius: 13px;
+  background: var(--chat-accent);
+  box-shadow: 0 8px 20px rgba(38, 116, 168, 0.2);
+  white-space: nowrap;
+}
 .chat-page > .welcome-row .primary {
   min-height: 44px;
   border-radius: 13px;
@@ -5698,10 +5736,15 @@ tbody tr:hover {
   .chat-page > .welcome-row h1 {
     font-size: 18px;
   }
-  .chat-page > .welcome-row .primary {
+  .chat-create-button {
     min-height: 40px;
     padding: 8px 11px;
     font-size: 10px;
+  }
+  .chat-mode-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 8px;
   }
   .chat-mode-tabs {
     width: 100%;

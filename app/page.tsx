@@ -43,7 +43,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.27";
+const APP_VERSION = "0.19.28";
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -17900,6 +17900,9 @@ function UserAdminView({
   const [selectedRole, setSelectedRole] = useState("");
   const [newRoleName, setNewRoleName] = useState("");
   const [permissions, setPermissions] = useState<RolePermission[]>([]);
+  const [expandedPermissionGroups, setExpandedPermissionGroups] = useState<
+    Record<string, boolean>
+  >({ [navGroups[0]]: true });
 
   const refreshRoleAccess = useCallback(async () => {
     const response = await fetch("/api/admin/roles", { cache: "no-store" });
@@ -17921,6 +17924,10 @@ function UserAdminView({
   }, [refreshRoleAccess]);
 
   const accessNavItems = navItems.filter((item) => item.id !== "profile");
+
+  useEffect(() => {
+    setExpandedPermissionGroups({ [navGroups[0]]: true });
+  }, [selectedRole, navGroups]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -18242,6 +18249,7 @@ function UserAdminView({
               canEdit: "ویرایش",
               canApprove: "تأیید",
             };
+            const expanded = Boolean(expandedPermissionGroups[group]);
             return (
               <div className="permission-group" key={group}>
                 <div className="permission-group-head">
@@ -18255,8 +18263,27 @@ function UserAdminView({
                     />{" "}
                     <b>{group}</b>
                   </label>
-                  <small>انتخاب همه زیرمنوها</small>
+                  <div className="permission-group-actions">
+                    <small>
+                      {groupItems.length} زیرمنو · انتخاب همه زیرمنوها
+                    </small>
+                    <button
+                      type="button"
+                      className="permission-group-toggle"
+                      aria-expanded={expanded}
+                      aria-controls={`permission-group-${group}`}
+                      onClick={() =>
+                        setExpandedPermissionGroups((current) => ({
+                          ...current,
+                          [group]: !expanded,
+                        }))
+                      }
+                    >
+                      {expanded ? "بستن −" : "باز کردن +"}
+                    </button>
+                  </div>
                 </div>
+                {expanded && <div id={`permission-group-${group}`}>
                 {groupItems.map((item) => {
                   const permission = rolePermissions.find(
                     (row) => row.viewId === item.id,
@@ -18298,6 +18325,7 @@ function UserAdminView({
                     </div>
                   );
                 })}
+                </div>}
               </div>
             );
           })}
