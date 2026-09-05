@@ -1,0 +1,63 @@
+export function normalizeModuleText(value = "") {
+  return String(value).replace(/[۰-۹]/g, d => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
+    .replace(/ي/g, "ی").replace(/ك/g, "ک").replace(/[\u200c\s]+/g, " ").trim();
+}
+
+export function belongsToModule(section, moduleName) {
+  const a = normalizeModuleText(section), b = normalizeModuleText(moduleName);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const ordinal = /ماژول\s*([0-9]+)/.exec(b)?.[1];
+  return Boolean(ordinal && new RegExp(`(^|\\D)ماژول\\s*${ordinal}(?![0-9])`).test(a));
+}
+
+// A BOM is a dependency graph, not a sequential routing. Do not derive
+// predecessors from module numbers or array order.
+export function buildModuleContext(sourceModules = [], productLines = []) {
+  const modules = sourceModules.map(row => ({ ...row, parts: [...row.parts] }));
+  for (const section of new Set(productLines.map(row => row.section).filter(Boolean))) {
+    if (/^(مواد اولیه|موارد مصرفی|مصرفی|پلیمر|تزریق)$/.test(normalizeModuleText(section))) continue;
+    if (!modules.some(row => belongsToModule(section, row.label))) modules.push({ label: section, title: section, parts: [] });
+  }
+  return modules.map(row => {
+    const matches = productLines.filter(line => belongsToModule(line.section, row.label));
+    return { ...row, parts: [...new Set((matches.length ? matches.map(line => line.itemName) : row.parts).filter(Boolean))] };
+  });
+}
+
+export function previousModuleSources(moduleName, modules = [], productLines = []) {
+  const names = new Set(productLines.filter(line => belongsToModule(line.section, moduleName)).map(line => normalizeModuleText(line.itemName)));
+  return modules.filter(row => row.label !== moduleName && (
+    names.has(normalizeModuleText(row.label)) ||
+    productLines.some(line => belongsToModule(line.section, row.label) && names.has(normalizeModuleText(line.section)))
+  ));
+}
+
+export function parseReturnDetails(value) {
+  try { const rows = typeof value === "string" ? JSON.parse(value) : value; return Array.isArray(rows) ? rows.filter(row => row && typeof row === "object" && typeof row.part === "string") : []; }
+  catch { return []; }
+}
+
+export function updateDetailRow(rows, index, field, value) {
+  return rows.map((row, i) => i === index ? { ...row, [field]: value } : row);
+}
+
+export function qualityYield(healthy, total) {
+  return total > 0 && healthy >= 0 && healthy <= total ? Math.round(healthy / total * 1000) / 10 : null;
+}
+
+// Legacy arrays contain returns without a kind. Keep them byte-for-byte in
+// storage; tag only new rows and expose separate API collections.
+export function decodeModuleDetails(value) {
+  const rows = parseReturnDetails(value);
+  return { returns: rows.filter(row => row.kind !== "waste"), waste: rows.filter(row => row.kind === "waste") };
+}
+
+export function encodeModuleDetails(returns, waste) {
+  return JSON.stringify([...returns.map(row => ({ ...row, kind: "return" })), ...waste.map(row => ({ ...row, kind: "waste" }))]);
+}
+
+export function validateDetailRows(rows) {
+  return Array.isArray(rows) && rows.every(row => row && typeof row.part === "string" && row.part.trim()
+    && Number.isSafeInteger(row.count) && row.count > 0 && typeof row.reason === "string" && typeof row.detail === "string");
+}

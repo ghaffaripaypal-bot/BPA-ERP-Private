@@ -1,0 +1,81 @@
+import { useState } from "react";
+import { createRoot } from "react-dom/client";
+import { ModuleForm, CleanroomRequestsView, QcInspectionsView, LotTraceabilityView } from "../../app/page";
+import { decodeModuleDetails, encodeModuleDetails } from "../../app/lib/module-context.mjs";
+import "../../app/globals.css";
+
+const products = [
+  { id: "P-CLIP", code: "HMC-L", name: "هموکلیپس Large", family: "هموکلیپس", variant: "Large", isActive: 1 },
+  { id: "P-TROCAR", code: "BPD-12", name: "تروکار 12 دوقلو", family: "تروکار", variant: "دوقلو", isActive: 1 },
+].map(row => ({ ...row, bomStatus: "ready", createdAt: "" }));
+const revisions = products.map(row => ({ id: "B-" + row.id, productId: row.id, revisionNo: 1, status: "active", bomName: "", sourceName: "TEST ONLY", notes: "", createdByName: "", createdAt: "" }));
+const lines = [
+  ["P-CLIP", "ماژول مونتاژ Large", "کارتریج Large"],
+  ["P-CLIP", "ماژول چسب Large", "ماژول مونتاژ Large"],
+  ["P-CLIP", "ماژول چسب Large", "چسب"],
+  ["P-TROCAR", "ماژول ۳", "کانولا ۱۲"],
+].map(([productId, section, itemName], index) => ({ id: "L-" + index, bomRevisionId: "B-" + productId, section, itemName, itemCode: "", catalogItemId: "", quantity: "1", unit: "عدد", notes: "" }));
+const user = { id: "TEST", username: "test", displayName: "کاربر آزمایشی", roleTitle: "سرپرست تولید", isActive: 1, email: "", mobile: "", avatarKey: "", permissions: [{ roleTitle: "سرپرست تولید", viewId: "module", canView: 1, canRecord: 1, canEdit: 0, canApprove: 0 }] };
+const personnel = [{ id: "PERSON-1", fullName: "اپراتور آزمایشی", personnelNo: "TEST-1", isActive: 1 }];
+const shifts = [{ id: "SHIFT-1", name: "شیفت آزمایشی", code: "1", startTime: "07:00", endTime: "17:00", isActive: 1 }];
+// Test-only session storage, on localhost. No request can reach production.
+type StoredRecord = Parameters<typeof ModuleForm>[0]["records"][number] & { encoded: string };
+const stored = (): StoredRecord[] => JSON.parse(sessionStorage.getItem("module-regression-records") || "[]");
+window.fetch = async (input, init) => {
+  const path = String(input);
+  if (path === "/api/master-definitions") return Response.json({ definitions: [] });
+  if (path === "/api/payroll") return Response.json({ personnel, shifts });
+  if (path.startsWith("/api/lot-traceability")) {
+    const lot = new URL(path, "http://localhost").searchParams.get("lot");
+    if (lot === "TEST-ERROR") return Response.json({ error: "خطای آزمایشی دریافت ردیابی" }, { status: 503 });
+    return Response.json({ recentLots: [{ lot: "TEST-STOCK", lastDate: "1405/06/14" }], trace: lot ? {
+      requestedLot: lot, relatedLots: [lot], productName: "محصول آزمایشی",
+      events: lot === "TEST-STOCK" ? [{ id: "test-movement", stage: "گردش انبار", title: "قطعه آزمایشی", date: "1405/06/14", detail: "فقط تست", user: "آزمایشی", quantity: 7, unit: "عدد", lot, rank: 55 }] : [],
+      inputs: { injectionMaterials: [], assemblyParts: [], packagingMaterials: [] }, totals: { packed: 0, finishedStock: 0, dispatched: 0 },
+    } : null });
+  }
+  if (path === "/api/qc-inspections") {
+    const submitted = init?.method === "POST" ? JSON.parse(String(init.body)) : null;
+    if (submitted) sessionStorage.setItem("qc-regression-payload", JSON.stringify(submitted));
+    const qcPayload = JSON.parse(sessionStorage.getItem("qc-regression-payload") || "null");
+    return Response.json({ personnel, permissions: { canInspect: true, canManage: false }, releases: [], inspections: qcPayload ? [{ ...qcPayload, id: "QC-LOCAL", inspectionNo: "QC-LOCAL", inspectedAt: "1405/06/14", inspectedByName: "آزمایشی", templateName: "قالب آزمایشی", result: "pass", acceptedQty: qcPayload.sampleSize, traceReference: `module-record:${qcPayload.sourceModuleRecordId}`, results: [] }] : [],
+      moduleSources: stored().map(row => ({ ...row, productId: "P-CLIP" })),
+      templates: [{ id: "QC-TEST", name: "معیار صرفاً آزمایشی", stage: "in_process", sourceType: "production", productId: "P-CLIP", productFamily: "هموکلیپس", productPattern: "*", modulePattern: "*", governanceStatus: "Official Controlled Current", ready: true, isActive: 1,
+        items: [{ id: "QC-TEST-1", criterion: "کنترل آزمایشی", specification: "فقط تست", resultType: "pass_fail", isRequired: 1 }] }],
+    });
+  }
+  if (path === "/api/module-records" && init?.method === "POST") {
+    const payload = JSON.parse(String(init.body));
+    const record = { ...payload, id: "MOD-TEST-" + (stored().length + 1), encoded: encodeModuleDetails(payload.previousModuleReturnDetails, payload.wasteRows), createdAt: "", performanceState: "not_applicable" };
+    sessionStorage.setItem("module-regression-records", JSON.stringify([record, ...stored()]));
+    return Response.json({ record });
+  }
+  if (path === "/api/module-records") return Response.json({ records: stored().map(row => { const details = decodeModuleDetails(row.encoded); return { ...row, previousModuleReturnDetails: JSON.stringify(details.returns), wasteRows: details.waste }; }) });
+  if (path === "/api/cleanroom-material-requests" && init?.method === "POST") {
+    sessionStorage.setItem("cleanroom-regression-payload", String(init.body));
+    return Response.json({ ok: true });
+  }
+  return Response.json({ error: "Unknown isolated test API" }, { status: 404 });
+};
+const request: Parameters<typeof CleanroomRequestsView>[0]["requests"][number] = {
+  id: "CRQ-TEST", requestNo: "CR-TEST", productName: "هموکلیپس Large", orderCode: "", neededDate: "1405/06/14",
+  productionOrderId: "", bomRevisionId: "B-P-CLIP", bomRevisionNo: 1, cleanroomWarehouseId: "W-TEST",
+  requestedByUserId: "TEST", createdAt: "", requestedByName: "درخواست‌کننده آزمایشی", completedByName: "", completedAt: "",
+  notes: "فقط داده آزمایشی", status: "requested",
+  lines: [{ id: "CRL-TEST", requestId: "CRQ-TEST", bomLineId: "L-2", perProductQty: 1, inventoryItemId: "", lotNumber: "", updatedAt: "", itemName: "چسب", section: "ماژول چسب Large", itemCode: "", requestedQty: 2, deliveredQty: 0, consumedQty: 0, unit: "عدد" }],
+};
+function Harness() {
+  const [tab, setTab] = useState("module");
+  const [records, setRecords] = useState(stored().map(row => ({ ...row, previousModuleReturnDetails: JSON.stringify(decodeModuleDetails(row.encoded).returns), wasteRows: decodeModuleDetails(row.encoded).waste })));
+  const [bomLines, setBomLines] = useState(lines);
+  const refresh = async () => setRecords((await (await fetch("/api/module-records")).json()).records);
+  return <main style={{ padding: 24 }}>
+    <h2>محیط آزمایشی جدا — هیچ داده واقعی تغییر نمی‌کند</h2>
+    <nav><button onClick={() => setTab("module")}>تست آمار ماژول</button><button onClick={() => setTab("cleanroom")}>تست درخواست کلین‌روم</button><button onClick={() => setTab("qc")}>تست QC</button><button onClick={() => setTab("lot")}>تست ردیابی</button><button onClick={() => setBomLines([...lines])}>شبیه‌سازی تازه‌سازی BOM</button></nav>
+    {tab === "module" ? <ModuleForm {...({ currentUser: user, records, products, revisions, bomLines, canRecord: true, onSaved: refresh } as Parameters<typeof ModuleForm>[0])} />
+      : tab === "qc" ? <QcInspectionsView {...({ products, revisions, bomLines, onChanged: async () => {} } as Parameters<typeof QcInspectionsView>[0])} />
+      : tab === "lot" ? <LotTraceabilityView />
+      : <CleanroomRequestsView {...({ currentUser: user, products, revisions, bomLines, orders: [], cleanroomStock: [], requests: [request], history: [], onChanged: async () => {} } as Parameters<typeof CleanroomRequestsView>[0])} />}
+  </main>;
+}
+createRoot(document.getElementById("root")!).render(<Harness />);

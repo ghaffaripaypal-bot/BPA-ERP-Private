@@ -143,5 +143,12 @@ export function moduleLabel(module: AssemblyModuleSource, productName: string) {
 
 export function modulesForProduct(productName: string) {
   const family = assemblyFamilyForProduct(productName);
-  return family ? assemblyModuleCatalog.filter((module) => module.family === family).map((module) => ({ ...module, label: moduleLabel(module, productName) })) : [];
+  const clipSize = /\b(XLarge|XL)\b/i.test(productName) ? "XL"
+    : /\b(Large|L)\b/i.test(productName) ? "L"
+      : /\b(Medium|M)\b/i.test(productName) ? "M" : "";
+  return family ? assemblyModuleCatalog.filter((module) => module.family === family).map((module) => ({
+    ...module,
+    parts: family === "clip" && clipSize ? module.parts.filter(part => !/\s(M|L|XL)$/.test(part) || part.endsWith(` ${clipSize}`)) : module.parts,
+    label: moduleLabel(module, productName),
+  })) : [];
 }

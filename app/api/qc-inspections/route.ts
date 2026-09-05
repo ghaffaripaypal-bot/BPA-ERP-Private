@@ -385,6 +385,10 @@ async function loadData(d1: D1Database) {
     referenceItems = references.results.map((row: { name: string }) => row.name).filter(Boolean);
   } catch { referenceItems = []; }
   return {
+    moduleSources: (await d1.prepare(`SELECT m.id, m.product_name as productName, p.id as productId,
+      m.module_name as moduleName, m.work_date as workDate, m.operator_name as operatorName,
+      m.total_count as totalCount FROM module_records m JOIN products p ON p.name = m.product_name
+      WHERE p.is_active = 1 ORDER BY m.created_at DESC LIMIT 300`).all()).results,
     templates: templates.results.map((row: Record<string, unknown>) => ({ ...row, items: groupedItems.get(String(row.id)) || [] })),
     releases: releases.results,
     inspections: inspections.results.map((row: Record<string, unknown>) => ({ ...row, results: groupedResults.get(String(row.id)) || [] })),
@@ -513,6 +517,15 @@ export async function POST(request: Request) {
     let sourceReleaseId = ""; let productName = text(payload, "productName"); let lotNumber = text(payload, "lotNumber");
     let receivedQty = Number(payload.receivedQty || 0); let sourceType = "incoming"; let unit = text(payload, "unit") || "عدد"; let moduleName = text(payload, "moduleName"); let partName = text(payload, "partName");
     let authoritativeProduct: { id: string; name: string; family: string } | null = null;
+    const sourceModuleRecordId = text(payload, "sourceModuleRecordId");
+    let traceReference = text(payload, "traceReference");
+    if (sourceModuleRecordId) {
+      if (action !== "inspect-independent" || text(payload, "stage") !== "in_process") return Response.json({ error: "ارتباط ماژول فقط برای کنترل مستقل حین تولید معتبر است." }, { status: 400 });
+      const source = await d1.prepare("SELECT product_name as productName, module_name as moduleName FROM module_records WHERE id = ?")
+        .bind(sourceModuleRecordId).first<{ productName: string; moduleName: string }>();
+      if (!source || source.productName !== productName || source.moduleName !== moduleName) return Response.json({ error: "رکورد تولید انتخاب‌شده با محصول و ماژول QC تطابق ندارد." }, { status: 400 });
+      traceReference = `module-record:${sourceModuleRecordId}`;
+    }
     if (action === "inspect-release") {
       sourceReleaseId = text(payload, "sourceReleaseId");
       const release = await d1.prepare(`SELECT q.id, q.source_type as sourceType, q.item_name as itemName, q.unit, q.quantity,
@@ -592,7 +605,7 @@ export async function POST(request: Request) {
       received_qty, sample_size, accepted_qty, rejected_qty, result, finalized_release, notes, inspected_by_user_id, inspected_by_name)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(inspectionId, inspectionNo, templateId, String(template.name), String(template.stage), sourceReleaseId,
-        productName, lotNumber, text(payload, "supplierName"), moduleName, partName, text(payload, "traceReference"), text(payload, "sourceMachine"), text(payload, "sourceMaterial"),
+        productName, lotNumber, text(payload, "supplierName"), moduleName, partName, traceReference, text(payload, "sourceMachine"), text(payload, "sourceMaterial"),
         sourceOperator?.id || "", sourceOperator?.fullName || "", text(payload, "stopFormNo"), text(payload, "productionDate"), text(payload, "batchCounter"), text(payload, "inspectionTime"),
         receivedQty, Math.max(0, Math.trunc(Number(payload.sampleSize || 0))),
         acceptedQty, rejectedQty, overall, finalizeRelease ? 1 : 0, notes, user.id, user.displayName)];

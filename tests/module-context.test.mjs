@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { buildModuleContext, previousModuleSources, belongsToModule, qualityYield, decodeModuleDetails, encodeModuleDetails, validateDetailRows, updateDetailRow } from "../app/lib/module-context.mjs";
+
+const lines = [
+  { section: "ماژول مونتاژ Large", itemName: "کارتریج Large" },
+  { section: "ماژول چسب Large", itemName: "ماژول مونتاژ Large" },
+  { section: "ماژول چسب Large", itemName: "چسب" },
+  { section: "بسته‌بندی Large", itemName: "ماژول چسب Large" },
+  { section: "مواد اولیه", itemName: "POM" },
+];
+test("BOM-defined clip glue and packaging operations are not hidden by a static catalog", () => {
+  const modules = buildModuleContext([{ label: "ماژول ۱", title: "مونتاژ", parts: ["legacy"] }], lines);
+  assert.ok(modules.some(row => row.label === "ماژول چسب Large"));
+  assert.ok(modules.some(row => row.label === "بسته‌بندی Large"));
+  assert.ok(!modules.some(row => row.label === "مواد اولیه"));
+  assert.deepEqual(modules.find(row => row.label === "ماژول چسب Large").parts, ["ماژول مونتاژ Large", "چسب"]);
+});
+test("previous-module parts follow BOM input references, not array position or current-module parts", () => {
+  const modules = buildModuleContext([], lines);
+  assert.deepEqual(previousModuleSources("ماژول چسب Large", modules.reverse(), lines).flatMap(row => row.parts), ["کارتریج Large"]);
+  assert.deepEqual(previousModuleSources("ماژول مونتاژ Large", modules, lines), []);
+  assert.deepEqual(previousModuleSources("ماژول ۳", [
+    { label: "ماژول ۲", parts: ["not proven previous"] }, { label: "ماژول ۳", parts: ["current"] },
+  ], []), []);
+});
+test("matching keeps module 1 distinct from 10 and never matches empty selection", () => {
+  assert.equal(belongsToModule("ماژول ۱۰", "ماژول ۱"), false);
+  assert.equal(belongsToModule("ماژول ۳", "ماژول 3 — شیر"), true);
+  assert.equal(belongsToModule("کانولا", ""), false);
+});
+test("BOM parts override reference parts only for the matching selected product/module", () => {
+  const source = [{ label: "ماژول ۱", title: "test", parts: ["کانولا ۵"] }];
+  assert.deepEqual(buildModuleContext(source, [{ section: "ماژول ۱", itemName: "کانولا ۱۲" }])[0].parts, ["کانولا ۱۲"]);
+  assert.deepEqual(source[0].parts, ["کانولا ۵"]);
+});
+test("yield is quality ratio, with no fabricated 100 percent or ratio for empty/invalid input", () => {
+  assert.equal(qualityYield(10, 10), 100);
+  assert.equal(qualityYield(1, 10), 10);
+  assert.equal(qualityYield(0, 10), 0);
+  assert.equal(qualityYield(0, 0), null);
+  assert.equal(qualityYield(11, 10), null);
+});
+test("tagged waste and returns round-trip independently and legacy return arrays stay readable", () => {
+  const row = { part: "کارتریج", count: 2, reason: "شکستگی", detail: "لبه" };
+  const legacy = JSON.stringify([row]);
+  assert.deepEqual(decodeModuleDetails(legacy), { returns: [row], waste: [] });
+  const decoded = decodeModuleDetails(encodeModuleDetails([row], [{ ...row, part: "چسب", count: 1 }]));
+  assert.equal(decoded.returns[0].count, 2);
+  assert.equal(decoded.waste[0].part, "چسب");
+  assert.equal(decoded.waste[0].count, 1);
+  assert.deepEqual(decodeModuleDetails("invalid"), { returns: [], waste: [] });
+  assert.deepEqual(decodeModuleDetails("[null,1]"), { returns: [], waste: [] });
+  assert.equal(legacy, JSON.stringify([row]));
+});
+test("detail validation rejects missing part, fractional, negative and zero counts", () => {
+  const row = { part: "شیر", count: 1, reason: "", detail: "" };
+  assert.equal(validateDetailRows([row]), true);
+  for (const count of [-1, 0, 1.2, Infinity, NaN]) assert.equal(validateDetailRows([{ ...row, count }]), false);
+  assert.equal(validateDetailRows([{ ...row, part: "" }]), false);
+  assert.equal(validateDetailRows([]), true);
+});
+test("updates capture primitive values without retaining a DOM event or changing other rows", () => {
+  const rows = [{ part: "A", count: 1 }, { part: "B", count: 2 }];
+  const next = updateDetailRow(rows, 0, "part", "C");
+  assert.equal(next[0].part, "C");
+  assert.equal(next[1], rows[1]);
+  assert.equal(rows[0].part, "A");
+});

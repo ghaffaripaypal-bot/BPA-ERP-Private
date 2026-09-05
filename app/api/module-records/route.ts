@@ -1,6 +1,8 @@
 import { getD1 } from "../../../db";
 import { env } from "cloudflare:workers";
 import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { buildModuleContext, previousModuleSources, decodeModuleDetails, encodeModuleDetails, validateDetailRows } from "../../lib/module-context.mjs";
+import { modulesForProduct } from "../../data/factory-source-data";
 
 const createTableSql = `CREATE TABLE IF NOT EXISTS module_records (
   id TEXT PRIMARY KEY NOT NULL,
@@ -99,7 +101,10 @@ export async function GET(request: Request) {
       supervisor_review_at as supervisorReviewAt, notes, created_at as createdAt
       FROM module_records ORDER BY created_at DESC LIMIT 100`).all();
 
-    return Response.json({ records: records.results });
+    return Response.json({ records: records.results.map(record => {
+      const details = decodeModuleDetails(record.previousModuleReturnDetails);
+      return { ...record, previousModuleReturnDetails: JSON.stringify(details.returns), wasteRows: details.waste };
+    }) });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json(
@@ -146,9 +151,11 @@ export async function POST(request: Request) {
     const repairPendingCount = number("repairPendingCount");
     const washingCount = number("washingCount");
     const returnedCount = number("returnedCount");
-    const previousModuleReturnDetails = Array.isArray(payload.previousModuleReturnDetails)
-      ? payload.previousModuleReturnDetails
-      : [];
+    const previousModuleReturnDetails = payload.previousModuleReturnDetails ?? [];
+    const wasteRows = payload.wasteRows ?? [];
+    if (!validateDetailRows(previousModuleReturnDetails) || !validateDetailRows(wasteRows)) {
+      return Response.json({ error: "هر ردیف مرجوعی یا ضایعات باید نام قطعه و تعداد صحیح مثبت داشته باشد." }, { status: 400 });
+    }
     const previousModuleReturnDetailTotal = previousModuleReturnDetails.reduce(
       (sum, row) =>
         sum +
@@ -188,6 +195,17 @@ export async function POST(request: Request) {
 
     const id = `MOD-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
     const d1 = await ensureSchema();
+    if (!isSupportActivity && (previousModuleReturnDetails.length || wasteRows.length)) {
+      const lines = await d1.prepare(`SELECT section, item_name as itemName FROM bom_lines WHERE bom_revision_id = (
+        SELECT r.id FROM bom_revisions r JOIN products p ON p.id = r.product_id WHERE p.name = ?
+        ORDER BY (r.status = 'active') DESC, r.revision_no DESC LIMIT 1)`).bind(text("productName")).all<{ section: string; itemName: string }>();
+      const modules = buildModuleContext(modulesForProduct(text("productName")), lines.results);
+      const ownParts = modules.find(row => row.label === text("moduleName"))?.parts || [];
+      const previousParts = previousModuleSources(text("moduleName"), modules, lines.results).flatMap(row => row.parts);
+      if (wasteRows.some(row => !ownParts.includes(row.part)) || previousModuleReturnDetails.some(row => !previousParts.includes(row.part))) {
+        return Response.json({ error: "قطعه ضایعات یا مرجوعی با محصول و مسیر ماژول انتخاب‌شده تطابق ندارد؛ ارتباط مراحل در BOM را بررسی کنید." }, { status: 400 });
+      }
+    }
     await d1.prepare(`INSERT INTO module_records (
       id, work_date, operator_user_id, operator_name, shift, module_name, product_name, activity_type, activity_name, work_order,
       total_count, healthy_count, repaired_count, repair_pending_count, washing_count, returned_count, scrap_count, start_time, end_time,
@@ -210,13 +228,13 @@ export async function POST(request: Request) {
       isSupportActivity ? 0 : repairPendingCount,
       isSupportActivity ? 0 : washingCount,
       isSupportActivity ? 0 : returnedCount,
-      0,
+      isSupportActivity ? 0 : wasteRows.reduce((sum, row) => sum + row.count, 0),
       startTime,
       endTime,
       actualMinutes,
       downtimeMinutes,
       text("downtimeReason"),
-      JSON.stringify(isSupportActivity ? [] : previousModuleReturnDetails),
+      isSupportActivity ? "[]" : encodeModuleDetails(previousModuleReturnDetails, wasteRows),
       isSupportActivity ? 0 : number("performanceMinPerHour"),
       isSupportActivity ? 0 : number("performanceMaxPerHour"),
       !isSupportActivity && number("performanceMaxPerHour") > 0 ? "pending_supervisor" : "not_applicable",

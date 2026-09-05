@@ -1,5 +1,5 @@
 import { getD1 } from "../../../db";
-import { isProductionManager, requireSessionUser } from "../../../db/auth";
+import { requireRolePermission, requireSessionUser } from "../../../db/auth";
 
 type TraceEvent = { id: string; stage: string; title: string; date: string; detail: string; user: string; quantity: number; unit: string; lot: string; rank: number };
 
@@ -10,9 +10,7 @@ function placeholders(values: string[]) {
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    if (!isProductionManager(user) && !user.roleTitle.includes("سرپرست تولید")) {
-      return Response.json({ error: "گزارش ردیابی Lot فقط برای مدیر و سرپرست تولید فعال است." }, { status: 403 });
-    }
+    await requireRolePermission(user, "lot-traceability", "view");
     const d1 = getD1();
     const url = new URL(request.url);
     const requestedLot = String(url.searchParams.get("lot") || "").trim();
@@ -20,6 +18,10 @@ export async function GET(request: Request) {
       SELECT lot_number as lot, created_at as lastDate FROM quality_releases WHERE lot_number <> ''
       UNION ALL SELECT final_lot as lot, created_at as lastDate FROM packaging_batches WHERE final_lot <> ''
       UNION ALL SELECT lot_number as lot, created_at as lastDate FROM sterile_dispatches WHERE lot_number <> ''
+      UNION ALL SELECT lot_number as lot, created_at as lastDate FROM production_plans WHERE lot_number <> ''
+      UNION ALL SELECT lot_number as lot, created_at as lastDate FROM production_orders WHERE lot_number <> ''
+      UNION ALL SELECT lot_number as lot, created_at as lastDate FROM inventory_movements WHERE lot_number <> ''
+      UNION ALL SELECT lot_number as lot, inspected_at as lastDate FROM qc_inspections WHERE lot_number <> ''
     ) GROUP BY lot ORDER BY lastDate DESC LIMIT 40`).all<{ lot: string; lastDate: string }>();
     if (!requestedLot) return Response.json({ recentLots: recent.results, trace: null });
 
@@ -32,11 +34,16 @@ export async function GET(request: Request) {
     for (const row of directlyRelated.results) { relatedLots.add(String(row.sourceLot)); relatedLots.add(String(row.finalLot)); }
     const lots = [...relatedLots].filter(Boolean);
     const marks = placeholders(lots);
-    const [plans, releases, , dispatches, finishedItems, qcInspections] = await Promise.all([
+    const orders = await d1.prepare(`SELECT id, order_code as orderCode, plan_id as planId,
+      product_name as productName, lot_number as lotNumber, work_date as workDate,
+      target_count as targetCount, status, created_by_name as createdByName FROM production_orders
+      WHERE lot_number IN (${marks}) ORDER BY work_date`).bind(...lots).all<Record<string, unknown>>();
+    const [plans, releases, movements, dispatches, finishedItems, qcInspections] = await Promise.all([
       d1.prepare(`SELECT id, plan_code as planCode, product_name as productName, bom_revision_no as bomRevisionNo,
         target_count as targetCount, start_date as startDate, due_date as dueDate, lot_number as lotNumber,
         status, created_by_name as createdByName, created_at as createdAt FROM production_plans
-        WHERE lot_number IN (${marks}) ORDER BY created_at`).bind(...lots).all<Record<string, unknown>>(),
+        WHERE lot_number IN (${marks}) OR id IN (SELECT plan_id FROM production_orders WHERE lot_number IN (${marks}))
+        ORDER BY created_at`).bind(...lots, ...lots).all<Record<string, unknown>>(),
       d1.prepare(`SELECT id, release_no as releaseNo, source_type as sourceType, source_record_id as sourceRecordId,
         item_name as itemName, unit, quantity, lot_number as lotNumber, status, qc_by_name as qcByName,
         qc_comment as qcComment, qc_at as qcAt, received_by_name as receivedByName, received_at as receivedAt,
@@ -60,7 +67,10 @@ export async function GET(request: Request) {
         FROM qc_inspections WHERE lot_number IN (${marks}) ORDER BY inspected_at`).bind(...lots).all<Record<string, unknown>>(),
     ]);
 
+    const orderWorkflows = await d1.prepare(`SELECT id FROM workflow_records WHERE work_order_code IN (
+      SELECT order_code FROM production_orders WHERE lot_number IN (${marks}))`).bind(...lots).all<{ id: string }>();
     const workflowIds = [...new Set([
+      ...orderWorkflows.results.map(row => row.id),
       ...directlyRelated.results.map((row) => String(row.sourceWorkflowRecordId || "")),
       ...releases.results.filter((row) => String(row.sourceType).startsWith("production") || String(row.sourceType).startsWith("injection")).map((row) => String(row.sourceRecordId || "")),
     ].filter(Boolean))];
@@ -100,6 +110,8 @@ export async function GET(request: Request) {
     const allReleases = [...componentReleases.results, ...releases.results].filter((row, index, rows) => rows.findIndex((item) => item.id === row.id) === index);
 
     const events: TraceEvent[] = [];
+    for (const row of orders.results) events.push({ id: `order-${row.id}`, stage: "برنامه اجرایی", title: `${row.orderCode} · ${row.productName}`, date: String(row.workDate), detail: `وضعیت ${row.status}`, user: String(row.createdByName), quantity: Number(row.targetCount), unit: "عدد", lot: String(row.lotNumber), rank: 15 });
+    for (const row of movements.results) events.push({ id: `movement-${row.id}`, stage: "گردش انبار", title: `${row.itemName} · ${row.movementType}`, date: String(row.movementDate), detail: String(row.referenceNo || row.notes || ""), user: String(row.createdByName), quantity: Number(row.quantity), unit: String(row.unit), lot: String(row.lotNumber), rank: 55 });
     for (const row of plans.results) events.push({ id: `plan-${row.id}`, stage: "برنامه", title: `${row.planCode} · ${row.productName}`, date: String(row.startDate), detail: `هدف ${row.targetCount} عدد · BOM ${row.bomRevisionNo} · وضعیت ${row.status}`, user: String(row.createdByName), quantity: Number(row.targetCount), unit: "عدد", lot: String(row.lotNumber), rank: 10 });
     for (const row of allWorkflows) events.push({ id: `workflow-${row.id}`, stage: String(row.formType) === "injection" ? "تزریق" : "مونتاژ", title: `${row.workOrderCode || row.planCode} · ${row.productName}`, date: String(row.workDate), detail: `${row.moduleName || row.moldCode || "ثبت تولید"} · سالم ${row.acceptedCount} · تعمیری ${row.repairedCount} · ضایعات ${row.scrapCount}${row.materialLot ? ` · Lot ماده ${row.materialLot}` : ""}`, user: String(row.createdByName), quantity: Number(row.acceptedCount) + Number(row.repairedCount), unit: "عدد", lot: String(row.materialLot || requestedLot), rank: String(row.formType) === "injection" ? 20 : 40 });
     for (const row of allReleases) events.push({ id: `qc-${row.id}`, stage: "QC و تحویل انبار", title: `${row.releaseNo} · ${row.itemName}`, date: String(row.qcAt || row.receivedAt || row.createdAt), detail: `وضعیت ${row.status}${row.qcByName ? ` · QC: ${row.qcByName}` : ""}${row.receivedByName ? ` · دریافت: ${row.receivedByName}` : ""}${row.qcComment ? ` · ${row.qcComment}` : ""}`, user: String(row.createdByName), quantity: Number(row.quantity), unit: String(row.unit), lot: String(row.lotNumber), rank: String(row.sourceType).startsWith("injection") ? 30 : String(row.sourceType).startsWith("packaging") ? 70 : 50 });
@@ -107,7 +119,7 @@ export async function GET(request: Request) {
     for (const row of directlyRelated.results) events.push({ id: `pack-${row.id}`, stage: "بسته‌بندی", title: `${row.batchNo} · ${row.productName}`, date: String(row.packagingDate), detail: `BOM ${row.bomRevisionNo} · Lot ${row.sourceLot} ← ورودی | خروجی → ${row.finalLot} · ضایعات ${row.scrapQty}`, user: String(row.createdByName), quantity: Number(row.packedQty), unit: "عدد", lot: String(row.finalLot), rank: 60 });
     for (const row of dispatches.results) events.push({ id: `dispatch-${row.id}`, stage: "خروج از کارخانه", title: `${row.dispatchNo} · ${row.itemName}`, date: `${row.dispatchDate}${row.dispatchTime ? ` ${row.dispatchTime}` : ""}`, detail: `${row.destinationName} · تحویل ${row.recipientName}${row.waybillNo ? ` · بارنامه ${row.waybillNo}` : ""}${row.driverName ? ` · راننده ${row.driverName}` : ""}${row.vehiclePlate ? ` · پلاک ${row.vehiclePlate}` : ""}`, user: String(row.createdByName), quantity: Number(row.quantity), unit: String(row.unit), lot: String(row.lotNumber), rank: 90 });
     events.sort((a, b) => a.rank - b.rank || a.date.localeCompare(b.date));
-    const productName = String(directlyRelated.results[0]?.productName || releases.results.find((row) => !String(row.itemName).includes("ضایعات"))?.itemName || plans.results[0]?.productName || "نامشخص");
+    const productName = String(directlyRelated.results[0]?.productName || releases.results.find((row) => !String(row.itemName).includes("ضایعات"))?.itemName || orders.results[0]?.productName || plans.results[0]?.productName || "نامشخص");
     return Response.json({ recentLots: recent.results, trace: {
       requestedLot, relatedLots: lots, productName, events,
       inputs: {
@@ -122,7 +134,7 @@ export async function GET(request: Request) {
       },
     } });
   } catch (error) {
-    const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
+    const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : error instanceof Error && error.message === "ROLE_PERMISSION_DENIED" ? 403 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : error instanceof Error ? error.message : "گزارش ردیابی Lot ساخته نشد." }, { status });
   }
 }

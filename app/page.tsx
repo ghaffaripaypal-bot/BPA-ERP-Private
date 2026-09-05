@@ -1,5 +1,6 @@
 "use client";
 import { displayDigits, reportFilterSummary } from "./lib/display-format.mjs";
+import { buildModuleContext, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield, belongsToModule as matchesBomModule } from "./lib/module-context.mjs";
 
 import {
   FormEvent,
@@ -44,7 +45,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.43"
+const APP_VERSION = "0.19.44"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -589,6 +590,8 @@ type ModuleRecord = {
   repairPendingCount: number;
   washingCount: number;
   returnedCount: number;
+  previousModuleReturnDetails?: string;
+  wasteRows?: Array<{ part: string; count: number; reason: string; detail: string }>;
   actualMinutes: number;
   downtimeMinutes: number;
   downtimeReason: string;
@@ -2667,7 +2670,7 @@ function partsForModule(
   const source = modulesForProduct(productName).find(
     (module) => module.label === moduleName,
   );
-  const parts = source?.parts.length ? source.parts : bomParts.filter(Boolean);
+  const parts = bomParts.length ? bomParts.filter(Boolean) : source?.parts || [];
   return Array.from(new Set([...parts, "سایر"]));
 }
 
@@ -4094,7 +4097,7 @@ function effectiveWorkMinutes(
   return Math.max(0, elapsed - Math.max(0, Math.trunc(downtimeMinutes || 0)));
 }
 
-function ModuleForm({
+export function ModuleForm({
   onSaved,
   records,
   currentUser,
@@ -4128,6 +4131,7 @@ function ModuleForm({
   const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
   const [shifts, setShifts] = useState<WorkShift[]>([]);
   const [operatorName, setOperatorName] = useState("");
+  const [personnelLoadError, setPersonnelLoadError] = useState("");
   const [total, setTotal] = useState(0);
   const [healthy, setHealthy] = useState(0);
   const [repairRequired, setRepairRequired] = useState(0);
@@ -4140,20 +4144,17 @@ function ModuleForm({
   const [returnRows, setReturnRows] = useState([
     { part: "سایر", count: 0, reason: "سایر", detail: "" },
   ]);
+  const [wasteRows, setWasteRows] = useState<Array<{ part: string; count: number; reason: string; detail: string }>>([]);
   const [savedId, setSavedId] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const accountedTotal = healthy + repairRequired;
   const countsBalanced = accountedTotal === total;
   const correctedCountValid = repairedCorrected <= healthy;
-  const yieldRate = total ? Math.round((healthy / total) * 1000) / 10 : 0;
+  const yieldRate = qualityYield(healthy, total);
   const previousModuleReturnDetailTotal = returnRows.reduce(
     (sum, row) => sum + Number(row.count || 0),
     0,
-  );
-  const moduleOptions = useMemo(
-    () => moduleOptionsForProduct(productName),
-    [productName],
   );
   const activeRevision = revisions
     .filter(
@@ -4166,28 +4167,19 @@ function ModuleForm({
         Number(b.status === "active") - Number(a.status === "active") ||
         b.revisionNo - a.revisionNo,
     )[0];
-  const bomDefectParts = useMemo(
-    () =>
-      bomLines
-        .filter(
-          (line) =>
-            line.bomRevisionId === activeRevision?.id &&
-            belongsToModule(line.section || "", module),
-        )
-        .map((line) => line.itemName),
-    [bomLines, activeRevision?.id, module],
-  );
-  const defectParts = useMemo(
-    () => partsForModule(module, productName, bomDefectParts),
-    [module, productName, bomDefectParts],
-  );
+  const productModuleLines = useMemo(() => bomLines.filter(line => line.bomRevisionId === activeRevision?.id), [bomLines, activeRevision?.id]);
+  const availableModules = useMemo(() => buildModuleContext(modulesForProduct(productName), productModuleLines), [productName, productModuleLines]);
+  const moduleOptions = useMemo(() => availableModules.map(row => row.label), [availableModules]);
+  const previousSources = useMemo(() => previousModuleSources(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
+  const previousParts = useMemo(() => [...new Set(previousSources.flatMap(row => row.parts))], [previousSources]);
+  const ownParts = availableModules.find(row => row.label === module)?.parts || [];
   const actualMinutes = effectiveWorkMinutes(
     startTime,
     endTime,
     downtimeMinutes,
   );
   const performanceStandard = performanceStandards.find(
-    (standard) => standard.moduleName === module,
+    (standard) => standard.moduleName === module || standard.moduleName === availableModules.find(row => row.label === module)?.title,
   );
   const performanceOutput = healthy;
   const effectiveHours = actualMinutes / 60;
@@ -4198,7 +4190,9 @@ function ModuleForm({
     ? performanceStandard.maxPerHour * effectiveHours
     : 0;
   const performanceResult =
-    !performanceStandard || !actualMinutes
+    !performanceStandard
+      ? "استاندارد تعریف نشده"
+      : !actualMinutes
       ? "ثبت ساعت مفید لازم است"
       : performanceOutput < expectedMinimum
         ? "کمتر از حداقل"
@@ -4206,18 +4200,17 @@ function ModuleForm({
           ? "بالاتر از حداکثر"
           : "داخل بازه";
 
-  useEffect(() => {
-    void fetch("/api/payroll", { cache: "no-store" }).then(async (response) => {
-      const data = (await response.json()) as {
-        personnel?: PersonnelRecord[];
-        shifts?: WorkShift[];
-      };
-      if (response.ok) {
-        setPersonnel(data.personnel || []);
-        setShifts(data.shifts || []);
-      }
-    });
+  const loadModulePersonnel = useCallback(async () => {
+    setPersonnelLoadError("");
+    try {
+      const response = await fetch("/api/payroll", { cache: "no-store" });
+      const data = await response.json() as { personnel?: PersonnelRecord[]; shifts?: WorkShift[]; error?: string };
+      if (!response.ok) throw new Error(data.error || "فهرست پرسنل دریافت نشد.");
+      setPersonnel(data.personnel || []);
+      setShifts(data.shifts || []);
+    } catch (error) { setPersonnelLoadError(error instanceof Error ? error.message : "فهرست پرسنل دریافت نشد."); }
   }, []);
+  useEffect(() => { void loadModulePersonnel(); }, [loadModulePersonnel]);
 
   const assemblyOperators = personnel.filter((person) => Boolean(person.isActive));
 
@@ -4237,9 +4230,11 @@ function ModuleForm({
 
   useEffect(() => {
     setReturnRows([
-      { part: defectParts[0] || "سایر", count: 0, reason: "سایر", detail: "" },
+      { part: "", count: 0, reason: "سایر", detail: "" },
     ]);
-  }, [defectParts]);
+    setPreviousModuleReturn(0);
+    setWasteRows([]);
+  }, [productName, module]);
 
   const saveDraft = (form: HTMLFormElement) => {
     const values = Object.fromEntries(new FormData(form).entries());
@@ -4258,6 +4253,7 @@ function ModuleForm({
         actualMinutes,
         downtimeMinutes,
         returnRows,
+        wasteRows,
       }),
     );
     setSavedId("پیش‌نویس روی همین دستگاه ذخیره شد");
@@ -4294,6 +4290,14 @@ function ModuleForm({
       );
       return;
     }
+    if (!isSupportActivity && returnRows.some(row => row.count > 0 && !previousParts.includes(row.part))) {
+      setError("قطعه مرجوعی باید از ارتباط ثبت‌شده مرحله قبل انتخاب شود؛ در صورت نبود ارتباط، ابتدا مسیر تولید را تأیید کنید.");
+      return;
+    }
+    if (!isSupportActivity && wasteRows.some(row => !ownParts.includes(row.part) || !Number.isSafeInteger(row.count) || row.count <= 0)) {
+      setError("برای هر ردیف ضایعات، قطعه همین ماژول و تعداد صحیح مثبت انتخاب کنید.");
+      return;
+    }
     setSaving(true);
     setError("");
     const form = new FormData(event.currentTarget);
@@ -4325,6 +4329,7 @@ function ModuleForm({
           previousModuleReturnDetails: isSupportActivity ? [] : returnRows.filter(
             (row) => Number(row.count) > 0,
           ),
+          wasteRows: isSupportActivity ? [] : wasteRows,
           performanceMinPerHour: isSupportActivity ? 0 : performanceStandard?.minPerHour || 0,
           performanceMaxPerHour: isSupportActivity ? 0 : performanceStandard?.maxPerHour || 0,
           notes: form.get("notes"),
@@ -4393,7 +4398,7 @@ function ModuleForm({
     <section className="form-page module-readonly">
       <div className="welcome-row compact"><div><p className="eyebrow">ثبت آمار ماژول · فقط مشاهده</p><h1>گزارش آمار ماژول</h1><p className="muted">نقش شما اجازهٔ مشاهده دارد؛ برای ثبت یا اصلاح، سطح «ثبت» یا «ویرایش» این بخش را در مدیریت نقش‌ها فعال کنید.</p></div><span className="draft-chip">● فقط مشاهده</span></div>
       <div className="notice"><div className="pulse" /><span>فرم ثبت برای این نقش بسته است و هیچ درخواست ثبتی از این صفحه ارسال نمی‌شود.</span></div>
-      <article className="panel table-panel"><div className="panel-head"><div><h3>آخرین ثبت‌های ماژول</h3><p>تاریخچهٔ قابل مشاهده برای این نقش</p></div><span className="badge blue">{formatNumber(records.length)} ردیف</span></div><div className="table-wrap"><table><thead><tr><th>تاریخ</th><th>محصول / ماژول</th><th>اپراتور</th><th>تعداد کل</th><th>سالم</th><th>شیفت</th></tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td>{record.workDate}</td><td>{record.productName} · {record.moduleName}</td><td>{record.operatorName}</td><td>{formatNumber(record.totalCount)}</td><td>{formatNumber(record.healthyCount)}</td><td>{record.shift}</td></tr>) : <tr><td colSpan={6} className="empty-cell">هنوز رکوردی برای نمایش وجود ندارد.</td></tr>}</tbody></table></div></article>
+      <article className="panel table-panel"><div className="panel-head"><div><h3>آخرین ثبت‌های ماژول</h3><p>تاریخچهٔ قابل مشاهده برای این نقش</p></div><span className="badge blue">{formatNumber(records.length)} ردیف</span></div><div className="table-wrap"><table><thead><tr><th>تاریخ</th><th>محصول / ماژول</th><th>اپراتور</th><th>تعداد کل</th><th>سالم</th><th>شیفت</th><th>مرجوعی / ضایعات قطعات</th></tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td>{record.workDate}</td><td>{record.productName} · {record.moduleName}</td><td>{record.operatorName}</td><td>{formatNumber(record.totalCount)}</td><td>{formatNumber(record.healthyCount)}</td><td>{record.shift}</td><td><details><summary>مشاهده جزئیات</summary>{parseReturnDetails(record.previousModuleReturnDetails).map((row, i) => <p key={`return-${i}`}>مرجوعی: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}{(record.wasteRows || []).map((row, i) => <p key={`waste-${i}`}>ضایعات: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}</details></td></tr>) : <tr><td colSpan={7} className="empty-cell">هنوز رکوردی برای نمایش وجود ندارد.</td></tr>}</tbody></table></div></article>
       {dialogNode}
     </section>
   );
@@ -4555,7 +4560,7 @@ function ModuleForm({
                 نمی‌شود. مرجوعی ماژول قبل نیز آمار مرحله قبلی است.
               </small>
             </div>
-            <strong>بازده {yieldRate.toLocaleString("fa-IR")}٪</strong>
+            <strong>نسبت سالم به کل {yieldRate === null ? "—" : `${yieldRate.toLocaleString("fa-IR")}٪`}</strong>
           </div>
 
           </>}
@@ -4638,6 +4643,7 @@ function ModuleForm({
             </div>
             <strong>{performanceResult}</strong>
           </div>}
+          {personnelLoadError && <div className="form-error" role="alert">{personnelLoadError} <button type="button" onClick={() => void loadModulePersonnel()}>دریافت دوباره فهرست پرسنل</button></div>}
 
           {!isSupportActivity && <>
           <div className="form-section-head separated">
@@ -4650,21 +4656,19 @@ function ModuleForm({
               </p>
             </div>
           </div>
+          <p className="form-hint">{previousSources.length ? `منبع طبق BOM: ${previousSources.map(row => row.label).join("، ")}` : "ارتباط مرحله قبلی در BOM مشخص نیست؛ شماره ماژول به‌تنهایی ترتیب تولید را تعیین نمی‌کند. تأیید مسیر تولید لازم است."}</p>
           {returnRows.length ? returnRows.map((row, index) => (
             <div className="defect-row detailed" key={index}>
               <select
                 value={row.part}
-                onChange={(event) =>
-                  setReturnRows((all) =>
-                    all.map((item, i) =>
-                      i === index
-                        ? { ...item, part: event.target.value }
-                        : item,
-                    ),
-                  )
-                }
+                aria-label={`قطعه مرجوعی ${index + 1}`}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  setReturnRows(all => updateDetailRow(all, index, "part", value));
+                }}
               >
-                {defectParts.map((part) => (
+                <option value="">انتخاب قطعه مرحله قبل</option>
+                {previousParts.map((part) => (
                   <option key={part}>{part}</option>
                 ))}
               </select>
@@ -4681,15 +4685,11 @@ function ModuleForm({
               />
               <select
                 value={row.reason}
-                onChange={(event) =>
-                  setReturnRows((all) =>
-                    all.map((item, i) =>
-                      i === index
-                        ? { ...item, reason: event.target.value }
-                        : item,
-                    ),
-                  )
-                }
+                aria-label={`علت مرجوعی ${index + 1}`}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  setReturnRows(all => updateDetailRow(all, index, "reason", value));
+                }}
               >
                 {(returnReasonOptions.length
                   ? returnReasonOptions
@@ -4700,15 +4700,10 @@ function ModuleForm({
               </select>
               <input
                 value={row.detail}
-                onChange={(event) =>
-                  setReturnRows((all) =>
-                    all.map((item, i) =>
-                      i === index
-                        ? { ...item, detail: event.target.value }
-                        : item,
-                    ),
-                  )
-                }
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  setReturnRows(all => updateDetailRow(all, index, "detail", value));
+                }}
                 placeholder="شرح دقیق عیب / محل خرابی"
               />
               <button
@@ -4739,7 +4734,7 @@ function ModuleForm({
               setReturnRows((all) => [
                 ...all,
                 {
-                  part: defectParts[0] || "سایر",
+                  part: "",
                   count: 0,
                   reason: "سایر",
                   detail: "",
@@ -4750,6 +4745,20 @@ function ModuleForm({
             ＋ افزودن ردیف مرجوعی
           </button>
           </>}
+          {!isSupportActivity && <section aria-label="ضایعات قطعات ماژول">
+            <h3>ضایعات به تفکیک قطعه</h3>
+            <p className="form-hint">هر ردیف، تعداد قطعه ضایع‌شده همین ماژول است؛ با تعداد ماژول‌های تولیدشده جمع نمی‌شود و مرجوعی مرحله قبل نیست.</p>
+            {wasteRows.map((row, index) => <div className="defect-row detailed" key={index}>
+              <select aria-label={`قطعه ضایعات ${index + 1}`} value={row.part} required onChange={event => { const value = event.currentTarget.value; setWasteRows(all => updateDetailRow(all, index, "part", value)); }}>
+                <option value="">انتخاب قطعه همین ماژول</option>{ownParts.map(part => <option key={part}>{part}</option>)}
+              </select>
+              <IntegerInput aria-label={`تعداد ضایعات ${index + 1}`} value={row.count} onValueChange={value => setWasteRows(all => updateDetailRow(all, index, "count", value))} />
+              <input aria-label={`علت ضایعات ${index + 1}`} placeholder="علت ضایعات" value={row.reason} onChange={event => { const value = event.currentTarget.value; setWasteRows(all => updateDetailRow(all, index, "reason", value)); }} />
+              <input aria-label={`شرح ضایعات ${index + 1}`} placeholder="شرح" value={row.detail} onChange={event => { const value = event.currentTarget.value; setWasteRows(all => updateDetailRow(all, index, "detail", value)); }} />
+              <button type="button" aria-label={`حذف ضایعات ${index + 1}`} onClick={() => setWasteRows(all => all.filter((_, i) => i !== index))}>×</button>
+            </div>)}
+            <button type="button" className="add-row" onClick={() => setWasteRows(all => [...all, { part: "", count: 0, reason: "", detail: "" }])}>افزودن ردیف ضایعات</button>
+          </section>}
           <label className="full-field note-field">
             توضیحات اپراتور
             <textarea
@@ -4808,8 +4817,8 @@ function ModuleForm({
                 </dd>
               </div>
               <div>
-                <dt>بازده</dt>
-                <dd>{yieldRate.toLocaleString("fa-IR")}٪</dd>
+                <dt>نسبت سالم به کل</dt>
+                <dd>{yieldRate === null ? "—" : `${yieldRate.toLocaleString("fa-IR")}٪`}</dd>
               </div>
             </dl>
           </article>
@@ -4845,6 +4854,7 @@ function ModuleForm({
                 <th>تعمیری</th>
                 <th>تعمیری اصلاح‌شده</th>
                 <th>مرجوعی ماژول قبل</th>
+                <th>ضایعات قطعات</th>
                 <th>کارکرد واقعی</th>
                 <th>اصلاحیه</th>
               </tr>
@@ -4866,7 +4876,9 @@ function ModuleForm({
                     <td>{formatNumber(record.repairedCount)}</td>
                     <td className="red-text">
                       {formatNumber(record.returnedCount)}
+                      {parseReturnDetails(record.previousModuleReturnDetails).map((row, index) => <small className="table-subline" key={index}>{row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</small>)}
                     </td>
+                    <td>{(record.wasteRows || []).length ? record.wasteRows!.map((row, index) => <small className="table-subline" key={index}>{row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</small>) : "—"}</td>
                     <td>{formatNumber(record.actualMinutes)} دقیقه</td>
                     <td>
                       {currentUser.roleTitle.includes("مدیر تولید") ||
@@ -4886,7 +4898,7 @@ function ModuleForm({
                 ))
               ) : (
                 <tr>
-                  <td colSpan={9} className="empty-cell">
+                  <td colSpan={11} className="empty-cell">
                     هنوز فرمی ثبت نشده است.
                   </td>
                 </tr>
@@ -6131,14 +6143,22 @@ function isAssemblyBomLine(line: BomLine) {
   );
 }
 
-function CleanroomRequestsView({
+export function CleanroomRequestsView({
   currentUser,
+  products,
+  revisions,
+  bomLines,
+  orders,
   cleanroomStock,
   requests,
   history,
   onChanged,
 }: {
   currentUser: FactoryUser;
+  products: CatalogProduct[];
+  revisions: BomRevision[];
+  bomLines: BomLine[];
+  orders: ProductionOrder[];
   cleanroomStock: CleanroomStockItem[];
   requests: CleanroomMaterialRequest[];
   history: CleanroomRequestHistory[];
@@ -6154,6 +6174,23 @@ function CleanroomRequestsView({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [productId, setProductId] = useState("");
+  const [orderId, setOrderId] = useState("");
+  const [selectedModule, setSelectedModule] = useState("");
+  const [printRequest, setPrintRequest] = useState<CleanroomMaterialRequest | null>(null);
+  const selectedOrder = orders.find(row => row.id === orderId);
+  const selectedProduct = products.find(row => row.id === productId);
+  const selectedRevision = selectedOrder
+    ? revisions.find(row => row.id === selectedOrder.bomRevisionId)
+    : revisions.filter(row => row.productId === productId && row.status === "active").sort((a, b) => b.revisionNo - a.revisionNo)[0];
+  const productLines = bomLines.filter(row => row.bomRevisionId === selectedRevision?.id);
+  const requestModules = buildModuleContext(modulesForProduct(selectedProduct?.name || selectedOrder?.productName || ""), productLines);
+  const selectableBomLines = productLines.filter(row => !selectedModule || matchesBomModule(row.section, selectedModule));
+  const contextualRequest = Boolean(productId || orderId);
+  const changeRequestContext = () => {
+    setRequestRows([{ id: "row-1", inventoryItemId: "", quantity: "" }]);
+    setNextRowNumber(2);
+  };
   const cleanroomItems = cleanroomStock;
   const hasCompleteRequestRows =
     requestRows.length > 0 &&
@@ -6195,10 +6232,12 @@ function CleanroomRequestsView({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "create",
+          productionOrderId: orderId,
+          productId,
           neededDate: form.get("neededDate"),
           notes: form.get("notes"),
           lines: requestRows.map((row) => ({
-            inventoryItemId: row.inventoryItemId,
+            ...(contextualRequest ? { bomLineId: row.inventoryItemId } : { inventoryItemId: row.inventoryItemId }),
             requestedQty: row.quantity,
           })),
         }),
@@ -6270,7 +6309,7 @@ function CleanroomRequestsView({
           <p className="eyebrow">اتصال BOM، دستور تولید و موجودی</p>
           <h1>درخواست قطعات از انبار کلین‌روم</h1>
           <p className="muted">
-            سرپرست تولید چند قلم را مستقیم از موجودی واقعی کلین‌روم انتخاب می‌کند؛ مسئول کلین‌روم مقدار تحویلی را ثبت می‌کند.
+            با انتخاب محصول و ماژول، اقلام BOM همان انتخاب نمایش داده می‌شود؛ درخواست عمومی از موجودی کلین‌روم انتخاب می‌شود. مسئول کلین‌روم مقدار تحویلی را ثبت می‌کند.
           </p>
         </div>
         <span className="revision-chip">
@@ -6296,6 +6335,27 @@ function CleanroomRequestsView({
             name="neededDate"
             defaultValue={toJalaliString(new Date())}
           />
+          <div className="fields three">
+            <label>محصول
+              <select value={productId} onChange={event => { setProductId(event.currentTarget.value); setOrderId(""); setSelectedModule(""); changeRequestContext(); }}>
+                <option value="">درخواست عمومی از موجودی</option>
+                {products.filter(row => row.isActive).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+              </select>
+            </label>
+            <label>برنامه اجرایی (اختیاری)
+              <select value={orderId} onChange={event => { setOrderId(event.currentTarget.value); setSelectedModule(""); changeRequestContext(); }}>
+                <option value="">بدون اتصال به برنامه اجرایی</option>
+                {orders.filter(row => row.status === "released" && (!selectedProduct || row.productName === selectedProduct.name)).map(row => <option key={row.id} value={row.id}>{row.orderCode} · {row.productName} · {row.lotNumber}</option>)}
+              </select>
+            </label>
+            <label>ماژول
+              <select value={selectedModule} disabled={!contextualRequest} onChange={event => { setSelectedModule(event.currentTarget.value); changeRequestContext(); }}>
+                <option value="">همه قطعات محصول انتخاب‌شده</option>
+                {requestModules.map(row => <option key={row.label} value={row.label}>{row.label}</option>)}
+              </select>
+            </label>
+          </div>
+          {contextualRequest && !selectedRevision && <p className="form-error">برای این انتخاب BOM معتبر در دسترس نیست؛ فهرست محصول دیگری جایگزین نمی‌شود.</p>}
           <p className="form-hint">
             در هر ردیف کالا را انتخاب کنید؛ با بازشدن فهرست، جست‌وجو در نام، Lot و واحد در دسترس است. هر ردیف مقدار مستقل دارد.
           </p>
@@ -6312,8 +6372,8 @@ function CleanroomRequestsView({
                     }
                     aria-label={`انتخاب کالای ردیف ${index + 1}`}
                   >
-                    <option value="">انتخاب کالا از موجودی کلین‌روم</option>
-                    {cleanroomItems.map((item) => (
+                    <option value="">انتخاب قلم درخواست</option>
+                    {(contextualRequest ? selectableBomLines.map(line => ({ id: line.id, itemName: line.itemName, unit: line.unit, lotNumber: "", currentQty: 0 })) : cleanroomItems).map((item) => (
                       <option
                         key={item.id}
                         value={item.id}
@@ -6322,7 +6382,7 @@ function CleanroomRequestsView({
                             other.id !== row.id && other.inventoryItemId === item.id,
                         )}
                       >
-                        {item.itemName} · Lot {item.lotNumber || "—"} · موجودی {formatNumber(item.currentQty)} {item.unit}
+                        {item.itemName} · {contextualRequest ? item.unit : `Lot ${item.lotNumber || "—"} · موجودی ${formatNumber(item.currentQty)} ${item.unit}`}
                       </option>
                     ))}
                   </select>
@@ -6375,6 +6435,17 @@ function CleanroomRequestsView({
       )}
       {error && <div className="form-error">{error}</div>}
       {message && <div className="profile-success">{message}</div>}
+      {printRequest && <section className="panel cleanroom-request-print" dir="rtl">
+        <div className="no-print form-actions"><button type="button" onClick={() => window.print()}>چاپ این درخواست</button><button type="button" onClick={() => setPrintRequest(null)}>بستن پیش‌نمایش</button></div>
+        <h2>درخواست قطعات از انبار کلین‌روم</h2>
+        <p>{printRequest.requestNo} · {printRequest.productName} · {printRequest.orderCode}</p>
+        <p>تاریخ نیاز: {printRequest.neededDate} · درخواست‌کننده: {printRequest.requestedByName}</p>
+        <table><thead><tr><th>قطعه</th><th>درخواستی</th><th>تحویل‌شده</th><th>واحد</th></tr></thead><tbody>
+          {printRequest.lines.map(line => <tr key={line.id}><td>{line.itemName}</td><td>{formatNumber(line.requestedQty)}</td><td>{formatNumber(line.deliveredQty)}</td><td>{line.unit}</td></tr>)}
+        </tbody></table>
+        <p>تکمیل‌کننده تحویل: {printRequest.completedByName || "هنوز تکمیل نشده"} · {printRequest.completedAt}</p>
+        <p>{printRequest.notes}</p>
+      </section>}
       <div className="request-board">
         {requests.map((request) => (
           <article className="panel table-panel" key={request.id}>
@@ -6383,6 +6454,7 @@ function CleanroomRequestsView({
                 <h3>
                   {request.requestNo} · {request.productName}
                 </h3>
+                <button type="button" className="secondary no-print" onClick={() => setPrintRequest(request)}>پیش‌نمایش چاپ درخواست</button>
                 <p>
                   {request.orderCode} · نیاز: {request.neededDate} ·
                   درخواست‌کننده: {request.requestedByName}
@@ -13682,7 +13754,7 @@ function WarehouseView({
   );
 }
 
-function QcInspectionsView({
+export function QcInspectionsView({
   products,
   revisions,
   bomLines,
@@ -13698,6 +13770,8 @@ function QcInspectionsView({
   const [releases, setReleases] = useState<QualityRelease[]>([]);
   const [inspections, setInspections] = useState<QcInspection[]>([]);
   const [incomingItems, setIncomingItems] = useState<string[]>([]);
+  const [moduleSources, setModuleSources] = useState<Array<{ id: string; productId: string; productName: string; moduleName: string; workDate: string; operatorName: string; totalCount: number }>>([]);
+  const [sourceModuleRecordId, setSourceModuleRecordId] = useState("");
   const [personnel, setPersonnel] = useState<ProductionPersonnel[]>([]);
   const [sourceOperatorPersonnelId, setSourceOperatorPersonnelId] = useState("");
   const [sourceOperatorSearch, setSourceOperatorSearch] = useState("");
@@ -13733,6 +13807,7 @@ function QcInspectionsView({
       releases?: QualityRelease[];
       inspections?: QcInspection[];
       incomingItems?: string[];
+      moduleSources?: typeof moduleSources;
       personnel?: ProductionPersonnel[];
       permissions?: { canInspect: boolean; canManage: boolean };
       error?: string;
@@ -13745,6 +13820,7 @@ function QcInspectionsView({
     setReleases(data.releases || []);
     setInspections(data.inspections || []);
     setIncomingItems(data.incomingItems || []);
+    setModuleSources(data.moduleSources || []);
     setPersonnel(data.personnel || []);
     setPermissions(data.permissions || { canInspect: false, canManage: false });
   }, []);
@@ -13771,16 +13847,11 @@ function QcInspectionsView({
   const qcProductLines = bomLines.filter(
     (line) => line.bomRevisionId === qcRevision?.id,
   );
-  const sourceQcModules = moduleOptionsForProduct(qcProduct?.name || "");
-  const qcModules = sourceQcModules.length
-    ? sourceQcModules
-    : Array.from(
-        new Set(qcProductLines.map((line) => line.section).filter(Boolean)),
-      );
+  const qcModules = buildModuleContext(modulesForProduct(qcProduct?.name || ""), qcProductLines).map(row => row.label);
   const qcParts = (() => {
     const fromBom = qcProductLines
       .filter(
-        (line) => !qcModule || belongsToModule(line.section || "", qcModule),
+        (line) => !qcModule || matchesBomModule(line.section || "", qcModule),
       )
       .map((line) => ({
         id: line.id,
@@ -13790,7 +13861,7 @@ function QcInspectionsView({
     const sourceParts = partsForModule(qcModule, qcProduct?.name || "").filter(
       (name) => name !== "سایر",
     );
-    return sourceParts.length
+    return fromBom.length ? fromBom : sourceParts.length
       ? sourceParts.map((name) => ({ id: `source-${name}`, name, code: "" }))
       : fromBom;
   })();
@@ -13841,6 +13912,7 @@ function QcInspectionsView({
   const selectedTemplate = eligibleTemplates.find(
     (template) => template.id === templateId,
   );
+  useEffect(() => { setSourceModuleRecordId(""); }, [qcProductId, qcModule, independentStage, mode]);
   useEffect(() => {
     const next = eligibleTemplates.some(
       (template) => template.id === templateId,
@@ -13879,6 +13951,8 @@ function QcInspectionsView({
             : "inspect-independent",
       sourceReleaseId: releaseId,
       templateId,
+      productId: mode === "independent" ? qcProductId : "",
+      sourceModuleRecordId: mode === "independent" && independentStage === "in_process" ? sourceModuleRecordId : "",
       stage: independentStage,
       productName:
         mode === "incoming"
@@ -14606,8 +14680,16 @@ function QcInspectionsView({
                   <input
                     name="traceReference"
                     placeholder="شماره فرم یا ردیابی"
+                    disabled={Boolean(sourceModuleRecordId)}
                   />
                 </label>
+                {independentStage === "in_process" && <label>رکورد تولید ماژول مرتبط
+                  <select value={sourceModuleRecordId} onChange={event => setSourceModuleRecordId(event.currentTarget.value)}>
+                    <option value="">کنترل مستقل بدون اتصال به رکورد ماژول</option>
+                    {moduleSources.filter(row => row.productId === qcProductId && row.moduleName === qcModule).map(row => <option key={row.id} value={row.id}>{row.id} · {row.workDate} · {row.operatorName} · {formatNumber(row.totalCount)}</option>)}
+                  </select>
+                  <small>شناسه رکورد همراه نتیجه QC ذخیره می‌شود؛ این ثبت جایگزین آزادسازی بچ نیست.</small>
+                </label>}
                 <label>
                   دستگاه / قالب
                   <input name="sourceMachine" />
@@ -15176,6 +15258,7 @@ function QcInspectionsView({
                       ) : (
                         "—"
                       )}
+                      {inspection.traceReference && <small className="table-subline">مرجع ثبت: {inspection.traceReference}</small>}
                     </td>
                   </tr>
                 ))
@@ -20359,7 +20442,7 @@ function PerformanceReviewView({
   );
 }
 
-function LotTraceabilityView() {
+export function LotTraceabilityView() {
   const [query, setQuery] = useState(() =>
     typeof window === "undefined"
       ? ""
@@ -20374,6 +20457,7 @@ function LotTraceabilityView() {
   const load = useCallback(async (lot = "") => {
     setLoading(true);
     setError("");
+    setTrace(null);
     try {
       const response = await fetch(
         `/api/lot-traceability${lot ? `?lot=${encodeURIComponent(lot)}` : ""}`,
@@ -20484,7 +20568,8 @@ function LotTraceabilityView() {
             موجودی نهایی و خروج از کارخانه یکجا نمایش داده شود.
           </p>
         </div>
-        {trace && (
+        {trace && trace.events.length === 0 && <p className="form-hint">برای این LOT رویداد مرتبط ثبت نشده است؛ این نتیجه به‌معنای تأیید کامل‌بودن مسیر تولید نیست.</p>}
+        {trace && trace.events.length > 0 && (
           <button type="button" className="secondary" onClick={exportExcel}>
             خروجی Excel
           </button>
@@ -20518,7 +20603,7 @@ function LotTraceabilityView() {
         </small>
       </form>
       {error && <div className="form-error">{error}</div>}
-      {trace && (
+      {trace && trace.events.length > 0 && (
         <>
           <div className="report-kpis">
             <article className="panel">
@@ -28067,6 +28152,10 @@ export default function Home() {
     "cleanroom-requests": (
       <CleanroomRequestsView
         currentUser={currentUser}
+        products={catalogProducts}
+        revisions={bomRevisions}
+        bomLines={bomLines}
+        orders={productionOrders}
         cleanroomStock={cleanroomStock}
         requests={cleanroomRequests}
         history={cleanroomRequestHistory}

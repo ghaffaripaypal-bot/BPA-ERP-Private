@@ -7293,3 +7293,11 @@ button:disabled {
     font-size: 12px !important;
   }
 }
+@media print {
+  body:has(.cleanroom-request-print) * { visibility: hidden; }
+  body:has(.cleanroom-request-print) .cleanroom-request-print,
+  body:has(.cleanroom-request-print) .cleanroom-request-print * { visibility: visible; }
+  body:has(.cleanroom-request-print) .cleanroom-request-print { position: absolute; inset: 0; width: 100%; background: white; color: black; }
+  body:has(.cleanroom-request-print) .cleanroom-request-print .no-print,
+  body:has(.cleanroom-request-print) .cleanroom-request-print .no-print * { display: none !important; }
+}

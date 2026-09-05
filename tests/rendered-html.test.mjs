@@ -698,7 +698,7 @@ test("records module repair statistics and attributes previous-stage returns cor
   assert.match(moduleRoute, /healthyCount \+ repairPendingCount !== totalCount/);
   assert.match(moduleRoute, /repairedCount > healthyCount/);
   assert.match(moduleRoute, /returnedCount !== previousModuleReturnDetailTotal/);
-  assert.match(moduleRoute, /JSON\.stringify\(isSupportActivity \? \[\] : previousModuleReturnDetails\)/);
+  assert.match(moduleRoute, /encodeModuleDetails\(previousModuleReturnDetails, wasteRows\)/);
 });
 
 test("imports the authoritative personnel roster and prints a complete purchase request", async () => {

@@ -149,6 +149,7 @@ export async function POST(request: Request) {
     if (action === "create") {
       if (!isProductionSupervisor(user)) return Response.json({ error: "ثبت درخواست قطعه فقط برای سرپرست یا کمک‌سرپرست تولید فعال است." }, { status: 403 });
       const productionOrderId = String(payload.productionOrderId || "").trim();
+      const productId = String(payload.productId || "").trim();
       const neededDate = String(payload.neededDate || "").trim();
       const inputLines = Array.isArray(payload.lines) ? payload.lines as RequestLineInput[] : [];
       if (!neededDate || !inputLines.length) return Response.json({ error: "تاریخ نیاز و حداقل یک قلم الزامی است." }, { status: 400 });
@@ -158,31 +159,40 @@ export async function POST(request: Request) {
           FROM production_orders WHERE id = ? LIMIT 1`).bind(productionOrderId).first<{ id: string; orderCode: string; productName: string; bomRevisionId: string; bomRevisionNo: number; status: string }>()
         : null;
       if (productionOrderId && (!order || order.status !== "released")) return Response.json({ error: "دستور تولید فعال پیدا نشد." }, { status: 400 });
+      const productBom = !order && productId ? await d1.prepare(`SELECT p.name as productName, r.id as bomRevisionId, r.revision_no as bomRevisionNo
+        FROM products p JOIN bom_revisions r ON r.product_id = p.id
+        WHERE p.id = ? AND p.is_active = 1 AND r.status = 'active' ORDER BY r.revision_no DESC LIMIT 1`)
+        .bind(productId).first<{ productName: string; bomRevisionId: string; bomRevisionNo: number }>() : null;
+      if (productId && !order && !productBom) return Response.json({ error: "BOM فعال محصول انتخاب‌شده در دسترس نیست." }, { status: 400 });
+      const context = order || productBom;
       if (order) {
         const existing = await d1.prepare("SELECT id FROM cleanroom_material_requests WHERE production_order_id = ? AND status <> 'cancelled' LIMIT 1").bind(order.id).first();
         if (existing) return Response.json({ error: "برای این دستور تولید قبلاً درخواست کلین‌روم ثبت شده است." }, { status: 409 });
       }
       const bomLines = await d1.prepare(`SELECT id, section, item_name as itemName, item_code as itemCode,
-        quantity, unit FROM bom_lines ${order ? "WHERE bom_revision_id = ?" : ""}`).bind(...(order ? [order.bomRevisionId] : [])).all<{ id: string; section: string; itemName: string; itemCode: string; quantity: string; unit: string }>();
+        quantity, unit FROM bom_lines WHERE bom_revision_id = ?`).bind(context?.bomRevisionId || "").all<{ id: string; section: string; itemName: string; itemCode: string; quantity: string; unit: string }>();
       const bomById = new Map(bomLines.results.map((line) => [line.id, line]));
       const selected = [] as Array<{ source: { id: string; section: string; itemName: string; itemCode: string; quantity: string; unit: string }; requestedQty: number }>;
       for (const line of inputLines) {
         const requestedQty = positiveNumber(line.requestedQty);
+        if (!requestedQty) return Response.json({ error: "مقدار همه ردیف‌ها باید مثبت باشد." }, { status: 400 });
         const bomLine = bomById.get(String(line.bomLineId || ""));
         if (bomLine && requestedQty > 0) { selected.push({ source: bomLine, requestedQty }); continue; }
+        if (context || line.bomLineId) return Response.json({ error: "قطعه انتخاب‌شده متعلق به BOM این محصول یا برنامه نیست." }, { status: 400 });
         const inventoryItemId = String(line.inventoryItemId || "").trim();
         if (!inventoryItemId || requestedQty <= 0) continue;
         const item = await d1.prepare("SELECT id, item_name as itemName, unit FROM inventory_items WHERE id = ? AND warehouse_id = ? AND current_qty > 0").bind(inventoryItemId, cleanroom.id).first<{ id: string; itemName: string; unit: string }>();
         if (item) selected.push({ source: { id: item.id, section: "موجودی کلین‌روم", itemName: item.itemName, itemCode: "", quantity: "0", unit: item.unit }, requestedQty });
       }
-      if (!selected.length) return Response.json({ error: "حداقل یک قلم موجودی معتبر با مقدار مثبت انتخاب کنید." }, { status: 400 });
+      if (!selected.length || selected.length !== inputLines.length) return Response.json({ error: "همه ردیف‌ها باید قلم معتبر با مقدار مثبت داشته باشند." }, { status: 400 });
+      if (new Set(selected.map(row => row.source.id)).size !== selected.length) return Response.json({ error: "قطعه تکراری را در یک ردیف ثبت کنید." }, { status: 400 });
       const id = `CRQ-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
       const requestNo = `CR-${String(Date.now()).slice(-9)}`;
       const statements: D1PreparedStatement[] = [
         d1.prepare(`INSERT INTO cleanroom_material_requests (id, request_no, production_order_id, order_code,
           product_name, bom_revision_id, bom_revision_no, cleanroom_warehouse_id, needed_date, notes,
           requested_by_user_id, requested_by_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-          .bind(id, requestNo, order?.id || "", order?.orderCode || "", order?.productName || "درخواست عمومی", order?.bomRevisionId || "", order?.bomRevisionNo || 0,
+          .bind(id, requestNo, order?.id || "", order?.orderCode || "", context?.productName || "درخواست عمومی", context?.bomRevisionId || "", context?.bomRevisionNo || 0,
             cleanroom.id, neededDate, String(payload.notes || "").trim(), user.id, user.displayName),
         d1.prepare(`INSERT INTO cleanroom_material_request_history (id, request_id, action, detail,
           created_by_user_id, created_by_name) VALUES (?, ?, 'created', ?, ?, ?)`)
