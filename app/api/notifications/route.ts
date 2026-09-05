@@ -33,7 +33,7 @@ function jalaliToday() {
   return new Intl.DateTimeFormat("fa-IR-u-ca-persian", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()).replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)));
 }
 
-async function syncActionableNotifications(d1: D1Database, user: { id: string; username: string; roleTitle: string }) {
+async function syncActionableNotifications(d1: D1Database, user: Awaited<ReturnType<typeof requireSessionUser>>) {
   const schema = await d1.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all<{ name: string }>();
   const available = new Set(schema.results.map((row) => row.name));
   const hasPurchases = available.has("purchase_requests");

@@ -34,7 +34,8 @@ export async function POST(request: Request) {
     if (!files) return Response.json({ error: "فضای فایل هنوز فعال نیست." }, { status: 503 });
     const key = `attachments/${kind}/${new Date().getFullYear()}/${crypto.randomUUID()}-${safeName(originalName)}`;
     const contentType = (request.headers.get("content-type") || "application/octet-stream").slice(0, 120);
-    await files.put(key, request.body, {
+    // The Worker and DOM declarations describe the same native stream differently.
+    await files.put(key, request.body as Parameters<R2Bucket["put"]>[1], {
       httpMetadata: { contentType, contentDisposition: `attachment; filename="${safeName(originalName)}"` },
       customMetadata: { kind, ownerUserId: user.id, conversationId, requestId: "", originalName, size: String(size) },
     });
@@ -65,7 +66,7 @@ export async function GET(request: Request) {
       return Response.json({ error: "به این فایل دسترسی ندارید." }, { status: 403 });
     }
     const headers = new Headers();
-    object.writeHttpMetadata(headers);
+    object.writeHttpMetadata(headers as unknown as Parameters<typeof object.writeHttpMetadata>[0]);
     headers.set("Cache-Control", "private, no-store");
     headers.set("X-Content-Type-Options", "nosniff");
     if (key.startsWith("profiles/")) {
@@ -73,7 +74,7 @@ export async function GET(request: Request) {
     } else if (!headers.has("Content-Disposition")) {
       headers.set("Content-Disposition", `attachment; filename="${(metadata.originalName || "attachment").replace(/[\\"\r\n]/g, "-")}"`);
     }
-    return new Response(object.body, { headers });
+    return new Response(object.body as unknown as ReadableStream<Uint8Array>, { headers });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json({ error: "دریافت فایل انجام نشد." }, { status: 500 });

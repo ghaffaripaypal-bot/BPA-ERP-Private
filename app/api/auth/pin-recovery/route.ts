@@ -41,7 +41,7 @@ async function sendResetSms(mobile: string, code: string) {
   const receiver = mobile.replace(/^0/, "+98");
   const sender = settings.IP_PANEL_SENDER.startsWith("+") ? settings.IP_PANEL_SENDER : `+98${settings.IP_PANEL_SENDER.replace(/^0/, "")}`;
   const edgeBody = JSON.stringify({ sending_type: "pattern", from_number: sender, code: settings.IP_PANEL_PATTERN_CODE, recipients: [receiver], params: { code } });
-  const attempts = [
+  const attempts: Array<{ provider: string; endpoint: string; headers: Record<string, string>; body: string }> = [
     { provider: "edge-https", endpoint: "https://edge.ippanel.com/v1/api/send", headers: { "Content-Type": "application/json", Authorization: settings.IP_PANEL_API_TOKEN }, body: edgeBody },
     { provider: "edge-https-retry", endpoint: "https://edge.ippanel.com/v1/api/send", headers: { "Content-Type": "application/json", Authorization: settings.IP_PANEL_API_TOKEN }, body: edgeBody },
     { provider: "edge-http", endpoint: "http://edge.ippanel.com/v1/api/send", headers: { "Content-Type": "application/json", Authorization: settings.IP_PANEL_API_TOKEN }, body: edgeBody },

@@ -231,8 +231,8 @@ function Harness() {
         revisions={revisions as FormsViewProps["revisions"]}
         bomLines={bomLines as FormsViewProps["bomLines"]}
         personnel={[
-          { id: "PER-001", personnelNo: "001", fullName: "Operator One", department: "Production", jobTitle: "Operator" },
-          { id: "PER-002", personnelNo: "002", fullName: "Operator Two", department: "Production", jobTitle: "Operator" },
+          { id: "PER-001", personnelNo: "001", fullName: "Operator One", department: "Production", jobTitle: "Operator", defaultShiftId: "" },
+          { id: "PER-002", personnelNo: "002", fullName: "Operator Two", department: "Production", jobTitle: "Operator", defaultShiftId: "" },
         ]}
         productionCriteriaTemplates={criteriaTemplates as FormsViewProps["productionCriteriaTemplates"]}
         warehouses={[{ id: "WH-PACK-ID", code: "WH-PACK", name: "Packing", warehouseType: "packing", keeperUserId: "", keeperName: "", isActive: 1 }]}

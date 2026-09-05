@@ -47,7 +47,7 @@ async function ensureSchema() {
   return d1;
 }
 
-const canAnnounce = (user: { id: string; username: string; displayName: string; roleTitle: string }) => isProductionManager(user) || user.id === "usr-vahedi";
+const canAnnounce = (user: Awaited<ReturnType<typeof requireSessionUser>>) => isProductionManager(user) || user.id === "usr-vahedi";
 
 export async function GET(request: Request) {
   try { const user = await requireSessionUser(request); if (!canAnnounce(user) && !user.roleTitle.includes("تزریق")) return Response.json({ error: "مشاهده برنامه هفتگی تزریق برای نقش شما فعال نیست." }, { status: 403 }); const d1 = await ensureSchema(); const plans = await d1.prepare(`${selectFields} ORDER BY created_at DESC LIMIT 150`).all(); return Response.json({ plans: plans.results }); }

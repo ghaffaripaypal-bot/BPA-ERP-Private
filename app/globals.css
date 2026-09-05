@@ -938,6 +938,17 @@ textarea:focus {
 .warehouse-mode-catalog .warehouse-catalog-panel {
   display: block;
 }
+.purchase-diagnostics { position: relative; font-size: 14px; }
+.purchase-diagnostics summary { cursor: pointer; padding: 10px; }
+.purchase-diagnostics[open] { padding: 12px; border: 1px solid #b8cbd9; border-radius: 10px; }
+.purchase-diagnostics p { max-width: 280px; color: #445b70; }
+#bom-add-line { scroll-margin-top: 100px; }
+@media screen and (min-width: 1024px) {
+  .responsive-table table td, .responsive-table table th, .bom-table table td, .bom-table table th { font-size: 14px; line-height: 1.8; }
+  .panel-head p, .table-subline, .bom-foot, .form-hint { font-size: 13px; color: #4c6074; }
+}
+.purchase-mode-requests .purchase-archive,
+.purchase-mode-new .purchase-archive,
 .purchase-mode-requests .purchase-history,
 .purchase-mode-requests .purchase-form:not(.purchase-edit-form) {
   display: none;

@@ -1,4 +1,5 @@
 "use client";
+import { displayDigits, reportFilterSummary } from "./lib/display-format.mjs";
 
 import {
   FormEvent,
@@ -43,7 +44,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.40"
+const APP_VERSION = "0.19.43"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -3037,12 +3038,14 @@ function jalaliDateRange(startValue: string, endValue: string) {
 
 function JalaliDatePicker({
   label,
+  required = false,
   name = "",
   defaultValue = "",
   value: controlledValue,
   onChange,
 }: {
   label: string;
+  required?: boolean;
   name?: string;
   defaultValue?: string;
   value?: string;
@@ -3116,7 +3119,12 @@ function JalaliDatePicker({
         <input
           name={name}
           value={value}
-          readOnly
+          required={required}
+          aria-required={required}
+          readOnly={!required}
+          onChange={(event) => { if (required) setValue(event.target.value.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))); }}
+          pattern={required ? "[0-9]{4}/(0[1-9]|1[0-2])/(0[1-9]|[12][0-9]|3[01])" : undefined}
+          placeholder="۱۴۰۵/۰۶/۰۱"
           onClick={() => setOpen(!open)}
           aria-label={`${label} شمسی`}
         />
@@ -3634,6 +3642,8 @@ function Dashboard({
   loading,
   canRecordModule,
   canReviewPerformance,
+  canOpenPlan,
+  canOpenExecution,
 }: {
   setView: (view: View) => void;
   records: ModuleRecord[];
@@ -3643,6 +3653,8 @@ function Dashboard({
   loading: boolean;
   canRecordModule: boolean;
   canReviewPerformance: boolean;
+  canOpenPlan: boolean;
+  canOpenExecution: boolean;
 }) {
   const today = toJalaliString(new Date());
   const totals = records.reduce(
@@ -3742,7 +3754,7 @@ function Dashboard({
           <p className="eyebrow">نمای کلی امروز</p>
           <h1>تابلوی تولید کارخانه</h1>
           <p className="muted">
-            پیگیری برنامه تیر، ماژول‌های تولید و وضعیت کنترل کیفیت
+            پیگیری برنامه‌های جاری، ماژول‌های تولید و وضعیت کنترل کیفیت
           </p>
         </div>
         <button
@@ -4032,27 +4044,28 @@ function Dashboard({
             </h3>
             <p>
               {latestPlan
-                ? `هدف ${formatNumber(latestPlan.targetCount)} عدد · موعد ${normalizeJalaliDate(latestPlan.dueDate)}`
+                ? `هدف ${formatNumber(latestPlan.targetCount)} عدد · موعد ${displayDigits(normalizeJalaliDate(latestPlan.dueDate))}`
                 : "اولین برنامه واقعی را ثبت کنید؛ برنامه نمونه حذف شده است."}
             </p>
           </div>
-          <button className="ghost" onClick={() => setView("plan")}>
+          {canOpenPlan && <button className="ghost" onClick={() => setView("plan")}>
             {latestPlan ? "مشاهده برنامه" : "ثبت برنامه"}
-          </button>
+          </button>}
         </div>
         <div className="empty-plan-flow">
           <span>{latestPlan ? "مرحله بعد" : "شروع"}</span>
           <div>
             <b>
               {latestPlan
-                ? "ساخت دستور تولید و برنامه هفتگی"
+                ? "پیگیری اجرای برنامه تولید"
                 : "ثبت برنامه ماهانه توسط مدیر تولید"}
             </b>
             <small>
               {latestPlan
-                ? "این اتصال در مرحله بعد ساخته می‌شود."
+                ? "وضعیت اجرای برنامه و اقدام‌های مرتبط را پیگیری کنید."
                 : "هیچ عدد آزمایشی در این بخش نمایش داده نمی‌شود."}
             </small>
+            {canOpenExecution && <button type="button" className="text-button" onClick={() => setView("work-orders")}>مشاهده برنامه اجرایی ←</button>}
           </div>
         </div>
       </section>
@@ -7861,6 +7874,7 @@ function BomView({
   const [catalogPickerLineId, setCatalogPickerLineId] = useState("");
   const [catalogPickerQuery, setCatalogPickerQuery] = useState("");
   const [addLineCatalogItemId, setAddLineCatalogItemId] = useState("");
+  const [addLineUnit, setAddLineUnit] = useState("");
   const isManager =
     userCan(currentUser, "bom", "record") ||
     userCan(currentUser, "bom", "edit");
@@ -8112,11 +8126,13 @@ function BomView({
       setNotice("قلم به BOM فعال اضافه شد.");
       formElement.reset();
       setAddLineCatalogItemId("");
+      setAddLineUnit("");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "ثبت قلم انجام نشد.");
     }
   };
   const editLine = async (line: BomLine) => {
+    const linkedCatalogItem = catalogItems.find((item) => item.id === line.catalogItemId);
     const values = await openDialog({
       title: "ویرایش ردیف BOM",
       description: `ویرایش «${line.itemName}» در نسخه انتخاب‌شده`,
@@ -8244,7 +8260,6 @@ function BomView({
           className="bom-product-picker-toggle"
           aria-expanded={productPickerOpen}
           onClick={() => {
-            productPickerScrollY.current = window.scrollY;
             setProductPickerOpen((open) => !open);
           }}
         >
@@ -8331,6 +8346,13 @@ function BomView({
                   ＋ BOM جدید
                 </button>
               )}
+              {isManager && activeRevision && (
+                <button type="button" className="secondary" onClick={() => {
+                  const form = document.getElementById("bom-add-line");
+                  form?.scrollIntoView({ behavior: "smooth", block: "center" });
+                  form?.querySelector<HTMLInputElement>('input[name="section"]')?.focus({ preventScroll: true });
+                }}>＋ افزودن ردیف</button>
+              )}
               {productRevisions.length > 0 && (
                 <label className="bom-revision-picker">
                   انتخاب BOM
@@ -8346,7 +8368,7 @@ function BomView({
                     {productRevisions.map((revision) => (
                       <option key={revision.id} value={revision.id}>
                         {revision.bomName || `BOM ${revision.revisionNo}`} ·
-                        نسخه {revision.revisionNo}
+                        نسخه {formatNumber(revision.revisionNo)}
                         {revision.status === "active" ? " (فعال)" : ""}
                       </option>
                     ))}
@@ -8487,7 +8509,7 @@ function BomView({
                           )}
                         </td>
                         <td data-label="مقدار مصرف">
-                          {row.quantity} {linked?.baseUnit || row.unit}
+                          {displayDigits(row.quantity)} {linked?.baseUnit || row.unit}
                         </td>
                         {isManager && (
                           <td data-label="عملیات">
@@ -8522,6 +8544,7 @@ function BomView({
           </div>
           {isManager && activeRevision && (
             <form
+              id="bom-add-line"
               key={`add-line-${activeRevision.id}`}
               className="bom-inline-line-form fields four"
               onSubmit={addLine}
@@ -8566,8 +8589,8 @@ function BomView({
                   name="unit"
                   required={!addLineCatalogItemId}
                   disabled={Boolean(addLineCatalogItemId)}
-                  value={catalogItems.find((item) => item.id === addLineCatalogItemId)?.baseUnit || ""}
-                  onChange={() => undefined}
+                  value={catalogItems.find((item) => item.id === addLineCatalogItemId)?.baseUnit || addLineUnit}
+                  onChange={(event) => setAddLineUnit(event.target.value)}
                 >
                   <option value="">انتخاب واحد</option>
                   {(unitDefinitions.length
@@ -16174,6 +16197,10 @@ function PurchaseView({
   history,
   onChanged,
   initialShowForm = false,
+  section = "requests",
+  loading = false,
+  loadError = "",
+  onRetry,
 }: {
   currentUser: FactoryUser;
   warehouses: Warehouse[];
@@ -16181,6 +16208,10 @@ function PurchaseView({
   history: PurchaseHistory[];
   onChanged: () => Promise<void>;
   initialShowForm?: boolean;
+  section?: string;
+  loading?: boolean;
+  loadError?: string;
+  onRetry?: () => void;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   const { active: activeDefinitions } = useMasterDefinitions();
@@ -16588,7 +16619,7 @@ function PurchaseView({
                 ? "درخواست‌ها بلافاصله پس از ثبت خرید به این بخش منتقل می‌شوند."
                 : isWarehouseReceiver
                   ? "درخواست‌ها بلافاصله پس از ثبت تحویل انبار به این بخش منتقل می‌شوند."
-                  : "درخواست‌های تحویل‌شده یا ردشده از کارپوشه فعال جدا نگهداری می‌شوند."}
+                  : "درخواست‌های خریداری‌شده، تحویل‌شده یا ردشده از کارپوشه فعال جدا نگهداری می‌شوند؛ خرید انجام‌شده هنوز ممکن است منتظر تحویل انبار باشد."}
             </p>
           </div>
           <span className="badge blue">
@@ -16602,7 +16633,7 @@ function PurchaseView({
                 <th>شماره</th>
                 <th>اقلام</th>
                 <th>درخواست‌کننده</th>
-                <th>وضعیت نهایی</th>
+                <th>وضعیت فعلی</th>
                 <th>عملیات</th>
               </tr>
             </thead>
@@ -16850,7 +16881,9 @@ function PurchaseView({
         </div>
         <div className="row-actions">
           {canApprovePurchase && (
-            <>
+            <details className="purchase-diagnostics no-print">
+              <summary>ابزارهای بررسی پیامک</summary>
+              <p>فقط برای عیب‌یابی؛ هر دکمه پیامک واقعی ارسال می‌کند.</p>
               <button
                 type="button"
                 className="secondary"
@@ -16867,7 +16900,7 @@ function PurchaseView({
               >
                 {smsTesting ? "در حال ارسال…" : "تست پیامک سقاییان"}
               </button>
-            </>
+            </details>
           )}
           {isRequester && (
             <button type="button" className="primary" onClick={openNewRequest}>
@@ -17122,7 +17155,8 @@ function PurchaseView({
           </div>
         </article>
       )}
-      <article className="panel table-panel purchase-table">
+      <DataFeedback loading={loading} error={loadError} label="درخواست‌های خرید" onRetry={onRetry} />
+      {!loading && !loadError && section === "requests" && <article className="panel table-panel purchase-table">
         <div className="panel-head">
           <div>
             <h3>کارپوشه درخواست‌های خرید</h3>
@@ -17227,659 +17261,28 @@ function PurchaseView({
           </table>
         </div>
       </article>
-      {historyPanel}
-    </section>
-  );
-  const lineEditor = (
-    row: PurchaseItem,
-    index: number,
-    update: (fn: (all: PurchaseItem[]) => PurchaseItem[]) => void,
-    allRows: PurchaseItem[],
-  ) => (
-    <div className="purchase-item-row purchase-item-row-expanded" key={index}>
-      <input
-        value={row.itemName}
-        onChange={(e) =>
-          update((all) =>
-            all.map((item, i) =>
-              i === index ? { ...item, itemName: e.target.value } : item,
-            ),
-          )
-        }
-        placeholder="نام کالا"
-        required
-      />
-      <input
-        value={row.quantity}
-        onChange={(e) =>
-          update((all) =>
-            all.map((item, i) =>
-              i === index ? { ...item, quantity: e.target.value } : item,
-            ),
-          )
-        }
-        type="number"
-        min="0.001"
-        step="0.001"
-        placeholder="تعداد"
-        required
-      />
-      <select
-        value={row.unit}
-        onChange={(e) =>
-          update((all) =>
-            all.map((item, i) =>
-              i === index ? { ...item, unit: e.target.value } : item,
-            ),
-          )
-        }
-      >
-        {purchaseUnits.map((unit) => (
-          <option key={unit}>{unit}</option>
-        ))}
-      </select>
-      <select
-        value={row.warehouseId}
-        onChange={(e) =>
-          update((all) =>
-            all.map((item, i) =>
-              i === index ? { ...item, warehouseId: e.target.value } : item,
-            ),
-          )
-        }
-        required
-      >
-        <option value="">انبار مقصد</option>
-        {warehouses
-          .filter((warehouse) => warehouse.isActive)
-          .map((warehouse) => (
-            <option key={warehouse.id} value={warehouse.id}>
-              {warehouse.name}
-            </option>
-          ))}
-      </select>
-      <input
-        value={row.supplierName}
-        onChange={(e) =>
-          update((all) =>
-            all.map((item, i) =>
-              i === index ? { ...item, supplierName: e.target.value } : item,
-            ),
-          )
-        }
-        placeholder="تأمین‌کننده"
-      />
-      <input
-        value={row.attachmentUrl}
-        onChange={(e) =>
-          update((all) =>
-            all.map((item, i) =>
-              i === index ? { ...item, attachmentUrl: e.target.value } : item,
-            ),
-          )
-        }
-        type="url"
-        placeholder="لینک تصویر / پیوست"
-      />
-      <input
-        value={row.description}
-        onChange={(e) =>
-          update((all) =>
-            all.map((item, i) =>
-              i === index ? { ...item, description: e.target.value } : item,
-            ),
-          )
-        }
-        placeholder="توضیحات کالا"
-      />
-      {allRows.length > 1 && (
-        <button
-          type="button"
-          className="row-delete"
-          onClick={() => update((all) => all.filter((_, i) => i !== index))}
-        >
-          ×
-        </button>
-      )}
-    </div>
-  );
-  return (
-    <section>
-      <div className="welcome-row compact">
-        <div>
-          <p className="eyebrow">درخواست، تأیید، خرید و رسید انبار</p>
-          <h1>خرید و تدارکات</h1>
-          <p className="muted">
-            هر قلم درخواست، انبار مقصد، تأمین‌کننده و پیوست مستقل خود را دارد.
-          </p>
-        </div>
-        <div className="row-actions">
-          {canApprovePurchase && (
-            <>
-              <button
-                type="button"
-                className="secondary"
-                disabled={smsTesting}
-                onClick={() => void testPurchaseSms("manager")}
-              >
-                {smsTesting ? "در حال ارسال…" : "تست پیامک زمانی"}
-              </button>
-              <button
-                type="button"
-                className="secondary"
-                disabled={smsTesting}
-                onClick={() => void testPurchaseSms("buyer")}
-              >
-                {smsTesting ? "در حال ارسال…" : "تست پیامک سقاییان"}
-              </button>
-            </>
-          )}
-          {isRequester && (
-            <button type="button" className="primary" onClick={openNewRequest}>
-              ＋ درخواست خرید جدید
-            </button>
-          )}
-        </div>
-      </div>
-      {(error || message) && (
-        <div className={error ? "form-error" : "notice"}>
-          {error || message}
-        </div>
-      )}
-      {showForm && (
-        <form
-          id="purchase-new-request"
-          className={`panel purchase-form${showForm ? " purchase-form-open" : ""}`}
-          onSubmit={submit}
-        >
-          <div className="panel-head">
-            <div>
-              <h3>درخواست خرید جدید</h3>
-              <p>
-                موضوع مشترک حذف شده است؛ مشخصات هر قلم را در همان ردیف وارد
-                کنید.
-              </p>
-            </div>
-            <span className="badge blue">
-              ثبت‌کننده: {currentUser.displayName}
-            </span>
-          </div>
-          <div className="fields three">
-            <label>
-              فوریت
-              <select name="priority" defaultValue="normal">
-                <option value="normal">عادی</option>
-                <option value="high">بالا</option>
-                <option value="urgent">فوری</option>
-              </select>
-            </label>
-          </div>
-          <div className="purchase-items">
-            <b>اقلام درخواست</b>
-            <p className="form-hint">
-              کالا، مقدار، واحد، انبار مقصد، تأمین‌کننده، لینک تصویر/پیوست و
-              توضیح برای هر ردیف مستقل است.
-            </p>
-            {rows.map((row, index) => lineEditor(row, index, setRows, rows))}
-            <button
-              type="button"
-              className="add-row"
-              onClick={() => setRows((all) => [...all, { ...emptyItem }])}
-            >
-              ＋ افزودن قلم
-            </button>
-          </div>
-          <label className="full-field note-field">
-            توضیحات کلی درخواست
-            <textarea name="notes" placeholder="علت خرید یا توضیح عمومی…" />
-          </label>
-          {error && <div className="form-error">{error}</div>}
-          <div className="form-actions">
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => setShowForm(false)}
-            >
-              انصراف
-            </button>
-            <button className="primary" disabled={saving}>
-              {saving ? "در حال ثبت…" : "ارسال برای تأیید"}
-            </button>
-          </div>
-        </form>
-      )}
-      {historyPanel}
-      {editingRequest && (
-        <form
-          className="panel purchase-form purchase-edit-form"
-          onSubmit={saveEdit}
-        >
-          <div className="panel-head">
-            <div>
-              <h3>ویرایش درخواست {editingRequest.requestNo}</h3>
-              <p>
-                ویرایش فقط تا پیش از تأیید مدیر امکان‌پذیر است و در تاریخچه باقی
-                می‌ماند.
-              </p>
-            </div>
-            <span className="badge amber">در انتظار تأیید</span>
-          </div>
-          <div className="fields three">
-            <label>
-              موضوع درخواست
-              <input
-                name="subject"
-                defaultValue={editingRequest.subject}
-                required
-              />
-            </label>
-            <label>
-              انبار مقصد
-              <select
-                name="warehouseId"
-                defaultValue={editingRequest.warehouseId}
-                required
-              >
-                {warehouses
-                  .filter((w) => w.isActive)
-                  .map((w) => (
-                    <option value={w.id} key={w.id}>
-                      {w.name}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <label>
-              فوریت
-              <select name="priority" defaultValue={editingRequest.priority}>
-                <option value="normal">عادی</option>
-                <option value="high">بالا</option>
-                <option value="urgent">فوری</option>
-              </select>
-            </label>
-          </div>
-          <label className="full-field">
-            تأمین‌کننده پیشنهادی
-            <input
-              name="supplierName"
-              defaultValue={editingRequest.supplierName}
-            />
-          </label>
-          <div className="purchase-items">
-            <b>اقلام درخواست</b>
-            {editRows.map((row, index) => (
-              <div className="purchase-item-row" key={index}>
-                <input
-                  value={row.itemName}
-                  onChange={(e) =>
-                    setEditRows((all) =>
-                      all.map((item, i) =>
-                        i === index
-                          ? { ...item, itemName: e.target.value }
-                          : item,
-                      ),
-                    )
-                  }
-                  placeholder="نام کالا"
-                  required
-                />
-                <input
-                  value={row.quantity}
-                  onChange={(e) =>
-                    setEditRows((all) =>
-                      all.map((item, i) =>
-                        i === index
-                          ? { ...item, quantity: e.target.value }
-                          : item,
-                      ),
-                    )
-                  }
-                  type="number"
-                  min="0.001"
-                  step="0.001"
-                  placeholder="تعداد"
-                  required
-                />
-                <select
-                  value={row.unit}
-                  onChange={(e) =>
-                    setEditRows((all) =>
-                      all.map((item, i) =>
-                        i === index ? { ...item, unit: e.target.value } : item,
-                      ),
-                    )
-                  }
-                >
-                  <option>عدد</option>
-                  <option>گرم</option>
-                  <option>کیلوگرم</option>
-                  <option>رول</option>
-                  <option>بسته</option>
-                </select>
-                <input
-                  value={row.description || ""}
-                  onChange={(e) =>
-                    setEditRows((all) =>
-                      all.map((item, i) =>
-                        i === index
-                          ? { ...item, description: e.target.value }
-                          : item,
-                      ),
-                    )
-                  }
-                  placeholder="توضیحات کالا"
-                />
-                {editRows.length > 1 && (
-                  <button
-                    type="button"
-                    className="row-delete"
-                    onClick={() =>
-                      setEditRows((all) => all.filter((_, i) => i !== index))
-                    }
-                  >
-                    ×
-                  </button>
-                )}
-              </div>
-            ))}
-            <button
-              type="button"
-              className="add-row"
-              onClick={() => setEditRows((all) => [...all, { ...emptyItem }])}
-            >
-              ＋ افزودن قلم
-            </button>
-          </div>
-          <div className="fields two">
-            <label>
-              توضیحات درخواست
-              <textarea name="notes" defaultValue={editingRequest.notes} />
-            </label>
-            <label>
-              علت ویرایش
-              <textarea
-                name="editComment"
-                placeholder="مثلاً اصلاح تعداد یا تأمین‌کننده"
-                required
-              />
-            </label>
-          </div>
-          {error && <div className="form-error">{error}</div>}
-          <div className="form-actions">
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => setEditingRequest(null)}
-            >
-              انصراف
-            </button>
-            <button className="primary" disabled={saving}>
-              {saving ? "در حال ذخیره…" : "ذخیره تغییرات"}
-            </button>
-          </div>
-        </form>
-      )}
-      {error && !showForm && !editingRequest && (
-        <div className="form-error">{error}</div>
-      )}
-      {detailRequest &&
-        (() => {
-          let lines: PurchaseItem[] = [];
-          try {
-            lines = JSON.parse(detailRequest.items);
-          } catch {
-            // Invalid legacy item payloads are handled as an empty list.
-          }
-          const requestHistory = history.filter(
-            (row) => row.purchaseRequestId === detailRequest.id,
-          );
-          return (
-            <article className="panel purchase-detail">
-              <div className="panel-head">
-                <div>
-                  <h3>جزئیات {detailRequest.requestNo}</h3>
-                  <p>
-                    {detailRequest.subject} · ثبت{" "}
-                    {normalizeJalaliDate(detailRequest.createdAt)}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => setDetailRequest(null)}
-                >
-                  بستن
-                </button>
-              </div>
-              <div className="report-kpis">
-                <article>
-                  <span>درخواست‌کننده</span>
-                  <strong>{detailRequest.requestedByName}</strong>
-                </article>
-                <article>
-                  <span>وضعیت</span>
-                  <strong>{labels[detailRequest.status]}</strong>
-                </article>
-                <article>
-                  <span>تأییدکننده</span>
-                  <strong>{detailRequest.approvedByName || "—"}</strong>
-                </article>
-                <article>
-                  <span>مسئول خرید</span>
-                  <strong>{detailRequest.buyerName || "—"}</strong>
-                </article>
-              </div>
-              <div className="responsive-table">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>ردیف</th>
-                      <th>کالا</th>
-                      <th>مقدار</th>
-                      <th>واحد سنجش</th>
-                      <th>توضیحات</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {lines.map((line, index) => (
-                      <tr key={index}>
-                        <td>{formatNumber(index + 1)}</td>
-                        <td>
-                          <b>{line.itemName}</b>
-                        </td>
-                        <td>{formatNumber(Number(line.quantity))}</td>
-                        <td>{line.unit}</td>
-                        <td>{line.description || "—"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <div className="purchase-history-list">
-                <h4>تاریخچه کامل درخواست</h4>
-                {requestHistory.map((row) => (
-                  <div key={row.id}>
-                    <b>{row.createdByName}</b>
-                    <span>{row.comment || row.action}</span>
-                    <time>{normalizeJalaliDate(row.createdAt)}</time>
-                  </div>
-                ))}
-              </div>
-            </article>
-          );
-        })()}
-      <article className="panel table-panel purchase-table">
-        <div className="panel-head">
-          <div>
-            <h3>کارپوشه درخواست‌های خرید</h3>
-            <p>
-              هر درخواست را باز کنید تا اقلام، تعداد، واحد، توضیحات و تاریخچه آن
-              جداگانه دیده شود.
-            </p>
-          </div>
-          <span className="badge green">
-            {formatNumber(requests.length)} درخواست
-          </span>
-        </div>
-        <div className="responsive-table">
-          <table>
-            <thead>
-              <tr>
-                <th>شماره</th>
-                <th>موضوع</th>
-                <th>درخواست‌کننده</th>
-                <th>وضعیت</th>
-                <th>نظر مدیر</th>
-                <th>خرید</th>
-                <th>عملیات</th>
-              </tr>
-            </thead>
-            <tbody>
-              {requests.length ? (
-                requests.map((request) => {
-                  const attachmentHref = request.attachmentData.startsWith(
-                    "r2:",
-                  )
-                    ? `/api/files?key=${encodeURIComponent(request.attachmentData.slice(3))}`
-                    : request.attachmentData;
-                  return (
-                    <tr key={request.id}>
-                      <td>
-                        <b>{request.requestNo}</b>
-                        <small className="table-subline">
-                          {normalizeJalaliDate(request.createdAt)}
-                        </small>
-                      </td>
-                      <td>
-                        <button
-                          type="button"
-                          className="text-button"
-                          onClick={() => setDetailRequest(request)}
-                        >
-                          {request.subject}
-                        </button>
-                      </td>
-                      <td>
-                        {request.requestedByName}
-                        {request.attachmentData ? (
-                          <a
-                            className="table-subline file-link"
-                            href={attachmentHref}
-                            download={request.attachmentName || "پیوست"}
-                          >
-                            📎 {request.attachmentName || "پیوست"}
-                          </a>
-                        ) : null}
-                      </td>
-                      <td>
-                        <span
-                          className={`status ${request.status === "rejected" ? "pending" : request.status === "received" ? "done" : "active"}`}
-                        >
-                          {labels[request.status]}
-                        </span>
-                      </td>
-                      <td>
-                        {canApprovePurchase && request.status === "pending" ? (
-                          <textarea
-                            className="approval-comment"
-                            value={reviewComments[request.id] || ""}
-                            onChange={(e) =>
-                              setReviewComments((comments) => ({
-                                ...comments,
-                                [request.id]: e.target.value,
-                              }))
-                            }
-                            placeholder="توضیح قبل از تأیید یا رد…"
-                          />
-                        ) : (
-                          request.approvalComment ||
-                          request.approvedByName ||
-                          "—"
-                        )}
-                      </td>
-                      <td>{request.buyerName || "—"}</td>
-                      <td>
-                        <div className="row-actions">
-                          <button
-                            type="button"
-                            className="secondary small-action"
-                            onClick={() => setDetailRequest(request)}
-                          >
-                            مشاهده جزئیات
-                          </button>
-                          {(canApprovePurchase || canEditPurchase) && request.status === "pending" && (
-                            <>
-                              {canEditPurchase && <button
-                                type="button"
-                                className="secondary small-action"
-                                onClick={() => startEdit(request)}
-                              >
-                                ویرایش
-                              </button>}
-                              {canApprovePurchase && <button
-                                type="button"
-                                className="row-edit"
-                                onClick={() =>
-                                  void changeStatus(request, "approve")
-                                }
-                              >
-                                تأیید
-                              </button>}
-                              {canApprovePurchase && <button
-                                type="button"
-                                className="row-delete"
-                                onClick={() =>
-                                  void changeStatus(request, "reject")
-                                }
-                              >
-                                رد
-                              </button>}
-                            </>
-                          )}
-                          {isBuyer && request.status === "approved" && (
-                            <button
-                              type="button"
-                              className="row-edit"
-                              onClick={() =>
-                                void changeStatus(request, "mark-purchased")
-                              }
-                            >
-                              ثبت خرید
-                            </button>
-                          )}
-                          {isWarehouseReceiver &&
-                            request.status === "purchased" && (
-                              <button
-                                type="button"
-                                className="row-edit"
-                                onClick={() =>
-                                  void changeStatus(request, "mark-received")
-                                }
-                              >
-                                تحویل انبار
-                              </button>
-                            )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              ) : (
-                <tr>
-                  <td colSpan={7} className="empty-cell">
-                    هنوز درخواست خریدی ثبت نشده است.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </article>
-      {historyPanel}
+      }
+      {!loading && !loadError && section === "history" && historyPanel}
       {dialogNode}
     </section>
   );
 }
+
+const adminNavGroups: NavGroup[] = [
+    "داشبورد",
+    "گفت‌وگو",
+    "برنامه‌ریزی و تولید",
+    "تولید",
+    "تزریق",
+    "کنترل کیفیت",
+    "انبار",
+    "خرید و تدارکات",
+    "مالی",
+    "حقوق و دستمزد",
+    "تعاریف پایه",
+    "گزارش‌ها",
+    "تنظیمات",
+  ];
 
 function UserAdminView({
   users,
@@ -17903,7 +17306,7 @@ function UserAdminView({
   const [permissions, setPermissions] = useState<RolePermission[]>([]);
   const [expandedPermissionGroups, setExpandedPermissionGroups] = useState<
     Record<string, boolean>
-  >({ [navGroups[0]]: true });
+  >({ [adminNavGroups[0]]: true });
 
   const refreshRoleAccess = useCallback(async () => {
     const response = await fetch("/api/admin/roles", { cache: "no-store" });
@@ -17927,8 +17330,8 @@ function UserAdminView({
   const accessNavItems = navItems.filter((item) => item.id !== "profile");
 
   useEffect(() => {
-    setExpandedPermissionGroups({ [navGroups[0]]: true });
-  }, [selectedRole, navGroups]);
+    setExpandedPermissionGroups({ [adminNavGroups[0]]: true });
+  }, [selectedRole]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -18106,21 +17509,6 @@ function UserAdminView({
           ?.scrollIntoView({ behavior: "smooth", block: "start" }),
       );
   }, [adminTab, selected]);
-  const navGroups: NavGroup[] = [
-    "داشبورد",
-    "گفت‌وگو",
-    "برنامه‌ریزی و تولید",
-    "تولید",
-    "تزریق",
-    "کنترل کیفیت",
-    "انبار",
-    "خرید و تدارکات",
-    "مالی",
-    "حقوق و دستمزد",
-    "تعاریف پایه",
-    "گزارش‌ها",
-    "تنظیمات",
-  ];
 
   return (
     <section>
@@ -18235,7 +17623,7 @@ function UserAdminView({
             همیشه در دسترس می‌ماند. همهٔ نقش‌ها، از جمله مدیر سامانه، دقیقاً از
             همین جدول پیروی می‌کنند.
           </p>
-          {navGroups.map((group) => {
+          {adminNavGroups.map((group) => {
             const groupItems = accessNavItems.filter((item) => item.group === group);
             const allChecked = groupItems.every((item) =>
               Boolean(
@@ -23878,7 +23266,7 @@ function ManagementReportsView({
       </div>
       <CollapsibleFilters
         title="فیلتر گزارش"
-        summary={`${fromDate} تا ${toDate}${product ? ` · ${product}` : " · همه محصولات"}`}
+        summary={reportFilterSummary(fromDate, toDate, product, tab)}
       >
         <div className="panel report-global-filters no-print">
           <JalaliDatePicker
@@ -23932,7 +23320,7 @@ function ManagementReportsView({
             {card(
               "تولید قابل قبول",
               productionTotals.actual,
-              `${productionTotals.target ? Math.round((productionTotals.actual / productionTotals.target) * 100) : 0}٪ تحقق`,
+              `${formatNumber(productionTotals.target ? Math.round((productionTotals.actual / productionTotals.target) * 100) : 0)}٪ تحقق`,
             )}
             {card(
               "مانده برنامه",
@@ -24525,6 +23913,10 @@ function FinanceView() {
     event.preventDefault();
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
+    if (!String(form.get("transactionDate") || "").trim()) {
+      setError("تاریخ تراکنش الزامی است.");
+      return;
+    }
     if (
       await mutate({
         action: "save-transaction",
@@ -25816,7 +25208,7 @@ function PayrollView({
         label="بخش‌های حقوق"
         items={tabs}
         active={tab}
-        onChange={setTab}
+        onChange={(id) => { if (tabs.some((item) => item.id === id)) setTab(id as typeof tab); }}
       />
       {(error || message) && (
         <div className={error ? "form-error" : "profile-success"}>
@@ -27747,6 +27139,8 @@ export default function Home() {
     [],
   );
   const [purchaseHistory, setPurchaseHistory] = useState<PurchaseHistory[]>([]);
+  const [purchaseLoading, setPurchaseLoading] = useState(true);
+  const [purchaseLoadError, setPurchaseLoadError] = useState("");
   const [warehouseTransfers, setWarehouseTransfers] = useState<
     WarehouseTransfer[]
   >([]);
@@ -27975,16 +27369,24 @@ export default function Home() {
   }, []);
 
   const refreshPurchaseRequests = useCallback(async () => {
+    setPurchaseLoading(true);
+    setPurchaseLoadError("");
+    try {
     const response = await fetch("/api/purchase-requests", {
       cache: "no-store",
     });
     const data = (await response.json()) as {
       requests?: PurchaseRequest[];
       history?: PurchaseHistory[];
+      error?: string;
     };
-    if (response.ok) {
+    if (!response.ok) throw new Error(data.error || "دریافت درخواست‌های خرید انجام نشد.");
       setPurchaseRequests(data.requests ?? []);
       setPurchaseHistory(data.history ?? []);
+    } catch (error) {
+      setPurchaseLoadError(error instanceof Error ? error.message : "دریافت درخواست‌های خرید انجام نشد.");
+    } finally {
+      setPurchaseLoading(false);
     }
   }, []);
 
@@ -28463,6 +27865,8 @@ export default function Home() {
         loading={recordsLoading || plansLoading}
         canRecordModule={canRecordModule}
         canReviewPerformance={canReviewPerformance}
+        canOpenPlan={allowedViews.has("plan")}
+        canOpenExecution={allowedViews.has("work-orders")}
       />
     ),
     chat: (
@@ -28730,6 +28134,10 @@ export default function Home() {
         />
         <PurchaseView
           key={purchaseSection}
+          section={purchaseSection}
+          loading={purchaseLoading}
+          loadError={purchaseLoadError}
+          onRetry={() => void refreshPurchaseRequests()}
           initialShowForm={purchaseSection === "new"}
           currentUser={currentUser}
           warehouses={warehouses}
@@ -29027,16 +28435,7 @@ export default function Home() {
                 </div>
               )}
             </div>
-            {activeView === "reports" && (
-              <button
-                type="button"
-                className="header-report no-print"
-                onClick={() => window.print()}
-              >
-                ذخیره PDF <span>⇩</span>
-              </button>
-            )}
-            {hasExportableTable && (
+            {hasExportableTable && activeView !== "reports" && (
               <button
                 type="button"
                 className="header-report no-print"
