@@ -2,6 +2,7 @@ import { getD1 } from "../../../db";
 import { env } from "cloudflare:workers";
 import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { buildModuleContext, previousModuleSources, decodeModuleDetails, encodeModuleDetails, validateDetailRows } from "../../lib/module-context.mjs";
+import { STAPLER_PRODUCT, STAPLER_STAGES, STAPLER_WIP_ITEMS, stageOutputCode } from "../../lib/stapler-pilot.mjs";
 import { modulesForProduct } from "../../data/factory-source-data";
 
 const createTableSql = `CREATE TABLE IF NOT EXISTS module_records (
@@ -53,6 +54,100 @@ function effectiveWorkMinutes(startTime: string, endTime: string, downtimeMinute
   return Math.max(0, elapsed - Math.max(0, downtimeMinutes));
 }
 
+const normalizeFa = (value: string) => value.trim().replace(/[يى]/g, "ی").replace(/ك/g, "ک").replace(/[\s\u200c]+/g, " ").toLowerCase();
+
+async function staplerInventoryStatements(d1: D1Database, params: {
+  recordId: string; moduleName: string; productName: string; totalCount: number; healthyCount: number;
+  workDate: string; userId: string; userName: string; wasteRows: Array<{part: string; count: number}>;
+}) {
+  if (normalizeFa(params.productName) !== normalizeFa(STAPLER_PRODUCT.name)) return [] as D1PreparedStatement[];
+  const stage = STAPLER_STAGES.find((candidate) => normalizeFa(params.moduleName) === normalizeFa(candidate.name));
+  if (!stage) throw new Error("ماژول انتخاب‌شده در Routing تأییدشدهٔ استپلر 60P تعریف نشده است.");
+  if (stage.qualityOnly && !params.wasteRows.length) return [] as D1PreparedStatement[];
+
+  const [catalogResult, stockResult, assembly, finished] = await Promise.all([
+    d1.prepare("SELECT id, code, name FROM inventory_catalog WHERE is_active = 1").all<{ id: string; code: string; name: string }>(),
+    d1.prepare(`SELECT i.id, i.catalog_item_id as catalogItemId, i.item_name as itemName, i.unit,
+      i.lot_number as lotNumber, i.current_qty as currentQty, i.warehouse_id as warehouseId, w.code as warehouseCode
+      FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id
+      WHERE i.current_qty > 0 AND w.code IN ('WH-CLEAN','WH-ASSEMBLY') ORDER BY i.created_at, i.id`)
+      .all<{ id: string; catalogItemId: string; itemName: string; unit: string; lotNumber: string; currentQty: number; warehouseId: string; warehouseCode: string }>(),
+    d1.prepare("SELECT id FROM warehouses WHERE code = 'WH-ASSEMBLY' AND is_active = 1").first<{ id: string }>(),
+    d1.prepare("SELECT id FROM warehouses WHERE code = 'WH-FP' AND is_active = 1").first<{ id: string }>(),
+  ]);
+  if (!assembly) throw new Error("انبار مونتاژ فعال پیدا نشد.");
+  const byCode = new Map(catalogResult.results.map((item) => [item.code, item]));
+  const byName = new Map(catalogResult.results.map((item) => [normalizeFa(item.name), item]));
+  const statements: D1PreparedStatement[] = [];
+  const traceLots: string[] = [];
+
+  const inputs = [
+    ...stage.inputs.filter(line => line.kind !== "reusable").map(line => ({ ...line, requiredQty: params.totalCount * line.quantity })),
+    ...params.wasteRows.filter(row => row.count > 0).map(row => ({name: row.part, aliases: [] as string[], kind: "raw", quantity: 0, requiredQty: row.count})),
+  ];
+  for (const input of inputs) {
+    const wipCode = input.kind === "wip" ? STAPLER_WIP_ITEMS.find(([, name]) => normalizeFa(name) === normalizeFa(input.name))?.[0] : "";
+    const acceptedNames = [input.name, ...(input.aliases || [])].map(normalizeFa);
+    const matches = catalogResult.results.filter(item => acceptedNames.includes(normalizeFa(item.name)));
+    if (!wipCode && matches.length > 1) throw new Error(`نگاشت «${input.name}» چند گزینه دارد؛ نوع واقعی کالا/برچسب باید پیش از مصرف مشخص شود.`);
+    const catalog = wipCode ? byCode.get(wipCode) : matches[0];
+    if (!catalog) throw new Error(`نگاشت کالای «${input.name}» در کاتالوگ مرکزی کامل نیست.`);
+    let remaining = Math.round(input.requiredQty * 1000) / 1000;
+    const candidates = stockResult.results.filter((stock) => stock.catalogItemId === catalog.id || (!stock.catalogItemId && [input.name, ...(input.aliases || [])].map(normalizeFa).includes(normalizeFa(stock.itemName))));
+    for (const stock of candidates) {
+      if (remaining <= 0) break;
+      const used = Math.min(remaining, Number(stock.currentQty));
+      if (used <= 0) continue;
+      if (stock.unit !== "عدد") throw new Error(`واحد ${stock.itemName} نیازمند تبدیل تأییدشده است؛ مصرف خودکار انجام نشد.`);
+      remaining = Math.round((remaining - used) * 1000) / 1000;
+      stock.currentQty -= used;
+      traceLots.push(`${input.name}:${stock.lotNumber || "بدون Lot"}:${used}`);
+      statements.push(
+        d1.prepare("UPDATE inventory_items SET current_qty = current_qty - ?, last_movement_at = ? WHERE id = ? AND current_qty >= ?").bind(used, params.workDate, stock.id, used),
+        d1.prepare("INSERT INTO module_inventory_guards (id, ok) VALUES (?, changes())").bind(`GUARD-${crypto.randomUUID()}`),
+        d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, lot_number, movement_date, reference_no, notes, created_by_user_id, created_by_name)
+          VALUES (?, 'production_consume', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          .bind(`MOV-${crypto.randomUUID().slice(0, 10)}`, stock.warehouseId, stock.id, stock.itemName, stock.unit, -used, stock.lotNumber, params.workDate, params.recordId, `مصرف خودکار ثبت ماژول ${stage.name}`, params.userId, params.userName),
+      );
+    }
+    if (remaining > 0) throw new Error(`موجودی «${input.name}» برای ثبت ${params.totalCount} عدد کافی نیست.`);
+  }
+
+  if (stage.qualityOnly) return statements;
+  const outputLot = `STP-${params.workDate.replace(/\D/g, "")}-${params.recordId.slice(-6)}`;
+  if (stage.id === "packaging") {
+    if (!finished) throw new Error("انبار محصول نهایی فعال پیدا نشد.");
+    if (params.healthyCount > 0) statements.push(d1.prepare(`INSERT INTO quality_releases
+      (id, release_no, source_type, source_record_id, target_warehouse_id, item_name, unit, quantity, lot_number, created_by_user_id, created_by_name)
+      VALUES (?, ?, 'module_stapler_packaging', ?, ?, ?, 'عدد', ?, ?, ?, ?)`)
+      .bind(`QRL-${crypto.randomUUID().slice(0, 10).toUpperCase()}`, `QC-${Date.now().toString().slice(-8)}-${crypto.randomUUID().slice(0, 3).toUpperCase()}`, params.recordId, finished.id, STAPLER_PRODUCT.name, params.healthyCount, outputLot, params.userId, params.userName));
+    return statements;
+  }
+
+  const outputCode = stageOutputCode(stage.output);
+  const approved = STAPLER_WIP_ITEMS.find(([code]) => code === outputCode);
+  if (!approved) throw new Error("کد میان‌ساخت خروجی در Routing تأیید نشده است.");
+  let outputCatalog = byCode.get(outputCode);
+  if (!outputCatalog) {
+    outputCatalog = { id: `CAT-${outputCode}`, code: outputCode, name: approved[1] };
+    statements.push(d1.prepare(`INSERT OR IGNORE INTO inventory_catalog (id, code, name, category, base_unit, description, created_by_user_id, created_by_name)
+      VALUES (?, ?, ?, 'میان‌ساخت استپلر 60P', 'عدد', 'خروجی خودکار ثبت آمار ماژول', ?, ?)`)
+      .bind(outputCatalog.id, outputCatalog.code, outputCatalog.name, params.userId, params.userName));
+  }
+  if (params.healthyCount > 0) {
+    const itemId = `ITEM-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
+    statements.push(
+      d1.prepare(`INSERT INTO inventory_items (id, warehouse_id, catalog_item_id, item_name, item_category, unit, lot_number, current_qty, min_qty, reorder_qty, last_movement_at)
+        VALUES (?, ?, ?, ?, 'WIP استپلر 60P', 'عدد', ?, ?, 0, 0, ?)`)
+        .bind(itemId, assembly.id, outputCatalog.id, outputCatalog.name, outputLot, params.healthyCount, params.workDate),
+      d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, lot_number, movement_date, reference_no, notes, created_by_user_id, created_by_name)
+        VALUES (?, 'production_output', ?, ?, ?, 'عدد', ?, ?, ?, ?, ?, ?, ?)`)
+        .bind(`MOV-${crypto.randomUUID().slice(0, 10)}`, assembly.id, itemId, outputCatalog.name, params.healthyCount, outputLot, params.workDate, params.recordId, `خروجی خودکار ثبت ماژول ${stage.name}؛ ${traceLots.join(" | ")}`, params.userId, params.userName),
+    );
+  }
+  return statements;
+}
+
 async function ensureSchema() {
   const d1 = getD1();
   await d1.batch([
@@ -78,6 +173,8 @@ async function ensureSchema() {
   const existingColumns = new Set(columns.results.map((column) => column.name));
   const missingAdditions = additions.filter(([name]) => !existingColumns.has(name));
   if (missingAdditions.length) await d1.batch(missingAdditions.map(([, statement]) => d1.prepare(statement)));
+  await d1.prepare("CREATE TABLE IF NOT EXISTS module_inventory_guards (id TEXT PRIMARY KEY NOT NULL, ok INTEGER NOT NULL CHECK(ok = 1))").run();
+  await d1.prepare("CREATE TABLE IF NOT EXISTS module_request_keys (request_key TEXT PRIMARY KEY NOT NULL, payload_hash TEXT NOT NULL, user_id TEXT NOT NULL, record_id TEXT NOT NULL)").run();
   return d1;
 }
 
@@ -195,6 +292,18 @@ export async function POST(request: Request) {
 
     const id = `MOD-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
     const d1 = await ensureSchema();
+    const requestKey = text("requestKey");
+    if (normalizeFa(text("productName")) === normalizeFa(STAPLER_PRODUCT.name) && !requestKey) return Response.json({error:"برای ثبت استپلر صفحه را تازه‌سازی کنید تا شناسه امن درخواست ایجاد شود."}, {status:400});
+    if (requestKey && !/^[a-zA-Z0-9-]{16,80}$/.test(requestKey)) return Response.json({error:"شناسه درخواست معتبر نیست."}, {status:400});
+    const payloadHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(payload))))).map(byte => byte.toString(16).padStart(2,"0")).join("");
+    if (requestKey) {
+      const prior = await d1.prepare("SELECT payload_hash as payloadHash, user_id as userId, record_id as recordId FROM module_request_keys WHERE request_key = ?").bind(requestKey).first<{payloadHash:string; userId:string; recordId:string}>();
+      if (prior) {
+        if (prior.userId !== user.id || prior.payloadHash !== payloadHash) return Response.json({error:"شناسه تکراری با اطلاعات متفاوت؛ فرم را بازبینی کنید."}, {status:409});
+        const record = await d1.prepare("SELECT * FROM module_records WHERE id = ?").bind(prior.recordId).first();
+        return Response.json({record, replayed:true});
+      }
+    }
     if (!isSupportActivity && (previousModuleReturnDetails.length || wasteRows.length)) {
       const lines = await d1.prepare(`SELECT section, item_name as itemName FROM bom_lines WHERE bom_revision_id = (
         SELECT r.id FROM bom_revisions r JOIN products p ON p.id = r.product_id WHERE p.name = ?
@@ -206,7 +315,7 @@ export async function POST(request: Request) {
         return Response.json({ error: "قطعه ضایعات یا مرجوعی با محصول و مسیر ماژول انتخاب‌شده تطابق ندارد؛ ارتباط مراحل در BOM را بررسی کنید." }, { status: 400 });
       }
     }
-    await d1.prepare(`INSERT INTO module_records (
+    const moduleInsert = d1.prepare(`INSERT INTO module_records (
       id, work_date, operator_user_id, operator_name, shift, module_name, product_name, activity_type, activity_name, work_order,
       total_count, healthy_count, repaired_count, repair_pending_count, washing_count, returned_count, scrap_count, start_time, end_time,
       actual_minutes, downtime_minutes, downtime_reason, scrap_details,
@@ -239,7 +348,12 @@ export async function POST(request: Request) {
       isSupportActivity ? 0 : number("performanceMaxPerHour"),
       !isSupportActivity && number("performanceMaxPerHour") > 0 ? "pending_supervisor" : "not_applicable",
       text("notes"),
-    ).run();
+    );
+    const inventoryStatements = isSupportActivity ? [] : await staplerInventoryStatements(d1, {
+      recordId: id, moduleName: text("moduleName"), productName: text("productName"), totalCount, healthyCount,
+      workDate: text("workDate") || new Date().toISOString().slice(0, 10), userId: user.id, userName: user.displayName, wasteRows,
+    });
+    await d1.batch([...(requestKey ? [d1.prepare("INSERT INTO module_request_keys (request_key,payload_hash,user_id,record_id) VALUES (?,?,?,?)").bind(requestKey,payloadHash,user.id,id)] : []), moduleInsert, ...inventoryStatements, d1.prepare("DELETE FROM module_inventory_guards")]);
 
     const record = await d1.prepare("SELECT * FROM module_records WHERE id = ?").bind(id).first();
     return Response.json({ record }, { status: 201 });
@@ -262,6 +376,8 @@ async function resetModuleRecords(suppliedKey: string | null) {
 
     const d1 = await ensureSchema();
     const before = await d1.prepare("SELECT COUNT(*) AS count FROM module_records").first<{ count: number }>();
+    const linked = await d1.prepare("SELECT COUNT(*) as total FROM inventory_movements WHERE reference_no IN (SELECT id FROM module_records)").first<{total:number}>();
+    if (Number(linked?.total)) return Response.json({error:"رکورد ماژول به گردش انبار متصل است؛ پاک‌سازی مستقیم مجاز نیست."}, {status:409});
     await d1.prepare("DELETE FROM module_records").run();
 
     return Response.json({ deletedCount: Number(before?.count ?? 0) });

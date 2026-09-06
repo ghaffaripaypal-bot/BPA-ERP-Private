@@ -10,12 +10,18 @@ const url = source => "data:text/javascript;base64," + Buffer.from(source).toStr
 const compile = source => ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
 let database;
 let allowed = true;
+let beforeModuleBatch = null;
 const user = { id: "TEST-USER", displayName: "Test only", roleTitle: "سرپرست تولید QC" };
 function d1() {
   return {
     prepare(sql) {
+      // Reproduce the deployed D1 compound SELECT ceiling for the LOT query.
+      if (sql.includes("as lastDate") && (sql.match(/UNION ALL/g) || []).length > 2) {
+        throw new Error("too many terms in compound SELECT");
+      }
       let args = [];
       return {
+        sql,
         bind(...values) { args = values; return this; },
         async all() { return { results: database.prepare(sql).all(...args) }; },
         async first() { return database.prepare(sql).get(...args) || null; },
@@ -23,6 +29,7 @@ function d1() {
       };
     },
     async batch(statements) {
+      if (beforeModuleBatch && statements.some(statement => statement.sql.includes("INSERT INTO module_records"))) { const hook = beforeModuleBatch; beforeModuleBatch = null; hook(); }
       database.exec("BEGIN");
       try { const results = []; for (const statement of statements) results.push(await statement.run()); database.exec("COMMIT"); return results; }
       catch (error) { database.exec("ROLLBACK"); throw error; }
@@ -176,4 +183,34 @@ test("QC API needs exact product identity and persists a verified module-record 
     database.prepare("UPDATE qc_templates SET erp_ready = 0 WHERE id = 'QC-TEST'").run();
     assert.equal((await post(handler, input)).status, 400);
   } finally { database.close(); }
+});
+
+
+test("Stapler module consumption is atomic, idempotent and rejects raced stock", async () => {
+  await setup();
+  try {
+    database.prepare("INSERT INTO products (id,code,name,family,variant) VALUES ('P-STP','STP-60P','استپلر 60P','استپلر','60P')").run();
+    database.prepare("INSERT INTO warehouses (id,code,name,warehouse_type) VALUES ('W-CLEAN','WH-CLEAN','Clean','cleanroom'),('W-ASSEMBLY','WH-ASSEMBLY','Assembly','assembly')").run();
+    for (const [code, name, quantity] of [["LEFT","پوشر AZ چپ",300],["CART","کارتریج استپلر 60P",20],["RIGHT","پوشر AZ راست",300]]) {
+      database.prepare("INSERT INTO inventory_catalog (id,code,name,base_unit) VALUES (?,?,?,'عدد')").run(code,code,name);
+      database.prepare("INSERT INTO inventory_items (id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES (?,'W-CLEAN',?,?,'عدد',?)").run(code,code,name,quantity);
+    }
+    const handler = await route("module-records");
+    const body = {...payload(), requestKey:"test-stapler-request-0001", productName:"استپلر 60P",moduleName:"ربات پوشر",totalCount:10,healthyCount:9,repairPendingCount:1,returnedCount:0,previousModuleReturnDetails:[],wasteRows:[]};
+    const first = await post(handler,body);
+    assert.equal(first.status,201,await first.clone().text());
+    assert.equal(database.prepare("SELECT current_qty q FROM inventory_items WHERE id='LEFT'").get().q,150);
+    assert.equal(database.prepare("SELECT current_qty q FROM inventory_items WHERE warehouse_id='W-ASSEMBLY'").get().q,9);
+    const replay = await post(handler,body);
+    assert.equal(replay.status,200,await replay.clone().text());
+    assert.equal(database.prepare("SELECT count(*) n FROM module_records").get().n,1);
+    assert.equal((await post(handler,{...body,totalCount:11,healthyCount:10})).status,409);
+    beforeModuleBatch = () => database.prepare("UPDATE inventory_items SET current_qty=0 WHERE id='RIGHT'").run();
+    const raced = await post(handler,{...body,requestKey:"test-stapler-request-0002"});
+    assert.equal(raced.status,500);
+    assert.equal(database.prepare("SELECT current_qty q FROM inventory_items WHERE id='LEFT'").get().q,150);
+    assert.equal(database.prepare("SELECT count(*) n FROM module_records").get().n,1);
+    assert.equal(database.prepare("SELECT count(*) n FROM inventory_items WHERE warehouse_id='W-ASSEMBLY'").get().n,1);
+    assert.equal(database.prepare("SELECT count(*) n FROM module_inventory_guards").get().n,0);
+  } finally {beforeModuleBatch=null; database.close();}
 });

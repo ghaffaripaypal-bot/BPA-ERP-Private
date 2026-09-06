@@ -7301,3 +7301,22 @@ button:disabled {
   body:has(.cleanroom-request-print) .cleanroom-request-print .no-print,
   body:has(.cleanroom-request-print) .cleanroom-request-print .no-print * { display: none !important; }
 }
+
+/* Audit 0.19.45: actions stay after fields, never over the notes input. */
+@media (max-width: 760px) {
+  .content form .form-actions {
+    position: static !important;
+    bottom: auto !important;
+    margin-top: 18px;
+    clear: both;
+    grid-column: 1 / -1;
+  }
+  .purchase-item-name { grid-column: 1 / -1; }
+  .content form label { min-width: 0; }
+}
+
+@media (max-width: 640px) {
+  .defect-row.detailed { display: grid; grid-template-columns: minmax(0, 1fr) minmax(80px, .45fr); gap: 10px; }
+  .defect-row.detailed input[placeholder], .defect-row.detailed button:last-child { grid-column: 1 / -1; }
+  .defect-row.detailed input, .defect-row.detailed select { min-width: 0; width: 100%; min-height: 44px; }
+}

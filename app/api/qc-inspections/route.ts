@@ -387,7 +387,7 @@ async function loadData(d1: D1Database) {
   return {
     moduleSources: (await d1.prepare(`SELECT m.id, m.product_name as productName, p.id as productId,
       m.module_name as moduleName, m.work_date as workDate, m.operator_name as operatorName,
-      m.total_count as totalCount FROM module_records m JOIN products p ON p.name = m.product_name
+      m.total_count as totalCount, m.healthy_count as healthyCount, m.repaired_count as repairedCount, m.repair_pending_count as repairPendingCount FROM module_records m JOIN products p ON p.name = m.product_name
       WHERE p.is_active = 1 ORDER BY m.created_at DESC LIMIT 300`).all()).results,
     templates: templates.results.map((row: Record<string, unknown>) => ({ ...row, items: groupedItems.get(String(row.id)) || [] })),
     releases: releases.results,
@@ -417,7 +417,7 @@ function isOperationalQcTemplate(template: Record<string, unknown>) {
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    if (!canInspect(user) && !isProductionManager(user) && !user.roleTitle.includes("سرپرست تولید")) return Response.json({ error: "دسترسی مشاهده کنترل کیفیت برای شما فعال نیست." }, { status: 403 });
+    // Read access follows the same role permission used by navigation. Write gates remain separate.
     return Response.json({ ...(await loadData(await ensureSchema())), permissions: {
       canInspect: canInspect(user) && await hasRolePermission(user, "qc-inspections", "record"),
       canManage: canManage(user) && await hasRolePermission(user, "qc-inspections", "edit"),

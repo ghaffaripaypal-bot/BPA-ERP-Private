@@ -162,7 +162,9 @@ export async function GET(request: Request) {
     const history = visibleIds.length ? await d1.prepare(`SELECT id, purchase_request_id as purchaseRequestId, request_no as requestNo, action, comment,
       before_data as beforeData, after_data as afterData, created_by_name as createdByName, created_at as createdAt
       FROM purchase_request_history WHERE purchase_request_id IN (${visibleIds.map(() => "?").join(",")}) ORDER BY created_at ASC, id ASC LIMIT 300`).bind(...visibleIds).all() : { results: [] };
-    return Response.json({ requests: requests.results, history: history.results });
+    // Purchase destination metadata only; does not grant inventory access.
+    const destinations = await d1.prepare("SELECT id, code, name, is_active as isActive FROM warehouses WHERE is_active = 1 ORDER BY name").all();
+    return Response.json({ requests: requests.results, history: history.results, destinations: destinations.results });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json({ error: error instanceof Error ? error.message : "دریافت درخواست‌های خرید انجام نشد." }, { status: 500 });

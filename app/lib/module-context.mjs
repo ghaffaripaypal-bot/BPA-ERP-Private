@@ -1,3 +1,4 @@
+import { STAPLER_STAGES } from "./stapler-pilot.mjs";
 export function normalizeModuleText(value = "") {
   return String(value).replace(/[۰-۹]/g, d => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
     .replace(/ي/g, "ی").replace(/ك/g, "ک").replace(/[\u200c\s]+/g, " ").trim();
@@ -14,6 +15,10 @@ export function belongsToModule(section, moduleName) {
 // A BOM is a dependency graph, not a sequential routing. Do not derive
 // predecessors from module numbers or array order.
 export function buildModuleContext(sourceModules = [], productLines = []) {
+  if (sourceModules.some(row => row.family === "stapler")) {
+    return STAPLER_STAGES.map(stage => ({ family: "stapler", moduleNo: String(stage.order / 10), label: stage.name,
+      title: stage.name, parts: [...new Set(stage.inputs.map(input => input.name))] }));
+  }
   const modules = sourceModules.map(row => ({ ...row, parts: [...row.parts] }));
   for (const section of new Set(productLines.map(row => row.section).filter(Boolean))) {
     if (/^(مواد اولیه|موارد مصرفی|مصرفی|پلیمر|تزریق)$/.test(normalizeModuleText(section))) continue;

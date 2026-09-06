@@ -45,7 +45,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.44"
+const APP_VERSION = "0.19.45"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -3638,6 +3638,7 @@ export function Login({
 
 function Dashboard({
   setView,
+  allowedViews,
   records,
   plans,
   inventoryItems,
@@ -3649,6 +3650,7 @@ function Dashboard({
   canOpenExecution,
 }: {
   setView: (view: View) => void;
+  allowedViews: Set<View>;
   records: ModuleRecord[];
   plans: ProductionPlanRecord[];
   inventoryItems: InventoryItem[];
@@ -3750,6 +3752,19 @@ function Dashboard({
       view: "reports",
       tone: "green",
     });
+  const availableTasks = roleTasks.filter(task => allowedViews.has(task.view));
+  if (!canOpenPlan && !canOpenExecution && !canRecordModule) {
+    const shortcuts: Array<{view: View; title: string; description: string}> = [
+      {view: "purchase", title: "درخواست و پیگیری خرید", description: "درخواست جدید، وضعیت خرید و رسید انبار"},
+      {view: "warehouse", title: "موجودی و گردش انبار", description: "موجودی قابل مشاهده و عملیات مجاز انبار"},
+      {view: "qc-inspections", title: "کنترل کیفیت", description: "بازرسی‌ها و سوابق کنترل کیفیت"},
+      {view: "sterile-dispatch", title: "خروج برای استریل", description: "پیگیری حواله‌های خروج کارخانه"},
+      {view: "payroll", title: "پرسنل و حضور", description: "حضور، مرخصی و کارپوشه پرسنل"},
+      {view: "chat", title: "گفت‌وگوی سازمانی", description: "پیام‌ها و هماهنگی‌های کاری"},
+    ].filter(item => allowedViews.has(item.view as View)) as Array<{view: View; title: string; description: string}>;
+    return <><section className="welcome-row"><div><p className="eyebrow">کارپوشه امروز</p><h1>کارهای من</h1><p>مسیرهای کاری در دسترس شما</p></div></section>
+      <div className="action-summary">{shortcuts.map(item => <article className="panel" key={item.view}><h3>{item.title}</h3><p>{item.description}</p><button type="button" onClick={() => setView(item.view)}>بازکردن {item.title}</button></article>)}</div></>;
+  }
   return (
     <>
       <section className="welcome-row">
@@ -4022,7 +4037,7 @@ function Dashboard({
                 <span className="activity-icon wait">…</span>
                 <div>
                   <b>هنوز ثبت امروز نداریم</b>
-                  <small>اولین فرم ماژول را ثبت کنید.</small>
+                  <small>{canRecordModule ? "اولین فرم ماژول را ثبت کنید." : "هنوز ثبت قابل مشاهده‌ای برای امروز وجود ندارد."}</small>
                 </div>
                 <strong>باز</strong>
               </li>
@@ -4146,6 +4161,7 @@ export function ModuleForm({
   ]);
   const [wasteRows, setWasteRows] = useState<Array<{ part: string; count: number; reason: string; detail: string }>>([]);
   const [savedId, setSavedId] = useState("");
+  const submissionKey = useRef<string>(crypto.randomUUID());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const accountedTotal = healthy + repairRequired;
@@ -4306,6 +4322,7 @@ export function ModuleForm({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          requestKey: submissionKey.current,
           workDate: form.get("workDate"),
           operatorUserId: personnel.find((person) => person.fullName === operatorName)?.id || currentUser.id,
           operatorName,
@@ -4340,6 +4357,7 @@ export function ModuleForm({
         error?: string;
       };
       if (!response.ok) throw new Error(data.error || "ثبت فرم انجام نشد.");
+      submissionKey.current = crypto.randomUUID();
       setSavedId(data.record?.id || "ثبت جدید");
       await onSaved();
       window.setTimeout(() => setSavedId(""), 4500);
@@ -5630,6 +5648,8 @@ function ProductionOrdersView({
   const matchingRevisions = revisions
     .filter((revision) => revision.productId === selectedProduct?.id)
     .sort((a, b) => b.revisionNo - a.revisionNo);
+  const allocatedCount = orders.filter(order => order.planId === selectedPlan?.id).reduce((sum, order) => sum + Number(order.targetCount || 0), 0);
+  const remainingCount = Math.max(0, Number(selectedPlan?.targetCount || 0) - allocatedCount);
   const canCreate =
     /مدیر تولید|برنامه.?ریزی/.test(currentUser.roleTitle) &&
     userCan(currentUser, "work-orders", "record");
@@ -5786,7 +5806,7 @@ function ProductionOrdersView({
                 </option>
                 {matchingRevisions.map((revision) => (
                   <option value={revision.id} key={revision.id}>
-                    {revision.bomName || `BOM ${revision.revisionNo}`}
+                    {revision.bomName || "BOM"} · نسخه {revision.revisionNo}
                   </option>
                 ))}
               </select>
@@ -5802,11 +5822,13 @@ function ProductionOrdersView({
               تعداد این ابلاغ
               <IntegerInput
                 id="production-order-target-count"
+                max={remainingCount}
                 name="targetCount"
                 min={1}
                 placeholder="مثلاً ۲٬۵۰۰"
                 required
               />
+              <small>ابلاغ‌شده: {formatNumber(allocatedCount)} · مانده قابل ابلاغ: {formatNumber(remainingCount)}</small>
             </label>
             <label>
               مجری تولید
@@ -7503,7 +7525,7 @@ function LegacyBomView({
     for (const revision of productRevisions) {
       const option = document.createElement("option");
       option.value = revision.id;
-      option.textContent = `${revision.bomName || `BOM ${revision.revisionNo}`} · نسخه ${revision.revisionNo}${revision.status === "active" ? " (فعال)" : ""}`;
+      option.textContent = `${revision.bomName || "BOM"} · نسخه {revision.revisionNo} · نسخه ${revision.revisionNo}${revision.status === "active" ? " (فعال)" : ""}`;
       option.selected = revision.id === activeRevision?.id;
       selector.append(option);
     }
@@ -8439,7 +8461,7 @@ function BomView({
                   >
                     {productRevisions.map((revision) => (
                       <option key={revision.id} value={revision.id}>
-                        {revision.bomName || `BOM ${revision.revisionNo}`} ·
+                        {revision.bomName || "BOM"} · نسخه {revision.revisionNo} ·
                         نسخه {formatNumber(revision.revisionNo)}
                         {revision.status === "active" ? " (فعال)" : ""}
                       </option>
@@ -11539,8 +11561,7 @@ function WarehouseView({
   const [accessLevel, setAccessLevel] = useState("view");
 
   useEffect(() => {
-    if (!selectedWarehouseId && activeWarehouses.length)
-      setSelectedWarehouseId(activeWarehouses[0].id);
+
     if (!warehouseIdForImport && activeWarehouses.length)
       setWarehouseIdForImport(activeWarehouses[0].id);
     if (!accessWarehouseId && activeWarehouses.length)
@@ -12626,7 +12647,8 @@ function WarehouseView({
                     setWarehouseIdForImport(event.target.value)
                   }
                 >
-                  {activeWarehouses.map((warehouse) => (
+                  <option value="">انتخاب انبار</option>
+                {activeWarehouses.map((warehouse) => (
                     <option key={warehouse.id} value={warehouse.id}>
                       {warehouse.name}
                     </option>
@@ -13092,6 +13114,7 @@ function WarehouseView({
               <select
                 name="warehouseId"
                 value={selectedWarehouseId}
+                required
                 onChange={(event) => setSelectedWarehouseId(event.target.value)}
               >
                 {activeWarehouses.map((warehouse) => (
@@ -13145,8 +13168,9 @@ function WarehouseView({
                         value={centralItemPickerQuery}
                         onChange={(event) => setCentralItemPickerQuery(event.target.value)}
                       />
+                      <small>حداکثر ۶۰ نتیجه نمایش داده می‌شود؛ برای یافتن سریع‌تر، کد یا نام را جست‌وجو کنید.</small>
                       <div className="central-item-picker-results" role="listbox">
-                        {visibleCentralItems.length ? visibleCentralItems.map((item) => (
+                        {visibleCentralItems.length ? visibleCentralItems.slice(0, 60).map((item) => (
                           <button
                             key={item.id}
                             type="button"
@@ -13560,7 +13584,7 @@ function WarehouseView({
                   >
                     {items.length
                       ? "موردی مطابق جست‌وجو پیدا نشد."
-                      : "هنوز موجودی ثبت نشده است. خانم قوام‌زاده می‌تواند فایل Excel موجودی اولیه را وارد کند."}
+                      : "موجودی قابل مشاهده‌ای برای این حساب دریافت نشده است؛ محدوده دسترسی انبار را بررسی کنید."}
                   </td>
                 </tr>
               )}
@@ -13770,7 +13794,7 @@ export function QcInspectionsView({
   const [releases, setReleases] = useState<QualityRelease[]>([]);
   const [inspections, setInspections] = useState<QcInspection[]>([]);
   const [incomingItems, setIncomingItems] = useState<string[]>([]);
-  const [moduleSources, setModuleSources] = useState<Array<{ id: string; productId: string; productName: string; moduleName: string; workDate: string; operatorName: string; totalCount: number }>>([]);
+  const [moduleSources, setModuleSources] = useState<Array<{ id: string; productId: string; productName: string; moduleName: string; workDate: string; operatorName: string; totalCount: number; healthyCount: number; repairedCount: number; repairPendingCount: number }>>([]);
   const [sourceModuleRecordId, setSourceModuleRecordId] = useState("");
   const [personnel, setPersonnel] = useState<ProductionPersonnel[]>([]);
   const [sourceOperatorPersonnelId, setSourceOperatorPersonnelId] = useState("");
@@ -13828,6 +13852,7 @@ export function QcInspectionsView({
     void load();
   }, [load]);
 
+  const selectedModuleSource = moduleSources.find(row => row.id === sourceModuleRecordId);
   const selectedRelease = releases.find((release) => release.id === releaseId);
   const visibleSourceOperators = personnel.filter((person) => {
     const query = sourceOperatorSearch.trim().toLocaleLowerCase("fa");
@@ -14358,6 +14383,7 @@ export function QcInspectionsView({
       </div>
       {permissions.canInspect && (
         <form
+          key={`${mode}:${qcProductId}:${qcModule}:${templateId}`}
           className="panel warehouse-form qc-form"
           onSubmit={submitInspection}
         >
@@ -14684,11 +14710,18 @@ export function QcInspectionsView({
                   />
                 </label>
                 {independentStage === "in_process" && <label>رکورد تولید ماژول مرتبط
-                  <select value={sourceModuleRecordId} onChange={event => setSourceModuleRecordId(event.currentTarget.value)}>
+                  <select value={sourceModuleRecordId} onChange={event => {
+                    const id = event.currentTarget.value;
+                    setSourceModuleRecordId(id);
+                    const source = moduleSources.find(row => row.id === id);
+                    setSourceOperatorSearch("");
+                    const matches = personnel.filter(person => person.fullName === source?.operatorName);
+                    setSourceOperatorPersonnelId(matches.length === 1 ? matches[0].id : "");
+                  }}>
                     <option value="">کنترل مستقل بدون اتصال به رکورد ماژول</option>
                     {moduleSources.filter(row => row.productId === qcProductId && row.moduleName === qcModule).map(row => <option key={row.id} value={row.id}>{row.id} · {row.workDate} · {row.operatorName} · {formatNumber(row.totalCount)}</option>)}
                   </select>
-                  <small>شناسه رکورد همراه نتیجه QC ذخیره می‌شود؛ این ثبت جایگزین آزادسازی بچ نیست.</small>
+                  <small>{selectedModuleSource && `اپراتور: ${selectedModuleSource.operatorName} · کل: ${formatNumber(selectedModuleSource.totalCount)} · سالم: ${formatNumber(selectedModuleSource.healthyCount)} · تعمیری: ${formatNumber(selectedModuleSource.repairPendingCount)} · اصلاح‌شده: ${formatNumber(selectedModuleSource.repairedCount)} — `}شناسه رکورد همراه نتیجه QC ذخیره می‌شود؛ این ثبت جایگزین آزادسازی بچ نیست.</small>
                 </label>}
                 <label>
                   دستگاه / قالب
@@ -14775,13 +14808,13 @@ export function QcInspectionsView({
               تعداد دریافتی
               <input
                 key={
-                  selectedRelease?.id || incomingProductName || "incoming-qty"
+                  selectedModuleSource?.id || selectedRelease?.id || incomingProductName || "incoming-qty"
                 }
                 name="receivedQty"
                 type="number"
                 min="0"
                 step="0.001"
-                defaultValue={selectedRelease?.quantity || ""}
+                defaultValue={selectedModuleSource?.totalCount ?? selectedRelease?.quantity ?? ""}
                 required
               />
             </label>
@@ -14836,6 +14869,7 @@ export function QcInspectionsView({
               </span>
             </label>
           )}
+          {!selectedTemplate && <p className="form-error" role="status">قالب کنترل تأییدشده برای این انتخاب در دسترس نیست. محصول و ماژول را بررسی کنید؛ مسئول QC باید قالب معتبر را تعریف یا فعال کند. ثبت تا آن زمان بسته است.</p>}
           {selectedTemplate && (
             <div className="responsive-table qc-checklist">
               <table>
@@ -15265,7 +15299,7 @@ export function QcInspectionsView({
               ) : (
                 <tr>
                   <td colSpan={9} className="empty-cell">
-                    هنوز بازرسی تخصصی ثبت نشده است.
+                    {error ? "اطلاعات بازرسی دریافت نشد؛ پیام خطا را بررسی کنید." : "هنوز بازرسی تخصصی ثبت نشده است."}
                   </td>
                 </tr>
               )}
@@ -16397,6 +16431,7 @@ function PurchaseView({
   const openNewRequest = () => {
     setError("");
     setMessage("");
+    setDetailRequest(null);
     setShowForm(true);
     requestAnimationFrame(() =>
       document
@@ -16862,10 +16897,12 @@ function PurchaseView({
         type="number"
         min="0.001"
         step="0.001"
+        aria-label="مقدار کالا"
         placeholder="مقدار"
         required
       />
       <select
+        aria-label="واحد کالا"
         value={row.unit}
         onChange={(e) =>
           update((all) =>
@@ -16880,6 +16917,7 @@ function PurchaseView({
         ))}
       </select>
       <select
+        aria-label="انبار مقصد کالا"
         value={row.warehouseId}
         onChange={(e) =>
           update((all) =>
@@ -19848,7 +19886,7 @@ function ProductionDossierView({
       label: "BOM",
       done: Boolean(revision),
       detail: revision
-        ? `${revision.bomName || `BOM ${revision.revisionNo}`} · نسخه ${revision.revisionNo}`
+        ? `${revision.bomName || "BOM"} · نسخه {revision.revisionNo} · نسخه ${revision.revisionNo}`
         : "BOM متصل نیست",
       target: "bom" as View,
       action: "مشاهده BOM",
@@ -20599,7 +20637,7 @@ export function LotTraceabilityView() {
           {recentLots
             .slice(0, 6)
             .map((row) => row.lot)
-            .join("، ") || "هنوز Lot ثبت نشده است."}
+            .join("، ") || (loading ? "در حال دریافت…" : error ? "دریافت فهرست Lot ناموفق بود." : "هنوز Lot ثبت نشده است.")}
         </small>
       </form>
       {error && <div className="form-error">{error}</div>}
@@ -25460,7 +25498,7 @@ function PayrollView({
             <div className="fields four">
               <label>
                 پرسنل
-                <select name="personnelId" required>
+                <select name="personnelId" data-searchable-select="true" required>
                   <option value="">انتخاب پرسنل</option>
                   {personnel
                     .filter((person) => Boolean(person.isActive))
@@ -25600,7 +25638,7 @@ function PayrollView({
             <div className="fields four">
               <label>
                 پرسنل
-                <select name="personnelId" required>
+                <select name="personnelId" data-searchable-select="true" required>
                   <option value="">انتخاب پرسنل</option>
                   {personnel.filter((person) => Boolean(person.isActive)).map((person) => (
                     <option value={person.id} key={person.id}>{person.fullName} · {person.personnelNo}</option>
@@ -27194,6 +27232,7 @@ export default function Home() {
   );
   const [records, setRecords] = useState<ModuleRecord[]>([]);
   const [recordsLoading, setRecordsLoading] = useState(false);
+  const [recordsLoadError, setRecordsLoadError] = useState("");
   const [plans, setPlans] = useState<ProductionPlanRecord[]>([]);
   const [productionOrders, setProductionOrders] = useState<ProductionOrder[]>(
     [],
@@ -27213,6 +27252,7 @@ export default function Home() {
     ProductionCriteriaTemplate[]
   >([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [warehouseLoadError, setWarehouseLoadError] = useState("");
   const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
   const [inventoryCatalogItems, setInventoryCatalogItems] = useState<
     InventoryCatalogItem[]
@@ -27223,6 +27263,7 @@ export default function Home() {
   const [purchaseRequests, setPurchaseRequests] = useState<PurchaseRequest[]>(
     [],
   );
+  const [purchaseDestinations, setPurchaseDestinations] = useState<Warehouse[]>([]);
   const [purchaseHistory, setPurchaseHistory] = useState<PurchaseHistory[]>([]);
   const [purchaseLoading, setPurchaseLoading] = useState(true);
   const [purchaseLoadError, setPurchaseLoadError] = useState("");
@@ -27328,13 +27369,15 @@ export default function Home() {
 
   const refreshRecords = useCallback(async () => {
     setRecordsLoading(true);
+    setRecordsLoadError("");
     try {
       const response = await fetch("/api/module-records", {
         cache: "no-store",
       });
-      const data = (await response.json()) as { records?: ModuleRecord[] };
-      if (response.ok) setRecords(data.records ?? []);
-    } finally {
+      const data = (await response.json()) as { records?: ModuleRecord[]; error?: string };
+      if (!response.ok) throw new Error(data.error || "دریافت آمار ماژول انجام نشد.");
+      setRecords(data.records ?? []);
+    } catch (error) { setRecordsLoadError(error instanceof Error ? error.message : "دریافت آمار ماژول انجام نشد."); } finally {
       setRecordsLoading(false);
     }
   }, []);
@@ -27408,6 +27451,8 @@ export default function Home() {
   }, []);
 
   const refreshWarehouses = useCallback(async () => {
+    setWarehouseLoadError("");
+    try {
     const response = await fetch("/api/warehouses", { cache: "no-store" });
     const data = (await response.json()) as {
       warehouses?: Warehouse[];
@@ -27416,7 +27461,9 @@ export default function Home() {
       movements?: InventoryMovement[];
       accesses?: WarehouseAccess[];
       permissions?: WarehousePermissions;
+      error?: string;
     };
+    if (!response.ok) throw new Error(data.error || "دریافت اطلاعات انبار انجام نشد.");
     if (response.ok) {
       setWarehouses(data.warehouses ?? []);
       setInventoryItems(data.items ?? []);
@@ -27427,6 +27474,7 @@ export default function Home() {
       );
       setWarehouseAccesses(data.accesses ?? []);
     }
+    } catch (error) { setWarehouseLoadError(error instanceof Error ? error.message : "ارتباط با انبار برقرار نشد."); }
   }, []);
 
   const refreshCatalog = useCallback(async () => {
@@ -27463,11 +27511,13 @@ export default function Home() {
     const data = (await response.json()) as {
       requests?: PurchaseRequest[];
       history?: PurchaseHistory[];
+      destinations?: Warehouse[];
       error?: string;
     };
     if (!response.ok) throw new Error(data.error || "دریافت درخواست‌های خرید انجام نشد.");
       setPurchaseRequests(data.requests ?? []);
       setPurchaseHistory(data.history ?? []);
+      setPurchaseDestinations(data.destinations ?? []);
     } catch (error) {
       setPurchaseLoadError(error instanceof Error ? error.message : "دریافت درخواست‌های خرید انجام نشد.");
     } finally {
@@ -27557,6 +27607,7 @@ export default function Home() {
   useEffect(() => {
     if (!loggedIn || !currentUser || currentUser.mustChangePin) return;
     const deferred = window.setTimeout(() => {
+      if (["dashboard", "module", "reports", "performance"].includes(view) && userVisibleViews(currentUser).has("module")) void refreshRecords();
       if (
         [
           "dashboard",
@@ -27605,6 +27656,7 @@ export default function Home() {
   }, [
     currentUser,
     loggedIn,
+    refreshRecords,
     refreshCatalog,
     refreshCleanroomRequests,
     refreshInjectionWeeklyPlans,
@@ -27932,7 +27984,8 @@ export default function Home() {
     { id: "define", label: "تعریف انبارها" },
     { id: "import", label: "ورود اولیه Excel" },
     { id: "access", label: "دسترسی انبارها" },
-  ];
+  ].filter(tab => ["in", "out", "return"].includes(tab.id) ? warehousePermissions.canMove
+    : ["define", "import", "access", "catalog"].includes(tab.id) ? warehousePermissions.canManage : true);
   const purchaseTabs = [
     { id: "requests", label: "درخواست‌ها" },
     { id: "new", label: "درخواست جدید" },
@@ -27942,6 +27995,7 @@ export default function Home() {
   const content = {
     dashboard: (
       <Dashboard
+        allowedViews={allowedViews}
         setView={navigateTo}
         records={records}
         plans={plans}
@@ -27993,6 +28047,9 @@ export default function Home() {
       />
     ),
     module: (
+      <>
+      {recordsLoadError && <div className="form-error" role="alert">{recordsLoadError}<button type="button" onClick={() => void refreshRecords()}>تلاش دوباره</button></div>}
+      {recordsLoading && <p role="status">در حال دریافت سوابق ماژول…</p>}
       <ModuleForm
         onSaved={refreshRecords}
         records={records}
@@ -28002,6 +28059,7 @@ export default function Home() {
         bomLines={bomLines}
         canRecord={canRecordModule}
       />
+      </>
     ),
     plan: (
       <ProductionPlan
@@ -28105,6 +28163,7 @@ export default function Home() {
     ),
     warehouse: (
       <div className={`warehouse-workspace warehouse-mode-${warehouseSection}`}>
+        {warehouseLoadError && <div className="form-error" role="alert">{warehouseLoadError}<button type="button" onClick={() => void refreshWarehouses()}>تلاش دوباره</button></div>}
         <WorkspaceSubnav
           label="بخش‌های انبار"
           items={warehouseTabs}
@@ -28229,7 +28288,7 @@ export default function Home() {
           onRetry={() => void refreshPurchaseRequests()}
           initialShowForm={purchaseSection === "new"}
           currentUser={currentUser}
-          warehouses={warehouses}
+          warehouses={purchaseDestinations}
           requests={purchaseRequests}
           history={purchaseHistory}
           onChanged={async () => {

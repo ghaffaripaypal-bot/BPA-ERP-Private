@@ -14,15 +14,27 @@ export async function GET(request: Request) {
     const d1 = getD1();
     const url = new URL(request.url);
     const requestedLot = String(url.searchParams.get("lot") || "").trim();
-    const recent = await d1.prepare(`SELECT lot, MAX(lastDate) as lastDate FROM (
-      SELECT lot_number as lot, created_at as lastDate FROM quality_releases WHERE lot_number <> ''
-      UNION ALL SELECT final_lot as lot, created_at as lastDate FROM packaging_batches WHERE final_lot <> ''
-      UNION ALL SELECT lot_number as lot, created_at as lastDate FROM sterile_dispatches WHERE lot_number <> ''
-      UNION ALL SELECT lot_number as lot, created_at as lastDate FROM production_plans WHERE lot_number <> ''
-      UNION ALL SELECT lot_number as lot, created_at as lastDate FROM production_orders WHERE lot_number <> ''
-      UNION ALL SELECT lot_number as lot, created_at as lastDate FROM inventory_movements WHERE lot_number <> ''
-      UNION ALL SELECT lot_number as lot, inspected_at as lastDate FROM qc_inspections WHERE lot_number <> ''
-    ) GROUP BY lot ORDER BY lastDate DESC LIMIT 40`).all<{ lot: string; lastDate: string }>();
+    // D1 limits compound SELECT terms; aggregate each source independently.
+    const sources = [
+      ["quality_releases", "lot_number", "created_at"],
+      ["packaging_batches", "final_lot", "created_at"],
+      ["sterile_dispatches", "lot_number", "created_at"],
+      ["production_plans", "lot_number", "created_at"],
+      ["production_orders", "lot_number", "created_at"],
+      ["inventory_movements", "lot_number", "created_at"],
+      ["qc_inspections", "lot_number", "inspected_at"],
+    ];
+    const latest = new Map<string, string>();
+    for (const [table, column, date] of sources) {
+      const rows = await d1.prepare(`SELECT ${column} as lot, MAX(${date}) as lastDate FROM ${table}
+        WHERE ${column} <> '' GROUP BY ${column} ORDER BY lastDate DESC, lot ASC LIMIT 40`)
+        .all<{ lot: string; lastDate: string }>();
+      for (const row of rows.results) {
+        if (!latest.has(row.lot) || row.lastDate > latest.get(row.lot)!) latest.set(row.lot, row.lastDate);
+      }
+    }
+    const recent = { results: [...latest].map(([lot, lastDate]) => ({ lot, lastDate }))
+      .sort((a, b) => b.lastDate.localeCompare(a.lastDate) || a.lot.localeCompare(b.lot)).slice(0, 40) };
     if (!requestedLot) return Response.json({ recentLots: recent.results, trace: null });
 
     const directlyRelated = await d1.prepare(`SELECT id, batch_no as batchNo, source_workflow_record_id as sourceWorkflowRecordId,
