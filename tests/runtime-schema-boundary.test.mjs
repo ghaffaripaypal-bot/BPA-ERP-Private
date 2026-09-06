@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const routes = [
+  "../app/api/qc-inspections/route.ts",
   "../app/api/notifications/route.ts",
   "../app/api/production-plans/route.ts",
   "../app/api/production-orders/route.ts",

@@ -1,4 +1,5 @@
 "use client";
+import { definitionRequest } from "./lib/qc-definition-request.mjs";
 import { displayDigits, reportFilterSummary } from "./lib/display-format.mjs";
 import { STAPLER_STAGES } from "./lib/stapler-pilot.mjs";
 import { roleAllowsView } from "./lib/role-policy.mjs";
@@ -48,7 +49,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.48"
+const APP_VERSION = "0.19.49"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -1235,6 +1236,9 @@ type QcTemplateItem = {
   isRequired: number | boolean;
 };
 type QcTemplate = {
+  isLocked?: number | boolean;
+  sourceTemplateId?: string;
+  sourceReference?: string;
   id: string;
   name: string;
   stage: "incoming" | "injection" | "in_process" | "final";
@@ -13872,6 +13876,8 @@ export function QcInspectionsView({
   const [permissions, setPermissions] = useState({
     canInspect: false,
     canManage: false,
+    canApprove: false,
+    requestScope: "",
   });
   const [mode, setMode] = useState<"release" | "incoming" | "independent">(
     "independent",
@@ -13904,7 +13910,7 @@ export function QcInspectionsView({
       incomingItems?: string[];
       moduleSources?: typeof moduleSources;
       personnel?: ProductionPersonnel[];
-      permissions?: { canInspect: boolean; canManage: boolean };
+      permissions?: { canInspect: boolean; canManage: boolean; canApprove: boolean; requestScope: string };
       error?: string;
     };
     if (!response.ok) {
@@ -13916,7 +13922,7 @@ export function QcInspectionsView({
     setIncomingItems(data.incomingItems || []);
     setModuleSources(data.moduleSources || []);
     setPersonnel(data.personnel || []);
-    setPermissions(data.permissions || { canInspect: false, canManage: false });
+    setPermissions(data.permissions || { canInspect: false, canManage: false, canApprove: false, requestScope: "" });
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "دریافت اطلاعات QC انجام نشد.");
     } finally { setLoading(false); }
@@ -14136,10 +14142,7 @@ export function QcInspectionsView({
     setError("");
     setSaving(true);
     try {
-    const response = await fetch("/api/qc-inspections", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const { response, data } = await definitionRequest({
         action: "create-template",
         productId: form.get("productId"),
         name: form.get("name"),
@@ -14147,14 +14150,7 @@ export function QcInspectionsView({
         productPattern: form.get("productPattern"),
         modulePattern: form.get("modulePattern"),
         sourceType: form.get("sourceType"),
-      }),
-    });
-    const data = (await response.json()) as {
-      error?: string;
-      templates?: QcTemplate[];
-      releases?: QualityRelease[];
-      inspections?: QcInspection[];
-    };
+      }, permissions.requestScope);
     if (!response.ok) {
       setError(data.error || "قالب ساخته نشد.");
       return;
@@ -14174,10 +14170,7 @@ export function QcInspectionsView({
     setError("");
     setSaving(true);
     try {
-    const response = await fetch("/api/qc-inspections", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const { response, data } = await definitionRequest({
         action: "add-template-item",
         templateId: form.get("templateId"),
         category: form.get("category"),
@@ -14189,14 +14182,7 @@ export function QcInspectionsView({
         unit: form.get("unit"),
         methodTool: form.get("methodTool"),
         checkFrequency: form.get("checkFrequency"),
-      }),
-    });
-    const data = (await response.json()) as {
-      error?: string;
-      templates?: QcTemplate[];
-      releases?: QualityRelease[];
-      inspections?: QcInspection[];
-    };
+      }, permissions.requestScope);
     if (!response.ok) {
       setError(data.error || "مشخصه اضافه نشد.");
       return;
@@ -14217,17 +14203,7 @@ export function QcInspectionsView({
     setMessage("");
     setSaving(true);
     try {
-    const response = await fetch("/api/qc-inspections", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const data = (await response.json()) as {
-      error?: string;
-      templates?: QcTemplate[];
-      releases?: QualityRelease[];
-      inspections?: QcInspection[];
-    };
+    const { response, data } = await definitionRequest(payload, permissions.requestScope);
     if (!response.ok) {
       setError(data.error || "تغییر قالب QC انجام نشد.");
       return;
@@ -14239,6 +14215,16 @@ export function QcInspectionsView({
     } catch (error) {
       setError(error instanceof Error ? error.message : "ارتباط برقرار نشد؛ فهرست قالب‌ها را تازه‌سازی کنید.");
     } finally { setSaving(false); }
+  };
+  const cloneTemplate = async (template: QcTemplate) => {
+    const values = await openDialog({ title: "ساخت نسخه جدید قالب", description: "مشخصه‌ها در یک پیش‌نویس مستقل کپی می‌شوند. نسخه قبلی و سوابق آن محفوظ می‌مانند.", confirmLabel: "ساخت پیش‌نویس",
+      fields: [{ name: "name", label: "نام و بازنگری نسخه جدید", value: `${template.name} — نسخه جدید`, required: true }] });
+    if (values) await manageQc({ action: "clone-template", templateId: template.id, name: values.name }, "نسخه جدید به‌صورت پیش‌نویس ساخته شد؛ مشخصه‌ها و سند مرجع را بازبینی کنید.");
+  };
+  const approveTemplate = async (template: QcTemplate) => {
+    const values = await openDialog({ title: "تأیید رسمی نسخه قالب", description: "فقط پس از تطبیق تمام مشخصه‌ها با سند مصوب تأیید کنید. بعد از تأیید، تغییرات به نسخه جدید نیاز دارد.", confirmLabel: "تأیید رسمی طبق سند",
+      fields: [{ name: "sourceReference", label: "شماره سند، بازنگری و محل دسترسی به سند مصوب", value: "", required: true }] });
+    if (values) await manageQc({ action: "approve-template", templateId: template.id, sourceReference: values.sourceReference }, "نسخه قالب طبق سند مرجع تأیید و قفل شد.");
   };
   const editTemplate = async (template: QcTemplate) => {
     const values = await openDialog({
@@ -15137,7 +15123,7 @@ export function QcInspectionsView({
                   قالب
                   <select name="templateId" required>
                     <option value="">انتخاب</option>
-                    {templates.map((template) => (
+                    {templates.filter(template => !template.isLocked).map((template) => (
                       <option value={template.id} key={template.id}>
                         {template.name}
                       </option>
@@ -15216,7 +15202,7 @@ export function QcInspectionsView({
                   </span>
                 </summary>
                 <p className="form-hint">{template.governanceStatus === "Official Controlled Current" ? "قالب رسمی" : "پیش‌نویس / نیازمند تأیید رسمی"} · محصول: {products.find(product => product.id === template.productId)?.name || "نگاشت دقیق تعیین نشده"} · {isOperationalQcTemplate(template) && template.items.length ? "آماده استفاده طبق محدوده تعریف‌شده" : "هنوز آماده ثبت عملیاتی نیست"}</p>
-                {template.governanceStatus !== "Official Controlled Current" && <form onSubmit={event => {
+                {!template.isLocked && <form onSubmit={event => {
                   event.preventDefault();
                   const form = new FormData(event.currentTarget);
                   void manageQc({ action: "save-template-mapping", templateId: template.id, productId: form.get("productId"), modulePattern: form.get("modulePattern") }, "نگاشت پیش‌نویس ذخیره شد؛ تأیید رسمی قالب همچنان لازم است.");
@@ -15229,10 +15215,16 @@ export function QcInspectionsView({
                   </div>
                   <button className="secondary" disabled={saving || catalogLoading || Boolean(catalogError)}>{saving ? "در حال ذخیره…" : "ذخیره نگاشت پیش‌نویس"}</button>
                 </form>}
+                {Boolean(template.isLocked) && <p className="form-hint">این نسخه رسمی یا دارای سابقه است؛ برای تغییر مشخصه‌ها «نسخه جدید» بسازید.</p>}
+                {template.sourceTemplateId && <p className="form-hint">نسخه مبنا: {templates.find(row => row.id === template.sourceTemplateId)?.name || template.sourceTemplateId}</p>}
+                {template.sourceReference && <p className="form-hint">سند تأیید: {template.sourceReference}</p>}
                 <div className="row-actions">
+                  <button type="button" className="secondary" disabled={saving} onClick={() => void cloneTemplate(template)}>ساخت نسخه جدید</button>
+                  {permissions.canApprove && !template.isLocked && template.governanceStatus === "Candidate" && <button type="button" className="secondary" disabled={saving || !template.isActive || !template.items.length || (template.stage === "in_process" && !template.productId)} onClick={() => void approveTemplate(template)}>تأیید طبق سند مرجع</button>}
                   <button
                     type="button"
                     className="row-edit"
+                    disabled={saving || Boolean(template.isLocked)}
                     onClick={() => void editTemplate(template)}
                   >
                     ویرایش قالب
@@ -15240,6 +15232,7 @@ export function QcInspectionsView({
                   <button
                     type="button"
                     className="secondary small-action"
+                    disabled={saving}
                     onClick={() => void toggleTemplate(template)}
                   >
                     {template.isActive ? "غیرفعال‌سازی" : "فعال‌سازی"}
@@ -15247,6 +15240,7 @@ export function QcInspectionsView({
                   <button
                     type="button"
                     className="row-delete"
+                    disabled={saving || Boolean(template.isLocked)}
                     onClick={() => void deleteTemplate(template)}
                   >
                     حذف امن
@@ -15283,6 +15277,7 @@ export function QcInspectionsView({
                               <button
                                 type="button"
                                 className="row-edit"
+                                disabled={saving || Boolean(template.isLocked)}
                                 onClick={() => void editCriterion(item)}
                               >
                                 ویرایش
@@ -15290,6 +15285,7 @@ export function QcInspectionsView({
                               <button
                                 type="button"
                                 className="row-delete"
+                                disabled={saving || Boolean(template.isLocked)}
                                 onClick={() => void deleteCriterion(item)}
                               >
                                 حذف

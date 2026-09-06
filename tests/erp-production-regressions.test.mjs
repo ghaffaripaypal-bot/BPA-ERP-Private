@@ -11,6 +11,9 @@ const compile = source => ts.transpileModule(source, { compilerOptions: { module
 let database;
 let allowed = true;
 let beforeModuleBatch = null;
+let beforeDefinitionBatch = null;
+let executedSql = [];
+let denyApprove = false;
 const user = { id: "TEST-USER", displayName: "Test only", roleTitle: "سرپرست تولید QC" };
 function d1() {
   return {
@@ -22,14 +25,15 @@ function d1() {
       let args = [];
       return {
         sql,
-        bind(...values) { args = values; return this; },
+        bind(...values) { if (values.length > 100) throw new Error("D1_TOO_MANY_PARAMETERS"); args = values; return this; },
         async all() { return { results: database.prepare(sql).all(...args) }; },
         async first() { return database.prepare(sql).get(...args) || null; },
-        async run() { const result = database.prepare(sql).run(...args); return { success: true, meta: { changes: result.changes } }; },
+        async run() { executedSql.push(sql); const result = database.prepare(sql).run(...args); return { success: true, meta: { changes: result.changes } }; },
       };
     },
     async batch(statements) {
       if (beforeModuleBatch && statements.some(statement => statement.sql.includes("INSERT INTO module_records"))) { const hook = beforeModuleBatch; beforeModuleBatch = null; hook(); }
+      if (beforeDefinitionBatch && statements.some(statement => statement.sql.includes("INSERT INTO qc_definition_requests"))) { const hook = beforeDefinitionBatch; beforeDefinitionBatch = null; await hook(); }
       database.exec("BEGIN");
       try { const results = []; for (const statement of statements) results.push(await statement.run()); database.exec("COMMIT"); return results; }
       catch (error) { database.exec("ROLLBACK"); throw error; }
@@ -37,15 +41,17 @@ function d1() {
   };
 }
 // Test-only DI for transpiled route modules. No production URLs or credentials.
-globalThis.__erpRegression = { d1, user, permission() { if (!allowed) throw new Error("ROLE_PERMISSION_DENIED"); } };
+globalThis.__erpRegression = { d1, user, permission(action) { if (!allowed || (denyApprove && action === "approve")) throw new Error("ROLE_PERMISSION_DENIED"); } };
 const authUrl = url(`export const requireSessionUser = async () => globalThis.__erpRegression.user;
-export const requireRolePermission = async () => globalThis.__erpRegression.permission();
+export const requireRolePermission = async (_user, _view, action) => globalThis.__erpRegression.permission(action);
 export const hasRolePermission = async () => { try { globalThis.__erpRegression.permission(); return true; } catch { return false; } };
 export const isProductionManager = () => false;`);
 async function route(name) {
   let source = await readFile(new URL(`app/api/${name}/route.ts`, root), "utf8");
   source = source.replaceAll('"../../../db"', JSON.stringify(url("export const getD1 = () => globalThis.__erpRegression.d1();")))
-    .replaceAll('"../../../db/auth"', JSON.stringify(authUrl))
+    .replaceAll('"../../../db/runtime-schema"', JSON.stringify(url("export const getRuntimeD1 = () => globalThis.__erpRegression.d1();")))
+    .replaceAll('"../../../db/qc-definitions"', JSON.stringify(url(compile(await readFile(new URL("db/qc-definitions.ts", root), "utf8")))))
+    .replaceAll('"../../../db/auth"' , JSON.stringify(authUrl))
     .replaceAll('"cloudflare:workers"', JSON.stringify(url("export const env = {};")))
     .replaceAll('"../../../db/audit"', JSON.stringify(url("export const writeAudit = async () => {};")))
     .replaceAll('"../../data/factory-source-data"', JSON.stringify(url(compile(await readFile(new URL("app/data/factory-source-data.ts", root), "utf8")))));
@@ -55,7 +61,7 @@ async function route(name) {
 }
 async function setup() {
   database = new DatabaseSync(":memory:");
-  allowed = true;
+  allowed = true; denyApprove = false; executedSql = [];
   for (const file of (await readdir(new URL("drizzle/", root))).filter(name => /^\d{4}_.+\.sql$/.test(name)).sort()) database.exec(await readFile(new URL(`drizzle/${file}`, root), "utf8"));
   database.prepare("INSERT INTO products (id,code,name,family,variant) VALUES (?,?,?,?,?)").run("P-CLIP", "TEST-CLIP", "هموکلیپس Large", "هموکلیپس", "Large");
   database.prepare("INSERT INTO bom_revisions (id,product_id,revision_no,status) VALUES (?,?,1,'active')").run("B-CLIP", "P-CLIP");
@@ -69,7 +75,107 @@ const payload = () => ({
   previousModuleReturnDetails: [{ part: "کارتریج Large", count: 2, reason: "شکستگی", detail: "لبه" }],
   wasteRows: [{ part: "چسب", count: 1, reason: "آلودگی", detail: "" }],
 });
-const post = (handler, payload) => handler.POST(new Request("http://test.invalid/api", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }));
+const post = (handler, payload) => handler.POST(new Request("http://test.invalid/api", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(String(payload.action).includes("template") ? { requestId: crypto.randomUUID() } : {}), ...payload }) }));
+
+test("QC GET never writes or recreates seed definitions", async () => {
+  await setup();
+  try {
+    const handler = await route("qc-inspections");
+    const before = database.prepare("SELECT COUNT(*) n FROM qc_templates").get().n;
+    executedSql = [];
+    for (let i = 0; i < 2; i++) assert.equal((await handler.GET(new Request("http://test.invalid"))).status, 200);
+    assert.deepEqual(executedSql, []);
+    assert.equal(database.prepare("SELECT COUNT(*) n FROM qc_templates").get().n, before);
+  } finally { database.close(); }
+});
+
+test("QC definitions replay lost responses, reject key reuse and roll back mutations with their audit", async () => {
+  await setup();
+  try {
+    const handler = await route("qc-inspections");
+    const body = { action: "create-template", requestId: crypto.randomUUID(), name: "DEDUPE TEST", stage: "in_process", productId: "P-CLIP" };
+    const first = await post(handler, body);
+    assert.equal(first.status, 201, await first.clone().text());
+    const id = (await first.json()).entityId;
+    assert.equal((await post(handler, body)).status, 200);
+    assert.equal((await post(handler, { ...body, name: "Different" })).status, 409);
+    assert.equal(database.prepare("SELECT COUNT(*) n FROM qc_templates WHERE name = 'DEDUPE TEST'").get().n, 1);
+    assert.equal(database.prepare("SELECT COUNT(*) n FROM audit_events WHERE entity_id = ?").get(id).n, 1);
+    const criterion = { action: "add-template-item", templateId: id, criterion: "TEST", specification: "TEST", requestId: crypto.randomUUID() };
+    database.exec("CREATE TRIGGER fail_test_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT, 'test audit failure'); END");
+    assert.equal((await post(handler, criterion)).status, 500);
+    assert.equal(database.prepare("SELECT COUNT(*) n FROM qc_template_items WHERE template_id = ?").get(id).n, 0);
+    assert.equal(database.prepare("SELECT COUNT(*) n FROM qc_definition_requests WHERE request_id = ?").get(criterion.requestId).n, 0);
+    database.exec("DROP TRIGGER fail_test_audit");
+    assert.equal((await post(handler, criterion)).status, 201);
+    assert.equal((await post(handler, criterion)).status, 200);
+    assert.equal(database.prepare("SELECT COUNT(*) n FROM qc_template_items WHERE template_id = ?").get(id).n, 1);
+    const concurrent = { ...body, name: "CONCURRENT TEST", requestId: crypto.randomUUID() };
+    beforeDefinitionBatch = async () => assert.equal((await post(handler, concurrent)).status, 201);
+    assert.equal((await post(handler, concurrent)).status, 200);
+    assert.equal(database.prepare("SELECT COUNT(*) n FROM qc_templates WHERE name = 'CONCURRENT TEST'").get().n, 1);
+  } finally { beforeDefinitionBatch = null; database.close(); }
+});
+
+test("QC official and used definitions are immutable; cloning creates a draft and approval needs permission and source", async () => {
+  await setup();
+  try {
+    const handler = await route("qc-inspections");
+    const created = await post(handler, { action: "create-template", name: "GOVERNANCE TEST", stage: "in_process", productId: "P-CLIP" });
+    const id = (await created.json()).entityId;
+    assert.equal((await post(handler, { action: "approve-template", templateId: id })).status, 400);
+    assert.equal((await post(handler, { action: "approve-template", templateId: id, sourceReference: "TEST" })).status, 400);
+    const added = await post(handler, { action: "add-template-item", templateId: id, criterion: "TEST", specification: "TEST" });
+    const itemId = (await added.json()).entityId;
+    denyApprove = true;
+    assert.equal((await post(handler, { action: "approve-template", templateId: id, sourceReference: "TEST" })).status, 403);
+    denyApprove = false;
+    const approved = await post(handler, { action: "approve-template", templateId: id, sourceReference: "TEST reference revision 1" });
+    assert.equal(approved.status, 201, await approved.clone().text());
+    for (const change of [
+      { action: "update-template", name: "Changed", stage: "final" }, { action: "save-template-mapping", productId: "P-CLIP", modulePattern: "*" },
+      { action: "add-template-item", criterion: "Changed" }, { action: "update-template-item", itemId, criterion: "Changed" },
+      { action: "delete-template-item", itemId }, { action: "delete-template" },
+    ]) assert.equal((await post(handler, { templateId: id, ...change })).status, 409, change.action);
+    assert.throws(() => database.prepare("UPDATE qc_template_items SET specification = 'Changed' WHERE id = ?").run(itemId), /QC_DEFINITION_LOCKED/);
+    assert.throws(() => database.prepare("UPDATE qc_templates SET governance_status = 'Candidate' WHERE id = ?").run(id), /QC_DEFINITION_LOCKED/);
+    assert.equal((await post(handler, { action: "set-template-active", templateId: id, isActive: false })).status, 201);
+    const cloned = await post(handler, { action: "clone-template", templateId: id, name: "GOVERNANCE TEST revision 2" });
+    const cloneId = (await cloned.json()).entityId;
+    const clone = database.prepare("SELECT * FROM qc_templates WHERE id = ?").get(cloneId);
+    assert.equal(clone.governance_status, "Candidate"); assert.equal(clone.erp_ready, 0);
+    const cloneItem = database.prepare("SELECT * FROM qc_template_items WHERE template_id = ?").get(cloneId);
+    assert.notEqual(cloneItem.id, itemId); assert.equal(cloneItem.specification, "TEST");
+    assert.equal((await post(handler, { action: "update-template-item", itemId: cloneItem.id, criterion: "Draft change", specification: "TEST" })).status, 201);
+    // A legacy candidate with history is also protected, even without official status.
+    database.prepare(`INSERT INTO qc_inspections (id,inspection_no,template_id,template_name,stage,product_name,result,inspected_by_user_id,inspected_by_name)
+      VALUES ('LEGACY-TEST','LEGACY-TEST',?,'TEST','in_process','TEST','pass','TEST','TEST')`).run(cloneId);
+    assert.equal((await post(handler, { action: "delete-template", templateId: cloneId })).status, 409);
+    assert.throws(() => database.prepare("DELETE FROM qc_template_items WHERE template_id = ?").run(cloneId), /QC_DEFINITION_LOCKED/);
+  } finally { denyApprove = false; database.close(); }
+});
+
+test("LOT traces over 100 linked module records without exceeding D1 bind limits or losing evidence", async () => {
+  await setup();
+  try {
+    await post(await route("module-records"), payload());
+    const sourceId = database.prepare("SELECT id FROM module_records").get().id;
+    const columns = database.prepare("PRAGMA table_info(module_records)").all().map(row => row.name);
+    const insert = database.prepare(`INSERT INTO module_records (${columns.join(",")}) SELECT ${columns.map(name => name === "id" ? "?" : name).join(",")} FROM module_records WHERE id = ?`);
+    const move = database.prepare(`INSERT INTO inventory_movements (id,movement_type,warehouse_id,item_name,unit,quantity,lot_number,movement_date,reference_no,created_by_user_id,created_by_name)
+      VALUES (?,'production_consume','TEST','TEST','unit',-2,'BULK-TEST','1405/06/15',?,'TEST','TEST')`);
+    for (let i = 0; i < 155; i++) { const id = `BULK-MODULE-${String(i).padStart(3,"0")}`; insert.run(id, sourceId); move.run(`MOVE-${id}`, id); }
+    const handler = await route("lot-traceability");
+    const response = await handler.GET(new Request("http://test.invalid?lot=BULK-TEST"));
+    assert.equal(response.status, 200, await response.clone().text());
+    const { trace } = await response.json();
+    assert.equal(trace.events.filter(row => row.id.startsWith("module-")).length, 155);
+    assert.equal(trace.inputs.assemblyParts.length, 155);
+    assert.equal(trace.inputs.assemblyParts.reduce((n, row) => n + row.quantity, 0), 310);
+    const repeated = await (await handler.GET(new Request("http://test.invalid?lot=BULK-TEST"))).json();
+    assert.deepEqual(repeated.trace, trace);
+  } finally { database.close(); }
+});
 
 test("QC draft mapping uses authoritative product identity and cannot promote or remap official templates", async () => {
   await setup();
@@ -187,9 +293,10 @@ test("QC API needs exact product identity and persists a verified module-record 
     assert.equal(initialized.status, 200, await initialized.clone().text());
     database.prepare("INSERT INTO personnel (id,personnel_no,full_name) VALUES ('PERSON-TEST','T-1','Test operator')").run();
     database.prepare(`INSERT INTO qc_templates (id,name,stage,product_pattern,module_pattern,source_type,governance_status,erp_ready,product_id,product_family)
-      VALUES ('QC-TEST','TEST ONLY','in_process','*','*','production','Official Controlled Current',1,'P-CLIP','هموکلیپس')`).run();
+      VALUES ('QC-TEST','TEST ONLY','in_process','*','*','production','Candidate',0,'P-CLIP','هموکلیپس')`).run();
     database.prepare(`INSERT INTO qc_template_items (id,template_id,sort_order,category,criterion,specification,result_type,is_required)
       VALUES ('QC-ITEM-TEST','QC-TEST',1,'test','TEST ONLY','TEST ONLY','pass_fail',1)`).run();
+    assert.equal((await post(handler, { action: "approve-template", templateId: "QC-TEST", sourceReference: "TEST ONLY reference" })).status, 201);
     const input = { action: "inspect-independent", stage: "in_process", templateId: "QC-TEST",
       productId: "P-CLIP", productName: "هموکلیپس Large", moduleName: "ماژول چسب Large",
       sourceModuleRecordId: sourceId, sourceOperatorPersonnelId: "PERSON-TEST",
@@ -219,7 +326,7 @@ test("QC API needs exact product identity and persists a verified module-record 
     allowed = false;
     assert.equal((await handler.GET(new Request("http://test.invalid"))).status, 403);
     allowed = true;
-    database.prepare("UPDATE qc_templates SET erp_ready = 0 WHERE id = 'QC-TEST'").run();
+    database.prepare("UPDATE qc_templates SET is_active = 0 WHERE id = 'QC-TEST'").run();
     assert.equal((await post(handler, input)).status, 400);
   } finally { database.close(); }
 });
@@ -281,9 +388,11 @@ test("QC recognizes packaging releases sourced by module records as final inspec
     database.prepare(`INSERT INTO quality_releases (id,release_no,source_type,source_record_id,target_warehouse_id,item_name,unit,quantity,lot_number,created_by_user_id,created_by_name)
       VALUES ('REL-FINAL','TEST-FINAL','module_stapler_packaging',?,'TEST-FP','هموکلیپس Large','عدد',9,'TEST-LOT','TEST','Test')`).run(sourceId);
     database.prepare(`INSERT INTO qc_templates (id,name,stage,product_pattern,module_pattern,source_type,governance_status,erp_ready)
-      VALUES ('QC-FINAL','TEST ONLY FINAL','final','*','*','packaging','Official Controlled Current',1)`).run();
+      VALUES ('QC-FINAL','TEST ONLY FINAL','final','*','*','packaging','Candidate',0)`).run();
     database.prepare(`INSERT INTO qc_template_items (id,template_id,criterion,specification,result_type,is_required)
       VALUES ('QC-FINAL-ITEM','QC-FINAL','Test','Test','pass_fail',1)`).run();
+    database.prepare("UPDATE qc_templates SET product_id = 'P-CLIP', product_family = (SELECT family FROM products WHERE id = 'P-CLIP') WHERE id = 'QC-FINAL'").run();
+    assert.equal((await post(handler, { action: "approve-template", templateId: "QC-FINAL", sourceReference: "TEST ONLY reference" })).status, 201);
     const data = await (await handler.GET(new Request("http://test.invalid"))).json();
     assert.equal(data.releases[0].productId, 'P-CLIP');
     const result = await post(handler, { action: 'inspect-release', sourceReleaseId: 'REL-FINAL', templateId: 'QC-FINAL',

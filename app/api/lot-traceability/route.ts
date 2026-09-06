@@ -4,9 +4,8 @@ import { traceEvidenceGaps } from "../../lib/definition-readiness.mjs";
 
 type TraceEvent = { id: string; stage: string; title: string; date: string; detail: string; user: string; quantity: number; unit: string; lot: string; rank: number };
 
-function placeholders(values: string[]) {
-  return values.map(() => "?").join(", ");
-}
+// D1 supports at most 100 bound parameters; expand one JSON array in SQL.
+const idList = "SELECT value FROM json_each(?)";
 
 export async function GET(request: Request) {
   try {
@@ -46,38 +45,38 @@ export async function GET(request: Request) {
     const relatedLots = new Set<string>([requestedLot]);
     for (const row of directlyRelated.results) { relatedLots.add(String(row.sourceLot)); relatedLots.add(String(row.finalLot)); }
     const lots = [...relatedLots].filter(Boolean);
-    const marks = placeholders(lots);
+    const marks = idList;
     const orders = await d1.prepare(`SELECT id, order_code as orderCode, plan_id as planId,
       product_name as productName, lot_number as lotNumber, work_date as workDate,
       target_count as targetCount, status, created_by_name as createdByName FROM production_orders
-      WHERE lot_number IN (${marks}) ORDER BY work_date`).bind(...lots).all<Record<string, unknown>>();
+      WHERE lot_number IN (${marks}) ORDER BY work_date`).bind(JSON.stringify(lots)).all<Record<string, unknown>>();
     const [plans, releases, movements, dispatches, finishedItems, qcInspections] = await Promise.all([
       d1.prepare(`SELECT id, plan_code as planCode, product_name as productName, bom_revision_no as bomRevisionNo,
         target_count as targetCount, start_date as startDate, due_date as dueDate, lot_number as lotNumber,
         status, created_by_name as createdByName, created_at as createdAt FROM production_plans
         WHERE lot_number IN (${marks}) OR id IN (SELECT plan_id FROM production_orders WHERE lot_number IN (${marks}))
-        ORDER BY created_at`).bind(...lots, ...lots).all<Record<string, unknown>>(),
+        ORDER BY created_at`).bind(JSON.stringify(lots), JSON.stringify(lots)).all<Record<string, unknown>>(),
       d1.prepare(`SELECT id, release_no as releaseNo, source_type as sourceType, source_record_id as sourceRecordId,
         item_name as itemName, unit, quantity, lot_number as lotNumber, status, qc_by_name as qcByName,
         qc_comment as qcComment, qc_at as qcAt, received_by_name as receivedByName, received_at as receivedAt,
         created_by_name as createdByName, created_at as createdAt FROM quality_releases
-        WHERE lot_number IN (${marks}) ORDER BY created_at`).bind(...lots).all<Record<string, unknown>>(),
+        WHERE lot_number IN (${marks}) ORDER BY created_at`).bind(JSON.stringify(lots)).all<Record<string, unknown>>(),
       d1.prepare(`SELECT id, movement_type as movementType, item_name as itemName, unit, quantity,
         lot_number as lotNumber, movement_date as movementDate, reference_no as referenceNo, notes,
         created_by_name as createdByName, created_at as createdAt FROM inventory_movements
-        WHERE lot_number IN (${marks}) ORDER BY created_at`).bind(...lots).all<Record<string, unknown>>(),
+        WHERE lot_number IN (${marks}) ORDER BY created_at`).bind(JSON.stringify(lots)).all<Record<string, unknown>>(),
       d1.prepare(`SELECT id, dispatch_no as dispatchNo, item_name as itemName, unit, quantity,
         lot_number as lotNumber, dispatch_date as dispatchDate, dispatch_time as dispatchTime,
         destination_name as destinationName, waybill_no as waybillNo, recipient_name as recipientName,
         driver_name as driverName, vehicle_plate as vehiclePlate, created_by_name as createdByName,
         created_at as createdAt FROM sterile_dispatches WHERE lot_number IN (${marks}) ORDER BY created_at`)
-        .bind(...lots).all<Record<string, unknown>>(),
+        .bind(JSON.stringify(lots)).all<Record<string, unknown>>(),
       d1.prepare(`SELECT i.current_qty as currentQty FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id
-        WHERE w.code IN ('WH-FIN', 'WH-FP') AND i.lot_number IN (${marks})`).bind(...lots).all<{ currentQty: number }>(),
+        WHERE w.code IN ('WH-FIN', 'WH-FP') AND i.lot_number IN (${marks})`).bind(JSON.stringify(lots)).all<{ currentQty: number }>(),
       d1.prepare(`SELECT id, inspection_no as inspectionNo, template_name as templateName, stage, product_name as productName,
         lot_number as lotNumber, received_qty as receivedQty, sample_size as sampleSize, accepted_qty as acceptedQty,
         rejected_qty as rejectedQty, result, inspected_by_name as inspectedByName, inspected_at as inspectedAt
-        FROM qc_inspections WHERE lot_number IN (${marks}) ORDER BY inspected_at`).bind(...lots).all<Record<string, unknown>>(),
+        FROM qc_inspections WHERE lot_number IN (${marks}) ORDER BY inspected_at`).bind(JSON.stringify(lots)).all<Record<string, unknown>>(),
     ]);
 
     // Module inventory uses its record id as the movement reference. Read
@@ -89,17 +88,17 @@ export async function GET(request: Request) {
     const modules = moduleRefs.length ? await d1.prepare(`SELECT id, product_name as productName,
       module_name as moduleName, work_date as workDate, operator_name as operatorName,
       total_count as totalCount, healthy_count as healthyCount, repair_pending_count as repairPendingCount
-      FROM module_records WHERE id IN (${placeholders(moduleRefs)}) ORDER BY created_at`)
-      .bind(...moduleRefs).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
+      FROM module_records WHERE id IN (${idList}) ORDER BY created_at`)
+      .bind(JSON.stringify(moduleRefs)).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
     const moduleIds = modules.results.map(row => String(row.id));
     const moduleConsumptions = moduleIds.length ? await d1.prepare(`SELECT reference_no as moduleRecordId,
       item_name as itemName, lot_number as lotNumber, unit, -quantity as quantity
-      FROM inventory_movements WHERE reference_no IN (${placeholders(moduleIds)})
+      FROM inventory_movements WHERE reference_no IN (${idList})
       AND movement_type = 'production_consume' AND quantity < 0 ORDER BY created_at, id`)
-      .bind(...moduleIds).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
+      .bind(JSON.stringify(moduleIds)).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
 
     const orderWorkflows = await d1.prepare(`SELECT id FROM workflow_records WHERE work_order_code IN (
-      SELECT order_code FROM production_orders WHERE lot_number IN (${marks}))`).bind(...lots).all<{ id: string }>();
+      SELECT order_code FROM production_orders WHERE lot_number IN (${marks}))`).bind(JSON.stringify(lots)).all<{ id: string }>();
     const workflowIds = [...new Set([
       ...orderWorkflows.results.map(row => row.id),
       ...directlyRelated.results.map((row) => String(row.sourceWorkflowRecordId || "")),
@@ -112,22 +111,22 @@ export async function GET(request: Request) {
       material_lot as materialLot, total_count as totalCount, accepted_count as acceptedCount,
       repaired_count as repairedCount, scrap_count as scrapCount, rejected_count as rejectedCount,
       created_by_name as createdByName, created_at as createdAt FROM workflow_records
-      WHERE id IN (${placeholders(workflowIds)}) ORDER BY created_at`).bind(...workflowIds).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
+      WHERE id IN (${idList}) ORDER BY created_at`).bind(JSON.stringify(workflowIds)).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
     const batchIds = directlyRelated.results.map((row) => String(row.id));
     const packagingConsumptions = batchIds.length ? await d1.prepare(`SELECT packaging_batch_id as packagingBatchId,
       item_name as itemName, lot_number as lotNumber, unit, quantity FROM packaging_consumptions
-      WHERE packaging_batch_id IN (${placeholders(batchIds)}) ORDER BY created_at`).bind(...batchIds).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
+      WHERE packaging_batch_id IN (${idList}) ORDER BY created_at`).bind(JSON.stringify(batchIds)).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
     const assemblyConsumptions = workflowIds.length ? await d1.prepare(`SELECT a.workflow_record_id as workflowRecordId,
       a.item_name as itemName, a.unit, a.quantity, l.lot_number as lotNumber
       FROM assembly_consumptions a LEFT JOIN cleanroom_material_request_lines l ON l.id = a.request_line_id
-      WHERE a.workflow_record_id IN (${placeholders(workflowIds)}) ORDER BY a.created_at`).bind(...workflowIds).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
+      WHERE a.workflow_record_id IN (${idList}) ORDER BY a.created_at`).bind(JSON.stringify(workflowIds)).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
     const componentLots = [...new Set([...assemblyConsumptions.results, ...moduleConsumptions.results].map((row) => String(row.lotNumber || "")).filter(Boolean))];
     const componentReleases = componentLots.length ? await d1.prepare(`SELECT id, release_no as releaseNo,
       source_type as sourceType, source_record_id as sourceRecordId, item_name as itemName, unit, quantity,
       lot_number as lotNumber, status, qc_by_name as qcByName, qc_comment as qcComment, qc_at as qcAt,
       received_by_name as receivedByName, received_at as receivedAt, created_by_name as createdByName,
-      created_at as createdAt FROM quality_releases WHERE lot_number IN (${placeholders(componentLots)})
-      ORDER BY created_at`).bind(...componentLots).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
+      created_at as createdAt FROM quality_releases WHERE lot_number IN (${idList})
+      ORDER BY created_at`).bind(JSON.stringify(componentLots)).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
     const injectionWorkflowIds = [...new Set(componentReleases.results.filter((row) => String(row.sourceType).startsWith("injection")).map((row) => String(row.sourceRecordId || "")).filter(Boolean))];
     const injectionWorkflows = injectionWorkflowIds.length ? await d1.prepare(`SELECT id, form_type as formType,
       plan_id as planId, plan_code as planCode, work_order_code as workOrderCode, product_name as productName,
@@ -136,7 +135,7 @@ export async function GET(request: Request) {
       material_lot as materialLot, total_count as totalCount, accepted_count as acceptedCount,
       repaired_count as repairedCount, scrap_count as scrapCount, rejected_count as rejectedCount,
       created_by_name as createdByName, created_at as createdAt FROM workflow_records
-      WHERE id IN (${placeholders(injectionWorkflowIds)}) ORDER BY created_at`).bind(...injectionWorkflowIds).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
+      WHERE id IN (${idList}) ORDER BY created_at`).bind(JSON.stringify(injectionWorkflowIds)).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
     const allWorkflows = [...injectionWorkflows.results, ...workflows.results].filter((row, index, rows) => rows.findIndex((item) => item.id === row.id) === index);
     const allReleases = [...componentReleases.results, ...releases.results].filter((row, index, rows) => rows.findIndex((item) => item.id === row.id) === index);
 

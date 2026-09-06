@@ -284,8 +284,9 @@ test("QC operational selectors and POST fail closed on Candidate or legacy templ
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/api/qc-inspections/route.ts", import.meta.url), "utf8"),
   ]);
-  assert.match(route, /governance_status TEXT NOT NULL DEFAULT 'Candidate'/);
-  assert.match(route, /erp_ready INTEGER NOT NULL DEFAULT 0/);
+  const schema = (await readFile(new URL("../drizzle/0045_production_inspection_children.sql", import.meta.url), "utf8")).replaceAll("`", "");
+  assert.match(schema, /governance_status TEXT NOT NULL DEFAULT 'Candidate'/);
+  assert.match(schema, /erp_ready INTEGER NOT NULL DEFAULT 0/);
   assert.match(route, /OFFICIAL_CONTROLLED_CURRENT = "Official Controlled Current"/);
   assert.match(route, /template\.governanceStatus === OFFICIAL_CONTROLLED_CURRENT/);
   assert.match(route, /Number\(template\.ready\) === 1/);

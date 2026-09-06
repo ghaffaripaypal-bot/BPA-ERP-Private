@@ -44,6 +44,12 @@ try {
   pnpm exec wrangler d1 execute bpa-erp-db --remote --config wrangler.production.jsonc --file drizzle/0046_qc_inspection_visits.sql --yes
   if ($LASTEXITCODE -ne 0) { throw "Database migration failed. For Authentication error 10000, enable Account > D1 > Edit on this token for the configured account, then retry. Worker deployment was NOT started." }
 
+  pnpm exec wrangler d1 execute bpa-erp-db --remote --config wrangler.production.jsonc --file drizzle/0047_qc_definition_guards.sql --yes
+  if ($LASTEXITCODE -ne 0) { throw "QC definition migration failed. Worker deployment was NOT started." }
+
+  node scripts/prepare-qc-schema.mjs
+  if ($LASTEXITCODE -ne 0) { throw "QC trace schema preparation failed. Worker deployment was NOT started." }
+
   pnpm exec wrangler deploy --config wrangler.production.jsonc
   if ($LASTEXITCODE -ne 0) { throw "Deployment failed (exit code $LASTEXITCODE)." }
 
