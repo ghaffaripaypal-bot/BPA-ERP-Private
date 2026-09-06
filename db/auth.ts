@@ -89,7 +89,19 @@ export async function listRoleAccess(manager: AuthUser) {
   return { roles: roles.map((row) => row.roleTitle), permissions: permissions.results.map(row => roleAllowsView(row.roleTitle, row.viewId) ? row : { ...row, canView: 0, canRecord: 0, canEdit: 0, canApprove: 0 }) };
 }
 
-export async function saveRoleAccess(manager: AuthUser, roleTitle: string, permissions: RolePermission[]) {
+export async function createRoleAccess(manager: AuthUser, roleTitle: string) {
+  if (!await hasRolePermission(manager, "admin", "edit")) throw new Error("FORBIDDEN");
+  const title = roleTitle.trim().replace(/\s+/g, " ").replace(/ي/g, "ی").replace(/ك/g, "ک");
+  if (!title || title.length > 100) throw new Error("نام نقش باید بین ۱ تا ۱۰۰ نویسه باشد.");
+  const current = await listRoleAccess(manager);
+  const normalize = (value: string) => value.replace(/[\s\u200c]+/g, " ").replace(/ي/g, "ی").replace(/ك/g, "ک").trim();
+  const existing = current.roles.find(name => normalize(name) === normalize(title));
+  if (existing) return { ...current, roleTitle: existing, created: false };
+  // Concurrent creates and older clients must never overwrite a role's grants.
+  return { ...await saveRoleAccess(manager, title, [], true), roleTitle: title, created: true };
+}
+
+export async function saveRoleAccess(manager: AuthUser, roleTitle: string, permissions: RolePermission[], createOnly = false) {
   if (!await hasRolePermission(manager, "admin", "edit")) throw new Error("FORBIDDEN");
   const normalizedRole = roleTitle.trim();
   if (!normalizedRole) throw new Error("ROLE_REQUIRED");
@@ -104,12 +116,12 @@ export async function saveRoleAccess(manager: AuthUser, roleTitle: string, permi
     return d1.prepare(`INSERT INTO role_permissions
       (id, role_title, view_id, can_view, can_record, can_edit, can_approve, updated_by_user_id, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-      ON CONFLICT(role_title, view_id) DO UPDATE SET can_view = excluded.can_view,
+      ON CONFLICT(role_title, view_id) ${createOnly ? "DO NOTHING" : `DO UPDATE SET can_view = excluded.can_view,
       can_record = excluded.can_record, can_edit = excluded.can_edit, can_approve = excluded.can_approve,
-      updated_by_user_id = excluded.updated_by_user_id, updated_at = CURRENT_TIMESTAMP`)
+      updated_by_user_id = excluded.updated_by_user_id, updated_at = CURRENT_TIMESTAMP`}`)
       .bind(`RPERM-${crypto.randomUUID()}`, normalizedRole, viewId, canView, Number(Boolean(permission.canRecord)), Number(Boolean(permission.canEdit)), Number(Boolean(permission.canApprove)), manager.id);
   }));
-  await writeAudit(manager, { area: "access", action: "update_role_permissions", entityType: "role", entityId: normalizedRole, summary: `سطح دسترسی نقش «${normalizedRole}» ویرایش شد`, after: permissions });
+  await writeAudit(manager, { area: "access", action: createOnly ? "create_role" : "update_role_permissions", entityType: "role", entityId: normalizedRole, summary: `سطح دسترسی نقش «${normalizedRole}» ویرایش شد`, after: permissions });
   return listRoleAccess(manager);
 }
 

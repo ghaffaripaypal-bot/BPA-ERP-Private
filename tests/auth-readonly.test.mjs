@@ -1,3 +1,4 @@
+import { DatabaseSync } from "node:sqlite";
 import { roleAllowsView } from "../app/lib/role-policy.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -116,4 +117,62 @@ test("API-token GET executes authentication with zero D1 writes or schema action
 
   const forbidden = statements.filter(({ sql }) => /\b(?:UPDATE|INSERT|DELETE|CREATE|ALTER|DROP|REPLACE)\b|\bPRAGMA\b/i.test(sql));
   assert.deepEqual(forbidden, []);
+});
+test("role API keeps legacy creation separate from explicit permission updates", async () => {
+  const calls = [];
+  const route = await loadTypeScriptModule("../app/api/admin/roles/route.ts", {
+    "../../../../db/auth": {
+      requireSessionUser: async () => ({ id: "TEST" }),
+      createRoleAccess: async (_user, title) => { calls.push(["create", title]); return { created: true }; },
+      saveRoleAccess: async (_user, title, permissions) => { calls.push(["save", title, permissions]); return {}; }
+    }
+  });
+  const post = payload => route.POST(new Request("https://erp.invalid/api/admin/roles", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) }));
+  assert.equal((await post({ roleTitle: "Existing", permissions: [] })).status, 200);
+  assert.equal((await post({ action: "create-role", roleTitle: "New" })).status, 200);
+  assert.equal((await post({ action: "save-permissions", roleTitle: "Existing", permissions: [] })).status, 200);
+  assert.equal((await post({ roleTitle: "Missing permissions" })).status, 400);
+  assert.equal((await post({ action: "unknown", permissions: [] })).status, 400);
+  assert.deepEqual(calls, [["create", "Existing"], ["create", "New"], ["save", "Existing", []]]);
+});
+
+test("new roles persist without users and duplicate creation preserves grants, including races", async () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec("CREATE TABLE factory_users (role_title TEXT)");
+    db.exec(await readFile(new URL("../drizzle/0030_curvy_jack_flag.sql", import.meta.url), "utf8"));
+    let beforeBatch;
+    const d1 = {
+      prepare(sql) {
+        let bindings = [];
+        return { bind(...values) { bindings = values; return this; },
+          async all() { return { results: db.prepare(sql).all(...bindings) }; },
+          async run() { return db.prepare(sql).run(...bindings); }
+        };
+      },
+      async batch(statements) {
+        if (beforeBatch) { const hook = beforeBatch; beforeBatch = undefined; hook(); }
+        db.exec("BEGIN");
+        try { for (const statement of statements) await statement.run(); db.exec("COMMIT"); }
+        catch (error) { db.exec("ROLLBACK"); throw error; }
+      }
+    };
+    const auth = await loadTypeScriptModule("../db/auth.ts", {
+      "./runtime-schema": { getRuntimeD1: () => d1 }, "../app/lib/role-policy.mjs": { roleAllowsView }, "./audit": { writeAudit: async () => {} }
+    });
+    const manager = { id: "TEST", roleTitle: "مدیر تولید", permissions: [{ viewId: "admin", canView: 1, canEdit: 1 }] };
+    const created = await auth.createRoleAccess(manager, "  مسئول   فني  ");
+    assert.equal(created.created, true);
+    assert.ok(created.roles.includes("مسئول فنی"));
+    assert.ok((await auth.listRoleAccess(manager)).roles.includes("مسئول فنی"));
+    assert.equal(db.prepare("SELECT SUM(can_record + can_edit + can_approve) AS n FROM role_permissions WHERE role_title='مسئول فنی'").get().n, 0);
+    db.prepare("UPDATE role_permissions SET can_view=1, can_edit=1 WHERE role_title='مسئول فنی' AND view_id='bom'").run();
+    assert.equal((await auth.createRoleAccess(manager, "مسئول فنی")).created, false);
+    assert.equal(db.prepare("SELECT can_edit FROM role_permissions WHERE role_title='مسئول فنی' AND view_id='bom'").get().can_edit, 1);
+    beforeBatch = () => db.prepare("INSERT INTO role_permissions (id,role_title,view_id,can_view,can_edit) VALUES ('RACE','Test race','bom',1,1)").run();
+    await auth.createRoleAccess(manager, "Test race");
+    assert.equal(db.prepare("SELECT can_edit FROM role_permissions WHERE id='RACE'").get().can_edit, 1);
+    await assert.rejects(() => auth.createRoleAccess({ id: "DENIED", permissions: [{ viewId: "admin", canView: 1, canEdit: 0 }] }, "No access"), /FORBIDDEN/);
+    assert.ok(!(await auth.listRoleAccess(manager)).roles.includes("No access"));
+  } finally { db.close(); }
 });

@@ -30,7 +30,8 @@ try {
   pnpm run build
   if ($LASTEXITCODE -ne 0) { throw "Build failed (exit code $LASTEXITCODE)." }
 
-  Write-Host "Paste the existing Cloudflare deployment API token. It stays in this process only." -ForegroundColor Yellow
+  Write-Host "Token needs Workers deployment permissions AND Account > D1 > Edit for this account." -ForegroundColor Yellow
+  Write-Host "Paste the API token. It stays in this process only." -ForegroundColor Yellow
   $secureToken = Read-Host "API token" -AsSecureString
   $tokenPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureToken)
   $plainToken = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($tokenPointer)
@@ -41,7 +42,7 @@ try {
 
   # Additive and idempotent schema required by the new QC sampling rows.
   pnpm exec wrangler d1 execute bpa-erp-db --remote --config wrangler.production.jsonc --file drizzle/0046_qc_inspection_visits.sql --yes
-  if ($LASTEXITCODE -ne 0) { throw "QC schema preparation failed. Deployment stopped." }
+  if ($LASTEXITCODE -ne 0) { throw "Database migration failed. For Authentication error 10000, enable Account > D1 > Edit on this token for the configured account, then retry. Worker deployment was NOT started." }
 
   pnpm exec wrangler deploy --config wrangler.production.jsonc
   if ($LASTEXITCODE -ne 0) { throw "Deployment failed (exit code $LASTEXITCODE)." }

@@ -47,7 +47,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.46"
+const APP_VERSION = "0.19.47"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -17488,25 +17488,32 @@ function UserAdminView({
   const [roles, setRoles] = useState<string[]>([]);
   const [selectedRole, setSelectedRole] = useState("");
   const [newRoleName, setNewRoleName] = useState("");
+  const [creatingRole, setCreatingRole] = useState(false);
+  const [rolesLoading, setRolesLoading] = useState(true);
+  const [rolesLoadError, setRolesLoadError] = useState("");
   const [permissions, setPermissions] = useState<RolePermission[]>([]);
   const [expandedPermissionGroups, setExpandedPermissionGroups] = useState<
     Record<string, boolean>
   >({ [adminNavGroups[0]]: true });
 
   const refreshRoleAccess = useCallback(async () => {
-    const response = await fetch("/api/admin/roles", { cache: "no-store" });
-    const data = (await response.json()) as {
-      roles?: string[];
-      permissions?: RolePermission[];
-      error?: string;
-    };
-    if (!response.ok) {
-      setError(data.error || "دریافت سطح دسترسی انجام نشد.");
-      return;
-    }
-    setRoles(data.roles ?? []);
-    setPermissions(data.permissions ?? []);
-    setSelectedRole((current) => current || data.roles?.[0] || "");
+    setRolesLoading(true);
+    setRolesLoadError("");
+    try {
+      const response = await fetch("/api/admin/roles", { cache: "no-store" });
+      const data = (await response.json()) as {
+        roles?: string[];
+        permissions?: RolePermission[];
+        error?: string;
+      };
+      if (!response.ok) {
+        throw new Error(data.error || "دریافت سطح دسترسی انجام نشد.");
+      }
+      setRoles(data.roles ?? []);
+      setPermissions(data.permissions ?? []);
+      setSelectedRole((current) => data.roles?.includes(current) ? current : data.roles?.[0] || "");
+    } catch (error) { setRolesLoadError(error instanceof Error ? error.message : "دریافت نقش‌ها انجام نشد."); }
+    finally { setRolesLoading(false); }
   }, []);
   useEffect(() => {
     void refreshRoleAccess();
@@ -17627,6 +17634,7 @@ function UserAdminView({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          action: "save-permissions",
           roleTitle: selectedRole,
           permissions: rolePermissions,
         }),
@@ -17660,14 +17668,18 @@ function UserAdminView({
     const roleTitle = newRoleName.trim();
     if (!roleTitle) return;
     setSaving(true);
+    setCreatingRole(true);
     setError("");
+    setMessage("");
     try {
       const response = await fetch("/api/admin/roles", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ roleTitle, permissions: [] }),
+        body: JSON.stringify({ action: "create-role", roleTitle }),
       });
       const data = (await response.json()) as {
+        roleTitle?: string;
+        created?: boolean;
         roles?: string[];
         permissions?: RolePermission[];
         error?: string;
@@ -17675,15 +17687,18 @@ function UserAdminView({
       if (!response.ok) throw new Error(data.error || "تعریف نقش انجام نشد.");
       setRoles(data.roles ?? []);
       setPermissions(data.permissions ?? []);
-      setSelectedRole(roleTitle);
+      const savedRole = data.roleTitle || roleTitle;
+      if (!data.roles?.includes(savedRole)) throw new Error("پاسخ ثبت نقش کامل نیست؛ فهرست نقش‌ها را تازه‌سازی کنید.");
+      setSelectedRole(savedRole);
       setNewRoleName("");
       setMessage(
-        `نقش «${roleTitle}» تعریف شد؛ اکنون دسترسی‌های آن را تنظیم کنید.`,
+        data.created === false ? `نقش «${savedRole}» از قبل وجود دارد؛ دسترسی‌های قبلی آن حفظ شد.` : `نقش «${savedRole}» تعریف شد و در فهرست انتخاب نقش کاربر هم در دسترس است؛ اکنون دسترسی‌های آن را تنظیم کنید.`,
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : "تعریف نقش انجام نشد.");
     } finally {
       setSaving(false);
+      setCreatingRole(false);
     }
   };
   useEffect(() => {
@@ -17787,15 +17802,18 @@ function UserAdminView({
                   <button
                     type="button"
                     className="secondary"
-                    disabled={saving || !newRoleName.trim()}
+                    disabled={saving || rolesLoading || Boolean(rolesLoadError) || !newRoleName.trim()}
                     onClick={() => void createRole()}
                   >
-                    ＋ ثبت نقش جدید
+                    {creatingRole ? "در حال تعریف نقش…" : "＋ ثبت نقش جدید"}
                   </button>
                 </span>
               </label>
             </div>
           </div>
+          {rolesLoading && <p role="status">در حال دریافت فهرست نقش‌ها…</p>}
+          {rolesLoadError && <p className="form-error" role="alert">{rolesLoadError}</p>}
+          <button type="button" className="secondary" disabled={saving || rolesLoading} onClick={() => void refreshRoleAccess()}>تازه‌سازی فهرست نقش‌ها</button>
           <div className="permission-legend">
             <span>منو / زیرمنو</span>
             <span>مشاهده</span>
