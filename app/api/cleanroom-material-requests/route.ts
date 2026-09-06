@@ -1,3 +1,4 @@
+import { cleanroomMatches } from "../../lib/cleanroom-matching.mjs";
 import { getD1 } from "../../../db";
 import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 
@@ -127,7 +128,7 @@ export async function GET(request: Request) {
     const cleanroom = await cleanroomWarehouse(d1);
     const stock = cleanroom
       ? await d1.prepare(`SELECT id, item_name as itemName, unit, lot_number as lotNumber,
-          current_qty as currentQty FROM inventory_items
+          current_qty as currentQty, (SELECT code FROM inventory_catalog WHERE id = inventory_items.catalog_item_id) as catalogCode FROM inventory_items
           WHERE warehouse_id = ? AND current_qty > 0 ORDER BY item_name, lot_number`).bind(cleanroom.id).all()
       : { results: [] };
     return Response.json({ ...(await loadRequests(d1)), stock: stock.results });
@@ -223,7 +224,7 @@ export async function POST(request: Request) {
       const canDeliver = cleanroom.keeperUserId === user.id || user.roleTitle.includes("سرپرست انبارها") || Boolean(access?.canApprove);
       if (!canDeliver) return Response.json({ error: "ثبت تحویل فقط برای مسئول یا تأییدکننده انبار کلین‌روم فعال است." }, { status: 403 });
       if (!["requested", "partially_delivered"].includes(current.status)) return Response.json({ error: "این درخواست قابل تحویل نیست." }, { status: 400 });
-      const requestLines = await d1.prepare("SELECT id, item_name as itemName, unit, inventory_item_id as inventoryItemId, requested_qty as requestedQty, delivered_qty as deliveredQty FROM cleanroom_material_request_lines WHERE request_id = ?").bind(requestId).all<{ id: string; itemName: string; unit: string; inventoryItemId: string; requestedQty: number; deliveredQty: number }>();
+      const requestLines = await d1.prepare("SELECT id, item_name as itemName, item_code as itemCode, unit, inventory_item_id as inventoryItemId, requested_qty as requestedQty, delivered_qty as deliveredQty FROM cleanroom_material_request_lines WHERE request_id = ?").bind(requestId).all<{ id: string; itemName: string; itemCode: string; unit: string; inventoryItemId: string; requestedQty: number; deliveredQty: number }>();
       const lineMap = new Map(requestLines.results.map((line) => [line.id, line]));
       const statements: D1PreparedStatement[] = [];
       let deliveredAny = false;
@@ -239,9 +240,9 @@ export async function POST(request: Request) {
         if (line.requestedQty === 0 && line.deliveredQty > 0) return Response.json({ error: "این ردیف قبلاً تحویل شده است؛ برای تحویل جدید درخواست تازه ثبت کنید." }, { status: 409 });
         if (line.requestedQty > 0 && Number(line.deliveredQty) + quantity > Number(line.requestedQty) + 0.0001) return Response.json({ error: "مقدار تحویل یک ردیف از مقدار درخواست‌شده بیشتر است." }, { status: 400 });
         const item = await d1.prepare(`SELECT id, item_name as itemName, unit, lot_number as lotNumber,
-          current_qty as currentQty FROM inventory_items WHERE id = ? AND warehouse_id = ?`).bind(inventoryItemId, cleanroom.id).first<{ id: string; itemName: string; unit: string; lotNumber: string; currentQty: number }>();
+          current_qty as currentQty, (SELECT code FROM inventory_catalog WHERE id = inventory_items.catalog_item_id) as catalogCode FROM inventory_items WHERE id = ? AND warehouse_id = ?`).bind(inventoryItemId, cleanroom.id).first<{ id: string; itemName: string; unit: string; lotNumber: string; currentQty: number; catalogCode: string }>();
         if (!item || Number(item.currentQty) < quantity) return Response.json({ error: `موجودی قلم ${item?.itemName || inventoryItemId} کافی نیست.` }, { status: 400 });
-        if (item.itemName !== line.itemName || item.unit !== line.unit) return Response.json({ error: "قلم و واحد تحویلی باید با قطعه درخواست‌شده یکسان باشد." }, { status: 400 });
+        if (!cleanroomMatches(line, item)) return Response.json({ error: "قلم و واحد تحویلی باید با قطعه درخواست‌شده یکسان باشد." }, { status: 400 });
         if (line.deliveredQty > 0 && line.inventoryItemId !== item.id) return Response.json({ error: "برای حفظ ردیابی، ادامه تحویل این ردیف باید از همان قلم و Lot قبلی باشد." }, { status: 400 });
         // D1 batch rolls back every statement if a concurrent delivery or stock change invalidates this guard.
         statements.push(d1.prepare(`SELECT CASE WHEN EXISTS (

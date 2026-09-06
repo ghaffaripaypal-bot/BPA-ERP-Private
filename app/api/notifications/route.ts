@@ -1,6 +1,6 @@
 import { getD1 } from "../../../db";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
-import { isProductionManager, requireSessionUser } from "../../../db/auth";
+import { isProductionManager, requireSessionUser, hasRolePermission } from "../../../db/auth";
 
 async function ensureSchema() {
   const d1 = getD1();
@@ -102,13 +102,28 @@ async function syncActionableNotifications(d1: D1Database, user: Awaited<ReturnT
   }
 }
 
+async function pendingCleanroom(d1: D1Database, user: Awaited<ReturnType<typeof requireSessionUser>>) {
+  if (!await hasRolePermission(user,"cleanroom-requests","approve")) return [];
+  const rows = await d1.prepare(`SELECT r.id, r.request_no as requestNo, r.requested_by_name as requestedByName, r.created_at as createdAt
+    FROM cleanroom_material_requests r JOIN warehouses w ON w.id=r.cleanroom_warehouse_id
+    WHERE r.status IN ('requested','partially_delivered') AND w.is_active=1
+    AND (w.keeper_user_id=? OR ?=1 OR EXISTS (SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id=w.id AND a.user_id=? AND a.can_approve=1))
+    ORDER BY r.created_at DESC LIMIT 100`).bind(user.id, user.roleTitle.includes("سرپرست انبارها")?1:0, user.id).all<{id:string;requestNo:string;requestedByName:string;createdAt:string}>();
+  return rows.results.map(row=>({id:`CR-ACTION:${row.id}:${user.id}`, title:"درخواست قطعات منتظر تحویل", detail:`${row.requestNo} · ${row.requestedByName}`, targetView:"cleanroom-requests",isRead:0,readAt:"",createdAt:row.createdAt,requestKey:`cleanroom-request:${row.id}`}));
+}
+
+async function notificationList(d1: D1Database, user: Awaited<ReturnType<typeof requireSessionUser>>) {
+  const stored = await d1.prepare(`SELECT id, dedupe_key as dedupeKey, title, detail, target_view as targetView, is_read as isRead,
+    read_at as readAt, created_at as createdAt FROM user_notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 100`).bind(user.id).all<Record<string,unknown>>();
+  const pending = await pendingCleanroom(d1,user);
+  return [...pending.filter(row=>!stored.results.some(saved=>saved.id===row.id||saved.dedupeKey===row.requestKey)),...stored.results];
+}
+
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     const d1 = getRuntimeD1();
-    const notifications = await d1.prepare(`SELECT id, title, detail, target_view as targetView, is_read as isRead,
-      read_at as readAt, created_at as createdAt FROM user_notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 100`).bind(user.id).all();
-    return Response.json({ notifications: notifications.results });
+    return Response.json({ notifications: await notificationList(d1,user) });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json({ error: error instanceof Error ? error.message : "دریافت اعلان‌ها انجام نشد." }, { status: 500 });
@@ -120,12 +135,17 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const d1 = await ensureSchema();
+    if (payload.action === "read-all" || (payload.action === "read" && String(payload.id || "").startsWith("CR-ACTION:"))) {
+      const pending = await pendingCleanroom(d1,user);
+      for (const row of pending.filter(row=>payload.action === "read-all" || row.id===payload.id)) {
+        await d1.prepare(`INSERT OR IGNORE INTO user_notifications (id,dedupe_key,user_id,title,detail,target_view,is_read,read_at)
+          VALUES (?,?,?,?,?,'cleanroom-requests',1,CURRENT_TIMESTAMP)`).bind(row.id,row.id,user.id,row.title,row.detail).run();
+      }
+    }
     if (payload.action === "read-all") await d1.prepare("UPDATE user_notifications SET is_read = 1, read_at = CURRENT_TIMESTAMP WHERE user_id = ? AND is_read = 0").bind(user.id).run();
     else if (payload.action === "read" && String(payload.id ?? "")) await d1.prepare("UPDATE user_notifications SET is_read = 1, read_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?").bind(String(payload.id), user.id).run();
     else return Response.json({ error: "عملیات اعلان شناخته نشد." }, { status: 400 });
-    const notifications = await d1.prepare(`SELECT id, title, detail, target_view as targetView, is_read as isRead,
-      read_at as readAt, created_at as createdAt FROM user_notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 100`).bind(user.id).all();
-    return Response.json({ notifications: notifications.results });
+    return Response.json({ notifications: await notificationList(d1,user) });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json({ error: error instanceof Error ? error.message : "ثبت وضعیت اعلان انجام نشد." }, { status: 500 });

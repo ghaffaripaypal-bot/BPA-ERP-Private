@@ -554,3 +554,29 @@ test("unquantified BOM request consumption uses BOM per-product quantity rather 
     assert.equal(database.prepare("SELECT current_qty n FROM inventory_items WHERE id='GLUE'").get().n,10);
   } finally { database.close(); }
 });
+
+
+test("cleanroom action notifications recover pending work read-only and retain read status for authorized keeper", async () => {
+  await setup();
+  try {
+    database.exec("INSERT INTO warehouses (id,code,name,warehouse_type,keeper_user_id) VALUES ('WC','WH-CLEAN','Test','cleanroom','TEST-USER')");
+    database.exec("INSERT INTO inventory_items (id,warehouse_id,item_name,unit,current_qty) VALUES ('TEST-I','WC','Test part','عدد',10)");
+    const created=await post(await route('cleanroom-material-requests'),{action:'create',neededDate:'1405/06/15',lines:[{inventoryItemId:'TEST-I'}]});
+    assert.equal(created.status,200);
+    database.exec('DELETE FROM user_notifications');
+    const handler=await route('notifications');
+    executedSql=[];
+    const first=await (await handler.GET(new Request('http://test.invalid'))).json();
+    assert.equal(first.notifications.length,1);assert.equal(first.notifications[0].targetView,'cleanroom-requests');
+    assert.deepEqual(executedSql,[]);
+    assert.equal(database.prepare('SELECT COUNT(*) n FROM user_notifications').get().n,0);
+    const read=await post(handler,{action:'read',id:first.notifications[0].id});
+    assert.equal(read.status,200,await read.clone().text());
+    const again=await (await handler.GET(new Request('http://test.invalid'))).json();
+    assert.equal(again.notifications.length,1);assert.equal(again.notifications[0].isRead,1);
+    database.exec('DELETE FROM user_notifications');allowed=false;
+    assert.equal((await (await handler.GET(new Request('http://test.invalid'))).json()).notifications.length,0);
+    allowed=true;database.exec("UPDATE cleanroom_material_requests SET status='delivered'");
+    assert.equal((await (await handler.GET(new Request('http://test.invalid'))).json()).notifications.length,0);
+  } finally {allowed=true;database.close();}
+});

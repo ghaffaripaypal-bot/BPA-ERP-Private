@@ -7364,3 +7364,10 @@ button:disabled {
   .cleanroom-requests-view .request-board td::before { content:attr(data-label); font-weight:600; color:#607989; }
   .cleanroom-requests-view .request-board td input, .cleanroom-requests-view .request-board td select { width:100%; min-width:0; max-width:100%; }
 }
+
+.cleanroom-filters {display:flex; flex-wrap:wrap; gap:1rem; align-items:end; margin-bottom:1rem;}
+.cleanroom-filters label {flex:1 1 220px; min-width:0;}
+.cleanroom-request-card > summary {cursor:pointer; list-style:none; padding:1rem;}
+.cleanroom-request-card:not([open]) > summary {margin:0;}
+.cleanroom-request-card[open] > summary {border-bottom:1px solid #d8e2ea;}
+.cleanroom-request-card .form-error {white-space:normal; max-width:28rem;}

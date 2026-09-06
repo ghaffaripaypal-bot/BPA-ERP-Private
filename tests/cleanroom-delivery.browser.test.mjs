@@ -208,6 +208,8 @@ test("cleanroom requester selects parts without quantities; keeper supplies actu
     await screenshot(client, `cleanroom-requester-${width}.png`);
     await evaluate(client, clickTextExpression("نقش انبار"));
     assert.equal(await evaluate(client, `document.querySelector('.cleanroom-request-rows') === null`),true);
+    await pointerClick(client, '.cleanroom-request-card summary');
+    assert.equal(await evaluate(client, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('ثبت تحویل دستی')).disabled`),true);
     await evaluate(client, setValueExpression('input[aria-label^="تعداد واقعی تحویل"]', '7'));
     await screenshot(client, `cleanroom-keeper-${width}.png`);
     await evaluate(client, clickTextExpression("ثبت تحویل دستی"));

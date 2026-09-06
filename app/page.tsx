@@ -1,4 +1,5 @@
 "use client";
+import { cleanroomMatches, validDelivery } from "./lib/cleanroom-matching.mjs";
 import { PersonnelPicker } from "./sections/PersonnelPicker";
 import { helperMinutes, moduleLaborMinutes, moduleParticipants, laborSummary } from "./lib/module-labor.mjs";
 import { definitionRequest } from "./lib/qc-definition-request.mjs";
@@ -51,7 +52,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.53"
+const APP_VERSION = "0.19.54"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -894,7 +895,7 @@ type InventoryItem = {
   reorderQty: number;
   lastMovementAt: string;
 };
-type CleanroomStockItem = Pick<InventoryItem, "id" | "itemName" | "unit" | "lotNumber" | "currentQty">;
+type CleanroomStockItem = Pick<InventoryItem, "id" | "itemName" | "unit" | "lotNumber" | "currentQty"> & { catalogCode?: string };
 
 type InventoryCatalogItem = {
   id: string;
@@ -6284,6 +6285,8 @@ export function CleanroomRequestsView({
   const [deliveryDraft, setDeliveryDraft] = useState<
     Record<string, { inventoryItemId: string; quantity: string }>
   >({});
+  const [requestSearch, setRequestSearch] = useState("");
+  const [requestStatus, setRequestStatus] = useState("open");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -6372,13 +6375,14 @@ export function CleanroomRequestsView({
   };
 
   const deliver = async (request: CleanroomMaterialRequest) => {
+    if (!validDelivery(request, cleanroomItems, deliveryDraft)) { setError("قلم موجودی و تعداد مثبت در محدوده موجودی را مشخص کنید."); return; }
     setSaving(true);
     setError("");
     setMessage("");
     try {
       const fulfillments = request.lines.map((line) => ({
         lineId: line.id,
-        inventoryItemId: deliveryDraft[line.id]?.inventoryItemId || cleanroomItems.find(item => item.itemName === line.itemName && item.unit === line.unit)?.id || "",
+        inventoryItemId: deliveryDraft[line.id]?.inventoryItemId || cleanroomItems.find(item => cleanroomMatches(line,item))?.id || "",
         quantity: deliveryDraft[line.id]?.quantity || "",
       }));
       const response = await fetch("/api/cleanroom-material-requests", {
@@ -6408,6 +6412,7 @@ export function CleanroomRequestsView({
     }
   };
 
+  const filteredRequests = requests.filter(request => (requestStatus === "all" || (["requested","partially_delivered"].includes(request.status) ? requestStatus === "open" : requestStatus === "closed")) && `${request.requestNo} ${request.requestedByName} ${request.productName} ${request.lines.map(row=>row.itemName).join(" ")}`.includes(requestSearch.trim()));
   const statusLabel: Record<string, string> = {
     requested: "در انتظار تحویل",
     partially_delivered: "تحویل ناقص",
@@ -6545,15 +6550,21 @@ export function CleanroomRequestsView({
         <p>تکمیل‌کننده تحویل: {printRequest.completedByName || "هنوز تکمیل نشده"} · {printRequest.completedAt}</p>
         <p>{printRequest.notes}</p>
       </section>}
+      <div className="panel cleanroom-filters">
+        <label>جست‌وجوی درخواست<input type="search" value={requestSearch} onChange={event=>setRequestSearch(event.target.value)} placeholder="شماره، درخواست‌کننده یا قطعه…" /></label>
+        <label>وضعیت<select value={requestStatus} onChange={event=>setRequestStatus(event.target.value)}><option value="open">در انتظار / تحویل ناقص</option><option value="closed">تکمیل‌شده / لغوشده</option><option value="all">همه درخواست‌ها</option></select></label>
+        <p>درخواست‌های باز: {formatNumber(requests.filter(row=>["requested","partially_delivered"].includes(row.status)).length)} · برای مشاهده اقلام، روی درخواست بزنید.</p>
+      </div>
+      {!filteredRequests.length && <p role="status" className="panel">درخواستی با این وضعیت و جست‌وجو پیدا نشد.</p>}
       <div className="request-board">
-        {requests.map((request) => (
-          <article className="panel table-panel" key={request.id}>
-            <div className="panel-head">
+        {filteredRequests.map((request) => (
+          <details className="panel table-panel cleanroom-request-card" key={request.id}>
+            <summary className="panel-head">
               <div>
                 <h3>
                   {request.requestNo} · {request.productName}
                 </h3>
-                <button type="button" className="secondary no-print" onClick={() => setPrintRequest(request)}>پیش‌نمایش چاپ درخواست</button>
+                <span className="form-hint">{formatNumber(request.lines.length)} قلم · مشاهده جزئیات و تحویل ▾</span>
                 <p>
                   {request.orderCode} · نیاز: {request.neededDate} ·
                   درخواست‌کننده: {request.requestedByName}
@@ -6564,7 +6575,8 @@ export function CleanroomRequestsView({
               >
                 {statusLabel[request.status]}
               </span>
-            </div>
+            </summary>
+            <button type="button" className="secondary no-print" onClick={() => setPrintRequest(request)}>پیش‌نمایش چاپ درخواست</button>
             <div className="responsive-table">
               <table>
                 <thead>
@@ -6574,7 +6586,7 @@ export function CleanroomRequestsView({
                     <th>درخواست</th>
                     <th>تحویل‌شده</th>
                     <th>مصرف مونتاژ</th>
-                    {canDeliver && request.status !== "delivered" && (
+                    {canDeliver && ["requested", "partially_delivered"].includes(request.status) && (
                       <>
                         <th>قلم موجودی کلین‌روم</th>
                         <th>تحویل جدید</th>
@@ -6594,7 +6606,7 @@ export function CleanroomRequestsView({
                     );
                     const automaticItem = cleanroomItems.find(
                       (item) =>
-                        item.itemName === line.itemName && item.unit === line.unit,
+                        cleanroomMatches(line,item),
                     );
                     const draft = deliveryDraft[line.id] || {
                       inventoryItemId: automaticItem?.id || "",
@@ -6624,10 +6636,12 @@ export function CleanroomRequestsView({
                             قابل مصرف: {formatNumber(usable)}
                           </small>
                         </td>
-                        {canDeliver && request.status !== "delivered" && (
+                        {canDeliver && ["requested", "partially_delivered"].includes(request.status) && (
                           <>
                             <td data-label="قلم موجودی کلین‌روم">
                               <select
+                                aria-label={`قلم تحویلی ${line.itemName}`}
+                                disabled={saving || !cleanroomItems.some(item=>cleanroomMatches(line,item))}
                                 value={draft.inventoryItemId}
                                 onChange={(event) =>
                                   setDeliveryDraft((all) => ({
@@ -6640,7 +6654,7 @@ export function CleanroomRequestsView({
                                 }
                               >
                                 <option value="">انتخاب قلم واقعی</option>
-                                {cleanroomItems.filter(item => item.itemName === line.itemName && item.unit === line.unit).map((item) => (
+                                {cleanroomItems.filter(item => cleanroomMatches(line,item)).map((item) => (
                                   <option key={item.id} value={item.id}>
                                     {item.itemName} · موجودی{" "}
                                     {formatNumber(item.currentQty)} {item.unit}{" "}
@@ -6648,6 +6662,7 @@ export function CleanroomRequestsView({
                                   </option>
                                 ))}
                               </select>
+                              {!cleanroomItems.some(item=>cleanroomMatches(line,item)) && <p className="form-error">قلم با نام یا کد مرکزی و واحد یکسان در موجودی مثبت پیدا نشد؛ نگاشت کالا یا موجودی این قطعه باید بررسی شود.</p>}
                             </td>
                             <td data-label="تعداد واقعی تحویل">
                               <input
@@ -6655,7 +6670,7 @@ export function CleanroomRequestsView({
                                 type="number"
                                 min="0"
                                 max={line.requestedQty > 0 ? remaining : cleanroomItems.find(item => item.id === draft.inventoryItemId)?.currentQty}
-                                disabled={saving || (line.requestedQty === 0 && line.deliveredQty > 0)}
+                                disabled={saving || !draft.inventoryItemId || (line.requestedQty === 0 && line.deliveredQty > 0)}
                                 aria-label={`تعداد واقعی تحویل ${line.itemName}`}
                                 step="0.001"
                                 value={draft.quantity}
@@ -6679,19 +6694,19 @@ export function CleanroomRequestsView({
                 </tbody>
               </table>
             </div>
-            {canDeliver && request.status !== "delivered" && (
+            {canDeliver && ["requested", "partially_delivered"].includes(request.status) && (
               <div className="form-actions">
                 <button
                   type="button"
                   className="primary"
-                  disabled={saving}
+                  disabled={saving || !validDelivery(request, cleanroomItems, deliveryDraft)}
                   onClick={() => void deliver(request)}
                 >
                   ثبت تحویل دستی
                 </button>
               </div>
             )}
-          </article>
+          </details>
         ))}
       </div>
       <article className="panel table-panel">
@@ -27991,7 +28006,7 @@ export default function Home() {
         (item.id !== "performance" || canReviewPerformance),
     )
     .map((item) =>
-      item.id === "forms" ? { ...item, label: roleFormLabel } : item,
+      item.id === "forms" ? { ...item, label: roleFormLabel } : item.id === "cleanroom-requests" && currentUser.roleTitle.includes("انبار") ? {...item, group: "انبار" as NavGroup, label: "درخواست‌ها و تحویل به مونتاژ"} : item,
     );
   const navGroups: NavGroup[] = [
     "داشبورد",
@@ -28032,7 +28047,7 @@ export default function Home() {
     : !canOpenView(view)
       ? "dashboard"
       : view;
-  const activeNavItem = navItems.find((item) => item.id === activeView);
+  const activeNavItem = visibleNavItems.find((item) => item.id === activeView);
   const accessNotice = !canOpenView(view)
     ? "این بخش برای نقش شما مجاز نیست؛ به نمای کلی هدایت شدید."
     : navigationNotice;
