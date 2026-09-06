@@ -438,18 +438,37 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = text(payload, "action");
-    const templateActions = ["create-template", "update-template", "set-template-active", "delete-template", "add-template-item", "update-template-item", "delete-template-item"];
+    const templateActions = ["create-template", "save-template-mapping", "update-template", "set-template-active", "delete-template", "add-template-item", "update-template-item", "delete-template-item"];
     await requireRolePermission(user, "qc-inspections", templateActions.includes(action) ? "edit" : "record");
     const d1 = await ensureSchema();
     if (templateActions.includes(action)) {
       if (!canManage(user)) return Response.json({ error: "تعریف قالب QC فقط برای سرپرست QC و مدیر تولید فعال است." }, { status: 403 });
-      if (action === "create-template") {
+      if (action === "save-template-mapping") {
+        const id = text(payload, "templateId");
+        const before = await d1.prepare("SELECT * FROM qc_templates WHERE id = ?").bind(id).first<Record<string, unknown>>();
+        if (!before) return Response.json({ error: "قالب QC پیدا نشد." }, { status: 404 });
+        if (before.governance_status === OFFICIAL_CONTROLLED_CURRENT) return Response.json({ error: "نگاشت قالب رسمی را تغییر ندهید؛ برای محصول دیگر پیش‌نویس مستقل بسازید." }, { status: 409 });
+        const product = await d1.prepare("SELECT id, name, family FROM products WHERE id = ? AND is_active = 1")
+          .bind(text(payload, "productId")).first<{ id: string; name: string; family: string }>();
+        if (!product) return Response.json({ error: "محصول فعال را از فهرست انتخاب کنید." }, { status: 400 });
+        const modulePattern = text(payload, "modulePattern");
+        if (!modulePattern) return Response.json({ error: "محدوده ماژول را مشخص کنید؛ برای همه مراحل محصول از * استفاده کنید." }, { status: 400 });
+        await d1.prepare("UPDATE qc_templates SET product_id = ?, product_family = ?, product_pattern = ?, module_pattern = ?, erp_ready = 0 WHERE id = ?")
+          .bind(product.id, product.family, product.name, modulePattern, id).run();
+        await writeAudit(user, { area: "qc", action: "save_template_mapping", entityType: "qc_template", entityId: id,
+          summary: `نگاشت پیش‌نویس قالب «${before.name}» به «${product.name}» ذخیره شد`, before,
+          after: { productId: product.id, productFamily: product.family, modulePattern, ready: false } });
+      } else if (action === "create-template") {
         const name = text(payload, "name"); const stage = text(payload, "stage");
         if (!name || !["incoming", "injection", "in_process", "final"].includes(stage)) return Response.json({ error: "نام و مرحله معتبر قالب الزامی است." }, { status: 400 });
         const id = `QCT-${crypto.randomUUID().slice(0, 10)}`;
-        await d1.prepare(`INSERT INTO qc_templates (id, name, stage, product_pattern, module_pattern, source_type, created_by_user_id, created_by_name)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, name, stage,
-            text(payload, "productPattern") || "*", text(payload, "modulePattern") || "*", text(payload, "sourceType"), user.id, user.displayName).run();
+        const productId = text(payload, "productId");
+        const product = productId ? await d1.prepare("SELECT id, name, family FROM products WHERE id = ? AND is_active = 1")
+          .bind(productId).first<{ id: string; name: string; family: string }>() : null;
+        if (productId && !product) return Response.json({ error: "محصول فعال انتخاب‌شده معتبر نیست." }, { status: 400 });
+        await d1.prepare(`INSERT INTO qc_templates (id, name, stage, product_pattern, module_pattern, source_type, product_id, product_family, created_by_user_id, created_by_name)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, name, stage,
+            product?.name || text(payload, "productPattern") || "*", text(payload, "modulePattern") || "*", text(payload, "sourceType"), product?.id || "", product?.family || "", user.id, user.displayName).run();
         await writeAudit(user, { area: "qc", action: "create_template", entityType: "qc_template", entityId: id, summary: `قالب QC «${name}» ساخته شد`, after: payload });
       } else if (action === "add-template-item") {
         const templateId = text(payload, "templateId"); const criterion = text(payload, "criterion");

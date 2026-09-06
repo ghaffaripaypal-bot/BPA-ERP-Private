@@ -1,0 +1,28 @@
+import { normalizeModuleText } from "./module-context.mjs";
+
+// Report evidence gaps; never guess catalog identities or conversion factors.
+export function bomReadiness(lines = [], catalogItems = []) {
+  const catalog = new Map(catalogItems.map(item => [item.id, item]));
+  const sections = new Set(lines.map(line => normalizeModuleText(line.section)).filter(Boolean));
+  return lines.flatMap(line => {
+    const reasons = [];
+    const item = catalog.get(line.catalogItemId);
+    const isStageInput = sections.has(normalizeModuleText(line.itemName));
+    if (!line.catalogItemId && !isStageInput) reasons.push("اتصال به کالای انبار مشخص نشده است.");
+    if (line.catalogItemId && !item) reasons.push("کالای متصل در فهرست قابل دسترس انبار موجود نیست.");
+    if (item && normalizeModuleText(line.unit) !== normalizeModuleText(item.baseUnit)) reasons.push("واحد BOM با واحد پایه کالای انبار یکسان نیست؛ مقدار و ضریب تبدیل باید بررسی شوند.");
+    const amount = normalizeModuleText(line.quantity).replace(/[٫]/g, ".");
+    if (!/^(?:\d+(?:\.\d+)?|\d+\s*\/\s*[1-9]\d*)$/.test(amount)) reasons.push("مقدار شامل متن، واحد یا فرمول نامشخص است؛ مقدار عددی و تبدیل واحد باید تعیین شوند.");
+    return reasons.length ? [{ id: line.id, section: line.section, itemName: line.itemName, reasons }] : [];
+  });
+}
+
+export function traceEvidenceGaps({ productName, hasProduction, hasMovements, hasConsumption }) {
+  const gaps = [];
+  if (!productName || productName === "نامشخص") gaps.push("هویت محصول از اسناد مرتبط مشخص نشده است؛ نام قلم انبار به‌تنهایی هویت محصول نهایی را تعیین نمی‌کند.");
+  if (!hasProduction) gaps.push("رکورد تولید متصل به این LOT پیدا نشد؛ رویداد انبار به‌تنهایی زنجیره ساخت را کامل نمی‌کند.");
+  if (!hasConsumption) gaps.push(hasMovements
+    ? "گردش انبار وجود دارد، اما سند مصرف متصل پیدا نشد؛ این وضعیت به معنی مصرف صفر نیست."
+    : "سند مصرف متصل در سوابق موجود پیدا نشد؛ مقدار مصرف از BOM امروز بازسازی نشده است.");
+  return gaps;
+}

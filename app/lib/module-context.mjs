@@ -1,6 +1,7 @@
 import { STAPLER_STAGES } from "./stapler-pilot.mjs";
 export function normalizeModuleText(value = "") {
   return String(value).replace(/[۰-۹]/g, d => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
+    .replace(/[٠-٩]/g, d => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
     .replace(/ي/g, "ی").replace(/ك/g, "ک").replace(/[\u200c\s]+/g, " ").trim();
 }
 
@@ -19,7 +20,16 @@ export function buildModuleContext(sourceModules = [], productLines = []) {
     return STAPLER_STAGES.map(stage => ({ family: "stapler", moduleNo: String(stage.order / 10), label: stage.name,
       title: stage.name, parts: [...new Set(stage.inputs.map(input => input.name))] }));
   }
-  const modules = sourceModules.map(row => ({ ...row, parts: [...row.parts] }));
+  // Only merge spelling-equivalent labels. Similar titles/ordinals may be
+  // different operations and require an approved route before consolidation.
+  const unique = new Map();
+  for (const row of sourceModules) {
+    const key = normalizeModuleText(row.label);
+    const existing = unique.get(key);
+    if (existing) existing.parts = [...new Set([...existing.parts, ...row.parts])];
+    else if (key) unique.set(key, { ...row, parts: [...row.parts] });
+  }
+  const modules = [...unique.values()];
   for (const section of new Set(productLines.map(row => row.section).filter(Boolean))) {
     if (/^(مواد اولیه|موارد مصرفی|مصرفی|پلیمر|تزریق)$/.test(normalizeModuleText(section))) continue;
     if (!modules.some(row => belongsToModule(section, row.label))) modules.push({ label: section, title: section, parts: [] });

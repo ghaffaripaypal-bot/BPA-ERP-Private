@@ -71,6 +71,29 @@ const payload = () => ({
 });
 const post = (handler, payload) => handler.POST(new Request("http://test.invalid/api", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }));
 
+test("QC draft mapping uses authoritative product identity and cannot promote or remap official templates", async () => {
+  await setup();
+  try {
+    const handler = await route("qc-inspections");
+    const created = await post(handler, { action: "create-template", name: "Test draft", stage: "in_process", productId: "P-CLIP", productFamily: "Forged" });
+    assert.equal(created.status, 201, await created.clone().text());
+    const template = database.prepare("SELECT * FROM qc_templates WHERE name = 'Test draft'").get();
+    assert.equal(template.product_family, "هموکلیپس");
+    assert.equal(template.erp_ready, 0);
+    const mapping = { action: "save-template-mapping", templateId: template.id, productId: "P-CLIP", modulePattern: "ماژول چسب Large", ready: true, governanceStatus: "Official Controlled Current" };
+    assert.equal((await post(handler, { ...mapping, productId: "FAKE" })).status, 400);
+    assert.equal((await post(handler, mapping)).status, 201);
+    const mapped = database.prepare("SELECT * FROM qc_templates WHERE id = ?").get(template.id);
+    assert.equal(mapped.erp_ready, 0);
+    assert.equal(mapped.governance_status, "Candidate");
+    assert.equal(mapped.module_pattern, "ماژول چسب Large");
+    database.prepare("UPDATE qc_templates SET governance_status = 'Official Controlled Current' WHERE id = ?").run(template.id);
+    assert.equal((await post(handler, mapping)).status, 409);
+    allowed = false;
+    assert.equal((await post(handler, mapping)).status, 403);
+  } finally { database.close(); }
+});
+
 test("module API saves and reloads independent waste/previous returns without changing old records", async () => {
   await setup();
   try {

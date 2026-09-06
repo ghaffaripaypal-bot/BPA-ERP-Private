@@ -1,5 +1,6 @@
 import { getD1 } from "../../../db";
 import { requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { traceEvidenceGaps } from "../../lib/definition-readiness.mjs";
 
 type TraceEvent = { id: string; stage: string; title: string; date: string; detail: string; user: string; quantity: number; unit: string; lot: string; rank: number };
 
@@ -153,6 +154,9 @@ export async function GET(request: Request) {
     const productName = String(directlyRelated.results[0]?.productName || modules.results[0]?.productName || releases.results.find((row) => !String(row.itemName).includes("ضایعات"))?.itemName || orders.results[0]?.productName || plans.results[0]?.productName || "نامشخص");
     return Response.json({ recentLots: recent.results, trace: {
       requestedLot, relatedLots: lots, productName, events,
+      evidenceGaps: traceEvidenceGaps({ productName, hasProduction: modules.results.length + allWorkflows.length > 0,
+        hasMovements: movements.results.length > 0,
+        hasConsumption: assemblyConsumptions.results.length + moduleConsumptions.results.length + packagingConsumptions.results.length > 0 }),
       inputs: {
         injectionMaterials: allWorkflows.filter((row) => row.materialLot).map((row) => ({ itemName: row.materialName, lotNumber: row.materialLot })),
         assemblyParts: [...assemblyConsumptions.results, ...moduleConsumptions.results],
