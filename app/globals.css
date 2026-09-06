@@ -7339,3 +7339,8 @@ button:disabled {
 
 .bom-notes { margin-block: 8px; max-width: 65ch; overflow-wrap: anywhere; }
 .bom-notes summary { cursor: pointer; min-height: 32px; color: #286089; }
+
+.module-helpers { margin-block: 1rem; padding: 1rem; border: 1px solid #d8e2ea; border-radius: 12px; }
+.module-helpers .panel-head { display: flex; flex-wrap: wrap; gap: .75rem; }
+.module-helper-card { margin-block: .75rem; padding: .75rem; background: #f4f8fb; border-radius: 10px; }
+@media (max-width: 640px) { .module-helper-card .fields.two { grid-template-columns: minmax(0, 1fr); } .module-helpers { padding: .75rem; } }

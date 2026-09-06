@@ -1,3 +1,4 @@
+import { helperMinutes } from "../../lib/module-labor.mjs";
 import { getD1 } from "../../../db";
 import { env } from "cloudflare:workers";
 import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
@@ -196,6 +197,12 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     await requireRolePermission(user, "module", "view");
     const d1 = await ensureSchema();
+    let cursor: string[] = [];
+    const rawCursor = new URL(request.url).searchParams.get("cursor");
+    if (rawCursor) {
+      try { const parsed = JSON.parse(rawCursor); if (!Array.isArray(parsed) || parsed.length !== 2 || !parsed.every(value => typeof value === "string" && value.length < 200)) throw new Error(); cursor = parsed; }
+      catch { return Response.json({ error: "نشانی صفحه سوابق معتبر نیست." }, { status: 400 }); }
+    }
     const records = await d1.prepare(`SELECT
       id, work_date as workDate, operator_user_id as operatorUserId, operator_name as operatorName, shift,
       module_name as moduleName, product_name as productName,
@@ -209,14 +216,24 @@ export async function GET(request: Request) {
       performance_min_per_hour as performanceMinPerHour, performance_max_per_hour as performanceMaxPerHour,
       performance_state as performanceState, supervisor_review_name as supervisorReviewName,
       supervisor_review_at as supervisorReviewAt, notes, created_at as createdAt
-      FROM module_records ORDER BY created_at DESC LIMIT 100`).all();
+      FROM module_records ${cursor.length ? "WHERE created_at < ? OR (created_at = ? AND id < ?)" : ""}
+      ORDER BY created_at DESC, id DESC LIMIT 101`).bind(...(cursor.length ? [cursor[0], cursor[0], cursor[1]] : [])).all();
+    const hasMore = records.results.length > 100;
+    records.results = records.results.slice(0, 100);
+    const last = records.results.at(-1);
+    const nextCursor = hasMore && last ? JSON.stringify([last.createdAt, last.id]) : null;
 
-    return Response.json({ records: records.results.map(record => {
+    const helpers = records.results.length ? await d1.prepare(`SELECT module_record_id as recordId, personnel_id as personnelId, name_snapshot as name,
+      start_time as startTime, end_time as endTime, downtime_minutes as downtimeMinutes, actual_minutes as actualMinutes
+      FROM module_record_helpers WHERE module_record_id IN (SELECT value FROM json_each(?)) ORDER BY created_at, id`)
+      .bind(JSON.stringify(records.results.map(record => record.id))).all() : { results: [] };
+    return Response.json({ nextCursor, records: records.results.map(record => {
       const details = decodeModuleDetails(record.previousModuleReturnDetails);
-      return { ...record, previousModuleReturnDetails: JSON.stringify(details.returns), wasteRows: details.waste };
+      return { ...record, helpers: helpers.results.filter(helper => helper.recordId === record.id), previousModuleReturnDetails: JSON.stringify(details.returns), wasteRows: details.waste };
     }) });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
+    if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات را ندارید." }, { status: 403 });
     return Response.json(
       { error: error instanceof Error ? error.message : "خطا در دریافت ثبت‌ها" },
       { status: 500 },
@@ -328,6 +345,31 @@ export async function POST(request: Request) {
         return Response.json({record, replayed:true});
       }
     }
+    const requestedHelpers = payload.helpers ?? [];
+    if (!Array.isArray(requestedHelpers) || requestedHelpers.length > 20) return Response.json({ error: "فهرست نفرات کمکی معتبر نیست (حداکثر ۲۰ نفر)." }, { status: 400 });
+    const helperRows: Array<{ personnelId: string; name: string; startTime: string; endTime: string; downtimeMinutes: number; actualMinutes: number }> = [];
+    let primaryId = text("operatorUserId") || user.id;
+    let primaryName = text("operatorName");
+    // New clients supply the Personnel Master key. Legacy single-person submissions still work.
+    if (text("operatorPersonnelId") || requestedHelpers.length) {
+      const primary = await d1.prepare("SELECT id, full_name as name FROM personnel WHERE id = ? AND is_active = 1")
+        .bind(text("operatorPersonnelId") || text("operatorUserId")).first<{ id: string; name: string }>();
+      if (!primary) return Response.json({ error: "اپراتور اصلی را از پرسنل فعال انتخاب کنید." }, { status: 400 });
+      primaryId = primary.id; primaryName = primary.name;
+    }
+    const seen = new Set([primaryId]);
+    for (const candidate of requestedHelpers) {
+      if (!candidate || typeof candidate !== "object") return Response.json({ error: "ردیف نفر کمکی معتبر نیست." }, { status: 400 });
+      const helperId = String(candidate.personnelId || "").trim();
+      if (!helperId || seen.has(helperId)) return Response.json({ error: "نفر کمکی را انتخاب کنید؛ تکرار نفر یا انتخاب اپراتور اصلی مجاز نیست." }, { status: 400 });
+      seen.add(helperId);
+      const person = await d1.prepare("SELECT id, full_name as name FROM personnel WHERE id = ? AND is_active = 1").bind(helperId).first<{ id: string; name: string }>();
+      if (!person) return Response.json({ error: "نفر کمکی انتخاب‌شده در فهرست پرسنل فعال نیست." }, { status: 400 });
+      const row = { personnelId: person.id, name: person.name, startTime: String(candidate.startTime || ""), endTime: String(candidate.endTime || ""), downtimeMinutes: Number(candidate.downtimeMinutes ?? 0), actualMinutes: 0 };
+      try { row.actualMinutes = helperMinutes(row, { startTime, endTime }); }
+      catch (error) { return Response.json({ error: error instanceof Error ? error.message : "زمان نفر کمکی معتبر نیست." }, { status: 400 }); }
+      helperRows.push(row);
+    }
     if (!isSupportActivity && (previousModuleReturnDetails.length || wasteRows.length)) {
       const lines = await d1.prepare(`SELECT section, item_name as itemName FROM bom_lines WHERE bom_revision_id = (
         SELECT r.id FROM bom_revisions r JOIN products p ON p.id = r.product_id WHERE p.name = ?
@@ -347,8 +389,8 @@ export async function POST(request: Request) {
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
       id,
       text("workDate") || new Date().toISOString().slice(0, 10),
-      text("operatorUserId") || user.id,
-      text("operatorName") || user.displayName,
+      primaryId,
+      primaryName,
       text("shift") || "1",
       isSupportActivity ? activityName : text("moduleName"),
       isSupportActivity ? "" : text("productName"),
@@ -377,12 +419,15 @@ export async function POST(request: Request) {
       recordId: id, moduleName: text("moduleName"), productName: text("productName"), totalCount, healthyCount,
       workDate: text("workDate") || new Date().toISOString().slice(0, 10), userId: user.id, userName: user.displayName, wasteRows,
     });
-    await d1.batch([...(requestKey ? [d1.prepare("INSERT INTO module_request_keys (request_key,payload_hash,user_id,record_id) VALUES (?,?,?,?)").bind(requestKey,payloadHash,user.id,id)] : []), moduleInsert, ...inventoryStatements, d1.prepare("DELETE FROM module_inventory_guards")]);
+    await d1.batch([...(requestKey ? [d1.prepare("INSERT INTO module_request_keys (request_key,payload_hash,user_id,record_id) VALUES (?,?,?,?)").bind(requestKey,payloadHash,user.id,id)] : []), moduleInsert, ...helperRows.map(row => d1.prepare(`INSERT INTO module_record_helpers
+      (id, module_record_id, personnel_id, name_snapshot, start_time, end_time, downtime_minutes, actual_minutes, created_by_user_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(crypto.randomUUID(), id, row.personnelId, row.name, row.startTime, row.endTime, row.downtimeMinutes, row.actualMinutes, user.id)), ...inventoryStatements, d1.prepare("DELETE FROM module_inventory_guards")]);
 
     const record = await d1.prepare("SELECT * FROM module_records WHERE id = ?").bind(id).first();
     return Response.json({ record }, { status: 201 });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
+    if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات را ندارید." }, { status: 403 });
     return Response.json(
       { error: error instanceof Error ? error.message : "خطا در ثبت فرم" },
       { status: 500 },

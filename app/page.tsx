@@ -1,4 +1,5 @@
 "use client";
+import { helperMinutes, moduleLaborMinutes, moduleParticipants, laborSummary } from "./lib/module-labor.mjs";
 import { definitionRequest } from "./lib/qc-definition-request.mjs";
 import { displayDigits, reportFilterSummary } from "./lib/display-format.mjs";
 import { STAPLER_STAGES } from "./lib/stapler-pilot.mjs";
@@ -49,7 +50,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.49"
+const APP_VERSION = "0.19.50"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -578,6 +579,7 @@ type MasterDefinition = {
 };
 
 type ModuleRecord = {
+  helpers?: Array<{ personnelId: string; name: string; startTime: string; endTime: string; downtimeMinutes: number; actualMinutes: number }>;
   id: string;
   workDate: string;
   operatorUserId: string;
@@ -3693,7 +3695,7 @@ function Dashboard({
       repairRequired: sum.repairRequired + record.repairPendingCount,
       repairedCorrected: sum.repairedCorrected + record.repairedCount,
       previousReturns: sum.previousReturns + record.returnedCount,
-      minutes: sum.minutes + record.actualMinutes,
+      minutes: sum.minutes + moduleLaborMinutes(record),
     }),
     {
       total: 0,
@@ -3879,7 +3881,7 @@ function Dashboard({
             <span>نفر–محصول ثبت‌شده</span>
             <b className="badge neutral">
               {formatNumber(
-                new Set(records.map((item) => item.operatorName)).size,
+                new Set(records.flatMap(record => moduleParticipants(record).map(person => person.personnelId || person.name))).size,
               )}{" "}
               اپراتور
             </b>
@@ -4176,6 +4178,9 @@ export function ModuleForm({
   const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
   const [shifts, setShifts] = useState<WorkShift[]>([]);
   const [operatorName, setOperatorName] = useState("");
+  const [operatorPersonnelId, setOperatorPersonnelId] = useState("");
+  const [helpers, setHelpers] = useState<Array<{ id: string; personnelId: string; startTime: string; endTime: string; downtimeMinutes: number | null }>>([]);
+
   const [personnelLoadError, setPersonnelLoadError] = useState("");
   const [personnelLoading, setPersonnelLoading] = useState(true);
   const [total, setTotal] = useState(0);
@@ -4371,7 +4376,9 @@ export function ModuleForm({
         body: JSON.stringify({
           requestKey: submissionKey.current,
           workDate: form.get("workDate"),
-          operatorUserId: personnel.find((person) => person.fullName === operatorName)?.id || currentUser.id,
+          operatorUserId: operatorPersonnelId,
+          operatorPersonnelId,
+          helpers: helpers.map(row => ({ personnelId: row.personnelId, startTime: row.startTime || startTime, endTime: row.endTime || endTime, downtimeMinutes: row.downtimeMinutes ?? downtimeMinutes })),
           operatorName,
           shift: form.get("shift"),
           activityType,
@@ -4463,7 +4470,7 @@ export function ModuleForm({
     <section className="form-page module-readonly">
       <div className="welcome-row compact"><div><p className="eyebrow">ثبت آمار ماژول · فقط مشاهده</p><h1>گزارش آمار ماژول</h1><p className="muted">نقش شما اجازهٔ مشاهده دارد؛ برای ثبت یا اصلاح، سطح «ثبت» یا «ویرایش» این بخش را در مدیریت نقش‌ها فعال کنید.</p></div><span className="draft-chip">● فقط مشاهده</span></div>
       <div className="notice"><div className="pulse" /><span>فرم ثبت برای این نقش بسته است و هیچ درخواست ثبتی از این صفحه ارسال نمی‌شود.</span></div>
-      <article className="panel table-panel"><div className="panel-head"><div><h3>آخرین ثبت‌های ماژول</h3><p>تاریخچهٔ قابل مشاهده برای این نقش</p></div><span className="badge blue">{historyLoading ? "در حال دریافت…" : historyError ? "دریافت ناموفق" : `${formatNumber(records.length)} ردیف`}</span></div><div className="table-wrap"><table><thead><tr><th>تاریخ</th><th>محصول / ماژول</th><th>اپراتور</th><th>تعداد کل</th><th>سالم</th><th>شیفت</th><th>مرجوعی / ضایعات قطعات</th></tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td>{record.workDate}</td><td>{record.productName} · {record.moduleName}</td><td>{record.operatorName}</td><td>{formatNumber(record.totalCount)}</td><td>{formatNumber(record.healthyCount)}</td><td>{record.shift}</td><td><details><summary>مشاهده جزئیات</summary>{parseReturnDetails(record.previousModuleReturnDetails).map((row, i) => <p key={`return-${i}`}>مرجوعی: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}{(record.wasteRows || []).map((row, i) => <p key={`waste-${i}`}>ضایعات: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}</details></td></tr>) : <tr><td colSpan={7} className="empty-cell">{historyLoading ? "در حال دریافت سوابق…" : historyError ? "دریافت سوابق ناموفق بود؛ از دکمه تلاش دوباره استفاده کنید." : "هنوز رکوردی برای نمایش وجود ندارد."}</td></tr>}</tbody></table></div></article>
+      <article className="panel table-panel"><div className="panel-head"><div><h3>آخرین ثبت‌های ماژول</h3><p>تاریخچهٔ قابل مشاهده برای این نقش</p></div><span className="badge blue">{historyLoading ? "در حال دریافت…" : historyError ? "دریافت ناموفق" : `${formatNumber(records.length)} ردیف`}</span></div><div className="table-wrap"><table><thead><tr><th>تاریخ</th><th>محصول / ماژول</th><th>اپراتور</th><th>تعداد کل</th><th>سالم</th><th>شیفت</th><th>مرجوعی / ضایعات قطعات</th></tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td>{record.workDate}</td><td>{record.productName} · {record.moduleName}</td><td>{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {helper.startTime} تا {helper.endTime} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td><td>{formatNumber(record.totalCount)}</td><td>{formatNumber(record.healthyCount)}</td><td>{record.shift}</td><td><details><summary>مشاهده جزئیات</summary>{parseReturnDetails(record.previousModuleReturnDetails).map((row, i) => <p key={`return-${i}`}>مرجوعی: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}{(record.wasteRows || []).map((row, i) => <p key={`waste-${i}`}>ضایعات: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}</details></td></tr>) : <tr><td colSpan={7} className="empty-cell">{historyLoading ? "در حال دریافت سوابق…" : historyError ? "دریافت سوابق ناموفق بود؛ از دکمه تلاش دوباره استفاده کنید." : "هنوز رکوردی برای نمایش وجود ندارد."}</td></tr>}</tbody></table></div></article>
       {dialogNode}
     </section>
   );
@@ -4532,9 +4539,9 @@ export function ModuleForm({
             )}
             <label>
               پرسنل
-              <select name="operatorName" value={operatorName} onChange={(event) => setOperatorName(event.target.value)} required>
+              <select name="operatorName" value={operatorPersonnelId} onChange={(event) => { setOperatorPersonnelId(event.target.value); setOperatorName(assemblyOperators.find(person => person.id === event.target.value)?.fullName || ""); }} required>
                 <option value="">{assemblyOperators.length ? "انتخاب پرسنل" : "ابتدا فهرست پرسنل را تعریف کنید"}</option>
-                {assemblyOperators.map((person) => <option key={person.id} value={person.fullName}>{person.fullName} · {person.personnelNo}</option>)}
+                {assemblyOperators.map((person) => <option key={person.id} value={person.id}>{person.fullName} · {person.personnelNo}</option>)}
               </select>
             </label>
             <label>
@@ -4695,6 +4702,28 @@ export function ModuleForm({
               </select>
             </label>
           </div>
+          <section className="module-helpers" aria-label="نفرات کمکی">
+            <div className="panel-head"><div><h3>نفر کمکی</h3><p>اگر این کار را با هم انجام داده‌اید، نفر کمکی را اضافه کنید. تعداد تولید یک‌بار و زمان هر نفر جدا حساب می‌شود.</p></div>
+              <button type="button" className="secondary" disabled={saving || personnelLoading || Boolean(personnelLoadError) || helpers.length >= 20} onClick={() => setHelpers(rows => [...rows, { id: crypto.randomUUID(), personnelId: "", startTime: "", endTime: "", downtimeMinutes: null }])}>+ افزودن نفر کمکی</button>
+            </div>
+            {helpers.map((helper, index) => {
+              const start = helper.startTime || startTime, end = helper.endTime || endTime, stop = helper.downtimeMinutes ?? downtimeMinutes;
+              let minutes = 0, warning = "";
+              try { minutes = helperMinutes({ startTime: start, endTime: end, downtimeMinutes: stop }, { startTime, endTime }); } catch (error) { warning = error instanceof Error ? error.message : "زمان را بررسی کنید."; }
+              const update = (patch: Partial<typeof helper>) => setHelpers(rows => rows.map(row => row.id === helper.id ? { ...row, ...patch } : row));
+              return <div className="module-helper-card" key={helper.id}>
+                <div className="panel-head"><b>نفر کمکی {formatNumber(index + 1)}</b><button type="button" className="row-delete" aria-label={`حذف نفر کمکی ${index + 1}`} disabled={saving} onClick={() => setHelpers(rows => rows.filter(row => row.id !== helper.id))}>حذف نفر کمکی</button></div>
+                <div className="fields two">
+                  <label>انتخاب پرسنل<select required value={helper.personnelId} disabled={saving} onChange={event => update({ personnelId: event.target.value })}><option value="">انتخاب نفر کمکی</option>{assemblyOperators.map(person => <option key={person.id} value={person.id} disabled={person.id === operatorPersonnelId || helpers.some(row => row.id !== helper.id && row.personnelId === person.id)}>{person.fullName} · {person.personnelNo}</option>)}</select></label>
+                  <label>توقف نفر کمکی (دقیقه)<input type="number" min="0" step="1" value={stop || ""} disabled={saving} onChange={event => update({ downtimeMinutes: Number(event.target.value) })} /></label>
+                  <label>شروع کمک<input type="time" required value={start} disabled={saving} onChange={event => update({ startTime: event.target.value })} /></label>
+                  <label>پایان کمک<input type="time" required value={end} disabled={saving} onChange={event => update({ endTime: event.target.value })} /></label>
+                </div>
+                <p className={warning ? "form-error" : "form-hint"}>{warning || `کارکرد مفید نفر کمکی: ${formatNumber(minutes)} دقیقه`}</p>
+              </div>;
+            })}
+            {helpers.length > 0 && <p className="form-hint">زمان‌های اولیه از بازه کار اصلی گرفته می‌شوند؛ اگر نفر کمکی بخشی از زمان حضور داشته، ساعت و توقف او را اصلاح کنید.</p>}
+          </section>
           {!isSupportActivity && <div
             className={`balance-check ${performanceResult === "داخل بازه" ? "ok" : performanceResult === "ثبت ساعت مفید لازم است" ? "" : "bad"}`}
           >
@@ -4943,7 +4972,7 @@ export function ModuleForm({
                     <td>
                       <b>{record.moduleName}</b>
                     </td>
-                    <td>{record.operatorName}</td>
+                    <td>{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {helper.startTime} تا {helper.endTime} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td>
                     <td>{formatNumber(record.totalCount)}</td>
                     <td className="green-text">
                       {formatNumber(record.healthyCount)}
@@ -22584,7 +22613,7 @@ function ReportsView({
       repairRequired: sum.repairRequired + record.repairPendingCount,
       repairedCorrected: sum.repairedCorrected + record.repairedCount,
       previousReturns: sum.previousReturns + record.returnedCount,
-      minutes: sum.minutes + record.actualMinutes,
+      minutes: sum.minutes + moduleLaborMinutes(record),
     }),
     {
       total: 0,
@@ -22616,7 +22645,7 @@ function ReportsView({
           previousReturns: 0,
         };
         current.healthy += record.healthyCount;
-        current.minutes += record.actualMinutes;
+        current.minutes += moduleLaborMinutes(record);
         current.repairRequired += record.repairPendingCount;
         current.repairedCorrected += record.repairedCount;
         current.previousReturns += record.returnedCount;
@@ -23291,23 +23320,7 @@ function ManagementReportsView({
   const openPurchases = purchaseRequests.filter(
     (row) => !["received", "rejected"].includes(row.status),
   );
-  const laborRows = Array.from(
-    records
-      .filter((row) => inRange(row.workDate || row.createdAt))
-      .reduce((groups, row) => {
-        const support = row.activityType === "support";
-        const name = support ? row.activityName || row.moduleName : row.productName;
-        if (!name) return groups;
-        const key = `${support ? "support" : "product"}:${name}`;
-        const entry = groups.get(key) || { name, kind: support ? "کار جانبی" : "تولید مستقیم", minutes: 0, people: new Set<string>(), records: 0 };
-        entry.minutes += Number(row.actualMinutes) || 0;
-        entry.people.add(row.operatorUserId || row.operatorName);
-        entry.records += 1;
-        groups.set(key, entry);
-        return groups;
-      }, new Map<string, { name: string; kind: string; minutes: number; people: Set<string>; records: number }>())
-      .values(),
-  ).map((row) => ({ ...row, uniquePeople: row.people.size, hours: Math.round((row.minutes / 60) * 10) / 10 })).sort((a, b) => b.minutes - a.minutes || a.name.localeCompare(b.name, "fa"));
+  const laborRows = laborSummary(records.filter(row => inRange(row.workDate || row.createdAt)));
   const performanceRows = filteredModules.map((row) => {
     const hours = Number(row.actualMinutes) / 60;
     const output = Number(row.healthyCount);
@@ -23636,12 +23649,12 @@ function ManagementReportsView({
         <>
           <div className="report-kpis">
             {card("محصول / فعالیت", laborRows.length, "در بازه انتخابی")}
-            {card("نفر-ساعت", Math.round(laborRows.reduce((sum, row) => sum + row.hours, 0) * 10) / 10, "جمع زمان ثبت‌شده")}
+            {card("نفر-ساعت", Math.round(laborRows.reduce((sum, row) => sum + row.hours, 0) * 10) / 10, "جمع زمان اپراتور اصلی و نفرات کمکی")}
             {card("تولید مستقیم", laborRows.filter((row) => row.kind === "تولید مستقیم").length, "محصول دارای ثبت")}
             {card("فعالیت جانبی", laborRows.filter((row) => row.kind === "کار جانبی").length, "نظافت، پلیسه‌گیری و تزریق")}
           </div>
           <article className="panel table-panel">
-            <div className="panel-head"><div><h3>نفر-ساعت به تفکیک محصول و فعالیت</h3><p>نفر یکتا تعداد افراد متفاوت در بازه است؛ نام هیچ فردی در این گزارش نمایش داده نمی‌شود. تزریق فقط نفر-ساعت دارد و خروجی و ضایعات آن از فرم تخصصی تزریق خوانده می‌شود.</p></div></div>
+            <div className="panel-head"><div><h3>نفر-ساعت به تفکیک محصول و فعالیت</h3><p>نفر یکتا تعداد افراد متفاوت در بازه است؛ نام هیچ فردی در این گزارش نمایش داده نمی‌شود. زمان اپراتور اصلی و نفرات کمکی با هم جمع می‌شود؛ تعداد تولید تکرار نمی‌شود. تزریق فقط نفر-ساعت دارد و خروجی و ضایعات آن از فرم تخصصی تزریق خوانده می‌شود.</p></div></div>
             <div className="responsive-table"><table><thead><tr><th>محصول / فعالیت</th><th>دسته</th><th>نفر یکتا</th><th>نفر-ساعت</th><th>تعداد ثبت</th></tr></thead><tbody>
               {laborRows.length ? laborRows.map((row) => <tr key={`${row.kind}-${row.name}`}><td><b>{row.name}</b></td><td>{row.kind}</td><td>{formatNumber(row.uniquePeople)}</td><td>{row.hours.toLocaleString("fa-IR")}</td><td>{formatNumber(row.records)}</td></tr>) : <tr><td colSpan={5} className="empty-cell">در بازه انتخابی هنوز ثبت ماژول یا فعالیتی وجود ندارد.</td></tr>}
             </tbody></table></div>
@@ -27500,12 +27513,19 @@ export default function Home() {
     setRecordsLoading(true);
     setRecordsLoadError("");
     try {
-      const response = await fetch("/api/module-records", {
-        cache: "no-store",
-      });
-      const data = (await response.json()) as { records?: ModuleRecord[]; error?: string };
-      if (!response.ok) throw new Error(data.error || "دریافت آمار ماژول انجام نشد.");
-      setRecords(data.records ?? []);
+      const allRecords: ModuleRecord[] = [];
+      let cursor: string | null = null;
+      const seenCursors = new Set<string>();
+      do {
+        const response = await fetch(`/api/module-records${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`, { cache: "no-store" });
+        const data = await response.json() as { records?: ModuleRecord[]; nextCursor?: string | null; error?: string };
+        if (!response.ok) throw new Error(data.error || "دریافت آمار ماژول انجام نشد.");
+        allRecords.push(...(data.records || []));
+        cursor = data.nextCursor || null;
+        if (cursor && seenCursors.has(cursor)) throw new Error("بارگذاری تمام سوابق کامل نشد؛ دوباره تلاش کنید.");
+        if (cursor) seenCursors.add(cursor);
+      } while (cursor);
+      setRecords(allRecords);
     } catch (error) { setRecordsLoadError(error instanceof Error ? error.message : "دریافت آمار ماژول انجام نشد."); } finally {
       setRecordsLoading(false);
     }

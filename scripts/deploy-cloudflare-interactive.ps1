@@ -27,6 +27,11 @@ try {
 
   Write-Host "BPA ERP $releaseVersion - Cloudflare deployment" -ForegroundColor Cyan
   Write-Host "Commit: $releaseCommit"
+  # Fail before building or asking for a token when deployment DNS is unavailable.
+  foreach ($apiHostname in @('api.cloudflare.com', 'dash.cloudflare.com')) {
+    try { [System.Net.Dns]::GetHostAddresses($apiHostname) | Out-Null }
+    catch { throw "Cannot resolve $apiHostname. Check this computer's connection/VPN and retry. No database or Worker change was started." }
+  }
   pnpm run build
   if ($LASTEXITCODE -ne 0) { throw "Build failed (exit code $LASTEXITCODE)." }
 
@@ -42,10 +47,13 @@ try {
 
   # Additive and idempotent schema required by the new QC sampling rows.
   pnpm exec wrangler d1 execute bpa-erp-db --remote --config wrangler.production.jsonc --file drizzle/0046_qc_inspection_visits.sql --yes
-  if ($LASTEXITCODE -ne 0) { throw "Database migration failed. For Authentication error 10000, enable Account > D1 > Edit on this token for the configured account, then retry. Worker deployment was NOT started." }
+  if ($LASTEXITCODE -ne 0) { throw "Database migration failed. Read the Wrangler error above: hostname/DNS errors need a working connection; only Authentication error 10000 requires checking Account > D1 > Edit. Worker deployment was NOT started." }
 
   pnpm exec wrangler d1 execute bpa-erp-db --remote --config wrangler.production.jsonc --file drizzle/0047_qc_definition_guards.sql --yes
   if ($LASTEXITCODE -ne 0) { throw "QC definition migration failed. Worker deployment was NOT started." }
+
+  pnpm exec wrangler d1 execute bpa-erp-db --remote --config wrangler.production.jsonc --file drizzle/0049_module_record_helpers.sql --yes
+  if ($LASTEXITCODE -ne 0) { throw "Module helper migration failed. Worker deployment was NOT started." }
 
   node scripts/prepare-qc-schema.mjs
   if ($LASTEXITCODE -ne 0) { throw "QC trace schema preparation failed. Worker deployment was NOT started." }

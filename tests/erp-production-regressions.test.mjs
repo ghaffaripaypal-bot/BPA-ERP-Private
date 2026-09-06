@@ -77,6 +77,57 @@ const payload = () => ({
 });
 const post = (handler, payload) => handler.POST(new Request("http://test.invalid/api", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(String(payload.action).includes("template") ? { requestId: crypto.randomUUID() } : {}), ...payload }) }));
 
+test("module helpers use active Personnel Master snapshots, validate intervals and persist atomically", async () => {
+  await setup();
+  try {
+    database.exec("INSERT INTO personnel (id,personnel_no,full_name,is_active) VALUES ('TEST-PRIMARY','T1','Primary',1),('TEST-HELPER','T2','Helper',1),('TEST-INACTIVE','T3','Inactive',0)");
+    const handler = await route("module-records");
+    const helper = { personnelId: "TEST-HELPER", name: "Forged", startTime: "08:30", endTime: "09:00", actualMinutes: 999, downtimeMinutes: 0 };
+    const body = { ...payload(), operatorPersonnelId: "TEST-PRIMARY", operatorName: "Forged", requestKey: "test-module-helper-request-0001", helpers: [helper] };
+    for (const helpers of [[{ ...helper, personnelId: "TEST-PRIMARY" }], [helper, helper], [{ ...helper, personnelId: "TEST-INACTIVE" }], [{ ...helper, startTime: "07:00" }]]) {
+      const rejected = await post(handler, { ...body, helpers });
+      assert.equal(rejected.status, 400, await rejected.clone().text());
+    }
+    assert.equal(database.prepare("SELECT COUNT(*) n FROM module_records").get().n, 0);
+    database.exec("CREATE TRIGGER test_helper_failure BEFORE INSERT ON module_record_helpers BEGIN SELECT RAISE(ABORT, 'test helper failure'); END");
+    assert.equal((await post(handler, body)).status, 500);
+    assert.equal(database.prepare("SELECT COUNT(*) n FROM module_records").get().n, 0);
+    assert.equal(database.prepare("SELECT COUNT(*) n FROM module_request_keys").get().n, 0);
+    database.exec("DROP TRIGGER test_helper_failure");
+    const saved = await post(handler, body);
+    assert.equal(saved.status, 201, await saved.clone().text());
+    assert.equal((await post(handler, body)).status, 200);
+    database.exec("UPDATE personnel SET full_name='Renamed' WHERE id='TEST-HELPER'");
+    const data = await (await handler.GET(new Request("http://test.invalid"))).json();
+    assert.equal(data.records.length, 1);
+    assert.equal(data.records[0].operatorName, "Primary");
+    assert.equal(data.records[0].actualMinutes, 60);
+    assert.equal(data.records[0].helpers[0].name, "Helper");
+    assert.equal(data.records[0].helpers[0].actualMinutes, 30);
+    assert.equal(data.records[0].totalCount, 10);
+    assert.equal(database.prepare("SELECT COUNT(*) n FROM module_record_helpers").get().n, 1);
+    allowed = false;
+    assert.equal((await post(handler, { ...body, requestKey: "test-module-helper-request-0002" })).status, 403);
+  } finally { database.close(); }
+});
+
+test("module history pagination returns all records without duplication across equal timestamps", async () => {
+  await setup();
+  try {
+    const handler = await route("module-records");
+    await post(handler, payload());
+    const sourceId = database.prepare("SELECT id FROM module_records").get().id;
+    const columns = database.prepare("PRAGMA table_info(module_records)").all().map(row => row.name);
+    const insert = database.prepare(`INSERT INTO module_records (${columns.join(",")}) SELECT ${columns.map(name => name === "id" ? "?" : name).join(",")} FROM module_records WHERE id = ?`);
+    for (let i = 0; i < 105; i++) insert.run(`PAGED-${i}`, sourceId);
+    const first = await (await handler.GET(new Request("http://test.invalid"))).json();
+    assert.equal(first.records.length, 100); assert.ok(first.nextCursor);
+    const second = await (await handler.GET(new Request(`http://test.invalid?cursor=${encodeURIComponent(first.nextCursor)}`))).json();
+    assert.equal(second.records.length, 6); assert.equal(second.nextCursor, null);
+    assert.equal(new Set([...first.records, ...second.records].map(row => row.id)).size, 106);
+  } finally { database.close(); }
+});
+
 test("QC GET never writes or recreates seed definitions", async () => {
   await setup();
   try {
@@ -342,7 +393,8 @@ test("Stapler module consumption is atomic, idempotent and rejects raced stock",
       database.prepare("INSERT INTO inventory_items (id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES (?,'W-CLEAN',?,?,'عدد',?)").run(code,code,name,quantity);
     }
     const handler = await route("module-records");
-    const body = {...payload(), requestKey:"test-stapler-request-0001", productName:"استپلر 60P",moduleName:"ربات پوشر",totalCount:10,healthyCount:9,repairPendingCount:1,returnedCount:0,previousModuleReturnDetails:[],wasteRows:[]};
+    database.exec("INSERT INTO personnel (id,personnel_no,full_name) VALUES ('STP-PRIMARY','SP1','Primary'),('STP-HELPER','SP2','Helper')");
+    const body = {...payload(), operatorPersonnelId: "STP-PRIMARY", helpers: [{ personnelId: "STP-HELPER", startTime: "08:00", endTime: "09:00", downtimeMinutes: 0 }], requestKey:"test-stapler-request-0001", productName:"استپلر 60P",moduleName:"ربات پوشر",totalCount:10,healthyCount:9,repairPendingCount:1,returnedCount:0,previousModuleReturnDetails:[],wasteRows:[]};
     const beforePreview = database.prepare("SELECT SUM(current_qty) as n FROM inventory_items").get().n;
     const previewResponse = await post(handler, { ...body, action: "preview-inventory" });
     const preview = await previewResponse.json();
@@ -374,6 +426,7 @@ test("Stapler module consumption is atomic, idempotent and rejects raced stock",
     assert.equal(database.prepare("SELECT count(*) n FROM module_records").get().n,1);
     assert.equal(database.prepare("SELECT count(*) n FROM inventory_items WHERE warehouse_id='W-ASSEMBLY'").get().n,1);
     assert.equal(database.prepare("SELECT count(*) n FROM module_inventory_guards").get().n,0);
+    assert.equal(database.prepare("SELECT count(*) n FROM module_record_helpers").get().n,1);
   } finally {beforeModuleBatch=null; database.close();}
 });
 
