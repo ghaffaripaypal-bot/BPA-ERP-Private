@@ -39,6 +39,10 @@ try {
   # The child Wrangler process inherits this value; never persist it to disk or User environment.
   $env:CLOUDFLARE_API_TOKEN = $plainToken
 
+  # Additive and idempotent schema required by the new QC sampling rows.
+  pnpm exec wrangler d1 execute bpa-erp-db --remote --config wrangler.production.jsonc --file drizzle/0046_qc_inspection_visits.sql --yes
+  if ($LASTEXITCODE -ne 0) { throw "QC schema preparation failed. Deployment stopped." }
+
   pnpm exec wrangler deploy --config wrangler.production.jsonc
   if ($LASTEXITCODE -ne 0) { throw "Deployment failed (exit code $LASTEXITCODE)." }
 

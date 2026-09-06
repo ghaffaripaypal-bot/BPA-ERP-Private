@@ -1,3 +1,4 @@
+import { validateQcVisits } from "../../lib/qc-visits.mjs";
 import { getD1 } from "../../../db";
 import { writeAudit } from "../../../db/audit";
 import { AuthUser, hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
@@ -343,7 +344,7 @@ async function ensureSchema() {
 }
 
 async function loadData(d1: D1Database) {
-  const [templates, items, releases, inspections, results, personnel] = await Promise.all([
+  const [templates, items, releases, inspections, results, personnel, visits] = await Promise.all([
     d1.prepare(`SELECT id, name, stage, product_pattern as productPattern, module_pattern as modulePattern, source_type as sourceType,
       governance_status as governanceStatus, erp_ready as ready, product_id as productId, product_family as productFamily,
       is_active as isActive, created_by_name as createdByName, created_at as createdAt
@@ -353,11 +354,12 @@ async function loadData(d1: D1Database) {
       max_value as maxValue, unit, method_tool as methodTool, check_frequency as checkFrequency, is_required as isRequired FROM qc_template_items
       ORDER BY template_id, sort_order`).all<Record<string, unknown>>(),
     d1.prepare(`SELECT q.id, q.release_no as releaseNo, q.source_type as sourceType, q.item_name as itemName,
-      COALESCE(w.module_name, '') as moduleName, COALESCE(p.id, '') as productId, COALESCE(p.family, '') as productFamily,
+      COALESCE(m.module_name, w.module_name, '') as moduleName, COALESCE(p.id, '') as productId, COALESCE(p.family, '') as productFamily,
       q.unit, q.quantity, q.lot_number as lotNumber, q.status, q.created_by_name as createdByName,
       q.created_at as createdAt FROM quality_releases q
       LEFT JOIN workflow_records w ON w.id = q.source_record_id
-      LEFT JOIN products p ON p.name = w.product_name AND p.is_active = 1
+      LEFT JOIN module_records m ON m.id = q.source_record_id
+      LEFT JOIN products p ON p.name = COALESCE(m.product_name, w.product_name) AND p.is_active = 1
       WHERE q.status = 'pending_qc' ORDER BY q.created_at`).all<Record<string, unknown>>(),
     d1.prepare(`SELECT id, inspection_no as inspectionNo, template_id as templateId, template_name as templateName,
       stage, source_release_id as sourceReleaseId, product_name as productName, lot_number as lotNumber,
@@ -372,6 +374,7 @@ async function loadData(d1: D1Database) {
       specification, result_value as resultValue, status, notes FROM qc_inspection_results`).all<Record<string, unknown>>(),
     d1.prepare(`SELECT id, personnel_no as personnelNo, full_name as fullName, department, job_title as jobTitle
       FROM personnel WHERE is_active = 1 ORDER BY full_name, personnel_no`).all<Record<string, unknown>>(),
+    d1.prepare(`SELECT inspection_id as inspectionId, inspection_date as inspectionDate, inspection_time as inspectionTime, sample_size as sampleSize FROM qc_inspection_visits ORDER BY inspection_id, row_no`).all<Record<string, unknown>>(),
   ]);
   const groupedItems = new Map<string, Record<string, unknown>[]>();
   for (const item of items.results) groupedItems.set(String(item.templateId), [...(groupedItems.get(String(item.templateId)) || []), item]);
@@ -391,7 +394,7 @@ async function loadData(d1: D1Database) {
       WHERE p.is_active = 1 ORDER BY m.created_at DESC LIMIT 300`).all()).results,
     templates: templates.results.map((row: Record<string, unknown>) => ({ ...row, items: groupedItems.get(String(row.id)) || [] })),
     releases: releases.results,
-    inspections: inspections.results.map((row: Record<string, unknown>) => ({ ...row, results: groupedResults.get(String(row.id)) || [] })),
+    inspections: inspections.results.map((row: Record<string, unknown>) => ({ ...row, visits: visits.results.filter(visit => visit.inspectionId === row.id), results: groupedResults.get(String(row.id)) || [] })),
     personnel: personnel.results,
     referenceItems,
     incomingItems: templates.results.filter((row: Record<string, unknown>) => row.stage === "incoming" && row.productPattern !== "*")
@@ -400,7 +403,7 @@ async function loadData(d1: D1Database) {
 }
 
 function releaseStage(sourceType: string) {
-  return sourceType.startsWith("injection") ? "injection" : sourceType.startsWith("packaging") ? "final" : "in_process";
+  return sourceType.startsWith("injection") ? "injection" : (sourceType.startsWith("packaging") || sourceType === "module_stapler_packaging") ? "final" : "in_process";
 }
 
 function templateMatches(template: Record<string, unknown>, stage: string, sourceType: string, productName: string, moduleName = "") {
@@ -417,6 +420,7 @@ function isOperationalQcTemplate(template: Record<string, unknown>) {
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
+    await requireRolePermission(user, "qc-inspections", "view");
     // Read access follows the same role permission used by navigation. Write gates remain separate.
     return Response.json({ ...(await loadData(await ensureSchema())), permissions: {
       canInspect: canInspect(user) && await hasRolePermission(user, "qc-inspections", "record"),
@@ -424,7 +428,7 @@ export async function GET(request: Request) {
     } });
   } catch (error) {
     console.error("QC_INSPECTIONS_GET_FAILED", error instanceof Error ? `${error.name}: ${error.message}` : String(error));
-    const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
+    const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : error instanceof Error && error.message === "ROLE_PERMISSION_DENIED" ? 403 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت فرم‌های کنترل کیفیت انجام نشد." }, { status });
   }
 }
@@ -519,25 +523,29 @@ export async function POST(request: Request) {
     let authoritativeProduct: { id: string; name: string; family: string } | null = null;
     const sourceModuleRecordId = text(payload, "sourceModuleRecordId");
     let traceReference = text(payload, "traceReference");
+    let productionDate = text(payload, "productionDate");
     if (sourceModuleRecordId) {
       if (action !== "inspect-independent" || text(payload, "stage") !== "in_process") return Response.json({ error: "ارتباط ماژول فقط برای کنترل مستقل حین تولید معتبر است." }, { status: 400 });
-      const source = await d1.prepare("SELECT product_name as productName, module_name as moduleName FROM module_records WHERE id = ?")
-        .bind(sourceModuleRecordId).first<{ productName: string; moduleName: string }>();
+      const source = await d1.prepare("SELECT product_name as productName, module_name as moduleName, work_date as workDate, total_count as totalCount FROM module_records WHERE id = ?")
+        .bind(sourceModuleRecordId).first<{ productName: string; moduleName: string; workDate: string; totalCount: number }>();
       if (!source || source.productName !== productName || source.moduleName !== moduleName) return Response.json({ error: "رکورد تولید انتخاب‌شده با محصول و ماژول QC تطابق ندارد." }, { status: 400 });
       traceReference = `module-record:${sourceModuleRecordId}`;
+      productionDate = source.workDate;
+      receivedQty = source.totalCount;
     }
     if (action === "inspect-release") {
       sourceReleaseId = text(payload, "sourceReleaseId");
       const release = await d1.prepare(`SELECT q.id, q.source_type as sourceType, q.item_name as itemName, q.unit, q.quantity,
-        q.lot_number as lotNumber, q.status, COALESCE(w.module_name, '') as moduleName,
+        q.lot_number as lotNumber, q.status, COALESCE(m.module_name, w.module_name, '') as moduleName,
         COALESCE(p.id, '') as productId, COALESCE(p.name, '') as productMasterName, COALESCE(p.family, '') as productFamily
         FROM quality_releases q
         LEFT JOIN workflow_records w ON w.id = q.source_record_id
-        LEFT JOIN products p ON p.name = w.product_name AND p.is_active = 1
+        LEFT JOIN module_records m ON m.id = q.source_record_id
+      LEFT JOIN products p ON p.name = COALESCE(m.product_name, w.product_name) AND p.is_active = 1
         WHERE q.id = ?`).bind(sourceReleaseId)
         .first<{ id: string; sourceType: string; itemName: string; unit: string; quantity: number; lotNumber: string; status: string; moduleName: string; productId: string; productMasterName: string; productFamily: string }>();
       if (!release || release.status !== "pending_qc") return Response.json({ error: "بچ در انتظار QC پیدا نشد یا قبلاً تعیین تکلیف شده است." }, { status: 400 });
-      productName = release.itemName; lotNumber = release.lotNumber; receivedQty = Number(release.quantity); sourceType = release.sourceType; unit = release.unit; moduleName = release.moduleName; partName = release.itemName;
+      productName = release.itemName; lotNumber = release.lotNumber; receivedQty = Number(release.quantity); sourceType = release.sourceType === "module_stapler_packaging" ? "packaging" : release.sourceType; unit = release.unit; moduleName = release.moduleName; partName = release.itemName;
       if (release.productId) authoritativeProduct = { id: release.productId, name: release.productMasterName, family: release.productFamily };
       if (!templateMatches(template, releaseStage(sourceType), sourceType, productName, moduleName)) return Response.json({ error: "قالب انتخابی با نوع بچ، محصول یا ماژول تطابق ندارد." }, { status: 400 });
     } else if (action === "inspect-incoming") {
@@ -578,6 +586,7 @@ export async function POST(request: Request) {
     const itemRows = await d1.prepare(`SELECT id, criterion, specification, result_type as resultType,
       min_value as minValue, max_value as maxValue, is_required as isRequired FROM qc_template_items
       WHERE template_id = ? ORDER BY sort_order`).bind(templateId).all<{ id: string; criterion: string; specification: string; resultType: string; minValue: number | null; maxValue: number | null; isRequired: number }>();
+    if (!itemRows.results.length) return Response.json({ error: "قالب بدون مشخصه کنترل قابل ثبت نیست." }, { status: 400 });
     const submitted = Array.isArray(payload.results) ? payload.results as Array<Record<string, unknown>> : [];
     const byId = new Map(submitted.map((row) => [String(row.templateItemId || ""), row]));
     const normalized: Array<{ item: typeof itemRows.results[number]; value: string; status: string; notes: string }> = [];
@@ -591,7 +600,12 @@ export async function POST(request: Request) {
       if (item.isRequired && (!row || !["pass", "fail"].includes(status))) return Response.json({ error: `نتیجه مشخصه «${item.criterion}» الزامی است.` }, { status: 400 });
       normalized.push({ item, value, status: status || "pass", notes: String(row?.notes || "").trim() });
     }
-    const rejectedQty = Math.max(0, Number(payload.rejectedQty || 0));
+    const rejectedQty = Number(payload.rejectedQty || 0);
+    let visitData;
+    try {
+      visitData = validateQcVisits(payload.visits ?? [{ inspectionDate: text(payload, "inspectionDate") || productionDate, inspectionTime: text(payload, "inspectionTime"), sampleSize: Number(payload.sampleSize) }], receivedQty, rejectedQty);
+    } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "ردیف بازرسی معتبر نیست." }, { status: 400 }); }
+
     const acceptedQty = Math.max(0, Number(payload.acceptedQty ?? Math.max(0, receivedQty - rejectedQty)));
     const overall = normalized.some((row) => row.status === "fail") || rejectedQty > 0 ? "fail" : "pass";
     const finalizeRelease = payload.finalizeRelease === true || text(payload, "finalizeRelease") === "true";
@@ -606,9 +620,10 @@ export async function POST(request: Request) {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(inspectionId, inspectionNo, templateId, String(template.name), String(template.stage), sourceReleaseId,
         productName, lotNumber, text(payload, "supplierName"), moduleName, partName, traceReference, text(payload, "sourceMachine"), text(payload, "sourceMaterial"),
-        sourceOperator?.id || "", sourceOperator?.fullName || "", text(payload, "stopFormNo"), text(payload, "productionDate"), text(payload, "batchCounter"), text(payload, "inspectionTime"),
-        receivedQty, Math.max(0, Math.trunc(Number(payload.sampleSize || 0))),
+        sourceOperator?.id || "", sourceOperator?.fullName || "", text(payload, "stopFormNo"), productionDate, text(payload, "batchCounter"), visitData.visits[0].inspectionTime,
+        receivedQty, visitData.sampleSize,
         acceptedQty, rejectedQty, overall, finalizeRelease ? 1 : 0, notes, user.id, user.displayName)];
+    visitData.visits.forEach((visit, index) => statements.push(d1.prepare(`INSERT INTO qc_inspection_visits (inspection_id, row_no, inspection_date, inspection_time, sample_size) VALUES (?, ?, ?, ?, ?)`).bind(inspectionId, index, visit.inspectionDate, visit.inspectionTime, visit.sampleSize)));
     for (const row of normalized) statements.push(d1.prepare(`INSERT INTO qc_inspection_results (id, inspection_id,
       template_item_id, criterion, specification, result_value, status, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(`QIR-${crypto.randomUUID().slice(0, 10)}`, inspectionId, row.item.id, row.item.criterion, row.item.specification, row.value, row.status, row.notes));
@@ -647,7 +662,7 @@ export async function POST(request: Request) {
     return Response.json(await loadData(d1), { status: 201 });
   } catch (error) {
     console.error("QC_INSPECTIONS_POST_FAILED", error instanceof Error ? `${error.name}: ${error.message}` : String(error));
-    const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
+    const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : error instanceof Error && error.message === "ROLE_PERMISSION_DENIED" ? 403 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : error instanceof Error ? error.message : "ثبت کنترل کیفیت انجام نشد." }, { status });
   }
 }

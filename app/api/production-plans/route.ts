@@ -1,3 +1,4 @@
+import { roleAllowsView } from "../../lib/role-policy.mjs";
 import { getD1 } from "../../../db";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { canViewProductionData, isProductionPlanner, requireRolePermission, requireSessionUser } from "../../../db/auth";
@@ -86,7 +87,7 @@ async function nextBatchCode(d1: D1Database, baseCode: string) {
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    if (!canViewProductionData(user)) return Response.json({ error: "مشاهده برنامه تولید برای نقش شما فعال نیست." }, { status: 403 });
+    if (!roleAllowsView(user.roleTitle, "plan") || !canViewProductionData(user)) return Response.json({ error: "مشاهده برنامه تولید برای نقش شما فعال نیست." }, { status: 403 });
     const d1 = getRuntimeD1();
     const plans = await d1.prepare(`${selectFields} ORDER BY created_at DESC`).all();
     return Response.json({ plans: plans.results });

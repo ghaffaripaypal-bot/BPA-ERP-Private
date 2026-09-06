@@ -31,6 +31,12 @@ export function buildModuleContext(sourceModules = [], productLines = []) {
 }
 
 export function previousModuleSources(moduleName, modules = [], productLines = []) {
+  if (modules.some(row => row.family === "stapler")) {
+    const stage = STAPLER_STAGES.find(row => normalizeModuleText(row.name) === normalizeModuleText(moduleName));
+    const inputs = new Set((stage?.inputs || []).filter(input => input.kind === "wip").map(input => normalizeModuleText(input.name)));
+    const predecessors = new Set(STAPLER_STAGES.filter(row => row.output && inputs.has(normalizeModuleText(row.output))).map(row => row.name));
+    return modules.filter(row => predecessors.has(row.label));
+  }
   const names = new Set(productLines.filter(line => belongsToModule(line.section, moduleName)).map(line => normalizeModuleText(line.itemName)));
   return modules.filter(row => row.label !== moduleName && (
     names.has(normalizeModuleText(row.label)) ||

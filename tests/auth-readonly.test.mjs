@@ -1,3 +1,4 @@
+import { roleAllowsView } from "../app/lib/role-policy.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -90,6 +91,7 @@ test("API-token GET executes authentication with zero D1 writes or schema action
 
   const authModule = await loadTypeScriptModule("../db/auth.ts", {
     "./runtime-schema": { getRuntimeD1: () => d1 },
+    "../app/lib/role-policy.mjs": { roleAllowsView },
     "./audit": { writeAudit: async () => undefined },
   });
   const apiLib = await loadTypeScriptModule("../app/api/v1/_lib.ts", {

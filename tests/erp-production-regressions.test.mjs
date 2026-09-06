@@ -170,9 +170,15 @@ test("QC API needs exact product identity and persists a verified module-record 
     const input = { action: "inspect-independent", stage: "in_process", templateId: "QC-TEST",
       productId: "P-CLIP", productName: "هموکلیپس Large", moduleName: "ماژول چسب Large",
       sourceModuleRecordId: sourceId, sourceOperatorPersonnelId: "PERSON-TEST",
-      receivedQty: 10, sampleSize: 2, rejectedQty: 0, results: [{ templateItemId: "QC-ITEM-TEST", status: "pass" }] };
+      visits: [{ inspectionDate: "1405/06/15", inspectionTime: "09:15", sampleSize: 1 }, { inspectionDate: "1405/06/15", inspectionTime: "10:15", sampleSize: 1 }],
+      productionDate: "1405/01/01", receivedQty: 999, sampleSize: 2, rejectedQty: 0, results: [{ templateItemId: "QC-ITEM-TEST", status: "pass" }] };
     assert.equal((await post(handler, { ...input, productId: "" })).status, 400);
     assert.equal((await post(handler, { ...input, moduleName: "other module" })).status, 400);
+    database.exec("CREATE TRIGGER test_qc_visit_failure BEFORE INSERT ON qc_inspection_visits WHEN NEW.row_no = 1 BEGIN SELECT RAISE(ABORT, 'test failure'); END");
+    assert.equal((await post(handler, input)).status, 500);
+    assert.equal(database.prepare("SELECT COUNT(*) AS n FROM qc_inspections").get().n, 0);
+    assert.equal(database.prepare("SELECT COUNT(*) AS n FROM qc_inspection_visits").get().n, 0);
+    database.exec("DROP TRIGGER test_qc_visit_failure");
     const saved = await post(handler, input);
     assert.ok(saved.ok, await saved.clone().text());
     const read = await (await handler.GET(new Request("http://test.invalid"))).json();
@@ -180,6 +186,16 @@ test("QC API needs exact product identity and persists a verified module-record 
     assert.equal(read.inspections[0].productName, input.productName);
     assert.equal(read.inspections[0].moduleName, input.moduleName);
     assert.equal(read.moduleSources[0].id, sourceId);
+    assert.equal(read.inspections[0].receivedQty, 10);
+    assert.equal(read.inspections[0].productionDate, read.moduleSources[0].workDate);
+    assert.equal(read.inspections[0].visits.length, 2);
+    assert.equal(read.inspections[0].sampleSize, 2);
+    const beforeCount = database.prepare("SELECT COUNT(*) as n FROM qc_inspections").get().n;
+    assert.equal((await post(handler, { ...input, visits: [{ inspectionDate: "1405/06/15", inspectionTime: "25:00", sampleSize: 2 }] })).status, 400);
+    assert.equal(database.prepare("SELECT COUNT(*) as n FROM qc_inspections").get().n, beforeCount);
+    allowed = false;
+    assert.equal((await handler.GET(new Request("http://test.invalid"))).status, 403);
+    allowed = true;
     database.prepare("UPDATE qc_templates SET erp_ready = 0 WHERE id = 'QC-TEST'").run();
     assert.equal((await post(handler, input)).status, 400);
   } finally { database.close(); }
@@ -197,10 +213,26 @@ test("Stapler module consumption is atomic, idempotent and rejects raced stock",
     }
     const handler = await route("module-records");
     const body = {...payload(), requestKey:"test-stapler-request-0001", productName:"استپلر 60P",moduleName:"ربات پوشر",totalCount:10,healthyCount:9,repairPendingCount:1,returnedCount:0,previousModuleReturnDetails:[],wasteRows:[]};
+    const beforePreview = database.prepare("SELECT SUM(current_qty) as n FROM inventory_items").get().n;
+    const previewResponse = await post(handler, { ...body, action: "preview-inventory" });
+    const preview = await previewResponse.json();
+    assert.equal(preview.ready, true, JSON.stringify(preview));
+    assert.equal(preview.preview.inputs.find(row => row.name === "پوشر سه دندانه چپ").requiredQty, 150);
+    assert.equal(database.prepare("SELECT SUM(current_qty) as n FROM inventory_items").get().n, beforePreview);
+    const shortage = await (await post(handler, { ...body, totalCount: 1000, action: "preview-inventory" })).json();
+    assert.equal(shortage.ready, false);
+    assert.ok(shortage.preview.inputs.some(row => row.shortage > 0));
     const first = await post(handler,body);
     assert.equal(first.status,201,await first.clone().text());
     assert.equal(database.prepare("SELECT current_qty q FROM inventory_items WHERE id='LEFT'").get().q,150);
     assert.equal(database.prepare("SELECT current_qty q FROM inventory_items WHERE warehouse_id='W-ASSEMBLY'").get().q,9);
+    const outputLot = database.prepare("SELECT lot_number AS lot FROM inventory_items WHERE warehouse_id='W-ASSEMBLY'").get().lot;
+    const traceHandler = await route("lot-traceability");
+    const trace = await (await traceHandler.GET(new Request(`http://test.invalid?lot=${outputLot}`))).json();
+    assert.equal(trace.trace.productName, "استپلر 60P");
+    assert.equal(trace.trace.inputs.assemblyParts.length, 3);
+    assert.equal(trace.trace.inputs.assemblyParts.reduce((sum, row) => sum + row.quantity, 0), 310);
+    assert.ok(trace.trace.events.some(row => row.stage === "ثبت آمار ماژول"));
     const replay = await post(handler,body);
     assert.equal(replay.status,200,await replay.clone().text());
     assert.equal(database.prepare("SELECT count(*) n FROM module_records").get().n,1);
@@ -213,4 +245,29 @@ test("Stapler module consumption is atomic, idempotent and rejects raced stock",
     assert.equal(database.prepare("SELECT count(*) n FROM inventory_items WHERE warehouse_id='W-ASSEMBLY'").get().n,1);
     assert.equal(database.prepare("SELECT count(*) n FROM module_inventory_guards").get().n,0);
   } finally {beforeModuleBatch=null; database.close();}
+});
+
+test("QC recognizes packaging releases sourced by module records as final inspection", async () => {
+  await setup();
+  try {
+    await post(await route("module-records"), payload());
+    const sourceId = database.prepare("SELECT id FROM module_records").get().id;
+    const handler = await route("qc-inspections");
+    await handler.GET(new Request("http://test.invalid"));
+    database.prepare("INSERT INTO warehouses (id,code,name,warehouse_type) VALUES ('TEST-FP','WH-FP','Test final','finished')").run();
+    database.prepare(`INSERT INTO quality_releases (id,release_no,source_type,source_record_id,target_warehouse_id,item_name,unit,quantity,lot_number,created_by_user_id,created_by_name)
+      VALUES ('REL-FINAL','TEST-FINAL','module_stapler_packaging',?,'TEST-FP','هموکلیپس Large','عدد',9,'TEST-LOT','TEST','Test')`).run(sourceId);
+    database.prepare(`INSERT INTO qc_templates (id,name,stage,product_pattern,module_pattern,source_type,governance_status,erp_ready)
+      VALUES ('QC-FINAL','TEST ONLY FINAL','final','*','*','packaging','Official Controlled Current',1)`).run();
+    database.prepare(`INSERT INTO qc_template_items (id,template_id,criterion,specification,result_type,is_required)
+      VALUES ('QC-FINAL-ITEM','QC-FINAL','Test','Test','pass_fail',1)`).run();
+    const data = await (await handler.GET(new Request("http://test.invalid"))).json();
+    assert.equal(data.releases[0].productId, 'P-CLIP');
+    const result = await post(handler, { action: 'inspect-release', sourceReleaseId: 'REL-FINAL', templateId: 'QC-FINAL',
+      visits: [{ inspectionDate: '1405/06/15', inspectionTime: '10:00', sampleSize: 2 }], rejectedQty: 0,
+      finalizeRelease: true, results: [{ templateItemId: 'QC-FINAL-ITEM', status: 'pass' }] });
+    assert.equal(result.status, 201, await result.clone().text());
+    assert.equal(database.prepare("SELECT stage FROM qc_inspections").get().stage, 'final');
+    assert.equal(database.prepare("SELECT status FROM quality_releases WHERE id='REL-FINAL'").get().status, 'qc_approved');
+  } finally { database.close(); }
 });

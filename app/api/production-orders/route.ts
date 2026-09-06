@@ -76,6 +76,7 @@ export async function POST(request: Request) {
     const d1 = await ensureSchema();
     const action = String(payload.action ?? "create");
     if (action === "close") {
+      await requireRolePermission(user, "work-orders", "record");
       if (!isProductionPlanner(user) && !canExecuteOrders(user.roleTitle)) return Response.json({ error: "بستن دستور تولید برای نقش شما مجاز نیست." }, { status: 403 });
       const id = String(payload.id ?? "").trim();
       const completedDate = String(payload.completedDate ?? "").trim();

@@ -1,5 +1,7 @@
 "use client";
 import { displayDigits, reportFilterSummary } from "./lib/display-format.mjs";
+import { STAPLER_STAGES } from "./lib/stapler-pilot.mjs";
+import { roleAllowsView } from "./lib/role-policy.mjs";
 import { buildModuleContext, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield, belongsToModule as matchesBomModule } from "./lib/module-context.mjs";
 
 import {
@@ -45,7 +47,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.45"
+const APP_VERSION = "0.19.46"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -1194,7 +1196,7 @@ type WarehouseTransfer = {
 type QualityRelease = {
   id: string;
   releaseNo: string;
-  sourceType: "injection" | "production" | "packaging";
+  sourceType: "injection" | "production" | "packaging" | "module_stapler_packaging";
   sourceRecordId: string;
   targetWarehouseId: string;
   targetWarehouseName: string;
@@ -1260,6 +1262,7 @@ type QcInspectionResult = {
   notes: string;
 };
 type QcInspection = {
+  visits?: Array<{ inspectionDate: string; inspectionTime: string; sampleSize: number }>;
   id: string;
   inspectionNo: string;
   templateId: string;
@@ -2171,7 +2174,7 @@ function userVisibleViews(user: FactoryUser): Set<View> {
   if (user.permissions?.length) {
     const views = new Set(
       user.permissions
-        .filter((permission) => Boolean(permission.canView))
+        .filter((permission) => Boolean(permission.canView) && roleAllowsView(user.roleTitle, permission.viewId))
         .map((permission) => permission.viewId as View),
     );
     views.add("dashboard");
@@ -2326,6 +2329,7 @@ function userCan(
   viewId: View,
   action: "record" | "edit" | "approve",
 ) {
+  if (!roleAllowsView(user.roleTitle, viewId)) return false;
   const permission = user.permissions?.find((row) => row.viewId === viewId);
   // سطح دسترسی باید پیش‌فرضِ بسته داشته باشد؛ نبودن رکورد مجوز به معنی اجازه‌دادن نیست.
   if (!permission) return false;
@@ -3037,6 +3041,20 @@ function jalaliDateRange(startValue: string, endValue: string) {
     values.push(toJalaliString(new Date(stamp)));
   }
   return values.length <= 366 ? values : [];
+}
+
+function Time24Input({ name, label }: { name: string; label: string }) {
+  const [hour, setHour] = useState("");
+  const [minute, setMinute] = useState("");
+  return <div className="time-24-input" role="group" aria-label={label} dir="ltr">
+    <input type="hidden" name={name} value={hour && minute ? `${hour}:${minute}` : ""} />
+    <select aria-label={`ساعت ${label}`} value={hour} required onChange={event => setHour(event.currentTarget.value)}>
+      <option value="">ساعت</option>{Array.from({ length: 24 }, (_, index) => String(index).padStart(2, "0")).map(value => <option key={value} value={value}>{displayDigits(value)}</option>)}
+    </select><span aria-hidden="true">:</span>
+    <select aria-label={`دقیقه ${label}`} value={minute} required onChange={event => setMinute(event.currentTarget.value)}>
+      <option value="">دقیقه</option>{Array.from({ length: 60 }, (_, index) => String(index).padStart(2, "0")).map(value => <option key={value} value={value}>{displayDigits(value)}</option>)}
+    </select>
+  </div>;
 }
 
 function JalaliDatePicker({
@@ -4052,6 +4070,7 @@ function Dashboard({
         </article>
       </section>
 
+      {allowedViews.has("plan") && (
       <section className="panel today-plan">
         <div className="panel-head">
           <div>
@@ -4087,6 +4106,7 @@ function Dashboard({
           </div>
         </div>
       </section>
+      )}
     </>
   );
 }
@@ -4147,6 +4167,7 @@ export function ModuleForm({
   const [shifts, setShifts] = useState<WorkShift[]>([]);
   const [operatorName, setOperatorName] = useState("");
   const [personnelLoadError, setPersonnelLoadError] = useState("");
+  const [personnelLoading, setPersonnelLoading] = useState(true);
   const [total, setTotal] = useState(0);
   const [healthy, setHealthy] = useState(0);
   const [repairRequired, setRepairRequired] = useState(0);
@@ -4162,6 +4183,20 @@ export function ModuleForm({
   const [wasteRows, setWasteRows] = useState<Array<{ part: string; count: number; reason: string; detail: string }>>([]);
   const [savedId, setSavedId] = useState("");
   const submissionKey = useRef<string>(crypto.randomUUID());
+  const [inventoryPreview, setInventoryPreview] = useState<{ key: string; inputs: Array<{ name: string; requiredQty: number; availableQty: number; shortage: number; reusable: boolean }>; output: string; outputQty: number; destination: string; issues: string[] } | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const previewKey = JSON.stringify({ productName, moduleName: module, totalCount: total, healthyCount: healthy, wasteRows });
+  const previewInventory = async () => {
+    setPreviewLoading(true);
+    try {
+      const response = await fetch("/api/module-records", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "preview-inventory", ...JSON.parse(previewKey) }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "پیش‌نمایش دریافت نشد.");
+      setInventoryPreview({ key: previewKey, ...data.preview });
+    } catch (error) { setInventoryPreview({ key: previewKey, inputs: [], output: "", outputQty: 0, destination: "", issues: [error instanceof Error ? error.message : "پیش‌نمایش دریافت نشد."] }); }
+    finally { setPreviewLoading(false); }
+  };
+
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const accountedTotal = healthy + repairRequired;
@@ -4217,6 +4252,7 @@ export function ModuleForm({
           : "داخل بازه";
 
   const loadModulePersonnel = useCallback(async () => {
+    setPersonnelLoading(true);
     setPersonnelLoadError("");
     try {
       const response = await fetch("/api/payroll", { cache: "no-store" });
@@ -4225,6 +4261,7 @@ export function ModuleForm({
       setPersonnel(data.personnel || []);
       setShifts(data.shifts || []);
     } catch (error) { setPersonnelLoadError(error instanceof Error ? error.message : "فهرست پرسنل دریافت نشد."); }
+    finally { setPersonnelLoading(false); }
   }, []);
   useEffect(() => { void loadModulePersonnel(); }, [loadModulePersonnel]);
 
@@ -4434,6 +4471,7 @@ export function ModuleForm({
       </div>
       <div className="module-layout">
         <form className="panel module-form" onSubmit={submit}>
+          {personnelLoading && <p role="status">در حال دریافت پرسنل و شیفت‌ها…</p>}
           <div className="form-section-head">
             <span>۱</span>
             <div>
@@ -4765,6 +4803,7 @@ export function ModuleForm({
           </>}
           {!isSupportActivity && <section aria-label="ضایعات قطعات ماژول">
             <h3>ضایعات به تفکیک قطعه</h3>
+            {STAPLER_STAGES.find(stage => stage.name === module)?.inputs.filter(input => input.kind === "reusable").map(input => <p className="form-hint" key={input.name}>{input.name}: ابزار گردشی خط است؛ مصرف استاندارد صفر و کسر موجودی فقط بابت ضایعات ثبت‌شده انجام می‌شود.</p>)}
             <p className="form-hint">هر ردیف، تعداد قطعه ضایع‌شده همین ماژول است؛ با تعداد ماژول‌های تولیدشده جمع نمی‌شود و مرجوعی مرحله قبل نیست.</p>
             {wasteRows.map((row, index) => <div className="defect-row detailed" key={index}>
               <select aria-label={`قطعه ضایعات ${index + 1}`} value={row.part} required onChange={event => { const value = event.currentTarget.value; setWasteRows(all => updateDetailRow(all, index, "part", value)); }}>
@@ -4776,6 +4815,15 @@ export function ModuleForm({
               <button type="button" aria-label={`حذف ضایعات ${index + 1}`} onClick={() => setWasteRows(all => all.filter((_, i) => i !== index))}>×</button>
             </div>)}
             <button type="button" className="add-row" onClick={() => setWasteRows(all => [...all, { part: "", count: 0, reason: "", detail: "" }])}>افزودن ردیف ضایعات</button>
+          </section>}
+          {!isSupportActivity && availableModules.some(row => STAPLER_STAGES.some(stage => stage.name === row.label)) && <section className="inventory-preview" aria-label="پیش‌نمایش اثر ثبت">
+            <button type="button" disabled={previewLoading || total <= 0} onClick={() => void previewInventory()}>{previewLoading ? "در حال محاسبه…" : "بررسی مصرف و موجودی پیش از ثبت"}</button>
+            <p className="form-hint">این بررسی موجودی را رزرو نمی‌کند؛ هنگام ثبت دوباره کنترل می‌شود.</p>
+            {inventoryPreview?.key === previewKey && <>
+              {inventoryPreview.issues.map((issue, index) => <p role="alert" className="form-error" key={index}>{issue}</p>)}
+              <div className="table-wrap"><table><thead><tr><th>قلم</th><th>نیاز</th><th>موجودی قابل مصرف</th><th>کسری</th></tr></thead><tbody>{inventoryPreview.inputs.map((row, index) => <tr key={index}><td>{row.name}</td><td>{row.reusable ? "صفر؛ فقط ضایعات" : formatNumber(row.requiredQty)}</td><td>{row.reusable ? "ابزار گردشی" : formatNumber(row.availableQty)}</td><td>{formatNumber(row.shortage)}</td></tr>)}</tbody></table></div>
+              <p>خروجی: {inventoryPreview.output || "تعیین نشده"} · {formatNumber(inventoryPreview.outputQty)} عدد · {inventoryPreview.destination}</p>
+            </>}
           </section>}
           <label className="full-field note-field">
             توضیحات اپراتور
@@ -5653,7 +5701,7 @@ function ProductionOrdersView({
   const canCreate =
     /مدیر تولید|برنامه.?ریزی/.test(currentUser.roleTitle) &&
     userCan(currentUser, "work-orders", "record");
-  const canClose =
+  const canClose = userCan(currentUser, "work-orders", "record") &&
     /مدیر تولید|برنامه.?ریزی|سرپرست تولید|کمک.?سرپرست تولید/.test(
       currentUser.roleTitle,
     );
@@ -8424,10 +8472,7 @@ function BomView({
                   ? `اقلام ${activeRevision.bomName || `BOM ${activeRevision.revisionNo}`}`
                   : "اقلام BOM"}
               </h3>
-              <p>
-                {activeRevision?.notes || activeRevision?.sourceName ||
-                  "برای این مدل BOM آماده نشده است."}
-              </p>
+              {activeRevision ? <details className="bom-notes"><summary>شرح و منبع BOM</summary><p>{activeRevision.notes || activeRevision.sourceName || "شرح تکمیلی ثبت نشده است."}</p></details> : <p>{loading ? "در حال دریافت BOM…" : loadError ? "دریافت BOM انجام نشد." : "برای این مدل BOM آماده نشده است."}</p>}
             </div>
             <div className="row-actions">
               {isManager && (
@@ -8461,8 +8506,7 @@ function BomView({
                   >
                     {productRevisions.map((revision) => (
                       <option key={revision.id} value={revision.id}>
-                        {revision.bomName || "BOM"} · نسخه {revision.revisionNo} ·
-                        نسخه {formatNumber(revision.revisionNo)}
+                        {revision.bomName || "BOM"} · نسخه {formatNumber(revision.revisionNo)}
                         {revision.status === "active" ? " (فعال)" : ""}
                       </option>
                     ))}
@@ -13779,23 +13823,32 @@ function WarehouseView({
 }
 
 export function QcInspectionsView({
+  catalogLoading = false,
+  catalogError = "",
+  onRetryCatalog,
   products,
   revisions,
   bomLines,
   onChanged,
 }: {
+  catalogLoading?: boolean;
+  catalogError?: string;
+  onRetryCatalog?: () => Promise<void>;
   products: CatalogProduct[];
   revisions: BomRevision[];
   bomLines: BomLine[];
   onChanged: () => Promise<void>;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [templates, setTemplates] = useState<QcTemplate[]>([]);
   const [releases, setReleases] = useState<QualityRelease[]>([]);
   const [inspections, setInspections] = useState<QcInspection[]>([]);
   const [incomingItems, setIncomingItems] = useState<string[]>([]);
   const [moduleSources, setModuleSources] = useState<Array<{ id: string; productId: string; productName: string; moduleName: string; workDate: string; operatorName: string; totalCount: number; healthyCount: number; repairedCount: number; repairPendingCount: number }>>([]);
   const [sourceModuleRecordId, setSourceModuleRecordId] = useState("");
+  const [visits, setVisits] = useState([{ id: "first", inspectionDate: toJalaliString(new Date()), inspectionTime: "", sampleSize: 0 }]);
   const [personnel, setPersonnel] = useState<ProductionPersonnel[]>([]);
   const [sourceOperatorPersonnelId, setSourceOperatorPersonnelId] = useState("");
   const [sourceOperatorSearch, setSourceOperatorSearch] = useState("");
@@ -13825,6 +13878,9 @@ export function QcInspectionsView({
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError("");
+    try {
     const response = await fetch("/api/qc-inspections", { cache: "no-store" });
     const data = (await response.json()) as {
       templates?: QcTemplate[];
@@ -13837,8 +13893,7 @@ export function QcInspectionsView({
       error?: string;
     };
     if (!response.ok) {
-      setError(data.error || "دریافت کنترل‌های کیفیت انجام نشد.");
-      return;
+      throw new Error(data.error || "دریافت کنترل‌های کیفیت انجام نشد.");
     }
     setTemplates(data.templates || []);
     setReleases(data.releases || []);
@@ -13847,6 +13902,9 @@ export function QcInspectionsView({
     setModuleSources(data.moduleSources || []);
     setPersonnel(data.personnel || []);
     setPermissions(data.permissions || { canInspect: false, canManage: false });
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : "دریافت اطلاعات QC انجام نشد.");
+    } finally { setLoading(false); }
   }, []);
   useEffect(() => {
     void load();
@@ -13893,7 +13951,7 @@ export function QcInspectionsView({
   const releaseStage =
     selectedRelease?.sourceType === "injection"
       ? "injection"
-      : selectedRelease?.sourceType === "packaging"
+      : (selectedRelease?.sourceType === "packaging" || selectedRelease?.sourceType === "module_stapler_packaging")
         ? "final"
         : "in_process";
   const eligibleTemplates = templates
@@ -13920,7 +13978,7 @@ export function QcInspectionsView({
       if (!selectedRelease || template.stage !== releaseStage) return false;
       return (
         (!template.sourceType ||
-          selectedRelease.sourceType.startsWith(template.sourceType)) &&
+          (selectedRelease.sourceType === "module_stapler_packaging" ? "packaging" : selectedRelease.sourceType).startsWith(template.sourceType)) &&
         (template.productPattern === "*" ||
           selectedRelease.itemName.includes(template.productPattern)) &&
         (!template.modulePattern ||
@@ -13937,7 +13995,13 @@ export function QcInspectionsView({
   const selectedTemplate = eligibleTemplates.find(
     (template) => template.id === templateId,
   );
-  useEffect(() => { setSourceModuleRecordId(""); }, [qcProductId, qcModule, independentStage, mode]);
+  useEffect(() => {
+    setSourceModuleRecordId("");
+    setVisits([{ id: crypto.randomUUID(), inspectionDate: toJalaliString(new Date()), inspectionTime: "", sampleSize: 0 }]);
+    setSourceOperatorPersonnelId("");
+    setSourceOperatorSearch("");
+    setReleaseId("");
+  }, [qcProductId, qcModule, independentStage, mode]);
   useEffect(() => {
     const next = eligibleTemplates.some(
       (template) => template.id === templateId,
@@ -14001,9 +14065,10 @@ export function QcInspectionsView({
       stopFormNo: form.get("stopFormNo"),
       productionDate: form.get("productionDate"),
       batchCounter: form.get("batchCounter"),
-      inspectionTime: form.get("inspectionTime"),
+      visits,
+      inspectionTime: visits[0]?.inspectionTime,
       receivedQty: form.get("receivedQty"),
-      sampleSize: form.get("sampleSize"),
+      sampleSize: visits.reduce((sum, row) => sum + row.sampleSize, 0),
       rejectedQty: form.get("rejectedQty"),
       notes: form.get("notes"),
       finalizeRelease: form.get("finalizeRelease") === "on",
@@ -14034,6 +14099,8 @@ export function QcInspectionsView({
       setSourceOperatorPersonnelId("");
       setSourceOperatorSearch("");
       if (mode === "incoming") setIncomingProductName("");
+      setVisits([{ id: crypto.randomUUID(), inspectionDate: toJalaliString(new Date()), inspectionTime: "", sampleSize: 0 }]);
+      setSourceModuleRecordId("");
       setMessage("نتیجه QC ثبت و وضعیت بچ به‌روزرسانی شد.");
       await onChanged();
     } catch (submitError) {
@@ -14363,12 +14430,12 @@ export function QcInspectionsView({
       <div className="warehouse-kpis">
         <article className="panel">
           <span>در انتظار QC</span>
-          <strong>{formatNumber(releases.length)}</strong>
+          <strong>{loading ? "…" : formatNumber(releases.length)}</strong>
           <small>بچ تزریق، مونتاژ یا بسته‌بندی</small>
         </article>
         <article className="panel">
           <span>بازرسی ثبت‌شده</span>
-          <strong>{formatNumber(inspections.length)}</strong>
+          <strong>{loading ? "…" : formatNumber(inspections.length)}</strong>
           <small>سوابق غیرقابل حذف</small>
         </article>
         <article className="panel">
@@ -14381,9 +14448,11 @@ export function QcInspectionsView({
           <small>نیازمند اقدام اصلاحی یا ضایعات</small>
         </article>
       </div>
-      {permissions.canInspect && (
+      {(loading || catalogLoading) && <p role="status">در حال دریافت اطلاعات QC، پرسنل و کاتالوگ…</p>}
+      {(loadError || catalogError) && <div className="form-error" role="alert">{loadError || catalogError}<button type="button" onClick={() => { void load(); void onRetryCatalog?.(); }}>تلاش مجدد</button></div>}
+      {permissions.canInspect && !loading && !loadError && (
         <form
-          key={`${mode}:${qcProductId}:${qcModule}:${templateId}`}
+          key={`${mode}:${independentStage}:${qcProductId}:${qcModule}:${qcPart}:${templateId}`}
           className="panel warehouse-form qc-form"
           onSubmit={submitInspection}
         >
@@ -14792,18 +14861,16 @@ export function QcInspectionsView({
           )}
           <div className="fields four">
             <JalaliDatePicker
+              key={`production-date:${mode}:${sourceModuleRecordId}`}
               label="تاریخ تولید / ورود"
               name="productionDate"
-              defaultValue={toJalaliString(new Date())}
+              defaultValue={selectedModuleSource?.workDate || toJalaliString(new Date())}
             />
             <label>
               کانتر / شماره بچ
               <input name="batchCounter" />
             </label>
-            <label>
-              ساعت بازرسی
-              <input name="inspectionTime" type="time" required />
-            </label>
+
             <label>
               تعداد دریافتی
               <input
@@ -14814,28 +14881,24 @@ export function QcInspectionsView({
                 type="number"
                 min="0"
                 step="0.001"
-                defaultValue={selectedModuleSource?.totalCount ?? selectedRelease?.quantity ?? ""}
+                defaultValue={mode === "independent" ? selectedModuleSource?.totalCount ?? "" : mode === "release" ? selectedRelease?.quantity ?? "" : ""}
                 required
               />
             </label>
           </div>
+          <section className="qc-visits" aria-label="ردیف‌های نمونه‌برداری">
+            <h3>ساعت و تعداد نمونه‌برداری</h3>
+            <p className="form-hint">برای هر نوبت یک ردیف اضافه کنید. نتیجه مشخصه‌های پایین، جمع‌بندی همین گزارش بازرسی است؛ برای نتیجه متفاوت گزارش جدا ثبت کنید.</p>
+            {visits.map((visit, index) => <div className="qc-visit-row" key={visit.id}>
+              <JalaliDatePicker label={`تاریخ بازرسی ${index + 1}`} value={visit.inspectionDate} onChange={value => setVisits(rows => rows.map(row => row.id === visit.id ? { ...row, inspectionDate: value } : row))} />
+              <label>ساعت بازرسی {index + 1}<input type="time" required value={visit.inspectionTime} onChange={event => { const value = event.currentTarget.value; setVisits(rows => rows.map(row => row.id === visit.id ? { ...row, inspectionTime: value } : row)); }} /></label>
+              <label>تعداد نمونه {index + 1}<IntegerInput value={visit.sampleSize} onValueChange={value => setVisits(rows => rows.map(row => row.id === visit.id ? { ...row, sampleSize: value } : row))} /></label>
+              <button type="button" disabled={visits.length === 1} aria-label={`حذف ردیف بازرسی ${index + 1}`} onClick={() => setVisits(rows => rows.filter(row => row.id !== visit.id))}>حذف</button>
+            </div>)}
+            <button type="button" className="add-row" disabled={visits.length >= 100} onClick={() => setVisits(rows => [...rows, { id: crypto.randomUUID(), inspectionDate: toJalaliString(new Date()), inspectionTime: "", sampleSize: 0 }])}>＋ افزودن نوبت بازرسی</button>
+            <p>جمع نمونه‌ها: {formatNumber(visits.reduce((sum, row) => sum + row.sampleSize, 0))}</p>
+          </section>
           <div className="fields three">
-            <label>
-              تعداد نمونه
-              <input
-                key={selectedTemplate?.id || "sample"}
-                name="sampleSize"
-                type="number"
-                min="1"
-                step="1"
-                defaultValue={
-                  selectedTemplate?.id.startsWith("QCT-FR-QC-0")
-                    ? 10
-                    : undefined
-                }
-                required
-              />
-            </label>
             <label>
               تعداد ردشده
               <input
@@ -14869,7 +14932,8 @@ export function QcInspectionsView({
               </span>
             </label>
           )}
-          {!selectedTemplate && <p className="form-error" role="status">قالب کنترل تأییدشده برای این انتخاب در دسترس نیست. محصول و ماژول را بررسی کنید؛ مسئول QC باید قالب معتبر را تعریف یا فعال کند. ثبت تا آن زمان بسته است.</p>}
+          {!selectedTemplate && !catalogLoading && !catalogError && <p className="form-error" role="status">قالب کنترل تأییدشده برای این انتخاب در دسترس نیست. محصول و ماژول را بررسی کنید؛ مسئول QC باید قالب معتبر را تعریف یا فعال کند. ثبت تا آن زمان بسته است.</p>}
+          {!selectedTemplate && !loading && !catalogLoading && <details className="qc-readiness"><summary>وضعیت تعریف و تأیید قالب‌ها</summary><p>قالب اولیه، غیرفعال یا فاقد نگاشت دقیق محصول و مرحله، برای ثبت عملیاتی قابل استفاده نیست.</p>{templates.filter(row => row.stage === (mode === "incoming" ? "incoming" : mode === "release" ? releaseStage : independentStage)).map(row => <p key={row.id}><b>{row.name}</b> — {!row.isActive ? "غیرفعال" : !isOperationalQcTemplate(row) ? "نیازمند تأیید رسمی و آمادگی ERP" : !eligibleTemplates.some(item => item.id === row.id) ? "نگاشت محصول یا مرحله تطابق ندارد" : "آماده"}</p>)}</details>}
           {selectedTemplate && (
             <div className="responsive-table qc-checklist">
               <table>
@@ -15240,7 +15304,7 @@ export function QcInspectionsView({
                       </small>
                     </td>
                     <td>{inspection.lotNumber || "—"}</td>
-                    <td>{formatNumber(inspection.sampleSize)}</td>
+                    <td>{formatNumber(inspection.sampleSize)}{Boolean(inspection.visits?.length) && <details><summary>نوبت‌های بازرسی</summary>{inspection.visits?.map((visit, index) => <p key={index}>{visit.inspectionDate} · {visit.inspectionTime} · {formatNumber(visit.sampleSize)} نمونه</p>)}</details>}</td>
                     <td>
                       <span
                         className={`status ${inspection.finalizedRelease ? "done" : "active"}`}
@@ -15299,7 +15363,7 @@ export function QcInspectionsView({
               ) : (
                 <tr>
                   <td colSpan={9} className="empty-cell">
-                    {error ? "اطلاعات بازرسی دریافت نشد؛ پیام خطا را بررسی کنید." : "هنوز بازرسی تخصصی ثبت نشده است."}
+                    {loading ? "در حال دریافت سابقه بازرسی…" : loadError ? "اطلاعات بازرسی دریافت نشد؛ تلاش مجدد کنید." : "هنوز بازرسی تخصصی ثبت نشده است."}
                   </td>
                 </tr>
               )}
@@ -17744,6 +17808,7 @@ function UserAdminView({
             همیشه در دسترس می‌ماند. همهٔ نقش‌ها، از جمله مدیر سامانه، دقیقاً از
             همین جدول پیروی می‌کنند.
           </p>
+          {!roleAllowsView(selectedRole, "plan") && <p className="form-hint">طبق تفکیک مصوب مسئولیت‌ها، برنامه‌ریزی برای سرپرست و کمک‌سرپرست تولید بسته است؛ برنامه اجرایی و ثبت تولید در منوی تولید قرار دارند.</p>}
           {adminNavGroups.map((group) => {
             const groupItems = accessNavItems.filter((item) => item.group === group);
             const allChecked = groupItems.every((item) =>
@@ -17820,8 +17885,8 @@ function UserAdminView({
                           </span>
                           <input
                             type="checkbox"
-                            checked={Boolean(permission[field])}
-                            disabled={field === "canView" && item.id === "dashboard"}
+                            checked={roleAllowsView(selectedRole, item.id) && Boolean(permission[field])}
+                            disabled={!roleAllowsView(selectedRole, item.id) || (field === "canView" && item.id === "dashboard")}
                             onChange={(event) =>
                               setPermission(
                                 item.id,
@@ -25540,11 +25605,11 @@ function PayrollView({
                 <>
                   <label>
                     شروع
-                    <input name="startTime" type="time" required />
+                    <Time24Input name="startTime" label="شروع مرخصی" />
                   </label>
                   <label>
                     پایان
-                    <input name="endTime" type="time" required />
+                    <Time24Input name="endTime" label="پایان مرخصی" />
                   </label>
                 </>
               )}
@@ -27383,6 +27448,7 @@ export default function Home() {
   }, []);
 
   const refreshPlans = useCallback(async () => {
+    if (currentUser && !roleAllowsView(currentUser.roleTitle, "plan")) { setPlans([]); setPlansLoadError(""); setPlansLoading(false); return; }
     setPlansLoading(true);
     setPlansLoadError("");
     try {
@@ -27402,7 +27468,7 @@ export default function Home() {
     } finally {
       setPlansLoading(false);
     }
-  }, []);
+  }, [currentUser]);
 
   const refreshProductionOrders = useCallback(async () => {
     const response = await fetch("/api/production-orders", {
@@ -27607,6 +27673,7 @@ export default function Home() {
   useEffect(() => {
     if (!loggedIn || !currentUser || currentUser.mustChangePin) return;
     const deferred = window.setTimeout(() => {
+      if (view === "qc-inspections") void refreshCatalog();
       if (["dashboard", "module", "reports", "performance"].includes(view) && userVisibleViews(currentUser).has("module")) void refreshRecords();
       if (
         [
@@ -27700,6 +27767,8 @@ export default function Home() {
           refreshWarehouses(),
           refreshCatalog(),
         ]);
+      } else if (view === "qc-inspections") {
+        void refreshCatalog();
       } else if (view === "bom") {
         void Promise.all([refreshCatalog(), refreshWarehouses()]);
       } else if (
@@ -28110,6 +28179,9 @@ export default function Home() {
     ),
     "qc-inspections": (
       <QcInspectionsView
+        catalogLoading={catalogLoading}
+        catalogError={catalogLoadError}
+        onRetryCatalog={refreshCatalog}
         products={catalogProducts}
         revisions={bomRevisions}
         bomLines={bomLines}

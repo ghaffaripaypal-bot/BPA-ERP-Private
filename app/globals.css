@@ -7320,3 +7320,22 @@ button:disabled {
   .defect-row.detailed input[placeholder], .defect-row.detailed button:last-child { grid-column: 1 / -1; }
   .defect-row.detailed input, .defect-row.detailed select { min-width: 0; width: 100%; min-height: 44px; }
 }
+
+/* Sampling rows retain their labels and controls on narrow screens. */
+.qc-visits { margin-block: 18px; padding: 16px; border: 1px solid #d5e1e8; border-radius: 12px; }
+.qc-visit-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; gap: 12px; margin-block: 12px; }
+.qc-visit-row label { min-width: 0; }
+.qc-visit-row button { min-height: 44px; }
+.qc-readiness { margin-block: 12px; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .qc-visit-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding-block: 12px; border-bottom: 1px solid #d5e1e8; }
+  .qc-visit-row input { min-width: 0; width: 100%; }
+  .bom-foot { flex-wrap: wrap; gap: 8px; }
+  .bom-foot b { overflow-wrap: anywhere; white-space: normal; }
+}
+
+.time-24-input { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 4px; }
+.time-24-input select { min-width: 0; min-height: 44px; text-align: center; }
+
+.bom-notes { margin-block: 8px; max-width: 65ch; overflow-wrap: anywhere; }
+.bom-notes summary { cursor: pointer; min-height: 32px; color: #286089; }

@@ -5,6 +5,7 @@ import { decodeModuleDetails, encodeModuleDetails } from "../../app/lib/module-c
 import "../../app/globals.css";
 
 const products = [
+  { id: "P-STP", code: "STP-60P", name: "استپلر 60P", family: "استپلر", variant: "60P", isActive: 1 },
   { id: "P-CLIP", code: "HMC-L", name: "هموکلیپس Large", family: "هموکلیپس", variant: "Large", isActive: 1 },
   { id: "P-TROCAR", code: "BPD-12", name: "تروکار 12 دوقلو", family: "تروکار", variant: "دوقلو", isActive: 1 },
 ].map(row => ({ ...row, bomStatus: "ready", createdAt: "" }));
@@ -39,7 +40,7 @@ window.fetch = async (input, init) => {
     if (submitted) sessionStorage.setItem("qc-regression-payload", JSON.stringify(submitted));
     const qcPayload = JSON.parse(sessionStorage.getItem("qc-regression-payload") || "null");
     return Response.json({ personnel, permissions: { canInspect: true, canManage: false }, releases: [], inspections: qcPayload ? [{ ...qcPayload, id: "QC-LOCAL", inspectionNo: "QC-LOCAL", inspectedAt: "1405/06/14", inspectedByName: "آزمایشی", templateName: "قالب آزمایشی", result: "pass", acceptedQty: qcPayload.sampleSize, traceReference: `module-record:${qcPayload.sourceModuleRecordId}`, results: [] }] : [],
-      moduleSources: stored().map(row => ({ ...row, productId: "P-CLIP" })),
+      moduleSources: [{ id: "MOD-FIXTURE", productId: "P-CLIP", productName: "هموکلیپس Large", moduleName: "ماژول چسب Large", workDate: "1405/06/12", operatorName: "اپراتور آزمایشی", totalCount: 100, healthyCount: 90, repairPendingCount: 10, repairedCount: 2 }, ...stored().map(row => ({ ...row, productId: "P-CLIP" }))],
       templates: [{ id: "QC-TEST", name: "معیار صرفاً آزمایشی", stage: "in_process", sourceType: "production", productId: "P-CLIP", productFamily: "هموکلیپس", productPattern: "*", modulePattern: "*", governanceStatus: "Official Controlled Current", ready: true, isActive: 1,
         items: [{ id: "QC-TEST-1", criterion: "کنترل آزمایشی", specification: "فقط تست", resultType: "pass_fail", isRequired: 1 }] }],
     });

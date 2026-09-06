@@ -56,13 +56,21 @@ function effectiveWorkMinutes(startTime: string, endTime: string, downtimeMinute
 
 const normalizeFa = (value: string) => value.trim().replace(/[يى]/g, "ی").replace(/ك/g, "ک").replace(/[\s\u200c]+/g, " ").toLowerCase();
 
+type InventoryPreview = { inputs: Array<{ name: string; requiredQty: number; availableQty: number; shortage: number; reusable: boolean }>; output: string; outputQty: number; destination: string; issues: string[] };
+
 async function staplerInventoryStatements(d1: D1Database, params: {
   recordId: string; moduleName: string; productName: string; totalCount: number; healthyCount: number;
-  workDate: string; userId: string; userName: string; wasteRows: Array<{part: string; count: number}>;
+  workDate: string; userId: string; userName: string; wasteRows: Array<{part: string; count: number}>; preview?: InventoryPreview;
 }) {
   if (normalizeFa(params.productName) !== normalizeFa(STAPLER_PRODUCT.name)) return [] as D1PreparedStatement[];
   const stage = STAPLER_STAGES.find((candidate) => normalizeFa(params.moduleName) === normalizeFa(candidate.name));
   if (!stage) throw new Error("ماژول انتخاب‌شده در Routing تأییدشدهٔ استپلر 60P تعریف نشده است.");
+  if (params.preview) {
+    params.preview.output = stage.output || "فقط کنترل عملکرد";
+    params.preview.outputQty = stage.qualityOnly ? 0 : params.healthyCount;
+    params.preview.destination = stage.qualityOnly ? "بدون خروجی انبار" : stage.id === "packaging" ? "محصول نهایی — در انتظار QC" : "انبار مونتاژ";
+    for (const input of stage.inputs.filter(row => row.kind === "reusable")) params.preview.inputs.push({ name: input.name, requiredQty: 0, availableQty: 0, shortage: 0, reusable: true });
+  }
   if (stage.qualityOnly && !params.wasteRows.length) return [] as D1PreparedStatement[];
 
   const [catalogResult, stockResult, assembly, finished] = await Promise.all([
@@ -94,6 +102,8 @@ async function staplerInventoryStatements(d1: D1Database, params: {
     if (!catalog) throw new Error(`نگاشت کالای «${input.name}» در کاتالوگ مرکزی کامل نیست.`);
     let remaining = Math.round(input.requiredQty * 1000) / 1000;
     const candidates = stockResult.results.filter((stock) => stock.catalogItemId === catalog.id || (!stock.catalogItemId && [input.name, ...(input.aliases || [])].map(normalizeFa).includes(normalizeFa(stock.itemName))));
+    const availableQty = candidates.reduce((sum, stock) => sum + Number(stock.currentQty), 0);
+    params.preview?.inputs.push({ name: input.name, requiredQty: remaining, availableQty, shortage: Math.max(0, remaining - availableQty), reusable: false });
     for (const stock of candidates) {
       if (remaining <= 0) break;
       const used = Math.min(remaining, Number(stock.currentQty));
@@ -110,7 +120,10 @@ async function staplerInventoryStatements(d1: D1Database, params: {
           .bind(`MOV-${crypto.randomUUID().slice(0, 10)}`, stock.warehouseId, stock.id, stock.itemName, stock.unit, -used, stock.lotNumber, params.workDate, params.recordId, `مصرف خودکار ثبت ماژول ${stage.name}`, params.userId, params.userName),
       );
     }
-    if (remaining > 0) throw new Error(`موجودی «${input.name}» برای ثبت ${params.totalCount} عدد کافی نیست.`);
+    if (remaining > 0) {
+      const message = `موجودی «${input.name}» برای ثبت ${params.totalCount} عدد کافی نیست.`;
+      if (params.preview) params.preview.issues.push(message); else throw new Error(message);
+    }
   }
 
   if (stage.qualityOnly) return statements;
@@ -233,6 +246,17 @@ export async function POST(request: Request) {
       return Response.json({ ok: true });
     }
     await requireRolePermission(user, "module", "record");
+    if (payload.action === "preview-inventory") {
+      const preview: InventoryPreview = { inputs: [], output: "", outputQty: 0, destination: "", issues: [] };
+      if (normalizeFa(String(payload.productName || "")) !== normalizeFa(STAPLER_PRODUCT.name)) return Response.json({ error: "پیش‌نمایش مصرف خودکار فعلاً برای استپلر 60P فعال است." }, { status: 400 });
+      if (!Number.isSafeInteger(payload.totalCount) || Number(payload.totalCount) <= 0 || !Number.isSafeInteger(payload.healthyCount) || Number(payload.healthyCount) < 0 || Number(payload.healthyCount) > Number(payload.totalCount) || !validateDetailRows(payload.wasteRows ?? [])) return Response.json({ error: "تعداد کل، سالم و ردیف‌های ضایعات را تکمیل کنید." }, { status: 400 });
+      try {
+        // Prepare the exact save plan without executing any statement/schema write.
+        await staplerInventoryStatements(getD1(), { recordId: "PREVIEW", productName: String(payload.productName), moduleName: String(payload.moduleName), totalCount: Number(payload.totalCount), healthyCount: Number(payload.healthyCount), workDate: "", userId: user.id, userName: user.displayName, wasteRows: (payload.wasteRows ?? []) as Array<{ part: string; count: number }>, preview });
+      } catch (error) { preview.issues.push(error instanceof Error ? error.message : "محاسبه موجودی انجام نشد."); }
+      return Response.json({ preview, ready: preview.issues.length === 0 });
+    }
+
 
     const number = (key: string) => Math.max(0, Math.trunc(Number(payload[key]) || 0));
     const text = (key: string) => String(payload[key] ?? "").trim();

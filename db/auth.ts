@@ -1,5 +1,6 @@
 import { getRuntimeD1 } from "./runtime-schema";
 import { writeAudit } from "./audit";
+import { roleAllowsView } from "../app/lib/role-policy.mjs";
 
 export type AuthUser = {
   id: string;
@@ -52,10 +53,11 @@ export async function permissionsForRole(roleTitle: string) {
   const result = await d1.prepare(`SELECT role_title as roleTitle, view_id as viewId, can_view as canView,
     can_record as canRecord, can_edit as canEdit, can_approve as canApprove
     FROM role_permissions WHERE role_title = ? ORDER BY view_id`).bind(roleTitle).all<RolePermission>();
-  return result.results;
+  return result.results.map(row => roleAllowsView(roleTitle, row.viewId) ? row : { ...row, canView: 0, canRecord: 0, canEdit: 0, canApprove: 0 });
 }
 
 export async function hasRolePermission(user: AuthUser, viewId: string, action: PermissionAction = "view") {
+  if (!roleAllowsView(user.roleTitle, viewId)) return false;
   const permissions = user.permissions?.length ? user.permissions : await permissionsForRole(user.roleTitle);
   const permission = permissions.find((row) => row.viewId === viewId);
   if (!permission) return false;
@@ -84,7 +86,7 @@ export async function listRoleAccess(manager: AuthUser) {
   const permissions = await d1.prepare(`SELECT role_title as roleTitle, view_id as viewId, can_view as canView,
     can_record as canRecord, can_edit as canEdit, can_approve as canApprove
     FROM role_permissions ORDER BY role_title, view_id`).all<RolePermission>();
-  return { roles: roles.map((row) => row.roleTitle), permissions: permissions.results };
+  return { roles: roles.map((row) => row.roleTitle), permissions: permissions.results.map(row => roleAllowsView(row.roleTitle, row.viewId) ? row : { ...row, canView: 0, canRecord: 0, canEdit: 0, canApprove: 0 }) };
 }
 
 export async function saveRoleAccess(manager: AuthUser, roleTitle: string, permissions: RolePermission[]) {
@@ -94,7 +96,7 @@ export async function saveRoleAccess(manager: AuthUser, roleTitle: string, permi
   const d1 = getRuntimeD1();
   const byView = new Map(permissions.map((permission) => [permission.viewId, permission]));
   await d1.batch(permissionViews.map((viewId) => {
-    const permission = byView.get(viewId) ?? { roleTitle: normalizedRole, viewId, canView: 0, canRecord: 0, canEdit: 0, canApprove: 0 };
+    const permission = (roleAllowsView(normalizedRole, viewId) ? byView.get(viewId) : undefined) ?? { roleTitle: normalizedRole, viewId, canView: 0, canRecord: 0, canEdit: 0, canApprove: 0 };
     const hasActionAccess = Boolean(permission.canRecord || permission.canEdit || permission.canApprove);
     // The dashboard is the safe application landing page. All other menu and
     // action permissions, including admin and purchase, are fully role-driven.

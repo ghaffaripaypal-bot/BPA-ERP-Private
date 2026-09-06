@@ -67,3 +67,13 @@ test("updates capture primitive values without retaining a DOM event or changing
   assert.equal(next[1], rows[1]);
   assert.equal(rows[0].part, "A");
 });
+
+test("Stapler previous returns follow explicit WIP graph including fire output alias", () => {
+  const modules = buildModuleContext([{ family: "stapler", label: "legacy", parts: [] }], []);
+  for (const [stage, count] of [["ربات سوزن", 1], ["مونتاژ هولدر فلزی محصول نهایی", 1], ["مونتاژ هولدر فلزی فایر", 1], ["مونتاژ فک فلزی", 4], ["پرچ بغل", 1]]) {
+    assert.equal(previousModuleSources(stage, modules, []).length, count, stage);
+  }
+  const packaging = modules.at(-1);
+  assert.ok(previousModuleSources(packaging.label, modules, []).some(row => row.label === "مونتاژ هولدر فلزی فایر"));
+  assert.deepEqual(previousModuleSources("ربات پوشر", modules, []), []);
+});
