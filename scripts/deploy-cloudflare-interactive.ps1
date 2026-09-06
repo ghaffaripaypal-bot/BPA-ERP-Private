@@ -1,3 +1,8 @@
+param(
+  [Parameter(Mandatory = $true)][string]$ExpectedCommit,
+  [Parameter(Mandatory = $true)][string]$ExpectedVersion
+)
+
 $ErrorActionPreference = "Stop"
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
@@ -5,32 +10,53 @@ $runtimeNode = "C:\Users\milad\.cache\codex-runtimes\codex-primary-runtime\depen
 $runtimeBin = "C:\Users\milad\.cache\codex-runtimes\codex-primary-runtime\dependencies\bin\fallback"
 $env:Path = "$runtimeNode;$runtimeBin;$env:Path"
 
-Write-Host "BPA ERP - Cloudflare deployment" -ForegroundColor Cyan
-Write-Host "Paste the Cloudflare API token created with Workers/D1/R2 permissions." -ForegroundColor Yellow
-$secureToken = Read-Host "API token" -AsSecureString
-$tokenPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureToken)
+$tokenPointer = [IntPtr]::Zero
+$secureToken = $null
+$plainToken = $null
+$previousProcessToken = $env:CLOUDFLARE_API_TOKEN
+$deploymentExitCode = 0
+Push-Location -LiteralPath $projectRoot
 
 try {
+  $releaseCommit = (git rev-parse HEAD).Trim()
+  if ($LASTEXITCODE -ne 0 -or $releaseCommit -ne $ExpectedCommit) { throw "Wrong checkout. Expected commit $ExpectedCommit." }
+  git diff --quiet HEAD
+  if ($LASTEXITCODE -ne 0) { throw "Tracked files have uncommitted changes. Deployment stopped." }
+  $releaseVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+  if ($releaseVersion -ne $ExpectedVersion) { throw "Version mismatch: $releaseVersion instead of $ExpectedVersion." }
+
+  Write-Host "BPA ERP $releaseVersion - Cloudflare deployment" -ForegroundColor Cyan
+  Write-Host "Commit: $releaseCommit"
+  pnpm run build
+  if ($LASTEXITCODE -ne 0) { throw "Build failed (exit code $LASTEXITCODE)." }
+
+  Write-Host "Paste the existing Cloudflare deployment API token. It stays in this process only." -ForegroundColor Yellow
+  $secureToken = Read-Host "API token" -AsSecureString
+  $tokenPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureToken)
   $plainToken = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($tokenPointer)
   if ([string]::IsNullOrWhiteSpace($plainToken)) { throw "API token is empty." }
 
-  # Store only in the current Windows user profile; never in the repository.
-  [Environment]::SetEnvironmentVariable("CLOUDFLARE_API_TOKEN", $plainToken, "User")
+  # The child Wrangler process inherits this value; never persist it to disk or User environment.
   $env:CLOUDFLARE_API_TOKEN = $plainToken
 
-  Set-Location -LiteralPath $projectRoot
   pnpm exec wrangler deploy --config wrangler.production.jsonc
   if ($LASTEXITCODE -ne 0) { throw "Deployment failed (exit code $LASTEXITCODE)." }
 
   Write-Host "Deployment completed successfully." -ForegroundColor Green
 } catch {
+  $deploymentExitCode = 1
   Write-Host $_.Exception.Message -ForegroundColor Red
 } finally {
   if ($tokenPointer -ne [IntPtr]::Zero) {
     [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($tokenPointer)
   }
   $plainToken = $null
+  if ($secureToken) { $secureToken.Dispose() }
   $secureToken = $null
+  $env:CLOUDFLARE_API_TOKEN = $previousProcessToken
+  $previousProcessToken = $null
+  Pop-Location
 }
 
 Read-Host "Press Enter to close"
+exit $deploymentExitCode
