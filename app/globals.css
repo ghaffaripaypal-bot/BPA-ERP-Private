@@ -7396,3 +7396,26 @@ button:disabled {
   .workspace-shortcut { padding: 18px; }
   .workspace-shortcut button { width: 100%; }
 }
+
+/* Readable warehouse controls; scoped to avoid changing other factory forms. */
+.cleanroom-requests-view { font-size: 15px; line-height: 1.85; }
+.cleanroom-requests-view table { font-size: 14px; }
+.cleanroom-requests-view .request-board td { vertical-align: top; }
+.cleanroom-requests-view td[data-label="تعداد واقعی تحویل"] { min-width: 160px; width: 180px; }
+.cleanroom-requests-view td[data-label="تعداد واقعی تحویل"] input {
+  width: 100%; min-width: 120px; height: 48px; padding: 10px 12px;
+  font-size: 16px; text-align: center; box-sizing: border-box;
+}
+.cleanroom-requests-view td select { font-size: 14px; line-height: 1.8; }
+.cleanroom-stock-notice {
+  margin: 10px 0 0; padding: 10px 14px; border: 1px solid #e7cb91;
+  border-radius: 10px; background: #fff8e9; color: #785218;
+  font-size: 14px; font-weight: 400; line-height: 1.9; white-space: normal;
+}
+.workspace-shortcut h3 { font-size: 18px; font-weight: 700; }
+.workspace-shortcut p { font-size: 15px; color: #526577; }
+.workspace-shortcut button { font-size: 15px; font-weight: 500; }
+@media (max-width: 760px) {
+  .cleanroom-requests-view td[data-label="تعداد واقعی تحویل"] { width: auto; min-width: 0; }
+  .cleanroom-requests-view td[data-label="تعداد واقعی تحویل"] input { min-width: 0; }
+}

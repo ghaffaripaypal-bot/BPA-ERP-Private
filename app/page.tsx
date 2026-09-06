@@ -52,7 +52,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.55"
+const APP_VERSION = "0.19.56"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -6663,7 +6663,7 @@ export function CleanroomRequestsView({
                                   </option>
                                 ))}
                               </select>
-                              {!cleanroomItems.some(item=>cleanroomMatches(line,item)) && <p className="form-error">قلم با نام یا کد مرکزی و واحد یکسان در موجودی مثبت پیدا نشد؛ نگاشت کالا یا موجودی این قطعه باید بررسی شود.</p>}
+                              {!cleanroomItems.some(item=>cleanroomMatches(line,item)) && <p className="cleanroom-stock-notice">موجودی قابل تحویل برای این قلم پیدا نشد. مسئول کاتالوگ باید تطبیق نام، کد و واحد کالا با موجودی کلین‌روم را بررسی کند.</p>}
                             </td>
                             <td data-label="تعداد واقعی تحویل">
                               <input
@@ -6684,7 +6684,7 @@ export function CleanroomRequestsView({
                                     },
                                   }))
                                 }
-                                placeholder="تعداد واقعی تحویل"
+                                placeholder="تعداد"
                               />
                             </td>
                           </>
