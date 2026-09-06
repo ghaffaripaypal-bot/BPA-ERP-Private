@@ -108,6 +108,12 @@ const clickTextExpression = (text) => `(() => {
   return true;
 })()`;
 
+async function pointerClick(client, selector) {
+  const point = await evaluate(client, `(() => { const el=document.querySelector(${JSON.stringify(selector)}); if(!el) throw new Error('Missing click target'); el.scrollIntoView({block:'center'}); const r=el.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`);
+  await client.send("Input.dispatchMouseEvent", {type:"mousePressed",button:"left",clickCount:1,...point});
+  await client.send("Input.dispatchMouseEvent", {type:"mouseReleased",button:"left",clickCount:1,...point});
+}
+
 test("module helper controls add, remove, select and submit on desktop and mobile", async (t) => {
   let chrome;
   let client;
@@ -184,21 +190,30 @@ test("module helper controls add, remove, select and submit on desktop and mobil
 
   for (const width of [1440, 390]) {
     await client.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
-    await eventually(() => evaluate(client, `document.querySelector('select[name="operatorName"] option[value="PERSON-2"]') !== null`), "personnel options");
+    await eventually(() => evaluate(client, `document.querySelector('[data-personnel-picker="پرسنل"] button:not(:disabled)') !== null`), "personnel options");
     await evaluate(client, setValueExpression('.module-form select:has(option[value="هموکلیپس Large"])', "هموکلیپس Large"));
-    await evaluate(client, setValueExpression('select[name="operatorName"]', "PERSON-1"));
+    await pointerClick(client, '[data-personnel-picker="پرسنل"] .personnel-picker-trigger');
+    await eventually(() => evaluate(client, `document.querySelector('[data-personnel-id="PERSON-1"]') !== null`), "primary picker open");
+    await evaluate(client, setValueExpression('[data-personnel-picker="پرسنل"] input[type="search"]', "TEST-1"));
+    assert.equal(await evaluate(client, `document.querySelector('[data-personnel-id="PERSON-2"]') === null`), true);
+    await pointerClick(client, '[data-personnel-id="PERSON-1"]');
+    assert.equal(await evaluate(client, `(() => { const h=document.querySelector('.module-helpers'); const time=document.querySelector('input[name="startTime"]'); return Boolean(h.compareDocumentPosition(time) & Node.DOCUMENT_POSITION_FOLLOWING); })()`), true);
+    assert.match(await evaluate(client, `document.querySelector('[data-personnel-picker="پرسنل"] .personnel-picker-trigger').innerText`), /اپراتور آزمایشی/);
     await evaluate(client, setValueExpression('input[name="startTime"]', "08:00"));
     await evaluate(client, setValueExpression('input[name="endTime"]', "09:00"));
     await evaluate(client, setValueExpression('#module-total-count', "10"));
     await evaluate(client, setValueExpression('#module-healthy-count', "10"));
     await evaluate(client, clickTextExpression("افزودن نفر کمکی"));
     await eventually(() => evaluate(client, `document.querySelectorAll('.module-helper-card').length === 1`), "helper row added");
-    await evaluate(client, setValueExpression('.module-helper-card select', "PERSON-2"));
+    await pointerClick(client, '.module-helper-card .personnel-picker-trigger');
+    assert.equal(await evaluate(client, `document.querySelector('.module-helper-card [data-personnel-id="PERSON-1"]').disabled`), true);
+    await pointerClick(client, '.module-helper-card [data-personnel-id="PERSON-2"]');
     await evaluate(client, setValueExpression('.module-helper-card input[type="time"]', "08:30"));
-    assert.equal(await evaluate(client, `document.querySelector('.module-helper-card select option[value="PERSON-1"]').disabled`), true);
+
     await evaluate(client, clickTextExpression("افزودن نفر کمکی"));
     await eventually(() => evaluate(client, `document.querySelectorAll('.module-helper-card').length === 2`), "second helper row");
-    assert.equal(await evaluate(client, `document.querySelectorAll('.module-helper-card select')[1].querySelector('option[value="PERSON-2"]').disabled`), true);
+    await pointerClick(client, '.module-helper-card:last-of-type .personnel-picker-trigger');
+    assert.equal(await evaluate(client, `document.querySelectorAll('.module-helper-card')[1].querySelector('[data-personnel-id="PERSON-2"]').disabled`), true);
     await evaluate(client, `document.querySelectorAll('.module-helper-card .row-delete')[1].click()`);
     await eventually(() => evaluate(client, `document.querySelectorAll('.module-helper-card').length === 1`), "helper row removed");
     assert.equal(await evaluate(client, `document.querySelector('.module-helper-card').innerText.includes('۳۰ دقیقه')`), true);
@@ -217,7 +232,7 @@ test("module helper controls add, remove, select and submit on desktop and mobil
     if (width === 1440) {
       await evaluate(client, `sessionStorage.removeItem('module-regression-records')`);
       await client.send("Page.reload", { ignoreCache: true });
-      await eventually(() => evaluate(client, `document.querySelectorAll('.module-helper-card').length === 0 && document.querySelector('select[name="operatorName"]')?.value === ''`), "fresh module form");
+      await eventually(() => evaluate(client, `document.querySelectorAll('.module-helper-card').length === 0 && document.querySelector('[data-personnel-picker="پرسنل"] .personnel-picker-trigger')?.innerText.includes('انتخاب پرسنل')`), "fresh module form");
     }
   }
 });

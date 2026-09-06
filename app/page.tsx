@@ -1,4 +1,5 @@
 "use client";
+import { PersonnelPicker } from "./sections/PersonnelPicker";
 import { helperMinutes, moduleLaborMinutes, moduleParticipants, laborSummary } from "./lib/module-labor.mjs";
 import { definitionRequest } from "./lib/qc-definition-request.mjs";
 import { displayDigits, reportFilterSummary } from "./lib/display-format.mjs";
@@ -50,7 +51,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.50"
+const APP_VERSION = "0.19.51"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -4339,6 +4340,10 @@ export function ModuleForm({
       setError("فعالیت جانبی را انتخاب کنید.");
       return;
     }
+    if (helpers.some(row => !row.personnelId)) {
+      setError("پرسنل هر ردیف نفر کمکی را انتخاب کنید یا ردیف خالی را حذف کنید.");
+      return;
+    }
     if (!operatorName) {
       setError("نام پرسنل را انتخاب کنید.");
       return;
@@ -4481,7 +4486,7 @@ export function ModuleForm({
           <p className="eyebrow">فرم روزانه اپراتور</p>
           <h1>ثبت آمار ماژول</h1>
           <p className="muted">
-            هر ثبت متعلق به یک ماژول، یک اپراتور و یک بازه کاری است.
+            برای هر کار، پرسنل اصلی و در صورت نیاز نفرات کمکی را مشخص کنید.
           </p>
         </div>
         <span className="draft-chip">● پیش‌نویس خودکار</span>
@@ -4537,13 +4542,10 @@ export function ModuleForm({
                 </select>
               </label>
             )}
-            <label>
-              پرسنل
-              <select name="operatorName" value={operatorPersonnelId} onChange={(event) => { setOperatorPersonnelId(event.target.value); setOperatorName(assemblyOperators.find(person => person.id === event.target.value)?.fullName || ""); }} required>
-                <option value="">{assemblyOperators.length ? "انتخاب پرسنل" : "ابتدا فهرست پرسنل را تعریف کنید"}</option>
-                {assemblyOperators.map((person) => <option key={person.id} value={person.id}>{person.fullName} · {person.personnelNo}</option>)}
-              </select>
-            </label>
+            <PersonnelPicker label="پرسنل" value={operatorPersonnelId} people={assemblyOperators}
+              disabled={saving || personnelLoading || Boolean(personnelLoadError)}
+              unavailable={helpers.map(row => row.personnelId)}
+              onChange={id => { setOperatorPersonnelId(id); setOperatorName(assemblyOperators.find(person => person.id === id)?.fullName || ""); }} />
             <label>
               شیفت
               <select name="shift" defaultValue={shifts.find((shift) => Boolean(shift.isActive))?.code || "1"}>
@@ -4551,6 +4553,30 @@ export function ModuleForm({
               </select>
             </label>
           </div>
+          <section className="module-helpers" aria-label="نفرات کمکی">
+            <div className="panel-head"><div><h3>نفر کمکی</h3><p>اگر این کار را با هم انجام داده‌اید، نفر کمکی را اضافه کنید. تعداد تولید یک‌بار و زمان هر نفر جدا حساب می‌شود.</p></div>
+              <button type="button" className="secondary" disabled={saving || personnelLoading || Boolean(personnelLoadError) || helpers.length >= 20} onClick={() => setHelpers(rows => [...rows, { id: crypto.randomUUID(), personnelId: "", startTime: "", endTime: "", downtimeMinutes: null }])}>+ افزودن نفر کمکی</button>
+            </div>
+            {helpers.map((helper, index) => {
+              const start = helper.startTime || startTime, end = helper.endTime || endTime, stop = helper.downtimeMinutes ?? downtimeMinutes;
+              let minutes = 0, warning = "";
+              try { minutes = helperMinutes({ startTime: start, endTime: end, downtimeMinutes: stop }, { startTime, endTime }); } catch (error) { warning = error instanceof Error ? error.message : "زمان را بررسی کنید."; }
+              const update = (patch: Partial<typeof helper>) => setHelpers(rows => rows.map(row => row.id === helper.id ? { ...row, ...patch } : row));
+              return <div className="module-helper-card" key={helper.id}>
+                <div className="panel-head"><b>نفر کمکی {formatNumber(index + 1)}</b><button type="button" className="row-delete" aria-label={`حذف نفر کمکی ${index + 1}`} disabled={saving} onClick={() => setHelpers(rows => rows.filter(row => row.id !== helper.id))}>حذف نفر کمکی</button></div>
+                <div className="fields two">
+                  <PersonnelPicker label="انتخاب نفر کمکی" value={helper.personnelId} people={assemblyOperators} disabled={saving}
+                    unavailable={[operatorPersonnelId, ...helpers.filter(row => row.id !== helper.id).map(row => row.personnelId)]}
+                    onChange={id => update({ personnelId: id })} />
+                  <label>توقف نفر کمکی (دقیقه)<input type="number" min="0" step="1" value={stop || ""} disabled={saving} onChange={event => update({ downtimeMinutes: Number(event.target.value) })} /></label>
+                  <label>شروع کمک<input type="time" required value={start} disabled={saving} onChange={event => update({ startTime: event.target.value })} /></label>
+                  <label>پایان کمک<input type="time" required value={end} disabled={saving} onChange={event => update({ endTime: event.target.value })} /></label>
+                </div>
+                <p className={warning ? "form-error" : "form-hint"}>{warning || `کارکرد مفید نفر کمکی: ${formatNumber(minutes)} دقیقه`}</p>
+              </div>;
+            })}
+            {helpers.length > 0 && <p className="form-hint">زمان‌های اولیه از بازه کار اصلی گرفته می‌شوند؛ اگر نفر کمکی بخشی از زمان حضور داشته، ساعت و توقف او را اصلاح کنید.</p>}
+          </section>
           {!isSupportActivity && <>
             <label className="full-field">
               نام ماژول
@@ -4702,28 +4728,6 @@ export function ModuleForm({
               </select>
             </label>
           </div>
-          <section className="module-helpers" aria-label="نفرات کمکی">
-            <div className="panel-head"><div><h3>نفر کمکی</h3><p>اگر این کار را با هم انجام داده‌اید، نفر کمکی را اضافه کنید. تعداد تولید یک‌بار و زمان هر نفر جدا حساب می‌شود.</p></div>
-              <button type="button" className="secondary" disabled={saving || personnelLoading || Boolean(personnelLoadError) || helpers.length >= 20} onClick={() => setHelpers(rows => [...rows, { id: crypto.randomUUID(), personnelId: "", startTime: "", endTime: "", downtimeMinutes: null }])}>+ افزودن نفر کمکی</button>
-            </div>
-            {helpers.map((helper, index) => {
-              const start = helper.startTime || startTime, end = helper.endTime || endTime, stop = helper.downtimeMinutes ?? downtimeMinutes;
-              let minutes = 0, warning = "";
-              try { minutes = helperMinutes({ startTime: start, endTime: end, downtimeMinutes: stop }, { startTime, endTime }); } catch (error) { warning = error instanceof Error ? error.message : "زمان را بررسی کنید."; }
-              const update = (patch: Partial<typeof helper>) => setHelpers(rows => rows.map(row => row.id === helper.id ? { ...row, ...patch } : row));
-              return <div className="module-helper-card" key={helper.id}>
-                <div className="panel-head"><b>نفر کمکی {formatNumber(index + 1)}</b><button type="button" className="row-delete" aria-label={`حذف نفر کمکی ${index + 1}`} disabled={saving} onClick={() => setHelpers(rows => rows.filter(row => row.id !== helper.id))}>حذف نفر کمکی</button></div>
-                <div className="fields two">
-                  <label>انتخاب پرسنل<select required value={helper.personnelId} disabled={saving} onChange={event => update({ personnelId: event.target.value })}><option value="">انتخاب نفر کمکی</option>{assemblyOperators.map(person => <option key={person.id} value={person.id} disabled={person.id === operatorPersonnelId || helpers.some(row => row.id !== helper.id && row.personnelId === person.id)}>{person.fullName} · {person.personnelNo}</option>)}</select></label>
-                  <label>توقف نفر کمکی (دقیقه)<input type="number" min="0" step="1" value={stop || ""} disabled={saving} onChange={event => update({ downtimeMinutes: Number(event.target.value) })} /></label>
-                  <label>شروع کمک<input type="time" required value={start} disabled={saving} onChange={event => update({ startTime: event.target.value })} /></label>
-                  <label>پایان کمک<input type="time" required value={end} disabled={saving} onChange={event => update({ endTime: event.target.value })} /></label>
-                </div>
-                <p className={warning ? "form-error" : "form-hint"}>{warning || `کارکرد مفید نفر کمکی: ${formatNumber(minutes)} دقیقه`}</p>
-              </div>;
-            })}
-            {helpers.length > 0 && <p className="form-hint">زمان‌های اولیه از بازه کار اصلی گرفته می‌شوند؛ اگر نفر کمکی بخشی از زمان حضور داشته، ساعت و توقف او را اصلاح کنید.</p>}
-          </section>
           {!isSupportActivity && <div
             className={`balance-check ${performanceResult === "داخل بازه" ? "ok" : performanceResult === "ثبت ساعت مفید لازم است" ? "" : "bad"}`}
           >

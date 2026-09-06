@@ -7344,3 +7344,12 @@ button:disabled {
 .module-helpers .panel-head { display: flex; flex-wrap: wrap; gap: .75rem; }
 .module-helper-card { margin-block: .75rem; padding: .75rem; background: #f4f8fb; border-radius: 10px; }
 @media (max-width: 640px) { .module-helper-card .fields.two { grid-template-columns: minmax(0, 1fr); } .module-helpers { padding: .75rem; } }
+
+.personnel-picker { min-width:0; display:flex; flex-direction:column; gap:.5rem; }
+.personnel-picker-trigger { width:100%; display:flex; justify-content:space-between; gap:.5rem; text-align:start; background:white; color:#183b56; border:1px solid #cbd8df; border-radius:10px; padding:.85rem; min-height:48px; }
+.personnel-picker-choices { padding:.5rem; border:1px solid #cbd8df; border-radius:10px; background:white; }
+.personnel-picker-choices input { width:100%; min-width:0; }
+.personnel-picker-results { max-height:240px; overflow:auto; display:flex; flex-direction:column; gap:4px; margin-top:.5rem; }
+.personnel-picker-results button { width:100%; min-height:44px; padding:.65rem; text-align:start; white-space:normal; background:#f4f8fb; color:#183b56; border:0; border-radius:6px; }
+.personnel-picker-results button[aria-pressed="true"] { background:#dceefa; }
+.personnel-picker-results button:disabled { opacity:.45; cursor:not-allowed; }
