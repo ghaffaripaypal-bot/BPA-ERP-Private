@@ -212,6 +212,9 @@ export async function POST(request: Request) {
       await d1.batch(statements);
       await notify(d1, cleanroom.keeperUserId, `cleanroom-request:${id}`, "درخواست جدید قطعات مونتاژ", `${requestNo} ${order ? `برای ${order.productName}` : "به‌صورت عمومی"} ثبت شد.`);
     } else if (action === "deliver") {
+      const assembly = await d1.prepare("SELECT id FROM warehouses WHERE code = 'WH-ASSEMBLY' AND is_active = 1").first<{id: string}>();
+      if (!assembly) return Response.json({error: "انبار مونتاژ فعال تعریف نشده است؛ تحویل ثبت نشد."}, {status:400});
+
       const requestId = String(payload.requestId || "").trim();
       const fulfillments = Array.isArray(payload.fulfillments) ? payload.fulfillments as FulfillmentInput[] : [];
       const current = await d1.prepare(`${requestFields} WHERE r.id = ?`).bind(requestId).first<{ id: string; requestNo: string; status: string; requestedByUserId: string; requestedByName: string; productName: string }>();
@@ -246,6 +249,17 @@ export async function POST(request: Request) {
           JOIN inventory_items i ON i.id = ? WHERE l.id = ? AND l.delivered_qty = ?
           AND r.status IN ('requested','partially_delivered') AND i.current_qty >= ?
         ) THEN 1 ELSE json('CLEANROOM_DELIVERY_CONFLICT') END`).bind(item.id, line.id, line.deliveredQty, quantity));
+        const assemblyItemId = `CRASM-${line.id}`;
+        statements.push(
+          d1.prepare(`INSERT INTO inventory_items (id, warehouse_id, catalog_item_id, item_name, item_category, unit, supplier, lot_number, current_qty, last_movement_at)
+            SELECT ?, ?, catalog_item_id, item_name, item_category, unit, supplier, lot_number, ?, ? FROM inventory_items WHERE id = ?
+            ON CONFLICT(id) DO UPDATE SET current_qty = inventory_items.current_qty + excluded.current_qty, last_movement_at = excluded.last_movement_at`)
+            .bind(assemblyItemId, assembly.id, quantity, String(payload.deliveryDate || ""), item.id),
+          d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, lot_number, movement_date, reference_no, notes, created_by_user_id, created_by_name)
+            VALUES (?, 'in', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+            .bind(`MOV-${crypto.randomUUID()}`, assembly.id, assemblyItemId, item.itemName, item.unit, quantity, item.lotNumber,
+              String(payload.deliveryDate || ""), current.requestNo, `ورود قطعات از کلین‌روم؛ ردیف ${line.id}`, user.id, user.displayName),
+        );
         deliveredAny = true;
         statements.push(
           d1.prepare("UPDATE inventory_items SET current_qty = current_qty - ?, last_movement_at = ? WHERE id = ?").bind(quantity, String(payload.deliveryDate || ""), item.id),

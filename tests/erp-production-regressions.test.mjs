@@ -398,6 +398,16 @@ test("Stapler module consumption is atomic, idempotent and rejects raced stock",
     const handler = await route("module-records");
     database.exec("INSERT INTO personnel (id,personnel_no,full_name) VALUES ('STP-PRIMARY','SP1','Primary'),('STP-HELPER','SP2','Helper')");
     const body = {...payload(), operatorPersonnelId: "STP-PRIMARY", helpers: [{ personnelId: "STP-HELPER", startTime: "08:00", endTime: "09:00", downtimeMinutes: 0 }], requestKey:"test-stapler-request-0001", productName:"استپلر 60P",moduleName:"ربات پوشر",totalCount:10,healthyCount:9,repairPendingCount:1,returnedCount:0,previousModuleReturnDetails:[],wasteRows:[]};
+    assert.equal((await (await post(handler,{...body,action:'preview-inventory'})).json()).ready,false);
+    const cr = await route('cleanroom-material-requests');
+    const made = await post(cr,{action:'create',neededDate:'1405/06/15',lines:['LEFT','CART','RIGHT'].map(inventoryItemId=>({inventoryItemId}))});
+    const request=(await made.json()).requests[0];
+    const oldRole=user.roleTitle; user.roleTitle='سرپرست انبارها';
+    try {
+      const delivered=await post(cr,{action:'deliver',requestId:request.id,deliveryDate:'1405/06/15',fulfillments:request.lines.map(line=>({lineId:line.id,inventoryItemId:line.bomLineId,quantity:line.bomLineId==='CART'?20:300}))});
+      assert.equal(delivered.status,200,await delivered.clone().text());
+    } finally {user.roleTitle=oldRole;}
+    assert.equal(database.prepare("SELECT SUM(current_qty) n FROM inventory_items WHERE warehouse_id='W-CLEAN'").get().n,0);
     const beforePreview = database.prepare("SELECT SUM(current_qty) as n FROM inventory_items").get().n;
     const previewResponse = await post(handler, { ...body, action: "preview-inventory" });
     const preview = await previewResponse.json();
@@ -409,25 +419,27 @@ test("Stapler module consumption is atomic, idempotent and rejects raced stock",
     assert.ok(shortage.preview.inputs.some(row => row.shortage > 0));
     const first = await post(handler,body);
     assert.equal(first.status,201,await first.clone().text());
-    assert.equal(database.prepare("SELECT current_qty q FROM inventory_items WHERE id='LEFT'").get().q,150);
-    assert.equal(database.prepare("SELECT current_qty q FROM inventory_items WHERE warehouse_id='W-ASSEMBLY'").get().q,9);
-    const outputLot = database.prepare("SELECT lot_number AS lot FROM inventory_items WHERE warehouse_id='W-ASSEMBLY'").get().lot;
+    assert.equal(database.prepare("SELECT current_qty q FROM inventory_items WHERE catalog_item_id='LEFT' AND warehouse_id='W-ASSEMBLY'").get().q,150);
+    assert.equal(database.prepare("SELECT current_qty q FROM inventory_items WHERE warehouse_id='W-ASSEMBLY' AND item_category='WIP استپلر 60P'").get().q,9);
+    const outputLot = database.prepare("SELECT lot_number AS lot FROM inventory_items WHERE warehouse_id='W-ASSEMBLY' AND item_category='WIP استپلر 60P'").get().lot;
     const traceHandler = await route("lot-traceability");
     const trace = await (await traceHandler.GET(new Request(`http://test.invalid?lot=${outputLot}`))).json();
     assert.equal(trace.trace.productName, "استپلر 60P");
     assert.equal(trace.trace.inputs.assemblyParts.length, 3);
     assert.equal(trace.trace.inputs.assemblyParts.reduce((sum, row) => sum + row.quantity, 0), 310);
     assert.ok(trace.trace.events.some(row => row.stage === "ثبت آمار ماژول"));
+    assert.equal(database.prepare('SELECT SUM(quantity) n FROM assembly_consumptions').get().n,310);
+    assert.equal(database.prepare("SELECT SUM(current_qty) n FROM inventory_items WHERE warehouse_id='W-CLEAN'").get().n,0);
     const replay = await post(handler,body);
     assert.equal(replay.status,200,await replay.clone().text());
     assert.equal(database.prepare("SELECT count(*) n FROM module_records").get().n,1);
     assert.equal((await post(handler,{...body,totalCount:11,healthyCount:10})).status,409);
-    beforeModuleBatch = () => database.prepare("UPDATE inventory_items SET current_qty=0 WHERE id='RIGHT'").run();
+    beforeModuleBatch = () => database.prepare("UPDATE inventory_items SET current_qty=0 WHERE catalog_item_id='RIGHT' AND warehouse_id='W-ASSEMBLY'").run();
     const raced = await post(handler,{...body,requestKey:"test-stapler-request-0002"});
     assert.equal(raced.status,500);
-    assert.equal(database.prepare("SELECT current_qty q FROM inventory_items WHERE id='LEFT'").get().q,150);
+    assert.equal(database.prepare("SELECT current_qty q FROM inventory_items WHERE catalog_item_id='LEFT' AND warehouse_id='W-ASSEMBLY'").get().q,150);
     assert.equal(database.prepare("SELECT count(*) n FROM module_records").get().n,1);
-    assert.equal(database.prepare("SELECT count(*) n FROM inventory_items WHERE warehouse_id='W-ASSEMBLY'").get().n,1);
+    assert.equal(database.prepare("SELECT count(*) n FROM inventory_items WHERE warehouse_id='W-ASSEMBLY' AND item_category='WIP استپلر 60P'").get().n,1);
     assert.equal(database.prepare("SELECT count(*) n FROM module_inventory_guards").get().n,0);
     assert.equal(database.prepare("SELECT count(*) n FROM module_record_helpers").get().n,1);
   } finally {beforeModuleBatch=null; database.close();}
@@ -467,6 +479,7 @@ test("cleanroom requests have no quantity or reservation; keeper delivery owns s
   try {
     database.exec("INSERT INTO warehouses (id,code,name,warehouse_type,keeper_user_id) VALUES ('W-CLEAN','WH-CLEAN','Test','cleanroom','KEEPER')");
     database.exec("INSERT INTO inventory_items (id,warehouse_id,item_name,unit,current_qty,lot_number) VALUES ('I-A','W-CLEAN','Part A','عدد',100,'LOT-A'),('I-B','W-CLEAN','Part B','عدد',50,'LOT-B')");
+    database.exec("INSERT INTO warehouses (id,code,name,warehouse_type) VALUES ('W-ASSEMBLY','WH-ASSEMBLY','Assembly','assembly')");
     const handler = await route("cleanroom-material-requests");
     const request = { action:'create', neededDate:'1405/06/15', lines:[{inventoryItemId:'I-A'},{inventoryItemId:'I-B'}] };
     const created = await post(handler, request);
@@ -485,6 +498,7 @@ test("cleanroom requests have no quantity or reservation; keeper delivery owns s
     assert.equal((await post(handler,delivery)).status,500);
     assert.equal(database.prepare("SELECT current_qty n FROM inventory_items WHERE id='I-A'").get().n,100);
     assert.equal(database.prepare('SELECT SUM(delivered_qty) n FROM cleanroom_material_request_lines').get().n,0);
+    assert.equal(database.prepare("SELECT COUNT(*) n FROM inventory_items WHERE warehouse_id='W-ASSEMBLY'").get().n,0);
     database.exec('DROP TRIGGER test_delivery_failure');
     beforeCleanroomBatch=()=>database.exec("UPDATE inventory_items SET current_qty=1 WHERE id='I-A'");
     assert.ok((await post(handler,delivery)).status>=400);
@@ -496,9 +510,12 @@ test("cleanroom requests have no quantity or reservation; keeper delivery owns s
     assert.equal((await post(handler,delivery)).status,409);
     assert.equal((await post(handler,{...delivery,fulfillments:[{lineId:b.id,inventoryItemId:'I-B',quantity:12}]})).status,200);
     assert.equal(database.prepare('SELECT status FROM cleanroom_material_requests').get().status,'delivered');
-    assert.equal(database.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,2);
+    assert.equal(database.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,4);
     assert.equal(database.prepare('SELECT SUM(delivered_qty) n FROM cleanroom_material_request_lines').get().n,19);
     assert.equal(database.prepare("SELECT lot_number lot FROM cleanroom_material_request_lines WHERE id=?").get(a.id).lot,'LOT-A');
+    const receipt=database.prepare('SELECT current_qty,lot_number,unit FROM inventory_items WHERE id=?').get('CRASM-'+a.id);
+    assert.equal(receipt.current_qty,7); assert.equal(receipt.lot_number,'LOT-A'); assert.equal(receipt.unit,'عدد');
+    assert.equal(database.prepare('SELECT SUM(current_qty) n FROM inventory_items').get().n,150);
   } finally { user.roleTitle=oldRole; beforeCleanroomBatch=null; database.close(); }
 });
 
@@ -516,8 +533,11 @@ test("unquantified BOM request consumption uses BOM per-product quantity rather 
     const created=await post(requestHandler,{action:'create',productionOrderId:'ORDER',neededDate:'1405/06/15',lines:[{bomLineId:'L-3'}]});
     assert.equal(created.status,200,await created.clone().text());
     const request=(await created.json()).requests[0];
-    database.prepare("UPDATE cleanroom_material_requests SET status='delivered' WHERE id=?").run(request.id);
-    database.prepare('UPDATE cleanroom_material_request_lines SET delivered_qty=20 WHERE request_id=?').run(request.id);
+    database.exec("INSERT INTO warehouses (id,code,name,warehouse_type) VALUES ('W-ASSEMBLY','WH-ASSEMBLY','Assembly','assembly')");
+    database.exec("INSERT INTO inventory_items (id,warehouse_id,item_name,unit,current_qty,lot_number) VALUES ('GLUE','W-CLEAN','چسب','عدد',30,'TEST-GLUE')");
+    const oldRole=user.roleTitle;user.roleTitle='سرپرست انبارها';
+    try {assert.equal((await post(requestHandler,{action:'deliver',requestId:request.id,deliveryDate:'1405/06/15',fulfillments:[{lineId:request.lines[0].id,inventoryItemId:'GLUE',quantity:20}]})).status,200);} finally {user.roleTitle=oldRole;}
+
     database.exec("INSERT INTO work_shifts (id,code,name,start_time,end_time) VALUES ('TEST-SHIFT','TEST-SHIFT','Test','07:00','17:00')");
     const handler=await route('workflow-records');
     database.exec("INSERT INTO warehouses (id,code,name,warehouse_type) VALUES ('W-PACK','WH-PACK','Test pack','packaging')");
@@ -525,8 +545,12 @@ test("unquantified BOM request consumption uses BOM per-product quantity rather 
     const response=await post(handler,body);
     assert.equal(response.status,201,await response.clone().text());
     assert.equal(database.prepare('SELECT SUM(quantity) n FROM assembly_consumptions').get().n,6);
+    assert.equal(database.prepare("SELECT current_qty n FROM inventory_items WHERE warehouse_id='W-ASSEMBLY'").get().n,14);
+    assert.equal(database.prepare("SELECT current_qty n FROM inventory_items WHERE id='GLUE'").get().n,10);
     const denied=await post(handler,{...body,totalCount:8,acceptedCount:8});
     assert.equal(denied.status,400,await denied.clone().text());
     assert.equal(database.prepare('SELECT SUM(quantity) n FROM assembly_consumptions').get().n,6);
+    assert.equal(database.prepare("SELECT current_qty n FROM inventory_items WHERE warehouse_id='W-ASSEMBLY'").get().n,14);
+    assert.equal(database.prepare("SELECT current_qty n FROM inventory_items WHERE id='GLUE'").get().n,10);
   } finally { database.close(); }
 });

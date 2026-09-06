@@ -51,7 +51,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.52"
+const APP_VERSION = "0.19.53"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -6394,7 +6394,7 @@ export function CleanroomRequestsView({
       });
       const data = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(data.error || "ثبت تحویل انجام نشد.");
-      setMessage("مقدار تحویل ثبت و موجودی کلین‌روم به‌روزرسانی شد.");
+      setMessage("تحویل ثبت شد؛ از کلین‌روم کسر و به موجودی مونتاژ اضافه شد.");
       setDeliveryDraft({});
       await onChanged();
     } catch (deliveryError) {

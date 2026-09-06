@@ -625,6 +625,18 @@ export async function POST(request: Request) {
       for (const line of assemblyRequestLines) {
         const consumptionQty = Math.round((totalCount * (Number(line.requestedQty) > 0 ? Number(line.requestedQty) / productionOrderTarget : Number(line.perProductQty))) * 1000) / 1000;
         if (consumptionQty <= 0) continue;
+        const assemblyItemId = `CRASM-${line.id}`;
+        const assemblyStock = await d1.prepare(`SELECT i.id FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id
+          WHERE i.id = ? AND w.code = 'WH-ASSEMBLY' AND w.is_active = 1`).bind(assemblyItemId).first();
+        if (!assemblyStock && line.requestedQty === 0) return Response.json({error:"این تحویل هنوز موجودی رسمی مونتاژ ندارد؛ مانده تحویل قدیمی باید تطبیق داده شود."}, {status:400});
+        if (assemblyStock) statements.push(
+          d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM inventory_items WHERE id = ? AND current_qty >= ?)
+            THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END`).bind(assemblyItemId, consumptionQty),
+          d1.prepare("UPDATE inventory_items SET current_qty = current_qty - ?, last_movement_at = ? WHERE id = ?").bind(consumptionQty, text("workDate"), assemblyItemId),
+          d1.prepare(`INSERT INTO inventory_movements (id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,created_by_user_id,created_by_name)
+            SELECT ?, 'production_consume', warehouse_id, id, item_name, unit, ?, lot_number, ?, ?, 'مصرف مونتاژ از تحویل کلین‌روم', ?, ? FROM inventory_items WHERE id = ?`)
+            .bind(`MOV-${crypto.randomUUID()}`, -consumptionQty, text("workDate"), id, user.id, user.displayName, assemblyItemId)
+        );
         statements.push(d1.prepare(`INSERT INTO assembly_consumptions (id, workflow_record_id, production_order_id,
           cleanroom_request_id, request_line_id, item_name, unit, quantity, created_by_user_id, created_by_name)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)

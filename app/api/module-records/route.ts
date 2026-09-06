@@ -79,7 +79,7 @@ async function staplerInventoryStatements(d1: D1Database, params: {
     d1.prepare(`SELECT i.id, i.catalog_item_id as catalogItemId, i.item_name as itemName, i.unit,
       i.lot_number as lotNumber, i.current_qty as currentQty, i.warehouse_id as warehouseId, w.code as warehouseCode
       FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id
-      WHERE i.current_qty > 0 AND w.code IN ('WH-CLEAN','WH-ASSEMBLY') ORDER BY i.created_at, i.id`)
+      WHERE i.current_qty > 0 AND w.code = 'WH-ASSEMBLY' AND w.is_active = 1 ORDER BY i.created_at, i.id`)
       .all<{ id: string; catalogItemId: string; itemName: string; unit: string; lotNumber: string; currentQty: number; warehouseId: string; warehouseCode: string }>(),
     d1.prepare("SELECT id FROM warehouses WHERE code = 'WH-ASSEMBLY' AND is_active = 1").first<{ id: string }>(),
     d1.prepare("SELECT id FROM warehouses WHERE code = 'WH-FP' AND is_active = 1").first<{ id: string }>(),
@@ -120,6 +120,12 @@ async function staplerInventoryStatements(d1: D1Database, params: {
           VALUES (?, 'production_consume', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
           .bind(`MOV-${crypto.randomUUID().slice(0, 10)}`, stock.warehouseId, stock.id, stock.itemName, stock.unit, -used, stock.lotNumber, params.workDate, params.recordId, `مصرف خودکار ثبت ماژول ${stage.name}`, params.userId, params.userName),
       );
+      statements.push(d1.prepare(`INSERT INTO assembly_consumptions (id, workflow_record_id, production_order_id,
+        cleanroom_request_id, request_line_id, item_name, unit, quantity, created_by_user_id, created_by_name)
+        SELECT ?, ?, r.production_order_id, r.id, l.id, l.item_name, l.unit, ?, ?, ?
+        FROM cleanroom_material_request_lines l JOIN cleanroom_material_requests r ON r.id = l.request_id
+        WHERE 'CRASM-' || l.id = ?`)
+        .bind(`ASC-${crypto.randomUUID()}`, params.recordId, used, params.userId, params.userName, stock.id));
     }
     if (remaining > 0) {
       const message = `موجودی «${input.name}» برای ثبت ${params.totalCount} عدد کافی نیست.`;
