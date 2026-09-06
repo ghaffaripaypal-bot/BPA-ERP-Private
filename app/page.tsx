@@ -52,7 +52,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.54"
+const APP_VERSION = "0.19.55"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -3783,6 +3783,7 @@ function Dashboard({
   const availableTasks = roleTasks.filter(task => allowedViews.has(task.view));
   if (!canOpenPlan && !canOpenExecution && !canRecordModule) {
     const shortcuts: Array<{view: View; title: string; description: string}> = [
+      {view: "cleanroom-requests", title: "درخواست قطعات و تحویل", description: "مشاهده درخواست‌ها، ثبت تحویل و پیگیری اقلام"},
       {view: "purchase", title: "درخواست و پیگیری خرید", description: "درخواست جدید، وضعیت خرید و رسید انبار"},
       {view: "warehouse", title: "موجودی و گردش انبار", description: "موجودی قابل مشاهده و عملیات مجاز انبار"},
       {view: "qc-inspections", title: "کنترل کیفیت", description: "بازرسی‌ها و سوابق کنترل کیفیت"},
@@ -3791,7 +3792,7 @@ function Dashboard({
       {view: "chat", title: "گفت‌وگوی سازمانی", description: "پیام‌ها و هماهنگی‌های کاری"},
     ].filter(item => allowedViews.has(item.view as View)) as Array<{view: View; title: string; description: string}>;
     return <><section className="welcome-row"><div><p className="eyebrow">کارپوشه امروز</p><h1>کارهای من</h1><p>مسیرهای کاری در دسترس شما</p></div></section>
-      <div className="action-summary">{shortcuts.map(item => <article className="panel" key={item.view}><h3>{item.title}</h3><p>{item.description}</p><button type="button" onClick={() => setView(item.view)}>بازکردن {item.title}</button></article>)}</div></>;
+      <div className="workspace-shortcuts">{shortcuts.map(item => <article className="panel workspace-shortcut" key={item.view}><h3>{item.title}</h3><p>{item.description}</p><button className="secondary" type="button" onClick={() => setView(item.view)}>بازکردن {item.title} ←</button></article>)}</div></>;
   }
   return (
     <>

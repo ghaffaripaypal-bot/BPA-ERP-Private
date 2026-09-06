@@ -642,6 +642,7 @@ textarea:focus {
   background: rgba(255, 255, 255, 0.16);
 }
 .sidebar nav {
+  align-content: start;
   margin-top: 12px;
   display: grid;
   gap: 9px;
@@ -7371,3 +7372,27 @@ button:disabled {
 .cleanroom-request-card:not([open]) > summary {margin:0;}
 .cleanroom-request-card[open] > summary {border-bottom:1px solid #d8e2ea;}
 .cleanroom-request-card .form-error {white-space:normal; max-width:28rem;}
+
+/* Role workspaces: independent from numerical dashboard summary cards. */
+.workspace-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 16px;
+  width: 100%;
+}
+.workspace-shortcut {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  min-width: 0;
+  padding: 24px;
+}
+.workspace-shortcut h3 { margin: 0; line-height: 1.8; }
+.workspace-shortcut p { margin: 0; color: var(--muted, #64748b); line-height: 1.9; }
+.workspace-shortcut button { margin-top: auto; align-self: flex-start; min-height: 44px; white-space: normal; text-align: right; }
+@media (max-width: 600px) {
+  .workspace-shortcuts { grid-template-columns: 1fr; gap: 12px; }
+  .workspace-shortcut { padding: 18px; }
+  .workspace-shortcut button { width: 100%; }
+}
