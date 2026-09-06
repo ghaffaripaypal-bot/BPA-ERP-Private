@@ -65,20 +65,22 @@ const request: Parameters<typeof CleanroomRequestsView>[0]["requests"][number] =
   productionOrderId: "", bomRevisionId: "B-P-CLIP", bomRevisionNo: 1, cleanroomWarehouseId: "W-TEST",
   requestedByUserId: "TEST", createdAt: "", requestedByName: "درخواست‌کننده آزمایشی", completedByName: "", completedAt: "",
   notes: "فقط داده آزمایشی", status: "requested",
-  lines: [{ id: "CRL-TEST", requestId: "CRQ-TEST", bomLineId: "L-2", perProductQty: 1, inventoryItemId: "", lotNumber: "", updatedAt: "", itemName: "چسب", section: "ماژول چسب Large", itemCode: "", requestedQty: 2, deliveredQty: 0, consumedQty: 0, unit: "عدد" }],
+  lines: [{ id: "CRL-TEST", requestId: "CRQ-TEST", bomLineId: "L-2", perProductQty: 1, inventoryItemId: "", lotNumber: "", updatedAt: "", itemName: "چسب", section: "ماژول چسب Large", itemCode: "", requestedQty: 0, deliveredQty: 0, consumedQty: 0, unit: "عدد" }],
 };
 function Harness() {
   const [tab, setTab] = useState("module");
+  const [cleanroomRole, setCleanroomRole] = useState(user.roleTitle);
   const [records, setRecords] = useState(stored().map(row => ({ ...row, previousModuleReturnDetails: JSON.stringify(decodeModuleDetails(row.encoded).returns), wasteRows: decodeModuleDetails(row.encoded).waste })));
   const [bomLines, setBomLines] = useState(lines);
   const refresh = async () => setRecords((await (await fetch("/api/module-records")).json()).records);
   return <main style={{ padding: 24 }}>
     <h2>محیط آزمایشی جدا — هیچ داده واقعی تغییر نمی‌کند</h2>
+    {tab === "cleanroom" && <nav><button onClick={() => setCleanroomRole("سرپرست تولید")}>نقش یزدان</button><button onClick={() => setCleanroomRole("کمک‌سرپرست تولید")}>نقش عزیزی</button><button onClick={() => setCleanroomRole("مسئول انبار کلین‌روم")}>نقش انبار</button></nav>}
     <nav><button onClick={() => setTab("module")}>تست آمار ماژول</button><button onClick={() => setTab("cleanroom")}>تست درخواست کلین‌روم</button><button onClick={() => setTab("qc")}>تست QC</button><button onClick={() => setTab("lot")}>تست ردیابی</button><button onClick={() => setBomLines([...lines])}>شبیه‌سازی تازه‌سازی BOM</button></nav>
     {tab === "module" ? <ModuleForm {...({ currentUser: user, records, products, revisions, bomLines, canRecord: true, onSaved: refresh } as Parameters<typeof ModuleForm>[0])} />
       : tab === "qc" ? <QcInspectionsView {...({ products, revisions, bomLines, onChanged: async () => {} } as Parameters<typeof QcInspectionsView>[0])} />
       : tab === "lot" ? <LotTraceabilityView />
-      : <CleanroomRequestsView {...({ currentUser: user, products, revisions, bomLines, orders: [], cleanroomStock: [], requests: [request], history: [], onChanged: async () => {} } as Parameters<typeof CleanroomRequestsView>[0])} />}
+      : <CleanroomRequestsView {...({ currentUser: {...user, roleTitle: cleanroomRole}, products, revisions, bomLines, orders: [], cleanroomStock: [{id:"I-1",itemName:"چسب",unit:"عدد",lotNumber:"TEST-LOT",currentQty:20},{id:"I-2",itemName:"کارتریج Large",unit:"عدد",lotNumber:"TEST-LOT-2",currentQty:30}], requests: [request], history: [], onChanged: async () => {} } as Parameters<typeof CleanroomRequestsView>[0])} />}
   </main>;
 }
 createRoot(document.getElementById("root")!).render(<Harness />);

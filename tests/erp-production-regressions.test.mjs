@@ -11,6 +11,7 @@ const compile = source => ts.transpileModule(source, { compilerOptions: { module
 let database;
 let allowed = true;
 let beforeModuleBatch = null;
+let beforeCleanroomBatch = null;
 let beforeDefinitionBatch = null;
 let executedSql = [];
 let denyApprove = false;
@@ -34,6 +35,7 @@ function d1() {
     async batch(statements) {
       if (beforeModuleBatch && statements.some(statement => statement.sql.includes("INSERT INTO module_records"))) { const hook = beforeModuleBatch; beforeModuleBatch = null; hook(); }
       if (beforeDefinitionBatch && statements.some(statement => statement.sql.includes("INSERT INTO qc_definition_requests"))) { const hook = beforeDefinitionBatch; beforeDefinitionBatch = null; await hook(); }
+      if (beforeCleanroomBatch && statements.some(statement => statement.sql.includes("CLEANROOM_DELIVERY_CONFLICT"))) { const hook = beforeCleanroomBatch; beforeCleanroomBatch = null; hook(); }
       database.exec("BEGIN");
       try { const results = []; for (const statement of statements) results.push(await statement.run()); database.exec("COMMIT"); return results; }
       catch (error) { database.exec("ROLLBACK"); throw error; }
@@ -45,6 +47,7 @@ globalThis.__erpRegression = { d1, user, permission(action) { if (!allowed || (d
 const authUrl = url(`export const requireSessionUser = async () => globalThis.__erpRegression.user;
 export const requireRolePermission = async (_user, _view, action) => globalThis.__erpRegression.permission(action);
 export const hasRolePermission = async () => { try { globalThis.__erpRegression.permission(); return true; } catch { return false; } };
+export const roleAllowsWorkflow = () => true;
 export const isProductionManager = () => false;`);
 async function route(name) {
   let source = await readFile(new URL(`app/api/${name}/route.ts`, root), "utf8");
@@ -294,7 +297,7 @@ test("cleanroom API restricts requested BOM parts to the selected product and pe
   try {
     database.prepare("INSERT INTO warehouses (id,code,name,warehouse_type) VALUES ('W-CLEAN','WH-CLEAN','Test cleanroom','cleanroom')").run();
     const handler = await route("cleanroom-material-requests");
-    const request = { action: "create", productId: "P-CLIP", neededDate: "1405/06/14", lines: [{ bomLineId: "L-3", requestedQty: 2 }] };
+    const request = { action: "create", productId: "P-CLIP", neededDate: "1405/06/14", lines: [{ bomLineId: "L-3" }] };
     const response = await post(handler, request);
     assert.equal(response.status, 200, await response.clone().text());
     const saved = database.prepare("SELECT product_name,bom_revision_id FROM cleanroom_material_requests").get();
@@ -454,5 +457,76 @@ test("QC recognizes packaging releases sourced by module records as final inspec
     assert.equal(result.status, 201, await result.clone().text());
     assert.equal(database.prepare("SELECT stage FROM qc_inspections").get().stage, 'final');
     assert.equal(database.prepare("SELECT status FROM quality_releases WHERE id='REL-FINAL'").get().status, 'qc_approved');
+  } finally { database.close(); }
+});
+
+
+test("cleanroom requests have no quantity or reservation; keeper delivery owns stock, trace and completion atomically", async () => {
+  await setup();
+  const oldRole = user.roleTitle;
+  try {
+    database.exec("INSERT INTO warehouses (id,code,name,warehouse_type,keeper_user_id) VALUES ('W-CLEAN','WH-CLEAN','Test','cleanroom','KEEPER')");
+    database.exec("INSERT INTO inventory_items (id,warehouse_id,item_name,unit,current_qty,lot_number) VALUES ('I-A','W-CLEAN','Part A','عدد',100,'LOT-A'),('I-B','W-CLEAN','Part B','عدد',50,'LOT-B')");
+    const handler = await route("cleanroom-material-requests");
+    const request = { action:'create', neededDate:'1405/06/15', lines:[{inventoryItemId:'I-A'},{inventoryItemId:'I-B'}] };
+    const created = await post(handler, request);
+    assert.equal(created.status,200,await created.clone().text());
+    const saved = (await created.json()).requests[0];
+    assert.ok(saved.lines.every(line => line.requestedQty === 0));
+    assert.equal(database.prepare('SELECT COUNT(*) n FROM stock_reservations').get().n,0);
+    assert.equal(database.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+    assert.equal((await post(handler,{...request,lines:[{inventoryItemId:'I-A',requestedQty:10}]})).status,400);
+    const a=saved.lines.find(line=>line.itemName==='Part A'), b=saved.lines.find(line=>line.itemName==='Part B');
+    const delivery={action:'deliver',requestId:saved.id,deliveryDate:'1405/06/15',fulfillments:[{lineId:a.id,inventoryItemId:'I-A',quantity:7}]};
+    assert.equal((await post(handler,delivery)).status,403);
+    user.roleTitle='سرپرست انبارها';
+    for(const fulfillments of [[{lineId:a.id,inventoryItemId:'I-B',quantity:7}], [...delivery.fulfillments,...delivery.fulfillments], [{lineId:a.id,inventoryItemId:'I-A',quantity:101}]]) assert.equal((await post(handler,{...delivery,fulfillments})).status,400);
+    database.exec("CREATE TRIGGER test_delivery_failure BEFORE INSERT ON inventory_movements BEGIN SELECT RAISE(ABORT, 'test failure'); END");
+    assert.equal((await post(handler,delivery)).status,500);
+    assert.equal(database.prepare("SELECT current_qty n FROM inventory_items WHERE id='I-A'").get().n,100);
+    assert.equal(database.prepare('SELECT SUM(delivered_qty) n FROM cleanroom_material_request_lines').get().n,0);
+    database.exec('DROP TRIGGER test_delivery_failure');
+    beforeCleanroomBatch=()=>database.exec("UPDATE inventory_items SET current_qty=1 WHERE id='I-A'");
+    assert.ok((await post(handler,delivery)).status>=400);
+    assert.equal(database.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+    database.exec("UPDATE inventory_items SET current_qty=100 WHERE id='I-A'");
+    assert.equal((await post(handler,delivery)).status,200);
+    assert.equal(database.prepare("SELECT current_qty n FROM inventory_items WHERE id='I-A'").get().n,93);
+    assert.equal(database.prepare('SELECT status FROM cleanroom_material_requests').get().status,'partially_delivered');
+    assert.equal((await post(handler,delivery)).status,409);
+    assert.equal((await post(handler,{...delivery,fulfillments:[{lineId:b.id,inventoryItemId:'I-B',quantity:12}]})).status,200);
+    assert.equal(database.prepare('SELECT status FROM cleanroom_material_requests').get().status,'delivered');
+    assert.equal(database.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,2);
+    assert.equal(database.prepare('SELECT SUM(delivered_qty) n FROM cleanroom_material_request_lines').get().n,19);
+    assert.equal(database.prepare("SELECT lot_number lot FROM cleanroom_material_request_lines WHERE id=?").get(a.id).lot,'LOT-A');
+  } finally { user.roleTitle=oldRole; beforeCleanroomBatch=null; database.close(); }
+});
+
+
+test("unquantified BOM request consumption uses BOM per-product quantity rather than zero requested quantity", async () => {
+  await setup();
+  try {
+    database.exec("INSERT INTO warehouses (id,code,name,warehouse_type) VALUES ('W-CLEAN','WH-CLEAN','Test','cleanroom')");
+    database.exec("INSERT INTO personnel (id,personnel_no,full_name) VALUES ('PER','TEST','Test')");
+    database.exec("UPDATE bom_lines SET quantity='2' WHERE id='L-3'");
+    database.exec(`INSERT INTO production_orders
+      (id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name)
+      VALUES ('ORDER','WO','PLAN','PLAN','هموکلیپس Large','B-CLIP',1,'1405/06/15',100,'Test','TEST','Test')`);
+    const requestHandler=await route('cleanroom-material-requests');
+    const created=await post(requestHandler,{action:'create',productionOrderId:'ORDER',neededDate:'1405/06/15',lines:[{bomLineId:'L-3'}]});
+    assert.equal(created.status,200,await created.clone().text());
+    const request=(await created.json()).requests[0];
+    database.prepare("UPDATE cleanroom_material_requests SET status='delivered' WHERE id=?").run(request.id);
+    database.prepare('UPDATE cleanroom_material_request_lines SET delivered_qty=20 WHERE request_id=?').run(request.id);
+    database.exec("INSERT INTO work_shifts (id,code,name,start_time,end_time) VALUES ('TEST-SHIFT','TEST-SHIFT','Test','07:00','17:00')");
+    const handler=await route('workflow-records');
+    database.exec("INSERT INTO warehouses (id,code,name,warehouse_type) VALUES ('W-PACK','WH-PACK','Test pack','packaging')");
+    const body={outputWarehouseId:'W-PACK',outputItemName:'هموکلیپس Large',outputLotNumber:'TEST-OUT',shift:'TEST-SHIFT',formType:'production',planId:'PLAN',productionOrderId:'ORDER',workDate:'1405/06/15',productName:'هموکلیپس Large',bomRevisionId:'B-CLIP',bomRevisionNo:1,operatorPersonnelId:'PER',cleanroomRequestId:request.id,totalCount:3,acceptedCount:3,repairedCount:0,scrapCount:0,rejectedCount:0};
+    const response=await post(handler,body);
+    assert.equal(response.status,201,await response.clone().text());
+    assert.equal(database.prepare('SELECT SUM(quantity) n FROM assembly_consumptions').get().n,6);
+    const denied=await post(handler,{...body,totalCount:8,acceptedCount:8});
+    assert.equal(denied.status,400,await denied.clone().text());
+    assert.equal(database.prepare('SELECT SUM(quantity) n FROM assembly_consumptions').get().n,6);
   } finally { database.close(); }
 });

@@ -51,7 +51,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.51"
+const APP_VERSION = "0.19.52"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -6278,7 +6278,7 @@ export function CleanroomRequestsView({
   onChanged: () => Promise<void>;
 }) {
   const [requestRows, setRequestRows] = useState([
-    { id: "row-1", inventoryItemId: "", quantity: "" },
+    { id: "row-1", inventoryItemId: "" },
   ]);
   const [nextRowNumber, setNextRowNumber] = useState(2);
   const [deliveryDraft, setDeliveryDraft] = useState<
@@ -6301,17 +6301,17 @@ export function CleanroomRequestsView({
   const selectableBomLines = productLines.filter(row => !selectedModule || matchesBomModule(row.section, selectedModule));
   const contextualRequest = Boolean(productId || orderId);
   const changeRequestContext = () => {
-    setRequestRows([{ id: "row-1", inventoryItemId: "", quantity: "" }]);
+    setRequestRows([{ id: "row-1", inventoryItemId: "" }]);
     setNextRowNumber(2);
   };
   const cleanroomItems = cleanroomStock;
   const hasCompleteRequestRows =
     requestRows.length > 0 &&
-    requestRows.every((row) => row.inventoryItemId && Number(row.quantity) > 0) &&
+    requestRows.every((row) => row.inventoryItemId) &&
     new Set(requestRows.map((row) => row.inventoryItemId)).size === requestRows.length;
   const updateRequestRow = (
     id: string,
-    field: "inventoryItemId" | "quantity",
+    field: "inventoryItemId",
     value: string,
   ) =>
     setRequestRows((rows) =>
@@ -6320,7 +6320,7 @@ export function CleanroomRequestsView({
   const addRequestRow = () => {
     setRequestRows((rows) => [
       ...rows,
-      { id: `row-${nextRowNumber}`, inventoryItemId: "", quantity: "" },
+      { id: `row-${nextRowNumber}`, inventoryItemId: "" },
     ]);
     setNextRowNumber((value) => value + 1);
   };
@@ -6351,14 +6351,13 @@ export function CleanroomRequestsView({
           notes: form.get("notes"),
           lines: requestRows.map((row) => ({
             ...(contextualRequest ? { bomLineId: row.inventoryItemId } : { inventoryItemId: row.inventoryItemId }),
-            requestedQty: row.quantity,
           })),
         }),
       });
       const data = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(data.error || "ثبت درخواست انجام نشد.");
       setMessage("درخواست قطعات کلین‌روم ثبت و برای مسئول انبار ارسال شد.");
-      setRequestRows([{ id: "row-1", inventoryItemId: "", quantity: "" }]);
+      setRequestRows([{ id: "row-1", inventoryItemId: "" }]);
       setNextRowNumber(2);
       await onChanged();
     } catch (requestError) {
@@ -6379,7 +6378,7 @@ export function CleanroomRequestsView({
     try {
       const fulfillments = request.lines.map((line) => ({
         lineId: line.id,
-        inventoryItemId: deliveryDraft[line.id]?.inventoryItemId || "",
+        inventoryItemId: deliveryDraft[line.id]?.inventoryItemId || cleanroomItems.find(item => item.itemName === line.itemName && item.unit === line.unit)?.id || "",
         quantity: deliveryDraft[line.id]?.quantity || "",
       }));
       const response = await fetch("/api/cleanroom-material-requests", {
@@ -6416,7 +6415,7 @@ export function CleanroomRequestsView({
     cancelled: "لغو شده",
   };
   return (
-    <section>
+    <section className="cleanroom-requests-view">
       <div className="welcome-row compact">
         <div>
           <p className="eyebrow">اتصال BOM، دستور تولید و موجودی</p>
@@ -6470,11 +6469,11 @@ export function CleanroomRequestsView({
           </div>
           {contextualRequest && !selectedRevision && <p className="form-error">برای این انتخاب BOM معتبر در دسترس نیست؛ فهرست محصول دیگری جایگزین نمی‌شود.</p>}
           <p className="form-hint">
-            در هر ردیف کالا را انتخاب کنید؛ با بازشدن فهرست، جست‌وجو در نام، Lot و واحد در دسترس است. هر ردیف مقدار مستقل دارد.
+            در هر ردیف کالا را انتخاب کنید؛ با بازشدن فهرست، جست‌وجو در نام، Lot و واحد در دسترس است. درخواست‌کننده تعداد وارد نمی‌کند؛ تعداد واقعی را انبار هنگام تحویل به مونتاژ ثبت می‌کند.
           </p>
           <div className="cleanroom-request-rows">
             {requestRows.map((row, index) => (
-              <div className="fields three cleanroom-request-row" key={row.id}>
+              <div className="fields two cleanroom-request-row" key={row.id}>
                 <label>
                   کالا · ردیف {formatNumber(index + 1)}
                   <select
@@ -6499,19 +6498,6 @@ export function CleanroomRequestsView({
                       </option>
                     ))}
                   </select>
-                </label>
-                <label>
-                  تعداد درخواستی
-                  <input
-                    type="number"
-                    min="0.001"
-                    step="0.001"
-                    value={row.quantity}
-                    onChange={(event) =>
-                      updateRequestRow(row.id, "quantity", event.target.value)
-                    }
-                    aria-label={`تعداد درخواستی ردیف ${index + 1}`}
-                  />
                 </label>
                 <div className="form-actions cleanroom-row-actions">
                   {requestRows.length > 1 && (
@@ -6554,7 +6540,7 @@ export function CleanroomRequestsView({
         <p>{printRequest.requestNo} · {printRequest.productName} · {printRequest.orderCode}</p>
         <p>تاریخ نیاز: {printRequest.neededDate} · درخواست‌کننده: {printRequest.requestedByName}</p>
         <table><thead><tr><th>قطعه</th><th>درخواستی</th><th>تحویل‌شده</th><th>واحد</th></tr></thead><tbody>
-          {printRequest.lines.map(line => <tr key={line.id}><td>{line.itemName}</td><td>{formatNumber(line.requestedQty)}</td><td>{formatNumber(line.deliveredQty)}</td><td>{line.unit}</td></tr>)}
+          {printRequest.lines.map(line => <tr key={line.id}><td>{line.itemName}</td><td>{line.requestedQty > 0 ? formatNumber(line.requestedQty) : "تعیین تعداد هنگام تحویل"}</td><td>{formatNumber(line.deliveredQty)}</td><td>{line.unit}</td></tr>)}
         </tbody></table>
         <p>تکمیل‌کننده تحویل: {printRequest.completedByName || "هنوز تکمیل نشده"} · {printRequest.completedAt}</p>
         <p>{printRequest.notes}</p>
@@ -6608,8 +6594,7 @@ export function CleanroomRequestsView({
                     );
                     const automaticItem = cleanroomItems.find(
                       (item) =>
-                        item.itemName.includes(line.itemName) ||
-                        line.itemName.includes(item.itemName),
+                        item.itemName === line.itemName && item.unit === line.unit,
                     );
                     const draft = deliveryDraft[line.id] || {
                       inventoryItemId: automaticItem?.id || "",
@@ -6617,23 +6602,23 @@ export function CleanroomRequestsView({
                     };
                     return (
                       <tr key={line.id}>
-                        <td>{line.section || "—"}</td>
-                        <td>
+                        <td data-label="گروه">{line.section || "—"}</td>
+                        <td data-label="قطعه">
                           <b>{line.itemName}</b>
                           <small className="table-subline">
                             {line.itemCode || "بدون کد"}
                           </small>
                         </td>
-                        <td>
-                          {formatNumber(line.requestedQty)} {line.unit}
+                        <td data-label="درخواست">
+                          {line.requestedQty > 0 ? formatNumber(line.requestedQty) : "تعیین تعداد هنگام تحویل"} {line.unit}
                         </td>
-                        <td>
+                        <td data-label="تحویل‌شده">
                           {formatNumber(line.deliveredQty)}
                           <small className="table-subline">
-                            مانده تحویل: {formatNumber(remaining)}
+                            {line.requestedQty > 0 ? `مانده تحویل: ${formatNumber(remaining)}` : line.deliveredQty > 0 ? "تحویل این قلم ثبت شد" : "در انتظار تعیین تعداد توسط انبار"}
                           </small>
                         </td>
-                        <td>
+                        <td data-label="مصرف مونتاژ">
                           {formatNumber(line.consumedQty || 0)}
                           <small className="table-subline">
                             قابل مصرف: {formatNumber(usable)}
@@ -6641,7 +6626,7 @@ export function CleanroomRequestsView({
                         </td>
                         {canDeliver && request.status !== "delivered" && (
                           <>
-                            <td>
+                            <td data-label="قلم موجودی کلین‌روم">
                               <select
                                 value={draft.inventoryItemId}
                                 onChange={(event) =>
@@ -6655,7 +6640,7 @@ export function CleanroomRequestsView({
                                 }
                               >
                                 <option value="">انتخاب قلم واقعی</option>
-                                {cleanroomItems.map((item) => (
+                                {cleanroomItems.filter(item => item.itemName === line.itemName && item.unit === line.unit).map((item) => (
                                   <option key={item.id} value={item.id}>
                                     {item.itemName} · موجودی{" "}
                                     {formatNumber(item.currentQty)} {item.unit}{" "}
@@ -6664,12 +6649,14 @@ export function CleanroomRequestsView({
                                 ))}
                               </select>
                             </td>
-                            <td>
+                            <td data-label="تعداد واقعی تحویل">
                               <input
                                 className="table-input"
                                 type="number"
                                 min="0"
-                                max={remaining}
+                                max={line.requestedQty > 0 ? remaining : cleanroomItems.find(item => item.id === draft.inventoryItemId)?.currentQty}
+                                disabled={saving || (line.requestedQty === 0 && line.deliveredQty > 0)}
+                                aria-label={`تعداد واقعی تحویل ${line.itemName}`}
                                 step="0.001"
                                 value={draft.quantity}
                                 onChange={(event) =>
@@ -6681,7 +6668,7 @@ export function CleanroomRequestsView({
                                     },
                                   }))
                                 }
-                                placeholder={String(remaining)}
+                                placeholder="تعداد واقعی تحویل"
                               />
                             </td>
                           </>

@@ -7353,3 +7353,14 @@ button:disabled {
 .personnel-picker-results button { width:100%; min-height:44px; padding:.65rem; text-align:start; white-space:normal; background:#f4f8fb; color:#183b56; border:0; border-radius:6px; }
 .personnel-picker-results button[aria-pressed="true"] { background:#dceefa; }
 .personnel-picker-results button:disabled { opacity:.45; cursor:not-allowed; }
+
+@media (max-width: 640px) {
+  .cleanroom-requests-view .request-board .responsive-table { overflow:visible; }
+  .cleanroom-requests-view .request-board table { display:block; width:100%; min-width:0; }
+  .cleanroom-requests-view .request-board thead { display:none; }
+  .cleanroom-requests-view .request-board tbody { display:block; }
+  .cleanroom-requests-view .request-board tr { display:grid; grid-template-columns:minmax(0,1fr); padding-block:.5rem; }
+  .cleanroom-requests-view .request-board td { display:flex; flex-direction:column; gap:.4rem; width:auto; min-width:0; white-space:normal; text-align:start; }
+  .cleanroom-requests-view .request-board td::before { content:attr(data-label); font-weight:600; color:#607989; }
+  .cleanroom-requests-view .request-board td input, .cleanroom-requests-view .request-board td select { width:100%; min-width:0; max-width:100%; }
+}

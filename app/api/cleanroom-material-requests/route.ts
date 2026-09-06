@@ -20,7 +20,8 @@ function canView(user: AuthUser) {
 }
 
 function positiveNumber(value: unknown) {
-  const amount = Math.round((Number(value) || 0) * 1000) / 1000;
+  const amount = Math.round(Number(value) * 1000) / 1000;
+  if (!Number.isFinite(amount)) return 0;
   return amount > 0 ? amount : 0;
 }
 
@@ -131,7 +132,7 @@ export async function GET(request: Request) {
       : { results: [] };
     return Response.json({ ...(await loadRequests(d1)), stock: stock.results });
   } catch (error) {
-    const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
+    const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : error instanceof Error && error.message === "ROLE_PERMISSION_DENIED" ? 403 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت درخواست‌های کلین‌روم انجام نشد." }, { status });
   }
 }
@@ -174,17 +175,19 @@ export async function POST(request: Request) {
       const bomById = new Map(bomLines.results.map((line) => [line.id, line]));
       const selected = [] as Array<{ source: { id: string; section: string; itemName: string; itemCode: string; quantity: string; unit: string }; requestedQty: number }>;
       for (const line of inputLines) {
-        const requestedQty = positiveNumber(line.requestedQty);
-        if (!requestedQty) return Response.json({ error: "مقدار همه ردیف‌ها باید مثبت باشد." }, { status: 400 });
+        // Zero is the existing-schema marker for an unquantified request, never a stock reservation.
+        if (line.requestedQty != null && String(line.requestedQty) !== "" && Number(line.requestedQty) !== 0)
+          return Response.json({ error: "تعداد را مسئول انبار هنگام تحویل ثبت می‌کند. صفحه را تازه‌سازی کنید و فقط اقلام را انتخاب کنید." }, { status: 400 });
+        const requestedQty = 0;
         const bomLine = bomById.get(String(line.bomLineId || ""));
-        if (bomLine && requestedQty > 0) { selected.push({ source: bomLine, requestedQty }); continue; }
+        if (bomLine) { selected.push({ source: bomLine, requestedQty }); continue; }
         if (context || line.bomLineId) return Response.json({ error: "قطعه انتخاب‌شده متعلق به BOM این محصول یا برنامه نیست." }, { status: 400 });
         const inventoryItemId = String(line.inventoryItemId || "").trim();
-        if (!inventoryItemId || requestedQty <= 0) continue;
+        if (!inventoryItemId) continue;
         const item = await d1.prepare("SELECT id, item_name as itemName, unit FROM inventory_items WHERE id = ? AND warehouse_id = ? AND current_qty > 0").bind(inventoryItemId, cleanroom.id).first<{ id: string; itemName: string; unit: string }>();
         if (item) selected.push({ source: { id: item.id, section: "موجودی کلین‌روم", itemName: item.itemName, itemCode: "", quantity: "0", unit: item.unit }, requestedQty });
       }
-      if (!selected.length || selected.length !== inputLines.length) return Response.json({ error: "همه ردیف‌ها باید قلم معتبر با مقدار مثبت داشته باشند." }, { status: 400 });
+      if (!selected.length || selected.length !== inputLines.length) return Response.json({ error: "همه ردیف‌ها باید قلم معتبر داشته باشند." }, { status: 400 });
       if (new Set(selected.map(row => row.source.id)).size !== selected.length) return Response.json({ error: "قطعه تکراری را در یک ردیف ثبت کنید." }, { status: 400 });
       const id = `CRQ-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
       const requestNo = `CR-${String(Date.now()).slice(-9)}`;
@@ -198,24 +201,13 @@ export async function POST(request: Request) {
           created_by_user_id, created_by_name) VALUES (?, ?, 'created', ?, ?, ?)`)
           .bind(`CRH-${crypto.randomUUID()}`, id, `درخواست ${selected.length} قلم ${order ? `بر اساس ${order.orderCode}` : "بدون وابستگی به ابلاغ"}`, user.id, user.displayName),
       ];
-      const catalogRows = await d1.prepare("SELECT id, name FROM inventory_catalog").all<{ id: string; name: string }>();
-      const catalogByName = new Map(catalogRows.results.map((row) => [row.name, row.id]));
       for (const line of selected) {
         const lineId = `CRL-${crypto.randomUUID()}`;
-        let catalogItemId = catalogByName.get(line.source.itemName);
-        if (!catalogItemId) {
-          catalogItemId = `CAT-${crypto.randomUUID().slice(0, 10).toUpperCase()}`; catalogByName.set(line.source.itemName, catalogItemId);
-          statements.push(d1.prepare(`INSERT INTO inventory_catalog (id, code, name, category, base_unit, created_by_user_id, created_by_name)
-            VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(catalogItemId, `ITM-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, line.source.itemName, line.source.section, line.source.unit || "عدد", user.id, user.displayName));
-        }
         statements.push(d1.prepare(`INSERT INTO cleanroom_material_request_lines (id, request_id, bom_line_id,
           section, item_name, item_code, unit, per_product_qty, requested_qty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
           .bind(lineId, id, line.source.id, line.source.section, line.source.itemName,
             line.source.itemCode, line.source.unit || "عدد", positiveNumber(line.source.quantity), line.requestedQty));
-        statements.push(d1.prepare(`INSERT INTO stock_reservations (id, warehouse_id, catalog_item_id, item_name, source_type,
-          source_id, source_line_id, quantity, needed_date, created_by_user_id, created_by_name)
-          VALUES (?, ?, ?, ?, 'cleanroom_request', ?, ?, ?, ?, ?, ?)`)
-          .bind(`RSV-${crypto.randomUUID()}`, cleanroom.id, catalogItemId, line.source.itemName, id, lineId, line.requestedQty, neededDate, user.id, user.displayName));
+
       }
       await d1.batch(statements);
       await notify(d1, cleanroom.keeperUserId, `cleanroom-request:${id}`, "درخواست جدید قطعات مونتاژ", `${requestNo} ${order ? `برای ${order.productName}` : "به‌صورت عمومی"} ثبت شد.`);
@@ -228,19 +220,32 @@ export async function POST(request: Request) {
       const canDeliver = cleanroom.keeperUserId === user.id || user.roleTitle.includes("سرپرست انبارها") || Boolean(access?.canApprove);
       if (!canDeliver) return Response.json({ error: "ثبت تحویل فقط برای مسئول یا تأییدکننده انبار کلین‌روم فعال است." }, { status: 403 });
       if (!["requested", "partially_delivered"].includes(current.status)) return Response.json({ error: "این درخواست قابل تحویل نیست." }, { status: 400 });
-      const requestLines = await d1.prepare("SELECT id, requested_qty as requestedQty, delivered_qty as deliveredQty FROM cleanroom_material_request_lines WHERE request_id = ?").bind(requestId).all<{ id: string; requestedQty: number; deliveredQty: number }>();
+      const requestLines = await d1.prepare("SELECT id, item_name as itemName, unit, inventory_item_id as inventoryItemId, requested_qty as requestedQty, delivered_qty as deliveredQty FROM cleanroom_material_request_lines WHERE request_id = ?").bind(requestId).all<{ id: string; itemName: string; unit: string; inventoryItemId: string; requestedQty: number; deliveredQty: number }>();
       const lineMap = new Map(requestLines.results.map((line) => [line.id, line]));
       const statements: D1PreparedStatement[] = [];
       let deliveredAny = false;
+      const seen = new Set<string>();
       for (const input of fulfillments) {
         const line = lineMap.get(String(input.lineId || ""));
         const inventoryItemId = String(input.inventoryItemId || "").trim();
         const quantity = positiveNumber(input.quantity);
-        if (!line || !inventoryItemId || !quantity) continue;
-        if (Number(line.deliveredQty) + quantity > Number(line.requestedQty) + 0.0001) return Response.json({ error: "مقدار تحویل یک ردیف از مقدار درخواست‌شده بیشتر است." }, { status: 400 });
+        if (!input.quantity || Number(input.quantity) === 0) continue;
+        if (!line || !inventoryItemId || !quantity) return Response.json({ error: "قلم و تعداد واقعی تحویل را بررسی کنید." }, { status: 400 });
+        if (seen.has(line.id)) return Response.json({ error: "ردیف تحویل تکراری است." }, { status: 400 });
+        seen.add(line.id);
+        if (line.requestedQty === 0 && line.deliveredQty > 0) return Response.json({ error: "این ردیف قبلاً تحویل شده است؛ برای تحویل جدید درخواست تازه ثبت کنید." }, { status: 409 });
+        if (line.requestedQty > 0 && Number(line.deliveredQty) + quantity > Number(line.requestedQty) + 0.0001) return Response.json({ error: "مقدار تحویل یک ردیف از مقدار درخواست‌شده بیشتر است." }, { status: 400 });
         const item = await d1.prepare(`SELECT id, item_name as itemName, unit, lot_number as lotNumber,
           current_qty as currentQty FROM inventory_items WHERE id = ? AND warehouse_id = ?`).bind(inventoryItemId, cleanroom.id).first<{ id: string; itemName: string; unit: string; lotNumber: string; currentQty: number }>();
         if (!item || Number(item.currentQty) < quantity) return Response.json({ error: `موجودی قلم ${item?.itemName || inventoryItemId} کافی نیست.` }, { status: 400 });
+        if (item.itemName !== line.itemName || item.unit !== line.unit) return Response.json({ error: "قلم و واحد تحویلی باید با قطعه درخواست‌شده یکسان باشد." }, { status: 400 });
+        if (line.deliveredQty > 0 && line.inventoryItemId !== item.id) return Response.json({ error: "برای حفظ ردیابی، ادامه تحویل این ردیف باید از همان قلم و Lot قبلی باشد." }, { status: 400 });
+        // D1 batch rolls back every statement if a concurrent delivery or stock change invalidates this guard.
+        statements.push(d1.prepare(`SELECT CASE WHEN EXISTS (
+          SELECT 1 FROM cleanroom_material_request_lines l JOIN cleanroom_material_requests r ON r.id = l.request_id
+          JOIN inventory_items i ON i.id = ? WHERE l.id = ? AND l.delivered_qty = ?
+          AND r.status IN ('requested','partially_delivered') AND i.current_qty >= ?
+        ) THEN 1 ELSE json('CLEANROOM_DELIVERY_CONFLICT') END`).bind(item.id, line.id, line.deliveredQty, quantity));
         deliveredAny = true;
         statements.push(
           d1.prepare("UPDATE inventory_items SET current_qty = current_qty - ?, last_movement_at = ? WHERE id = ?").bind(quantity, String(payload.deliveryDate || ""), item.id),
@@ -259,25 +264,25 @@ export async function POST(request: Request) {
         );
       }
       if (!deliveredAny) return Response.json({ error: "حداقل یک مقدار تحویل معتبر ثبت کنید." }, { status: 400 });
+      const outstanding = "SELECT 1 FROM cleanroom_material_request_lines WHERE request_id = ? AND ((requested_qty = 0 AND delivered_qty = 0) OR (requested_qty > 0 AND delivered_qty + 0.0001 < requested_qty))";
+      statements.push(d1.prepare(`UPDATE cleanroom_material_requests SET
+        status = CASE WHEN EXISTS (${outstanding}) THEN 'partially_delivered' ELSE 'delivered' END,
+        completed_by_user_id = ?, completed_by_name = ?,
+        completed_at = CASE WHEN EXISTS (${outstanding}) THEN completed_at ELSE CURRENT_TIMESTAMP END WHERE id = ?`)
+        .bind(requestId, user.id, user.displayName, requestId, requestId));
+      statements.push(d1.prepare(`INSERT INTO cleanroom_material_request_history (id, request_id, action, detail, created_by_user_id, created_by_name)
+        VALUES (?, ?, 'delivery', ?, ?, ?)`)
+        .bind(`CRH-${crypto.randomUUID()}`, requestId, String(payload.comment || "تحویل واقعی قطعات به مونتاژ"), user.id, user.displayName));
       await d1.batch(statements);
-      const remaining = await d1.prepare("SELECT COUNT(*) as count FROM cleanroom_material_request_lines WHERE request_id = ? AND delivered_qty + 0.0001 < requested_qty").bind(requestId).first<{ count: number }>();
-      const completed = Number(remaining?.count || 0) === 0;
-      await d1.batch([
-        d1.prepare(`UPDATE cleanroom_material_requests SET status = ?, completed_by_user_id = ?,
-          completed_by_name = ?, completed_at = CASE WHEN ? = 1 THEN CURRENT_TIMESTAMP ELSE completed_at END WHERE id = ?`)
-          .bind(completed ? "delivered" : "partially_delivered", user.id, user.displayName, completed ? 1 : 0, requestId),
-        d1.prepare(`INSERT INTO cleanroom_material_request_history (id, request_id, action, detail,
-          created_by_user_id, created_by_name) VALUES (?, ?, ?, ?, ?, ?)`)
-          .bind(`CRH-${crypto.randomUUID()}`, requestId, completed ? "delivered" : "partial_delivery",
-            String(payload.comment || "تحویل دستی اقلام از انبار کلین‌روم"), user.id, user.displayName),
-      ]);
+      const finalState = await d1.prepare("SELECT status FROM cleanroom_material_requests WHERE id = ?").bind(requestId).first<{ status: string }>();
+      const completed = finalState?.status === "delivered";
       await notify(d1, current.requestedByUserId, `cleanroom-delivery:${requestId}:${Date.now()}`, completed ? "تحویل درخواست کلین‌روم تکمیل شد" : "بخشی از درخواست کلین‌روم تحویل شد", current.requestNo);
     } else {
       return Response.json({ error: "عملیات شناخته نشد." }, { status: 400 });
     }
     return Response.json(await loadRequests(d1));
   } catch (error) {
-    const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
+    const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : error instanceof Error && error.message === "ROLE_PERMISSION_DENIED" ? 403 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : error instanceof Error ? error.message : "ثبت درخواست کلین‌روم انجام نشد." }, { status });
   }
 }

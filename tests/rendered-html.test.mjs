@@ -370,7 +370,7 @@ test("organizes the ERP and protects QC, inventory masters, audit history, and g
   for (const group of ["داشبورد", "گفت‌وگو", "تولید", "کنترل کیفیت", "انبار", "خرید و تدارکات", "تعاریف پایه", "گزارش‌ها", "تنظیمات"]) assert.match(page, new RegExp(group));
   assert.match(qc, /update-template/); assert.match(qc, /set-template-active/); assert.match(qc, /delete-template-item/); assert.match(qc, /سابقه بازرسی دارد و قابل حذف نیست/);
   assert.match(page, /شناسنامه مرکزی کالا/); assert.match(page, /رزروشده/); assert.match(warehouses, /inventory_catalog/); assert.match(warehouses, /stock_reservations/);
-  assert.match(cleanroom, /INSERT INTO stock_reservations/); assert.match(cleanroom, /fulfilled_qty/);
+  assert.doesNotMatch(cleanroom, /INSERT INTO stock_reservations/); assert.match(cleanroom, /fulfilled_qty/);
   assert.match(catalog, /سابقه عملیاتی دارد و قابل حذف دائمی نیست/); assert.match(catalog, /در گردش تولید استفاده شده و قابل حذف نیست/);
   assert.match(audit, /audit_events/); assert.match(page, /تاریخچه ممیزی سراسری/);
   assert.match(maintenance, /شروع واقعی BPA/); assert.match(maintenance, /maintenance_reset_tokens/); assert.match(page, /پاک‌سازی اطلاعات عملیاتی و خام‌کردن فرم‌ها/); assert.match(page, /دانلود نسخه ایمنی/);

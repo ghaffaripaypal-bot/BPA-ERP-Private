@@ -508,7 +508,7 @@ export async function POST(request: Request) {
       return Response.json({ error: "ضایعات چندردیفی و بازرسی حین فرآیند فقط برای فرم Production پذیرفته می‌شود." }, { status: 400 });
     }
 
-    type AssemblyRequestLine = { id: string; itemName: string; unit: string; requestedQty: number; deliveredQty: number; consumedQty: number };
+    type AssemblyRequestLine = { id: string; itemName: string; unit: string; requestedQty: number; perProductQty: number; deliveredQty: number; consumedQty: number };
     let cleanroomRequestId = "";
     let assemblyRequestLines: AssemblyRequestLine[] = [];
     if (formType === "production") {
@@ -519,13 +519,13 @@ export async function POST(request: Request) {
           .bind(cleanroomRequestId, productionOrderId).first<{ id: string; status: string }>();
         if (!requestRecord) return Response.json({ error: "درخواست کلین‌روم تحویل‌شده با این دستور تولید مطابقت ندارد." }, { status: 400 });
         const requestLines = await d1.prepare(`SELECT l.id, l.item_name as itemName, l.unit,
-          l.requested_qty as requestedQty, l.delivered_qty as deliveredQty,
+          l.requested_qty as requestedQty, l.per_product_qty as perProductQty, l.delivered_qty as deliveredQty,
           COALESCE((SELECT SUM(c.quantity) FROM assembly_consumptions c WHERE c.request_line_id = l.id), 0) as consumedQty
           FROM cleanroom_material_request_lines l WHERE l.request_id = ?`).bind(cleanroomRequestId).all<AssemblyRequestLine>();
         assemblyRequestLines = requestLines.results;
         if (!assemblyRequestLines.length || productionOrderTarget <= 0) return Response.json({ error: "اقلام قابل مصرف برای این درخواست کلین‌روم پیدا نشد." }, { status: 400 });
         for (const line of assemblyRequestLines) {
-          const required = Math.round((totalCount * Number(line.requestedQty) / productionOrderTarget) * 1000) / 1000;
+          const required = Math.round((totalCount * (Number(line.requestedQty) > 0 ? Number(line.requestedQty) / productionOrderTarget : Number(line.perProductQty))) * 1000) / 1000;
           const available = Number(line.deliveredQty) - Number(line.consumedQty);
           if (required > available + 0.0001) return Response.json({ error: `قطعه «${line.itemName}» برای ثبت ${totalCount} محصول کافی نیست؛ مانده قابل مصرف ${available} ${line.unit} است.` }, { status: 400 });
         }
@@ -623,7 +623,7 @@ export async function POST(request: Request) {
         }
       }
       for (const line of assemblyRequestLines) {
-        const consumptionQty = Math.round((totalCount * Number(line.requestedQty) / productionOrderTarget) * 1000) / 1000;
+        const consumptionQty = Math.round((totalCount * (Number(line.requestedQty) > 0 ? Number(line.requestedQty) / productionOrderTarget : Number(line.perProductQty))) * 1000) / 1000;
         if (consumptionQty <= 0) continue;
         statements.push(d1.prepare(`INSERT INTO assembly_consumptions (id, workflow_record_id, production_order_id,
           cleanroom_request_id, request_line_id, item_name, unit, quantity, created_by_user_id, created_by_name)
