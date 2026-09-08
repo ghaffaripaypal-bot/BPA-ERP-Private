@@ -18,7 +18,7 @@ export function belongsToModule(section, moduleName) {
 export function buildModuleContext(sourceModules = [], productLines = []) {
   if (sourceModules.some(row => row.family === "stapler")) {
     return STAPLER_STAGES.map(stage => ({ family: "stapler", moduleNo: String(stage.order / 10), label: stage.name,
-      title: stage.name, parts: [...new Set(stage.inputs.map(input => input.name))] }));
+      title: stage.name, parts: [...new Set([...stage.inputs.map(input => input.name), ...(stage.id === "packaging" ? ["هولدر کارتریج استپلر 60P"] : [])])] }));
   }
   // Only merge spelling-equivalent labels. Similar titles/ordinals may be
   // different operations and require an approved route before consolidation.
@@ -30,6 +30,12 @@ export function buildModuleContext(sourceModules = [], productLines = []) {
     else if (key) unique.set(key, { ...row, parts: [...row.parts] });
   }
   const modules = [...unique.values()];
+  const family = sourceModules[0]?.family || "";
+  const additional = family === "clip" ? ["QC کلیپس", "پرس کلیپس", "نصب لیبل محصول"]
+    : family.startsWith("trocar") ? [...(sourceModules.some(row => /سایز 10(?:$|\s)/.test(normalizeModuleText(row.label))) ? ["ولو یک‌تکه"] : []), "نصب لیبل محصول"] : [];
+  for (const label of additional) if (!modules.some(row => normalizeModuleText(row.label) === normalizeModuleText(label))) {
+    modules.push({ family, label, title: label, parts: [] });
+  }
   for (const section of new Set(productLines.map(row => row.section).filter(Boolean))) {
     if (/^(مواد اولیه|موارد مصرفی|مصرفی|پلیمر|تزریق)$/.test(normalizeModuleText(section))) continue;
     if (!modules.some(row => belongsToModule(section, row.label))) modules.push({ label: section, title: section, parts: [] });
@@ -81,4 +87,11 @@ export function encodeModuleDetails(returns, waste) {
 export function validateDetailRows(rows) {
   return Array.isArray(rows) && rows.every(row => row && typeof row.part === "string" && row.part.trim()
     && Number.isSafeInteger(row.count) && row.count > 0 && typeof row.reason === "string" && typeof row.detail === "string");
+}
+
+// Received inputs can be returned even when the BOM has no predecessor-stage edge.
+export function moduleReturnParts(moduleName, modules = [], productLines = []) {
+  const own = modules.find(row => row.label === moduleName)?.parts || [];
+  const sources = previousModuleSources(moduleName, modules, productLines);
+  return [...new Set(sources.length ? sources.flatMap(row => row.parts) : own)];
 }

@@ -11,3 +11,5 @@ export function qualityYield(healthy: number, total: number): number | null;
 export function decodeModuleDetails(value: unknown): { returns: ReturnDetail[]; waste: ReturnDetail[] };
 export function encodeModuleDetails(returns: ReturnDetail[], waste: ReturnDetail[]): string;
 export function validateDetailRows(rows: unknown): rows is ReturnDetail[];
+
+export function moduleReturnParts(moduleName: string, modules: ModuleOption[], productLines: ModuleLine[]): string[];

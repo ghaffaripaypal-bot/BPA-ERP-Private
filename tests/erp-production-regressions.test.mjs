@@ -580,3 +580,18 @@ test("cleanroom action notifications recover pending work read-only and retain r
     assert.equal((await (await handler.GET(new Request('http://test.invalid'))).json()).notifications.length,0);
   } finally {allowed=true;database.close();}
 });
+
+test("new Stapler QC operation persists counts without manufacturing inventory", async () => {
+  await setup();
+  try {
+    const handler = await route("module-records");
+    const body = {...payload(), requestKey:"qc-fire-record-01957", productName:"استپلر 60P",moduleName:"QC فایر", returnedCount:0,previousModuleReturnDetails:[],wasteRows:[]};
+    const response = await post(handler,body);
+    assert.equal(response.status,201,await response.clone().text());
+    const row=database.prepare("SELECT module_name,total_count FROM module_records").get();
+    assert.equal(row.module_name,"QC فایر");
+    assert.equal(row.total_count,body.totalCount);
+    assert.equal(database.prepare("SELECT COUNT(*) n FROM inventory_items").get().n,0);
+    assert.equal(database.prepare("SELECT COUNT(*) n FROM inventory_movements").get().n,0);
+  } finally { database.close(); }
+});

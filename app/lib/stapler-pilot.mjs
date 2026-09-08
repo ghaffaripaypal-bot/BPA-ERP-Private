@@ -23,6 +23,11 @@ const raw = (name, quantity, aliases = []) => ({ kind: "consume", name, quantity
 const wip = (name, quantity = 1) => ({ kind: "wip", name, quantity, aliases: [name] });
 const reusable = (name) => ({ kind: "reusable", name, quantity: 0, aliases: [name] });
 
+// Additional shop-floor operations record quantities/labor without creating WIP again.
+export const STAPLER_RECORD_ONLY_OPERATIONS = [
+  "بازکردن قفل", "پرس لوله", "لیزر لوله", "لیزر کارتریج", "لیزر فک فلزی",
+  "دمونتاژ کارتریج", "مونتاژ پین بغل", "QC فایر", "رکورد مرحله ۱", "رکورد نهایی", "QC پوشر", "نصب لیبل محصول",
+];
 export const STAPLER_STAGES = [
   { id: "pusher-robot", order: 10, name: "ربات پوشر", output: "ربات پوشر", inputs: [raw("پوشر سه دندانه چپ", 15, ["پوشر AZ چپ"]), raw("کارتریج استپلر", 1, ["کارتریج استپلر 60P"]), raw("پوشر سه دندانه راست", 15, ["پوشر AZ راست"])] },
   { id: "needle-robot", order: 20, name: "ربات سوزن", output: "ربات سوزن", inputs: [wip("ربات پوشر"), raw("منگنه استپلر سایز 4", 30, ["منگنه استپلر C سایز 4"]), raw("منگنه استپلر سایز 3.5", 30, ["منگنه استپلر C سایز 3.5"]), raw("منگنه استپلر سایز 3", 30, ["منگنه استپلر C سایز 3"])] },
@@ -37,6 +42,7 @@ export const STAPLER_STAGES = [
   { id: "performance-test", order: 110, name: "تست عملکرد 1", output: "", qualityOnly: true, inputs: [reusable("لوله نصفه")] },
   { id: "final-rivet", order: 120, name: "پرچ نهایی هولدر و فک فلزی", output: "پرچ نهایی هولدر و فک فلزی", inputs: [wip("پرچ بغل"), wip("مونتاژ هولدر فلزی محصول نهایی"), raw("پین پرچ کارتریج", 2)] },
   { id: "packaging", order: 130, name: "بسته بندی", output: "استپلر60P", inputs: [wip("پرچ نهایی هولدر و فک فلزی"), wip("ماژول فایر"), raw("بلیستر", 1, ["بلیستر استپلر"]), raw("تایوک", 1, ["تایوک استپلر"]), raw("لیبل محصول", 1.175, ["لیبل 8*10"]), raw("لیبل 4تکه", 1, ["لیبل 4 تکه"]), raw("اندیکاتور", 1, ["اندیکاتور غیرچسب دار طرح جدید"]), raw("محافظ قفل", 1, ["محافظ قفل استپلر"]), raw("برچسب اصالت", 1, ["برچسب اصالت 10001", "برچسب اصالت 03001"])] },
+  ...STAPLER_RECORD_ONLY_OPERATIONS.map((name, index) => ({ id: `record-only-${index + 1}`, order: 140 + index * 10, name, output: "", qualityOnly: true, inputs: [] })),
 ];
 
 export function stageById(id) {

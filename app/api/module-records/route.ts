@@ -2,7 +2,7 @@ import { helperMinutes } from "../../lib/module-labor.mjs";
 import { getD1 } from "../../../db";
 import { env } from "cloudflare:workers";
 import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
-import { buildModuleContext, previousModuleSources, decodeModuleDetails, encodeModuleDetails, validateDetailRows } from "../../lib/module-context.mjs";
+import { buildModuleContext, moduleReturnParts, previousModuleSources, decodeModuleDetails, encodeModuleDetails, validateDetailRows } from "../../lib/module-context.mjs";
 import { STAPLER_PRODUCT, STAPLER_STAGES, STAPLER_WIP_ITEMS, stageOutputCode } from "../../lib/stapler-pilot.mjs";
 import { modulesForProduct } from "../../data/factory-source-data";
 
@@ -67,7 +67,7 @@ async function staplerInventoryStatements(d1: D1Database, params: {
   const stage = STAPLER_STAGES.find((candidate) => normalizeFa(params.moduleName) === normalizeFa(candidate.name));
   if (!stage) throw new Error("ماژول انتخاب‌شده در Routing تأییدشدهٔ استپلر 60P تعریف نشده است.");
   if (params.preview) {
-    params.preview.output = stage.output || "فقط کنترل عملکرد";
+    params.preview.output = stage.output || "ثبت عملیات و نفرـساعت";
     params.preview.outputQty = stage.qualityOnly ? 0 : params.healthyCount;
     params.preview.destination = stage.qualityOnly ? "بدون خروجی انبار" : stage.id === "packaging" ? "محصول نهایی — در انتظار QC" : "انبار مونتاژ";
     for (const input of stage.inputs.filter(row => row.kind === "reusable")) params.preview.inputs.push({ name: input.name, requiredQty: 0, availableQty: 0, shortage: 0, reusable: true });
@@ -382,7 +382,7 @@ export async function POST(request: Request) {
         ORDER BY (r.status = 'active') DESC, r.revision_no DESC LIMIT 1)`).bind(text("productName")).all<{ section: string; itemName: string }>();
       const modules = buildModuleContext(modulesForProduct(text("productName")), lines.results);
       const ownParts = modules.find(row => row.label === text("moduleName"))?.parts || [];
-      const previousParts = previousModuleSources(text("moduleName"), modules, lines.results).flatMap(row => row.parts);
+      const previousParts = moduleReturnParts(text("moduleName"), modules, lines.results);
       if (wasteRows.some(row => !ownParts.includes(row.part)) || previousModuleReturnDetails.some(row => !previousParts.includes(row.part))) {
         return Response.json({ error: "قطعه ضایعات یا مرجوعی با محصول و مسیر ماژول انتخاب‌شده تطابق ندارد؛ ارتباط مراحل در BOM را بررسی کنید." }, { status: 400 });
       }

@@ -73,7 +73,34 @@ test("Stapler previous returns follow explicit WIP graph including fire output a
   for (const [stage, count] of [["ربات سوزن", 1], ["مونتاژ هولدر فلزی محصول نهایی", 1], ["مونتاژ هولدر فلزی فایر", 1], ["مونتاژ فک فلزی", 4], ["پرچ بغل", 1]]) {
     assert.equal(previousModuleSources(stage, modules, []).length, count, stage);
   }
-  const packaging = modules.at(-1);
+  const packaging = modules.find(row => row.label === "بسته بندی");
   assert.ok(previousModuleSources(packaging.label, modules, []).some(row => row.label === "مونتاژ هولدر فلزی فایر"));
   assert.deepEqual(previousModuleSources("ربات پوشر", modules, []), []);
+});
+
+test("additional shop-floor options do not create duplicate Stapler WIP", async () => {
+  const { STAPLER_STAGES, STAPLER_RECORD_ONLY_OPERATIONS } = await import("../app/lib/stapler-pilot.mjs");
+  for (const name of STAPLER_RECORD_ONLY_OPERATIONS) {
+    const stage = STAPLER_STAGES.find(row => row.name === name);
+    assert.equal(stage.qualityOnly, true);
+    assert.equal(stage.output, "");
+    assert.deepEqual(stage.inputs, []);
+  }
+});
+test("returns include received inputs without guessing predecessor order", async () => {
+  const { moduleReturnParts } = await import("../app/lib/module-context.mjs");
+  assert.deepEqual(moduleReturnParts("assembly", [{label:"assembly",parts:["actual input"]}], []), ["actual input"]);
+});
+
+test("approved clip and trocar-10 additions are family and size scoped", () => {
+  const clip = buildModuleContext([{ family: "clip", label: "مونتاژ", parts: [] }]);
+  assert.ok(clip.some(row => row.label === "QC کلیپس"));
+  assert.ok(clip.some(row => row.label === "پرس کلیپس"));
+  for (const size of [5,10,12]) {
+    const rows = buildModuleContext([{family:"trocar-dual",label:`ماژول — سایز ${size}`,parts:[]}]);
+    assert.equal(rows.some(row => row.label === "ولو یک‌تکه"), size === 10);
+    assert.ok(rows.some(row => row.label === "نصب لیبل محصول"));
+  }
+  const stapler = buildModuleContext([{family:"stapler",label:"legacy",parts:[]}]);
+  assert.ok(stapler.find(row => row.label === "بسته بندی").parts.includes("هولدر کارتریج استپلر 60P"));
 });

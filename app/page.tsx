@@ -7,7 +7,7 @@ import { displayDigits, reportFilterSummary } from "./lib/display-format.mjs";
 import { STAPLER_STAGES } from "./lib/stapler-pilot.mjs";
 import { roleAllowsView } from "./lib/role-policy.mjs";
 import { bomReadiness } from "./lib/definition-readiness.mjs";
-import { buildModuleContext, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield, belongsToModule as matchesBomModule } from "./lib/module-context.mjs";
+import { buildModuleContext, moduleReturnParts, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield, belongsToModule as matchesBomModule } from "./lib/module-context.mjs";
 
 import {
   FormEvent,
@@ -52,7 +52,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.56"
+const APP_VERSION = "0.19.57"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -4240,7 +4240,7 @@ export function ModuleForm({
   const availableModules = useMemo(() => buildModuleContext(modulesForProduct(productName), productModuleLines), [productName, productModuleLines]);
   const moduleOptions = useMemo(() => availableModules.map(row => row.label), [availableModules]);
   const previousSources = useMemo(() => previousModuleSources(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
-  const previousParts = useMemo(() => [...new Set(previousSources.flatMap(row => row.parts))], [previousSources]);
+  const previousParts = useMemo(() => moduleReturnParts(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
   const ownParts = availableModules.find(row => row.label === module)?.parts || [];
   const actualMinutes = effectiveWorkMinutes(
     startTime,
@@ -4597,6 +4597,7 @@ export function ModuleForm({
           </>}
           {isSupportActivity && <div className="context-strip"><span>ثبت ساعت فعالیت</span><b>{activityName || "انتخاب نشده"}</b><span>خروجی و ضایعات تزریق</span><b>فقط در فرم تخصصی تزریق</b></div>}
 
+          {!isSupportActivity && STAPLER_STAGES.find(stage => stage.name === module)?.qualityOnly && <p className="form-hint">این عملیات، تعداد انجام‌شده و نفرـساعت را ثبت می‌کند؛ تعداد ثبت‌شده دوباره به موجودی محصول یا ماژول اضافه نمی‌شود.</p>}
           {!isSupportActivity && <>
           <div className="form-section-head separated">
             <span>۲</span>
@@ -4757,7 +4758,7 @@ export function ModuleForm({
               </p>
             </div>
           </div>
-          <p className="form-hint">{previousSources.length ? `منبع طبق BOM: ${previousSources.map(row => row.label).join("، ")}` : "ارتباط مرحله قبلی در BOM مشخص نیست؛ شماره ماژول به‌تنهایی ترتیب تولید را تعیین نمی‌کند. تأیید مسیر تولید لازم است."}</p>
+          <p className="form-hint">{previousSources.length ? `منبع طبق BOM: ${previousSources.map(row => row.label).join("، ")}` : "قطعات ورودی همین ماژول قابل انتخاب‌اند؛ فقط قطعه معیوب تحویل‌گرفته‌شده از مرحله قبل را ثبت کنید. ترتیب مراحل از روی شماره حدس زده نمی‌شود."}</p>
           {returnRows.length ? returnRows.map((row, index) => (
             <div className="defect-row detailed" key={index}>
               <select
@@ -9367,7 +9368,7 @@ export function FormsView({
     ) || eligibleCleanroomRequests[0];
   const selectedPlan =
     formType === "production" && selectedOrder
-      ? plans.find((plan) => plan.id === selectedOrder.planId)
+      ? { id: selectedOrder.planId, planCode: selectedOrder.planCode, productName: selectedOrder.productName, lotNumber: selectedOrder.lotNumber }
       : plans.find((plan) => plan.id === selectedPlanId) ||
         plans.find((plan) => plan.status === "active") ||
         plans[0];
@@ -9851,7 +9852,7 @@ export function FormsView({
             است.
           </span>
         </div>
-      ) : formType !== "injection" && !plans.length ? (
+      ) : formType === "qc" && !plans.length ? (
         <div className="notice">
           <div className="pulse" />
           <b>ابتدا برنامه تولید ثبت کنید</b>
