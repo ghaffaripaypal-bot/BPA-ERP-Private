@@ -157,7 +157,8 @@ const selectFields = `SELECT id, form_type as formType, plan_id as planId,
   end_time as endTime, result, inspection_details as inspectionDetails,
   operator_personnel_id as operatorPersonnelId, operator_name_snapshot as operatorNameSnapshot,
   notes, created_by_user_id as createdByUserId,
-  created_by_name as createdByName, created_at as createdAt FROM workflow_records`;
+  created_by_name as createdByName, created_at as createdAt,
+  (SELECT details_json FROM record_operation_details WHERE record_id = workflow_records.id) as operationDetails FROM workflow_records`;
 
 async function ensureSchema() {
   const d1 = getD1();
@@ -570,6 +571,8 @@ export async function POST(request: Request) {
       if (!outputWarehouse) return Response.json({ error: "انبار بسته‌بندی فعال برای تحویل خروجی تولید پیدا نشد." }, { status: 400 });
     }
 
+    const productionDetails = { counter: text("counter"), productSize: text("productSize"), productionConditions: text("productionConditions"), exitDate: text("exitDate"), lotNumber: outputLotNumber };
+    if (formType === "production" && (productionDetails.counter.length > 120 || productionDetails.productSize.length > 120 || productionDetails.productionConditions.length > 500 || (productionDetails.exitDate && !/^1[34]\d{2}\/(0[1-9]|1[0-2])\/(0[1-9]|[12]\d|3[01])$/.test(productionDetails.exitDate)))) return Response.json({error:"سایز، شرایط تولید یا تاریخ خروج معتبر نیست."},{status:400});
     const id = `WF-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
     const actualMaterialName = injectionMaterial?.itemName || text("materialName");
     const actualMaterialLot = injectionMaterial?.lotNumber || text("materialLot");
@@ -588,6 +591,7 @@ export async function POST(request: Request) {
       productionPersonnel?.id || "", productionPersonnel?.fullName || "", text("notes"), user.id, user.displayName,
     )];
     if (formType === "production") {
+      statements.push(d1.prepare("INSERT INTO record_operation_details (record_id,record_type,details_json) VALUES (?,'production',?)").bind(id,JSON.stringify(productionDetails)));
       for (const [sortOrder, row] of wasteRows.entries()) {
         statements.push(d1.prepare(`INSERT INTO production_waste_rows
           (id, workflow_record_id, sort_order, item_name, quantity, reason)

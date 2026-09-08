@@ -55,6 +55,9 @@ try {
   pnpm exec wrangler d1 execute bpa-erp-db --remote --config wrangler.production.jsonc --file drizzle/0049_module_record_helpers.sql --yes
   if ($LASTEXITCODE -ne 0) { throw "Module helper migration failed. Worker deployment was NOT started." }
 
+  pnpm exec wrangler d1 execute bpa-erp-db --remote --config wrangler.production.jsonc --file drizzle/0050_record_operation_details.sql --yes
+  if ($LASTEXITCODE -ne 0) { throw "Production details migration failed. Worker deployment was NOT started." }
+
   node scripts/prepare-qc-schema.mjs
   if ($LASTEXITCODE -ne 0) { throw "QC trace schema preparation failed. Worker deployment was NOT started." }
 

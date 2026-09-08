@@ -541,9 +541,13 @@ test("unquantified BOM request consumption uses BOM per-product quantity rather 
     database.exec("INSERT INTO work_shifts (id,code,name,start_time,end_time) VALUES ('TEST-SHIFT','TEST-SHIFT','Test','07:00','17:00')");
     const handler=await route('workflow-records');
     database.exec("INSERT INTO warehouses (id,code,name,warehouse_type) VALUES ('W-PACK','WH-PACK','Test pack','packaging')");
-    const body={outputWarehouseId:'W-PACK',outputItemName:'هموکلیپس Large',outputLotNumber:'TEST-OUT',shift:'TEST-SHIFT',formType:'production',planId:'PLAN',productionOrderId:'ORDER',workDate:'1405/06/15',productName:'هموکلیپس Large',bomRevisionId:'B-CLIP',bomRevisionNo:1,operatorPersonnelId:'PER',cleanroomRequestId:request.id,totalCount:3,acceptedCount:3,repairedCount:0,scrapCount:0,rejectedCount:0};
+    const body={counter:'FACTORY-125',productSize:'Large',productionConditions:'D050616001',exitDate:'1405/06/16',outputWarehouseId:'W-PACK',outputItemName:'هموکلیپس Large',outputLotNumber:'TEST-OUT',shift:'TEST-SHIFT',formType:'production',planId:'PLAN',productionOrderId:'ORDER',workDate:'1405/06/15',productName:'هموکلیپس Large',bomRevisionId:'B-CLIP',bomRevisionNo:1,operatorPersonnelId:'PER',cleanroomRequestId:request.id,totalCount:3,acceptedCount:3,repairedCount:0,scrapCount:0,rejectedCount:0};
     const response=await post(handler,body);
     assert.equal(response.status,201,await response.clone().text());
+    const detail=JSON.parse(database.prepare("SELECT details_json FROM record_operation_details WHERE record_type='production'").get().details_json);
+    assert.equal(detail.counter,'FACTORY-125'); assert.equal(detail.productSize,'Large'); assert.equal(detail.productionConditions,'D050616001'); assert.equal(detail.exitDate,'1405/06/16'); assert.equal(detail.lotNumber,'TEST-OUT');
+    const saved=await (await handler.GET(new Request('http://test.invalid'))).json();
+    assert.ok(saved.records.some(row => JSON.parse(row.operationDetails || '{}').productionConditions === 'D050616001'));
     assert.equal(database.prepare('SELECT SUM(quantity) n FROM assembly_consumptions').get().n,6);
     assert.equal(database.prepare("SELECT current_qty n FROM inventory_items WHERE warehouse_id='W-ASSEMBLY'").get().n,14);
     assert.equal(database.prepare("SELECT current_qty n FROM inventory_items WHERE id='GLUE'").get().n,10);
@@ -594,4 +598,25 @@ test("new Stapler QC operation persists counts without manufacturing inventory",
     assert.equal(database.prepare("SELECT COUNT(*) n FROM inventory_items").get().n,0);
     assert.equal(database.prepare("SELECT COUNT(*) n FROM inventory_movements").get().n,0);
   } finally { database.close(); }
+});
+
+test("needle operation requires a valid type and saves it with the same atomic inventory transaction", async () => {
+  await setup();
+  try {
+    database.exec("INSERT INTO warehouses (id,code,name,warehouse_type) VALUES ('WA','WH-ASSEMBLY','Assembly','assembly')");
+    for (const [code,name] of [["WIP-STP-PUSHER","ربات پوشر"],["N4","منگنه استپلر سایز 4"],["N35","منگنه استپلر سایز 3.5"],["N3","منگنه استپلر سایز 3"]]) {
+      database.prepare("INSERT INTO inventory_catalog (id,code,name,base_unit) VALUES (?,?,?,'عدد')").run(code,code,name);
+      database.prepare("INSERT INTO inventory_items (id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES (?,'WA',?,?,'عدد',300)").run(code,code,name);
+    }
+    const handler=await route('module-records');
+    const body={...payload(),productName:'استپلر 60P',moduleName:'ربات سوزن',totalCount:1,healthyCount:1,repairPendingCount:0,repairedCount:0,returnedCount:0,previousModuleReturnDetails:[],wasteRows:[]};
+    assert.equal((await post(handler,{...body,requestKey:'needle-missing-type'})).status,400);
+    assert.equal((await post(handler,{...body,requestKey:'test-needle-invalid-01958',needleType:'other'})).status,400);
+    for(const needleType of ['fire','final']) {
+      const response=await post(handler,{...body,needleType,requestKey:'test-needle-type-01958-'+needleType});
+      assert.equal(response.status,201,await response.clone().text());
+    }
+    const data=await (await handler.GET(new Request('http://test.invalid'))).json();
+    assert.deepEqual(data.records.map(row=>JSON.parse(row.operationDetails).needleType).sort(),['final','fire']);
+  } finally {database.close();}
 });

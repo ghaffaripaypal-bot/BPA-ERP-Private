@@ -4,7 +4,7 @@ import { STAPLER_PRODUCT, STAPLER_STAGES, STAPLER_WIP_ITEMS, stageById, stageOut
 
 test("Stapler 60P route preserves the approved multi-stage and reusable-item rules", () => {
   assert.equal(STAPLER_PRODUCT.code, "STP-60P");
-  assert.equal(STAPLER_STAGES.length, 13);
+  assert.equal(STAPLER_STAGES.filter(stage => !stage.id.startsWith("record-only-")).length, 13);
   assert.deepEqual(STAPLER_STAGES.map((stage) => stage.order), [...STAPLER_STAGES.map((stage) => stage.order)].sort((a, b) => a - b));
   const holder = stageById("holder-final");
   const holderFire = stageById("holder-fire");

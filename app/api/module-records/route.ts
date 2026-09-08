@@ -221,7 +221,8 @@ export async function GET(request: Request) {
       scrap_details as previousModuleReturnDetails,
       performance_min_per_hour as performanceMinPerHour, performance_max_per_hour as performanceMaxPerHour,
       performance_state as performanceState, supervisor_review_name as supervisorReviewName,
-      supervisor_review_at as supervisorReviewAt, notes, created_at as createdAt
+      supervisor_review_at as supervisorReviewAt, notes, created_at as createdAt,
+      (SELECT details_json FROM record_operation_details WHERE record_id = module_records.id) as operationDetails
       FROM module_records ${cursor.length ? "WHERE created_at < ? OR (created_at = ? AND id < ?)" : ""}
       ORDER BY created_at DESC, id DESC LIMIT 101`).bind(...(cursor.length ? [cursor[0], cursor[0], cursor[1]] : [])).all();
     const hasMore = records.results.length > 100;
@@ -387,6 +388,9 @@ export async function POST(request: Request) {
         return Response.json({ error: "قطعه ضایعات یا مرجوعی با محصول و مسیر ماژول انتخاب‌شده تطابق ندارد؛ ارتباط مراحل در BOM را بررسی کنید." }, { status: 400 });
       }
     }
+    const needleType = text("needleType");
+    if (text("moduleName") === "ربات سوزن" && !["fire", "final"].includes(needleType)) return Response.json({error:"نوع سوزن را انتخاب کنید: فایر یا محصول نهایی."},{status:400});
+    if (text("moduleName") !== "ربات سوزن" && needleType) return Response.json({error:"نوع سوزن فقط برای ربات سوزن است."},{status:400});
     const moduleInsert = d1.prepare(`INSERT INTO module_records (
       id, work_date, operator_user_id, operator_name, shift, module_name, product_name, activity_type, activity_name, work_order,
       total_count, healthy_count, repaired_count, repair_pending_count, washing_count, returned_count, scrap_count, start_time, end_time,
@@ -425,7 +429,7 @@ export async function POST(request: Request) {
       recordId: id, moduleName: text("moduleName"), productName: text("productName"), totalCount, healthyCount,
       workDate: text("workDate") || new Date().toISOString().slice(0, 10), userId: user.id, userName: user.displayName, wasteRows,
     });
-    await d1.batch([...(requestKey ? [d1.prepare("INSERT INTO module_request_keys (request_key,payload_hash,user_id,record_id) VALUES (?,?,?,?)").bind(requestKey,payloadHash,user.id,id)] : []), moduleInsert, ...helperRows.map(row => d1.prepare(`INSERT INTO module_record_helpers
+    await d1.batch([...(requestKey ? [d1.prepare("INSERT INTO module_request_keys (request_key,payload_hash,user_id,record_id) VALUES (?,?,?,?)").bind(requestKey,payloadHash,user.id,id)] : []), moduleInsert, d1.prepare("INSERT INTO record_operation_details (record_id,record_type,details_json) VALUES (?,'module',?)").bind(id, JSON.stringify({needleType})), ...helperRows.map(row => d1.prepare(`INSERT INTO module_record_helpers
       (id, module_record_id, personnel_id, name_snapshot, start_time, end_time, downtime_minutes, actual_minutes, created_by_user_id)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(crypto.randomUUID(), id, row.personnelId, row.name, row.startTime, row.endTime, row.downtimeMinutes, row.actualMinutes, user.id)), ...inventoryStatements, d1.prepare("DELETE FROM module_inventory_guards")]);
 

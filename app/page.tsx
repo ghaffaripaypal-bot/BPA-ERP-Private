@@ -52,7 +52,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.57"
+const APP_VERSION = "0.19.58"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -581,6 +581,7 @@ type MasterDefinition = {
 };
 
 type ModuleRecord = {
+  operationDetails?: string;
   helpers?: Array<{ personnelId: string; name: string; startTime: string; endTime: string; downtimeMinutes: number; actualMinutes: number }>;
   id: string;
   workDate: string;
@@ -1658,6 +1659,7 @@ type LotTrace = {
 };
 
 type WorkflowRecord = {
+  operationDetails?: string;
   id: string;
   formType: "production" | "injection" | "qc";
   planId: string;
@@ -4122,6 +4124,13 @@ function Dashboard({
   );
 }
 
+function OperationDetails({ value }: { value?: string }) {
+  let details: Record<string, string> = {};
+  try { details = JSON.parse(value || "{}"); } catch { return null; }
+  const labels: Record<string,string> = { counter: "شمارنده", productSize: "سایز / مدل", productionConditions: "شرایط تولید", exitDate: "تاریخ خروج", lotNumber: "لات نامبر", needleType: "نوع سوزن" };
+  return <>{Object.entries(labels).filter(([key]) => typeof details?.[key] === "string" && details[key]).map(([key,label]) => <small className="table-subline" key={key}>{label}: {key === "needleType" ? details[key] === "fire" ? "فایر" : "محصول نهایی" : details[key]}</small>)}</>;
+}
+
 function moduleOptionsForProduct(productName: string) {
   return modulesForProduct(productName).map((module) => module.label);
 }
@@ -4408,6 +4417,7 @@ export function ModuleForm({
             (row) => Number(row.count) > 0,
           ),
           wasteRows: isSupportActivity ? [] : wasteRows,
+          needleType: !isSupportActivity && module === "ربات سوزن" ? form.get("needleType") : "",
           performanceMinPerHour: isSupportActivity ? 0 : performanceStandard?.minPerHour || 0,
           performanceMaxPerHour: isSupportActivity ? 0 : performanceStandard?.maxPerHour || 0,
           notes: form.get("notes"),
@@ -4477,7 +4487,7 @@ export function ModuleForm({
     <section className="form-page module-readonly">
       <div className="welcome-row compact"><div><p className="eyebrow">ثبت آمار ماژول · فقط مشاهده</p><h1>گزارش آمار ماژول</h1><p className="muted">نقش شما اجازهٔ مشاهده دارد؛ برای ثبت یا اصلاح، سطح «ثبت» یا «ویرایش» این بخش را در مدیریت نقش‌ها فعال کنید.</p></div><span className="draft-chip">● فقط مشاهده</span></div>
       <div className="notice"><div className="pulse" /><span>فرم ثبت برای این نقش بسته است و هیچ درخواست ثبتی از این صفحه ارسال نمی‌شود.</span></div>
-      <article className="panel table-panel"><div className="panel-head"><div><h3>آخرین ثبت‌های ماژول</h3><p>تاریخچهٔ قابل مشاهده برای این نقش</p></div><span className="badge blue">{historyLoading ? "در حال دریافت…" : historyError ? "دریافت ناموفق" : `${formatNumber(records.length)} ردیف`}</span></div><div className="table-wrap"><table><thead><tr><th>تاریخ</th><th>محصول / ماژول</th><th>اپراتور</th><th>تعداد کل</th><th>سالم</th><th>شیفت</th><th>مرجوعی / ضایعات قطعات</th></tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td>{record.workDate}</td><td>{record.productName} · {record.moduleName}</td><td>{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {helper.startTime} تا {helper.endTime} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td><td>{formatNumber(record.totalCount)}</td><td>{formatNumber(record.healthyCount)}</td><td>{record.shift}</td><td><details><summary>مشاهده جزئیات</summary>{parseReturnDetails(record.previousModuleReturnDetails).map((row, i) => <p key={`return-${i}`}>مرجوعی: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}{(record.wasteRows || []).map((row, i) => <p key={`waste-${i}`}>ضایعات: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}</details></td></tr>) : <tr><td colSpan={7} className="empty-cell">{historyLoading ? "در حال دریافت سوابق…" : historyError ? "دریافت سوابق ناموفق بود؛ از دکمه تلاش دوباره استفاده کنید." : "هنوز رکوردی برای نمایش وجود ندارد."}</td></tr>}</tbody></table></div></article>
+      <article className="panel table-panel"><div className="panel-head"><div><h3>آخرین ثبت‌های ماژول</h3><p>تاریخچهٔ قابل مشاهده برای این نقش</p></div><span className="badge blue">{historyLoading ? "در حال دریافت…" : historyError ? "دریافت ناموفق" : `${formatNumber(records.length)} ردیف`}</span></div><div className="table-wrap"><table><thead><tr><th>تاریخ</th><th>محصول / ماژول</th><th>اپراتور</th><th>تعداد کل</th><th>سالم</th><th>شیفت</th><th>مرجوعی / ضایعات قطعات</th></tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td>{record.workDate}</td><td>{record.productName} · {record.moduleName}<OperationDetails value={record.operationDetails} /></td><td>{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {helper.startTime} تا {helper.endTime} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td><td>{formatNumber(record.totalCount)}</td><td>{formatNumber(record.healthyCount)}</td><td>{record.shift}</td><td><details><summary>مشاهده جزئیات</summary>{parseReturnDetails(record.previousModuleReturnDetails).map((row, i) => <p key={`return-${i}`}>مرجوعی: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}{(record.wasteRows || []).map((row, i) => <p key={`waste-${i}`}>ضایعات: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}</details></td></tr>) : <tr><td colSpan={7} className="empty-cell">{historyLoading ? "در حال دریافت سوابق…" : historyError ? "دریافت سوابق ناموفق بود؛ از دکمه تلاش دوباره استفاده کنید." : "هنوز رکوردی برای نمایش وجود ندارد."}</td></tr>}</tbody></table></div></article>
       {dialogNode}
     </section>
   );
@@ -4590,6 +4600,7 @@ export function ModuleForm({
                 })}
               </select>
             </label>
+            {module === "ربات سوزن" && <label>نوع سوزن<select name="needleType" required defaultValue=""><option value="" disabled>انتخاب نوع سوزن</option><option value="fire">فایر</option><option value="final">محصول نهایی</option></select></label>}
             <div className="context-strip">
               <span>محصول مرتبط</span><b>{productName || "انتخاب نشده"}</b>
               <span>ماژول‌های قابل انتخاب</span><b>{formatNumber(moduleOptions.length)} مورد</b>
@@ -4977,7 +4988,7 @@ export function ModuleForm({
                   <tr key={record.id}>
                     <td>{record.workDate}</td>
                     <td>
-                      <b>{record.moduleName}</b>
+                      <b>{record.moduleName}</b><OperationDetails value={record.operationDetails} />
                     </td>
                     <td>{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {helper.startTime} تا {helper.endTime} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td>
                     <td>{formatNumber(record.totalCount)}</td>
@@ -9711,6 +9722,10 @@ export function FormsView({
             selectedInjectionRequest?.colorName || form.get("colorName"),
           materialLot:
             selectedInjectionRequest?.materialLot || form.get("materialLot"),
+          counter: form.get("counter"),
+          productSize: form.get("productSize"),
+          productionConditions: form.get("productionConditions"),
+          exitDate: form.get("exitDate"),
           qcStage,
           plannedCount:
             formType === "production" ? 0 : form.get("plannedCount"),
@@ -9728,10 +9743,7 @@ export function FormsView({
             formType === "production"
               ? selectedOrder?.productName
               : form.get("outputItemName"),
-          outputLotNumber:
-            formType === "production"
-              ? selectedOrder?.lotNumber
-              : form.get("outputLotNumber"),
+          outputLotNumber: form.get("outputLotNumber"),
           startTime: form.get("startTime"),
           endTime: form.get("endTime"),
           result: form.get("result"),
@@ -9963,7 +9975,7 @@ export function FormsView({
               </label>
             )}
             <JalaliDatePicker
-              label="تاریخ"
+              label={formType === "production" ? "تاریخ تولید" : "تاریخ"}
               name="workDate"
               defaultValue={
                 selectedOrder?.workDate || toJalaliString(new Date())
@@ -10033,6 +10045,12 @@ export function FormsView({
                   می‌شود.
                 </p>
               </div>
+              <div className="fields three" key={`output-details-${selectedOrder?.id}`}>
+                <label>سایز / مدل محصول<input name="productSize" defaultValue={selectedProduct?.variant || ""} maxLength={120} /></label>
+                <label>شمارنده<input name="counter" maxLength={120} placeholder="شناسه تعریف‌شده در کارخانه" /></label>
+                <label>شرایط تولید<input name="productionConditions" maxLength={500} placeholder="کد یا شرایط تولید" /></label>
+                <JalaliDatePicker label="تاریخ خروج از کلین‌روم" name="exitDate" defaultValue={toJalaliString(new Date())} />
+              </div>
               <div className="fields three">
                 <label>
                   محصول تحویلی به بسته‌بندی
@@ -10051,8 +10069,9 @@ export function FormsView({
                   Lot تحویل مونتاژ
                   <input
                     name="outputLotNumber"
-                    value={selectedOrder?.lotNumber || ""}
-                    readOnly
+                    key={selectedOrder?.id}
+                    defaultValue={selectedOrder?.lotNumber || ""}
+                    required
                   />
                 </label>
                 <label>
@@ -10064,7 +10083,7 @@ export function FormsView({
                 </label>
               </div>
               <p className="form-hint">
-                خروجی سالم با Lot برنامه اجرایی در انتظار QC قرار می‌گیرد؛ سپس
+                خروجی با Lot ثبت‌شده در این فرم در انتظار QC قرار می‌گیرد؛ سپس
                 به انبار بسته‌بندی و بعد از بسته‌بندی و QC نهایی به انبار محصول
                 نهایی می‌رود.
               </p>
@@ -10962,6 +10981,7 @@ export function FormsView({
                           final: "کنترل نهایی",
                         }[record.qcStage] ??
                           record.qcStage)}
+                      <OperationDetails value={record.operationDetails} />
                     </td>
                     <td>{formatNumber(record.totalCount)}</td>
                     <td className="green-text">

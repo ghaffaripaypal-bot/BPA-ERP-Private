@@ -25,7 +25,7 @@ const reusable = (name) => ({ kind: "reusable", name, quantity: 0, aliases: [nam
 
 // Additional shop-floor operations record quantities/labor without creating WIP again.
 export const STAPLER_RECORD_ONLY_OPERATIONS = [
-  "بازکردن قفل", "پرس لوله", "لیزر لوله", "لیزر کارتریج", "لیزر فک فلزی",
+  "اصلاحیه پرچ بغل", "اصلاحیه پرچ وسط", "قطعه مشکل چاپ", "تیغ و شفت گیر‌دار", "بازکردن قفل", "پرس لوله", "لیزر لوله", "لیزر کارتریج", "لیزر فک فلزی",
   "دمونتاژ کارتریج", "مونتاژ پین بغل", "QC فایر", "رکورد مرحله ۱", "رکورد نهایی", "QC پوشر", "نصب لیبل محصول",
 ];
 export const STAPLER_STAGES = [
