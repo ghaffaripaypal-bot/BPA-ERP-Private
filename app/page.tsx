@@ -52,7 +52,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.58"
+const APP_VERSION = "0.19.59"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -9460,7 +9460,7 @@ export function FormsView({
           ? `WO-${selectedPlan.planCode}`
           : "—";
   const labels = {
-    production: "ثبت تولید روزانه",
+    production: "اعلام خروج محصول از کلین‌روم",
     injection: "تزریق",
     qc: "کنترل کیفیت",
   };
@@ -9629,21 +9629,10 @@ export function FormsView({
   // When an optional cleanroom request is selected, مصرف هر قطعه متناسب با تعداد کل تولید is calculated by the API.
   const balanced =
     formType === "production"
-      ? accepted + repaired === total
+      ? total > 0
       : formType === "injection"
         ? accepted + scrap === total
         : accepted + rejected === total;
-  const productionChildrenValidation =
-    formType === "production"
-      ? validateProductionChildren({
-          totalCount: total,
-          operatorPersonnelId,
-          wasteRows,
-          inspections: inspectionRows,
-          criteriaResolution,
-        })
-      : { ok: true, error: "" };
-
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -9657,10 +9646,6 @@ export function FormsView({
       (formType === "production" && (!selectedBomRevision || !selectedOrder))
     )
       return;
-    if (!productionChildrenValidation.ok) {
-      setError(productionChildrenValidation.error);
-      return;
-    }
     if (
       formType === "injection" &&
       (!injectionMaterialRequestId ||
@@ -9702,9 +9687,9 @@ export function FormsView({
           bomRevisionNo:
             formType === "production" ? selectedBomRevision?.revisionNo : 0,
           productionOrderId: formType === "production" ? selectedOrder?.id : "",
-          operatorPersonnelId: formType === "production" ? operatorPersonnelId : "",
-          wasteRows: formType === "production" ? wasteRows : [],
-          inspections: formType === "production" ? inspectionRows : [],
+          operatorPersonnelId: "",
+          wasteRows: [],
+          inspections: [],
           cleanroomRequestId:
             formType === "production" ? selectedCleanroomRequest?.id || "" : "",
           workDate: form.get("workDate"),
@@ -9730,8 +9715,8 @@ export function FormsView({
           plannedCount:
             formType === "production" ? 0 : form.get("plannedCount"),
           totalCount: total,
-          acceptedCount: accepted,
-          repairedCount: repaired,
+          acceptedCount: formType === "production" ? total : accepted,
+          repairedCount: formType === "production" ? 0 : repaired,
           scrapCount: formType === "production" ? 0 : scrap,
           rejectedCount: rejected,
           cycleSeconds: form.get("cycleSeconds"),
@@ -10087,60 +10072,7 @@ export function FormsView({
                 به انبار بسته‌بندی و بعد از بسته‌بندی و QC نهایی به انبار محصول
                 نهایی می‌رود.
               </p>
-              <div className="production-parent-section">
-                <div className="form-section-head separated">
-                  <span>۱</span>
-                  <div>
-                    <h3>اطلاعات تولید و اپراتور</h3>
-                    <p>
-                      خانواده دقیق Product Master: {selectedProduct?.family || "—"}
-                    </p>
-                  </div>
-                </div>
-                <div className="fields two">
-                  <label>
-                    جست‌وجوی پرسنل
-                    <input
-                      type="search"
-                      value={personnelSearch}
-                      onChange={(event) => setPersonnelSearch(event.target.value)}
-                      placeholder="جست‌وجوی پرسنل با نام یا شماره پرسنلی"
-                    />
-                  </label>
-                  <label>
-                    اپراتور فعال از Personnel Master
-                    <select
-                      name="operatorPersonnelId"
-                      value={operatorPersonnelId}
-                      onChange={(event) =>
-                        setOperatorPersonnelId(
-                          choosePersonnelId(event.target.value, personnel),
-                        )
-                      }
-                      required
-                    >
-                      <option value="">انتخاب اپراتور</option>
-                      {visiblePersonnel.map((person) => (
-                        <option value={person.id} key={person.id}>
-                          {person.fullName} · {person.personnelNo} · {person.department}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-                <div className="production-qc-gap" role="status">
-                  <b>
-                    {criteriaResolution.ready
-                      ? "معیار رسمی بازرسی حین فرآیند"
-                      : "ثبت دستی بازرسی حین فرآیند"}
-                  </b>
-                  <span>
-                    {criteriaResolution.ready
-                      ? criteriaResolution.templateName
-                      : `${criteriaResolution.message || OFFICIAL_CRITERIA_GAP_MESSAGE} ساعت بازرسی، کل تولید تا آن ساعت و تعداد نمونه را می‌توانید در ردیف‌های پایین ثبت کنید. معیار تخصصی QC پس از تصویب و نگاشت الگوی رسمی به این محصول افزوده می‌شود.`}
-                  </span>
-                </div>
-              </div>
+              <p className="notice">این فرم فقط اعلام خروج محصول است. اپراتور و ضایعات در آمار ماژول ثبت می‌شوند؛ نمونه‌برداری و نتیجه بازرسی را مسئول QC ثبت می‌کند.</p>
             </>
           )}
           {formType === "injection" && (
@@ -10480,19 +10412,13 @@ export function FormsView({
             className={`fields ${formType === "production" ? "three" : "three"} numeric-fields workflow-counts`}
           >
             <label htmlFor="workflow-total-count">
-              {formType === "qc" ? "تعداد نمونه" : "تعداد کل"}
+              {formType === "production" ? "تعداد خروجی محصول" : formType === "qc" ? "تعداد نمونه" : "تعداد کل"}
               <IntegerInput id="workflow-total-count" value={total} onValueChange={setTotal} />
             </label>
-            <label className="healthy" htmlFor="workflow-accepted-count">
+            {formType !== "production" && (<label className="healthy" htmlFor="workflow-accepted-count">
               {formType === "qc" ? "تعداد قبول" : "تعداد سالم"}
               <IntegerInput id="workflow-accepted-count" value={accepted} onValueChange={setAccepted} />
-            </label>
-            {formType === "production" && (
-              <label htmlFor="workflow-repaired-count">
-                تعمیری
-                <IntegerInput id="workflow-repaired-count" value={repaired} onValueChange={setRepaired} />
-              </label>
-            )}
+            </label>)}
             {formType === "qc" ? (
               <label className="scrap" htmlFor="workflow-rejected-count">
                 تعداد رد
@@ -10505,6 +10431,7 @@ export function FormsView({
               </label>
             ) : null}
           </div>
+          {formType !== "production" && (
           <div
             className={`balance-check ${balanced && total > 0 ? "ok" : "bad"}`}
           >
@@ -10516,383 +10443,19 @@ export function FormsView({
                   : "جمع مقادیر با تعداد کل برابر نیست"}
               </b>
               <small>
-                {formType === "production"
-                  ? "سالم + تعمیری"
-                  : formType === "injection"
+                {formType === "injection"
                     ? "سالم + ضایعات"
                     : "قبول + رد"}{" "}
                 ={" "}
                 {formatNumber(
-                  formType === "production"
-                    ? accepted + repaired
-                    : formType === "injection"
+                  formType === "injection"
                       ? accepted + scrap
                       : accepted + rejected,
                 )}
               </small>
             </div>
           </div>
-          {formType === "production" && (
-            <>
-              <section className="production-child-section" aria-labelledby="production-waste-title">
-                <div className="production-child-head">
-                  <div>
-                    <span>۲</span>
-                    <div>
-                      <h3 id="production-waste-title">ضایعات چندردیفی</h3>
-                      <p>قلم ضایعات فقط از اقلام BOM همین محصول انتخاب می‌شود.</p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="add-row"
-                    onClick={() =>
-                      setWasteRows((all) =>
-                        applyProductionEditorAction(
-                          { wasteRows: all, inspections: inspectionRows },
-                          {
-                            type: "add-waste",
-                            row: {
-                              itemName: wasteItemOptions[0] || "",
-                              quantity: 0,
-                              reason: "سایر",
-                            },
-                          },
-                        ).wasteRows,
-                      )
-                    }
-                    disabled={!wasteItemOptions.length}
-                  >
-                    + افزودن ضایعات
-                  </button>
-                </div>
-                {wasteRows.length ? (
-                  <div className="production-child-list">
-                    {wasteRows.map((row, index) => (
-                      <div className="production-waste-row" key={`waste-${index}`}>
-                        <label>
-                          قلم / نوع
-                          <select
-                            value={row.itemName}
-                            onChange={(event) =>
-                              setWasteRows((all) =>
-                                all.map((item, itemIndex) =>
-                                  itemIndex === index
-                                    ? { ...item, itemName: event.target.value }
-                                    : item,
-                                ),
-                              )
-                            }
-                            required
-                          >
-                            <option value="">انتخاب قلم BOM</option>
-                            {wasteItemOptions.map((itemName) => (
-                              <option key={itemName} value={itemName}>
-                                {itemName}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label htmlFor={`production-waste-quantity-${index}`}>
-                          تعداد
-                          <IntegerInput
-                            id={`production-waste-quantity-${index}`}
-                            value={row.quantity}
-                            onValueChange={(quantity) =>
-                              setWasteRows((all) =>
-                                all.map((item, itemIndex) =>
-                                  itemIndex === index ? { ...item, quantity } : item,
-                                ),
-                              )
-                            }
-                          />
-                        </label>
-                        <label>
-                          علت موجود
-                          <select
-                            value={row.reason || ""}
-                            onChange={(event) =>
-                              setWasteRows((all) =>
-                                all.map((item, itemIndex) =>
-                                  itemIndex === index
-                                    ? { ...item, reason: event.target.value }
-                                    : item,
-                                ),
-                              )
-                            }
-                          >
-                            {scrapReasonOptions.map((reason) => (
-                              <option key={reason} value={reason}>
-                                {reason}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <button
-                          type="button"
-                          className="production-row-remove"
-                          aria-label={`حذف ضایعات ${index + 1}`}
-                          onClick={() =>
-                            setWasteRows((all) =>
-                              applyProductionEditorAction(
-                                { wasteRows: all, inspections: inspectionRows },
-                                { type: "remove-waste", index },
-                              ).wasteRows,
-                            )
-                          }
-                        >
-                          ×
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="production-child-empty">ضایعاتی برای این ثبت اضافه نشده است.</p>
-                )}
-              </section>
-
-              <section className="production-child-section" aria-labelledby="production-inspection-title">
-                <div className="production-child-head">
-                  <div>
-                    <span>۳</span>
-                    <div>
-                      <h3 id="production-inspection-title">بازرسی‌های حین فرآیند</h3>
-                      <p>هر ساعت بازرسی یک شاهد مستقل است؛ تولید تجمعی با تعداد نمونه یکی نیست.</p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="add-row"
-                    onClick={() =>
-                      setInspectionRows((all) =>
-                        applyProductionEditorAction(
-                          { wasteRows, inspections: all },
-                          { type: "add-inspection", criteriaResolution },
-                        ).inspections,
-                      )
-                    }
-                  >
-                    + افزودن بازرسی
-                  </button>
-                </div>
-                <div className="production-child-list">
-                  {inspectionRows.map((row, index) => {
-                    const sampleBalanced =
-                      row.healthyCount + row.rejectedCount === row.sampleCount;
-                    return (
-                      <article className="production-inspection-card" key={`inspection-${index}`}>
-                        <div className="production-inspection-card-head">
-                          <b>بازرسی {formatNumber(index + 1)}</b>
-                          <button
-                            type="button"
-                            className="production-row-remove"
-                            aria-label={`حذف بازرسی ${index + 1}`}
-                            onClick={() =>
-                              setInspectionRows((all) =>
-                                applyProductionEditorAction(
-                                  { wasteRows, inspections: all },
-                                  { type: "remove-inspection", index },
-                                ).inspections,
-                              )
-                            }
-                          >
-                            ×
-                          </button>
-                        </div>
-                        <div className="production-inspection-grid">
-                          <label>
-                            ساعت بازرسی
-                            <input
-                              type="time"
-                              value={row.inspectionTime}
-                              onChange={(event) =>
-                                setInspectionRows((all) =>
-                                  all.map((item, itemIndex) =>
-                                    itemIndex === index
-                                      ? { ...item, inspectionTime: event.target.value }
-                                      : item,
-                                  ),
-                                )
-                              }
-                              required
-                            />
-                          </label>
-                          <label htmlFor={`inspection-cumulative-${index}`}>
-                            کل تولید تا این ساعت
-                            <IntegerInput
-                              id={`inspection-cumulative-${index}`}
-                              value={row.cumulativeTotalCount}
-                              onValueChange={(cumulativeTotalCount) =>
-                                setInspectionRows((all) =>
-                                  all.map((item, itemIndex) =>
-                                    itemIndex === index
-                                      ? { ...item, cumulativeTotalCount }
-                                      : item,
-                                  ),
-                                )
-                              }
-                            />
-                          </label>
-                          <label htmlFor={`inspection-sample-${index}`}>
-                            تعداد نمونه
-                            <IntegerInput
-                              id={`inspection-sample-${index}`}
-                              value={row.sampleCount}
-                              onValueChange={(sampleCount) =>
-                                setInspectionRows((all) =>
-                                  all.map((item, itemIndex) =>
-                                    itemIndex === index ? { ...item, sampleCount } : item,
-                                  ),
-                                )
-                              }
-                            />
-                          </label>
-                          <label htmlFor={`inspection-healthy-${index}`}>
-                            سالم
-                            <IntegerInput
-                              id={`inspection-healthy-${index}`}
-                              value={row.healthyCount}
-                              onValueChange={(healthyCount) =>
-                                setInspectionRows((all) =>
-                                  all.map((item, itemIndex) =>
-                                    itemIndex === index ? { ...item, healthyCount } : item,
-                                  ),
-                                )
-                              }
-                            />
-                          </label>
-                          <label htmlFor={`inspection-rejected-${index}`}>
-                            ردشده
-                            <IntegerInput
-                              id={`inspection-rejected-${index}`}
-                              value={row.rejectedCount}
-                              onValueChange={(rejectedCount) =>
-                                setInspectionRows((all) =>
-                                  all.map((item, itemIndex) =>
-                                    itemIndex === index ? { ...item, rejectedCount } : item,
-                                  ),
-                                )
-                              }
-                            />
-                          </label>
-                          <label>
-                            نتیجه
-                            <select
-                              value={row.result}
-                              onChange={(event) =>
-                                setInspectionRows((all) =>
-                                  all.map((item, itemIndex) =>
-                                    itemIndex === index
-                                      ? {
-                                          ...item,
-                                          result: event.target.value as "healthy" | "rejected",
-                                        }
-                                      : item,
-                                  ),
-                                )
-                              }
-                            >
-                              <option value="healthy">سالم</option>
-                              <option value="rejected">ردشده</option>
-                            </select>
-                          </label>
-                          <label className="production-inspection-notes">
-                            یادداشت
-                            <input
-                              value={row.notes || ""}
-                              onChange={(event) =>
-                                setInspectionRows((all) =>
-                                  all.map((item, itemIndex) =>
-                                    itemIndex === index
-                                      ? { ...item, notes: event.target.value }
-                                      : item,
-                                  ),
-                                )
-                              }
-                              placeholder="مشاهده یا توضیح تکمیلی"
-                            />
-                          </label>
-                        </div>
-                        <div className={`production-count-check ${sampleBalanced ? "ok" : "bad"}`}>
-                          سالم + ردشده = {formatNumber(row.healthyCount + row.rejectedCount)} از {formatNumber(row.sampleCount)} نمونه
-                        </div>
-                        {criteriaResolution.ready && (
-                          <div className="production-criteria-results">
-                            <b>{criteriaResolution.templateName}</b>
-                            {criteriaResolution.parameters.map((parameter) => {
-                              const parameterResult = row.parameterResults?.find(
-                                (result) => result.criterionId === parameter.id,
-                              ) || {
-                                criterionId: parameter.id,
-                                resultValue: "",
-                                status: "" as const,
-                                notes: "",
-                              };
-                              const required = parameter.isRequired === true || Number(parameter.isRequired) === 1;
-                              const updateParameter = (change: Record<string, string>) =>
-                                setInspectionRows((all) => all.map((inspection, inspectionIndex) => {
-                                  if (inspectionIndex !== index) return inspection;
-                                  return {
-                                    ...inspection,
-                                    parameterResults: (inspection.parameterResults || []).map((result) =>
-                                      result.criterionId === parameter.id ? { ...result, ...change } : result,
-                                    ),
-                                  };
-                                }));
-                              return (
-                                <div className="production-criterion-row" key={parameter.id}>
-                                  <div>
-                                    <b>{parameter.criterion}</b>
-                                    <span>{parameter.specification || "—"}</span>
-                                  </div>
-                                  {parameter.resultType === "number" ? (
-                                    <label>
-                                      نتیجه اندازه‌گیری{parameter.unit ? ` (${parameter.unit})` : ""}
-                                      <input
-                                        type="number"
-                                        step="any"
-                                        value={parameterResult.resultValue || ""}
-                                        onChange={(event) => updateParameter({
-                                          resultValue: event.target.value,
-                                          status: deriveProductionParameterStatus(parameter, event.target.value),
-                                        })}
-                                        required={required}
-                                      />
-                                    </label>
-                                  ) : (
-                                    <label>
-                                      نتیجه معیار
-                                      <select
-                                        value={parameterResult.status || ""}
-                                        onChange={(event) => updateParameter({ status: event.target.value })}
-                                        required={required}
-                                      >
-                                        <option value="">انتخاب</option>
-                                        <option value="healthy">قبول</option>
-                                        <option value="rejected">رد</option>
-                                      </select>
-                                    </label>
-                                  )}
-                                  <label>
-                                    یادداشت معیار
-                                    <input
-                                      value={parameterResult.notes || ""}
-                                      onChange={(event) => updateParameter({ notes: event.target.value })}
-                                      placeholder="اختیاری"
-                                    />
-                                  </label>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </article>
-                    );
-                  })}
-                </div>
-              </section>
-            </>
-          )}
+) }
           <label className="full-field note-field">
             توضیحات
             <textarea

@@ -243,40 +243,16 @@ test("production child validation fails closed for inactive personnel and invali
   assert.match(validateProductionChildren({ totalCount: 10, operatorPersonnelId: "PER-1", wasteRows: [], inspections: [{ inspectionTime: "14:00", cumulativeTotalCount: 11, sampleCount: 1, healthyCount: 1, rejectedCount: 0, result: "healthy" }] }).error, /کل تولید/);
 });
 
-test("Production UI/API use stable Personnel Master identity and normalized child rows", async () => {
-  const [page, route] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../app/api/workflow-records/route.ts", import.meta.url), "utf8"),
-  ]);
-  const forms = page.slice(page.indexOf("function FormsView("), page.indexOf("function SystemAlertsView("));
-  assert.match(forms, /name="operatorPersonnelId"/);
-  assert.match(forms, /type="search"[\s\S]{0,220}جست‌وجوی پرسنل/);
-  assert.match(forms, /\+ افزودن بازرسی/);
-  assert.match(forms, /\+ افزودن ضایعات/);
-  assert.match(forms, /OFFICIAL_CRITERIA_GAP_MESSAGE/);
-  assert.match(forms, /criteriaResolution\.parameters\.map/);
-  assert.match(forms, /parameter\.resultType === "number"/);
-  assert.match(forms, /deriveProductionParameterStatus/);
-  assert.match(forms, /criteriaResolution,/);
-  assert.match(forms, /setInspectionRows\([\s\S]{0,260}applyProductionEditorAction/);
-  assert.match(forms, /setWasteRows\([\s\S]{0,260}applyProductionEditorAction/);
-  assert.match(page, /<FormsView[\s\S]{0,500}bomLines=\{bomLines\}[\s\S]{0,300}personnel=\{workflowPersonnel\}[\s\S]{0,300}productionCriteriaTemplates=\{workflowCriteriaTemplates\}/);
-  assert.match(page, /setWorkflowPersonnel\(data\.personnel \?\? \[\]\)/);
-  assert.match(page, /setWorkflowCriteriaTemplates\(data\.criteriaTemplates \?\? \[\]\)/);
-  assert.match(route, /FROM personnel WHERE id = \? AND is_active = 1/);
-  assert.match(route, /parentCounts\.every\(\(value\) => Number\.isInteger\(value\) && value >= 0\)/);
-  assert.match(route, /INSERT INTO production_waste_rows/);
-  assert.match(route, /INSERT INTO production_in_process_inspections/);
-  assert.match(route, /INSERT INTO production_inspection_parameter_results/);
-  assert.match(route, /await d1\.batch\(statements\)/);
-  assert.match(route, /governance_status = 'Official Controlled Current'/);
-  assert.match(route, /erp_ready = 1/);
-  assert.match(route, /product_id = \?/);
-  assert.match(route, /product_family = \?/);
-  assert.match(route, /current\.status = 'active'/);
-  assert.match(route, /canonicalizeProductionInspections\(inspections, criteriaResolution\)/);
-  assert.match(route, /result_type as resultType/);
-  assert.doesNotMatch(forms, /resolveInProcessCriteria\([\s\S]{0,180},\s*\[\]\s*,?\s*\)/);
+test("production output is separate from operator waste and QC capture", async () => {
+  const page=await readFile(new URL("../app/page.tsx",import.meta.url),"utf8");
+  const route=await readFile(new URL("../app/api/workflow-records/route.ts",import.meta.url),"utf8");
+  const forms=page.slice(page.indexOf("function FormsView("),page.indexOf("function SystemAlertsView("));
+  assert.match(forms,/تعداد خروجی محصول/);
+  assert.doesNotMatch(forms,/name="operatorPersonnelId"|production-waste-title|production-inspection-title/);
+  assert.match(route,/pending_qc/);
+  assert.doesNotMatch(route,/INSERT INTO production_waste_rows|INSERT INTO production_in_process_inspections/);
+  assert.match(route,/FROM production_waste_rows/);
+  assert.match(route,/await d1\.batch\(statements\)/);
 });
 
 test("QC operational selectors and POST fail closed on Candidate or legacy templates", async () => {

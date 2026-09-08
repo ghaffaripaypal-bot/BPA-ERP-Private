@@ -541,9 +541,15 @@ test("unquantified BOM request consumption uses BOM per-product quantity rather 
     database.exec("INSERT INTO work_shifts (id,code,name,start_time,end_time) VALUES ('TEST-SHIFT','TEST-SHIFT','Test','07:00','17:00')");
     const handler=await route('workflow-records');
     database.exec("INSERT INTO warehouses (id,code,name,warehouse_type) VALUES ('W-PACK','WH-PACK','Test pack','packaging')");
-    const body={counter:'FACTORY-125',productSize:'Large',productionConditions:'D050616001',exitDate:'1405/06/16',outputWarehouseId:'W-PACK',outputItemName:'هموکلیپس Large',outputLotNumber:'TEST-OUT',shift:'TEST-SHIFT',formType:'production',planId:'PLAN',productionOrderId:'ORDER',workDate:'1405/06/15',productName:'هموکلیپس Large',bomRevisionId:'B-CLIP',bomRevisionNo:1,operatorPersonnelId:'PER',cleanroomRequestId:request.id,totalCount:3,acceptedCount:3,repairedCount:0,scrapCount:0,rejectedCount:0};
-    const response=await post(handler,body);
+    const body={counter:'FACTORY-125',productSize:'Large',productionConditions:'D050616001',exitDate:'1405/06/16',outputWarehouseId:'W-PACK',outputItemName:'هموکلیپس Large',outputLotNumber:'TEST-OUT',shift:'TEST-SHIFT',formType:'production',planId:'PLAN',productionOrderId:'ORDER',workDate:'1405/06/15',productName:'هموکلیپس Large',bomRevisionId:'B-CLIP',bomRevisionNo:1,operatorPersonnelId:'',cleanroomRequestId:request.id,totalCount:3,acceptedCount:3,repairedCount:0,scrapCount:0,rejectedCount:0};
+    for (const forged of [{operatorPersonnelId:'PER'}, {inspections:[{inspectionTime:'10:00'}]}, {wasteRows:[{itemName:'چسب',quantity:1}]}]) {
+      assert.equal((await post(handler,{...body,...forged})).status,400);
+    }
+    const response=await post(handler,{...body,result:'pass'});
     assert.equal(response.status,201,await response.clone().text());
+    assert.equal(database.prepare("SELECT result FROM workflow_records").get().result,'pending_qc');
+    assert.equal(database.prepare("SELECT COUNT(*) n FROM production_in_process_inspections").get().n,0);
+    assert.equal(database.prepare("SELECT COUNT(*) n FROM production_waste_rows").get().n,0);
     const detail=JSON.parse(database.prepare("SELECT details_json FROM record_operation_details WHERE record_type='production'").get().details_json);
     assert.equal(detail.counter,'FACTORY-125'); assert.equal(detail.productSize,'Large'); assert.equal(detail.productionConditions,'D050616001'); assert.equal(detail.exitDate,'1405/06/16'); assert.equal(detail.lotNumber,'TEST-OUT');
     const saved=await (await handler.GET(new Request('http://test.invalid'))).json();

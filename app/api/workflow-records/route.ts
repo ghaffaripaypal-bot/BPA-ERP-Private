@@ -427,87 +427,11 @@ export async function POST(request: Request) {
         })
       : [];
 
-    let productionPersonnel: { id: string; fullName: string } | null = null;
-    let productionProduct: { id: string; name: string; family: string } | null = null;
-    if (formType === "production") {
-      const operatorPersonnelId = text("operatorPersonnelId");
-      productionPersonnel = await d1.prepare(
-        "SELECT id, full_name as fullName FROM personnel WHERE id = ? AND is_active = 1",
-      ).bind(operatorPersonnelId).first<{ id: string; fullName: string }>();
-      if (!productionPersonnel) {
-        return Response.json({ error: "پرسنل انتخاب‌شده در Personnel Master فعال نیست." }, { status: 400 });
-      }
-      productionProduct = await d1.prepare(`SELECT p.id, p.name, p.family
-        FROM products p JOIN bom_revisions r ON r.product_id = p.id
-        WHERE r.id = ? AND r.revision_no = ? AND p.name = ? AND p.is_active = 1
-          AND r.status = 'active'
-          AND r.revision_no = (SELECT MAX(current.revision_no) FROM bom_revisions current
-            WHERE current.product_id = p.id AND current.status = 'active') LIMIT 1`)
-        .bind(bomRevisionId, bomRevisionNo, text("productName"))
-        .first<{ id: string; name: string; family: string }>();
-      if (!productionProduct) {
-        return Response.json({ error: "محصول فعال و خانواده آن در Product Master برای این BOM پیدا نشد." }, { status: 400 });
-      }
-      const officialTemplates = await d1.prepare(`SELECT id, name,
-          governance_status as governanceStatus, erp_ready as ready,
-          product_id as productId, product_family as productFamily
-        FROM qc_templates
-        WHERE stage = 'in_process' AND is_active = 1
-          AND governance_status = 'Official Controlled Current' AND erp_ready = 1
-          AND product_id = ? AND product_family = ?
-        ORDER BY id`)
-        .bind(productionProduct.id, productionProduct.family)
-        .all<Record<string, unknown>>();
-      const officialTemplateIds = officialTemplates.results.map((template: Record<string, unknown>) => String(template.id || ""));
-      const officialItems = officialTemplateIds.length === 1
-         ? await d1.prepare(`SELECT id, template_id as templateId, criterion, specification,
-             result_type as resultType, min_value as minValue, max_value as maxValue,
-             unit, is_required as isRequired
-          FROM qc_template_items WHERE template_id = ? ORDER BY sort_order, id`)
-            .bind(officialTemplateIds[0]).all<Record<string, unknown>>()
-        : { results: [] as Record<string, unknown>[] };
-      const criteriaResolution = resolveInProcessCriteria(
-        productionProduct,
-        officialTemplates.results.map((template: Record<string, unknown>) => ({
-          ...template,
-          ready: Number(template.ready) === 1,
-          parameters: officialItems.results.filter(
-            (item: Record<string, unknown>) => String(item.templateId || "") === String(template.id || ""),
-          ),
-        })),
-      );
-      const childValidation = validateProductionChildren({
-        totalCount,
-        operatorPersonnelId,
-        wasteRows,
-        inspections,
-        criteriaResolution,
-      });
-      if (!childValidation.ok) {
-        return Response.json({ error: childValidation.error }, { status: 400 });
-      }
-      inspections = canonicalizeProductionInspections(inspections, criteriaResolution);
-      if (wasteRows.length) {
-        const bomItems = await d1.prepare(
-          "SELECT item_name as itemName FROM bom_lines WHERE bom_revision_id = ?",
-        ).bind(bomRevisionId).all<{ itemName: string }>();
-        const allowedItems = new Set(bomItems.results.map((row: { itemName: string }) => row.itemName.trim()));
-        const invalidWaste = wasteRows.find((row) => !allowedItems.has(row.itemName));
-        if (invalidWaste) {
-          return Response.json({ error: `قلم ضایعات «${invalidWaste.itemName}» در BOM همین محصول وجود ندارد.` }, { status: 400 });
-        }
-        const allowedReasons = new Set([
-          "پلیسه", "جوش ناقص", "شکستگی", "آلودگی ظاهری",
-          "عدم انطباق ابعادی", "تغییر رنگ", "نشتی", "سایر", "",
-        ]);
-        const invalidReason = wasteRows.find((row) => !allowedReasons.has(String(row.reason || "")));
-        if (invalidReason) {
-          return Response.json({ error: "علت ضایعات خارج از فهرست معتبر فعلی است." }, { status: 400 });
-        }
-      }
-    } else if (wasteRows.length || inspections.length) {
-      return Response.json({ error: "ضایعات چندردیفی و بازرسی حین فرآیند فقط برای فرم Production پذیرفته می‌شود." }, { status: 400 });
+    if (formType === "production" && (text("operatorPersonnelId") || wasteRows.length || inspections.length || repairedCount || scrapCount || rejectedCount)) {
+      return Response.json({error:"فرم خروج محصول محل ثبت اپراتور، ضایعات یا بازرسی نیست؛ صفحه را تازه‌سازی کنید. بازرسی از مسیر QC ثبت می‌شود."},{status:400});
     }
+    if (formType !== "production" && (wasteRows.length || inspections.length)) return Response.json({error:"بازرسی را از فرم تخصصی QC ثبت کنید."},{status:400});
+
 
     type AssemblyRequestLine = { id: string; itemName: string; unit: string; requestedQty: number; perProductQty: number; deliveredQty: number; consumedQty: number };
     let cleanroomRequestId = "";
@@ -587,45 +511,11 @@ export async function POST(request: Request) {
       text("workDate"), shiftCode, text("moduleName"), text("machineCode"), text("moldCode"),
       actualMaterialName, text("colorName"), actualMaterialLot, text("qcStage"), integer("plannedCount"), totalCount,
       acceptedCount, repairedCount, scrapCount, rejectedCount, number("cycleSeconds"), number("materialKg"),
-      text("startTime"), text("endTime"), text("result"), text("inspectionDetails") || "[]",
-      productionPersonnel?.id || "", productionPersonnel?.fullName || "", text("notes"), user.id, user.displayName,
+      text("startTime"), text("endTime"), formType === "production" ? "pending_qc" : text("result"), formType === "production" ? "[]" : text("inspectionDetails") || "[]",
+      "", "", text("notes"), user.id, user.displayName,
     )];
     if (formType === "production") {
       statements.push(d1.prepare("INSERT INTO record_operation_details (record_id,record_type,details_json) VALUES (?,'production',?)").bind(id,JSON.stringify(productionDetails)));
-      for (const [sortOrder, row] of wasteRows.entries()) {
-        statements.push(d1.prepare(`INSERT INTO production_waste_rows
-          (id, workflow_record_id, sort_order, item_name, quantity, reason)
-          VALUES (?, ?, ?, ?, ?, ?)`)
-          .bind(`PWR-${crypto.randomUUID()}`, id, sortOrder, row.itemName, row.quantity, row.reason || ""));
-      }
-      for (const [sortOrder, row] of inspections.entries()) {
-        const inspectionId = `PIN-${crypto.randomUUID()}`;
-        statements.push(d1.prepare(`INSERT INTO production_in_process_inspections
-          (id, workflow_record_id, sort_order, product_name_snapshot, product_family_snapshot,
-           operator_personnel_id, operator_name_snapshot, inspection_time, cumulative_total_count,
-           sample_count, healthy_count, rejected_count, result, notes,
-           criteria_template_id, criteria_template_name_snapshot)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-          .bind(
-            inspectionId, id, sortOrder, productionProduct?.name || text("productName"),
-            productionProduct?.family || "", productionPersonnel?.id || "",
-            productionPersonnel?.fullName || "", row.inspectionTime, row.cumulativeTotalCount,
-            row.sampleCount, row.healthyCount, row.rejectedCount, row.result, row.notes || "",
-            row.criteriaTemplateId || "", row.criteriaTemplateNameSnapshot || "",
-          ));
-        for (const [parameterSortOrder, parameter] of (row.parameterResults || []).entries()) {
-          statements.push(d1.prepare(`INSERT INTO production_inspection_parameter_results
-            (id, inspection_id, sort_order, criteria_template_id, criterion_id, criterion_snapshot,
-             specification_snapshot, result_value, status, notes)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-            .bind(
-              `PIP-${crypto.randomUUID()}`, inspectionId, parameterSortOrder,
-              row.criteriaTemplateId || "", parameter.criterionId || "",
-              parameter.criterionSnapshot || "", parameter.specificationSnapshot || "",
-              parameter.resultValue || "", parameter.status || "healthy", parameter.notes || "",
-            ));
-        }
-      }
       for (const line of assemblyRequestLines) {
         const consumptionQty = Math.round((totalCount * (Number(line.requestedQty) > 0 ? Number(line.requestedQty) / productionOrderTarget : Number(line.perProductQty))) * 1000) / 1000;
         if (consumptionQty <= 0) continue;
