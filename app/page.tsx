@@ -56,7 +56,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.20.0-rc.3"
+const APP_VERSION = "0.20.0-rc.4"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -4442,7 +4442,8 @@ export function ModuleForm({
           activityName,
           moduleName: isSupportActivity ? activityName : module,
           productName: isSupportActivity ? "" : productName,
-          workOrder: isSupportActivity ? "" : `WO-${productName}`,
+          // This form has no work-order selection; do not invent an order ID.
+          workOrder: "",
           totalCount: isSupportActivity ? 0 : total,
           healthyCount: isSupportActivity ? 0 : healthy,
           repairedCount: isSupportActivity ? 0 : repairedCorrected,

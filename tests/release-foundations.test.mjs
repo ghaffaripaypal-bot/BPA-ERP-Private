@@ -337,6 +337,28 @@ test('legacy module QC quantities and wrong source/order prevent another stapler
     VALUES('STP-LEGACY','STP-LEGACY','module_stapler_packaging','STP-MODULE','TEST-DST','استپلر 60P',100,'RELEASE-TEST','آزمون')`);
   assert.equal((await post(api,payload)).status,409);assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_records').get().n,0);
 });
+
+test('unassigned and legacy product placeholders remain selectable for stapler output',async()=>{
+  const {staplerOutputSources}=await import('../app/lib/stapler-output.mjs');
+  for(const reference of ['', 'WO-استپلر 60P']) {
+    const {api,payload}=await staplerOutputFixture();
+    db.prepare("UPDATE module_records SET work_order=? WHERE id='STP-MODULE'").run(reference);
+    assert.deepEqual((await staplerOutputSources(adapter,'استپلر 60P','STP-ORDER')).map(r=>r.id),['STP-MODULE']);
+    assert.deepEqual(await staplerOutputSources(adapter,'هموکلیپس Large','STP-ORDER'),[]);
+    const saved=await post(api,payload);assert.equal(saved.status,201,await saved.text());
+    assert.deepEqual(await staplerOutputSources(adapter,'استپلر 60P','STP-ORDER'),[]);
+    assert.equal((await post(api,payload)).status,409);
+  }
+});
+
+test('a real order named like a historical placeholder cannot be borrowed by another order',async()=>{
+  const {api,payload}=await staplerOutputFixture();
+  db.exec(`UPDATE module_records SET work_order='WO-استپلر 60P' WHERE id='STP-MODULE';
+    INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,status,created_by_user_id,created_by_name)
+    SELECT 'OTHER','WO-استپلر 60P',plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,status,created_by_user_id,created_by_name FROM production_orders WHERE id='STP-ORDER'`);
+  assert.equal((await post(api,payload)).status,409);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_records').get().n,0);
+});
 test('injection delivery retry changes stock and movement once', async () => {
   const api = await injection();
   assert.equal((await post(api, { action: 'deliver', id: 'TEST-IMR', deliveredKg: 10 })).status, 201);

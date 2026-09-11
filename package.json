@@ -1,6 +1,6 @@
 {
   "name": "site-creator-vinext-starter",
-  "version": "0.20.0-rc.3",
+  "version": "0.20.0-rc.4",
   "private": true,
   "packageManager": "pnpm@11.24.0",
   "engines": {
@@ -16,6 +16,7 @@
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "db:generate": "drizzle-kit generate",
     "types:generate": "wrangler types --config wrangler.production.jsonc && node scripts/isolate-worker-types.mjs",
+    "types:staging": "wrangler types worker-staging-configuration.d.ts --env-interface StagingEnv --config wrangler.staging.jsonc && node scripts/isolate-staging-types.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
