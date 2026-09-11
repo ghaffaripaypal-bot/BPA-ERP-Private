@@ -371,6 +371,7 @@ test("QC API needs exact product identity and persists a verified module-record 
     assert.equal(read.inspections[0].moduleName, input.moduleName);
     assert.equal(read.moduleSources[0].id, sourceId);
     assert.equal(read.inspections[0].receivedQty, 10);
+    assert.equal(read.inspections[0].acceptedQty, 2, "accepted samples are not inferred from the whole production batch");
     assert.equal(read.inspections[0].productionDate, read.moduleSources[0].workDate);
     assert.equal(read.inspections[0].visits.length, 2);
     assert.equal(read.inspections[0].sampleSize, 2);
@@ -545,6 +546,7 @@ test("unquantified BOM request consumption uses BOM per-product quantity rather 
     for (const forged of [{operatorPersonnelId:'PER'}, {inspections:[{inspectionTime:'10:00'}]}, {wasteRows:[{itemName:'چسب',quantity:1}]}]) {
       assert.equal((await post(handler,{...body,...forged})).status,400);
     }
+    database.exec("UPDATE bom_revisions SET status='archived' WHERE id='B-CLIP'; INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('B-CLIP-V2','P-CLIP',2,'active')");
     const response=await post(handler,{...body,result:'pass'});
     assert.equal(response.status,201,await response.clone().text());
     assert.equal(database.prepare("SELECT result FROM workflow_records").get().result,'pending_qc');

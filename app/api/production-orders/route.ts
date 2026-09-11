@@ -111,11 +111,14 @@ export async function POST(request: Request) {
     const id = `PO-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
     const orderCode = `DT-${workDate.replaceAll("/", "")}-${String(Date.now()).slice(-5)}`;
     const effectiveLotNumber = lotNumber || plan.lotNumber || orderCode;
-    await d1.prepare(`INSERT INTO production_orders (id, order_code, plan_id, plan_code, product_name,
+    const inserted = await d1.prepare(`INSERT INTO production_orders (id, order_code, plan_id, plan_code, product_name,
       bom_revision_id, bom_revision_no, work_date, lot_number, target_count, responsible_name, status, notes,
-      created_by_user_id, created_by_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'released', ?, ?, ?)`)
+      created_by_user_id, created_by_name) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'released', ?, ?, ?
+      WHERE EXISTS (SELECT 1 FROM production_plans p WHERE p.id = ? AND p.status = 'active' AND p.target_count >= ? +
+        (SELECT COALESCE(SUM(o.target_count), 0) FROM production_orders o WHERE o.plan_id = p.id AND o.status <> 'cancelled'))`)
       .bind(id, orderCode, plan.id, plan.planCode, plan.productName, revision.id, revision.revisionNo, workDate,
-        effectiveLotNumber, targetCount, responsibleName, String(payload.notes ?? "").trim(), user.id, user.displayName).run();
+        effectiveLotNumber, targetCount, responsibleName, String(payload.notes ?? "").trim(), user.id, user.displayName, plan.id, targetCount).run();
+    if (!inserted.meta.changes) return Response.json({ error: "ظرفیت یا وضعیت برنامه هم‌زمان تغییر کرده است؛ برنامه را تازه‌سازی کنید." }, { status: 409 });
     await d1.prepare(`INSERT OR IGNORE INTO user_notifications (id, dedupe_key, user_id, title, detail, target_view)
       VALUES (?, ?, ?, ?, ?, 'work-orders')`).bind(`NOTIF-${crypto.randomUUID()}`, `production-order:${id}:${responsible.id}`,
       responsible.id, "دستور تولید جدید از PPC", `${orderCode} · ${plan.productName} · ${targetCount.toLocaleString("fa-IR")} عدد · BOM ${revision.revisionNo}`).run();

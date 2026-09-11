@@ -86,12 +86,16 @@ export async function POST(request: Request) {
       const canReceive = user.roleTitle.includes("سرپرست انبارها") || current.targetKeeperUserId === user.id;
       if (!canReceive) return Response.json({ error: "ثبت دریافت فقط برای مسئول انبار مقصد فعال است." }, { status: 403 });
       if (current.status !== "qc_approved") return Response.json({ error: "فقط بچ تأییدشده توسط QC قابل ورود به انبار است." }, { status: 400 });
-      const existing = await d1.prepare("SELECT id FROM inventory_items WHERE warehouse_id = ? AND item_name = ? AND lot_number = ? LIMIT 1").bind(current.targetWarehouseId, current.itemName, current.lotNumber).first<{ id: string }>();
+      const catalogs = await d1.prepare("SELECT id FROM inventory_catalog WHERE name = ? AND base_unit = ? AND is_active = 1 LIMIT 2").bind(current.itemName, current.unit).all<{ id: string }>();
+      if (catalogs.results.length > 1) return Response.json({ error: "نگاشت کالای این بچ چندمعناست؛ ابتدا شناسنامه کالای مرجع را مشخص کنید." }, { status: 409 });
+      const catalogId = catalogs.results[0]?.id || "";
+      const existing = await d1.prepare("SELECT id FROM inventory_items WHERE warehouse_id = ? AND item_name = ? AND lot_number = ? AND unit = ? AND COALESCE(catalog_item_id, '') = ? LIMIT 1").bind(current.targetWarehouseId, current.itemName, current.lotNumber, current.unit, catalogId || "").first<{ id: string }>();
       const itemId = existing?.id || `ITEM-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
       const date = jalaliToday();
-      const statements: D1PreparedStatement[] = [];
-      if (!existing) statements.push(d1.prepare(`INSERT INTO inventory_items (id, warehouse_id, item_name, item_category, unit, lot_number, current_qty, min_qty, reorder_qty, last_movement_at)
-        VALUES (?, ?, ?, 'qc_release', ?, ?, 0, 0, 0, ?)`).bind(itemId, current.targetWarehouseId, current.itemName, current.unit, current.lotNumber, date));
+      const statements: D1PreparedStatement[] = [d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM quality_releases WHERE id = ? AND status = 'qc_approved')
+        THEN 1 ELSE json('QUALITY_RECEIVE_CONFLICT') END`).bind(id)];
+      if (!existing) statements.push(d1.prepare(`INSERT INTO inventory_items (id, warehouse_id, item_name, item_category, unit, lot_number, current_qty, min_qty, reorder_qty, last_movement_at, catalog_item_id)
+        VALUES (?, ?, ?, 'qc_release', ?, ?, 0, 0, 0, ?, ?)`).bind(itemId, current.targetWarehouseId, current.itemName, current.unit, current.lotNumber, date, catalogId));
       statements.push(
         d1.prepare("UPDATE inventory_items SET current_qty = current_qty + ?, last_movement_at = ? WHERE id = ?").bind(current.quantity, date, itemId),
         d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, lot_number, movement_date,
@@ -117,6 +121,7 @@ export async function POST(request: Request) {
     return Response.json({ release });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
+    if (error instanceof Error && /malformed JSON|QUALITY_RECEIVE_CONFLICT/i.test(error.message)) return Response.json({ error: "این بچ هم‌زمان تعیین تکلیف شده است؛ اطلاعات را تازه‌سازی کنید. دریافت دوباره ثبت نشد." }, { status: 409 });
     return Response.json({ error: error instanceof Error ? error.message : "ثبت عملیات کنترل کیفیت انجام نشد." }, { status: 500 });
   }
 }

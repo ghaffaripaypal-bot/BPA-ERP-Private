@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { ModuleForm, CleanroomRequestsView, QcInspectionsView, LotTraceabilityView } from "../../app/page";
 import { decodeModuleDetails, encodeModuleDetails } from "../../app/lib/module-context.mjs";
 import "../../app/globals.css";
+import "../../app/release-theme.css";
 
 const products = [
   { id: "P-STP", code: "STP-60P", name: "استپلر 60P", family: "استپلر", variant: "60P", isActive: 1 },
@@ -68,6 +69,7 @@ const request: Parameters<typeof CleanroomRequestsView>[0]["requests"][number] =
   lines: [{ id: "CRL-TEST", requestId: "CRQ-TEST", bomLineId: "L-2", perProductQty: 1, inventoryItemId: "", lotNumber: "", updatedAt: "", itemName: "چسب", section: "ماژول چسب Large", itemCode: "", requestedQty: 0, deliveredQty: 0, consumedQty: 0, unit: "عدد" }],
 };
 function Harness() {
+  const [readonly, setReadonly] = useState(false);
   const [tab, setTab] = useState("module");
   const [cleanroomRole, setCleanroomRole] = useState(user.roleTitle);
   const [records, setRecords] = useState(stored().map(row => ({ ...row, previousModuleReturnDetails: JSON.stringify(decodeModuleDetails(row.encoded).returns), wasteRows: decodeModuleDetails(row.encoded).waste })));
@@ -76,8 +78,8 @@ function Harness() {
   return <main style={{ padding: 24 }}>
     <h2>محیط آزمایشی جدا — هیچ داده واقعی تغییر نمی‌کند</h2>
     {tab === "cleanroom" && <nav><button onClick={() => setCleanroomRole("سرپرست تولید")}>نقش یزدان</button><button onClick={() => setCleanroomRole("کمک‌سرپرست تولید")}>نقش عزیزی</button><button onClick={() => setCleanroomRole("مسئول انبار کلین‌روم")}>نقش انبار</button></nav>}
-    <nav><button onClick={() => setTab("module")}>تست آمار ماژول</button><button onClick={() => setTab("cleanroom")}>تست درخواست کلین‌روم</button><button onClick={() => setTab("qc")}>تست QC</button><button onClick={() => setTab("lot")}>تست ردیابی</button><button onClick={() => setBomLines([...lines])}>شبیه‌سازی تازه‌سازی BOM</button></nav>
-    {tab === "module" ? <ModuleForm {...({ currentUser: user, records, products, revisions, bomLines, canRecord: true, onSaved: refresh } as Parameters<typeof ModuleForm>[0])} />
+    <nav><button onClick={() => setReadonly(value => !value)}>{readonly ? "حالت ثبت اپراتور" : "حالت مشاهده مدیر"}</button><button onClick={() => setTab("module")}>تست آمار ماژول</button><button onClick={() => setTab("cleanroom")}>تست درخواست کلین‌روم</button><button onClick={() => setTab("qc")}>تست QC</button><button onClick={() => setTab("lot")}>تست ردیابی</button><button onClick={() => setBomLines([...lines])}>شبیه‌سازی تازه‌سازی BOM</button></nav>
+    {tab === "module" ? <ModuleForm {...({ currentUser: user, records: readonly && !records.length ? [{ id: "READONLY-TEST", workDate: "1405/06/20", productName: "استپلر 60P", moduleName: "ربات پوشر", operatorName: "اپراتور آزمایشی", totalCount: 123, healthyCount: 120, shift: "شیفت آزمایشی", wasteRows: [], helpers: [{personnelId:"PERSON-2",name:"نفر کمکی آزمایشی",startTime:"07:00",endTime:"08:00",actualMinutes:60}] }] : records, products, revisions, bomLines, canRecord: !readonly, onSaved: refresh } as Parameters<typeof ModuleForm>[0])} />
       : tab === "qc" ? <QcInspectionsView {...({ products, revisions, bomLines, onChanged: async () => {} } as Parameters<typeof QcInspectionsView>[0])} />
       : tab === "lot" ? <LotTraceabilityView />
       : <CleanroomRequestsView {...({ currentUser: {...user, roleTitle: cleanroomRole}, products, revisions, bomLines, orders: [], cleanroomStock: [{id:"I-1",itemName:"چسب",unit:"عدد",lotNumber:"TEST-LOT",currentQty:20},{id:"I-2",itemName:"کارتریج Large",unit:"عدد",lotNumber:"TEST-LOT-2",currentQty:30}], requests: [request], history: [], onChanged: async () => {} } as Parameters<typeof CleanroomRequestsView>[0])} />}

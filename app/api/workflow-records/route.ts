@@ -346,9 +346,7 @@ export async function POST(request: Request) {
     if (formType === "production") {
       if (!bomRevisionId || !bomRevisionNo) return Response.json({ error: "در فرم تولید، نسخه BOM مصرف‌شده را مشخص کنید." }, { status: 400 });
       const revision = await d1.prepare(`SELECT r.id FROM bom_revisions r JOIN products p ON p.id = r.product_id
-        WHERE r.id = ? AND r.revision_no = ? AND p.name = ? AND p.is_active = 1 AND r.status = 'active'
-          AND r.revision_no = (SELECT MAX(current.revision_no) FROM bom_revisions current
-            WHERE current.product_id = p.id AND current.status = 'active')`)
+        WHERE r.id = ? AND r.revision_no = ? AND p.name = ? AND p.is_active = 1`)
         .bind(bomRevisionId, bomRevisionNo, text("productName")).first<{ id: string }>();
       if (!revision) return Response.json({ error: "BOM انتخاب‌شده با محصول برنامه مطابقت ندارد." }, { status: 400 });
       productionOrderId = text("productionOrderId");

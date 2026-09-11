@@ -100,8 +100,6 @@ export async function GET(request: Request) {
     const messages = await d1.prepare(`SELECT id, conversation_id as conversationId, sender_user_id as senderUserId,
       sender_name as senderName, body, attachment_name as attachmentName, attachment_type as attachmentType, attachment_data as attachmentData, edited_at as editedAt, deleted_at as deletedAt, created_at as createdAt
       FROM conversation_messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 200`).bind(conversationId).all();
-    await d1.prepare("UPDATE conversation_members SET last_read_at = CURRENT_TIMESTAMP WHERE conversation_id = ? AND user_id = ?")
-      .bind(conversationId, user.id).run();
     return Response.json({ messages: messages.results.reverse(), conversation: member });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
@@ -158,6 +156,15 @@ export async function POST(request: Request) {
     const conversationId = String(payload.conversationId || "");
     const member = await membership(d1, conversationId, user.id);
     if (!member) return Response.json({ error: "به این گفت‌وگو دسترسی ندارید." }, { status: 403 });
+    if (action === "mark-read") {
+      await requireRolePermission(user, "chat", "view");
+      const message = await d1.prepare("SELECT created_at as createdAt FROM conversation_messages WHERE id = ? AND conversation_id = ?")
+        .bind(String(payload.lastMessageId || ""), conversationId).first<{ createdAt: string }>();
+      if (!message) return Response.json({ error: "پیام مشاهده‌شده معتبر نیست." }, { status: 400 });
+      await d1.prepare("UPDATE conversation_members SET last_read_at = MAX(last_read_at, ?) WHERE conversation_id = ? AND user_id = ?")
+        .bind(message.createdAt, conversationId, user.id).run();
+      return Response.json({ ok: true });
+    }
     if (action === "send") {
       await requireRolePermission(user, "chat", "record");
       if (member.type === "channel" && !["owner", "admin"].includes(member.role)) return Response.json({ error: "ارسال پیام در این کانال فقط برای مدیران کانال فعال است." }, { status: 403 });

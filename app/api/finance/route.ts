@@ -27,6 +27,7 @@ async function listData(d1: D1Database) {
   const [accounts, transactions] = await Promise.all([
     d1.prepare(`SELECT id, account_type as accountType, name, bank_name as bankName, account_no as accountNo, card_no as cardNo,
       iban, opening_balance as openingBalance, is_active as isActive, created_at as createdAt, updated_at as updatedAt
+      , opening_balance + COALESCE((SELECT SUM(t.debit - t.credit) FROM finance_transactions t WHERE t.account_id = finance_accounts.id), 0) as balance
       FROM finance_accounts ORDER BY is_active DESC, account_type, name`).all(),
     d1.prepare(`SELECT t.id, t.account_id as accountId, a.name as accountName, t.transaction_date as transactionDate,
       t.transaction_type as transactionType, t.counterparty, t.description, t.category, t.debit, t.credit,
@@ -57,7 +58,9 @@ export async function POST(request: Request) {
       await writeAudit(user, { area: "finance", action: before ? "update_account" : "create_account", entityType: "finance_account", entityId: id, summary: `حساب مالی «${name}» ذخیره شد`, before, after: payload });
     } else if (action === "save-transaction") {
       const accountId = text(payload, "accountId"); const transactionDate = text(payload, "transactionDate"); const debit = number(payload, "debit"); const credit = number(payload, "credit");
-      if (!accountId || !transactionDate || (debit <= 0 && credit <= 0) || (debit > 0 && credit > 0)) return Response.json({ error: "حساب، تاریخ و فقط یکی از مبالغ دریافت یا پرداخت الزامی است." }, { status: 400 });
+      if (!accountId || !transactionDate || !Number.isFinite(Number(payload.debit ?? 0)) || !Number.isFinite(Number(payload.credit ?? 0)) || debit < 0 || credit < 0 || (debit <= 0 && credit <= 0) || (debit > 0 && credit > 0)) return Response.json({ error: "حساب، تاریخ و فقط یکی از مبالغ غیرمنفی دریافت یا پرداخت الزامی است." }, { status: 400 });
+      const account = await d1.prepare("SELECT id FROM finance_accounts WHERE id = ? AND is_active = 1").bind(accountId).first();
+      if (!account) return Response.json({ error: "حساب فعال و معتبر انتخاب کنید." }, { status: 400 });
       const id = `FTX-${crypto.randomUUID()}`;
       await d1.prepare(`INSERT INTO finance_transactions (id, account_id, transaction_date, transaction_type, counterparty, description, category, debit, credit, reference_no, notes, created_by_user_id, created_by_name)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, accountId, transactionDate, debit > 0 ? "receipt" : "payment", text(payload, "counterparty"), text(payload, "description"), text(payload, "category"), debit, credit, text(payload, "referenceNo"), text(payload, "notes"), user.id, user.displayName).run();

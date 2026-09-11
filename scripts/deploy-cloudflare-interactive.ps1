@@ -32,8 +32,8 @@ try {
     try { [System.Net.Dns]::GetHostAddresses($apiHostname) | Out-Null }
     catch { throw "Cannot resolve $apiHostname. Check this computer's connection/VPN and retry. No database or Worker change was started." }
   }
-  pnpm run build
-  if ($LASTEXITCODE -ne 0) { throw "Build failed (exit code $LASTEXITCODE)." }
+  pnpm run verify:release
+  if ($LASTEXITCODE -ne 0) { throw "Release verification failed (exit code $LASTEXITCODE). No deployment was started." }
 
   Write-Host "Token needs Workers deployment permissions AND Account > D1 > Edit for this account." -ForegroundColor Yellow
   Write-Host "Paste the API token. It stays in this process only." -ForegroundColor Yellow

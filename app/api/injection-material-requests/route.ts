@@ -82,6 +82,9 @@ export async function POST(request: Request) {
         const stock = await d1.prepare("SELECT current_qty as currentQty, warehouse_id as warehouseId, unit FROM inventory_items WHERE id = ?").bind(String(current.materialItemId)).first<{ currentQty: number; warehouseId: string; unit: string }>();
         if (!stock || deliveredKg <= 0 || deliveredKg > Number(current.approvedKg) || deliveredKg > Number(stock.currentQty)) return Response.json({ error: "وزن تحویلی از مقدار تأییدشده یا موجودی بیشتر است." }, { status: 400 });
         await d1.batch([
+          d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM injection_material_requests r JOIN inventory_items i ON i.id = r.material_item_id
+            WHERE r.id = ? AND r.status = 'approved' AND r.approved_kg >= ? AND i.current_qty >= ?)
+            THEN 1 ELSE json('INJECTION_DELIVERY_CONFLICT') END`).bind(id, deliveredKg, deliveredKg),
           d1.prepare("UPDATE injection_material_requests SET delivered_kg = ?, status = 'delivered', delivered_by_name = ?, delivered_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'approved'").bind(deliveredKg, user.displayName, id),
           d1.prepare("UPDATE inventory_items SET current_qty = current_qty - ?, last_movement_at = ? WHERE id = ?").bind(deliveredKg, String(current.requestDate), String(current.materialItemId)),
           d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity,
@@ -97,6 +100,8 @@ export async function POST(request: Request) {
         const stock = await d1.prepare("SELECT warehouse_id as warehouseId, unit FROM inventory_items WHERE id = ?").bind(String(current.materialItemId)).first<{ warehouseId: string; unit: string }>();
         if (!stock) return Response.json({ error: "ردیف موجودی ماده پیدا نشد." }, { status: 400 });
         await d1.batch([
+          d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM injection_material_requests WHERE id = ? AND status = 'delivered'
+            AND delivered_kg - consumed_kg = ?) THEN 1 ELSE json('INJECTION_RETURN_CONFLICT') END`).bind(id, remainder),
           d1.prepare("UPDATE injection_material_requests SET delivered_kg = consumed_kg, status = 'closed' WHERE id = ?").bind(id),
           d1.prepare("UPDATE inventory_items SET current_qty = current_qty + ?, last_movement_at = ? WHERE id = ?").bind(remainder, String(current.requestDate), String(current.materialItemId)),
           d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity,
@@ -111,6 +116,7 @@ export async function POST(request: Request) {
     return Response.json(await data(d1), { status: 201 });
   } catch (error) {
     const message = error instanceof Error ? error.message : "ثبت درخواست مواد انجام نشد.";
+    if (/malformed JSON|INJECTION_.*CONFLICT/i.test(message)) return Response.json({ error: "وضعیت درخواست یا موجودی تغییر کرده است؛ اطلاعات را تازه‌سازی کنید. هیچ تغییر ناقصی ثبت نشد." }, { status: 409 });
     return Response.json({ error: message }, { status: message === "ROLE_PERMISSION_DENIED" ? 403 : 500 });
   }
 }

@@ -218,7 +218,10 @@ export async function POST(request: Request) {
       visitData = validateQcVisits(payload.visits ?? [{ inspectionDate: text(payload, "inspectionDate") || productionDate, inspectionTime: text(payload, "inspectionTime"), sampleSize: Number(payload.sampleSize) }], receivedQty, rejectedQty);
     } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "ردیف بازرسی معتبر نیست." }, { status: 400 }); }
 
-    const acceptedQty = Math.max(0, Number(payload.acceptedQty ?? Math.max(0, receivedQty - rejectedQty)));
+    const acceptedQty = visitData.sampleSize - rejectedQty;
+    if (payload.acceptedQty !== undefined && Number(payload.acceptedQty) !== acceptedQty) {
+      return Response.json({ error: "تعداد نمونه سالم باید برابر تعداد نمونه بازرسی‌شده منهای نمونه مردود باشد؛ این مقدار از کل بچ محاسبه نمی‌شود." }, { status: 400 });
+    }
     const overall = normalized.some((row) => row.status === "fail") || rejectedQty > 0 ? "fail" : "pass";
     const finalizeRelease = payload.finalizeRelease === true || text(payload, "finalizeRelease") === "true";
     if (overall === "fail" && rejectedQty <= 0) return Response.json({ error: "برای نتیجه مردود، تعداد ردشده باید بیشتر از صفر باشد." }, { status: 400 });

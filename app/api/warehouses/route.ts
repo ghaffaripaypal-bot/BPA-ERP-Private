@@ -197,7 +197,7 @@ export async function GET(request: Request) {
     if (catalogItemId) {
       const ownAccess = await accessFor(d1, user);
       const warehouse = warehouseId ? await d1.prepare("SELECT id, keeper_user_id as keeperUserId FROM warehouses WHERE id = ?").bind(warehouseId).first<{ id: string; keeperUserId: string }>() : null;
-      const permitted = isWarehouseManager(user) || !warehouseId || warehouse?.keeperUserId === user.id || ownAccess.some((row) => row.warehouseId === warehouseId && Number(row.canView));
+      const permitted = isWarehouseManager(user) || Boolean(warehouseId && (warehouse?.keeperUserId === user.id || ownAccess.some((row) => row.warehouseId === warehouseId && Number(row.canView))));
       if (!permitted) return Response.json({ error: "برای مشاهده کاردکس این انبار دسترسی ندارید." }, { status: 403 });
       const catalogItem = await d1.prepare("SELECT id, code, name, base_unit as baseUnit FROM inventory_catalog WHERE id = ?").bind(catalogItemId).first();
       if (!catalogItem) return Response.json({ error: "کالای مرکزی پیدا نشد." }, { status: 404 });
@@ -206,8 +206,8 @@ export async function GET(request: Request) {
         ORDER BY m.created_at ASC, m.id ASC`).bind(catalogItemId, warehouseId, warehouseId).all<Record<string, unknown>>();
       let runningBalance = 0; let totalIn = 0; let totalOut = 0;
       const entries = rows.results.map((row) => {
-        const outgoing = row.movementType === "out" || row.movementType === "count_adjustment_out";
-        const quantity = Number(row.quantity || 0); if (outgoing) totalOut += quantity; else totalIn += quantity;
+        const outgoing = Number(row.quantity) < 0 || row.movementType === "out" || row.movementType === "count_adjustment_out" || row.movementType === "production_consume";
+        const quantity = Math.abs(Number(row.quantity || 0)); if (outgoing) totalOut += quantity; else totalIn += quantity;
         runningBalance += outgoing ? -quantity : quantity;
         return { ...row, incomingQty: outgoing ? 0 : quantity, outgoingQty: outgoing ? quantity : 0, runningBalance };
       }).reverse();
@@ -244,6 +244,10 @@ export async function POST(request: Request) {
       } else if (action === "update-catalog-item") {
         const before = await d1.prepare("SELECT * FROM inventory_catalog WHERE id = ?").bind(id).first();
         if (!before) return Response.json({ error: "شناسنامه کالا پیدا نشد." }, { status: 404 });
+        if (String(before.base_unit) !== (text(payload, "baseUnit") || "عدد")) {
+          const used = await d1.prepare("SELECT 1 FROM inventory_items WHERE catalog_item_id = ? LIMIT 1").bind(id).first();
+          if (used) return Response.json({ error: "واحد پایه کالای دارای سابقه انبار قابل تغییر مستقیم نیست؛ تبدیل واحد باید با سند تبدیل و ضریب معتبر انجام شود." }, { status: 409 });
+        }
         await d1.prepare(`UPDATE inventory_catalog SET code = ?, name = ?, category = ?, base_unit = ?, barcode = ?, description = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
           .bind(code, name, text(payload, "category"), text(payload, "baseUnit") || "عدد", text(payload, "barcode"), text(payload, "description"), id).run();
         await d1.prepare("UPDATE inventory_items SET item_name = ?, item_category = ?, unit = ?, barcode = CASE WHEN ? <> '' THEN ? ELSE barcode END WHERE catalog_item_id = ?")

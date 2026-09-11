@@ -1,4 +1,5 @@
 "use client";
+import { containDialogFocus } from "./lib/dialog-focus.mjs";
 import { cleanroomMatches, validDelivery } from "./lib/cleanroom-matching.mjs";
 import { PersonnelPicker } from "./sections/PersonnelPicker";
 import { helperMinutes, moduleLaborMinutes, moduleParticipants, laborSummary } from "./lib/module-labor.mjs";
@@ -7,6 +8,7 @@ import { displayDigits, reportFilterSummary } from "./lib/display-format.mjs";
 import { STAPLER_STAGES } from "./lib/stapler-pilot.mjs";
 import { roleAllowsView } from "./lib/role-policy.mjs";
 import { bomReadiness } from "./lib/definition-readiness.mjs";
+import { parseIntegerInput } from "./lib/integer-input.mjs";
 import { buildModuleContext, moduleReturnParts, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield, belongsToModule as matchesBomModule } from "./lib/module-context.mjs";
 
 import {
@@ -52,7 +54,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.19.59"
+const APP_VERSION = "0.20.0-rc.1"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -190,6 +192,7 @@ function ActionDialog({
 }) {
   const formRef = useRef<HTMLFormElement>(null);
   useEffect(() => {
+    const releaseFocus = containDialogFocus(formRef.current);
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const focusTimer = window.setTimeout(
@@ -207,6 +210,7 @@ function ActionDialog({
       window.clearTimeout(focusTimer);
       window.removeEventListener("keydown", onKeyDown);
       document.body.style.overflow = previousOverflow;
+      releaseFocus();
     };
   }, [onCancel]);
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -426,7 +430,7 @@ function useResponsiveTableCards(viewKey: string) {
           message.setAttribute("aria-live", isError ? "assertive" : "polite");
         });
       document
-        .querySelectorAll<HTMLTableElement>(".responsive-table table")
+        .querySelectorAll<HTMLTableElement>(".responsive-table table, .table-wrap table")
         .forEach((table) => {
           const labels = Array.from(
             table.querySelectorAll<HTMLTableCellElement>("thead th"),
@@ -510,10 +514,13 @@ function useUnsavedFormChanges() {
     !form.hasAttribute("data-no-unsaved-guard") &&
     !form.closest(".action-dialog");
 
-  const snapshot = (form: HTMLFormElement) =>
-    Array.from(new FormData(form).entries())
-      .map(([name, value]) => `${name}=${value instanceof File ? value.name : value}`)
-      .join("&");
+  const snapshot = (form: HTMLFormElement) => JSON.stringify(
+    Array.from(form.elements).filter((element) => element instanceof HTMLInputElement || element instanceof HTMLSelectElement || element instanceof HTMLTextAreaElement)
+      .map((element) => {
+        const field = element as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+        return [field.name, field.value, field instanceof HTMLInputElement ? field.checked : null];
+      }),
+  );
 
   const syncDirtyState = () => setHasUnsavedFormChanges(dirtyForms.current.size > 0);
 
@@ -548,12 +555,18 @@ function useUnsavedFormChanges() {
       event.preventDefault();
       event.returnValue = "";
     };
+    const onPointerDown = (event: Event) => { const form = formFor(event); if (form) rememberBaseline(form); };
+    const onClick = (event: Event) => { if (formFor(event)) window.setTimeout(() => updateDirtyState(event)); };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("click", onClick, true);
     document.addEventListener("focusin", updateDirtyState, true);
     document.addEventListener("input", updateDirtyState, true);
     document.addEventListener("change", updateDirtyState, true);
     document.addEventListener("reset", resetForm, true);
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("click", onClick, true);
       document.removeEventListener("focusin", updateDirtyState, true);
       document.removeEventListener("input", updateDirtyState, true);
       document.removeEventListener("change", updateDirtyState, true);
@@ -791,6 +804,7 @@ type FinanceAccount = {
   cardNo: string;
   iban: string;
   openingBalance: number;
+  balance: number;
   isActive: number | boolean;
 };
 type FinanceTransaction = {
@@ -2291,16 +2305,12 @@ function IntegerInput({
 }: IntegerInputProps) {
   const controlled = value !== undefined;
   const [internal, setInternal] = useState(String(defaultValue ?? ""));
+  const [editing, setEditing] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
-  const raw = controlled ? String(value ?? "") : internal;
-  const digits = raw
-    .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
-    .replace(/[^0-9-]/g, "");
-  const numeric =
-    digits === "" || digits === "-"
-      ? 0
-      : Math.max(min, Math.trunc(Number(digits) || 0));
-  const display = digits === "" ? "" : focused ? digits : numeric.toLocaleString("en-US");
+  const raw = editing ?? (controlled ? String(value ?? "") : internal);
+  const parsed = parseIntegerInput(raw, min);
+  const invalid = !parsed.valid;
+  const display = focused || invalid ? raw : parsed.empty ? "" : Number(parsed.value).toLocaleString("en-US");
   return (
     <>
       <input
@@ -2309,29 +2319,26 @@ function IntegerInput({
         type="text"
         inputMode="numeric"
         value={display}
+        aria-invalid={invalid || undefined}
         readOnly={readOnly}
         required={required}
         placeholder={placeholder}
         onFocus={(event) => {
           setFocused(true);
+          if (parsed.valid) setEditing(parsed.text);
           event.currentTarget.select();
         }}
-        onBlur={() => setFocused(false)}
+        onBlur={() => { setFocused(false); if (parsed.valid) setEditing(null); }}
         onChange={(event) => {
-          const nextDigits = event.target.value
-            .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
-            .replace(/[^0-9-]/g, "");
-          const next =
-            nextDigits === "" || nextDigits === "-"
-              ? 0
-              : Math.max(min, Math.trunc(Number(nextDigits) || 0));
-          if (!controlled) setInternal(nextDigits);
-          onValueChange?.(next);
+          const next = parseIntegerInput(event.target.value, min);
+          setEditing(event.target.value);
+          event.target.setCustomValidity(next.valid ? "" : "عدد صحیح معتبر وارد کنید؛ اعشار و حروف پذیرفته نیست.");
+          if (!controlled) setInternal(event.target.value);
+          if (next.valid) onValueChange?.(Number(next.value));
         }}
       />
-      {name && (
-        <input type="hidden" name={name} value={digits === "" ? "" : numeric} />
-      )}
+      {invalid && <small className="integer-field-error" role="alert">عدد صحیح معتبر وارد کنید؛ اعشار و حروف پذیرفته نیست.</small>}
+      {name && <input type="hidden" name={name} value={parsed.valid && !parsed.empty ? Number(parsed.value) : ""} />}
     </>
   );
 }
@@ -4209,7 +4216,13 @@ export function ModuleForm({
   ]);
   const [wasteRows, setWasteRows] = useState<Array<{ part: string; count: number; reason: string; detail: string }>>([]);
   const [savedId, setSavedId] = useState("");
+  const [draftNotice, setDraftNotice] = useState("");
+  const [draftRevision, setDraftRevision] = useState(0);
   const submissionKey = useRef<string>(crypto.randomUUID());
+  const draftForm = useRef<HTMLFormElement>(null);
+  const restoringContext = useRef<{ product: string; module: string } | null>(null);
+  const [draftAvailable, setDraftAvailable] = useState(false);
+  useEffect(() => { try { setDraftAvailable(Boolean(localStorage.getItem(`bpa-module-draft-${currentUser.id}`))); } catch {} }, [currentUser.id]);
   const [inventoryPreview, setInventoryPreview] = useState<{ key: string; inputs: Array<{ name: string; requiredQty: number; availableQty: number; shortage: number; reusable: boolean }>; output: string; outputQty: number; destination: string; issues: string[] } | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const previewKey = JSON.stringify({ productName, moduleName: module, totalCount: total, healthyCount: healthy, wasteRows });
@@ -4309,6 +4322,8 @@ export function ModuleForm({
   }, [module, moduleOptions]);
 
   useEffect(() => {
+    if (restoringContext.current?.product === productName && restoringContext.current?.module === module) { restoringContext.current = null; return; }
+    restoringContext.current = null;
     setReturnRows([
       { part: "", count: 0, reason: "سایر", detail: "" },
     ]);
@@ -4318,9 +4333,10 @@ export function ModuleForm({
 
   const saveDraft = (form: HTMLFormElement) => {
     const values = Object.fromEntries(new FormData(form).entries());
-    localStorage.setItem(
+    try { localStorage.setItem(
       `bpa-module-draft-${currentUser.id}`,
       JSON.stringify({
+        version: 2, operatorName, operatorPersonnelId, helpers, startTime, endTime, activityType, activityName,
         values,
         productName,
         module,
@@ -4336,8 +4352,38 @@ export function ModuleForm({
         wasteRows,
       }),
     );
-    setSavedId("پیش‌نویس روی همین دستگاه ذخیره شد");
-    window.setTimeout(() => setSavedId(""), 3500);
+    setDraftAvailable(true);
+    } catch { setError("ذخیره پیش‌نویس روی این دستگاه ممکن نشد؛ فرم را نبندید."); return; }
+    setDraftNotice("پیش‌نویس روی همین دستگاه ذخیره شد؛ هنوز به سوابق تولید اضافه نشده است.");
+  };
+
+  const restoreDraft = () => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(`bpa-module-draft-${currentUser.id}`) || "null");
+      if (!saved || typeof saved !== "object" || !moduleProducts.some(product => product.name === saved.productName)) throw new Error("محصول پیش‌نویس در فهرست جاری نیست؛ ابتدا تعاریف را بررسی کنید.");
+      restoringContext.current = { product: saved.productName, module: String(saved.module || "") };
+      setProductName(saved.productName); setModule(String(saved.module || ""));
+      const count = (value: unknown) => Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : 0;
+      setTotal(count(saved.total)); setHealthy(count(saved.healthy)); setRepairRequired(count(saved.repairRequired)); setRepairedCorrected(count(saved.repairedCorrected));
+      setWashing(count(saved.washing)); setPreviousModuleReturn(count(saved.previousModuleReturn)); setDowntimeMinutes(count(saved.downtimeMinutes));
+      setOperatorName(String(saved.operatorName || "")); setOperatorPersonnelId(String(saved.operatorPersonnelId || ""));
+      setHelpers(Array.isArray(saved.helpers) ? saved.helpers : []);
+      setStartTime(String(saved.startTime || "07:00")); setEndTime(String(saved.endTime || "17:00"));
+      setActivityType(saved.activityType === "support" ? "support" : "production"); setActivityName(String(saved.activityName || ""));
+      setReturnRows(Array.isArray(saved.returnRows) ? saved.returnRows : []); setWasteRows(Array.isArray(saved.wasteRows) ? saved.wasteRows : []);
+      setInventoryPreview(null);
+      window.requestAnimationFrame(() => {
+        for (const [name, value] of Object.entries(saved.values || {})) {
+          const field = draftForm.current?.elements.namedItem(name);
+          if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement) || field.type === "hidden") continue;
+          const proto = field instanceof HTMLSelectElement ? HTMLSelectElement.prototype : field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+          Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(field, String(value ?? ""));
+          field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      });
+      setDraftRevision(value => value + 1);
+      setDraftNotice("پیش‌نویس بازیابی شد؛ پرسنل، شیفت و موجودی را پیش از ثبت بررسی کنید.");
+    } catch (error) { setError(error instanceof Error ? error.message : "پیش‌نویس خوانده نشد."); }
   };
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -4429,6 +4475,7 @@ export function ModuleForm({
       };
       if (!response.ok) throw new Error(data.error || "ثبت فرم انجام نشد.");
       submissionKey.current = crypto.randomUUID();
+      try { localStorage.removeItem(`bpa-module-draft-${currentUser.id}`); setDraftAvailable(false); } catch {}
       setSavedId(data.record?.id || "ثبت جدید");
       await onSaved();
       window.setTimeout(() => setSavedId(""), 4500);
@@ -4487,7 +4534,7 @@ export function ModuleForm({
     <section className="form-page module-readonly">
       <div className="welcome-row compact"><div><p className="eyebrow">ثبت آمار ماژول · فقط مشاهده</p><h1>گزارش آمار ماژول</h1><p className="muted">نقش شما اجازهٔ مشاهده دارد؛ برای ثبت یا اصلاح، سطح «ثبت» یا «ویرایش» این بخش را در مدیریت نقش‌ها فعال کنید.</p></div><span className="draft-chip">● فقط مشاهده</span></div>
       <div className="notice"><div className="pulse" /><span>فرم ثبت برای این نقش بسته است و هیچ درخواست ثبتی از این صفحه ارسال نمی‌شود.</span></div>
-      <article className="panel table-panel"><div className="panel-head"><div><h3>آخرین ثبت‌های ماژول</h3><p>تاریخچهٔ قابل مشاهده برای این نقش</p></div><span className="badge blue">{historyLoading ? "در حال دریافت…" : historyError ? "دریافت ناموفق" : `${formatNumber(records.length)} ردیف`}</span></div><div className="table-wrap"><table><thead><tr><th>تاریخ</th><th>محصول / ماژول</th><th>اپراتور</th><th>تعداد کل</th><th>سالم</th><th>شیفت</th><th>مرجوعی / ضایعات قطعات</th></tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td>{record.workDate}</td><td>{record.productName} · {record.moduleName}<OperationDetails value={record.operationDetails} /></td><td>{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {helper.startTime} تا {helper.endTime} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td><td>{formatNumber(record.totalCount)}</td><td>{formatNumber(record.healthyCount)}</td><td>{record.shift}</td><td><details><summary>مشاهده جزئیات</summary>{parseReturnDetails(record.previousModuleReturnDetails).map((row, i) => <p key={`return-${i}`}>مرجوعی: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}{(record.wasteRows || []).map((row, i) => <p key={`waste-${i}`}>ضایعات: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}</details></td></tr>) : <tr><td colSpan={7} className="empty-cell">{historyLoading ? "در حال دریافت سوابق…" : historyError ? "دریافت سوابق ناموفق بود؛ از دکمه تلاش دوباره استفاده کنید." : "هنوز رکوردی برای نمایش وجود ندارد."}</td></tr>}</tbody></table></div></article>
+      <article className="panel table-panel"><div className="panel-head"><div><h3>آخرین ثبت‌های ماژول</h3><p>تاریخچهٔ قابل مشاهده برای این نقش</p></div><span className="badge blue">{historyLoading ? "در حال دریافت…" : historyError ? "دریافت ناموفق" : `${formatNumber(records.length)} ردیف`}</span></div><div className="table-wrap"><table className="mobile-card-table"><thead><tr><th>تاریخ</th><th>محصول / ماژول</th><th>اپراتور</th><th>تعداد کل</th><th>سالم</th><th>شیفت</th><th>مرجوعی / ضایعات قطعات</th></tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td data-label="تاریخ">{record.workDate}</td><td data-label="محصول / ماژول">{record.productName} · {record.moduleName}<OperationDetails value={record.operationDetails} /></td><td data-label="اپراتور">{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {helper.startTime} تا {helper.endTime} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td><td data-label="تعداد کل">{formatNumber(record.totalCount)}</td><td data-label="سالم">{formatNumber(record.healthyCount)}</td><td data-label="شیفت">{record.shift}</td><td data-label="مرجوعی / ضایعات قطعات"><details><summary>مشاهده جزئیات</summary>{parseReturnDetails(record.previousModuleReturnDetails).map((row, i) => <p key={`return-${i}`}>مرجوعی: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}{(record.wasteRows || []).map((row, i) => <p key={`waste-${i}`}>ضایعات: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}</details></td></tr>) : <tr><td colSpan={7} className="empty-cell">{historyLoading ? "در حال دریافت سوابق…" : historyError ? "دریافت سوابق ناموفق بود؛ از دکمه تلاش دوباره استفاده کنید." : "هنوز رکوردی برای نمایش وجود ندارد."}</td></tr>}</tbody></table></div></article>
       {dialogNode}
     </section>
   );
@@ -4501,10 +4548,12 @@ export function ModuleForm({
             برای هر کار، پرسنل اصلی و در صورت نیاز نفرات کمکی را مشخص کنید.
           </p>
         </div>
-        <span className="draft-chip">● پیش‌نویس خودکار</span>
+        <span className="draft-chip">پیش‌نویس روی این دستگاه</span>
       </div>
       <div className="module-layout">
-        <form className="panel module-form" onSubmit={submit}>
+        <form key={draftRevision} ref={draftForm} className="panel module-form" onSubmit={submit}>
+          {draftNotice && <div className="notice" role="status">{draftNotice}</div>}
+          {draftAvailable && <div className="notice"><span>پیش‌نویس ذخیره‌شده دارید.</span> <button type="button" className="secondary" onClick={restoreDraft}>بازیابی پیش‌نویس</button></div>}
           {personnelLoading && <p role="status">در حال دریافت پرسنل و شیفت‌ها…</p>}
           <div className="form-section-head">
             <span>۱</span>
@@ -10510,7 +10559,7 @@ export function FormsView({
                 <th>BOM</th>
                 <th>شرح</th>
                 <th>کل/نمونه</th>
-                <th>قبول</th>
+                <th>خروج اعلام‌شده / قبول QC</th>
                 <th>ضایعات/رد</th>
                 <th>ثبت‌کننده</th>
                 <th>وضعیت</th>
@@ -10547,7 +10596,7 @@ export function FormsView({
                       <OperationDetails value={record.operationDetails} />
                     </td>
                     <td>{formatNumber(record.totalCount)}</td>
-                    <td className="green-text">
+                    <td className={record.formType === "production" ? "" : "green-text"}>
                       {formatNumber(
                         record.acceptedCount + record.repairedCount,
                       )}
@@ -14980,8 +15029,8 @@ export function QcInspectionsView({
                         {inspection.result === "pass" ? "قبول" : "رد"}
                       </span>
                       <small className="table-subline">
-                        {formatNumber(inspection.acceptedQty)} /{" "}
-                        {formatNumber(inspection.rejectedQty)}
+                        نمونه سالم: {formatNumber(inspection.acceptedQty)} / مردود: {formatNumber(inspection.rejectedQty)}
+                        {inspection.acceptedQty + inspection.rejectedQty !== inspection.sampleSize && <span className="table-subline">سابقه قدیمی؛ شمار نمونه نیازمند بازبینی است.</span>}
                       </small>
                     </td>
                     <td>{inspection.inspectedByName}</td>
@@ -16388,9 +16437,7 @@ function PurchaseView({
   // Older requests can predate purchase_request_history. Preserve their
   // already-recorded lifecycle fields in the visible timeline so the archive
   // remains useful after an upgrade.
-  const displayedHistory = history.length
-    ? history
-    : allRequests.flatMap((request) => {
+  const legacyHistory = allRequests.flatMap((request) => {
         const entries: PurchaseHistory[] = [
           {
             id: `legacy-${request.id}-create`,
@@ -16445,6 +16492,7 @@ function PurchaseView({
         }
         return entries;
       });
+  const displayedHistory = [...history, ...legacyHistory.filter(entry => !history.some(saved => saved.purchaseRequestId === entry.purchaseRequestId && saved.action === entry.action))];
   const historyPanel = (
     <>
       <article className="panel table-panel archive-panel purchase-archive">
@@ -16529,7 +16577,7 @@ function PurchaseView({
             </p>
           </div>
           <span className="badge blue">
-            {formatNumber(history.length)} رویداد
+            {formatNumber(displayedHistory.length)} رویداد
           </span>
         </div>
         <div className="responsive-table">
@@ -22856,7 +22904,9 @@ function ManagementReportsView({
   const productionRows = plans
     .filter(
       (row) =>
-        row.status === "active" && (!product || row.productName === product),
+        (!product || row.productName === product) &&
+        (!fromDate || normalizeJalaliDate(row.dueDate) >= fromDate) &&
+        (!toDate || normalizeJalaliDate(row.startDate) <= toDate),
     )
     .map((plan) => {
       const related = filteredWorkflow.filter(
@@ -23173,7 +23223,7 @@ function ManagementReportsView({
               "جمع برنامه‌های انتخاب‌شده",
             )}
             {card(
-              "تولید قابل قبول",
+              "خروج اعلام‌شده تولید",
               productionTotals.actual,
               `${formatNumber(productionTotals.target ? Math.round((productionTotals.actual / productionTotals.target) * 100) : 0)}٪ تحقق`,
             )}
@@ -23788,11 +23838,7 @@ function FinanceView() {
     )
       formElement.reset();
   };
-  const balance = (account: FinanceAccount) =>
-    Number(account.openingBalance) +
-    transactions
-      .filter((row) => row.accountId === account.id)
-      .reduce((sum, row) => sum + Number(row.debit) - Number(row.credit), 0);
+  const balance = (account: FinanceAccount) => Number(account.balance);
   const reconcileStatement = async (file?: File) => {
     if (!file || !reconcileAccountId) {
       setError("ابتدا حساب را انتخاب کنید.");
@@ -26975,6 +27021,7 @@ export default function Home() {
   const [cleanroomRequestHistory, setCleanroomRequestHistory] = useState<
     CleanroomRequestHistory[]
   >([]);
+  const [cleanroomLoadError, setCleanroomLoadError] = useState("");
   const [cleanroomStock, setCleanroomStock] = useState<CleanroomStockItem[]>([]);
   const [plansLoading, setPlansLoading] = useState(false);
   const [plansLoadError, setPlansLoadError] = useState("");
@@ -27160,19 +27207,13 @@ export default function Home() {
   }, []);
 
   const refreshCleanroomRequests = useCallback(async () => {
-    const response = await fetch("/api/cleanroom-material-requests", {
-      cache: "no-store",
-    });
-    const data = (await response.json()) as {
-      requests?: CleanroomMaterialRequest[];
-      history?: CleanroomRequestHistory[];
-      stock?: CleanroomStockItem[];
-    };
-    if (response.ok) {
-      setCleanroomRequests(data.requests ?? []);
-      setCleanroomRequestHistory(data.history ?? []);
-      setCleanroomStock(data.stock ?? []);
-    }
+    try {
+      const response = await fetch("/api/cleanroom-material-requests", { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "دریافت درخواست‌های کلین‌روم انجام نشد.");
+      setCleanroomRequests(data.requests ?? []); setCleanroomRequestHistory(data.history ?? []); setCleanroomStock(data.stock ?? []);
+      setCleanroomLoadError("");
+    } catch (error) { setCleanroomLoadError(error instanceof Error ? error.message : "ارتباط با سرور برقرار نشد؛ فهرست ممکن است قدیمی باشد."); }
   }, []);
 
   const refreshWorkflowRecords = useCallback(async () => {
@@ -27444,6 +27485,8 @@ export default function Home() {
           refreshWarehouses(),
           refreshCatalog(),
         ]);
+      } else if (view === "cleanroom-requests") {
+        void refreshCleanroomRequests();
       } else if (view === "qc-inspections") {
         void refreshCatalog();
       } else if (view === "bom") {
@@ -27477,6 +27520,7 @@ export default function Home() {
   }, [
     currentUser,
     loggedIn,
+    refreshCleanroomRequests,
     refreshCatalog,
     refreshInjectionWeeklyPlans,
     refreshNotifications,
@@ -27960,7 +28004,7 @@ export default function Home() {
       />
     ),
     "cleanroom-requests": (
-      <CleanroomRequestsView
+      <><DataFeedback error={cleanroomLoadError} onRetry={() => void refreshCleanroomRequests()} label="درخواست‌های کلین‌روم" /><CleanroomRequestsView
         currentUser={currentUser}
         products={catalogProducts}
         revisions={bomRevisions}
@@ -27976,7 +28020,7 @@ export default function Home() {
             refreshNotifications(),
           ]);
         }}
-      />
+      /></>
     ),
     packaging: (
       <PackagingView

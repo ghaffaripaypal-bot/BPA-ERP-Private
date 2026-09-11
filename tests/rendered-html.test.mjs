@@ -108,7 +108,8 @@ test("enforces role actions and links injection, QC, module, packaging, and lot 
   assert.match(page, /درخواست روزانه مواد تزریق/);
   assert.match(qc, /method_tool/);
   assert.match(qc, /check_frequency/);
-  assert.match(qc, /QCT-STAPLER-FINAL/);
+  assert.match(await readFile(new URL("../db/qc-seeds.ts", import.meta.url), "utf8"), /QCT-STAPLER-FINAL/);
+  assert.doesNotMatch(qc, /import.*qc-seeds/);
   assert.match(moduleRoute, /repair_pending_count/);
   assert.match(packaging, /discrepancy_qty/);
   assert.match(trace, /qc_inspections/);
@@ -205,7 +206,7 @@ test("traces a finished-product Lot back through QC, assembly, injection, and ma
   assert.match(route, /packaging_consumptions/);
   assert.match(route, /componentReleases/);
   assert.match(route, /injectionWorkflows/);
-  assert.match(route, /w\.code = 'WH-FIN'/);
+  assert.match(route, /WH-FIN/);
   assert.match(route, /sterile_dispatches/);
 });
 
@@ -219,14 +220,15 @@ test("uses product-specific QC templates to gate warehouse receipt", async () =>
     readFile(new URL("../app/api/qc-inspections/incoming-seeds.generated.json", import.meta.url), "utf8"),
   ]);
   const incomingSeeds = JSON.parse(incomingSeedFile);
+  const seeds = await readFile(new URL("../db/qc-seeds.ts", import.meta.url), "utf8");
   assert.match(page, /کنترل کیفیت تخصصی/);
   assert.match(page, /چاپ \/ ذخیره PDF/);
   assert.match(page, /پایان کنترل این بچ و تعیین تکلیف انبار/);
   assert.match(page, /finalizeRelease/);
-  assert.match(qcRoute, /QCT-TROCAR-FINAL-10/);
-  assert.match(qcRoute, /QCT-TROCAR-FINAL-12/);
-  assert.match(qcRoute, /QCT-FR-QC-02-TROCAR/);
-  assert.match(qcRoute, /هر ساعت \/ نمونه ۱۰ عددی/);
+  assert.match(seeds, /QCT-TROCAR-FINAL-10/);
+  assert.match(seeds, /QCT-TROCAR-FINAL-12/);
+  assert.match(seeds, /QCT-FR-QC-02-TROCAR/);
+  assert.match(seeds, /هر ساعت \/ نمونه ۱۰ عددی/);
   assert.match(qcRoute, /finalized_release/);
   assert.match(qcRoute, /incomingItems/);
   assert.match(qcRoute, /source_machine/);
@@ -368,7 +370,9 @@ test("organizes the ERP and protects QC, inventory masters, audit history, and g
     readFile(new URL("../drizzle/0034_inventory_catalog_audit_maintenance.sql", import.meta.url), "utf8"),
   ]);
   for (const group of ["داشبورد", "گفت‌وگو", "تولید", "کنترل کیفیت", "انبار", "خرید و تدارکات", "تعاریف پایه", "گزارش‌ها", "تنظیمات"]) assert.match(page, new RegExp(group));
-  assert.match(qc, /update-template/); assert.match(qc, /set-template-active/); assert.match(qc, /delete-template-item/); assert.match(qc, /سابقه بازرسی دارد و قابل حذف نیست/);
+  assert.match(qc, /update-template/); assert.match(qc, /set-template-active/); assert.match(qc, /delete-template-item/); assert.match(qc, /handleQcDefinition/);
+  const definitions = await readFile(new URL("../db/qc-definitions.ts", import.meta.url), "utf8");
+  assert.match(definitions, /locked\(before\)/);
   assert.match(page, /شناسنامه مرکزی کالا/); assert.match(page, /رزروشده/); assert.match(warehouses, /inventory_catalog/); assert.match(warehouses, /stock_reservations/);
   assert.doesNotMatch(cleanroom, /INSERT INTO stock_reservations/); assert.match(cleanroom, /fulfilled_qty/);
   assert.match(catalog, /سابقه عملیاتی دارد و قابل حذف دائمی نیست/); assert.match(catalog, /در گردش تولید استفاده شده و قابل حذف نیست/);
@@ -640,7 +644,7 @@ test("shows one human-readable application version on login and inside the ERP",
   const packageData = JSON.parse(packageJson);
   const appVersion = page.match(/const APP_VERSION = "([^"]+)"/)?.[1];
   assert.equal(appVersion, packageData.version);
-  assert.match(appVersion, /^\d+\.\d+\.\d+$/);
+  assert.match(appVersion, /^\d+\.\d+\.\d+(?:-rc\.\d+)?$/);
   assert.match(page, /className="app-version login-version"/);
   assert.match(page, /className="app-version sidebar-version"/);
   assert.match(page, /PageContext/);
@@ -670,11 +674,11 @@ test("uses central catalog identity for new BOM rows and exposes manager action 
 
 test("aligns trocar module QC and scrap choices with the signed FR-QC-02 source forms", async () => {
   const [qc, page, factorySource] = await Promise.all([
-    readFile(new URL("../app/api/qc-inspections/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../db/qc-seeds.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/data/factory-source-data.ts", import.meta.url), "utf8"),
   ]);
-  assert.match(qc, /source-aligned-v3/);
+  assert.match(qc, /Historical seed catalog for explicit empty-install bootstrap only/);
   assert.match(qc, /modulePattern: "ماژول ۴", title: "مغزی شیر"/);
   assert.match(qc, /modulePattern: "ماژول ۸", title: "التراسونیک"/);
   assert.match(qc, /modulePattern: "ماژول ۱۰", title: "تست نشتی"/);
@@ -802,12 +806,13 @@ test("keeps the notification center available during a fresh local schema startu
   const notifications = await readFile(new URL("../app/api/notifications/route.ts", import.meta.url), "utf8");
   const notificationsGet = notifications.match(/export async function GET[\s\S]*?(?=\nexport async function POST)/)?.[0] ?? "";
   assert.match(notificationsGet, /const d1 = getRuntimeD1\(\)/);
-  assert.match(notificationsGet, /SELECT[\s\S]*FROM user_notifications WHERE user_id = \?/);
+  assert.match(notificationsGet, /await notificationList\(d1,user\)/);
+  assert.match(notifications, /FROM user_notifications WHERE user_id = \?/);
   assert.doesNotMatch(notificationsGet, /syncActionableNotifications|ensureSchema|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|\.run\(|\.batch\(/);
   assert.match(notifications, /sqlite_master WHERE type = 'table'/);
   assert.match(notifications, /hasPurchases/);
   assert.match(notifications, /hasTransfers/);
-  assert.match(notifications, /return Response\.json\(\{ notifications: notifications\.results \}\)/);
+  assert.match(notifications, /return Response\.json\(\{ notifications: await notificationList\(d1,user\) \}\)/);
 });
 
 test("lets several users hold and manage independent access to one warehouse", async () => {

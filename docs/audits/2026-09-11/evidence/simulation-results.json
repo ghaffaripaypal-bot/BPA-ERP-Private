@@ -1,0 +1,74 @@
+{
+  "evidence": "source-derived in-memory simulation; not a live D1 or HTTP test",
+  "auditedCommit": "17c76c041718086b162a7646e11d4219a2d24485",
+  "sources": [
+    {
+      "path": "app/api/injection-material-requests/route.ts",
+      "sha256": "d57f6cca0a6244adc5ef912fe3a7fcb0543273fa7fc08ee245be4021748b5199"
+    },
+    {
+      "path": "app/api/warehouse-transfers/route.ts",
+      "sha256": "fdea751b20a7dc6e6279c0ca7a265f3c03038f4b4a03da68c5120740fa2c0b4b"
+    },
+    {
+      "path": "app/api/warehouses/route.ts",
+      "sha256": "a791e000f15348960fa46b10baa5d0cca0c1fe1c72a4d1a812e0574b64c72f22"
+    },
+    {
+      "path": "app/api/module-records/route.ts",
+      "sha256": "40c0638828424345594f00825c77eb7c36c0b41944ca3431577fb9988485671c"
+    }
+  ],
+  "cases": [
+    {
+      "id": "D01-injection-repeat",
+      "initialStock": 100,
+      "deliveredQuantity": 10,
+      "repeats": 2,
+      "requestUpdates": [
+        1,
+        0
+      ],
+      "expectedStock": 90,
+      "actualStock": 80,
+      "defectPresent": true
+    },
+    {
+      "id": "D01-transfer-interleaving",
+      "initialStock": 10,
+      "dispatchedQuantity": 8,
+      "prevalidatedRequests": 2,
+      "expectedStock": 2,
+      "actualStock": -6,
+      "defectPresent": true
+    },
+    {
+      "id": "D05-cardex",
+      "movements": [
+        {
+          "type": "in",
+          "quantity": 100
+        },
+        {
+          "type": "production_consume",
+          "quantity": -20
+        }
+      ],
+      "extractedOutgoingTypes": [
+        "out",
+        "count_adjustment_out"
+      ],
+      "expected": {
+        "incoming": 100,
+        "outgoing": 20,
+        "balance": 80
+      },
+      "actual": {
+        "incoming": 80,
+        "outgoing": 0,
+        "balance": 80
+      },
+      "defectPresent": true
+    }
+  ]
+}

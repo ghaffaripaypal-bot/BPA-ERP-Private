@@ -130,7 +130,10 @@ export async function POST(request: Request) {
       const targetCount = Math.max(0, Math.trunc(Number(payload.targetCount) || 0));
       if (targetCount <= 0 || !text("startDate") || !text("dueDate")) return Response.json({ error: "تعداد هدف و بازه برنامه الزامی است." }, { status: 400 });
       if (text("dueDate") < text("startDate")) return Response.json({ error: "تاریخ پایان نمی‌تواند قبل از شروع باشد." }, { status: 400 });
-      await d1.prepare(`UPDATE production_plans SET target_count = ?, start_date = ?, due_date = ?, lot_number = '', priority = ?, notes = ? WHERE id = ?`).bind(targetCount, text("startDate"), text("dueDate"), text("priority") || "normal", text("notes"), planId).run();
+      const updated = await d1.prepare(`UPDATE production_plans SET target_count = ?, start_date = ?, due_date = ?, lot_number = '', priority = ?, notes = ? WHERE id = ? AND status = 'active'
+        AND ? >= (SELECT COALESCE(SUM(target_count), 0) FROM production_orders WHERE plan_id = ? AND status <> 'cancelled')`)
+        .bind(targetCount, text("startDate"), text("dueDate"), text("priority") || "normal", text("notes"), planId, targetCount, planId).run();
+      if (!updated.meta.changes) return Response.json({ error: "تعداد هدف نمی‌تواند از جمع دستورهای تخصیص‌یافته کمتر باشد؛ وضعیت برنامه را تازه‌سازی کنید." }, { status: 409 });
       const plan = await d1.prepare(`${selectFields} WHERE id = ?`).bind(planId).first();
       await writeAudit(user, { area: "ppc", action: "update_plan", entityType: "production_plan", entityId: planId, summary: `برنامه ${String(before.planCode || "")} اصلاح شد`, before, after: plan });
       return Response.json({ plan });

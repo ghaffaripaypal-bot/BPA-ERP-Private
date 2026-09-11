@@ -1,5 +1,6 @@
 'use client';
 
+import { containDialogFocus } from "../lib/dialog-focus.mjs";
 import { FormEvent, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
 type FactoryUser = {
@@ -67,6 +68,7 @@ function UserAvatar({ name, avatarKey, large = false }: { name: string; avatarKe
 function ActionDialog({ options, onCancel, onConfirm }: { options: ActionDialogOptions; onCancel: () => void; onConfirm: (values: Record<string, string>) => void }) {
   const formRef = useRef<HTMLFormElement>(null);
   useEffect(() => {
+    const releaseFocus = containDialogFocus(formRef.current);
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const timer = window.setTimeout(() => formRef.current?.querySelector<HTMLElement>("textarea, input, button")?.focus(), 40);
@@ -76,6 +78,7 @@ function ActionDialog({ options, onCancel, onConfirm }: { options: ActionDialogO
       window.clearTimeout(timer);
       window.removeEventListener("keydown", closeOnEscape);
       document.body.style.overflow = previousOverflow;
+      releaseFocus();
     };
   }, [onCancel]);
 
@@ -116,7 +119,9 @@ export default function ChatView({ currentUser, users, initialMode }: { currentU
   const [selectedId, setSelectedId] = useState("");
   const [mobileRoomOpen, setMobileRoomOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [draft, setDraft] = useState("");
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const draft = drafts[selectedId] || "";
+  const setDraft = (value: string) => setDrafts(previous => ({ ...previous, [selectedId]: value }));
   const [search, setSearch] = useState("");
   const [showCreate, setShowCreate] = useState(false);
   const [directSearch, setDirectSearch] = useState("");
@@ -126,7 +131,13 @@ export default function ChatView({ currentUser, users, initialMode }: { currentU
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
-  const [attachment, setAttachment] = useState<{ name: string; type: string; data: string } | null>(null);
+  type Attachment = { name: string; type: string; data: string };
+  const [attachments, setAttachments] = useState<Record<string, Attachment | null>>({});
+  const attachment = attachments[selectedId] || null;
+  const setAttachment = (value: Attachment | null) => setAttachments(previous => ({ ...previous, [selectedId]: value }));
+  const activeConversation = useRef(selectedId);
+  activeConversation.current = selectedId;
+  const messageRequest = useRef(0);
   const [lastSeenClock, setLastSeenClock] = useState(0);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const directSearchScrollY = useRef(0);
@@ -174,11 +185,14 @@ export default function ChatView({ currentUser, users, initialMode }: { currentU
 
   const loadMessages = useCallback(async (conversationId: string, quiet = false) => {
     if (!conversationId) { setMessages([]); return; }
+    const requestId = ++messageRequest.current;
+    try {
     const response = await fetch(`/api/chat?conversationId=${encodeURIComponent(conversationId)}`, { cache: "no-store" });
     const data = await chatResponse<{ messages?: ChatMessage[] }>(response);
+    if (activeConversation.current !== conversationId || requestId !== messageRequest.current) return;
     if (!response.ok) { if (!quiet) setError(data.error || "دریافت پیام‌ها انجام نشد."); return; }
     setMessages(data.messages || []);
-    if (!quiet) await loadList();
+    } catch { if (!quiet && activeConversation.current === conversationId) setError("ارتباط با گفت‌وگو برقرار نشد؛ دوباره تلاش کنید."); }
   }, [loadList]);
 
   useEffect(() => { setMode(initialMode); setSelectedId(""); setMobileRoomOpen(false); setShowCreate(false); }, [initialMode]);
@@ -200,17 +214,37 @@ export default function ChatView({ currentUser, users, initialMode }: { currentU
       input.removeEventListener("focus", restore);
     };
   }, [mode, showCreate]);
-  useEffect(() => { void loadList(); }, [loadList]);
   useEffect(() => {
-    const first = conversations.find((item) => item.type === mode);
-    if (!conversations.some((item) => item.id === selectedId && item.type === mode)) setSelectedId(first?.id || "");
+    const refresh = () => { if (document.visibilityState === "visible") void loadList().catch(() => setError("دریافت فهرست گفت‌وگوها انجام نشد.")); };
+    refresh();
+    const timer = window.setInterval(refresh, 5000);
+    window.addEventListener("focus", refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, [loadList]);
+  useEffect(() => {
+    if (selectedId && !conversations.some((item) => item.id === selectedId && item.type === mode)) setSelectedId("");
   }, [conversations, mode, selectedId]);
   useEffect(() => {
-    if (!selectedId) { setMessages([]); return; }
+    setMessages([]);
+    if (!selectedId) return;
     void loadMessages(selectedId);
     const timer = window.setInterval(() => void loadMessages(selectedId, true), 5000);
     return () => window.clearInterval(timer);
   }, [loadMessages, selectedId]);
+  useEffect(() => {
+    if (!selectedId || !messages.length) return;
+    const acknowledge = () => {
+      if (document.visibilityState !== "visible" || (window.innerWidth <= 760 && !mobileRoomOpen)) return;
+      const lastMessage = messages.filter((message) => message.conversationId === selectedId).at(-1);
+      if (!lastMessage) return;
+      const lastMessageId = lastMessage.id;
+      void fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "mark-read", conversationId: selectedId, lastMessageId }) }).catch(() => {});
+    };
+    acknowledge();
+    window.addEventListener("focus", acknowledge);
+    document.addEventListener("visibilitychange", acknowledge);
+    return () => { window.removeEventListener("focus", acknowledge); document.removeEventListener("visibilitychange", acknowledge); };
+  }, [messages, selectedId, mobileRoomOpen]);
   useEffect(() => {
     const handleEnter = (event: KeyboardEvent) => {
       const target = event.target as HTMLTextAreaElement | null;
@@ -227,7 +261,7 @@ export default function ChatView({ currentUser, users, initialMode }: { currentU
       const data = await chatResponse<{ conversations?: ChatConversation[]; messages?: ChatMessage[]; conversationId?: string }>(response);
       if (!response.ok) throw new Error(data.error || "عملیات گفت‌وگو انجام نشد.");
       if (data.conversations) setConversations(data.conversations);
-      if (data.messages) setMessages(data.messages);
+      if (data.messages && body.conversationId === activeConversation.current) setMessages(data.messages);
       if (data.conversationId) setSelectedId(data.conversationId);
       return true;
     } catch (postError) { setError(postError instanceof Error ? postError.message : "عملیات گفت‌وگو انجام نشد."); return false; }
