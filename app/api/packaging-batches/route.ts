@@ -1,5 +1,6 @@
 import { getD1 } from "../../../db";
-import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { stockTransactionGuard, isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
+import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser, hasRolePermission } from "../../../db/auth";
 
 type ConsumptionInput = { bomLineId?: unknown; inventoryItemId?: unknown; quantity?: unknown };
 
@@ -94,7 +95,7 @@ async function loadData(d1: D1Database) {
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    if (!canView(user)) return Response.json({ error: "مشاهده بچ‌های بسته‌بندی برای نقش شما فعال نیست." }, { status: 403 });
+    if (!canView(user) || !await hasRolePermission(user, "packaging", "view")) return Response.json({ error: "مشاهده بچ‌های بسته‌بندی برای نقش شما فعال نیست." }, { status: 403 });
     const d1 = await ensureSchema();
     return Response.json(await loadData(d1));
   } catch (error) {
@@ -154,9 +155,15 @@ export async function POST(request: Request) {
     const selectedIds = new Set(selected.map((row) => row.bom.id));
     const missingLines = requiredPackagingLines.filter((line) => !selectedIds.has(line.id));
     if (missingLines.length) return Response.json({ error: `قلم بسته‌بندی «${missingLines[0].itemName}» باید به موجودی واقعی متصل و مقدار مصرف آن ثبت شود.` }, { status: 400 });
+    const requiredStock = new Map<string, number>([[source.sourceInventoryItemId, inputQty]]);
+    for (const row of selected) requiredStock.set(row.item.id, (requiredStock.get(row.item.id) || 0) + row.quantity);
     const id = `PKB-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
     const batchNo = `PK-${String(Date.now()).slice(-9)}`;
     const statements: D1PreparedStatement[] = [
+      d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM quality_releases q WHERE q.id = ? AND q.status = 'received'
+        AND q.quantity >= ? + COALESCE((SELECT SUM(b.packed_qty + b.scrap_qty) FROM packaging_batches b WHERE b.source_release_id = q.id), 0))
+        THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`).bind(source.id, inputQty),
+      ...[...requiredStock].map(([itemId, required]) => stockTransactionGuard(d1, itemId, source.warehouseId, required)),
       d1.prepare(`INSERT INTO packaging_batches (id, batch_no, source_release_id, source_workflow_record_id,
         source_inventory_item_id, product_name, bom_revision_id, bom_revision_no, source_lot, final_lot,
         packed_qty, scrap_qty, packaging_counter, delivered_qty, box_consumed_qty, box_scrap_qty,
@@ -205,6 +212,8 @@ export async function POST(request: Request) {
     await d1.batch(statements);
     return Response.json(await loadData(d1), { status: 201 });
   } catch (error) {
+    if (isStockTransactionConflict(error)) return Response.json({ error: "مانده بچ یا موجودی اقلام بسته‌بندی هم‌زمان تغییر کرده یا مجموع مصرف ردیف‌ها از موجودی بیشتر است؛ اطلاعات را تازه کنید." }, { status: 409 });
+    if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز ثبت بسته‌بندی برای نقش شما فعال نیست." }, { status: 403 });
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : error instanceof Error ? error.message : "ثبت بچ بسته‌بندی انجام نشد." }, { status });
   }

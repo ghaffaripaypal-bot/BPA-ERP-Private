@@ -1,5 +1,6 @@
 import { getD1 } from "../../../db";
-import { AuthUser, isProductionManager, requireSessionUser } from "../../../db/auth";
+import { AuthUser, isProductionManager, requireSessionUser, hasRolePermission, requireRolePermission } from "../../../db/auth";
+import { isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
 
 const countFields = `SELECT c.id, c.count_no as countNo, c.warehouse_id as warehouseId,
   c.warehouse_name as warehouseName, c.count_date as countDate, c.status, c.notes,
@@ -62,9 +63,9 @@ async function warehouseAccess(d1: D1Database, user: AuthUser, warehouseId: stri
     .first<{ canView: number; canRecord: number; canEdit: number; canApprove: number }>();
   return {
     warehouse,
-    canView: isWarehouseManager(user) || warehouse.keeperUserId === user.id || Boolean(access?.canView),
-    canRecord: isWarehouseManager(user) || warehouse.keeperUserId === user.id || Boolean(access?.canRecord) || Boolean(access?.canEdit),
-    canApprove: isWarehouseManager(user) || Boolean(access?.canApprove),
+    canView: await hasRolePermission(user, "inventory-counts", "view") && (isWarehouseManager(user) || warehouse.keeperUserId === user.id || Boolean(access?.canView)),
+    canRecord: await hasRolePermission(user, "inventory-counts", "record") && (isWarehouseManager(user) || warehouse.keeperUserId === user.id || Boolean(access?.canRecord) || Boolean(access?.canEdit)),
+    canApprove: await hasRolePermission(user, "inventory-counts", "approve") && (isWarehouseManager(user) || Boolean(access?.canApprove)),
   };
 }
 
@@ -104,7 +105,7 @@ async function readData(d1: D1Database, user: AuthUser) {
     if (access?.canRecord) recordIds.push(warehouseId);
   }
   return { counts: counts.results, lines: lines.results, history: history.results,
-    permissions: { canManage: isWarehouseManager(user), recordWarehouseIds: recordIds, approveWarehouseIds: approvalIds } };
+    permissions: { canManage: isWarehouseManager(user) && await hasRolePermission(user, "inventory-counts", "record"), recordWarehouseIds: recordIds, approveWarehouseIds: approvalIds } };
 }
 
 async function historyStatement(d1: D1Database, countId: string, action: string, detail: string, user: AuthUser) {
@@ -126,6 +127,7 @@ async function notifyApprovers(d1: D1Database, countId: string, countNo: string,
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
+    if (!await hasRolePermission(user, "inventory-counts", "view")) return Response.json({ error: "مجوز مشاهده انبارگردانی برای نقش شما فعال نیست." }, { status: 403 });
     const d1 = await ensureSchema();
     return Response.json(await readData(d1, user));
   } catch (error) {
@@ -139,6 +141,7 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = text(payload, "action");
+    await requireRolePermission(user, "inventory-counts", ["approve", "return"].includes(action) ? "approve" : "record");
     const d1 = await ensureSchema();
 
     if (action === "create") {
@@ -157,6 +160,7 @@ export async function POST(request: Request) {
       const countDate = text(payload, "countDate");
       if (!countDate) return Response.json({ error: "تاریخ شمارش الزامی است." }, { status: 400 });
       const statements: D1PreparedStatement[] = [
+        d1.prepare("SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM inventory_counts WHERE warehouse_id = ? AND status IN ('draft','returned','submitted')) THEN 1 ELSE json('COUNT_TRANSACTION_CONFLICT') END").bind(warehouseId),
         d1.prepare(`INSERT INTO inventory_counts (id, count_no, warehouse_id, warehouse_name, count_date,
           notes, created_by_user_id, created_by_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
           .bind(id, countNo, warehouseId, access.warehouse.name, countDate, text(payload, "notes"), user.id, user.displayName),
@@ -178,6 +182,7 @@ export async function POST(request: Request) {
         if (!access?.canRecord) return Response.json({ error: "برای به‌روزرسانی مبنای شمارش دسترسی ندارید." }, { status: 403 });
         if (!["draft", "returned"].includes(current.status)) return Response.json({ error: "مبنای سند ارسال‌شده یا تأییدشده قابل تغییر نیست." }, { status: 400 });
         await d1.batch([
+          d1.prepare("SELECT CASE WHEN EXISTS (SELECT 1 FROM inventory_counts WHERE id = ? AND status IN ('draft','returned')) THEN 1 ELSE json('COUNT_TRANSACTION_CONFLICT') END").bind(countId),
           d1.prepare(`UPDATE inventory_count_lines SET
             system_qty = (SELECT current_qty FROM inventory_items WHERE id = inventory_count_lines.inventory_item_id),
             variance_qty = CASE WHEN actual_qty IS NULL THEN 0 ELSE actual_qty - (SELECT current_qty FROM inventory_items WHERE id = inventory_count_lines.inventory_item_id) END
@@ -191,7 +196,9 @@ export async function POST(request: Request) {
         const rows = Array.isArray(payload.rows) ? payload.rows as Array<Record<string, unknown>> : [];
         const existing = await d1.prepare("SELECT id FROM inventory_count_lines WHERE count_id = ?").bind(countId).all<{ id: string }>();
         const validIds = new Set(existing.results.map((row) => row.id));
-        const statements: D1PreparedStatement[] = [];
+        const statements: D1PreparedStatement[] = [d1.prepare(`SELECT CASE WHEN EXISTS (
+          SELECT 1 FROM inventory_counts WHERE id = ? AND status IN ('draft', 'returned')
+        ) THEN 1 ELSE json('COUNT_TRANSACTION_CONFLICT') END`).bind(countId)];
         for (const row of rows) {
           const lineId = text(row, "id");
           if (!validIds.has(lineId)) continue;
@@ -202,7 +209,7 @@ export async function POST(request: Request) {
             counted_by_user_id = ?, counted_by_name = ?, counted_at = CURRENT_TIMESTAMP WHERE id = ? AND count_id = ?`)
             .bind(actualQty, actualQty, actualQty, text(row, "notes"), user.id, user.displayName, lineId, countId));
         }
-        if (!statements.length) return Response.json({ error: "حداقل یک ردیف شمارش را وارد کنید." }, { status: 400 });
+        if (statements.length === 1) return Response.json({ error: "حداقل یک ردیف شمارش را وارد کنید." }, { status: 400 });
         statements.push(d1.prepare("UPDATE inventory_counts SET notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
           .bind(text(payload, "notes"), countId));
         if (action === "submit") {
@@ -221,6 +228,7 @@ export async function POST(request: Request) {
         const comment = text(payload, "comment");
         if (!comment) return Response.json({ error: "علت برگشت الزامی است." }, { status: 400 });
         await d1.batch([
+          d1.prepare("SELECT CASE WHEN EXISTS (SELECT 1 FROM inventory_counts WHERE id = ? AND status = 'submitted') THEN 1 ELSE json('COUNT_TRANSACTION_CONFLICT') END").bind(countId),
           d1.prepare(`UPDATE inventory_counts SET status = 'returned', approval_comment = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(comment, countId),
           await historyStatement(d1, countId, "returned", comment, user),
           d1.prepare(`INSERT OR IGNORE INTO user_notifications (id, dedupe_key, user_id, title, detail, target_view)
@@ -244,7 +252,15 @@ export async function POST(request: Request) {
         const hasVariance = lines.results.some((line) => Number(line.varianceQty) !== 0);
         const comment = text(payload, "comment");
         if (hasVariance && !comment) return Response.json({ error: "برای تأیید سند دارای مغایرت، توضیح تأییدکننده الزامی است." }, { status: 400 });
-        const statements: D1PreparedStatement[] = [];
+        const statements: D1PreparedStatement[] = [
+          d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM inventory_counts WHERE id = ? AND status = 'submitted')
+            AND NOT EXISTS (SELECT 1 FROM inventory_count_lines l LEFT JOIN inventory_items i ON i.id = l.inventory_item_id
+              WHERE l.count_id = ? AND (i.id IS NULL OR i.warehouse_id <> ? OR i.current_qty <> l.system_qty OR l.actual_qty IS NULL))
+            THEN 1 ELSE json('COUNT_TRANSACTION_CONFLICT') END`).bind(countId, countId, current.warehouseId),
+          ...lines.results.map(line => d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM inventory_count_lines
+            WHERE id = ? AND count_id = ? AND system_qty = ? AND actual_qty = ? AND variance_qty = ?)
+            THEN 1 ELSE json('COUNT_TRANSACTION_CONFLICT') END`).bind(line.id, countId, line.systemQty, line.actualQty, line.varianceQty)),
+        ];
         for (const line of lines.results) {
           const variance = Math.round(Number(line.varianceQty) * 1000) / 1000;
           statements.push(d1.prepare("UPDATE inventory_items SET current_qty = ?, last_movement_at = ? WHERE id = ? AND warehouse_id = ?")
@@ -272,6 +288,8 @@ export async function POST(request: Request) {
     }
     return Response.json(await readData(d1, user), { status: 201 });
   } catch (error) {
+    if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات انبارگردانی برای نقش شما فعال نیست." }, { status: 403 });
+    if (isStockTransactionConflict(error)) return Response.json({ error: "وضعیت سند یا موجودی مبنا هم‌زمان تغییر کرده است؛ فهرست را تازه کنید و در صورت نیاز سند را برای شمارش مجدد برگشت دهید." }, { status: 409 });
     const unauthorized = error instanceof Error && error.message === "AUTH_REQUIRED";
     return Response.json({ error: unauthorized ? "ابتدا وارد سامانه شوید." : error instanceof Error ? error.message : "عملیات انبارگردانی انجام نشد." }, { status: unauthorized ? 401 : 500 });
   }

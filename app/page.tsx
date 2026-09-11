@@ -54,7 +54,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.20.0-rc.1"
+const APP_VERSION = "0.20.0-rc.2"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -26378,7 +26378,10 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
     setError("");
     setMessage("");
     try {
-      const response = await fetch("/api/admin/backups?action=export", {
+      const response = await fetch("/api/admin/backups", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "export" }),
         cache: "no-store",
       });
       const data = (await response.json()) as {
@@ -26447,8 +26450,8 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
     setMessage("");
     try {
       const response = await fetch(
-        `/api/admin/backups?action=stored&key=${encodeURIComponent(key)}`,
-        { cache: "no-store" },
+        "/api/admin/backups",
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "stored", key }), cache: "no-store" },
       );
       const data = (await response.json()) as {
         backup?: unknown;
@@ -27613,14 +27616,6 @@ export default function Home() {
   const canUseForms =
     allowedForms.length > 0 && userCan(currentUser, "forms", "record");
   const allowedViews = userVisibleViews(currentUser);
-  if (
-    warehousePermissions.canManage ||
-    warehousePermissions.canMove ||
-    warehousePermissions.access?.some(
-      (access) => Boolean(access.canView) || Boolean(access.canApprove),
-    )
-  )
-    allowedViews.add("inventory-counts");
   const roleFormLabel =
     allowedForms[0] === "injection"
       ? "فرم روزانه تزریق"

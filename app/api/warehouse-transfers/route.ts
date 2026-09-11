@@ -1,5 +1,5 @@
 import { getD1 } from "../../../db";
-import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser, hasRolePermission } from "../../../db/auth";
 
 const transferFields = `SELECT t.id, t.transfer_no as transferNo, t.status, t.source_warehouse_id as sourceWarehouseId,
   t.target_warehouse_id as targetWarehouseId, t.item_id as itemId, t.item_name as itemName, t.unit, t.quantity,
@@ -57,17 +57,19 @@ async function hasWarehouseAccess(d1: D1Database, user: AuthUser, warehouseId: s
   return approval ? Boolean(access?.canApprove) : Boolean(access?.canRecord || access?.canEdit);
 }
 
+async function visibleTransfers(d1: D1Database, user: AuthUser) {
+  const allowed = `SELECT w.id FROM warehouses w LEFT JOIN warehouse_user_access a ON a.warehouse_id = w.id AND a.user_id = ? WHERE w.keeper_user_id = ? OR a.can_view = 1`;
+  const result = await d1.prepare(`${transferFields} WHERE ? = 1 OR t.source_warehouse_id IN (${allowed}) OR t.target_warehouse_id IN (${allowed}) ORDER BY t.requested_at DESC LIMIT 200`)
+    .bind(Number(isManager(user) || user.roleTitle.includes("QC")), user.id, user.id, user.id, user.id).all();
+  return result.results;
+}
+
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
+    if (!await hasRolePermission(user, "transfer", "view")) return Response.json({ error: "مجوز مشاهده انتقال انبار برای نقش شما فعال نیست." }, { status: 403 });
     const d1 = await ensureSchema();
-    const transfers = await d1.prepare(`${transferFields} ORDER BY t.requested_at DESC LIMIT 200`).all();
-    if (isManager(user) || user.roleTitle.includes("QC")) return Response.json({ transfers: transfers.results });
-    const access = await d1.prepare("SELECT warehouse_id as warehouseId FROM warehouse_user_access WHERE user_id = ? AND can_view = 1").bind(user.id).all<{ warehouseId: string }>();
-    const allowed = new Set(access.results.map((row) => row.warehouseId));
-    const kept = await d1.prepare("SELECT id FROM warehouses WHERE keeper_user_id = ?").bind(user.id).all<{ id: string }>();
-    kept.results.forEach((row) => allowed.add(row.id));
-    return Response.json({ transfers: (transfers.results as Array<{ sourceWarehouseId: string; targetWarehouseId: string }>).filter((transfer) => allowed.has(transfer.sourceWarehouseId) || allowed.has(transfer.targetWarehouseId)) });
+    return Response.json({ transfers: await visibleTransfers(d1, user) });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json({ error: "دریافت حواله های انتقال انجام نشد." }, { status: 500 });
@@ -147,9 +149,9 @@ export async function POST(request: Request) {
         await d1.batch(statements);
       } else return Response.json({ error: "عملیات حواله شناخته نشد." }, { status: 400 });
     }
-    const transfers = await d1.prepare(`${transferFields} ORDER BY t.requested_at DESC LIMIT 200`).all();
-    return Response.json({ transfers: transfers.results });
+    return Response.json({ transfers: await visibleTransfers(d1, user) });
   } catch (error) {
+    if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات انتقال برای نقش شما فعال نیست." }, { status: 403 });
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     if (error instanceof Error && /malformed JSON|TRANSFER_.*CONFLICT/i.test(error.message)) return Response.json({ error: "وضعیت حواله یا موجودی تغییر کرده است؛ صفحه را تازه‌سازی کنید. عملیات تکراری ثبت نشد." }, { status: 409 });
     return Response.json({ error: error instanceof Error ? error.message : "ثبت حواله انتقال انجام نشد." }, { status: 500 });

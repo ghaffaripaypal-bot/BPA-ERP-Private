@@ -20,6 +20,8 @@ const protectedTables = new Set([
   "maintenance_reset_tokens",
   "maintenance_backup_history",
   "audit_events",
+  "__drizzle_migrations",
+  "drizzle_migrations",
 ]);
 
 function quotedIdentifier(value: string) {
@@ -36,18 +38,14 @@ export async function createBackupSnapshot(d1: D1Database, exportedBy: string): 
   const tables = await listBackupTables(d1);
   const data: Record<string, unknown[]> = {};
   try {
-    // Keep each D1 response below Worker/D1 payload limits while retaining a low subrequest count.
-    const batchSize = 10;
-    for (let offset = 0; offset < tables.length; offset += batchSize) {
-      const tableChunk = tables.slice(offset, offset + batchSize);
-      const results = await d1.batch(tableChunk.map((table) => d1.prepare(`SELECT * FROM ${quotedIdentifier(table)}`)));
-      tableChunk.forEach((table, index) => { data[table] = results[index]?.results || []; });
-    }
+    // A snapshot must describe one database state, not several independently committed reads.
+    const results = await d1.batch(tables.map(table => d1.prepare(`SELECT * FROM ${quotedIdentifier(table)}`)));
+    tables.forEach((table, index) => { data[table] = results[index]?.results || []; });
   } catch (error) {
     console.error("BACKUP_TABLE_BATCH_FAILED", error);
     throw new Error("BACKUP_TABLE_BATCH_FAILED");
   }
-  return { system: "BPA ERP", format: "bpa-backup-v1", schemaVersion: 38, exportedAt: new Date().toISOString(), exportedBy, tables, data };
+  return { system: "BPA ERP", format: "bpa-backup-v1", schemaVersion: 50, exportedAt: new Date().toISOString(), exportedBy, tables, data };
 }
 
 export function backupRecordCount(snapshot: BackupSnapshot) {
@@ -57,7 +55,7 @@ export function backupRecordCount(snapshot: BackupSnapshot) {
 export async function storeBackup(files: R2Bucket | undefined, snapshot: BackupSnapshot, kind: "manual" | "daily") {
   if (!files) throw new Error("BACKUP_R2_UNAVAILABLE");
   const day = snapshot.exportedAt.slice(0, 10);
-  const suffix = kind === "daily" ? day : snapshot.exportedAt.replaceAll(":", "-").replace(".", "-");
+  const suffix = kind === "daily" ? day : `${snapshot.exportedAt.replaceAll(":", "-").replace(".", "-")}-${crypto.randomUUID().slice(0, 8)}`;
   const key = `backups/${kind}/${suffix}.json`;
   await files.put(key, JSON.stringify(snapshot), {
     httpMetadata: { contentType: "application/json; charset=utf-8", contentDisposition: `attachment; filename="BPA-ERP-${kind}-${day}.json"` },

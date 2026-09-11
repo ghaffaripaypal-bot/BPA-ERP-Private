@@ -3,6 +3,7 @@ import { getD1 } from "../../../../db";
 import { writeAudit } from "../../../../db/audit";
 import { hasRolePermission, requireSessionUser } from "../../../../db/auth";
 import { backupRecordCount, createBackupSnapshot, listBackupTables, listStoredBackups, retainLatestBackups, storeBackup, type BackupSnapshot } from "../../../../db/backups";
+import { BackupValidationError, prepareBackupRestore } from "../../../lib/backup-restore-plan.mjs";
 
 async function ensureSchema() {
   const d1 = getD1();
@@ -53,7 +54,6 @@ async function storedBackupHistory(d1: D1Database, files?: R2Bucket) {
       .filter((row) => row.action === "export" || row.action === "auto_export")
       .slice(0, 7);
   }
-  await retainLatestBackups(files, 7);
   const objects = (await listStoredBackups(files)).slice(0, 7);
   const saved = await d1.prepare(`SELECT id, action, file_name as fileName, schema_version as schemaVersion,
     table_count as tableCount, record_count as recordCount, detail, created_by_name as createdByName,
@@ -101,15 +101,26 @@ async function storedBackupHistory(d1: D1Database, files?: R2Bucket) {
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
+    if (!await hasRolePermission(user, "backup", "view")) return Response.json({ error: "دسترسی مشاهده پشتیبان فعال نیست." }, { status: 403 });
+    if (new URL(request.url).searchParams.has("action")) return Response.json({ error: "ساخت یا آماده‌سازی پشتیبان باید با عملیات POST انجام شود." }, { status: 405, headers: { Allow: "POST" } });
+    return Response.json({ history: await storedBackupHistory(getD1(), (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES) });
+  } catch (error) {
+    const unauthorized = error instanceof Error && error.message === "AUTH_REQUIRED";
+    return Response.json({ error: unauthorized ? "ابتدا وارد سامانه شوید." : "دریافت فهرست پشتیبان انجام نشد." }, { status: unauthorized ? 401 : 500 });
+  }
+}
+
+async function handleBackupTransfer(request: Request, action: string, requestedKey: string) {
+  try {
+    const user = await requireSessionUser(request);
     if (!await hasRolePermission(user, "backup", "view")) return Response.json({ error: "دسترسی پشتیبان‌گیری برای نقش شما فعال نیست." }, { status: 403 });
     const d1 = await ensureSchema();
-    const url = new URL(request.url); const action = url.searchParams.get("action");
     if (!action) {
       const files = (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES;
       return Response.json({ history: await storedBackupHistory(d1, files) });
     }
     if (action === "stored") {
-      const key = String(url.searchParams.get("key") || "");
+      const key = requestedKey;
       if (!/^backups\/(daily|manual)\/[a-zA-Z0-9._:-]+\.json$/.test(key)) return Response.json({ error: "مسیر نسخه پشتیبان معتبر نیست." }, { status: 400 });
       const files = (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES;
       if (!files) return Response.json({ error: "فضای پشتیبان در دسترس نیست." }, { status: 503 });
@@ -153,9 +164,10 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    const payload = await request.json() as Record<string, unknown>;
+    if (["export", "stored"].includes(String(payload.action))) return handleBackupTransfer(request, String(payload.action), String(payload.key || ""));
     const user = await requireSessionUser(request);
     if (!await hasRolePermission(user, "backup", "approve")) return Response.json({ error: "اجازه بازیابی نسخه پشتیبان برای نقش شما فعال نیست." }, { status: 403 });
-    const payload = await request.json() as Record<string, unknown>;
     if (String(payload.action || "") !== "restore") return Response.json({ error: "عملیات معتبر نیست." }, { status: 400 });
     if (String(payload.confirmation || "").trim() !== "بازیابی BPA") return Response.json({ error: "عبارت تأیید دقیق وارد نشده است." }, { status: 400 });
     const backup = payload.backup as { system?: string; format?: string; schemaVersion?: number; data?: Record<string, unknown[]> } | undefined;
@@ -165,43 +177,39 @@ export async function POST(request: Request) {
     const stored = await d1.prepare(`SELECT id FROM maintenance_reset_tokens WHERE token_hash = ? AND requested_by_user_id = ?
       AND used_at = '' AND expires_at > CURRENT_TIMESTAMP LIMIT 1`).bind(await digest(token), user.id).first<{ id: string }>();
     if (!stored) return Response.json({ error: "ابتدا از وضعیت فعلی پشتیبان بگیرید؛ مجوز بازیابی ۳۰ دقیقه اعتبار دارد." }, { status: 400 });
-    const allowed = new Set(await listBackupTables(d1));
-    const entries = Object.entries(backup.data).filter(([table, rows]) => allowed.has(table) && Array.isArray(rows));
-    const totalRows = entries.reduce((sum, [, rows]) => sum + rows.length, 0);
-    if (totalRows > 15000) return Response.json({ error: "فایل بیش از سقف ۱۵۰۰۰ رکورد این نسخه است." }, { status: 400 });
-    const prepared: Array<{ table: string; rows: Record<string, unknown>[]; columns: string[] }> = [];
-    for (const [table, rawRows] of entries) {
-      const info = await d1.prepare(`PRAGMA table_info(${table})`).all<{ name: string }>();
-      const allowedColumns = new Set(info.results.map((row) => row.name));
-      const rows = rawRows.filter((row): row is Record<string, unknown> => Boolean(row) && typeof row === "object" && !Array.isArray(row));
-      const columns = Array.from(new Set(rows.flatMap((row) => Object.keys(row)))).filter((column) => allowedColumns.has(column));
-      prepared.push({ table, rows, columns });
-    }
-    for (const { table, rows, columns } of prepared) {
-      await d1.prepare(`DELETE FROM ${table}`).run();
-      if (!rows.length || !columns.length) continue;
-      for (let offset = 0; offset < rows.length; offset += 40) {
-        await d1.batch(rows.slice(offset, offset + 40).map((row) => d1.prepare(
-          `INSERT INTO ${table} (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})`
-        ).bind(...columns.map((column) => row[column] ?? null))));
-      }
-    }
+    const allowed = await listBackupTables(d1);
+    const current = await createBackupSnapshot(d1, user.displayName);
+    const plan = await prepareBackupRestore(d1, backup, current, allowed);
+    const files = (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES;
+    if (!files) return Response.json({ error: "ذخیره پشتیبان ایمنی در R2 در دسترس نیست؛ بازیابی شروع نشد." }, { status: 503 });
+    const safetyKey = await storeBackup(files, current, "manual");
+    const safetyCopy = await files.get(safetyKey);
+    if (!safetyCopy || await digest(await safetyCopy.text()) !== await digest(JSON.stringify(current))) return Response.json({ error: "نسخه ایمنی ذخیره‌شده تأیید نشد؛ بازیابی شروع نشد." }, { status: 503 });
     await d1.batch([
+      d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM maintenance_reset_tokens WHERE id = ? AND requested_by_user_id = ?
+        AND used_at = '' AND expires_at > CURRENT_TIMESTAMP) THEN 1 ELSE json('BACKUP_RESTORE_CONFLICT') END`).bind(stored.id, user.id),
+      ...plan.statements,
       d1.prepare("UPDATE maintenance_reset_tokens SET used_at = CURRENT_TIMESTAMP WHERE id = ?").bind(stored.id),
       d1.prepare(`INSERT INTO maintenance_backup_history
         (id, action, file_name, schema_version, table_count, record_count, detail, created_by_user_id, created_by_name)
-        VALUES (?, 'restore', ?, ?, ?, ?, 'بازیابی فایل پشتیبان پس از دریافت نسخه ایمنی فعلی', ?, ?)`)
-        .bind(`BKH-${crypto.randomUUID()}`, String(payload.fileName || "backup.json").slice(0, 180), Number(backup.schemaVersion || 0), prepared.length, totalRows, user.id, user.displayName),
+        VALUES (?, 'restore', ?, ?, ?, ?, ?, ?, ?)`)
+        .bind(`BKH-${crypto.randomUUID()}`, String(payload.fileName || "backup.json").slice(0, 180), Number(backup.schemaVersion || 0), plan.tableCount, plan.recordCount, `بازیابی یکپارچه؛ نسخه ایمنی: ${safetyKey}`, user.id, user.displayName),
+      d1.prepare(`INSERT INTO audit_events (id, area, action, entity_type, summary, after_data, created_by_user_id, created_by_name)
+        VALUES (?, 'system', 'backup_restore', 'backup', ?, ?, ?, ?)`)
+        .bind(`AUD-${crypto.randomUUID()}`, `${plan.recordCount} رکورد در تراکنش واحد بازیابی شد`, JSON.stringify({ safetyKey, tableCount: plan.tableCount }), user.id, user.displayName),
     ]);
-    await writeAudit(user, { area: "system", action: "backup_restore", entityType: "backup", summary: `${totalRows} رکورد از فایل پشتیبان بازیابی شد` });
     return Response.json({
       restored: true,
-      tableCount: prepared.length,
-      recordCount: totalRows,
-      history: await storedBackupHistory(d1, (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES),
+      tableCount: plan.tableCount,
+      recordCount: plan.recordCount,
+      safetyKey,
+      history: await storedBackupHistory(d1, files).catch(() => []),
     });
   } catch (error) {
+    if (error instanceof BackupValidationError) return Response.json({ error: error.message }, { status: 400 });
+    if (error instanceof Error && /BACKUP_RESTORE_CONFLICT|malformed JSON/.test(error.message)) return Response.json({ error: "داده‌ها یا مجوز بازیابی هم‌زمان تغییر کرده‌اند؛ بازیابی انجام نشد. نسخه ایمنی تازه تهیه و دوباره بررسی کنید." }, { status: 409 });
+    if (error instanceof Error && /QC_DEFINITION_LOCKED|FOREIGN KEY|constraint failed/i.test(error.message)) return Response.json({ error: "فایل با قیود داده یا تعاریف قفل‌شده QC سازگار نیست؛ کل بازیابی برگشت خورد و داده فعلی حفظ شد." }, { status: 409 });
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
-    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "بازیابی فایل انجام نشد؛ داده فعلی را تغییر ندهید و فایل را بررسی کنید." }, { status });
+    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "بازیابی کامل نشد؛ هیچ بخش از تراکنش بازیابی اعمال نشده است." }, { status });
   }
 }

@@ -1,9 +1,11 @@
 # راهنمای پروژه BPA ERP
 
 - وضعیت اجرای جاری: [project-state.md](project-state.md)
+- مرجع ادامه کار و وضعیت تمام شناسه‌ها: [نقشه تعاملی](plans/release-02000/execution.html)، [داده وضعیت](plans/release-02000/execution.json) و [فلوچارت و مایندمپ متنی](plans/release-02000/execution.md)
 - گردش‌های مصوب: [product/workflows.md](product/workflows.md)
 - ممیزی مبنای ۰.۱۹.۵۹ و چهل یافته: [گزارش ممیزی](audits/2026-09-11/audit.md)
 - ترتیب اصلاحات: [نقشه انتشار](audits/2026-09-11/release-plan.md)
 - اجرای مرحله اول: [۰.۲۰.۰-rc.1](releases/0.20.0-rc.1/progress.md)
+- ادامه اجرا: [۰.۲۰.۰-rc.2](releases/0.20.0-rc.2/progress.md)
 
 مرجع وابستگی‌ها pnpm-lock.yaml و نسخه pnpm درج‌شده در package.json است. package-lock سابق صرفاً برای سابقه در legacy نگهداری شده و مبنای نصب نیست. مسیر کاری فعلی BPA ERP Main است؛ پوشه BPA ERP قدیمی، نسخه انتشار جاری را نمایندگی نمی‌کند.

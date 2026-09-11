@@ -1,5 +1,6 @@
 import { getD1 } from "../../../db";
-import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser, hasRolePermission } from "../../../db/auth";
+import { stockTransactionGuard, isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
 
 function isWarehouseManager(user: AuthUser) {
   return isProductionManager(user) || user.roleTitle.includes("سرپرست انبارها");
@@ -26,17 +27,20 @@ async function ensureSchema() {
 }
 
 async function finalWarehouseAccess(d1: D1Database, user: AuthUser) {
+  const roleView = await hasRolePermission(user, "sterile-dispatch", "view");
+  const roleRecord = await hasRolePermission(user, "sterile-dispatch", "record");
+  if (!roleView) return { warehouse: null, canView: false, canCreate: false };
   if (user.id === "usr-yazdan" || user.username === "yazdan") return { warehouse: null, canView: false, canCreate: false };
   const warehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE code = 'WH-FIN' AND is_active = 1 LIMIT 1")
     .first<{ id: string; keeperUserId: string; keeperName: string }>();
   if (!warehouse) return { warehouse: null, canView: false, canCreate: false };
-  if (isWarehouseManager(user)) return { warehouse, canView: true, canCreate: true };
+  if (isWarehouseManager(user)) return { warehouse, canView: true, canCreate: roleRecord };
   const access = await d1.prepare("SELECT can_view as canView, can_record as canRecord, can_edit as canEdit FROM warehouse_user_access WHERE warehouse_id = ? AND user_id = ? LIMIT 1")
     .bind(warehouse.id, user.id).first<{ canView: number; canRecord: number; canEdit: number }>();
   return {
     warehouse,
     canView: warehouse.keeperUserId === user.id || Boolean(access?.canView),
-    canCreate: warehouse.keeperUserId === user.id || Boolean(access?.canRecord) || Boolean(access?.canEdit),
+    canCreate: roleRecord && (warehouse.keeperUserId === user.id || Boolean(access?.canRecord) || Boolean(access?.canEdit)),
   };
 }
 
@@ -81,7 +85,7 @@ export async function POST(request: Request) {
     const dispatchTime = String(payload.dispatchTime || "").trim();
     const destinationName = String(payload.destinationName || "").trim();
     const recipientName = String(payload.recipientName || "").trim();
-    if (!inventoryItemId || quantity <= 0 || !dispatchDate || !destinationName || !recipientName) {
+    if (!inventoryItemId || !Number.isFinite(quantity) || quantity <= 0 || !dispatchDate || !destinationName || !recipientName) {
       return Response.json({ error: "محصول، تعداد، تاریخ خروج، مقصد استریل و تحویل‌گیرنده الزامی است." }, { status: 400 });
     }
     const item = await d1.prepare(`SELECT id, item_name as itemName, unit, lot_number as lotNumber,
@@ -96,6 +100,7 @@ export async function POST(request: Request) {
     const vehiclePlate = String(payload.vehiclePlate || "").trim();
     const notes = String(payload.notes || "").trim();
     await d1.batch([
+      stockTransactionGuard(d1, item.id, access.warehouse.id, quantity),
       d1.prepare(`INSERT INTO sterile_dispatches (id, dispatch_no, warehouse_id, inventory_item_id,
         item_name, unit, quantity, lot_number, dispatch_date, dispatch_time, destination_name,
         waybill_no, recipient_name, driver_name, vehicle_plate, notes, created_by_user_id, created_by_name)
@@ -117,6 +122,8 @@ export async function POST(request: Request) {
     ]);
     return Response.json({ ...(await loadData(d1, access.warehouse.id)), permissions: { canCreate: access.canCreate } }, { status: 201 });
   } catch (error) {
+    if (isStockTransactionConflict(error)) return Response.json({ error: "موجودی هم‌زمان تغییر کرده است؛ فهرست را تازه کنید و مقدار خروج را بررسی کنید." }, { status: 409 });
+    if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز ثبت خروج استریل برای نقش شما فعال نیست." }, { status: 403 });
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : error instanceof Error ? error.message : "ثبت خروج از کارخانه انجام نشد." }, { status });
   }

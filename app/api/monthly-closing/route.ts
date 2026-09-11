@@ -1,5 +1,5 @@
 import { getD1 } from "../../../db";
-import { canViewProductionData, isProductionManager, requireSessionUser } from "../../../db/auth";
+import { hasRolePermission, isProductionManager, requireSessionUser } from "../../../db/auth";
 
 function value(payload: Record<string, unknown>, key: string) { return String(payload[key] ?? "").trim(); }
 
@@ -120,17 +120,17 @@ async function responseData(d1: D1Database, user: Awaited<ReturnType<typeof requ
   if (currentClosing?.status === "closed" && currentClosing.snapshotJson) {
     try { report = JSON.parse(String(currentClosing.snapshotJson)); } catch { /* keep the live report if an old snapshot is invalid */ }
   }
-  return { months: months.results.map((row) => row.planMonth), selectedMonth, report, closings: closings.results, history: history.results, permissions: { canClose: isProductionManager(user) } };
+  return { months: months.results.map((row) => row.planMonth), selectedMonth, report, closings: closings.results, history: history.results, permissions: { canClose: isProductionManager(user) && await hasRolePermission(user, "monthly-closing", "approve") } };
 }
 
 export async function GET(request: Request) {
-  try { const user = await requireSessionUser(request); if (!canViewProductionData(user)) return Response.json({ error: "دسترسی گزارش ماهانه فعال نیست." }, { status: 403 }); const url = new URL(request.url); const d1 = await ensureSchema(); return Response.json(await responseData(d1, user, url.searchParams.get("month") || "")); }
+  try { const user = await requireSessionUser(request); if (!await hasRolePermission(user, "monthly-closing", "view")) return Response.json({ error: "دسترسی گزارش ماهانه فعال نیست." }, { status: 403 }); const url = new URL(request.url); const d1 = await ensureSchema(); return Response.json(await responseData(d1, user, url.searchParams.get("month") || "")); }
   catch (error) { return Response.json({ error: error instanceof Error && error.message === "AUTH_REQUIRED" ? "ابتدا وارد سامانه شوید." : "دریافت گزارش بستن ماه انجام نشد." }, { status: error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500 }); }
 }
 
 export async function POST(request: Request) {
   try {
-    const user = await requireSessionUser(request); if (!isProductionManager(user)) return Response.json({ error: "بستن یا بازگشایی ماه فقط برای مدیر تولید فعال است." }, { status: 403 });
+    const user = await requireSessionUser(request); if (!isProductionManager(user) || !await hasRolePermission(user, "monthly-closing", "approve")) return Response.json({ error: "مجوز بستن یا بازگشایی ماه برای نقش شما فعال نیست." }, { status: 403 });
     const payload = await request.json() as Record<string, unknown>; const action = value(payload, "action"); const planMonth = value(payload, "planMonth"); const d1 = await ensureSchema();
     if (!planMonth) return Response.json({ error: "ماه برنامه مشخص نشده است." }, { status: 400 });
     const existing = await d1.prepare("SELECT id, status FROM monthly_closings WHERE plan_month = ?").bind(planMonth).first<{ id: string; status: string }>();

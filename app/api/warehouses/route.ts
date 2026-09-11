@@ -1,7 +1,8 @@
 import { getD1 } from "../../../db";
+import { stockTransactionGuard, isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { writeAudit } from "../../../db/audit";
-import { AuthUser, isProductionManager, requireSessionUser } from "../../../db/auth";
+import { AuthUser, hasRolePermission, requireRolePermission, isProductionManager, requireSessionUser } from "../../../db/auth";
 
 const selectWarehouses = `SELECT id, code, name, warehouse_type as warehouseType,
   keeper_user_id as keeperUserId, keeper_name as keeperName, is_active as isActive,
@@ -190,6 +191,7 @@ async function readData(d1: D1Database, user?: AuthUser) {
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
+    if (!await hasRolePermission(user, "warehouse", "view")) return Response.json({ error: "دسترسی مشاهده انبار برای نقش شما فعال نیست." }, { status: 403 });
     const d1 = getRuntimeD1();
     const url = new URL(request.url);
     const catalogItemId = url.searchParams.get("catalogItemId") || "";
@@ -216,8 +218,9 @@ export async function GET(request: Request) {
     }
     const data = await readData(d1, user);
     const ownAccess = await accessFor(d1, user);
-    const canMove = isWarehouseManager(user) || ownAccess.some((access) => Number(access.canRecord) || Number(access.canEdit));
-    return Response.json({ ...data, permissions: { canManage: isWarehouseManager(user), canMove, access: ownAccess } });
+    const canMove = await hasRolePermission(user, "warehouse", "record") && (isWarehouseManager(user) || data.warehouses.some((warehouse) => warehouse.keeperUserId === user.id) || ownAccess.some((access) => Number(access.canRecord) || Number(access.canEdit)));
+    const canManage = isWarehouseManager(user) && await hasRolePermission(user, "warehouse", "edit");
+    return Response.json({ ...data, permissions: { canManage, canMove, access: ownAccess } });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json({ error: error instanceof Error ? error.message : "دریافت اطلاعات انبار انجام نشد." }, { status: 500 });
@@ -229,6 +232,7 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = text(payload, "action");
+    await requireRolePermission(user, "warehouse", ["record-movement", "import-initial", "create-catalog-item", "create-warehouse"].includes(action) ? "record" : "edit");
     const d1 = await ensureSchema();
 
     if (["create-catalog-item", "update-catalog-item", "set-catalog-item-active"].includes(action)) {
@@ -384,6 +388,11 @@ export async function POST(request: Request) {
       const delta = movementType === "out" ? -qty : qty;
       const movementId = `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
       await d1.batch([
+        stockTransactionGuard(d1, item.id, warehouseId, movementType === "out" ? qty : 0),
+        ...(movementType === "out" ? [d1.prepare(`SELECT CASE WHEN
+          (SELECT COALESCE(SUM(current_qty), 0) FROM inventory_items WHERE warehouse_id = ? AND item_name = ?) -
+          (SELECT COALESCE(SUM(MAX(quantity - fulfilled_qty, 0)), 0) FROM stock_reservations WHERE warehouse_id = ? AND item_name = ? AND status = 'active') >= ?
+          THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(warehouseId, itemName, warehouseId, itemName, qty)] : []),
         d1.prepare("UPDATE inventory_items SET current_qty = current_qty + ?, unit = ?, supplier = CASE WHEN ? <> '' THEN ? ELSE supplier END, last_movement_at = ? WHERE id = ?")
           .bind(delta, unit, text(payload, "supplier"), text(payload, "supplier"), date, item.id),
         d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, supplier, lot_number, movement_date,
@@ -453,6 +462,8 @@ export async function POST(request: Request) {
 
     return Response.json({ error: "عملیات انبار شناخته نشد." }, { status: 400 });
   } catch (error) {
+    if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات انبار برای نقش شما فعال نیست." }, { status: 403 });
+    if (isStockTransactionConflict(error)) return Response.json({ error: "موجودی آزاد یا رزرو انبار هم‌زمان تغییر کرده است؛ اطلاعات را تازه کنید." }, { status: 409 });
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json({ error: error instanceof Error ? error.message : "ثبت عملیات انبار انجام نشد." }, { status: 500 });
   }

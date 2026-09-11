@@ -1,0 +1,115 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { readFileSync, readdirSync } from 'node:fs';
+import ts from 'typescript';
+import { prepareBackupRestore, BackupValidationError } from '../app/lib/backup-restore-plan.mjs';
+
+const root = new URL('../', import.meta.url);
+const moduleUrl = source => 'data:text/javascript;base64,' + Buffer.from(source).toString('base64');
+const compile = source => ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+const engineUrl = moduleUrl(compile(readFileSync(new URL('db/backups.ts',root),'utf8')));
+const engine = await import(engineUrl);
+let database, beforeBatch, batches, r2Deletes;
+function adapter() {
+  return { prepare(sql) { let args=[]; return { sql, bind(...values){args=values;return this;},
+    async all(){return {results:database.prepare(sql).all(...args)};}, async first(){return database.prepare(sql).get(...args)??null;},
+    async run(){return /^\s*(SELECT|PRAGMA|WITH)\b/i.test(sql)?{results:database.prepare(sql).all(...args),meta:{changes:0}}:{results:[],meta:{changes:database.prepare(sql).run(...args).changes}};}
+  }; }, async batch(statements) {
+    batches++; if(beforeBatch&&statements.some(s=>s.sql.includes('BACKUP_RESTORE_CONFLICT'))){const hook=beforeBatch;beforeBatch=null;await hook();}
+    database.exec('BEGIN'); try {const results=[];for(const statement of statements)results.push(await statement.run());database.exec('COMMIT');return results;}catch(error){database.exec('ROLLBACK');throw error;}
+  }};
+}
+function setup(full=false) {
+  database?.close(); database=new DatabaseSync(':memory:');database.exec('PRAGMA foreign_keys=ON'); beforeBatch=null;batches=0;r2Deletes=0;
+  if(full)for(const file of readdirSync(new URL('drizzle/',root)).filter(name=>/^\d{4}_.+\.sql$/.test(name)).sort())database.exec(readFileSync(new URL(`drizzle/${file}`,root),'utf8'));
+  else database.exec(`CREATE TABLE parent(id TEXT PRIMARY KEY,value TEXT NOT NULL); CREATE TABLE child(id TEXT PRIMARY KEY,parent_id TEXT NOT NULL REFERENCES parent(id) ON DELETE RESTRICT,value TEXT NOT NULL);
+    CREATE TABLE factory_users(id TEXT PRIMARY KEY, secret TEXT NOT NULL); INSERT INTO factory_users VALUES('KEEP','test-only-secret');
+    INSERT INTO parent VALUES('P','current'); INSERT INTO child VALUES('C','P','current-child');`);
+  return adapter();
+}
+test('backup snapshot reads every operational table within one transaction and excludes accounts',async()=>{
+  const d1=setup();const snapshot=await engine.createBackupSnapshot(d1,'test');
+  assert.equal(batches,1);assert.deepEqual(snapshot.tables,['child','parent']);assert.equal(snapshot.schemaVersion,50);assert.ok(!JSON.stringify(snapshot).includes('test-only-secret'));
+});
+test('valid parent and child restore is one transaction and preserves protected users',async()=>{
+  const d1=setup();const current=await engine.createBackupSnapshot(d1,'test');const target=structuredClone(current);
+  target.data.parent[0].value='old';target.data.child[0].value='old-child';
+  const plan=await prepareBackupRestore(d1,target,current,current.tables);await d1.batch(plan.statements);
+  assert.equal(database.prepare('SELECT value FROM parent').get().value,'old');assert.equal(database.prepare('SELECT value FROM child').get().value,'old-child');
+  assert.equal(database.prepare('SELECT secret FROM factory_users').get().secret,'test-only-secret');
+});
+test('late duplicate-key failure rolls back earlier deletes and inserts',async()=>{
+  const d1=setup();const current=await engine.createBackupSnapshot(d1,'test');const target=structuredClone(current);
+  target.data.parent[0].value='old';target.data.child.push({...target.data.child[0],value:'duplicate'});
+  const plan=await prepareBackupRestore(d1,target,current,current.tables);
+  await assert.rejects(d1.batch(plan.statements),/UNIQUE/);
+  assert.equal(database.prepare('SELECT value FROM parent').get().value,'current');assert.equal(database.prepare('SELECT value FROM child').get().value,'current-child');
+});
+test('incomplete tables, unknown columns and invalid rows are rejected before mutation',async()=>{
+  const d1=setup();const current=await engine.createBackupSnapshot(d1,'test');
+  for(const modify of [snapshot=>delete snapshot.data.child,snapshot=>snapshot.data.parent.push(null),snapshot=>snapshot.data.parent[0].extra='x',snapshot=>snapshot.data.parent[0].value=null]){
+    const target=structuredClone(current);modify(target);await assert.rejects(prepareBackupRestore(d1,target,current,current.tables),BackupValidationError);
+  }
+  assert.equal(database.prepare('SELECT value FROM parent').get().value,'current');
+});
+test('restore refuses concurrent value changes even when row counts remain identical',async()=>{
+  const d1=setup();const current=await engine.createBackupSnapshot(d1,'test');const target=structuredClone(current);target.data.parent[0].value='old';
+  const plan=await prepareBackupRestore(d1,target,current,current.tables);beforeBatch=()=>database.exec("UPDATE child SET value='new-operation'");
+  await assert.rejects(d1.batch(plan.statements),/malformed JSON/);
+  assert.equal(database.prepare('SELECT value FROM parent').get().value,'current');assert.equal(database.prepare('SELECT value FROM child').get().value,'new-operation');
+});
+test('unchanged locked definitions are retained; changing a locked definition fails atomically',async()=>{
+  const d1=setup();database.exec("CREATE TABLE controlled(id TEXT PRIMARY KEY,value TEXT NOT NULL);INSERT INTO controlled VALUES('D','locked');CREATE TRIGGER keep_definition BEFORE DELETE ON controlled BEGIN SELECT RAISE(ABORT,'QC_DEFINITION_LOCKED');END;");
+  const current=await engine.createBackupSnapshot(d1,'test');const target=structuredClone(current);target.data.parent[0].value='old';
+  await d1.batch((await prepareBackupRestore(d1,target,current,current.tables)).statements);
+  const next=await engine.createBackupSnapshot(d1,'test');const changed=structuredClone(next);changed.data.controlled[0].value='other';changed.data.parent[0].value='new-parent';
+  await assert.rejects(d1.batch((await prepareBackupRestore(d1,changed,next,next.tables)).statements),/QC_DEFINITION_LOCKED/);
+  assert.equal(database.prepare('SELECT value FROM parent').get().value,'old');
+});
+test('many rows use bounded JSON chunks without one statement per row',async()=>{
+  const d1=setup();const current=await engine.createBackupSnapshot(d1,'test');const target=structuredClone(current);
+  target.data.child=Array.from({length:1500},(_,i)=>({id:`C${i}`,parent_id:'P',value:'x'.repeat(180)}));
+  const plan=await prepareBackupRestore(d1,target,current,current.tables);assert.ok(plan.statements.length<20);await d1.batch(plan.statements);
+  assert.equal(database.prepare('SELECT COUNT(*) n FROM child').get().n,1500);
+});
+
+async function apiFixture() {
+  const d1=setup(true);const objects=new Map();let corruptRead=false;
+  const files={async put(key,text,options){objects.set(key,{text,metadata:options.customMetadata,uploaded:new Date()});},async get(key){const object=objects.get(key);return object?{text:async()=>corruptRead?'corrupt':object.text}:null;},async list({prefix}){return {objects:[...objects].filter(([key])=>key.startsWith(prefix)).map(([key,item])=>({key,customMetadata:item.metadata,uploaded:item.uploaded})),truncated:false};},async delete(keys){r2Deletes++;for(const key of keys)objects.delete(key);}};
+  globalThis.__backupRouteTest={d1,files};
+  let source=readFileSync(new URL('app/api/admin/backups/route.ts',root),'utf8')
+    .replaceAll('"cloudflare:workers"',JSON.stringify(moduleUrl('export const env = { get BPA_FILES(){return globalThis.__backupRouteTest.files;} };')))
+    .replaceAll('"../../../../db"',JSON.stringify(moduleUrl('export const getD1=()=>globalThis.__backupRouteTest.d1;')))
+    .replaceAll('"../../../../db/auth"',JSON.stringify(moduleUrl('export const requireSessionUser=async()=>({id:"TEST",displayName:"test"});export const hasRolePermission=async()=>true;')))
+    .replaceAll('"../../../../db/audit"',JSON.stringify(moduleUrl('export const writeAudit=async()=>{};')))
+    .replaceAll('"../../../../db/backups"',JSON.stringify(engineUrl))
+    .replaceAll('"../../../lib/backup-restore-plan.mjs"',JSON.stringify(new URL('app/lib/backup-restore-plan.mjs',root).href));
+  return {api:await import(moduleUrl(compile(source))),d1,objects,corrupt(){corruptRead=true;}};
+}
+const post=(api,payload)=>api.POST(new Request('http://localhost/api/admin/backups',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}));
+test('backup GET listing performs no schema, token, export or retention mutation',async()=>{
+  const {api}=await apiFixture();const result=await api.GET(new Request('http://localhost/api/admin/backups'));
+  assert.equal(result.status,200);assert.equal(batches,0);assert.equal(r2Deletes,0);
+  assert.equal((await api.GET(new Request('http://localhost/api/admin/backups?action=export'))).status,405);
+  assert.equal(database.prepare('SELECT COUNT(*) n FROM maintenance_reset_tokens').get().n,0);
+});
+test('restore API verifies its safety copy and consumes authorization in the same transaction',async()=>{
+  const {api}=await apiFixture();const exported=await post(api,{action:'export'});assert.equal(exported.status,200);const data=await exported.json();
+  const response=await post(api,{action:'restore',confirmation:'بازیابی BPA',backup:data.backup,resetToken:data.resetToken});
+  const result=await response.json();assert.equal(response.status,200,JSON.stringify(result));assert.equal(result.restored,true);assert.ok(result.safetyKey);
+  assert.equal(database.prepare("SELECT COUNT(*) n FROM maintenance_reset_tokens WHERE used_at<>''").get().n,1);
+  assert.equal(database.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='backup_restore'").get().n,1);
+});
+test('stored backup is prepared through POST while GET remains read-only',async()=>{
+  const {api,objects}=await apiFixture();assert.equal((await post(api,{action:'export'})).status,200);
+  const key=[...objects.keys()][0];const response=await post(api,{action:'stored',key});const result=await response.json();
+  assert.equal(response.status,200,JSON.stringify(result));assert.equal(result.backup.system,'BPA ERP');assert.ok(result.resetToken);
+  assert.equal((await api.GET(new Request(`http://localhost/api/admin/backups?action=stored&key=${encodeURIComponent(key)}`))).status,405);
+});
+test('restore API leaves data and authorization untouched if the safety copy cannot be verified',async()=>{
+  const {api,corrupt}=await apiFixture();const data=await (await post(api,{action:'export'})).json();corrupt();
+  const response=await post(api,{action:'restore',confirmation:'بازیابی BPA',backup:data.backup,resetToken:data.resetToken});
+  assert.equal(response.status,503);assert.equal(database.prepare("SELECT COUNT(*) n FROM maintenance_reset_tokens WHERE used_at<>''").get().n,0);
+  assert.equal(database.prepare("SELECT COUNT(*) n FROM maintenance_backup_history WHERE action='restore'").get().n,0);
+});
