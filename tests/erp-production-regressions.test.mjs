@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import ts from "typescript";
 import test from "node:test";
+import { STAPLER_STAGES, STAPLER_WIP_ITEMS } from '../app/lib/stapler-pilot.mjs';
 
 const root = new URL("../", import.meta.url);
 const url = source => "data:text/javascript;base64," + Buffer.from(source).toString("base64");
@@ -79,6 +80,31 @@ const payload = () => ({
   wasteRows: [{ part: "چسب", count: 1, reason: "آلودگی", detail: "" }],
 });
 const post = (handler, payload) => handler.POST(new Request("http://test.invalid/api", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(String(payload.action).includes("template") ? { requestId: crypto.randomUUID() } : {}), ...payload }) }));
+
+test('stapler packaging records consume parts once and wait for a production declaration',async()=>{
+  await setup();
+  try{
+    database.exec(`INSERT INTO products(id,code,name,family,variant) VALUES('STP-PACK-P','TEST-STP-PACK','استپلر 60P','استپلر','60P');
+      INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('STP-PACK-B','STP-PACK-P',1,'active');
+      INSERT INTO warehouses(id,code,name) VALUES('STP-PACK-W','WH-ASSEMBLY','آزمون مونتاژ');`);
+    const stage=STAPLER_STAGES.find(row=>row.id==='packaging');
+    for(const [i,input] of stage.inputs.entries()){
+      const code=input.kind==='wip'?STAPLER_WIP_ITEMS.find(([,name])=>name===input.name)[0]:`TEST-PACK-${i}`;
+      database.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,'عدد')").run(code,code,input.name);
+      database.prepare("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES(?,'STP-PACK-W',?,?,'عدد',1000)").run(code,code,input.name);
+    }
+    const api=await route('module-records');const response=await post(api,{requestKey:'test-stapler-packaging-rc3-001',operatorName:'Test only',productName:'استپلر 60P',moduleName:'بسته بندی',workDate:'1405/06/20',totalCount:10,healthyCount:10,repairPendingCount:0,startTime:'08:00',endTime:'09:00',wasteRows:[],previousModuleReturnDetails:[]});
+    assert.equal(response.status,201,await response.text());
+    assert.equal(database.prepare('SELECT COUNT(*) n FROM quality_releases').get().n,0);
+    assert.equal(database.prepare('SELECT remaining_quantity n FROM stapler_output_sources').get().n,10);
+    assert.equal(database.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,stage.inputs.length);
+    const monthly=await route('monthly-closing');const report=await(await monthly.GET(new Request('http://test.invalid?month='+encodeURIComponent('شهریور 1405')))).json();
+    assert.equal(report.report.blockers.pendingOutput,1);
+    assert.equal(report.report.materials.length,stage.inputs.length,'imported assembly stock still appears in monthly consumption without a cleanroom request');
+    const used=database.prepare("SELECT -SUM(quantity) n FROM inventory_movements WHERE movement_type='production_consume'").get().n;
+    assert.equal(report.report.materials.reduce((sum,r)=>sum+r.quantity,0),used);
+  }finally{database.close();}
+});
 
 test("module helpers use active Personnel Master snapshots, validate intervals and persist atomically", async () => {
   await setup();

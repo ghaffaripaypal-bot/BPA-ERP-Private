@@ -205,6 +205,7 @@ export async function POST(request: Request) {
     const plan = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
     return Response.json({ plan }, { status: 201 });
   } catch (error) {
+    if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json(
       { error: error instanceof Error ? error.message : "خطا در ثبت برنامه تولید" },

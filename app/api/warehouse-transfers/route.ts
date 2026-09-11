@@ -1,3 +1,4 @@
+import { warehouseActionScope, transferCapabilities } from "../../../db/warehouse-access";
 import { getD1 } from "../../../db";
 import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser, hasRolePermission } from "../../../db/auth";
 
@@ -48,19 +49,12 @@ async function warehouse(d1: D1Database, id: string) {
   return d1.prepare("SELECT id, code, name, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE id = ? AND is_active = 1").bind(id).first<{ id: string; code: string; name: string; keeperUserId: string; keeperName: string }>();
 }
 
-const canAct = (user: AuthUser, current: { keeperUserId: string } | null) => isManager(user) || current?.keeperUserId === user.id;
-async function hasWarehouseAccess(d1: D1Database, user: AuthUser, warehouseId: string, approval = false) {
-  if (isManager(user)) return true;
-  const current = await warehouse(d1, warehouseId);
-  if (current?.keeperUserId === user.id) return true;
-  const access = await d1.prepare("SELECT can_record as canRecord, can_edit as canEdit, can_approve as canApprove FROM warehouse_user_access WHERE warehouse_id = ? AND user_id = ? LIMIT 1").bind(warehouseId, user.id).first<{ canRecord: number; canEdit: number; canApprove: number }>();
-  return approval ? Boolean(access?.canApprove) : Boolean(access?.canRecord || access?.canEdit);
-}
+const hasWarehouseAccess = (d1: D1Database, user: AuthUser, id: string, approval = false) => warehouseActionScope(d1, user, id, approval ? "approve" : "record");
 
 async function visibleTransfers(d1: D1Database, user: AuthUser) {
   const allowed = `SELECT w.id FROM warehouses w LEFT JOIN warehouse_user_access a ON a.warehouse_id = w.id AND a.user_id = ? WHERE w.keeper_user_id = ? OR a.can_view = 1`;
   const result = await d1.prepare(`${transferFields} WHERE ? = 1 OR t.source_warehouse_id IN (${allowed}) OR t.target_warehouse_id IN (${allowed}) ORDER BY t.requested_at DESC LIMIT 200`)
-    .bind(Number(isManager(user) || user.roleTitle.includes("QC")), user.id, user.id, user.id, user.id).all();
+    .bind(Number(isManager(user) || await hasRolePermission(user, "qc-inspections", "view")), user.id, user.id, user.id, user.id).all();
   return result.results;
 }
 
@@ -69,7 +63,7 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     if (!await hasRolePermission(user, "transfer", "view")) return Response.json({ error: "مجوز مشاهده انتقال انبار برای نقش شما فعال نیست." }, { status: 403 });
     const d1 = await ensureSchema();
-    return Response.json({ transfers: await visibleTransfers(d1, user) });
+    return Response.json({ transfers: await visibleTransfers(d1, user), permissions: await transferCapabilities(d1, user) });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json({ error: "دریافت حواله های انتقال انجام نشد." }, { status: 500 });
@@ -106,7 +100,7 @@ export async function POST(request: Request) {
       if (!current) return Response.json({ error: "حواله انتقال پیدا نشد." }, { status: 404 });
       const movementDate = text(payload, "movementDate") || new Intl.DateTimeFormat("fa-IR-u-ca-persian", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()).replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)));
       if (action === "qc-approve" || action === "qc-reject") {
-        if (!user.roleTitle.includes("QC")) return Response.json({ error: "تأیید کنترل کیفیت فقط برای کاربران QC فعال است." }, { status: 403 });
+        if (!await hasRolePermission(user, "qc-inspections", "approve")) return Response.json({ error: "تأیید کنترل کیفیت فقط برای کاربران QC فعال است." }, { status: 403 });
         if (current.status !== "dispatched" || current.qcStatus !== "pending") return Response.json({ error: "این حواله در وضعیت انتظار QC نیست." }, { status: 400 });
         const comment = text(payload, "comment");
         if (action === "qc-reject" && !comment) return Response.json({ error: "علت رد QC را ثبت کنید." }, { status: 400 });
@@ -114,7 +108,7 @@ export async function POST(request: Request) {
           .bind(action === "qc-approve" ? "approved" : "rejected", user.id, user.displayName, comment, id).run();
       } else if (action === "dispatch") {
         const source = await warehouse(d1, current.sourceWarehouseId);
-        if (!canAct(user, source) && !await hasWarehouseAccess(d1, user, current.sourceWarehouseId, true)) return Response.json({ error: "ارسال حواله فقط برای انباردار مبدا یا کاربر تأییدکننده این انبار فعال است." }, { status: 403 });
+        if (!await hasWarehouseAccess(d1, user, current.sourceWarehouseId)) return Response.json({ error: "برای ارسال از انبار مبدا مجوز ثبت لازم است." }, { status: 403 });
         if (current.status !== "requested") return Response.json({ error: "این حواله قبلا ارسال یا تعیین تکلیف شده است." }, { status: 400 });
         const item = await d1.prepare("SELECT id, current_qty as currentQty FROM inventory_items WHERE id = ? AND warehouse_id = ?").bind(current.itemId, current.sourceWarehouseId).first<{ id: string; currentQty: number }>();
         if (!item || Number(item.currentQty) < Number(current.quantity)) return Response.json({ error: "موجودی مبدا برای ارسال این حواله کافی نیست." }, { status: 400 });
@@ -129,7 +123,7 @@ export async function POST(request: Request) {
         ]);
       } else if (action === "receive") {
         const target = await warehouse(d1, current.targetWarehouseId);
-        if (!canAct(user, target) && !await hasWarehouseAccess(d1, user, current.targetWarehouseId, true)) return Response.json({ error: "تأیید دریافت فقط برای انباردار مقصد یا کاربر تأییدکننده این انبار فعال است." }, { status: 403 });
+        if (!await hasWarehouseAccess(d1, user, current.targetWarehouseId, true)) return Response.json({ error: "تأیید دریافت فقط برای انباردار مقصد یا کاربر تأییدکننده این انبار فعال است." }, { status: 403 });
         if (current.status !== "dispatched") return Response.json({ error: "فقط حواله ارسال شده قابل تایید دریافت است." }, { status: 400 });
         if (current.qcStatus === "pending") return Response.json({ error: "این حواله هنوز توسط QC تأیید نشده است." }, { status: 400 });
         if (current.qcStatus === "rejected") return Response.json({ error: "این حواله توسط QC رد شده و قابل ورود به انبار مقصد نیست." }, { status: 400 });
@@ -149,8 +143,9 @@ export async function POST(request: Request) {
         await d1.batch(statements);
       } else return Response.json({ error: "عملیات حواله شناخته نشد." }, { status: 400 });
     }
-    return Response.json({ transfers: await visibleTransfers(d1, user) });
+    return Response.json({ transfers: await visibleTransfers(d1, user), permissions: await transferCapabilities(d1, user) });
   } catch (error) {
+    if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات انتقال برای نقش شما فعال نیست." }, { status: 403 });
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     if (error instanceof Error && /malformed JSON|TRANSFER_.*CONFLICT/i.test(error.message)) return Response.json({ error: "وضعیت حواله یا موجودی تغییر کرده است؛ صفحه را تازه‌سازی کنید. عملیات تکراری ثبت نشد." }, { status: 409 });

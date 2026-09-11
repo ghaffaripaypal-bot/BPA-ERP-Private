@@ -1,16 +1,8 @@
 import { getD1 } from "../../../db";
 import { stockTransactionGuard, isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
-import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser, hasRolePermission } from "../../../db/auth";
+import { requireRolePermission, requireSessionUser, hasRolePermission } from "../../../db/auth";
 
 type ConsumptionInput = { bomLineId?: unknown; inventoryItemId?: unknown; quantity?: unknown };
-
-function canView(user: AuthUser) {
-  return isProductionManager(user) || user.roleTitle.includes("بسته‌بندی") || user.roleTitle.includes("QC") || user.roleTitle.includes("سرپرست انبارها");
-}
-
-function canCreate(user: AuthUser) {
-  return user.roleTitle.includes("بسته‌بندی");
-}
 
 function amount(value: unknown) {
   return Math.round((Number(value) || 0) * 1000) / 1000;
@@ -95,7 +87,7 @@ async function loadData(d1: D1Database) {
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    if (!canView(user) || !await hasRolePermission(user, "packaging", "view")) return Response.json({ error: "مشاهده بچ‌های بسته‌بندی برای نقش شما فعال نیست." }, { status: 403 });
+    if (!await hasRolePermission(user, "packaging", "view")) return Response.json({ error: "مشاهده بچ‌های بسته‌بندی برای نقش شما فعال نیست." }, { status: 403 });
     const d1 = await ensureSchema();
     return Response.json(await loadData(d1));
   } catch (error) {
@@ -108,7 +100,6 @@ export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
     await requireRolePermission(user, "packaging", "record");
-    if (!canCreate(user)) return Response.json({ error: "ثبت بسته‌بندی فقط برای مسئول واحد بسته‌بندی فعال است." }, { status: 403 });
     const payload = await request.json() as Record<string, unknown>;
     const sourceReleaseId = String(payload.sourceReleaseId || "").trim();
     const packagingDate = String(payload.packagingDate || "").trim();
@@ -212,6 +203,7 @@ export async function POST(request: Request) {
     await d1.batch(statements);
     return Response.json(await loadData(d1), { status: 201 });
   } catch (error) {
+    if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     if (isStockTransactionConflict(error)) return Response.json({ error: "مانده بچ یا موجودی اقلام بسته‌بندی هم‌زمان تغییر کرده یا مجموع مصرف ردیف‌ها از موجودی بیشتر است؛ اطلاعات را تازه کنید." }, { status: 409 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز ثبت بسته‌بندی برای نقش شما فعال نیست." }, { status: 403 });
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;

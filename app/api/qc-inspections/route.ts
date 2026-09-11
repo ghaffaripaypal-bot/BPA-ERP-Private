@@ -276,6 +276,7 @@ export async function POST(request: Request) {
     await d1.batch(statements);
     return Response.json(await loadData(d1), { status: 201 });
   } catch (error) {
+    if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     console.error("QC_INSPECTIONS_POST_FAILED", error instanceof Error ? `${error.name}: ${error.message}` : String(error));
     const status = error instanceof QcDefinitionError ? error.status : error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : error instanceof Error && error.message === "ROLE_PERMISSION_DENIED" ? 403 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : error instanceof Error ? error.message : "ثبت کنترل کیفیت انجام نشد." }, { status });

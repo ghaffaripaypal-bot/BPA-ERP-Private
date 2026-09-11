@@ -295,7 +295,8 @@ test("closes production months only after reconciliation blockers are cleared", 
   assert.match(route, /snapshot_json/);
   assert.match(route, /varianceNotes/);
   assert.match(route, /reopen/);
-  assert.match(route, /UPDATE production_plans SET status = 'closed'/);
+  assert.doesNotMatch(route, /UPDATE production_plans SET status = '(closed|active)'/);
+  assert.match(route, /MONTH_CLOSE_CONFLICT/);
   assert.match(schema, /monthlyClosingHistory/);
   assert.match(migration, /CREATE TABLE `monthly_closings`/);
 });

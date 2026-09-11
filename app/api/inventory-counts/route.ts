@@ -64,8 +64,8 @@ async function warehouseAccess(d1: D1Database, user: AuthUser, warehouseId: stri
   return {
     warehouse,
     canView: await hasRolePermission(user, "inventory-counts", "view") && (isWarehouseManager(user) || warehouse.keeperUserId === user.id || Boolean(access?.canView)),
-    canRecord: await hasRolePermission(user, "inventory-counts", "record") && (isWarehouseManager(user) || warehouse.keeperUserId === user.id || Boolean(access?.canRecord) || Boolean(access?.canEdit)),
-    canApprove: await hasRolePermission(user, "inventory-counts", "approve") && (isWarehouseManager(user) || Boolean(access?.canApprove)),
+    canRecord: await hasRolePermission(user, "inventory-counts", "record") && (isWarehouseManager(user) || warehouse.keeperUserId === user.id || Boolean(access?.canView && access?.canRecord)),
+    canApprove: await hasRolePermission(user, "inventory-counts", "approve") && (isWarehouseManager(user) || Boolean(access?.canView && access?.canApprove)),
   };
 }
 
@@ -288,6 +288,7 @@ export async function POST(request: Request) {
     }
     return Response.json(await readData(d1, user), { status: 201 });
   } catch (error) {
+    if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات انبارگردانی برای نقش شما فعال نیست." }, { status: 403 });
     if (isStockTransactionConflict(error)) return Response.json({ error: "وضعیت سند یا موجودی مبنا هم‌زمان تغییر کرده است؛ فهرست را تازه کنید و در صورت نیاز سند را برای شمارش مجدد برگشت دهید." }, { status: 409 });
     const unauthorized = error instanceof Error && error.message === "AUTH_REQUIRED";

@@ -1,5 +1,6 @@
+import { warehouseActionScope } from "../../../db/warehouse-access";
 import { getD1 } from "../../../db";
-import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 
 const fields = `SELECT q.id, q.release_no as releaseNo, CASE WHEN q.source_type LIKE 'injection%' THEN 'injection' WHEN q.source_type LIKE 'packaging%' THEN 'packaging' ELSE 'production' END as sourceType, q.source_type as rawSourceType, q.source_record_id as sourceRecordId,
   q.target_warehouse_id as targetWarehouseId, q.item_name as itemName, q.unit, q.quantity, q.lot_number as lotNumber,
@@ -51,12 +52,15 @@ function jalaliToday() {
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
+    if (!(await Promise.all(["transfer", "qc-inspections", "forms", "module"].map(view => hasRolePermission(user, view, "view")))).some(Boolean)) return Response.json({ error: "مجوز مشاهده بچ‌های تولید و کیفیت را ندارید." }, { status: 403 });
     const d1 = await ensureSchema();
-    const result = await d1.prepare(`${fields} ORDER BY q.created_at DESC LIMIT 250`).all();
-    const canSeeAll = isProductionManager(user) || user.roleTitle.includes("QC") || user.roleTitle.includes("سرپرست انبارها");
-    const releases = canSeeAll ? result.results : (result.results as Array<{ targetKeeperUserId: string; createdByUserId: string }>).filter((row) => row.targetKeeperUserId === user.id || row.createdByUserId === user.id);
-    return Response.json({ releases });
+    const canSeeAll = isProductionManager(user) || await hasRolePermission(user, "qc-inspections", "view") || user.roleTitle.includes("سرپرست انبارها");
+    const result = await d1.prepare(`${fields} WHERE ? = 1 OR q.created_by_user_id = ? OR w.keeper_user_id = ? OR q.target_warehouse_id IN
+      (SELECT warehouse_id FROM warehouse_user_access WHERE user_id = ? AND can_view = 1)
+      ORDER BY q.created_at DESC LIMIT 250`).bind(Number(canSeeAll), user.id, user.id, user.id).all();
+    return Response.json({ releases: result.results });
   } catch (error) {
+    if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات کیفیت یا دریافت انبار برای نقش شما فعال نیست." }, { status: 403 });
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json({ error: error instanceof Error ? error.message : "دریافت بچ‌های کنترل کیفیت انجام نشد." }, { status: 500 });
   }
@@ -67,7 +71,7 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = String(payload.action ?? "");
-    await requireRolePermission(user, action === "receive" ? "transfer" : "qc-inspections", action === "receive" ? "record" : "approve");
+    await requireRolePermission(user, action === "receive" ? "transfer" : "qc-inspections", "approve");
     const id = String(payload.id ?? "");
     const comment = String(payload.comment ?? "").trim();
     const d1 = await ensureSchema();
@@ -77,13 +81,13 @@ export async function POST(request: Request) {
       const inspection = await d1.prepare("SELECT result FROM qc_inspections WHERE source_release_id = ? ORDER BY inspected_at DESC LIMIT 1").bind(id).first<{ result: string }>();
       if (!inspection) return Response.json({ error: "تأیید یا رد بچ فقط با تکمیل فرم کنترل کیفیت تخصصی انجام می‌شود." }, { status: 400 });
       if ((action === "approve") !== (inspection.result === "pass")) return Response.json({ error: "عملیات با نتیجه آخرین بازرسی تخصصی QC تطابق ندارد." }, { status: 400 });
-      if (!user.roleTitle.includes("QC")) return Response.json({ error: "تأیید یا رد این بچ فقط برای کاربران QC فعال است." }, { status: 403 });
+
       if (current.status !== "pending_qc") return Response.json({ error: "این بچ قبلاً توسط QC تعیین تکلیف شده است." }, { status: 400 });
       if (action === "reject" && !comment) return Response.json({ error: "علت رد QC را در توضیحات ثبت کنید." }, { status: 400 });
       await d1.prepare("UPDATE quality_releases SET status = ?, qc_by_user_id = ?, qc_by_name = ?, qc_comment = ?, qc_at = CURRENT_TIMESTAMP WHERE id = ?")
         .bind(action === "approve" ? "qc_approved" : "qc_rejected", user.id, user.displayName, comment, id).run();
     } else if (action === "receive") {
-      const canReceive = user.roleTitle.includes("سرپرست انبارها") || current.targetKeeperUserId === user.id;
+      const canReceive = await warehouseActionScope(d1, user, current.targetWarehouseId, "approve");
       if (!canReceive) return Response.json({ error: "ثبت دریافت فقط برای مسئول انبار مقصد فعال است." }, { status: 403 });
       if (current.status !== "qc_approved") return Response.json({ error: "فقط بچ تأییدشده توسط QC قابل ورود به انبار است." }, { status: 400 });
       const catalogs = await d1.prepare("SELECT id FROM inventory_catalog WHERE name = ? AND base_unit = ? AND is_active = 1 LIMIT 2").bind(current.itemName, current.unit).all<{ id: string }>();
@@ -120,6 +124,8 @@ export async function POST(request: Request) {
     const release = await d1.prepare(`${fields} WHERE q.id = ?`).bind(id).first();
     return Response.json({ release });
   } catch (error) {
+    if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
+    if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات کیفیت یا دریافت انبار برای نقش شما فعال نیست." }, { status: 403 });
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     if (error instanceof Error && /malformed JSON|QUALITY_RECEIVE_CONFLICT/i.test(error.message)) return Response.json({ error: "این بچ هم‌زمان تعیین تکلیف شده است؛ اطلاعات را تازه‌سازی کنید. دریافت دوباره ثبت نشد." }, { status: 409 });
     return Response.json({ error: error instanceof Error ? error.message : "ثبت عملیات کنترل کیفیت انجام نشد." }, { status: 500 });

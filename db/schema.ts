@@ -1,6 +1,18 @@
 import { sql } from "drizzle-orm";
 import { index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
+// Views and database period guards are maintained by migration 0051.
+export const productionCalendarMonths = sqliteTable("production_calendar_months", {
+  periodKey: text("period_key").primaryKey(),
+  gregorianStart: text("gregorian_start").notNull(),
+  gregorianEnd: text("gregorian_end").notNull(),
+});
+
+export const operationRevision = sqliteTable("operation_revision", {
+  id: integer("id").primaryKey(),
+  revision: integer("revision").notNull().default(0),
+});
+
 export const moduleRecords = sqliteTable("module_records", {
   id: text("id").primaryKey(),
   workDate: text("work_date").notNull(),
@@ -335,6 +347,13 @@ export const productionInspectionParameterResults = sqliteTable("production_insp
 }, (table) => [
   index("idx_production_parameter_inspection_order").on(table.inspectionId, table.sortOrder, table.createdAt),
 ]);
+
+export const workflowModuleOutputs = sqliteTable("workflow_module_outputs", {
+  workflowRecordId: text("workflow_record_id").primaryKey().references(() => workflowRecords.id, { onDelete: "restrict" }),
+  moduleRecordId: text("module_record_id").notNull().references(() => moduleRecords.id, { onDelete: "restrict" }),
+  quantity: integer("quantity").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [index("idx_workflow_module_outputs_module").on(table.moduleRecordId)]);
 
 export const assemblyConsumptions = sqliteTable("assembly_consumptions", {
   id: text("id").primaryKey(),

@@ -69,7 +69,7 @@ async function staplerInventoryStatements(d1: D1Database, params: {
   if (params.preview) {
     params.preview.output = stage.output || "ثبت عملیات و نفرـساعت";
     params.preview.outputQty = stage.qualityOnly ? 0 : params.healthyCount;
-    params.preview.destination = stage.qualityOnly ? "بدون خروجی انبار" : stage.id === "packaging" ? "محصول نهایی — در انتظار QC" : "انبار مونتاژ";
+    params.preview.destination = stage.qualityOnly ? "بدون خروجی انبار" : stage.id === "packaging" ? "آماده اعلام خروج؛ سپس QC نهایی" : "انبار مونتاژ";
     for (const input of stage.inputs.filter(row => row.kind === "reusable")) params.preview.inputs.push({ name: input.name, requiredQty: 0, availableQty: 0, shortage: 0, reusable: true });
   }
   if (stage.qualityOnly && !params.wasteRows.length) return [] as D1PreparedStatement[];
@@ -135,14 +135,9 @@ async function staplerInventoryStatements(d1: D1Database, params: {
 
   if (stage.qualityOnly) return statements;
   const outputLot = `STP-${params.workDate.replace(/\D/g, "")}-${params.recordId.slice(-6)}`;
-  if (stage.id === "packaging") {
-    if (!finished) throw new Error("انبار محصول نهایی فعال پیدا نشد.");
-    if (params.healthyCount > 0) statements.push(d1.prepare(`INSERT INTO quality_releases
-      (id, release_no, source_type, source_record_id, target_warehouse_id, item_name, unit, quantity, lot_number, created_by_user_id, created_by_name)
-      VALUES (?, ?, 'module_stapler_packaging', ?, ?, ?, 'عدد', ?, ?, ?, ?)`)
-      .bind(`QRL-${crypto.randomUUID().slice(0, 10).toUpperCase()}`, `QC-${Date.now().toString().slice(-8)}-${crypto.randomUUID().slice(0, 3).toUpperCase()}`, params.recordId, finished.id, STAPLER_PRODUCT.name, params.healthyCount, outputLot, params.userId, params.userName));
-    return statements;
-  }
+  // Finished module output is allocated by the production declaration. Its
+  // parts have already been consumed here; declaring output consumes no parts.
+  if (stage.id === "packaging") return statements;
 
   const outputCode = stageOutputCode(stage.output);
   const approved = STAPLER_WIP_ITEMS.find(([code]) => code === outputCode);
@@ -461,6 +456,7 @@ async function resetModuleRecords(suppliedKey: string | null) {
 
     return Response.json({ deletedCount: Number(before?.count ?? 0) });
   } catch (error) {
+    if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     return Response.json(
       { error: error instanceof Error ? error.message : "خطا در پاک‌سازی داده‌های آزمایشی" },
       { status: 500 },

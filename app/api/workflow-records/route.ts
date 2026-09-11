@@ -1,3 +1,4 @@
+import { isStaplerPilotProduct, staplerOutputSources, allocateStaplerOutput } from "../../lib/stapler-output.mjs";
 import { getD1 } from "../../../db";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { isProductionManager, requireRolePermission, requireSessionUser, roleAllowsWorkflow } from "../../../db/auth";
@@ -251,6 +252,8 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     await requireRolePermission(user, "forms", "view");
     const d1 = getRuntimeD1();
+    const url = new URL(request.url);
+    if (url.searchParams.get("action") === "module-output-sources") return Response.json({ sources: await staplerOutputSources(d1, url.searchParams.get("productName") || "", url.searchParams.get("workOrder") || "") });
     const [records, wasteRows, inspections, parameterResults, personnel, criteriaTemplates, criteriaItems] = await Promise.all([
       d1.prepare(`${selectFields} ORDER BY created_at DESC LIMIT 200`).all<Record<string, unknown>>(),
       d1.prepare(`SELECT id, workflow_record_id as workflowRecordId, sort_order as sortOrder,
@@ -334,6 +337,9 @@ export async function POST(request: Request) {
     }
 
     const formType = text("formType");
+    const staplerOutput = formType === "production" && isStaplerPilotProduct(text("productName"));
+    const sourceModuleId = text("sourceModuleId");
+    if (!staplerOutput && sourceModuleId) return Response.json({error:"منبع خروج ماژول فقط برای استپلر 60P تعریف شده است."},{status:400});
     if (!['production', 'injection', 'qc'].includes(formType) || (formType !== "injection" && !text("planId")) || !text("workDate")) {
       return Response.json({ error: "نوع فرم و تاریخ الزامی است؛ برنامه تولید برای مونتاژ و QC لازم است." }, { status: 400 });
     }
@@ -431,6 +437,12 @@ export async function POST(request: Request) {
     if (formType !== "production" && (wasteRows.length || inspections.length)) return Response.json({error:"بازرسی را از فرم تخصصی QC ثبت کنید."},{status:400});
 
 
+    if (staplerOutput) {
+      if (text("cleanroomRequestId")) return Response.json({error:"مصرف قطعات استپلر در ماژول ثبت شده است؛ خروج محصول دوباره درخواست قطعه را مصرف نمی‌کند."},{status:400});
+      const sources = await staplerOutputSources(d1, text("productName"), actualWorkOrderCode);
+      if (!sourceModuleId || !sources.some((row: { id: string; remainingQty: number }) => row.id === sourceModuleId && Number(row.remainingQty) >= totalCount)) return Response.json({error:"خروجی بسته‌بندی ماژول را با مانده کافی انتخاب کنید؛ منبع قبلاً خارج‌شده قابل ثبت دوباره نیست."},{status:409});
+    }
+
     type AssemblyRequestLine = { id: string; itemName: string; unit: string; requestedQty: number; perProductQty: number; deliveredQty: number; consumedQty: number };
     let cleanroomRequestId = "";
     let assemblyRequestLines: AssemblyRequestLine[] = [];
@@ -485,11 +497,12 @@ export async function POST(request: Request) {
     if (formType === "production") {
       const outputWarehouseId = text("outputWarehouseId");
       const outputItemName = text("outputItemName");
+      if (outputItemName !== text("productName")) return Response.json({ error: "محصول خروج باید همان محصول دستور تولید باشد." }, { status: 400 });
       outputLotNumber = text("outputLotNumber");
       if (!outputWarehouseId || !outputItemName || !outputLotNumber) {
         return Response.json({ error: "برای ثبت تولید، محصول تحویلی، Lot و انبار بسته‌بندی الزامی است." }, { status: 400 });
       }
-      outputWarehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE id = ? AND code = 'WH-PACK' AND is_active = 1").bind(outputWarehouseId).first<OutputWarehouse>();
+      outputWarehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE id = ? AND code = ? AND is_active = 1").bind(outputWarehouseId, staplerOutput ? 'WH-FP' : 'WH-PACK').first<OutputWarehouse>();
       if (!outputWarehouse) return Response.json({ error: "انبار بسته‌بندی فعال برای تحویل خروجی تولید پیدا نشد." }, { status: 400 });
     }
 
@@ -513,6 +526,7 @@ export async function POST(request: Request) {
       "", "", text("notes"), user.id, user.displayName,
     )];
     if (formType === "production") {
+      if (staplerOutput) statements.push(allocateStaplerOutput(d1, id, sourceModuleId, totalCount));
       statements.push(d1.prepare("INSERT INTO record_operation_details (record_id,record_type,details_json) VALUES (?,'production',?)").bind(id,JSON.stringify(productionDetails)));
       for (const line of assemblyRequestLines) {
         const consumptionQty = Math.round((totalCount * (Number(line.requestedQty) > 0 ? Number(line.requestedQty) / productionOrderTarget : Number(line.perProductQty))) * 1000) / 1000;
@@ -549,7 +563,7 @@ export async function POST(request: Request) {
         statements.push(d1.prepare(`INSERT INTO quality_releases (id, release_no, source_type, source_record_id, target_warehouse_id, item_name, unit, quantity, lot_number, created_by_user_id, created_by_name)
           VALUES (?, ?, ?, ?, ?, ?, 'عدد', ?, ?, ?, ?)`).bind(
           `QRL-${crypto.randomUUID().slice(0, 10).toUpperCase()}`, `QC-${String(Date.now()).slice(-8)}-${crypto.randomUUID().slice(0, 3).toUpperCase()}`,
-          formType, id, outputWarehouse.id, outputItemName, outputQuantity, outputLotNumber, user.id, user.displayName,
+          staplerOutput ? "packaging_stapler" : formType, id, outputWarehouse.id, outputItemName, outputQuantity, outputLotNumber, user.id, user.displayName,
         ));
       }
     }
@@ -600,6 +614,8 @@ export async function POST(request: Request) {
       : null;
     return Response.json({ record: created }, { status: 201 });
   } catch (error) {
+    if (error instanceof Error && /STAPLER_OUTPUT_CONFLICT|STAPLER_OUTPUT_IMMUTABLE/.test(error.message)) return Response.json({error:"مانده خروجی ماژول هم‌زمان تغییر کرده است؛ منبع را تازه‌سازی کنید. خروج یا مصرف دوباره ثبت نشد."},{status:409});
+    if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json({ error: error instanceof Error ? error.message : "خطا در ثبت فرم متصل" }, { status: 500 });
   }

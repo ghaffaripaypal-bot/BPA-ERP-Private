@@ -40,5 +40,6 @@ export async function POST(request: Request) {
     await d1.prepare("INSERT INTO form_corrections (id, source_type, source_id, reason, correction_data, created_by_user_id, created_by_name) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(`COR-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`, sourceType, sourceId, reason, correctionData, user.id, user.displayName).run();
     const rows = await d1.prepare("SELECT id, source_type as sourceType, source_id as sourceId, reason, correction_data as correctionData, created_by_name as createdByName, created_at as createdAt FROM form_corrections ORDER BY created_at DESC LIMIT 250").all();
     return Response.json({ corrections: rows.results }, { status: 201 });
-  } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "ثبت اصلاحیه انجام نشد." }, { status: 500 }); }
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 }); return Response.json({ error: error instanceof Error ? error.message : "ثبت اصلاحیه انجام نشد." }, { status: 500 }); }
 }

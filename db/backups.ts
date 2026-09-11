@@ -11,6 +11,8 @@ export type BackupSnapshot = {
 };
 
 const protectedTables = new Set([
+  "operation_revision",
+  "production_calendar_months",
   "factory_users",
   "app_sessions",
   "role_permissions",
@@ -45,7 +47,7 @@ export async function createBackupSnapshot(d1: D1Database, exportedBy: string): 
     console.error("BACKUP_TABLE_BATCH_FAILED", error);
     throw new Error("BACKUP_TABLE_BATCH_FAILED");
   }
-  return { system: "BPA ERP", format: "bpa-backup-v1", schemaVersion: 50, exportedAt: new Date().toISOString(), exportedBy, tables, data };
+  return { system: "BPA ERP", format: "bpa-backup-v1", schemaVersion: 52, exportedAt: new Date().toISOString(), exportedBy, tables, data };
 }
 
 export function backupRecordCount(snapshot: BackupSnapshot) {

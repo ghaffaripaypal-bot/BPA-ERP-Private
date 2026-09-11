@@ -143,6 +143,7 @@ export async function POST(request: Request) {
     } else return Response.json({ error: "عملیات عدم انطباق شناخته نشد." }, { status: 400 });
     return Response.json(await loadData(d1, user), { status: 201 });
   } catch (error) {
+    if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     const unauthorized = error instanceof Error && error.message === "AUTH_REQUIRED";
     return Response.json({ error: unauthorized ? "ابتدا وارد سامانه شوید." : error instanceof Error ? error.message : "ثبت اقدام عدم انطباق انجام نشد." }, { status: unauthorized ? 401 : 500 });
   }

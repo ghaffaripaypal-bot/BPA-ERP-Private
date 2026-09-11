@@ -1,0 +1,45 @@
+✔ stapler packaging records consume parts once and wait for a production declaration (445.0207ms)
+✔ module helpers use active Personnel Master snapshots, validate intervals and persist atomically (199.9506ms)
+✔ module history pagination returns all records without duplication across equal timestamps (183.0615ms)
+✔ QC GET never writes or recreates seed definitions (140.5492ms)
+QC_INSPECTIONS_POST_FAILED Error: این شناسه قبلاً برای درخواست دیگری استفاده شده است.
+QC_INSPECTIONS_POST_FAILED Error: test audit failure
+✔ QC definitions replay lost responses, reject key reuse and roll back mutations with their audit (159.5152ms)
+QC_INSPECTIONS_POST_FAILED Error: شماره سند مرجع، بازنگری و محل سند معتبر را وارد کنید.
+QC_INSPECTIONS_POST_FAILED Error: مشخصه‌ها، استاندارد پذیرش و حدود عددی را طبق سند مرجع تکمیل کنید.
+QC_INSPECTIONS_POST_FAILED Error: ROLE_PERMISSION_DENIED
+QC_INSPECTIONS_POST_FAILED Error: قالب رسمی یا دارای سابقه قابل ویرایش نیست؛ ابتدا نسخه جدید بسازید.
+QC_INSPECTIONS_POST_FAILED Error: قالب رسمی یا دارای سابقه قابل ویرایش نیست؛ ابتدا نسخه جدید بسازید.
+QC_INSPECTIONS_POST_FAILED Error: قالب رسمی یا دارای سابقه قابل ویرایش نیست؛ ابتدا نسخه جدید بسازید.
+QC_INSPECTIONS_POST_FAILED Error: قالب رسمی یا دارای سابقه قابل ویرایش نیست؛ ابتدا نسخه جدید بسازید.
+QC_INSPECTIONS_POST_FAILED Error: قالب رسمی یا دارای سابقه قابل ویرایش نیست؛ ابتدا نسخه جدید بسازید.
+QC_INSPECTIONS_POST_FAILED Error: قالب رسمی یا دارای سابقه قابل ویرایش نیست؛ ابتدا نسخه جدید بسازید.
+QC_INSPECTIONS_POST_FAILED Error: قالب رسمی یا دارای سابقه قابل ویرایش نیست؛ ابتدا نسخه جدید بسازید.
+✔ QC official and used definitions are immutable; cloning creates a draft and approval needs permission and source (162.1024ms)
+✔ LOT traces over 100 linked module records without exceeding D1 bind limits or losing evidence (228.9169ms)
+QC_INSPECTIONS_POST_FAILED Error: محصول فعال را از فهرست انتخاب کنید.
+QC_INSPECTIONS_POST_FAILED Error: قالب رسمی یا دارای سابقه قابل ویرایش نیست؛ ابتدا نسخه جدید بسازید.
+QC_INSPECTIONS_POST_FAILED Error: ROLE_PERMISSION_DENIED
+✔ QC draft mapping uses authoritative product identity and cannot promote or remap official templates (143.5464ms)
+✔ module API saves and reloads independent waste/previous returns without changing old records (158.022ms)
+✔ module API rejects foreign product/current-module returns and invalid rows, preserving count rules (163.2109ms)
+✔ cleanroom API restricts requested BOM parts to the selected product and persists product context (127.5533ms)
+✔ LOT API includes inventory-only LOT evidence and follows existing role permission (128.5446ms)
+QC_INSPECTIONS_POST_FAILED Error: test failure
+QC_INSPECTIONS_GET_FAILED Error: ROLE_PERMISSION_DENIED
+✔ QC API needs exact product identity and persists a verified module-record reference (203.3312ms)
+✔ Stapler module consumption is atomic, idempotent and rejects raced stock (245.002ms)
+✔ QC recognizes packaging releases sourced by module records as final inspection (192.3585ms)
+✔ cleanroom requests have no quantity or reservation; keeper delivery owns stock, trace and completion atomically (169.6159ms)
+✔ unquantified BOM request consumption uses BOM per-product quantity rather than zero requested quantity (183.9494ms)
+✔ cleanroom action notifications recover pending work read-only and retain read status for authorized keeper (169.0619ms)
+✔ new Stapler QC operation persists counts without manufacturing inventory (173.9528ms)
+✔ needle operation requires a valid type and saves it with the same atomic inventory transaction (171.862ms)
+ℹ tests 20
+ℹ suites 0
+ℹ pass 20
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4108.3029

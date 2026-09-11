@@ -30,7 +30,6 @@ async function finalWarehouseAccess(d1: D1Database, user: AuthUser) {
   const roleView = await hasRolePermission(user, "sterile-dispatch", "view");
   const roleRecord = await hasRolePermission(user, "sterile-dispatch", "record");
   if (!roleView) return { warehouse: null, canView: false, canCreate: false };
-  if (user.id === "usr-yazdan" || user.username === "yazdan") return { warehouse: null, canView: false, canCreate: false };
   const warehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE code = 'WH-FIN' AND is_active = 1 LIMIT 1")
     .first<{ id: string; keeperUserId: string; keeperName: string }>();
   if (!warehouse) return { warehouse: null, canView: false, canCreate: false };
@@ -40,7 +39,7 @@ async function finalWarehouseAccess(d1: D1Database, user: AuthUser) {
   return {
     warehouse,
     canView: warehouse.keeperUserId === user.id || Boolean(access?.canView),
-    canCreate: roleRecord && (warehouse.keeperUserId === user.id || Boolean(access?.canRecord) || Boolean(access?.canEdit)),
+    canCreate: roleRecord && (warehouse.keeperUserId === user.id || Boolean(access?.canView && access?.canRecord)),
   };
 }
 
@@ -122,6 +121,7 @@ export async function POST(request: Request) {
     ]);
     return Response.json({ ...(await loadData(d1, access.warehouse.id)), permissions: { canCreate: access.canCreate } }, { status: 201 });
   } catch (error) {
+    if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     if (isStockTransactionConflict(error)) return Response.json({ error: "موجودی هم‌زمان تغییر کرده است؛ فهرست را تازه کنید و مقدار خروج را بررسی کنید." }, { status: 409 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز ثبت خروج استریل برای نقش شما فعال نیست." }, { status: 403 });
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;

@@ -7,5 +7,6 @@
 - ترتیب اصلاحات: [نقشه انتشار](audits/2026-09-11/release-plan.md)
 - اجرای مرحله اول: [۰.۲۰.۰-rc.1](releases/0.20.0-rc.1/progress.md)
 - ادامه اجرا: [۰.۲۰.۰-rc.2](releases/0.20.0-rc.2/progress.md)
+- مجوز، دوره و منبع خروج استپلر: [۰.۲۰.۰-rc.3](releases/0.20.0-rc.3/progress.md)
 
 مرجع وابستگی‌ها pnpm-lock.yaml و نسخه pnpm درج‌شده در package.json است. package-lock سابق صرفاً برای سابقه در legacy نگهداری شده و مبنای نصب نیست. مسیر کاری فعلی BPA ERP Main است؛ پوشه BPA ERP قدیمی، نسخه انتشار جاری را نمایندگی نمی‌کند.

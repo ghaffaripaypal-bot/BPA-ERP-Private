@@ -218,9 +218,12 @@ export async function GET(request: Request) {
     }
     const data = await readData(d1, user);
     const ownAccess = await accessFor(d1, user);
-    const canMove = await hasRolePermission(user, "warehouse", "record") && (isWarehouseManager(user) || data.warehouses.some((warehouse) => warehouse.keeperUserId === user.id) || ownAccess.some((access) => Number(access.canRecord) || Number(access.canEdit)));
+    const roleRecord = await hasRolePermission(user, "warehouse", "record");
+    const recordWarehouseIds = data.warehouses.filter((warehouse) => roleRecord && (isWarehouseManager(user) || warehouse.keeperUserId === user.id || ownAccess.some((access) => access.warehouseId === warehouse.id && Number(access.canView) && Number(access.canRecord)))).map((warehouse) => warehouse.id);
+    const canMove = recordWarehouseIds.length > 0;
     const canManage = isWarehouseManager(user) && await hasRolePermission(user, "warehouse", "edit");
-    return Response.json({ ...data, permissions: { canManage, canMove, access: ownAccess } });
+    const canCreate = isWarehouseManager(user) && roleRecord;
+    return Response.json({ ...data, permissions: { canManage, canCreate, canImport: canCreate, canMove, recordWarehouseIds, access: ownAccess } });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json({ error: error instanceof Error ? error.message : "دریافت اطلاعات انبار انجام نشد." }, { status: 500 });
@@ -354,7 +357,7 @@ export async function POST(request: Request) {
       if (!warehouse) return Response.json({ error: "انبار فعال پیدا نشد." }, { status: 404 });
       const ownAccess = await accessFor(d1, user);
       const access = ownAccess.find((item) => item.warehouseId === warehouseId);
-      if (!isWarehouseManager(user) && warehouse.keeperUserId !== user.id && !Number(access?.canRecord) && !Number(access?.canEdit)) return Response.json({ error: "برای ثبت گردش در این انبار دسترسی ندارید." }, { status: 403 });
+      if (!isWarehouseManager(user) && warehouse.keeperUserId !== user.id && !(Number(access?.canView) && Number(access?.canRecord))) return Response.json({ error: "برای ثبت گردش در این انبار دسترسی ندارید." }, { status: 403 });
       let lot = text(payload, "lotNumber");
       const requestedCatalog = requestedCatalogItemId ? await d1.prepare("SELECT id, name, category, base_unit as baseUnit FROM inventory_catalog WHERE id = ? AND is_active = 1").bind(requestedCatalogItemId).first<{ id: string; name: string; category: string; baseUnit: string }>() : null;
       if (requestedCatalog) { itemName = requestedCatalog.name; unit = requestedCatalog.baseUnit; }
@@ -462,6 +465,7 @@ export async function POST(request: Request) {
 
     return Response.json({ error: "عملیات انبار شناخته نشد." }, { status: 400 });
   } catch (error) {
+    if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات انبار برای نقش شما فعال نیست." }, { status: 403 });
     if (isStockTransactionConflict(error)) return Response.json({ error: "موجودی آزاد یا رزرو انبار هم‌زمان تغییر کرده است؛ اطلاعات را تازه کنید." }, { status: 409 });
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });

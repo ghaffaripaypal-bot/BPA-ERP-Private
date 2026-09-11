@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import ts from 'typescript';
 import { parseIntegerInput } from '../app/lib/integer-input.mjs';
+import { productionPeriod, periodHasEnded } from '../app/lib/production-period.mjs';
 
 const root = new URL('../', import.meta.url);
 const moduleUrl = text => 'data:text/javascript;base64,' + Buffer.from(text).toString('base64');
@@ -19,7 +20,7 @@ const adapter = {
     };
   },
   async batch(statements) {
-    if (beforeBatch && statements.some(s => /CONFLICT/.test(s.sql))) { const hook = beforeBatch; beforeBatch = null; await hook(); }
+    if (beforeBatch && statements.some(s => /CONFLICT|INSERT INTO workflow_module_outputs/.test(s.sql))) { const hook = beforeBatch; beforeBatch = null; await hook(); }
     db.exec('BEGIN');
     try { const results = []; for (const statement of statements) results.push(await statement.run()); db.exec('COMMIT'); return results; }
     catch (error) { db.exec('ROLLBACK'); throw error; }
@@ -31,9 +32,10 @@ async function route(name) {
   const auth = moduleUrl(`export const requireSessionUser = async () => globalThis.__releaseTest.user;
     export const hasRolePermission = async (user,view,action='view') => !globalThis.__releaseTest.denied.has(view+':'+action);
     export const requireRolePermission = async (user,view,action='view') => {if(!await hasRolePermission(user,view,action))throw new Error('ROLE_PERMISSION_DENIED');};
-    export const isProductionPlanner = () => true; export const canViewProductionData = () => true;
+    export const isProductionPlanner = () => true; export const canViewProductionData = () => true; export const roleAllowsWorkflow = () => true;
     export const isProductionManager = () => globalThis.__releaseTest.manager;`);
-  source = source.replaceAll('"../../../db"', JSON.stringify(moduleUrl('export const getD1 = () => globalThis.__releaseTest.adapter;')))
+  const warehouseAccess = moduleUrl(ts.transpileModule(readFileSync(new URL('db/warehouse-access.ts', root),'utf8').replace('"./auth"',JSON.stringify(auth)), { compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022} }).outputText);
+  source = source.replaceAll('"../../../db/warehouse-access"', JSON.stringify(warehouseAccess)).replaceAll('"../../../db"', JSON.stringify(moduleUrl('export const getD1 = () => globalThis.__releaseTest.adapter;')))
     .replaceAll('"../../../db/runtime-schema"', JSON.stringify(moduleUrl('export const getRuntimeD1 = () => globalThis.__releaseTest.adapter;')))
     .replaceAll('"../../../db/auth"', JSON.stringify(auth))
     .replaceAll('"../../../db/audit"', JSON.stringify(moduleUrl('export const writeAudit = async () => {};')));
@@ -69,13 +71,54 @@ test('warehouse and count permission responses disable actions for view-only man
   const count=await(await(await route('inventory-counts')).GET(new Request('http://localhost/api/test'))).json();
   assert.equal(count.permissions.canManage,false);assert.deepEqual(count.permissions.recordWarehouseIds,[]);assert.deepEqual(count.permissions.approveWarehouseIds,[]);
 });
+
+test('warehouse create and edit capabilities are independent, including API enforcement',async()=>{
+  setup(); stock(); const api=await route('warehouses');
+  globalThis.__releaseTest.denied.add('warehouse:record');
+  let data=await(await api.GET(new Request('http://localhost/api/test'))).json();
+  assert.equal(data.permissions.canManage,true);assert.equal(data.permissions.canCreate,false);assert.equal(data.permissions.canImport,false);
+  assert.equal((await post(api,{action:'create-catalog-item',code:'TEST-X',name:'تست'})).status,403);
+  globalThis.__releaseTest.denied.clear();globalThis.__releaseTest.denied.add('warehouse:edit');
+  data=await(await api.GET(new Request('http://localhost/api/test'))).json();
+  assert.equal(data.permissions.canManage,false);assert.equal(data.permissions.canCreate,true);
+  assert.equal((await post(api,{action:'set-reorder',itemId:'TEST-STOCK',minQty:4})).status,403);
+});
+
+test('a custom warehouse role can record only in the explicitly granted warehouse',async()=>{
+  setup();stock();globalThis.__releaseTest.manager=false;user.roleTitle='نقش سفارشی آزمون';
+  db.exec(`INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view,can_record,can_edit) VALUES('A-TEST','TEST-RAW','RELEASE-TEST',1,1,0),('A-OTHER','TEST-DST','RELEASE-TEST',1,0,1)`);
+  const api=await route('warehouses');const data=await(await api.GET(new Request('http://localhost/api/test'))).json();
+  assert.deepEqual(data.permissions.recordWarehouseIds,['TEST-RAW']);
+  const payload={action:'record-movement',warehouseId:'TEST-RAW',itemId:'TEST-STOCK',quantity:1,movementType:'out',movementDate:'1405/06/20'};
+  assert.equal((await post(api,payload)).status,201);
+  assert.equal((await post(api,{...payload,warehouseId:'TEST-DST'})).status,403);
+  db.exec("UPDATE warehouse_user_access SET can_view=0 WHERE id='A-TEST'");
+  assert.equal((await post(api,payload)).status,403);
+});
+
+test('custom packaging and month-closing grants do not depend on job-title spelling',async()=>{
+  const api=await packagingFixture();globalThis.__releaseTest.manager=false;user.roleTitle='نقش سفارشی آزمون';
+  assert.equal((await api.GET(new Request('http://localhost/api/test'))).status,200);
+  const r=await post(api,{sourceReleaseId:'Q-PACK',packagingDate:'1405/06/20',finalLot:'CUSTOM-LOT',packedQty:2,consumptions:[{bomLineId:'BL-1',inventoryItemId:'TEST-PACK',quantity:2},{bomLineId:'BL-2',inventoryItemId:'TEST-PACK',quantity:2}]});
+  assert.equal(r.status,201,await r.text());
+  const monthly=await route('monthly-closing');const data=await(await monthly.GET(new Request('http://localhost/api/test'))).json();assert.equal(data.permissions.canClose,true);
+  globalThis.__releaseTest.denied.add('monthly-closing:approve');
+  assert.equal((await post(monthly,{action:'close',planMonth:'مرداد 1405'})).status,403);
+});
+
+test('view-only transfer UI capabilities and received quality batches fail closed',async()=>{
+  setup();stock();for(const action of ['record','approve'])globalThis.__releaseTest.denied.add(`transfer:${action}`);
+  const api=await route('warehouse-transfers');const data=await(await api.GET(new Request('http://localhost/api/test'))).json();
+  assert.deepEqual(data.permissions,{recordWarehouseIds:[],approveWarehouseIds:[],canQc:false});
+  const quality=await route('quality-releases');assert.equal((await post(quality,{action:'receive',id:'MISSING'})).status,403);
+});
 test('transfer scope applies before row limit and is preserved in mutation responses',async()=>{
   setup();stock();const api=await route('warehouse-transfers');await api.GET(new Request('http://localhost/api/test'));
   db.exec("INSERT INTO warehouses(id,code,name,warehouse_type) VALUES('OTHER','OTHER','غیرمجاز','raw');UPDATE warehouses SET keeper_user_id='RELEASE-TEST' WHERE id='TEST-RAW'");
   const insert=db.prepare(`INSERT INTO warehouse_transfers(id,transfer_no,source_warehouse_id,target_warehouse_id,item_id,item_name,unit,quantity,requested_by_user_id,requested_by_name,requested_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`);
   insert.run('VISIBLE','VISIBLE','TEST-RAW','TEST-DST','TEST-STOCK','آزمایشی','کیلوگرم',1,user.id,user.displayName,'1400/01/01');
   for(let i=0;i<205;i++)insert.run(`OTHER-${i}`,`OTHER-${i}`,'OTHER','OTHER','OTHER','غیرمجاز','عدد',1,'OTHER','OTHER','1405/06/20');
-  globalThis.__releaseTest.manager=false;user.roleTitle='انباردار';
+  globalThis.__releaseTest.manager=false;user.roleTitle='انباردار';globalThis.__releaseTest.denied.add('qc-inspections:view');
   const list=await(await api.GET(new Request('http://localhost/api/test'))).json();assert.deepEqual(list.transfers.map(row=>row.id),['VISIBLE']);
   const response=await post(api,{action:'create',sourceWarehouseId:'TEST-RAW',targetWarehouseId:'TEST-DST',itemId:'TEST-STOCK',quantity:1,movementDate:'1405/06/20'});
   const result=await response.json();assert.equal(response.status,200,JSON.stringify(result));assert.equal(result.transfers.length,2);assert.ok(result.transfers.every(row=>row.sourceWarehouseId==='TEST-RAW'));
@@ -172,6 +215,127 @@ test('integer entry accepts both Persian digit sets without changing decimal mea
   for (const value of ['۱۲۳', '١٢٣', '123', '۱٬۲۳۴', '1,234']) assert.equal(parseIntegerInput(value).valid, true);
   for (const value of ['1.5', '۱٫۵', '12a3', '-4', '1,2', '۹۰۰۷۱۹۹۲۵۴۷۴۰۹۹۲']) assert.equal(parseIntegerInput(value).valid, false, value);
   assert.equal(parseIntegerInput('١٢٣').value, 123); assert.equal(parseIntegerInput('').empty, true);
+});
+
+function monthlyFixture() {
+  setup();stock();
+  db.exec(`INSERT INTO production_plans(id,plan_code,plan_month,product_name,target_count,start_date,due_date,status,created_by_user_id,created_by_name)
+    VALUES('MONTH-PLAN','MONTH-PLAN','مرداد 1405','محصول آزمون',10,'1405/05/01','1405/05/31','draft','RELEASE-TEST','آزمون'),
+    ('MONTH-OLD','MONTH-OLD','مرداد 1405','محصول دیگر',0,'1405/05/01','1405/05/31','closed','RELEASE-TEST','آزمون');
+    INSERT INTO module_records(id,work_date,operator_name,module_name,product_name,work_order,total_count,healthy_count,start_time,end_time,actual_minutes)
+    VALUES('MOD-MONTH','1405/05/12','آزمون','بسته بندی','محصول آزمون','',10,10,'07:00','08:00',60);
+    INSERT INTO assembly_consumptions(id,workflow_record_id,production_order_id,cleanroom_request_id,request_line_id,item_name,unit,quantity,created_by_user_id,created_by_name)
+    VALUES('ASC-MONTH','MOD-MONTH','','','','قطعه آزمون','عدد',12,'RELEASE-TEST','آزمون');`);
+  return route('monthly-closing');
+}
+
+test('month report includes module consumption once by work date even without an order',async()=>{
+  const api=await monthlyFixture();const data=await(await api.GET(new Request('http://localhost/api/test?month='+encodeURIComponent('مرداد 1405')))).json();
+  assert.equal(data.report.materials.length,1);assert.equal(data.report.materials[0].quantity,12);assert.equal(data.report.materials[0].source,'مونتاژ');
+  assert.equal(data.report.blockers.unresolvedSources,0);
+  const next=await(await api.GET(new Request('http://localhost/api/test?month='+encodeURIComponent('شهریور 1405')))).json();assert.equal(next.report.materials.length,0);
+});
+
+test('module packaging pending QC or awaiting receipt prevents month closing',async()=>{
+  const api=await monthlyFixture();db.exec(`INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,unit,quantity,status,created_by_user_id,created_by_name)
+    VALUES('MONTH-QC','MONTH-QC','module_stapler_packaging','MOD-MONTH','TEST-DST','محصول آزمون','عدد',10,'pending_qc','RELEASE-TEST','آزمون')`);
+  for(const status of ['pending_qc','qc_approved']){
+    db.prepare('UPDATE quality_releases SET status=? WHERE id=?').run(status,'MONTH-QC');
+    const response=await post(api,{action:'close',planMonth:'مرداد 1405',varianceNotes:'آزمون'});assert.equal(response.status,400,await response.text());
+  }
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM monthly_closings').get().n,0);
+});
+
+test('closed month rejects backdated stock and child edits; reopen preserves every plan status',async()=>{
+  const api=await monthlyFixture();const before=db.prepare('SELECT id,status FROM production_plans ORDER BY id').all();
+  const close=await post(api,{action:'close',planMonth:'مرداد 1405',varianceNotes:'آزمون اختلاف'});assert.equal(close.status,201,await close.text());
+  assert.deepEqual(db.prepare('SELECT id,status FROM production_plans ORDER BY id').all(),before);
+  assert.throws(()=>db.exec("UPDATE module_records SET healthy_count=9 WHERE id='MOD-MONTH'"),/PERIOD_CLOSED/);
+  assert.throws(()=>db.exec("UPDATE assembly_consumptions SET quantity=13 WHERE id='ASC-MONTH'"),/PERIOD_CLOSED/);
+  const warehouse=await route('warehouses');
+  for(const movementDate of ['1405/05/13','۱۴۰۵/۰۵/۱۳','١٤٠٥/٠٥/١٣','2026-08-04']){
+    const r=await post(warehouse,{action:'record-movement',warehouseId:'TEST-RAW',itemId:'TEST-STOCK',quantity:1,movementType:'out',movementDate});assert.equal(r.status,409,await r.text());
+  }
+  assert.equal(db.prepare("SELECT current_qty n FROM inventory_items WHERE id='TEST-STOCK'").get().n,100);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+  const reopen=await post(api,{action:'reopen',planMonth:'مرداد 1405',reason:'اصلاح آزمایشی'});assert.equal(reopen.status,201,await reopen.text());
+  assert.deepEqual(db.prepare('SELECT id,status FROM production_plans ORDER BY id').all(),before);
+  db.exec("UPDATE module_records SET healthy_count=9 WHERE id='MOD-MONTH'");
+});
+
+test('month close detects an operational write between report calculation and commit',async()=>{
+  const api=await monthlyFixture();beforeBatch=()=>db.exec("UPDATE module_records SET healthy_count=8 WHERE id='MOD-MONTH'");
+  const r=await post(api,{action:'close',planMonth:'مرداد 1405',varianceNotes:'آزمون'});assert.equal(r.status,409,await r.text());
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM monthly_closings').get().n,0);
+});
+
+test('an old closed snapshot protects Jalali edits without inventing historic plan states',async()=>{
+  const api=await monthlyFixture();db.exec(`INSERT INTO monthly_closings(id,close_no,plan_month,status,snapshot_json,closed_by_user_id,closed_by_name) VALUES('LEGACY-CLOSE','LEGACY-CLOSE','مرداد ۱۴۰۵','closed','{}','RELEASE-TEST','آزمون')`);
+  assert.throws(()=>db.exec("DELETE FROM module_records WHERE id='MOD-MONTH'"),/PERIOD_CLOSED/);
+  const old=await(await api.GET(new Request('http://test.invalid?month='+encodeURIComponent('مرداد 1405')))).json();
+  assert.equal(old.report,null);assert.match(old.reportError,/جایگزین/);assert.deepEqual(old.months,['مرداد 1405']);
+  assert.throws(()=>db.exec("UPDATE module_records SET work_date='2026-08-04' WHERE id='MOD-MONTH'"),/PERIOD_CLOSED/);
+  const r=await post(api,{action:'reopen',planMonth:'مرداد ۱۴۰۵',reason:'بررسی سابقه'});assert.equal(r.status,201,await r.text());
+  assert.equal(db.prepare("SELECT status FROM production_plans WHERE id='MONTH-OLD'").get().status,'closed');
+});
+
+test('monthly selector includes unplanned operational months in both date calendars',async()=>{
+  const api=await monthlyFixture();db.exec("DELETE FROM production_plans; UPDATE module_records SET work_date='2026-09-11' WHERE id='MOD-MONTH'");
+  const data=await(await api.GET(new Request('http://test.invalid'))).json();
+  assert.deepEqual(data.months,['شهریور 1405']);assert.equal(data.report.materials[0].quantity,12);
+});
+
+test('month closes only after its final day ends, including leap Esfand and Tehran midnight',()=>{
+  const p=productionPeriod('اسفند ۱۴۰۳');assert.equal(p.gregorianEnd,'2025/03/21');
+  assert.equal(periodHasEnded(p,new Date('2025-03-20T20:29:59Z')),false);
+  assert.equal(periodHasEnded(p,new Date('2025-03-20T20:30:00Z')),true);
+});
+
+async function staplerOutputFixture() {
+  setup();stock();
+  db.exec(`UPDATE warehouses SET code='WH-FP' WHERE id='TEST-DST';
+    INSERT INTO products(id,code,name,family,variant) VALUES('STP-TEST','STP-TEST','استپلر 60P','استپلر','60P');
+    INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('STP-BOM','STP-TEST',1,'active');
+    INSERT INTO work_shifts(id,code,name,start_time,end_time,is_active) VALUES('STP-SHIFT','STP-SHIFT','آزمون','07:00','17:00',1);
+    INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,status,created_by_user_id,created_by_name)
+    VALUES('STP-ORDER','STP-ORDER','STP-PLAN','STP-PLAN','استپلر 60P','STP-BOM',1,'1405/06/20',1000,'آزمون','released','RELEASE-TEST','آزمون');
+    INSERT INTO module_records(id,work_date,operator_name,module_name,product_name,work_order,total_count,healthy_count,start_time,end_time,actual_minutes)
+    VALUES('STP-MODULE','1405/06/20','آزمون','بسته بندی','استپلر 60P','STP-ORDER',100,100,'07:00','08:00',60);`);
+  const payload={counter:'TEST-COUNT',productSize:'60P',productionConditions:'TEST ONLY',exitDate:'1405/06/20',outputWarehouseId:'TEST-DST',outputItemName:'استپلر 60P',outputLotNumber:'STP-LOT',shift:'STP-SHIFT',formType:'production',planId:'STP-PLAN',productionOrderId:'STP-ORDER',workDate:'1405/06/20',productName:'استپلر 60P',bomRevisionId:'STP-BOM',bomRevisionNo:1,sourceModuleId:'STP-MODULE',totalCount:100,acceptedCount:100,repairedCount:0,scrapCount:0,rejectedCount:0};
+  return {api:await route('workflow-records'),payload};
+}
+
+test('stapler source output becomes one final QC batch without another parts consumption',async()=>{
+  const {api,payload}=await staplerOutputFixture();
+  const response=await post(api,payload);assert.equal(response.status,201,await response.text());
+  assert.equal((await post(api,payload)).status,409);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_module_outputs').get().n,1);
+  assert.deepEqual({...db.prepare('SELECT source_type,target_warehouse_id,quantity FROM quality_releases').get()},{source_type:'packaging_stapler',target_warehouse_id:'TEST-DST',quantity:100});
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM assembly_consumptions').get().n,0);assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+});
+
+test('partial stapler declarations share a guarded source balance under concurrency',async()=>{
+  const {api,payload}=await staplerOutputFixture();
+  // The request wins while the other request is assembling its transaction.
+  beforeBatch=async()=>{const win=await post(api,{...payload,totalCount:60,acceptedCount:60});assert.equal(win.status,201,await win.text());};
+  // Allocation is guarded by a trigger, so the adapter hooks on its statement as well.
+  const response=await post(api,{...payload,totalCount:60,acceptedCount:60});assert.equal(response.status,409,await response.text());
+  assert.equal(db.prepare('SELECT SUM(quantity) n FROM quality_releases').get().n,60);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_records').get().n,1);
+  const remainder=await post(api,{...payload,totalCount:40,acceptedCount:40});assert.equal(remainder.status,201,await remainder.text());
+  assert.equal(db.prepare('SELECT SUM(quantity) n FROM quality_releases').get().n,100);
+});
+
+test('legacy module QC quantities and wrong source/order prevent another stapler declaration',async()=>{
+  const {api,payload}=await staplerOutputFixture();
+  assert.equal((await post(api,{...payload,sourceModuleId:''})).status,409);
+  assert.equal((await post(api,{...payload,cleanroomRequestId:'DO-NOT-CONSUME'})).status,400);
+  db.exec("UPDATE module_records SET work_order='OTHER-ORDER' WHERE id='STP-MODULE'");
+  assert.equal((await post(api,payload)).status,409);
+  db.exec("UPDATE module_records SET work_order='STP-ORDER' WHERE id='STP-MODULE'");
+  db.exec(`INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,quantity,created_by_user_id,created_by_name)
+    VALUES('STP-LEGACY','STP-LEGACY','module_stapler_packaging','STP-MODULE','TEST-DST','استپلر 60P',100,'RELEASE-TEST','آزمون')`);
+  assert.equal((await post(api,payload)).status,409);assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_records').get().n,0);
 });
 test('injection delivery retry changes stock and movement once', async () => {
   const api = await injection();

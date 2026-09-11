@@ -1,4 +1,6 @@
 "use client";
+import { isStaplerPilotProduct } from "./lib/stapler-output.mjs";
+import { productionPeriod, periodHasEnded, sameProductionMonth } from "./lib/production-period.mjs";
 import { containDialogFocus } from "./lib/dialog-focus.mjs";
 import { cleanroomMatches, validDelivery } from "./lib/cleanroom-matching.mjs";
 import { PersonnelPicker } from "./sections/PersonnelPicker";
@@ -54,7 +56,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.20.0-rc.2"
+const APP_VERSION = "0.20.0-rc.3"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -966,7 +968,11 @@ type InventoryCardex = {
     }
   >;
 };
+type TransferPermissions = { recordWarehouseIds: string[]; approveWarehouseIds: string[]; canQc: boolean };
 type WarehousePermissions = {
+  canCreate?: boolean;
+  canImport?: boolean;
+  recordWarehouseIds?: string[];
   canManage: boolean;
   canMove: boolean;
   access?: WarehouseAccess[];
@@ -1217,7 +1223,7 @@ type WarehouseTransfer = {
 type QualityRelease = {
   id: string;
   releaseNo: string;
-  sourceType: "injection" | "production" | "packaging" | "module_stapler_packaging";
+  sourceType: "injection" | "production" | "packaging" | "module_stapler_packaging" | "packaging_stapler";
   sourceRecordId: string;
   targetWarehouseId: string;
   targetWarehouseName: string;
@@ -1382,7 +1388,7 @@ type MonthlyReport = {
     finalReceived: number;
     scrap: number;
   };
-  blockers: { pendingQc: number; openNcr: number; openCleanroom: number };
+  blockers: { pendingQc: number; openNcr: number; openCleanroom: number; openInjection?: number; unresolvedSources?: number; pendingOutput?: number };
   warnings: { lowStock: number; openPurchases: number };
   readyToClose: boolean;
 };
@@ -3020,18 +3026,7 @@ function formatJalaliDateTime(value: string) {
   }).format(date);
 }
 
-function jalaliMonthHasEnded(planMonth: string) {
-  const [monthName = "", rawYear = ""] = planMonth.trim().split(/\s+/);
-  const month = jalaliMonths.indexOf(monthName) + 1;
-  const year = Number(
-    rawYear.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit))),
-  );
-  if (!month || !year) return false;
-  const today = jalaliParts(new Date());
-  if (today.year !== year) return today.year > year;
-  if (today.month !== month) return today.month > month;
-  return today.day >= (month <= 6 ? 31 : month <= 11 ? 30 : 29);
-}
+function jalaliMonthHasEnded(planMonth: string) { try { return periodHasEnded(productionPeriod(planMonth)); } catch { return false; } }
 
 function findGregorianDate(year: number, month: number, day: number) {
   const key = `${year}/${month}/${day}`;
@@ -6883,7 +6878,6 @@ function PackagingView({
       Number(item.currentQty) > 0,
   );
   const canCreate =
-    currentUser.roleTitle.includes("بسته‌بندی") &&
     userCan(currentUser, "packaging", "record");
   const authenticityBatch = batches.find(
     (batch) => batch.id === authenticityBatchId,
@@ -9417,6 +9411,21 @@ export function FormsView({
     productionOrders.find(
       (order) => order.id === selectedOrderId && order.status === "released",
     ) || productionOrders.find((order) => order.status === "released");
+  const staplerOutput = formType === "production" && isStaplerPilotProduct(selectedOrder?.productName || "");
+  const [sourceModuleId, setSourceModuleId] = useState("");
+  const [outputSources, setOutputSources] = useState<Array<{id:string;workDate:string;remainingQty:number}>>([]);
+  const [sourceLoading, setSourceLoading] = useState(false);
+  const [sourceError, setSourceError] = useState("");
+  const [sourceRefresh, setSourceRefresh] = useState(0);
+  useEffect(() => {
+    let cancelled=false;setSourceModuleId("");setOutputSources([]);setSourceError("");
+    if (!staplerOutput) { setSourceLoading(false); return; }
+    setSourceLoading(true);
+    const params = new URLSearchParams({action:"module-output-sources",productName:selectedOrder?.productName || "",workOrder:selectedOrder?.orderCode || ""});
+    fetch(`/api/workflow-records?${params}`,{cache:"no-store"}).then(async response=>{const data=await response.json();if(!response.ok)throw Error(data.error || "دریافت خروجی ماژول انجام نشد.");if(!cancelled)setOutputSources(data.sources || []);}).catch(error=>{if(!cancelled)setSourceError(error.message);}).finally(()=>{if(!cancelled)setSourceLoading(false);});
+    return ()=>{cancelled=true;};
+  },[staplerOutput,selectedOrder?.id,selectedOrder?.productName,selectedOrder?.orderCode,sourceRefresh]);
+  const selectedOutputSource=outputSources.find(row=>row.id===sourceModuleId);
   const eligibleCleanroomRequests = cleanroomRequests.filter(
     (request) =>
       request.productionOrderId === selectedOrder?.id &&
@@ -9490,7 +9499,7 @@ export function FormsView({
     ],
   );
   const packingWarehouse = warehouses.find(
-    (warehouse) => warehouse.code === "WH-PACK" && warehouse.isActive,
+    (warehouse) => warehouse.code === (staplerOutput ? "WH-FP" : "WH-PACK") && warehouse.isActive,
   );
   const usableInjectionRequests = injectionMaterialRequests.filter(
     (row) =>
@@ -9715,6 +9724,7 @@ export function FormsView({
       setError("محصول و Lot باید در برنامه اجرایی مشخص شده باشند.");
       return;
     }
+    if (staplerOutput && (!selectedOutputSource || sourceLoading || total > Number(selectedOutputSource.remainingQty))) { setError("خروجی ماژول را انتخاب کنید و تعداد خروج را تا سقف مانده آن وارد کنید."); return; }
     setSaving(true);
     setError("");
     try {
@@ -9739,8 +9749,9 @@ export function FormsView({
           operatorPersonnelId: "",
           wasteRows: [],
           inspections: [],
+          sourceModuleId: staplerOutput ? sourceModuleId : "",
           cleanroomRequestId:
-            formType === "production" ? selectedCleanroomRequest?.id || "" : "",
+            formType === "production" && !staplerOutput ? selectedCleanroomRequest?.id || "" : "",
           workDate: form.get("workDate"),
           shift: shiftCode,
           moduleName:
@@ -9760,7 +9771,7 @@ export function FormsView({
           productSize: form.get("productSize"),
           productionConditions: form.get("productionConditions"),
           exitDate: form.get("exitDate"),
-          qcStage,
+          qcStage: formType === "production" ? "" : qcStage,
           plannedCount:
             formType === "production" ? 0 : form.get("plannedCount"),
           totalCount: total,
@@ -9781,7 +9792,7 @@ export function FormsView({
           startTime: form.get("startTime"),
           endTime: form.get("endTime"),
           result: form.get("result"),
-          inspectionDetails: JSON.stringify({
+          inspectionDetails: formType === "production" ? "[]" : JSON.stringify({
             checks: activeQcChecks.map(([key, item, requirement]) => ({
               key,
               item,
@@ -9814,6 +9825,7 @@ export function FormsView({
       };
       if (!response.ok) throw new Error(data.error || "ثبت فرم انجام نشد.");
       setSavedId(data.record?.id || "ثبت جدید");
+      if (staplerOutput) setSourceRefresh(v=>v+1);
       setTotal(0);
       setAccepted(0);
       setRepaired(0);
@@ -9888,7 +9900,7 @@ export function FormsView({
           onUpdated={setInjectionMaterialRequests}
         />
       )}
-      {formType === "production" &&
+      {!userCan(currentUser, "forms", "record") ? <p className="notice">دسترسی شما به این فرم فقط مشاهده است. ثبت جدید برای این نقش فعال نیست.</p> : formType === "production" &&
       !productionOrders.some((order) => order.status === "released") ? (
         <div className="notice">
           <div className="pulse" />
@@ -10054,7 +10066,16 @@ export function FormsView({
                   {selectedOrder?.responsibleName || "—"}
                 </p>
               </div>
-              <div className="fields two">
+              {staplerOutput ? <div className="fields two">
+                <label>خروجی بسته‌بندی ماژول<select aria-label="خروجی بسته‌بندی ماژول" value={sourceModuleId} onChange={event=>setSourceModuleId(event.target.value)} required disabled={sourceLoading}>
+                  <option value="">{sourceLoading ? "در حال دریافت…" : "انتخاب منبع خروج"}</option>
+                  {outputSources.map(row=><option key={row.id} value={row.id}>{row.workDate} · {row.id} · مانده {formatNumber(row.remainingQty)} عدد</option>)}
+                </select></label>
+                <p className="form-hint">قطعات در ثبت ماژول مصرف شده‌اند. این فرم فقط مانده همان خروجی را به QC نهایی می‌فرستد.</p>
+                {sourceError && <p role="alert">{sourceError}</p>}
+                {!sourceLoading && !sourceError && !outputSources.length && <p className="notice">خروجی بسته‌بندیِ دارای مانده پیدا نشد. ابتدا آمار ماژول بسته‌بندی را ثبت کنید؛ خروجی‌های قدیمیِ دارای بچ QC دوباره قابل خروج نیستند.</p>}
+                <button type="button" className="secondary" disabled={sourceLoading} onClick={()=>setSourceRefresh(v=>v+1)}>تازه‌سازی منابع خروج</button>
+              </div> : <>              <div className="fields two">
                 <label>
                   درخواست قطعات کلین‌روم (اختیاری)
                   <select
@@ -10079,6 +10100,7 @@ export function FormsView({
                   می‌شود.
                 </p>
               </div>
+              </>}
               <div className="fields three" key={`output-details-${selectedOrder?.id}`}>
                 <label>سایز / مدل محصول<input name="productSize" defaultValue={selectedProduct?.variant || ""} maxLength={120} /></label>
                 <label>شمارنده<input name="counter" maxLength={120} placeholder="شناسه تعریف‌شده در کارخانه" /></label>
@@ -10087,7 +10109,7 @@ export function FormsView({
               </div>
               <div className="fields three">
                 <label>
-                  محصول تحویلی به بسته‌بندی
+                  {staplerOutput ? "محصول آماده QC نهایی" : "محصول تحویلی به بسته‌بندی"}
                   <select
                     name="outputItemName"
                     value={selectedOrder?.productName || ""}
@@ -10111,15 +10133,13 @@ export function FormsView({
                 <label>
                   مسیر تحویل
                   <input
-                    value={`QC → ${packingWarehouse?.name || "انبار بسته‌بندی"} → انبار محصول نهایی`}
+                    value={staplerOutput ? `QC نهایی → ${packingWarehouse?.name || "انبار محصول نهایی"}` : `QC → ${packingWarehouse?.name || "انبار بسته‌بندی"} → انبار محصول نهایی`}
                     disabled
                   />
                 </label>
               </div>
               <p className="form-hint">
-                خروجی با Lot ثبت‌شده در این فرم در انتظار QC قرار می‌گیرد؛ سپس
-                به انبار بسته‌بندی و بعد از بسته‌بندی و QC نهایی به انبار محصول
-                نهایی می‌رود.
+                {staplerOutput ? "این محصول قبلاً در ماژول بسته‌بندی شده است؛ پس از ثبت خروج فقط یک بچ برای QC نهایی ساخته می‌شود." : "خروجی با Lot این فرم پس از QC وارد بسته‌بندی و سپس انبار محصول نهایی می‌شود."}
               </p>
               <p className="notice">این فرم فقط اعلام خروج محصول است. اپراتور و ضایعات در آمار ماژول ثبت می‌شوند؛ نمونه‌برداری و نتیجه بازرسی را مسئول QC ثبت می‌کند.</p>
             </>
@@ -11124,7 +11144,7 @@ function SystemAlertsView({
   );
 }
 
-function WarehouseView({
+export function WarehouseView({
   currentUser,
   users,
   warehouses,
@@ -11207,6 +11227,7 @@ function WarehouseView({
   const activeWarehouses = warehouses.filter((warehouse) =>
     Boolean(warehouse.isActive),
   );
+  const recordWarehouses = activeWarehouses.filter(w => permissions.recordWarehouseIds?.includes(w.id));
   const editingWarehouse =
     warehouses.find((warehouse) => warehouse.id === editingWarehouseId) || null;
   const warehouseSuggestions = workflowRecords
@@ -12179,7 +12200,7 @@ function WarehouseView({
           <small>۲۵۰ گردش آخر قابل مشاهده است</small>
         </article>
       </div>
-      {permissions.canManage && (
+      {(permissions.canManage || permissions.canCreate || permissions.canImport) && (
         <div className="warehouse-admin-grid">
           <article className="panel warehouse-form">
             <div className="panel-head">
@@ -12194,6 +12215,7 @@ function WarehouseView({
                 type="button"
                 className="secondary"
                 onClick={() => setEditingWarehouseId("")}
+                disabled={!permissions.canCreate}
               >
                 + انبار جدید
               </button>
@@ -12247,13 +12269,14 @@ function WarehouseView({
                             <button
                               type="button"
                               className="row-edit"
+                              disabled={!permissions.canManage}
                               onClick={() =>
                                 setEditingWarehouseId(warehouse.id)
                               }
                             >
                               انتخاب / ویرایش
                             </button>
-                            {Boolean(warehouse.isActive) && (
+                            {permissions.canManage && Boolean(warehouse.isActive) && (
                               <button
                                 type="button"
                                 className="row-delete"
@@ -12277,7 +12300,7 @@ function WarehouseView({
               </table>
             </div>
           </article>
-          <form
+          {(editingWarehouse ? permissions.canManage : permissions.canCreate) && <form
             key={editingWarehouse?.id || "new-warehouse"}
             className="panel warehouse-form"
             onSubmit={submitWarehouse}
@@ -12358,8 +12381,8 @@ function WarehouseView({
                 {editingWarehouse ? "ذخیره ویرایش انبار" : "تعریف انبار"}
               </button>
             </div>
-          </form>
-          <article className="panel import-panel">
+          </form>}
+          {permissions.canImport && <article className="panel import-panel">
             <div className="panel-head">
               <div>
                 <h3>ورود اولیه از Excel</h3>
@@ -12493,7 +12516,7 @@ function WarehouseView({
                 </div>
               </>
             )}
-          </article>
+          </article>}
         </div>
       )}
       {permissions.canManage && (
@@ -12602,7 +12625,7 @@ function WarehouseView({
                       <small className="table-subline">مسئول اصلی انبار</small>
                     </td>
                     <td>
-                      <span className="badge green">دسترسی کامل</span>
+                      <span className="badge green">دامنه انبار؛ تابع مجوز نقش</span>
                     </td>
                     <td>از فرم مدیریت انبار</td>
                     <td>برای تغییر، انبار را ویرایش کنید</td>
@@ -12665,7 +12688,7 @@ function WarehouseView({
           </div>
         </article>
       )}
-      {permissions.canManage && (
+      {(permissions.canManage || permissions.canCreate) && (
         <article className="panel warehouse-catalog-panel">
           <div className="panel-head">
             <div>
@@ -12679,7 +12702,7 @@ function WarehouseView({
               {formatNumber(catalogItems.length)} کالا
             </span>
           </div>
-          <form className="fields four" onSubmit={saveCatalogItem}>
+          {permissions.canCreate && <form className="fields four" onSubmit={saveCatalogItem}>
             <label>
               کد یکتا
               <input name="code" placeholder="مثلاً PART-UPPER-10" required />
@@ -12713,7 +12736,7 @@ function WarehouseView({
             <div className="form-actions">
               <button className="primary">افزودن کالا</button>
             </div>
-          </form>
+          </form>}
           <div className="responsive-table">
             <table>
               <thead>
@@ -12766,6 +12789,7 @@ function WarehouseView({
                           <button
                             type="button"
                             className="row-edit"
+                            disabled={!permissions.canManage}
                             onClick={() => void editCatalogItem(item)}
                           >
                             ویرایش
@@ -12777,6 +12801,7 @@ function WarehouseView({
                                 ? "row-delete"
                                 : "secondary small-action"
                             }
+                            disabled={!permissions.canManage}
                             onClick={() => void toggleCatalogItem(item)}
                           >
                             {item.isActive ? "غیرفعال" : "فعال"}
@@ -12849,7 +12874,7 @@ function WarehouseView({
                 required
                 onChange={(event) => setSelectedWarehouseId(event.target.value)}
               >
-                {activeWarehouses.map((warehouse) => (
+                {recordWarehouses.map((warehouse) => (
                   <option key={warehouse.id} value={warehouse.id}>
                     {warehouse.name} · {warehouse.code}
                   </option>
@@ -13641,7 +13666,7 @@ export function QcInspectionsView({
   const releaseStage =
     selectedRelease?.sourceType === "injection"
       ? "injection"
-      : (selectedRelease?.sourceType === "packaging" || selectedRelease?.sourceType === "module_stapler_packaging")
+      : (selectedRelease?.sourceType === "packaging" || selectedRelease?.sourceType === "packaging_stapler" || selectedRelease?.sourceType === "module_stapler_packaging")
         ? "final"
         : "in_process";
   const eligibleTemplates = templates
@@ -15577,11 +15602,12 @@ function NonconformitiesView({
   );
 }
 
-function TransfersView({
+export function TransfersView({
   currentUser,
   warehouses,
   items,
   transfers,
+  permissions,
   releases,
   onChanged,
 }: {
@@ -15589,6 +15615,7 @@ function TransfersView({
   warehouses: Warehouse[];
   items: InventoryItem[];
   transfers: WarehouseTransfer[];
+  permissions: TransferPermissions;
   releases: QualityRelease[];
   onChanged: () => Promise<void>;
 }) {
@@ -15602,8 +15629,8 @@ function TransfersView({
     (item) =>
       item.warehouseId === sourceWarehouseId && Number(item.currentQty) > 0,
   );
-  const isManager = currentUser.roleTitle.includes("سرپرست انبارها");
-  const isQc = currentUser.roleTitle.includes("QC");
+  const isQc = permissions.canQc;
+  const recordWarehouses = activeWarehouses.filter(w => permissions.recordWarehouseIds.includes(w.id));
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const formElement = event.currentTarget;
@@ -15700,7 +15727,7 @@ function TransfersView({
         </div>
         <span className="revision-chip">چرخه کنترل‌شده</span>
       </div>
-      <form className="panel transfer-form" onSubmit={submit}>
+      {recordWarehouses.length > 0 && <form className="panel transfer-form" onSubmit={submit}>
         <div className="panel-head">
           <div>
             <h3>ثبت حواله انتقال</h3>
@@ -15746,7 +15773,7 @@ function TransfersView({
               required
             >
               <option value="">انتخاب مبدا</option>
-              {activeWarehouses.map((warehouse) => (
+              {recordWarehouses.map((warehouse) => (
                 <option key={warehouse.id} value={warehouse.id}>
                   {warehouse.name}
                 </option>
@@ -15813,7 +15840,7 @@ function TransfersView({
             {saving ? "در حال ثبت…" : "ثبت حواله"}
           </button>
         </div>
-      </form>
+      </form>}
       <article className="panel table-panel quality-release-table">
         <div className="panel-head">
           <div>
@@ -15848,7 +15875,7 @@ function TransfersView({
               {releases.length ? (
                 releases.map((release) => {
                   const canReceiveRelease =
-                    isManager || release.targetKeeperUserId === currentUser.id;
+                    permissions.approveWarehouseIds.includes(release.targetWarehouseId);
                   return (
                     <tr key={release.id}>
                       <td>
@@ -15960,9 +15987,9 @@ function TransfersView({
                     (warehouse) => warehouse.id === transfer.targetWarehouseId,
                   );
                   const canDispatch =
-                    isManager || source?.keeperUserId === currentUser.id;
+                    permissions.recordWarehouseIds.includes(transfer.sourceWarehouseId);
                   const canReceive =
-                    (isManager || target?.keeperUserId === currentUser.id) &&
+                    permissions.approveWarehouseIds.includes(transfer.targetWarehouseId) &&
                     ["approved", "not_required"].includes(transfer.qcStatus);
                   return (
                     <tr key={transfer.id}>
@@ -19848,7 +19875,7 @@ function ProductionDossierView({
               <small>{plan?.planMonth || "ماه نامشخص"}</small>
             </article>
             <article className="panel">
-              <span>تولید قابل قبول</span>
+              <span>خروج اعلام‌شده تولید</span>
               <strong>{formatNumber(accepted)}</strong>
               <small>{achievement.toLocaleString("fa-IR")}٪ تحقق</small>
             </article>
@@ -21683,7 +21710,7 @@ function ConsumptionVarianceView() {
   );
 }
 
-function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<void> }) {
+export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<void> }) {
   const { openDialog, dialogNode } = useActionDialog();
   const [months, setMonths] = useState<string[]>([]);
   const [selectedMonth, setSelectedMonth] = useState("");
@@ -21707,6 +21734,7 @@ function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<void> }) {
         months?: string[];
         selectedMonth?: string;
         report?: MonthlyReport;
+        reportError?: string;
         closings?: MonthlyClosing[];
         history?: MonthlyClosingHistory[];
         permissions?: { canClose: boolean };
@@ -21717,6 +21745,7 @@ function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<void> }) {
       setMonths(data.months || []);
       setSelectedMonth(data.selectedMonth || "");
       setReport(data.report || null);
+      setError(data.reportError || "");
       setClosings(data.closings || []);
       setHistory(data.history || []);
       setCanClose(Boolean(data.permissions?.canClose));
@@ -21734,7 +21763,7 @@ function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<void> }) {
     void load();
   }, [load]);
   const currentClosing = closings.find(
-    (row) => row.planMonth === selectedMonth,
+    (row) => sameProductionMonth(row.planMonth, selectedMonth),
   );
   const submitClose = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -21758,6 +21787,7 @@ function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<void> }) {
         months?: string[];
         selectedMonth?: string;
         report?: MonthlyReport;
+        reportError?: string;
         closings?: MonthlyClosing[];
         history?: MonthlyClosingHistory[];
         permissions?: { canClose: boolean };
@@ -21765,6 +21795,7 @@ function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<void> }) {
       };
       if (!response.ok) throw new Error(data.error || "ماه بسته نشد.");
       setReport(data.report || null);
+      setError(data.reportError || "");
       setClosings(data.closings || []);
       setHistory(data.history || []);
       setMessage("ماه با تصویر ثابت گزارش و تاریخچه مدیریتی بسته شد.");
@@ -21805,6 +21836,7 @@ function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<void> }) {
     });
     const data = (await response.json()) as {
       report?: MonthlyReport;
+        reportError?: string;
       closings?: MonthlyClosing[];
       history?: MonthlyClosingHistory[];
       error?: string;
@@ -21814,6 +21846,7 @@ function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<void> }) {
       return;
     }
     setReport(data.report || null);
+      setError(data.reportError || "");
     setClosings(data.closings || []);
     setHistory(data.history || []);
     setMessage("ماه با ثبت علت بازگشایی شد.");
@@ -21953,12 +21986,14 @@ function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<void> }) {
               <small>تزریق، مونتاژ و بسته‌بندی</small>
             </article>
           </div>
+          <p className="form-hint">تولید و مصرف بر اساس تاریخ سند همین ماه محاسبه می‌شود؛ خروج اعلام‌شده به معنی تأیید QC نیست. ضایعات قطعات ماژول با ضایعات محصول جمع نمی‌شود.</p>
           <div className="monthly-blockers">
+            {[["درخواست تزریق باز",report.blockers.openInjection],["مصرف با منبع نامشخص",report.blockers.unresolvedSources],["خروجی ماژول اعلام‌نشده",report.blockers.pendingOutput]].map(([label,count])=><article className={`panel ${count ? "blocked" : "clear"}`} key={String(label)}><b>{formatNumber(Number(count || 0))}</b><span>{label}</span></article>)}
             <article
               className={`panel ${report.blockers.pendingQc ? "blocked" : "clear"}`}
             >
               <b>{formatNumber(report.blockers.pendingQc)}</b>
-              <span>بچ QC باز</span>
+              <span>منتظر QC یا دریافت انبار</span>
             </article>
             <article
               className={`panel ${report.blockers.openNcr ? "blocked" : "clear"}`}
@@ -22146,7 +22181,7 @@ function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<void> }) {
                 <div className="form-actions">
                   <button
                     className="primary"
-                    disabled={saving || !report.readyToClose}
+                    disabled={saving || !monthEnded || !report.readyToClose}
                   >
                     {saving ? "در حال بستن…" : "بستن قطعی ماه"}
                   </button>
@@ -22155,6 +22190,9 @@ function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<void> }) {
             )
           )}
         </>
+      )}
+      {!report && canClose && currentClosing?.status === "closed" && (
+        <button className="row-delete" onClick={() => void reopen()}>بازگشایی با ثبت علت</button>
       )}
       {(error || message) && (
         <div className={error ? "form-error" : "profile-success"}>
@@ -27050,6 +27088,7 @@ export default function Home() {
   const [purchaseHistory, setPurchaseHistory] = useState<PurchaseHistory[]>([]);
   const [purchaseLoading, setPurchaseLoading] = useState(true);
   const [purchaseLoadError, setPurchaseLoadError] = useState("");
+  const [transferPermissions, setTransferPermissions] = useState<TransferPermissions>({ recordWarehouseIds: [], approveWarehouseIds: [], canQc: false });
   const [warehouseTransfers, setWarehouseTransfers] = useState<
     WarehouseTransfer[]
   >([]);
@@ -27316,7 +27355,8 @@ export default function Home() {
     const response = await fetch("/api/warehouse-transfers", {
       cache: "no-store",
     });
-    const data = (await response.json()) as { transfers?: WarehouseTransfer[] };
+    const data = (await response.json()) as { transfers?: WarehouseTransfer[]; permissions?: TransferPermissions };
+    setTransferPermissions(response.ok && data.permissions ? data.permissions : { recordWarehouseIds: [], approveWarehouseIds: [], canQc: false });
     if (response.ok) setWarehouseTransfers(data.transfers ?? []);
   }, []);
 
@@ -27770,7 +27810,9 @@ export default function Home() {
     { id: "import", label: "ورود اولیه Excel" },
     { id: "access", label: "دسترسی انبارها" },
   ].filter(tab => ["in", "out", "return"].includes(tab.id) ? warehousePermissions.canMove
-    : ["define", "import", "access", "catalog"].includes(tab.id) ? warehousePermissions.canManage : true);
+    : tab.id === "import" ? warehousePermissions.canImport
+    : tab.id === "access" ? warehousePermissions.canManage
+    : ["define", "catalog"].includes(tab.id) ? warehousePermissions.canManage || warehousePermissions.canCreate : true);
   const purchaseTabs = [
     { id: "requests", label: "درخواست‌ها" },
     { id: "new", label: "درخواست جدید" },
@@ -28051,6 +28093,7 @@ export default function Home() {
         warehouses={warehouses}
         items={inventoryItems}
         transfers={warehouseTransfers}
+        permissions={transferPermissions}
         releases={qualityReleases}
         onChanged={async () => {
           await Promise.all([
