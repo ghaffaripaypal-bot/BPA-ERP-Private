@@ -1,0 +1,31 @@
+import {getD1} from "../../../db";
+import {requireSessionUser, requireRolePermission} from "../../../db/auth";
+import {operationScopes} from "../../lib/operation-scopes.mjs";
+import {cancelOperation, readOperation, operationErrorResponse} from "../../lib/operation-state.mjs";
+
+async function handle(request: Request, cancel: boolean) {
+  try {
+    const user = await requireSessionUser(request);
+    const input = cancel ? await request.json() as Record<string,unknown> : Object.fromEntries(new URL(request.url).searchParams);
+    const scope = String(input.scope || ''), key = String(input.requestKey || ''), hash = String(input.payloadHash || '');
+    const definition = Object.values(operationScopes).find(item => item.scope === scope);
+    if (!definition || !/^[a-zA-Z0-9-]{16,80}$/.test(key) || !/^[a-f0-9]{64}$/.test(hash)) return Response.json({error:'شناسه درخواست معتبر نیست.'},{status:400});
+    await requireRolePermission(user, definition.view, 'view');
+    if (cancel) await requireRolePermission(user, definition.view, 'record');
+    const operation = await (cancel ? cancelOperation : readOperation)(getD1(),user.id,scope,key,hash);
+    return Response.json({operation});
+  } catch (error) {
+    const known = operationErrorResponse(error); if (known) return known;
+    const status = error instanceof Error && error.message === 'AUTH_REQUIRED' ? 401
+      : error instanceof Error && error.message === 'ROLE_PERMISSION_DENIED' ? 403 : 500;
+    return Response.json({error:status===401?'برای بررسی نتیجه دوباره وارد حساب خود شوید.':status===403?'مجوز بررسی یا بستن این درخواست را ندارید.':'نتیجه ثبت قبلی هنوز قابل بررسی نیست؛ دوباره تلاش کنید.'},{status});
+  }
+}
+async function respond(request: Request, cancel: boolean) {
+  const response = await handle(request,cancel);
+  response.headers.set('Cache-Control','private, no-store');
+  response.headers.set('Vary','Cookie');
+  return response;
+}
+export const GET = (request: Request) => respond(request,false);
+export const POST = (request: Request) => respond(request,true);

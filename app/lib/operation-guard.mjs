@@ -1,12 +1,7 @@
 import { payloadHash } from './operation-payload.mjs';
 import { isStockTransactionConflict } from './stock-transaction-guard.mjs';
-
-class OperationError extends Error {
-  constructor(message, status) { super(message); this.status = status; }
-}
-export function operationErrorResponse(error) {
-  return error instanceof OperationError ? Response.json({error:error.message}, {status:error.status}) : null;
-}
+import { OperationError, readOperation } from './operation-state.mjs';
+export { operationErrorResponse } from './operation-state.mjs';
 
 /** Call only AFTER authenticating and checking the current role/resource scope.
  * @param {D1Database} d1
@@ -23,10 +18,9 @@ export async function beginOperation(d1, request, userId, scope, payload) {
   let committed = null;
   let replayed = false;
   const lookup = async () => {
-    const row = await d1.prepare('SELECT payload_hash, entity_id FROM operation_requests WHERE user_id=? AND scope=? AND request_key=?').bind(userId,scope,key).first();
-    if (!row) return null;
-    if (row.payload_hash !== hash) throw new OperationError('این شناسه قبلاً با اطلاعات دیگری استفاده شده است؛ نتیجه ثبت قبلی را بررسی کنید.',409);
-    return {id:String(row.entity_id)};
+    const row = await readOperation(d1,userId,scope,key,hash);
+    if (row.status === 'cancelled') throw new OperationError('این درخواست ناتمام بسته شده است؛ اطلاعات را بررسی و ثبت تازه را انجام دهید.',409,{'Idempotency-Key':key,'Idempotency-Status':'cancelled'});
+    return row.status === 'committed' ? {id:row.documentId} : null;
   };
   return {
     /** The claim and ALL document/inventory mutations commit or roll back together.

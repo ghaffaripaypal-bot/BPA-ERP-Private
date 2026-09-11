@@ -1,5 +1,6 @@
 "use client";
 import { operationFetch } from "./lib/operation-request.mjs";
+import { OperationRecovery } from "./components/OperationRecovery";
 import { isStaplerPilotProduct } from "./lib/stapler-output.mjs";
 import { productionPeriod, periodHasEnded, sameProductionMonth } from "./lib/production-period.mjs";
 import { containDialogFocus } from "./lib/dialog-focus.mjs";
@@ -57,7 +58,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.20.1"
+const APP_VERSION = "0.20.2-rc.1"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -4527,6 +4528,7 @@ export function ModuleForm({
 
   if (!canRecord) return (
     <section className="form-page module-readonly">
+      <OperationRecovery endpoint="/api/module-records" userId={currentUser.id} canCancel={false} onResolved={onSaved} />
       <div className="welcome-row compact"><div><p className="eyebrow">ثبت آمار ماژول · فقط مشاهده</p><h1>گزارش آمار ماژول</h1><p className="muted">نقش شما اجازهٔ مشاهده دارد؛ برای ثبت یا اصلاح، سطح «ثبت» یا «ویرایش» این بخش را در مدیریت نقش‌ها فعال کنید.</p></div><span className="draft-chip">● فقط مشاهده</span></div>
       <div className="notice"><div className="pulse" /><span>فرم ثبت برای این نقش بسته است و هیچ درخواست ثبتی از این صفحه ارسال نمی‌شود.</span></div>
       <article className="panel table-panel"><div className="panel-head"><div><h3>آخرین ثبت‌های ماژول</h3><p>تاریخچهٔ قابل مشاهده برای این نقش</p></div><span className="badge blue">{historyLoading ? "در حال دریافت…" : historyError ? "دریافت ناموفق" : `${formatNumber(records.length)} ردیف`}</span></div><div className="table-wrap"><table className="mobile-card-table"><thead><tr><th>تاریخ</th><th>محصول / ماژول</th><th>اپراتور</th><th>تعداد کل</th><th>سالم</th><th>شیفت</th><th>مرجوعی / ضایعات قطعات</th></tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td data-label="تاریخ">{record.workDate}</td><td data-label="محصول / ماژول">{record.productName} · {record.moduleName}<OperationDetails value={record.operationDetails} /></td><td data-label="اپراتور">{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {helper.startTime} تا {helper.endTime} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td><td data-label="تعداد کل">{formatNumber(record.totalCount)}</td><td data-label="سالم">{formatNumber(record.healthyCount)}</td><td data-label="شیفت">{record.shift}</td><td data-label="مرجوعی / ضایعات قطعات"><details><summary>مشاهده جزئیات</summary>{parseReturnDetails(record.previousModuleReturnDetails).map((row, i) => <p key={`return-${i}`}>مرجوعی: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}{(record.wasteRows || []).map((row, i) => <p key={`waste-${i}`}>ضایعات: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}</details></td></tr>) : <tr><td colSpan={7} className="empty-cell">{historyLoading ? "در حال دریافت سوابق…" : historyError ? "دریافت سوابق ناموفق بود؛ از دکمه تلاش دوباره استفاده کنید." : "هنوز رکوردی برای نمایش وجود ندارد."}</td></tr>}</tbody></table></div></article>
@@ -4547,6 +4549,14 @@ export function ModuleForm({
       </div>
       <div className="module-layout">
         <form key={draftRevision} ref={draftForm} className="panel module-form" onSubmit={submit}>
+          <OperationRecovery endpoint="/api/module-records" userId={currentUser.id} onResolved={async(result)=>{
+            setError("");
+            if(result.status==="committed"){
+              try { localStorage.removeItem(`bpa-module-draft-${currentUser.id}`);setDraftAvailable(false); } catch {}
+              setTotal(0);setHealthy(0);setRepairRequired(0);setRepairedCorrected(0);setWashing(0);setPreviousModuleReturn(0);setReturnRows([]);setWasteRows([]);
+            }
+            await onSaved();
+          }} />
           {draftNotice && <div className="notice" role="status">{draftNotice}</div>}
           {draftAvailable && <div className="notice"><span>پیش‌نویس ذخیره‌شده دارید.</span> <button type="button" className="secondary" onClick={restoreDraft}>بازیابی پیش‌نویس</button></div>}
           {personnelLoading && <p role="status">در حال دریافت پرسنل و شیفت‌ها…</p>}
@@ -6983,6 +6993,11 @@ function PackagingView({
           {canCreate ? "ثبت خانم دانش" : "مشاهده مدیریتی"}
         </span>
       </div>
+      <OperationRecovery endpoint="/api/packaging-batches" userId={currentUser.id} canCancel={canCreate} onResolved={async(result)=>{
+        setError("");
+        if(result.status==="committed"){setSourceId("");setPackedQty(0);setScrapQty(0);setDraft({});}
+        await onChanged();
+      }} />
       {canCreate && (
         <form className="panel production-plan-form" onSubmit={submit}>
           <div className="panel-head">
@@ -7442,6 +7457,9 @@ function SterileDispatchView({
         </div>
         <span className="revision-chip">پایان گردش کارخانه</span>
       </div>
+      <OperationRecovery endpoint="/api/sterile-dispatches" userId={currentUser.id} canCancel={canCreate} onResolved={async(result)=>{
+        setError("");if(result.status==="committed")setItemId("");await onChanged();
+      }} />
       {canCreate && (
         <form className="panel production-plan-form" onSubmit={submit}>
           <div className="panel-head">
@@ -9894,6 +9912,13 @@ export function FormsView({
           دسترسی نقش: {currentUser.roleTitle}
         </span>
       </div>
+      <OperationRecovery endpoint="/api/workflow-records" userId={currentUser.id} canCancel={userCan(currentUser,"forms","record")} onResolved={async(result)=>{
+        setError("");
+        if(result.status==="committed"){
+          setSourceRefresh(v=>v+1);setTotal(0);setAccepted(0);setRepaired(0);setScrap(0);setRejected(0);setWasteRows([]);setInspectionRows([emptyProductionInspection()]);
+        }
+        await onChanged();
+      }} />
       <div className="workflow-tabs">
         {workflowTabs
           .filter((tab) => allowedFormTypes.includes(tab.id))

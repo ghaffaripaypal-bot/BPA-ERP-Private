@@ -10,6 +10,14 @@ export const operationRequests = sqliteTable("operation_requests", {
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, table => [primaryKey({columns:[table.userId,table.scope,table.requestKey]})]);
 
+export const operationCancellations = sqliteTable("operation_cancellations", {
+  userId: text("user_id").notNull(),
+  scope: text("scope").notNull(),
+  requestKey: text("request_key").notNull(),
+  payloadHash: text("payload_hash").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, table => [primaryKey({columns:[table.userId,table.scope,table.requestKey]})]);
+
 // Views and database period guards are maintained by migration 0051.
 export const productionCalendarMonths = sqliteTable("production_calendar_months", {
   periodKey: text("period_key").primaryKey(),

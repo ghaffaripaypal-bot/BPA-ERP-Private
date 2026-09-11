@@ -60,3 +60,42 @@ test('a confirmed transaction rejection permits changing the requested quantity'
  assert.equal(store.values.size,0);
  await client('/api/test',init(9),'A',async(url,req)=>success(req.headers.get('Idempotency-Key')),store);
 });
+
+const endpoint='/api/module-records';
+const receipt=(url,req,state='committed')=>{const identity=req.method==='POST'?JSON.parse(req.body):Object.fromEntries(new URL(url,'http://test').searchParams);return Response.json({operation:{...identity,status:state,documentId:state==='committed'?'MOD-RECOVERED':''}});};
+async function lose(client,store){await assert.rejects(client(endpoint,init(),'A',async()=>{throw Error('response lost');},store));}
+
+test('after reload a receipt check needs no form payload and unblocks a different new document',async()=>{
+ const store=storage();await lose(createOperationClient(),store);
+ const client=createOperationClient();let sent;
+ const result=await client.resolvePending(endpoint,'A',false,async(url,req)=>{sent={url,req};return receipt(url,req);},store);
+ assert.equal(result.documentId,'MOD-RECOVERED');assert.equal(sent.req.method,'GET');assert.equal(sent.req.body,undefined);assert.ok(!JSON.stringify(sent).includes('PRIVATE-TEST-PART'));
+ assert.equal(store.values.size,0);
+ await client(endpoint,init(11),'A',async(url,req)=>success(req.headers.get('Idempotency-Key')),store);
+});
+
+test('unknown receipts remain pending until server cancellation is acknowledged',async()=>{
+ const client=createOperationClient(),store=storage();await lose(client,store);
+ const unknown=await client.resolvePending(endpoint,'A',false,(url,req)=>receipt(url,req,'unknown'),store);
+ assert.equal(unknown.status,'unknown');assert.equal(store.values.size,1);
+ const cancelled=await client.resolvePending(endpoint,'A',true,(url,req)=>receipt(url,req,'cancelled'),store);
+ assert.equal(cancelled.status,'cancelled');assert.equal(store.values.size,0);
+ await client(endpoint,init(12),'A',async(url,req)=>success(req.headers.get('Idempotency-Key')),store);
+});
+
+test('failed, truncated and mismatched recovery responses cannot clear the pending request',async()=>{
+ const client=createOperationClient(),store=storage();await lose(client,store);
+ for(const fetcher of [async()=>Response.json({error:'login'},{status:401}),async()=>new Response('{',{status:200}),async()=>Response.json({operation:{status:'committed',documentId:'OTHER'}}),async()=>{throw Error('offline');}]) {
+  await assert.rejects(client.resolvePending(endpoint,'A',false,fetcher,store));assert.equal(store.values.size,1);
+ }
+ assert.equal(await client.resolvePending(endpoint,'B',false,async()=>{throw Error('must not fetch');},store),null);
+});
+
+test('recovery and document submission cannot run concurrently for the same form',async()=>{
+ const client=createOperationClient(),store=storage();await lose(client,store);let release;
+ const recovering=client.resolvePending(endpoint,'A',false,async(url,req)=>{await new Promise(r=>release=r);return receipt(url,req);},store);
+ while(!release)await new Promise(r=>setImmediate(r));
+ await assert.rejects(client(endpoint,init(),'A',async()=>{throw Error('must not fetch');},store),/در حال بررسی/);
+ await assert.rejects(client.resolvePending(endpoint,'A',true,async()=>{throw Error('must not fetch');},store),/در حال بررسی/);
+ release();await recovering;assert.equal(store.values.size,0);
+});

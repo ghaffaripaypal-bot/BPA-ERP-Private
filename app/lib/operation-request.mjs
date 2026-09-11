@@ -1,45 +1,86 @@
 import { canonicalPayload, payloadHash } from './operation-payload.mjs';
+import { operationScopes } from './operation-scopes.mjs';
 
-// A form's uncertain submission survives navigation/reload without persisting
-// its contents. Each signed-in user and endpoint has an independent slot.
+// Only the key and hash survive reload. Neither form contents nor credentials
+// are persisted. Recovery checks a receipt or fences a late request on the server.
 export function createOperationClient() {
-  const pending = new Map(), running = new Map();
-  return async function operationFetch(url, init, userId, fetcher = fetch, storage) {
+  const pending = new Map(), running = new Map(), listeners = new Set();
+  const notify = () => { for (const listener of listeners) listener(); };
+  const storageFor = storage => { if (storage) return storage; try { return globalThis.sessionStorage; } catch { return undefined; } };
+  const scopeFor = (url,userId,action='create') => canonicalPayload([userId,url,action]);
+  const slotFor = async scope => 'bpa-operation:' + await payloadHash(scope);
+  const read = (slot,storage) => {
+    let entry = pending.get(slot);
+    try { entry ||= JSON.parse(storage?.getItem(slot) || 'null'); } catch { /* Invalid local entry. */ }
+    return entry && typeof entry.key==='string' && typeof entry.hash==='string' ? entry : null;
+  };
+  const clear = (slot,storage) => { pending.delete(slot); try { storage?.removeItem(slot); } catch { /* Memory fallback. */ } notify(); };
+
+  async function operationFetch(url, init, userId, fetcher = fetch, storage) {
     if (!userId) throw Error('اطلاعات کاربر آماده نیست؛ صفحه را تازه‌سازی کنید.');
-    if (!storage) { try { storage = globalThis.sessionStorage; } catch { /* Memory fallback. */ } }
+    storage = storageFor(storage);
     const payload = JSON.parse(init.body);
-    const scope = canonicalPayload([userId, url, payload.action || 'create']);
+    const scope = scopeFor(url,userId,payload.action || 'create');
     const serialized = canonicalPayload(payload);
     const active = running.get(scope);
     if (active) {
-      if (active.serialized !== serialized) throw Error('ثبت قبلی هنوز در حال بررسی است؛ تا دریافت نتیجه صبر کنید.');
+      if (active.kind !== 'submit' || active.serialized !== serialized) throw Error('ثبت قبلی هنوز در حال بررسی است؛ تا دریافت نتیجه صبر کنید.');
       return (await active.promise).clone();
     }
-    // Claim the in-flight slot synchronously, before Web Crypto yields.
     const promise = (async () => {
-    const slot = 'bpa-operation:' + await payloadHash(scope);
-    const hash = await payloadHash(payload);
-    let entry = pending.get(slot);
-    try { entry ||= JSON.parse(storage?.getItem(slot) || 'null'); } catch { /* Ignore invalid local entry. */ }
-    const resumed = Boolean(entry);
-    if (entry && entry.hash !== hash) throw Error('نتیجه ثبت قبلی هنوز مشخص نیست. ابتدا همان اطلاعات را دوباره ارسال کنید و پس از دریافت نتیجه، ثبت تازه را انجام دهید.');
-    entry ||= { key: crypto.randomUUID(), hash };
-    pending.set(slot, entry);
-    try { storage?.setItem(slot, JSON.stringify(entry)); } catch { /* Memory fallback. */ }
-    const clear = () => { pending.delete(slot); try { storage?.removeItem(slot); } catch { /* Memory fallback. */ } };
-      const headers = new Headers(init.headers); headers.set('Idempotency-Key', entry.key);
-      const response = await fetcher(url, { ...init, headers });
-      // A truncated success is uncertain. The caller still receives its own body.
+      const slot = await slotFor(scope), hash = await payloadHash(payload);
+      let entry = read(slot,storage);
+      const resumed = Boolean(entry);
+      if (entry && entry.hash !== hash) throw Error('نتیجه ثبت قبلی هنوز مشخص نیست. از بخش «نتیجه ثبت قبلی» نتیجه را بررسی کنید یا درخواست ناتمام را ببندید.');
+      entry ||= {key:crypto.randomUUID(),hash};
+      pending.set(slot,entry);
+      try { storage?.setItem(slot,JSON.stringify(entry)); } catch { /* Memory fallback. */ }
+      notify();
+      const headers = new Headers(init.headers); headers.set('Idempotency-Key',entry.key);
+      const response = await fetcher(url,{...init,headers});
       const data = await response.clone().json();
-      const acknowledged = response.headers.get('Idempotency-Key') === entry.key && ['committed','replayed'].includes(response.headers.get('Idempotency-Status'));
-      const rejected = response.headers.get('Idempotency-Key') === entry.key && response.headers.get('Idempotency-Status') === 'rejected';
-      if (response.ok && acknowledged && data && typeof data === 'object') clear();
-      else if (!response.ok && (rejected || !resumed && response.status >= 400 && response.status < 500 && ![408,409,429].includes(response.status))) clear();
-      else if (response.ok) throw Error('پاسخ ثبت کامل دریافت نشد؛ همان فرم را دوباره ارسال کنید تا نتیجه قبلی بررسی شود.');
+      const matching = response.headers.get('Idempotency-Key') === entry.key;
+      const state = response.headers.get('Idempotency-Status');
+      if (response.ok && matching && ['committed','replayed'].includes(state) && data && typeof data==='object') clear(slot,storage);
+      else if (!response.ok && (matching && ['rejected','cancelled'].includes(state) || !resumed && response.status>=400 && response.status<500 && ![408,409,429].includes(response.status))) clear(slot,storage);
+      else if (response.ok) throw Error('پاسخ ثبت کامل دریافت نشد؛ از بخش «نتیجه ثبت قبلی» وضعیت را بررسی کنید.');
       return response;
     })();
-    running.set(scope, {serialized,promise});
-    try { return (await promise).clone(); } finally { running.delete(scope); }
-  };
+    running.set(scope,{kind:'submit',serialized,promise});
+    try { return (await promise).clone(); } finally { running.delete(scope); notify(); }
+  }
+
+  async function getPending(url,userId,storage) {
+    if (!userId) return null;
+    const scope = scopeFor(url,userId), entry = read(await slotFor(scope),storageFor(storage));
+    return entry ? {...entry,inFlight:running.get(scope)?.kind==='submit'} : null;
+  }
+
+  async function resolvePending(url,userId,cancel=false,fetcher=fetch,storage) {
+    if (!userId || !operationScopes[url]) throw Error('مسیر بررسی درخواست معتبر نیست.');
+    const scope = scopeFor(url,userId);
+    if (running.has(scope)) throw Error('ثبت قبلی هنوز در حال بررسی است؛ تا دریافت نتیجه صبر کنید.');
+    storage = storageFor(storage);
+    const promise = (async () => {
+      const slot = await slotFor(scope), entry = read(slot,storage);
+      if (!entry) return null;
+      const identity = {scope:operationScopes[url].scope,requestKey:entry.key,payloadHash:entry.hash};
+      const response = await fetcher('/api/operation-requests' + (cancel ? '' : '?' + new URLSearchParams(identity)),{
+        method:cancel?'POST':'GET',cache:'no-store',headers:{'Content-Type':'application/json'},
+        ...(cancel ? {body:JSON.stringify(identity)} : {}),
+      });
+      const data = await response.json();
+      if (!response.ok) throw Error(data.error || 'بررسی نتیجه انجام نشد؛ دوباره تلاش کنید.');
+      const result = data.operation;
+      if (!result || result.scope!==identity.scope || result.requestKey!==entry.key || result.payloadHash!==entry.hash
+        || !['committed','cancelled','unknown'].includes(result.status) || result.status==='committed' && !result.documentId) throw Error('پاسخ بررسی کامل نیست؛ دوباره تلاش کنید.');
+      if (result.status !== 'unknown') clear(slot,storage);
+      return result;
+    })();
+    running.set(scope,{kind:'recovery',promise});
+    try { return await promise; } finally { running.delete(scope); notify(); }
+  }
+  const subscribe = listener => { listeners.add(listener); return () => {listeners.delete(listener);}; };
+  return Object.assign(operationFetch,{getPending,resolvePending,subscribe});
 }
 export const operationFetch = createOperationClient();

@@ -63,7 +63,7 @@ try {
 
   # Period guards and the single stapler-output source are required by 0.20.0.
   # Existing operations are preserved; these files only add structures/guards.
-  foreach ($releaseMigration in @('0051_production_period_guards.sql', '0052_stapler_output_sources.sql', '0053_stapler_unassigned_sources.sql', '0054_operation_requests.sql')) {
+  foreach ($releaseMigration in @('0051_production_period_guards.sql', '0052_stapler_output_sources.sql', '0053_stapler_unassigned_sources.sql', '0054_operation_requests.sql', '0055_operation_cancellations.sql')) {
     pnpm exec wrangler d1 execute bpa-erp-db --remote --config wrangler.production.jsonc --file (Join-Path 'drizzle' $releaseMigration) --yes
     if ($LASTEXITCODE -ne 0) { throw "Release migration $releaseMigration failed. Worker deployment was NOT started." }
   }

@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import ts from 'typescript';
 import { parseIntegerInput } from '../app/lib/integer-input.mjs';
 import { productionPeriod, periodHasEnded } from '../app/lib/production-period.mjs';
+import { payloadHash } from '../app/lib/operation-payload.mjs';
 
 const root = new URL('../', import.meta.url);
 const moduleUrl = text => 'data:text/javascript;base64,' + Buffer.from(text).toString('base64');
@@ -20,7 +21,7 @@ const adapter = {
     };
   },
   async batch(statements) {
-    if (beforeBatch && statements.some(s => /CONFLICT|INSERT INTO workflow_module_outputs/.test(s.sql))) { const hook = beforeBatch; beforeBatch = null; await hook(); }
+    if (beforeBatch && statements.some(s => /CONFLICT|INSERT INTO workflow_module_outputs|INSERT OR IGNORE INTO operation_cancellations/.test(s.sql))) { const hook = beforeBatch; beforeBatch = null; await hook(); }
     db.exec('BEGIN');
     try { const results = []; for (const statement of statements) results.push(await statement.run()); db.exec('COMMIT'); return results; }
     catch (error) { db.exec('ROLLBACK'); throw error; }
@@ -200,6 +201,86 @@ test('packaging rechecks consumed source quantity even if warehouse stock was re
   assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='TEST-PACK'").get().q,8);
 });
 const post = (api, payload, key = payload.requestKey || crypto.randomUUID()) => api.POST(new Request('http://localhost/api/test', { method: 'POST', headers: { 'content-type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(payload) }));
+
+async function recoveryFixture() {
+  setup(); stock(10);
+  db.exec("UPDATE warehouses SET code='WH-FIN' WHERE id='TEST-RAW'; UPDATE inventory_items SET unit='عدد' WHERE id='TEST-STOCK'");
+  const payload={inventoryItemId:'TEST-STOCK',quantity:10,dispatchDate:'1405/06/20',destinationName:'آزمون',recipientName:'آزمون'};
+  return {api:await route('sterile-dispatches'),recovery:await route('operation-requests'),payload,identity:{scope:'sterile:create',requestKey:'recovery-request-0001',payloadHash:await payloadHash(payload)}};
+}
+const checkReceipt=(api,identity)=>api.GET(new Request('http://localhost/api/operation-requests?'+new URLSearchParams(identity)));
+
+test('receipt lookup recovers a committed document without its payload; cancellation never deletes it',async()=>{
+ const {api,recovery,payload,identity}=await recoveryFixture();
+ assert.equal((await post(api,payload,identity.requestKey)).status,201);
+ const r=await checkReceipt(recovery,identity),result=await r.json();
+ assert.equal(result.operation.status,'committed');assert.ok(result.operation.documentId);assert.equal(r.headers.get('Cache-Control'),'private, no-store');
+ const cancel=await post(recovery,identity);assert.deepEqual((await cancel.json()).operation,result.operation);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM operation_cancellations').get().n,0);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM sterile_dispatches').get().n,1);
+ assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='TEST-STOCK'").get().q,0);
+});
+
+test('unknown receipt reads do not mutate; cancellation fences every late retry',async()=>{
+ const {api,recovery,payload,identity}=await recoveryFixture();
+ assert.equal((await(await checkReceipt(recovery,identity)).json()).operation.status,'unknown');
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM operation_cancellations').get().n,0);
+ assert.equal((await(await post(recovery,identity)).json()).operation.status,'cancelled');
+ assert.equal((await(await post(recovery,identity)).json()).operation.status,'cancelled');
+ const late=await post(api,payload,identity.requestKey);assert.equal(late.status,409);assert.equal(late.headers.get('Idempotency-Status'),'cancelled');
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM sterile_dispatches').get().n,0);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+ assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='TEST-STOCK'").get().q,10);
+});
+
+test('cancellation winning after stock preflight prevents a late transaction commit',async()=>{
+ const {api,recovery,payload,identity}=await recoveryFixture();
+ beforeBatch=async()=>{assert.equal((await(await post(recovery,identity)).json()).operation.status,'cancelled');};
+ const late=await post(api,payload,identity.requestKey);assert.equal(late.status,409,await late.clone().text());
+ assert.equal(late.headers.get('Idempotency-Status'),'cancelled');
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM operation_requests').get().n,0);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+ assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='TEST-STOCK'").get().q,10);
+});
+
+test('a commit winning during cancellation returns its receipt without adding a cancellation',async()=>{
+ const {api,recovery,payload,identity}=await recoveryFixture();
+ beforeBatch=async()=>{assert.equal((await post(api,payload,identity.requestKey)).status,201);};
+ const result=await(await post(recovery,identity)).json();assert.equal(result.operation.status,'committed');
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM operation_cancellations').get().n,0);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM sterile_dispatches').get().n,1);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,1);
+});
+
+test('receipts are scoped to current owner and endpoint; body user IDs cannot override ownership',async()=>{
+ const {api,recovery,payload,identity}=await recoveryFixture();
+ await post(api,payload,identity.requestKey);
+ const original=user.id;user.id='OTHER-USER';
+ try {
+  assert.equal((await(await checkReceipt(recovery,identity)).json()).operation.status,'unknown');
+  const result=await(await post(recovery,{...identity,userId:original})).json();assert.equal(result.operation.status,'cancelled');
+ }finally{user.id=original;}
+ assert.equal((await(await checkReceipt(recovery,identity)).json()).operation.status,'committed');
+ assert.equal((await(await checkReceipt(recovery,{...identity,scope:'packaging:create'})).json()).operation.status,'unknown');
+ assert.equal(db.prepare('SELECT user_id FROM operation_cancellations').get().user_id,'OTHER-USER');
+});
+
+test('receipt reads and cancellation recheck their respective role permissions',async()=>{
+ const {recovery,identity}=await recoveryFixture();
+ globalThis.__releaseTest.denied.add('sterile-dispatch:view');
+ assert.equal((await checkReceipt(recovery,identity)).status,403);assert.equal((await post(recovery,identity)).status,403);
+ globalThis.__releaseTest.denied.clear();globalThis.__releaseTest.denied.add('sterile-dispatch:record');
+ assert.equal((await checkReceipt(recovery,identity)).status,200);assert.equal((await post(recovery,identity)).status,403);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM operation_cancellations').get().n,0);
+});
+
+test('mismatched receipt hashes and unknown operation scopes are rejected without writes',async()=>{
+ const {api,recovery,payload,identity}=await recoveryFixture();await post(api,payload,identity.requestKey);
+ assert.equal((await checkReceipt(recovery,{...identity,payloadHash:'0'.repeat(64)})).status,409);
+ assert.equal((await post(recovery,{...identity,payloadHash:'0'.repeat(64)})).status,409);
+ assert.equal((await post(recovery,{...identity,scope:'anything:create'})).status,400);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM operation_cancellations').get().n,0);
+});
 
 test('sterile retry returns the committed dispatch even when the first call exhausted stock',async()=>{
   setup();stock(10);db.exec("UPDATE warehouses SET code='WH-FIN' WHERE id='TEST-RAW'; UPDATE inventory_items SET unit='عدد' WHERE id='TEST-STOCK'");
