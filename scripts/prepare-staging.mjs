@@ -70,6 +70,7 @@ db.exec("INSERT OR IGNORE INTO work_shifts(id,code,name,start_time,end_time,is_a
 db.prepare("INSERT INTO production_plans(id,plan_code,plan_month,product_name,target_count,start_date,due_date,status,created_by_user_id,created_by_name) VALUES('STAGE-PLAN','STAGE-PLAN','شهریور 1405',?,100,'1405/06/01','1405/06/31','active','STAGE-ADMIN','مدیر آزمایشی')").run(STAPLER_PRODUCT.name);
 db.prepare("INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,status,created_by_user_id,created_by_name) VALUES('STAGE-ORDER','STAGE-ORDER','STAGE-PLAN','STAGE-PLAN',?,?,?,'1405/06/20',100,'تولید آزمایشی','released','STAGE-ADMIN','مدیر آزمایشی')").run(STAPLER_PRODUCT.name,bom.id,bom.revision);
 db.exec("UPDATE production_plans SET lot_number='STAGE-LOT' WHERE id='STAGE-PLAN'");
+db.exec("UPDATE production_orders SET lot_number='STAGE-LOT' WHERE id='STAGE-ORDER'");
 if(db.prepare('PRAGMA foreign_key_check').all().length)throw Error('Staging seed has broken foreign keys');
 // Export the fully migrated initial database, with triggers created after data.
 const objects=db.prepare("SELECT type,name,sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY type,name").all();

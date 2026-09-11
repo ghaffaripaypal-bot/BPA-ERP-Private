@@ -56,7 +56,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.20.0-rc.4"
+const APP_VERSION = "0.20.0-rc.5"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -2947,14 +2947,15 @@ const workflowTabs: {
   { id: "injection", label: "تزریق", step: "۲" },
 ];
 
-function allowedWorkflowTypes(roleTitle: string): WorkflowRecord["formType"][] {
+function allowedWorkflowTypes(user: FactoryUser): WorkflowRecord["formType"][] {
+  if (!userVisibleViews(user).has("forms")) return [];
+  const roleTitle = user.roleTitle;
+  if (user.id === "usr-milad-zamani") return ["production", "injection"];
   if (roleTitle.includes("تزریق")) return ["injection"];
   // QC فقط از فرم تخصصی «فرم‌ها و بازرسی QC» ثبت می‌شود؛ فرم عمومی
   // روزانه، محصول/ماژول/قطعه را دقیق تشخیص نمی‌داد.
   if (roleTitle.includes("QC")) return [];
-  if (/سرپرست تولید|کمک.سرپرست تولید|بسته.بندی/.test(roleTitle))
-    return ["production"];
-  return [];
+  return ["production"];
 }
 
 const persianDateFormatter = new Intl.DateTimeFormat("en-US-u-ca-persian", {
@@ -9365,7 +9366,7 @@ export function FormsView({
   onChanged: () => Promise<void>;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
-  const allowedFormTypes = allowedWorkflowTypes(currentUser.roleTitle);
+  const allowedFormTypes = allowedWorkflowTypes(currentUser);
   const roleDefault: WorkflowRecord["formType"] =
     allowedFormTypes[0] || "production";
   const [formType, setFormType] =
@@ -9417,6 +9418,18 @@ export function FormsView({
   const [outputSources, setOutputSources] = useState<Array<{id:string;workDate:string;remainingQty:number}>>([]);
   const [sourceLoading, setSourceLoading] = useState(false);
   const [sourceError, setSourceError] = useState("");
+  const [outputWarehouses, setOutputWarehouses] = useState<Array<Pick<Warehouse, "id" | "code" | "name">>>([]);
+  const [destinationError, setDestinationError] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    setOutputWarehouses([]); setDestinationError("");
+    void fetch("/api/workflow-records?action=output-warehouses", {cache: "no-store"}).then(async response => {
+      const data = await response.json() as {warehouses?: Array<Pick<Warehouse, "id" | "code" | "name">>; error?: string};
+      if (!response.ok) throw new Error(data.error || "دریافت مقصد تحویل انجام نشد.");
+      if (!cancelled) setOutputWarehouses(data.warehouses || []);
+    }).catch(error => { if (!cancelled) setDestinationError(error instanceof Error ? error.message : "دریافت مقصد تحویل انجام نشد."); });
+    return () => { cancelled = true; };
+  }, [currentUser.id]);
   const [sourceRefresh, setSourceRefresh] = useState(0);
   useEffect(() => {
     let cancelled=false;setSourceModuleId("");setOutputSources([]);setSourceError("");
@@ -9499,8 +9512,8 @@ export function FormsView({
       selectedProduct,
     ],
   );
-  const packingWarehouse = warehouses.find(
-    (warehouse) => warehouse.code === (staplerOutput ? "WH-FP" : "WH-PACK") && warehouse.isActive,
+  const packingWarehouse = outputWarehouses.find(
+    (warehouse) => warehouse.code === (staplerOutput ? "WH-FP" : "WH-PACK"),
   );
   const usableInjectionRequests = injectionMaterialRequests.filter(
     (row) =>
@@ -9716,10 +9729,13 @@ export function FormsView({
       );
       return;
     }
+    if (formType === "production" && !packingWarehouse) {
+      setError(destinationError || "مقصد تحویل فعال دریافت نشده است؛ صفحه را تازه‌سازی کنید یا تعریف مقصد انبار را بررسی کنید.");
+      return;
+    }
     if (
       formType === "production" &&
-      (!packingWarehouse ||
-        !selectedOrder?.productName ||
+      (!selectedOrder?.productName ||
         !selectedOrder.lotNumber)
     ) {
       setError("محصول و Lot باید در برنامه اجرایی مشخص شده باشند.");
@@ -27644,14 +27660,7 @@ export default function Home() {
     );
 
   const isManager = userCan(currentUser, "admin", "edit");
-  const configuredForms = allowedWorkflowTypes(currentUser.roleTitle);
-  const allowedForms = isManager
-    ? (["production", "injection"] as WorkflowRecord["formType"][])
-    : configuredForms.length
-      ? configuredForms
-      : userCan(currentUser, "forms", "record") && !currentUser.roleTitle.includes("QC")
-        ? (["production"] as WorkflowRecord["formType"][])
-        : [];
+  const allowedForms = allowedWorkflowTypes(currentUser);
   const canReviewPerformance = userCan(currentUser, "performance", "approve");
   const canRecordModule = userCan(currentUser, "module", "record");
   const canUseForms =

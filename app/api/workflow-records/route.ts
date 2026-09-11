@@ -253,6 +253,13 @@ export async function GET(request: Request) {
     await requireRolePermission(user, "forms", "view");
     const d1 = getRuntimeD1();
     const url = new URL(request.url);
+    if (url.searchParams.get("action") === "output-warehouses") {
+      const codes = roleAllowsWorkflow(user, "production") ? ["WH-PACK", "WH-FP"] : roleAllowsWorkflow(user, "injection") ? ["WH-CLEAN"] : [];
+      if (!codes.length) return Response.json({ warehouses: [] });
+      // Destination identity is operational form context, not inventory access.
+      const result = await d1.prepare(`SELECT id,code,name FROM warehouses WHERE is_active=1 AND code IN (${codes.map(()=>"?").join(",")}) ORDER BY code`).bind(...codes).all();
+      return Response.json({ warehouses: result.results });
+    }
     if (url.searchParams.get("action") === "module-output-sources") return Response.json({ sources: await staplerOutputSources(d1, url.searchParams.get("productName") || "", url.searchParams.get("workOrder") || "") });
     const [records, wasteRows, inspections, parameterResults, personnel, criteriaTemplates, criteriaItems] = await Promise.all([
       d1.prepare(`${selectFields} ORDER BY created_at DESC LIMIT 200`).all<Record<string, unknown>>(),
@@ -312,6 +319,7 @@ export async function GET(request: Request) {
     });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
+    if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز مشاهده این فرم را ندارید." }, { status: 403 });
     return Response.json({ error: error instanceof Error ? error.message : "خطا در دریافت فرم‌های متصل" }, { status: 500 });
   }
 }
@@ -617,6 +625,7 @@ export async function POST(request: Request) {
     if (error instanceof Error && /STAPLER_OUTPUT_CONFLICT|STAPLER_OUTPUT_IMMUTABLE/.test(error.message)) return Response.json({error:"مانده خروجی ماژول هم‌زمان تغییر کرده است؛ منبع را تازه‌سازی کنید. خروج یا مصرف دوباره ثبت نشد."},{status:409});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
+    if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز ثبت این فرم را ندارید." }, { status: 403 });
     return Response.json({ error: error instanceof Error ? error.message : "خطا در ثبت فرم متصل" }, { status: 500 });
   }
 }

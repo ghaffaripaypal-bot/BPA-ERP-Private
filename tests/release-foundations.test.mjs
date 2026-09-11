@@ -359,6 +359,22 @@ test('a real order named like a historical placeholder cannot be borrowed by ano
   assert.equal((await post(api,payload)).status,409);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_records').get().n,0);
 });
+
+test('production form reads only destination identity without inventory permissions',async()=>{
+  const {api,payload}=await staplerOutputFixture();
+  globalThis.__releaseTest.denied.add('warehouse:view');
+  const response=await api.GET(new Request('http://test.invalid/api/workflow-records?action=output-warehouses'));
+  assert.equal(response.status,200);
+  const data=await response.json();
+  assert.equal(data.warehouses.length,1);
+  assert.deepEqual(Object.keys(data.warehouses[0]).sort(),['code','id','name']);
+  assert.equal(data.warehouses[0].code,'WH-FP');
+  globalThis.__releaseTest.denied.add('forms:record');
+  assert.equal((await post(api,payload)).status,403);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_records').get().n,0);
+  globalThis.__releaseTest.denied.add('forms:view');
+  assert.equal((await api.GET(new Request('http://test.invalid/api/workflow-records?action=output-warehouses'))).status,403);
+});
 test('injection delivery retry changes stock and movement once', async () => {
   const api = await injection();
   assert.equal((await post(api, { action: 'deliver', id: 'TEST-IMR', deliveredKg: 10 })).status, 201);
