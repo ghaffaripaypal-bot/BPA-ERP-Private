@@ -1,3 +1,4 @@
+import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
 import { helperMinutes } from "../../lib/module-labor.mjs";
 import { getD1 } from "../../../db";
 import { env } from "cloudflare:workers";
@@ -335,8 +336,10 @@ export async function POST(request: Request) {
 
     const id = `MOD-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
     const d1 = await ensureSchema();
+    const operation = await beginOperation(d1, request, user.id, "module:create", payload);
+    return await operation.run(async () => {
     const requestKey = text("requestKey");
-    if (normalizeFa(text("productName")) === normalizeFa(STAPLER_PRODUCT.name) && !requestKey) return Response.json({error:"برای ثبت استپلر صفحه را تازه‌سازی کنید تا شناسه امن درخواست ایجاد شود."}, {status:400});
+    if (normalizeFa(text("productName")) === normalizeFa(STAPLER_PRODUCT.name) && !requestKey && !request.headers.get("Idempotency-Key")) return Response.json({error:"برای ثبت استپلر صفحه را تازه‌سازی کنید تا شناسه امن درخواست ایجاد شود."}, {status:400});
     if (requestKey && !/^[a-zA-Z0-9-]{16,80}$/.test(requestKey)) return Response.json({error:"شناسه درخواست معتبر نیست."}, {status:400});
     const payloadHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(payload))))).map(byte => byte.toString(16).padStart(2,"0")).join("");
     if (requestKey) {
@@ -424,13 +427,15 @@ export async function POST(request: Request) {
       recordId: id, moduleName: text("moduleName"), productName: text("productName"), totalCount, healthyCount,
       workDate: text("workDate") || new Date().toISOString().slice(0, 10), userId: user.id, userName: user.displayName, wasteRows,
     });
-    await d1.batch([...(requestKey ? [d1.prepare("INSERT INTO module_request_keys (request_key,payload_hash,user_id,record_id) VALUES (?,?,?,?)").bind(requestKey,payloadHash,user.id,id)] : []), moduleInsert, d1.prepare("INSERT INTO record_operation_details (record_id,record_type,details_json) VALUES (?,'module',?)").bind(id, JSON.stringify({needleType})), ...helperRows.map(row => d1.prepare(`INSERT INTO module_record_helpers
+    await operation.commit([...(requestKey ? [d1.prepare("INSERT INTO module_request_keys (request_key,payload_hash,user_id,record_id) VALUES (?,?,?,?)").bind(requestKey,payloadHash,user.id,id)] : []), moduleInsert, d1.prepare("INSERT INTO record_operation_details (record_id,record_type,details_json) VALUES (?,'module',?)").bind(id, JSON.stringify({needleType})), ...helperRows.map(row => d1.prepare(`INSERT INTO module_record_helpers
       (id, module_record_id, personnel_id, name_snapshot, start_time, end_time, downtime_minutes, actual_minutes, created_by_user_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(crypto.randomUUID(), id, row.personnelId, row.name, row.startTime, row.endTime, row.downtimeMinutes, row.actualMinutes, user.id)), ...inventoryStatements, d1.prepare("DELETE FROM module_inventory_guards")]);
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(crypto.randomUUID(), id, row.personnelId, row.name, row.startTime, row.endTime, row.downtimeMinutes, row.actualMinutes, user.id)), ...inventoryStatements, d1.prepare("DELETE FROM module_inventory_guards")], { id });
 
     const record = await d1.prepare("SELECT * FROM module_records WHERE id = ?").bind(id).first();
     return Response.json({ record }, { status: 201 });
+    }, async result => Response.json({record: await d1.prepare("SELECT * FROM module_records WHERE id = ?").bind(result.id).first(), replayed:true}));
   } catch (error) {
+    const operationError = operationErrorResponse(error); if (operationError) return operationError;
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات را ندارید." }, { status: 403 });
     return Response.json(

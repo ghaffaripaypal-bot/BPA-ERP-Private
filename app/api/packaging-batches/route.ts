@@ -1,3 +1,4 @@
+import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
 import { getD1 } from "../../../db";
 import { stockTransactionGuard, isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
 import { requireRolePermission, requireSessionUser, hasRolePermission } from "../../../db/auth";
@@ -111,6 +112,8 @@ export async function POST(request: Request) {
     const inputConsumptions = Array.isArray(payload.consumptions) ? payload.consumptions as ConsumptionInput[] : [];
     if (!sourceReleaseId || !packagingDate || !finalLot || packedQty <= 0 || !inputConsumptions.length) return Response.json({ error: "بچ مونتاژ، تاریخ، Lot نهایی، تعداد بسته‌بندی و اقلام مصرفی الزامی است." }, { status: 400 });
     const d1 = await ensureSchema();
+    const operation = await beginOperation(d1, request, user.id, "packaging:create", payload);
+    return await operation.run(async () => {
     const source = await d1.prepare(`SELECT q.id, q.release_no as releaseNo, q.source_record_id as sourceWorkflowRecordId,
       q.item_name as productName, q.quantity, q.lot_number as sourceLot, q.target_warehouse_id as warehouseId,
       wf.bom_revision_id as bomRevisionId, wf.bom_revision_no as bomRevisionNo,
@@ -200,9 +203,11 @@ export async function POST(request: Request) {
       created_by_user_id, created_by_name) VALUES (?, ?, 'packaging_scrap', ?, ?, ?, 'عدد', ?, ?, ?, ?)`)
       .bind(`QRL-${crypto.randomUUID()}`, `QC-${String(Date.now()).slice(-8)}-S`, id, scrapWarehouse.id,
         `${source.productName} - ضایعات بسته‌بندی`, scrapQty, finalLot, user.id, user.displayName));
-    await d1.batch(statements);
+    await operation.commit(statements, { id });
     return Response.json(await loadData(d1), { status: 201 });
+    }, async () => Response.json({...await loadData(d1),replayed:true},{status:201}));
   } catch (error) {
+    const operationError = operationErrorResponse(error); if (operationError) return operationError;
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     if (isStockTransactionConflict(error)) return Response.json({ error: "مانده بچ یا موجودی اقلام بسته‌بندی هم‌زمان تغییر کرده یا مجموع مصرف ردیف‌ها از موجودی بیشتر است؛ اطلاعات را تازه کنید." }, { status: 409 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز ثبت بسته‌بندی برای نقش شما فعال نیست." }, { status: 403 });

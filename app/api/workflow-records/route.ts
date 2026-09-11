@@ -1,3 +1,4 @@
+import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
 import { isStaplerPilotProduct, staplerOutputSources, allocateStaplerOutput } from "../../lib/stapler-output.mjs";
 import { getD1 } from "../../../db";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
@@ -324,6 +325,37 @@ export async function GET(request: Request) {
   }
 }
 
+async function readCreatedWorkflow(d1: D1Database, id: string) {
+    const [record, createdWasteRows, createdInspections, createdParameters] = await Promise.all([
+      d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first<Record<string, unknown>>(),
+      d1.prepare(`SELECT id, workflow_record_id as workflowRecordId, sort_order as sortOrder,
+        item_name as itemName, quantity, reason, created_at as createdAt
+        FROM production_waste_rows WHERE workflow_record_id = ?
+        ORDER BY sort_order, created_at, id`).bind(id).all<ProductionWasteRecord>(),
+      d1.prepare(`SELECT id, workflow_record_id as workflowRecordId, sort_order as sortOrder,
+        product_name_snapshot as productNameSnapshot, product_family_snapshot as productFamilySnapshot,
+        operator_personnel_id as operatorPersonnelId, operator_name_snapshot as operatorNameSnapshot,
+        inspection_time as inspectionTime, cumulative_total_count as cumulativeTotalCount,
+        sample_count as sampleCount, healthy_count as healthyCount, rejected_count as rejectedCount,
+        result, notes, criteria_template_id as criteriaTemplateId,
+        criteria_template_name_snapshot as criteriaTemplateNameSnapshot, created_at as createdAt
+        FROM production_in_process_inspections WHERE workflow_record_id = ?
+        ORDER BY sort_order, inspection_time, created_at, id`).bind(id).all<ProductionInspectionRecord>(),
+      d1.prepare(`SELECT p.id, p.inspection_id as inspectionId, p.sort_order as sortOrder,
+        p.criteria_template_id as criteriaTemplateId, p.criterion_id as criterionId,
+        p.criterion_snapshot as criterionSnapshot, p.specification_snapshot as specificationSnapshot,
+        p.result_value as resultValue, p.status, p.notes, p.created_at as createdAt
+        FROM production_inspection_parameter_results p
+        JOIN production_in_process_inspections i ON i.id = p.inspection_id
+        WHERE i.workflow_record_id = ? ORDER BY p.inspection_id, p.sort_order, p.created_at, p.id`)
+        .bind(id).all<ProductionParameterRecord>(),
+    ]);
+    const created = record
+      ? attachProductionChildren([record], createdWasteRows.results, createdInspections.results, createdParameters.results)[0]
+      : null;
+    return created;
+}
+
 export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
@@ -352,6 +384,8 @@ export async function POST(request: Request) {
       return Response.json({ error: "نوع فرم و تاریخ الزامی است؛ برنامه تولید برای مونتاژ و QC لازم است." }, { status: 400 });
     }
     if (!roleAllowsWorkflow(user, formType)) return Response.json({ error: "دسترسی شما به این فرم مجاز نیست." }, { status: 403 });
+    const operation = await beginOperation(d1, request, user.id, "workflow:create", payload);
+    return await operation.run(async () => {
     const bomRevisionId = text("bomRevisionId");
     const bomRevisionNo = Math.max(0, Math.trunc(Number(payload.bomRevisionNo) || 0));
     let actualWorkOrderCode = text("workOrderCode");
@@ -592,36 +626,12 @@ export async function POST(request: Request) {
           WHERE form_type = 'production' AND work_order_code = ?
         )`).bind(productionOrderId, actualWorkOrderCode));
     }
-    await d1.batch(statements);
-    const [record, createdWasteRows, createdInspections, createdParameters] = await Promise.all([
-      d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first<Record<string, unknown>>(),
-      d1.prepare(`SELECT id, workflow_record_id as workflowRecordId, sort_order as sortOrder,
-        item_name as itemName, quantity, reason, created_at as createdAt
-        FROM production_waste_rows WHERE workflow_record_id = ?
-        ORDER BY sort_order, created_at, id`).bind(id).all<ProductionWasteRecord>(),
-      d1.prepare(`SELECT id, workflow_record_id as workflowRecordId, sort_order as sortOrder,
-        product_name_snapshot as productNameSnapshot, product_family_snapshot as productFamilySnapshot,
-        operator_personnel_id as operatorPersonnelId, operator_name_snapshot as operatorNameSnapshot,
-        inspection_time as inspectionTime, cumulative_total_count as cumulativeTotalCount,
-        sample_count as sampleCount, healthy_count as healthyCount, rejected_count as rejectedCount,
-        result, notes, criteria_template_id as criteriaTemplateId,
-        criteria_template_name_snapshot as criteriaTemplateNameSnapshot, created_at as createdAt
-        FROM production_in_process_inspections WHERE workflow_record_id = ?
-        ORDER BY sort_order, inspection_time, created_at, id`).bind(id).all<ProductionInspectionRecord>(),
-      d1.prepare(`SELECT p.id, p.inspection_id as inspectionId, p.sort_order as sortOrder,
-        p.criteria_template_id as criteriaTemplateId, p.criterion_id as criterionId,
-        p.criterion_snapshot as criterionSnapshot, p.specification_snapshot as specificationSnapshot,
-        p.result_value as resultValue, p.status, p.notes, p.created_at as createdAt
-        FROM production_inspection_parameter_results p
-        JOIN production_in_process_inspections i ON i.id = p.inspection_id
-        WHERE i.workflow_record_id = ? ORDER BY p.inspection_id, p.sort_order, p.created_at, p.id`)
-        .bind(id).all<ProductionParameterRecord>(),
-    ]);
-    const created = record
-      ? attachProductionChildren([record], createdWasteRows.results, createdInspections.results, createdParameters.results)[0]
-      : null;
+    await operation.commit(statements, { id });
+    const created = await readCreatedWorkflow(d1, id);
     return Response.json({ record: created }, { status: 201 });
+    }, async result => Response.json({record:await readCreatedWorkflow(d1,result.id),replayed:true},{status:201}));
   } catch (error) {
+    const operationError = operationErrorResponse(error); if (operationError) return operationError;
     if (error instanceof Error && /STAPLER_OUTPUT_CONFLICT|STAPLER_OUTPUT_IMMUTABLE/.test(error.message)) return Response.json({error:"مانده خروجی ماژول هم‌زمان تغییر کرده است؛ منبع را تازه‌سازی کنید. خروج یا مصرف دوباره ثبت نشد."},{status:409});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });

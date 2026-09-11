@@ -1,4 +1,5 @@
 "use client";
+import { operationFetch } from "./lib/operation-request.mjs";
 import { isStaplerPilotProduct } from "./lib/stapler-output.mjs";
 import { productionPeriod, periodHasEnded, sameProductionMonth } from "./lib/production-period.mjs";
 import { containDialogFocus } from "./lib/dialog-focus.mjs";
@@ -56,7 +57,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.20.0"
+const APP_VERSION = "0.20.1-rc.1"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -4214,7 +4215,6 @@ export function ModuleForm({
   const [savedId, setSavedId] = useState("");
   const [draftNotice, setDraftNotice] = useState("");
   const [draftRevision, setDraftRevision] = useState(0);
-  const submissionKey = useRef<string>(crypto.randomUUID());
   const draftForm = useRef<HTMLFormElement>(null);
   const restoringContext = useRef<{ product: string; module: string } | null>(null);
   const [draftAvailable, setDraftAvailable] = useState(false);
@@ -4428,11 +4428,10 @@ export function ModuleForm({
     setError("");
     const form = new FormData(event.currentTarget);
     try {
-      const response = await fetch("/api/module-records", {
+      const response = await operationFetch("/api/module-records", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          requestKey: submissionKey.current,
           workDate: form.get("workDate"),
           operatorUserId: operatorPersonnelId,
           operatorPersonnelId,
@@ -4465,13 +4464,12 @@ export function ModuleForm({
           performanceMaxPerHour: isSupportActivity ? 0 : performanceStandard?.maxPerHour || 0,
           notes: form.get("notes"),
         }),
-      });
+      }, currentUser.id);
       const data = (await response.json()) as {
         record?: { id?: string };
         error?: string;
       };
       if (!response.ok) throw new Error(data.error || "ثبت فرم انجام نشد.");
-      submissionKey.current = crypto.randomUUID();
       try { localStorage.removeItem(`bpa-module-draft-${currentUser.id}`); setDraftAvailable(false); } catch {}
       setSavedId(data.record?.id || "ثبت جدید");
       await onSaved();
@@ -6921,7 +6919,7 @@ function PackagingView({
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     try {
-      const response = await fetch("/api/packaging-batches", {
+      const response = await operationFetch("/api/packaging-batches", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -6943,7 +6941,7 @@ function PackagingView({
             quantity: draft[line.id]?.quantity || "",
           })),
         }),
-      });
+      }, currentUser.id);
       const data = (await response.json()) as { error?: string };
       if (!response.ok)
         throw new Error(data.error || "ثبت بسته‌بندی انجام نشد.");
@@ -7371,11 +7369,13 @@ function PackagingView({
 }
 
 function SterileDispatchView({
+  currentUser,
   items,
   dispatches,
   canCreate,
   onChanged,
 }: {
+  currentUser: FactoryUser;
   items: InventoryItem[];
   dispatches: SterileDispatch[];
   canCreate: boolean;
@@ -7394,7 +7394,7 @@ function SterileDispatchView({
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     try {
-      const response = await fetch("/api/sterile-dispatches", {
+      const response = await operationFetch("/api/sterile-dispatches", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -7409,7 +7409,7 @@ function SterileDispatchView({
           vehiclePlate: form.get("vehiclePlate"),
           notes: form.get("notes"),
         }),
-      });
+      }, currentUser.id);
       const data = (await response.json()) as { error?: string };
       if (!response.ok)
         throw new Error(data.error || "ثبت خروج از کارخانه انجام نشد.");
@@ -9745,7 +9745,7 @@ export function FormsView({
     setSaving(true);
     setError("");
     try {
-      const response = await fetch("/api/workflow-records", {
+      const response = await operationFetch("/api/workflow-records", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -9835,7 +9835,7 @@ export function FormsView({
           createdByUserId: currentUser.id,
           createdByName: currentUser.displayName,
         }),
-      });
+      }, currentUser.id);
       const data = (await response.json()) as {
         record?: WorkflowRecord;
         error?: string;
@@ -28089,6 +28089,7 @@ export default function Home() {
     ),
     "sterile-dispatch": (
       <SterileDispatchView
+        currentUser={currentUser}
         items={sterileDispatchItems}
         dispatches={sterileDispatches}
         canCreate={canCreateSterileDispatch}

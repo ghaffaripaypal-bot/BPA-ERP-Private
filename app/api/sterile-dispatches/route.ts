@@ -1,3 +1,4 @@
+import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
 import { getD1 } from "../../../db";
 import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser, hasRolePermission } from "../../../db/auth";
 import { stockTransactionGuard, isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
@@ -87,9 +88,14 @@ export async function POST(request: Request) {
     if (!inventoryItemId || !Number.isFinite(quantity) || quantity <= 0 || !dispatchDate || !destinationName || !recipientName) {
       return Response.json({ error: "محصول، تعداد، تاریخ خروج، مقصد استریل و تحویل‌گیرنده الزامی است." }, { status: 400 });
     }
+    const warehouseId = access.warehouse.id;
+    const warehouseKeeperId = access.warehouse.keeperUserId;
+    const warehouseKeeperName = access.warehouse.keeperName;
+    const operation = await beginOperation(d1, request, user.id, "sterile:create", payload);
+    return await operation.run(async () => {
     const item = await d1.prepare(`SELECT id, item_name as itemName, unit, lot_number as lotNumber,
       current_qty as currentQty FROM inventory_items WHERE id = ? AND warehouse_id = ? LIMIT 1`)
-      .bind(inventoryItemId, access.warehouse.id).first<{ id: string; itemName: string; unit: string; lotNumber: string; currentQty: number }>();
+      .bind(inventoryItemId, warehouseId).first<{ id: string; itemName: string; unit: string; lotNumber: string; currentQty: number }>();
     if (!item || Number(item.currentQty) < quantity) return Response.json({ error: "موجودی Lot انتخاب‌شده برای این خروج کافی نیست." }, { status: 400 });
     if (item.unit === "عدد" && !Number.isInteger(quantity)) return Response.json({ error: "تعداد خروج برای واحد «عدد» باید عدد صحیح باشد." }, { status: 400 });
     const id = `STD-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
@@ -98,13 +104,13 @@ export async function POST(request: Request) {
     const driverName = String(payload.driverName || "").trim();
     const vehiclePlate = String(payload.vehiclePlate || "").trim();
     const notes = String(payload.notes || "").trim();
-    await d1.batch([
-      stockTransactionGuard(d1, item.id, access.warehouse.id, quantity),
+    await operation.commit([
+      stockTransactionGuard(d1, item.id, warehouseId, quantity),
       d1.prepare(`INSERT INTO sterile_dispatches (id, dispatch_no, warehouse_id, inventory_item_id,
         item_name, unit, quantity, lot_number, dispatch_date, dispatch_time, destination_name,
         waybill_no, recipient_name, driver_name, vehicle_plate, notes, created_by_user_id, created_by_name)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .bind(id, dispatchNo, access.warehouse.id, item.id, item.itemName, item.unit, quantity, item.lotNumber,
+        .bind(id, dispatchNo, warehouseId, item.id, item.itemName, item.unit, quantity, item.lotNumber,
           dispatchDate, dispatchTime, destinationName, waybillNo, recipientName, driverName, vehiclePlate, notes,
           user.id, user.displayName),
       d1.prepare("UPDATE inventory_items SET current_qty = current_qty - ?, last_movement_at = ? WHERE id = ?")
@@ -113,14 +119,16 @@ export async function POST(request: Request) {
         unit, quantity, lot_number, movement_date, requester_user_id, requester_name,
         deliverer_user_id, deliverer_name, keeper_user_id, keeper_name, reference_no, notes,
         created_by_user_id, created_by_name) VALUES (?, 'out', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .bind(`MOV-${crypto.randomUUID()}`, access.warehouse.id, item.id, item.itemName, item.unit, quantity,
+        .bind(`MOV-${crypto.randomUUID()}`, warehouseId, item.id, item.itemName, item.unit, quantity,
           item.lotNumber, dispatchDate, user.id, user.displayName, user.id, user.displayName,
-          access.warehouse.keeperUserId || user.id, access.warehouse.keeperName || user.displayName,
+          warehouseKeeperId || user.id, warehouseKeeperName || user.displayName,
           dispatchNo, `خروج از کارخانه برای استریل · ${destinationName}${waybillNo ? ` · بارنامه ${waybillNo}` : ""}${notes ? ` · ${notes}` : ""}`,
           user.id, user.displayName),
-    ]);
-    return Response.json({ ...(await loadData(d1, access.warehouse.id)), permissions: { canCreate: access.canCreate } }, { status: 201 });
+    ], { id });
+    return Response.json({ ...(await loadData(d1, warehouseId)), permissions: { canCreate: access.canCreate } }, { status: 201 });
+    }, async () => Response.json({...await loadData(d1,warehouseId),permissions:{canCreate:access.canCreate},replayed:true},{status:201}));
   } catch (error) {
+    const operationError = operationErrorResponse(error); if (operationError) return operationError;
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     if (isStockTransactionConflict(error)) return Response.json({ error: "موجودی هم‌زمان تغییر کرده است؛ فهرست را تازه کنید و مقدار خروج را بررسی کنید." }, { status: 409 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز ثبت خروج استریل برای نقش شما فعال نیست." }, { status: 403 });

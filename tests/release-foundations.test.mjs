@@ -199,7 +199,58 @@ test('packaging rechecks consumed source quantity even if warehouse stock was re
   assert.equal(db.prepare('SELECT COUNT(*) n FROM packaging_batches').get().n,1);
   assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='TEST-PACK'").get().q,8);
 });
-const post = (api, payload) => api.POST(new Request('http://localhost/api/test', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) }));
+const post = (api, payload, key = payload.requestKey || crypto.randomUUID()) => api.POST(new Request('http://localhost/api/test', { method: 'POST', headers: { 'content-type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(payload) }));
+
+test('sterile retry returns the committed dispatch even when the first call exhausted stock',async()=>{
+  setup();stock(10);db.exec("UPDATE warehouses SET code='WH-FIN' WHERE id='TEST-RAW'; UPDATE inventory_items SET unit='عدد' WHERE id='TEST-STOCK'");
+  const api=await route('sterile-dispatches'),key='sterile-exhausted-retry-0001';
+  const payload={inventoryItemId:'TEST-STOCK',quantity:10,dispatchDate:'1405/06/20',destinationName:'آزمون',recipientName:'آزمون'};
+  const first=await post(api,payload,key);assert.equal(first.status,201,await first.clone().text());assert.equal(first.headers.get('Idempotency-Status'),'committed');
+  const second=await post(api,payload,key);assert.equal(second.status,201,await second.clone().text());assert.equal(second.headers.get('Idempotency-Status'),'replayed');
+  assert.equal(db.prepare("SELECT current_qty n FROM inventory_items WHERE id='TEST-STOCK'").get().n,0);
+  for(const table of ['sterile_dispatches','inventory_movements','operation_requests'])assert.equal(db.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n,1);
+  assert.equal((await post(api,{...payload,quantity:9},key)).status,409);
+  globalThis.__releaseTest.denied.add('sterile-dispatch:record');assert.equal((await post(api,payload,key)).status,403);
+});
+
+test('concurrent identical sterile submissions commit one ledger entry and both succeed',async()=>{
+  setup();stock(10);db.exec("UPDATE warehouses SET code='WH-FIN' WHERE id='TEST-RAW'; UPDATE inventory_items SET unit='عدد' WHERE id='TEST-STOCK'");
+  const api=await route('sterile-dispatches'),key='sterile-concurrent-retry-0001';
+  const payload={inventoryItemId:'TEST-STOCK',quantity:10,dispatchDate:'1405/06/20',destinationName:'آزمون',recipientName:'آزمون'};
+  beforeBatch=async()=>assert.equal((await post(api,payload,key)).status,201);
+  const losingResponse=await post(api,payload,key);assert.equal(losingResponse.status,201,await losingResponse.clone().text());assert.equal(losingResponse.headers.get('Idempotency-Status'),'replayed');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,1);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM operation_requests').get().n,1);
+});
+
+test('a late failure rolls back both stock and request claim so the same key can succeed later',async()=>{
+  setup();stock(10);db.exec("UPDATE warehouses SET code='WH-FIN' WHERE id='TEST-RAW'; UPDATE inventory_items SET unit='عدد' WHERE id='TEST-STOCK'; CREATE TRIGGER test_fail_movement BEFORE INSERT ON inventory_movements BEGIN SELECT RAISE(ABORT,'TEST_LATE_FAILURE'); END;");
+  const api=await route('sterile-dispatches'),key='sterile-rollback-retry-0001';
+  const payload={inventoryItemId:'TEST-STOCK',quantity:10,dispatchDate:'1405/06/20',destinationName:'آزمون',recipientName:'آزمون'};
+  assert.equal((await post(api,payload,key)).status,500);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM operation_requests').get().n,0);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM sterile_dispatches').get().n,0);
+  assert.equal(db.prepare("SELECT current_qty n FROM inventory_items WHERE id='TEST-STOCK'").get().n,10);
+  db.exec('DROP TRIGGER test_fail_movement');assert.equal((await post(api,payload,key)).status,201);
+});
+
+test('packaging retry does not consume parts or produce another final QC batch',async()=>{
+  const api=await packagingFixture(),key='packaging-retry-0001';
+  const payload={sourceReleaseId:'Q-PACK',packagingDate:'1405/06/20',finalLot:'TEST-FINAL',packedQty:10,consumptions:[{bomLineId:'BL-1',inventoryItemId:'TEST-PACK',quantity:2},{bomLineId:'BL-2',inventoryItemId:'TEST-PACK',quantity:2}]};
+  assert.equal((await post(api,payload,key)).status,201);
+  const counts=()=>[db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,db.prepare('SELECT COUNT(*) n FROM quality_releases').get().n,db.prepare("SELECT current_qty n FROM inventory_items WHERE id='TEST-PACK'").get().n];
+  const before=counts();const retry=await post(api,payload,key);assert.equal(retry.status,201,await retry.clone().text());assert.equal(retry.headers.get('Idempotency-Status'),'replayed');assert.deepEqual(counts(),before);
+});
+
+test('production retry replays the same source allocation and rejects changed content',async()=>{
+  const {api,payload}=await staplerOutputFixture();const key='workflow-retry-0001';
+  const first=await post(api,payload,key);const data=await first.json();assert.equal(first.status,201,JSON.stringify(data));
+  const retry=await post(api,payload,key);const repeated=await retry.json();assert.equal(retry.status,201,JSON.stringify(repeated));assert.equal(repeated.record.id,data.record.id);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_records').get().n,1);assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_module_outputs').get().n,1);assert.equal(db.prepare('SELECT COUNT(*) n FROM quality_releases').get().n,1);
+  assert.equal((await post(api,{...payload,totalCount:50,acceptedCount:50},key)).status,409);
+  // Missing client keys fail closed rather than reverting to a second allocation.
+  assert.equal((await post(api,payload,'')).status,400);
+});
 function stock(qty = 100) {
   db.exec(`INSERT INTO warehouses(id,code,name,warehouse_type) VALUES ('TEST-RAW','WH-RAW','آزمایشی','raw');
     INSERT INTO warehouses(id,code,name,warehouse_type) VALUES ('TEST-DST','TEST-DST','مقصد آزمایشی','raw');`);

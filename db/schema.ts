@@ -1,5 +1,14 @@
 import { sql } from "drizzle-orm";
-import { index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+
+export const operationRequests = sqliteTable("operation_requests", {
+  userId: text("user_id").notNull(),
+  scope: text("scope").notNull(),
+  requestKey: text("request_key").notNull(),
+  payloadHash: text("payload_hash").notNull(),
+  entityId: text("entity_id").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, table => [primaryKey({columns:[table.userId,table.scope,table.requestKey]})]);
 
 // Views and database period guards are maintained by migration 0051.
 export const productionCalendarMonths = sqliteTable("production_calendar_months", {

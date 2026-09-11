@@ -79,7 +79,7 @@ const payload = () => ({
   previousModuleReturnDetails: [{ part: "کارتریج Large", count: 2, reason: "شکستگی", detail: "لبه" }],
   wasteRows: [{ part: "چسب", count: 1, reason: "آلودگی", detail: "" }],
 });
-const post = (handler, payload) => handler.POST(new Request("http://test.invalid/api", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(String(payload.action).includes("template") ? { requestId: crypto.randomUUID() } : {}), ...payload }) }));
+const post = (handler, payload) => handler.POST(new Request("http://test.invalid/api", { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": payload.requestKey || crypto.randomUUID() }, body: JSON.stringify({ ...(String(payload.action).includes("template") ? { requestId: crypto.randomUUID() } : {}), ...payload }) }));
 
 test('stapler packaging records consume parts once and wait for a production declaration',async()=>{
   await setup();

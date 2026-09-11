@@ -30,7 +30,7 @@ function setup(full=false) {
 }
 test('backup snapshot reads every operational table within one transaction and excludes accounts',async()=>{
   const d1=setup();const snapshot=await engine.createBackupSnapshot(d1,'test');
-  assert.equal(batches,1);assert.deepEqual(snapshot.tables,['child','parent']);assert.equal(snapshot.schemaVersion,53);assert.ok(!JSON.stringify(snapshot).includes('test-only-secret'));
+  assert.equal(batches,1);assert.deepEqual(snapshot.tables,['child','parent']);assert.equal(snapshot.schemaVersion,54);assert.ok(!JSON.stringify(snapshot).includes('test-only-secret'));
 });
 test('valid parent and child restore is one transaction and preserves protected users',async()=>{
   const d1=setup();const current=await engine.createBackupSnapshot(d1,'test');const target=structuredClone(current);
