@@ -1,0 +1,148 @@
+[
+  {
+    "results": [],
+    "success": true,
+    "meta": {
+      "served_by": "v3-prod",
+      "served_by_region": "WEUR",
+      "served_by_colo": "AMS",
+      "served_by_primary": true,
+      "timings": {
+        "sql_duration_ms": 0.2388
+      },
+      "duration": 0.2388,
+      "changes": 0,
+      "last_row_id": 4812,
+      "changed_db": false,
+      "size_after": 4263936,
+      "rows_read": 8,
+      "rows_written": 0,
+      "total_attempts": 1
+    }
+  },
+  {
+    "results": [
+      {
+        "tables_count": 80
+      }
+    ],
+    "success": true,
+    "meta": {
+      "served_by": "v3-prod",
+      "served_by_region": "WEUR",
+      "served_by_colo": "AMS",
+      "served_by_primary": true,
+      "timings": {
+        "sql_duration_ms": 0.22
+      },
+      "duration": 0.22,
+      "changes": 0,
+      "last_row_id": 4812,
+      "changed_db": false,
+      "size_after": 4263936,
+      "rows_read": 421,
+      "rows_written": 0,
+      "total_attempts": 1
+    }
+  },
+  {
+    "results": [
+      {
+        "period_triggers": 69
+      }
+    ],
+    "success": true,
+    "meta": {
+      "served_by": "v3-prod",
+      "served_by_region": "WEUR",
+      "served_by_colo": "AMS",
+      "served_by_primary": true,
+      "timings": {
+        "sql_duration_ms": 0.1355
+      },
+      "duration": 0.1355,
+      "changes": 0,
+      "last_row_id": 4812,
+      "changed_db": false,
+      "size_after": 4263936,
+      "rows_read": 421,
+      "rows_written": 0,
+      "total_attempts": 1
+    }
+  },
+  {
+    "results": [
+      {
+        "module_records": 20
+      }
+    ],
+    "success": true,
+    "meta": {
+      "served_by": "v3-prod",
+      "served_by_region": "WEUR",
+      "served_by_colo": "AMS",
+      "served_by_primary": true,
+      "timings": {
+        "sql_duration_ms": 0.0373
+      },
+      "duration": 0.0373,
+      "changes": 0,
+      "last_row_id": 4812,
+      "changed_db": false,
+      "size_after": 4263936,
+      "rows_read": 20,
+      "rows_written": 0,
+      "total_attempts": 1
+    }
+  },
+  {
+    "results": [
+      {
+        "workflow_records": 0
+      }
+    ],
+    "success": true,
+    "meta": {
+      "served_by": "v3-prod",
+      "served_by_region": "WEUR",
+      "served_by_colo": "AMS",
+      "served_by_primary": true,
+      "timings": {
+        "sql_duration_ms": 0.0402
+      },
+      "duration": 0.0402,
+      "changes": 0,
+      "last_row_id": 4812,
+      "changed_db": false,
+      "size_after": 4263936,
+      "rows_read": 0,
+      "rows_written": 0,
+      "total_attempts": 1
+    }
+  },
+  {
+    "results": [
+      {
+        "inventory_movements": 711
+      }
+    ],
+    "success": true,
+    "meta": {
+      "served_by": "v3-prod",
+      "served_by_region": "WEUR",
+      "served_by_colo": "AMS",
+      "served_by_primary": true,
+      "timings": {
+        "sql_duration_ms": 0.375
+      },
+      "duration": 0.375,
+      "changes": 0,
+      "last_row_id": 4812,
+      "changed_db": false,
+      "size_after": 4263936,
+      "rows_read": 711,
+      "rows_written": 0,
+      "total_attempts": 1
+    }
+  }
+]

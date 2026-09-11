@@ -1,0 +1,25 @@
+{
+  "testedAt": "2026-09-11T14:37:22.942Z",
+  "backupSha256": "a79879e456d4c52c07eeb02d4090254bcda0d760c58163e8fedad93cd03938ff",
+  "backupBytes": 3501790,
+  "migrationPasses": 2,
+  "migrations": [
+    "0046_qc_inspection_visits.sql",
+    "0047_qc_definition_guards.sql",
+    "0049_module_record_helpers.sql",
+    "0050_record_operation_details.sql",
+    "0051_production_period_guards.sql",
+    "0052_stapler_output_sources.sql",
+    "0053_stapler_unassigned_sources.sql"
+  ],
+  "traceColumnsAdded": [],
+  "existingTables": 74,
+  "existingRows": 7038,
+  "changedExistingTables": [],
+  "foreignKeyViolationsBefore": 0,
+  "foreignKeyViolationsAfter": 0,
+  "calendarMonths": 4812,
+  "closedPeriods": 0,
+  "invalidClosedPeriods": 0,
+  "viewQueriesPassed": true
+}
