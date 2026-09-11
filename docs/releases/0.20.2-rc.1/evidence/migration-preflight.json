@@ -1,0 +1,11 @@
+{
+  "checkedAt": "2026-09-11T21:05:55.326Z",
+  "environment": "staging backup copy",
+  "migration": "0055_operation_cancellations.sql",
+  "passes": 2,
+  "existingTables": 73,
+  "existingRows": 5168,
+  "changedExistingTables": [],
+  "foreignKeysBefore": 0,
+  "foreignKeysAfter": 0
+}
