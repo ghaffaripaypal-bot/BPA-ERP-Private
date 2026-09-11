@@ -1,0 +1,12 @@
+
+ ⛅️ wrangler 4.92.0 (update available 4.131.1)
+──────────────────────────────────────────────
+✨ Read 32 files from the assets directory C:\Users\milad\Documents\BPA ERP Main\dist\client
+Total Upload: 4573.84 KiB / gzip: 957.62 KiB
+Your Worker has access to the following bindings:
+Binding                            Resource         
+env.DB (bpa-erp-db)                D1 Database      
+env.BPA_FILES (bpa-erp-files)      R2 Bucket        
+env.ASSETS                         Assets           
+
+--dry-run: exiting now.
