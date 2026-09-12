@@ -7438,4 +7438,4 @@ button:disabled {
 .notification-item b,.notification-item small { overflow-wrap:anywhere; }
 .purchase-attachment { display:grid;gap:5px;overflow-wrap:anywhere; }
 .purchase-attachment button { min-height:44px;white-space:normal; }
-@media(max-width:760px){.notification-popover {top:70px;bottom:calc(78px + env(safe-area-inset-bottom));max-height:none;} }
+@media(max-width:760px){.notification-popover {top:var(--notification-top,70px);bottom:calc(78px + env(safe-area-inset-bottom));max-height:none;} }
