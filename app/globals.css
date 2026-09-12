@@ -7429,7 +7429,7 @@ button:disabled {
 /* Keep notification overlays above sticky workspace tabs, below dialogs/menu. */
 .topbar.notifications-open { z-index: 75; }
 .notification-button { color: var(--green); }
-.notification-popover { display:flex; flex-direction:column; overflow:hidden; padding:0; max-height:min(600px,calc(100dvh - 100px)); }
+.notification-popover { position:fixed;top:var(--notification-top,70px);left:var(--notification-left,10px);right:auto;display:flex; flex-direction:column; overflow:hidden; padding:0; max-height:min(600px,calc(100dvh - var(--notification-top,70px) - 16px)); }
 .notification-head { flex-shrink:0; background:white; gap:12px; }
 .notification-list { overflow:auto; overscroll-behavior:contain; min-height:0; padding:6px; }
 .notification-head .notification-close { width:44px;height:44px;min-width:44px;font-size:25px;line-height:1; }
@@ -7438,4 +7438,4 @@ button:disabled {
 .notification-item b,.notification-item small { overflow-wrap:anywhere; }
 .purchase-attachment { display:grid;gap:5px;overflow-wrap:anywhere; }
 .purchase-attachment button { min-height:44px;white-space:normal; }
-@media(max-width:760px){.notification-popover {top:var(--notification-top,70px);bottom:calc(78px + env(safe-area-inset-bottom));max-height:none;} }
+@media(max-width:760px){.notification-popover {left:10px;right:10px;bottom:calc(78px + env(safe-area-inset-bottom));max-height:none;} }
