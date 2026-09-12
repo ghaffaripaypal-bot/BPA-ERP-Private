@@ -17,13 +17,13 @@ const adapter = {
     return { sql, bind(...values) { args = values; return this; },
       async first() { return db.prepare(sql).get(...args) ?? null; },
       async all() { return { results: db.prepare(sql).all(...args) }; },
-      async run() { return { meta: { changes: db.prepare(sql).run(...args).changes } }; },
+      run() { return { meta: { changes: db.prepare(sql).run(...args).changes } }; },
     };
   },
   async batch(statements) {
     if (beforeBatch && statements.some(s => /CONFLICT|INSERT INTO operation_requests|INSERT INTO workflow_module_outputs|INSERT OR IGNORE INTO operation_cancellations/.test(s.sql))) { const hook = beforeBatch; beforeBatch = null; await hook(); }
     db.exec('BEGIN');
-    try { const results = []; for (const statement of statements) results.push(await statement.run()); db.exec('COMMIT'); return results; }
+    try { const results = []; for (const statement of statements) results.push(statement.run()); db.exec('COMMIT'); return results; }
     catch (error) { db.exec('ROLLBACK'); throw error; }
   },
 };
@@ -34,7 +34,15 @@ async function route(name) {
     export const hasRolePermission = async (user,view,action='view') => !globalThis.__releaseTest.denied.has(view+':'+action);
     export const requireRolePermission = async (user,view,action='view') => {if(!await hasRolePermission(user,view,action))throw new Error('ROLE_PERMISSION_DENIED');};
     export const isProductionPlanner = () => true; export const canViewProductionData = () => true; export const roleAllowsWorkflow = () => true;
-    export const isProductionManager = () => globalThis.__releaseTest.manager;`);
+    export const isProductionManager = () => globalThis.__releaseTest.manager;
+    export const canCreatePurchaseRequest = () => true;
+    export const isPurchaser = () => globalThis.__releaseTest.buyer;
+    export const isPurchaseWarehouseReceiver = () => globalThis.__releaseTest.receiver;`);
+  const purchaseAccess=moduleUrl(ts.transpileModule(readFileSync(new URL('db/purchase-access.ts',root),'utf8').replace("'./auth'",JSON.stringify(auth)),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText);
+  source=source.replaceAll('"../../../db/purchase-access"',JSON.stringify(purchaseAccess)).replaceAll("'../../../db/purchase-access'",JSON.stringify(purchaseAccess));
+  source=source.replaceAll('"../../../db/files"',JSON.stringify(moduleUrl('export const storePrivateAttachment=async(c,n,t,d)=>{if(d.includes("FORBIDDEN"))throw Error("FILE_REFERENCE_FORBIDDEN");return d;};')));
+  source=source.replaceAll('"../../../db/sms"',JSON.stringify(moduleUrl('export const sendWorkflowSms=async()=>{globalThis.__releaseTest.smsCalls++;return {sent:false,reason:"Test only"};};export const workflowSmsDateTime=()=>"1405/06/21";')));
+  source=source.replaceAll('"cloudflare:workers"',JSON.stringify(moduleUrl('export const env={BPA_FILES:globalThis.__releaseTest.files};')));
   const warehouseAccess = moduleUrl(ts.transpileModule(readFileSync(new URL('db/warehouse-access.ts', root),'utf8').replace('"./auth"',JSON.stringify(auth)), { compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022} }).outputText);
   source = source.replaceAll('"../../../db/warehouse-access"', JSON.stringify(warehouseAccess)).replaceAll('"../../../db"', JSON.stringify(moduleUrl('export const getD1 = () => globalThis.__releaseTest.adapter;')))
     .replaceAll('"../../../db/runtime-schema"', JSON.stringify(moduleUrl('export const getRuntimeD1 = () => globalThis.__releaseTest.adapter;')))
@@ -46,6 +54,7 @@ async function route(name) {
 function setup() {
   db?.close(); db = new DatabaseSync(':memory:'); beforeBatch = null; globalThis.__releaseTest.manager = true;
   user.roleTitle = 'مدیر تولید';
+  globalThis.__releaseTest.buyer=false;globalThis.__releaseTest.receiver=false;globalThis.__releaseTest.smsCalls=0;
   globalThis.__releaseTest.denied.clear();
   for (const file of readdirSync(new URL('drizzle/', root)).filter(f => /^\d{4}_.+\.sql$/.test(f)).sort()) db.exec(readFileSync(new URL(`drizzle/${file}`, root), 'utf8'));
 }
@@ -691,4 +700,83 @@ test('cancelled delivery cannot arrive late; recovery cancellation uses approve 
  assert.equal((await post(recovery,identity)).status,200);assert.equal((await post(api,body,identity.requestKey)).headers.get('Idempotency-Status'),'cancelled');
  globalThis.__releaseTest.denied.add('qc-inspections:approve');assert.equal((await post(recovery,{...identity,scope:'transfer:qc-approve'})).status,403);
  assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+});
+
+
+async function purchaseFixture(){
+ setup();stock();const api=await route('purchase-requests');await api.GET(new Request('http://localhost/api/test'));
+ // The historical bootstrap adds this column at runtime; standardization is tracked in D11.
+ db.exec("ALTER TABLE factory_users ADD COLUMN mobile TEXT NOT NULL DEFAULT ''; INSERT INTO factory_users(id,username,display_name,role_title) VALUES('TEST-MANAGER','stage.manager','مدیر آزمایشی','مدیر تولید')");
+ const payload={action:'create',notes:'آزمایش',items:[{itemName:'آزمایشی',quantity:4,unit:'کیلوگرم',warehouseId:'TEST-RAW',supplierName:'',description:'',attachmentData:'r2:attachments/purchase/fixture',attachmentName:'مشخصات.txt'}]};
+ return {api,payload};
+}
+test('purchase creation replays one request and transaction history, and validates every attachment',async()=>{
+ const {api,payload}=await purchaseFixture(),key=crypto.randomUUID();
+ const results=await Promise.all([post(api,payload,key),post(api,payload,key)]);for(const response of results)assert.equal(response.status,201,await response.clone().text());
+ const result=await results[0].json();assert.equal(result.documentId,(await results[1].json()).documentId);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM purchase_requests').get().n,1);assert.equal(db.prepare("SELECT COUNT(*) n FROM purchase_request_history WHERE action='create'").get().n,1);
+ assert.equal((await post(api,{...payload,notes:'different'},key)).status,409);
+ assert.equal((await post(api,{...payload,items:[{...payload.items[0],attachmentData:'r2:attachments/purchase/FORBIDDEN'}]})).status,403);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM purchase_requests').get().n,1);
+});
+test('purchase opposing approvals have one winner and notification failure rolls back the decision',async()=>{
+ const {api,payload}=await purchaseFixture(),id=(await(await post(api,payload)).json()).documentId;
+ const decisions=await Promise.all([post(api,{action:'approve',id}),post(api,{action:'reject',id})]);
+ assert.deepEqual(decisions.map(r=>r.status).sort(),[200,409]);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM purchase_request_history WHERE action IN ('approve','reject')").get().n,1);
+ const second=(await(await post(api,payload)).json()).documentId;
+ db.exec("CREATE TRIGGER fail_purchase_notice BEFORE INSERT ON user_notifications BEGIN SELECT RAISE(ABORT,'FAIL_NOTICE'); END");
+ const failed=await post(api,{action:'reject',id:second});assert.equal(failed.status,500);
+ assert.equal(db.prepare('SELECT status FROM purchase_requests WHERE id=?').get(second).status,'pending');
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM purchase_request_history WHERE purchase_request_id=? AND action='reject'").get(second).n,0);
+});
+test('purchase receipt applies quantities once, preserves units and Lot, and replays after status changed',async()=>{
+ const {api,payload}=await purchaseFixture(),id=(await(await post(api,payload)).json()).documentId;
+ assert.equal((await post(api,{action:'approve',id})).status,200);globalThis.__releaseTest.buyer=true;
+ assert.equal((await post(api,{action:'mark-purchased',id})).status,200);globalThis.__releaseTest.receiver=true;
+ const body={action:'mark-received',id,lots:{0:'LOT-TEST'}},key=crypto.randomUUID();
+ const results=await Promise.all([post(api,body,key),post(api,body,key)]);for(const response of results)assert.equal(response.status,200,await response.clone().text());
+ const item=db.prepare("SELECT current_qty q,unit,lot_number lot FROM inventory_items WHERE lot_number='LOT-TEST'").get();assert.deepEqual({...item},{q:4,unit:'کیلوگرم',lot:'LOT-TEST'});
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,1);
+ assert.equal((await post(api,body,key)).headers.get('Idempotency-Status'),'replayed');
+ assert.equal((await post(api,body)).status,409);assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,1);
+ globalThis.__releaseTest.denied.add('purchase:record');assert.equal((await post(api,body,key)).status,403);
+});
+test('purchase receipt rejects an incompatible unit instead of overwriting warehouse units',async()=>{
+ const {api,payload}=await purchaseFixture(),id=(await(await post(api,payload)).json()).documentId;
+ await post(api,{action:'approve',id});globalThis.__releaseTest.buyer=true;await post(api,{action:'mark-purchased',id});globalThis.__releaseTest.receiver=true;
+ db.exec("UPDATE inventory_items SET lot_number='LOT-TEST',unit='عدد' WHERE id='TEST-STOCK'");
+ assert.equal((await post(api,{action:'mark-received',id,lots:{0:'LOT-TEST'}})).status,409);
+ assert.deepEqual({...db.prepare("SELECT current_qty q,unit FROM inventory_items WHERE id='TEST-STOCK'").get()},{q:100,unit:'عدد'});
+});
+test('inventory count create, submit and approval receipts replay without duplicate adjustment or history',async()=>{
+ setup();stock();const api=await route('inventory-counts'),key=crypto.randomUUID(),body={action:'create',warehouseId:'TEST-RAW',countDate:'1405/06/21'};
+ const response=await post(api,body,key);assert.equal(response.status,201,await response.clone().text());const id=(await response.json()).documentId;
+ assert.equal((await(await post(api,body,key)).json()).documentId,id);assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_counts').get().n,1);
+ const line=db.prepare('SELECT id FROM inventory_count_lines WHERE count_id=?').get(id);
+ const submit={action:'submit',countId:id,rows:[{id:line.id,actualQty:90}]},submitKey=crypto.randomUUID();
+ assert.equal((await post(api,submit,submitKey)).status,201);assert.equal((await post(api,submit,submitKey)).headers.get('Idempotency-Status'),'replayed');
+ const approve={action:'approve',countId:id,comment:'مغایرت آزمایشی'},approveKey=crypto.randomUUID();
+ const results=await Promise.all([post(api,approve,approveKey),post(api,approve,approveKey)]);for(const result of results)assert.equal(result.status,201,await result.clone().text());
+ assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='TEST-STOCK'").get().q,90);assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,1);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_count_history').get().n,3);
+});
+test('new purchase and count requests cannot arrive after cancellation',async()=>{
+ const {api,payload}=await purchaseFixture(),recovery=await route('operation-requests');
+ for(const [endpoint,body,scope] of [[api,payload,'purchase:create'],[await route('inventory-counts'),{action:'create',warehouseId:'TEST-RAW',countDate:'1405/06/21'},'count:create']]){
+  const key=crypto.randomUUID();await post(recovery,{scope,requestKey:key,payloadHash:await payloadHash(body)});
+  const late=await post(endpoint,body,key);assert.equal(late.status,409);assert.equal(late.headers.get('Idempotency-Status'),'cancelled');
+ }
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM purchase_requests').get().n,0);assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_counts').get().n,0);
+});
+test('purchase files follow the request scope and preserve Persian download names',async()=>{
+ const {api,payload}=await purchaseFixture();const key='attachments/purchase/fixture';
+ const id=(await(await post(api,payload)).json()).documentId;
+ globalThis.__releaseTest.files={get:async()=>({body:new TextEncoder().encode('test attachment'),customMetadata:{kind:'purchase',ownerUserId:'UPLOADER',originalName:'مشخصات خرید.txt'},writeHttpMetadata:headers=>headers.set('Content-Type','text/plain')})};
+ const files=await route('files');const get=()=>files.GET(new Request('http://localhost/api/files?'+new URLSearchParams({key})));
+ let response=await get();assert.equal(response.status,200);assert.equal(await response.text(),'test attachment');assert.match(response.headers.get('Content-Disposition'),/filename\*=UTF-8/);
+ globalThis.__releaseTest.denied.add('purchase:edit');globalThis.__releaseTest.denied.add('purchase:approve');globalThis.__releaseTest.buyer=true;
+ assert.equal((await get()).status,403);db.prepare("UPDATE purchase_requests SET status='approved' WHERE id=?").run(id);assert.equal((await get()).status,200);
+ globalThis.__releaseTest.buyer=false;db.prepare("UPDATE purchase_requests SET requested_by_user_id='SOMEONE-ELSE' WHERE id=?").run(id);assert.equal((await get()).status,403);
+ globalThis.__releaseTest.denied.add('purchase:view');assert.equal((await get()).status,403);
 });

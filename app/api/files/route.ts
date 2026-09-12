@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
-import { canCreatePurchaseRequest, canViewPurchasing, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { canCreatePurchaseRequest, hasRolePermission, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { purchaseReadScope } from "../../../db/purchase-access";
 import { getD1 } from "../../../db";
 
 const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
@@ -62,7 +63,16 @@ export async function GET(request: Request) {
     } else if (metadata.kind === "chat") {
       const member = await getD1().prepare("SELECT id FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1").bind(metadata.conversationId || "", user.id).first();
       if (!member) return Response.json({ error: "به این فایل دسترسی ندارید." }, { status: 403 });
-    } else if (metadata.kind === "purchase" && !canViewPurchasing(user)) {
+    } else if (metadata.kind === "purchase" && key.startsWith('attachments/purchase/')) {
+      await requireRolePermission(user,'purchase','view');
+      const scope=await purchaseReadScope(user,'p');
+      const reference=`r2:${key}`;
+      const linked=await getD1().prepare(`SELECT p.id FROM purchase_requests p WHERE (${scope.sql}) AND
+        (p.attachment_data = ? OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(p.items) THEN p.items ELSE '[]' END) line
+          WHERE json_extract(line.value,'$.attachmentData') = ?)) LIMIT 1`).bind(...scope.args,reference,reference).first();
+      const ownDraft=metadata.ownerUserId===user.id && await hasRolePermission(user,'purchase','record');
+      if(!linked&&!ownDraft)return Response.json({error:'به درخواست مربوط به این پیوست دسترسی ندارید.'},{status:403});
+    } else if (!key.startsWith('profiles/')) {
       return Response.json({ error: "به این فایل دسترسی ندارید." }, { status: 403 });
     }
     const headers = new Headers();
@@ -71,12 +81,14 @@ export async function GET(request: Request) {
     headers.set("X-Content-Type-Options", "nosniff");
     if (key.startsWith("profiles/")) {
       headers.set("Content-Disposition", "inline");
-    } else if (!headers.has("Content-Disposition")) {
-      headers.set("Content-Disposition", `attachment; filename="${(metadata.originalName || "attachment").replace(/[\\"\r\n]/g, "-")}"`);
+    } else {
+      const name=(metadata.originalName || 'attachment').replace(/[\\"\r\n]/g,'-');
+      headers.set('Content-Disposition',`attachment; filename="${safeName(name)}"; filename*=UTF-8''${encodeURIComponent(name).replace(/'/g,'%27')}`);
     }
     return new Response(object.body as unknown as ReadableStream<Uint8Array>, { headers });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
+    if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({error:'مجوز دریافت این پیوست را ندارید.'},{status:403});
     return Response.json({ error: "دریافت فایل انجام نشد." }, { status: 500 });
   }
 }

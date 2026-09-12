@@ -1,4 +1,6 @@
 "use client";
+import {NotificationCenter} from "./components/NotificationCenter";
+import {PurchaseAttachment} from "./components/PurchaseAttachment";
 import { operationFetch } from "./lib/operation-request.mjs";
 import { OperationRecovery } from "./components/OperationRecovery";
 import { isStaplerPilotProduct } from "./lib/stapler-output.mjs";
@@ -58,7 +60,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.20.2-rc.2"
+const APP_VERSION = "0.20.2-rc.3"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -16170,7 +16172,7 @@ export function TransfersView({
   );
 }
 
-function PurchaseView({
+export function PurchaseView({
   currentUser,
   warehouses,
   requests: allRequests,
@@ -16225,6 +16227,7 @@ function PurchaseView({
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
+  const [uploading,setUploading]=useState(0);
   const [smsTesting, setSmsTesting] = useState(false);
   const [editingRequest, setEditingRequest] = useState<PurchaseRequest | null>(
     null,
@@ -16308,6 +16311,7 @@ function PurchaseView({
     update: (fn: (all: PurchaseItem[]) => PurchaseItem[]) => void,
   ) => {
     if (!file) return;
+    setUploading(n=>n+1);
     try {
       const attachment = await uploadPrivateAttachment(file, "purchase");
       update((all) =>
@@ -16329,10 +16333,11 @@ function PurchaseView({
           ? uploadError.message
           : "بارگذاری پیوست انجام نشد.",
       );
-    }
+    } finally {setUploading(n=>n-1);}
   };
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if(uploading){setError("تا پایان بارگذاری پیوست صبر کنید.");return;}
     setSaving(true);
     setError("");
     const form = new FormData(event.currentTarget);
@@ -16340,7 +16345,7 @@ function PurchaseView({
       (row) => row.itemName && Number(row.quantity) > 0,
     );
     try {
-      const response = await fetch("/api/purchase-requests", {
+      const response = await operationFetch("/api/purchase-requests", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -16349,7 +16354,7 @@ function PurchaseView({
           notes: form.get("notes"),
           items,
         }),
-      });
+      }, currentUser.id);
       const data = (await response.json()) as {
         error?: string;
         relayRequest?: SmsRelayRequest | null;
@@ -16407,11 +16412,13 @@ function PurchaseView({
       }
       payload.lots = lots;
     }
-    const response = await fetch("/api/purchase-requests", {
+    setSaving(true);
+    try {
+    const response = await operationFetch("/api/purchase-requests", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
-    });
+    }, currentUser.id);
     const data = (await response.json()) as {
       error?: string;
       relayRequest?: SmsRelayRequest | null;
@@ -16423,6 +16430,7 @@ function PurchaseView({
     await deliverSignedSmsRelay(data.relayRequest);
     setReviewComments((comments) => ({ ...comments, [request.id]: "" }));
     await onChanged();
+    } catch(cause){setError(cause instanceof Error?cause.message:"عملیات انجام نشد.");} finally{setSaving(false);}
   };
   const startEdit = (request: PurchaseRequest) => {
     let parsed: PurchaseItem[] = [];
@@ -16444,6 +16452,7 @@ function PurchaseView({
   };
   const saveEdit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if(uploading){setError("تا پایان بارگذاری پیوست صبر کنید.");return;}
     if (!editingRequest) return;
     setSaving(true);
     setError("");
@@ -16452,7 +16461,7 @@ function PurchaseView({
       (row) => row.itemName && Number(row.quantity) > 0,
     );
     try {
-      const response = await fetch("/api/purchase-requests", {
+      const response = await operationFetch("/api/purchase-requests", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -16463,7 +16472,7 @@ function PurchaseView({
           editComment: form.get("editComment"),
           items,
         }),
-      });
+      }, currentUser.id);
       const data = (await response.json()) as { error?: string };
       if (!response.ok)
         throw new Error(data.error || "ویرایش درخواست انجام نشد.");
@@ -16811,11 +16820,12 @@ function PurchaseView({
         placeholder="تأمین‌کننده"
       />
       <label className="purchase-file-field">
-        {row.attachmentData
+        {uploading ? "در حال بارگذاری…" : row.attachmentData
           ? `📎 ${row.attachmentName || "پیوست انتخاب شده"}`
           : "📎 بارگذاری فایل"}
         <input
           type="file"
+          disabled={saving || uploading > 0}
           onChange={(event) =>
             void uploadLineAttachment(event.target.files?.[0], index, update)
           }
@@ -16835,7 +16845,7 @@ function PurchaseView({
       {allRows.length > 1 && (
         <button
           type="button"
-          className="row-delete"
+          className="row-delete" disabled={saving || uploading > 0}
           onClick={() => update((all) => all.filter((_, i) => i !== index))}
         >
           ×
@@ -16929,7 +16939,7 @@ function PurchaseView({
             )}
             <button
               type="button"
-              className="add-row"
+              className="add-row" disabled={saving || uploading > 0}
               onClick={() => setRows((all) => [...all, { ...emptyItem }])}
             >
               ＋ افزودن قلم
@@ -16947,7 +16957,7 @@ function PurchaseView({
             >
               انصراف
             </button>
-            <button className="primary" disabled={saving}>
+            <button className="primary" disabled={saving || uploading > 0}>
               {saving ? "در حال ثبت…" : "ارسال برای تأیید"}
             </button>
           </div>
@@ -16979,7 +16989,7 @@ function PurchaseView({
             )}
             <button
               type="button"
-              className="add-row"
+              className="add-row" disabled={saving || uploading > 0}
               onClick={() => setEditRows((all) => [...all, { ...emptyItem }])}
             >
               ＋ افزودن قلم
@@ -17003,7 +17013,7 @@ function PurchaseView({
             >
               انصراف
             </button>
-            <button className="primary" disabled={saving}>
+            <button className="primary" disabled={saving || uploading > 0}>
               {saving ? "در حال ذخیره…" : "ذخیره تغییرات"}
             </button>
           </div>
@@ -17031,6 +17041,7 @@ function PurchaseView({
             <article><span>تأییدکننده</span><strong>{detailRequest.approvedByName || "—"}</strong></article>
             <article><span>مسئول خرید</span><strong>{detailRequest.buyerName || "—"}</strong></article>
           </div>
+          {(detailRequest.attachmentData || detailRequest.attachmentUrl) && <p><b>پیوست درخواست: </b><PurchaseAttachment data={detailRequest.attachmentData} url={detailRequest.attachmentUrl} name={detailRequest.attachmentName}/></p>}
           {detailRequest.notes && <p className="purchase-print-notes"><b>توضیحات درخواست:</b> {detailRequest.notes}</p>}
           <div className="responsive-table purchase-screen-table">
             <table>
@@ -17058,19 +17069,7 @@ function PurchaseView({
                     </td>
                     <td>{line.supplierName || "—"}</td>
                     <td>
-                      {line.attachmentData ? (
-                        <span>📎 {line.attachmentName || "پیوست ذخیره‌شده"}</span>
-                      ) : line.attachmentUrl ? (
-                        <a
-                          href={line.attachmentUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          مشاهده
-                        </a>
-                      ) : (
-                        "—"
-                      )}
+                      <PurchaseAttachment data={line.attachmentData} url={line.attachmentUrl} name={line.attachmentName}/>
                     </td>
                     <td>{line.description || "—"}</td>
                   </tr>
@@ -17198,6 +17197,7 @@ function PurchaseView({
                           {canApprovePurchase && <button
                             type="button"
                             className="row-edit"
+                            disabled={saving || uploading > 0}
                             onClick={() =>
                               void changeStatus(request, "approve")
                             }
@@ -17206,7 +17206,7 @@ function PurchaseView({
                           </button>}
                           {canApprovePurchase && <button
                             type="button"
-                            className="row-delete"
+                            className="row-delete" disabled={saving || uploading > 0}
                             onClick={() => void changeStatus(request, "reject")}
                           >
                             رد
@@ -17217,6 +17217,7 @@ function PurchaseView({
                         <button
                           type="button"
                           className="row-edit"
+                          disabled={saving || uploading > 0}
                           onClick={() =>
                             void changeStatus(request, "mark-purchased")
                           }
@@ -17229,6 +17230,7 @@ function PurchaseView({
                           <button
                             type="button"
                             className="row-edit"
+                            disabled={saving || uploading > 0}
                             onClick={() =>
                               void changeStatus(request, "mark-received")
                             }
@@ -17246,6 +17248,10 @@ function PurchaseView({
       </article>
       }
       {!loading && !loadError && section === "history" && historyPanel}
+      {['create','edit-request','approve','reject','mark-purchased','mark-received'].map(action=><OperationRecovery key={action} endpoint="/api/purchase-requests" userId={currentUser.id} action={action}
+        title={{create:'نتیجه ثبت قبلی خرید','edit-request':'نتیجه ویرایش قبلی خرید',approve:'نتیجه تأیید قبلی خرید',reject:'نتیجه رد قبلی خرید','mark-purchased':'نتیجه ثبت انجام خرید','mark-received':'نتیجه تحویل قبلی خرید'}[action]}
+        canCancel={userCan(currentUser,'purchase',['approve','reject'].includes(action)?'approve':action==='edit-request'?'edit':'record')}
+        onResolved={async(result)=>{setError('');if(result.status==='committed'){if(action==='create'){setShowForm(false);setRows([{...emptyItem}]);}if(action==='edit-request')setEditingRequest(null);await onChanged();}}}/>)}
       {dialogNode}
     </section>
   );
@@ -20665,10 +20671,12 @@ export function LotTraceabilityView() {
   );
 }
 
-function InventoryCountsView({
+export function InventoryCountsView({
+  currentUser,
   warehouses,
   onChanged,
 }: {
+  currentUser: FactoryUser;
   warehouses: Warehouse[];
   onChanged: () => Promise<void>;
 }) {
@@ -20694,6 +20702,7 @@ function InventoryCountsView({
         cache: "no-store",
       });
       const data = (await response.json()) as {
+        documentId?:string;
         counts?: InventoryCount[];
         lines?: InventoryCountLine[];
         history?: InventoryCountHistory[];
@@ -20803,7 +20812,7 @@ function InventoryCountsView({
     setMessage("");
     const form = new FormData(event.currentTarget);
     try {
-      const response = await fetch("/api/inventory-counts", {
+      const response = await operationFetch("/api/inventory-counts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -20812,8 +20821,9 @@ function InventoryCountsView({
           countDate: form.get("countDate"),
           notes: form.get("notes"),
         }),
-      });
+      }, currentUser.id);
       const data = (await response.json()) as {
+        documentId?:string;
         counts?: InventoryCount[];
         lines?: InventoryCountLine[];
         history?: InventoryCountHistory[];
@@ -20826,7 +20836,7 @@ function InventoryCountsView({
       if (!response.ok)
         throw new Error(data.error || "ایجاد انبارگردانی انجام نشد.");
       applyData(data);
-      setSelectedId(data.counts?.[0]?.id || "");
+      setSelectedId(data.documentId || data.counts?.[0]?.id || "");
       setMessage("سند انبارگردانی ایجاد شد؛ شمارش واقعی ردیف‌ها را ثبت کنید.");
     } catch (createError) {
       setError(
@@ -20844,7 +20854,7 @@ function InventoryCountsView({
     setError("");
     setMessage("");
     try {
-      const response = await fetch("/api/inventory-counts", {
+      const response = await operationFetch("/api/inventory-counts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -20857,8 +20867,9 @@ function InventoryCountsView({
             notes: draft[line.id]?.notes ?? "",
           })),
         }),
-      });
+      }, currentUser.id);
       const data = (await response.json()) as {
+        documentId?:string;
         counts?: InventoryCount[];
         lines?: InventoryCountLine[];
         history?: InventoryCountHistory[];
@@ -20897,12 +20908,13 @@ function InventoryCountsView({
     setError("");
     setMessage("");
     try {
-      const response = await fetch("/api/inventory-counts", {
+      const response = await operationFetch("/api/inventory-counts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "refresh", countId: selected.id }),
-      });
+      }, currentUser.id);
       const data = (await response.json()) as {
+        documentId?:string;
         counts?: InventoryCount[];
         lines?: InventoryCountLine[];
         history?: InventoryCountHistory[];
@@ -20954,12 +20966,13 @@ function InventoryCountsView({
     setError("");
     setMessage("");
     try {
-      const response = await fetch("/api/inventory-counts", {
+      const response = await operationFetch("/api/inventory-counts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action, countId: selected.id, comment }),
-      });
+      }, currentUser.id);
       const data = (await response.json()) as {
+        documentId?:string;
         counts?: InventoryCount[];
         lines?: InventoryCountLine[];
         history?: InventoryCountHistory[];
@@ -21372,6 +21385,10 @@ function InventoryCountsView({
           {error || message}
         </div>
       )}
+      {['create','save','submit','refresh','approve','return'].map(action=><OperationRecovery key={action} endpoint="/api/inventory-counts" userId={currentUser.id} action={action}
+        title={{create:'نتیجه ایجاد قبلی شمارش',save:'نتیجه ذخیره قبلی شمارش',submit:'نتیجه ارسال قبلی شمارش',refresh:'نتیجه به‌روزرسانی قبلی مبنا',approve:'نتیجه تأیید قبلی شمارش',return:'نتیجه برگشت قبلی شمارش'}[action]}
+        canCancel={userCan(currentUser,'inventory-counts',['approve','return'].includes(action)?'approve':'record')}
+        onResolved={async(result)=>{setError('');if(result.status==='committed'){await load();setSelectedId(result.documentId);await onChanged();}}}/>)}
       {dialogNode}
     </section>
   );
@@ -27011,29 +27028,13 @@ export default function Home() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const notificationCenterRef = useRef<HTMLDivElement | null>(null);
   const [navigationNotice, setNavigationNotice] = useState("");
   const [hasExportableTable, setHasExportableTable] = useState(false);
   const navigationNoticeTimer = useRef<number | null>(null);
   const { hasUnsavedFormChanges, discardUnsavedFormChanges } =
     useUnsavedFormChanges();
 
-  useEffect(() => {
-    if (!notificationsOpen) return;
-    const closeWhenOutside = (event: MouseEvent) => {
-      if (!notificationCenterRef.current?.contains(event.target as Node))
-        setNotificationsOpen(false);
-    };
-    const closeWithEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setNotificationsOpen(false);
-    };
-    document.addEventListener("mousedown", closeWhenOutside);
-    document.addEventListener("keydown", closeWithEscape);
-    return () => {
-      document.removeEventListener("mousedown", closeWhenOutside);
-      document.removeEventListener("keydown", closeWithEscape);
-    };
-  }, [notificationsOpen]);
+
   const {
     openDialog: openUnsavedChangesDialog,
     dialogNode: unsavedChangesDialog,
@@ -28089,6 +28090,7 @@ export default function Home() {
     ),
     "inventory-counts": (
       <InventoryCountsView
+        currentUser={currentUser}
         warehouses={warehouses}
         onChanged={async () => {
           await Promise.all([refreshWarehouses(), refreshNotifications()]);
@@ -28397,7 +28399,7 @@ export default function Home() {
         />
       )}
       <div className="main-area">
-        <header className="topbar">
+        <header className={`topbar ${notificationsOpen ? "notifications-open" : ""}`}>
           <button
             className="menu-button"
             onClick={() => {
@@ -28413,65 +28415,9 @@ export default function Home() {
             <time dir="ltr">{currentTime}</time>
           </div>
           <div className="top-actions">
-            <div className="notification-center" ref={notificationCenterRef}>
-              <button
-                type="button"
-                className="notification-button"
-                aria-label="اعلان‌ها"
-                aria-expanded={notificationsOpen}
-                onClick={() => {
-                  setMenuOpen(false);
-                  setNotificationsOpen((open) => !open);
-                }}
-              >
-                <span aria-hidden="true">🔔</span>
-                {unreadNotifications.length > 0 && (
-                  <b>{formatNumber(unreadNotifications.length)}</b>
-                )}
-              </button>
-              {notificationsOpen && (
-                <div className="notification-popover">
-                  <div className="notification-head">
-                    <div>
-                      <strong>اعلان‌های من</strong>
-                      <span>
-                        {formatNumber(unreadNotifications.length)} خوانده‌نشده
-                        از {formatNumber(userNotifications.length)}
-                      </span>
-                    </div>
-                    {unreadNotifications.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => void markAllNotifications()}
-                      >
-                        خواندن همه
-                      </button>
-                    )}
-                  </div>
-                  {userNotifications.length ? (
-                    userNotifications.map((notification) => (
-                      <button
-                        type="button"
-                        className={`notification-item ${notification.isRead ? "read" : "unread"}`}
-                        key={notification.id}
-                        onClick={() => void markNotification(notification)}
-                      >
-                        <b>{notification.title}</b>
-                        <small>{notification.detail}</small>
-                        <i>
-                          {notification.isRead ? "خوانده‌شده" : "جدید"} ·{" "}
-                          {normalizeJalaliDate(notification.createdAt)}
-                        </i>
-                      </button>
-                    ))
-                  ) : (
-                    <div className="notification-empty">
-                      درخواست جدیدی برای اقدام شما وجود ندارد.
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+            <NotificationCenter open={notificationsOpen} onToggle={()=>{setMenuOpen(false);setNotificationsOpen(value=>!value);}} onClose={()=>setNotificationsOpen(false)} notices={userNotifications}
+              onRead={notice=>{const original=userNotifications.find(row=>row.id===notice.id);if(original)void markNotification(original);}}
+              onReadAll={()=>void markAllNotifications()} formatDate={normalizeJalaliDate}/>
             {hasExportableTable && activeView !== "reports" && (
               <button
                 type="button"

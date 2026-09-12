@@ -1118,8 +1118,8 @@ textarea:focus {
 .notification-popover {
   position: absolute;
   top: 50px;
-  right: 0;
-  left: auto;
+  right: auto;
+  left: 0;
   width: min(360px, calc(100vw - 30px));
   max-height: 430px;
   overflow: auto;
@@ -7425,3 +7425,17 @@ button:disabled {
   .cleanroom-requests-view td[data-label="تعداد واقعی تحویل"] { width: auto; min-width: 0; }
   .cleanroom-requests-view td[data-label="تعداد واقعی تحویل"] input { min-width: 0; }
 }
+
+/* Keep notification overlays above sticky workspace tabs, below dialogs/menu. */
+.topbar.notifications-open { z-index: 75; }
+.notification-button { color: var(--green); }
+.notification-popover { display:flex; flex-direction:column; overflow:hidden; padding:0; max-height:min(600px,calc(100dvh - 100px)); }
+.notification-head { flex-shrink:0; background:white; gap:12px; }
+.notification-list { overflow:auto; overscroll-behavior:contain; min-height:0; padding:6px; }
+.notification-head .notification-close { width:44px;height:44px;min-width:44px;font-size:25px;line-height:1; }
+.notification-read-all { flex-shrink:0;min-height:44px;padding:8px 14px;color:var(--green);background:#f0f7f5;border:0;text-align:right; }
+.notification-item { min-height:72px; }
+.notification-item b,.notification-item small { overflow-wrap:anywhere; }
+.purchase-attachment { display:grid;gap:5px;overflow-wrap:anywhere; }
+.purchase-attachment button { min-height:44px;white-space:normal; }
+@media(max-width:760px){.notification-popover {top:70px;bottom:calc(78px + env(safe-area-inset-bottom));max-height:none;} }

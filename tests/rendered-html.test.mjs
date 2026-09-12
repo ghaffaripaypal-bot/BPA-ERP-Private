@@ -553,11 +553,11 @@ test("keeps purchase actions role-controlled and separates buyer and warehouse a
   assert.doesNotMatch(auth, /if \(isSystemOwner\(user\)\) return true/);
   assert.match(auth, /if \(action === "record"\) return Boolean\(permission\.canView\) && Boolean\(permission\.canRecord\)/);
   assert.match(auth, /export function isPurchaser[\s\S]*usr-saghian[\s\S]*export function isPurchaseWarehouseReceiver[\s\S]*usr-ghavamzadeh/);
-  assert.match(purchase, /ثبت رسید خرید فقط برای خانم قوام‌زاده فعال است/);
+  assert.match(purchase, /action==='mark-received'&&!isPurchaseWarehouseReceiver\(user\)/);
   assert.doesNotMatch(purchase, /ویرایش درخواست خرید فقط برای مدیر تولید فعال است/);
   assert.doesNotMatch(purchase, /تأیید یا رد خرید فقط برای مدیر تولید فعال است/);
   assert.match(page, /canApprovePurchase/);
-  assert.match(purchase, /WHERE requested_by_user_id = \?/);
+  assert.match(purchase, /purchaseReadScope\(user\)/);
   assert.match(page, /آرشیو خریدهای سقاییان/);
   assert.match(page, /آرشیو تحویل‌های قوام‌زاده/);
   assert.match(page, /request\.status === "approved"/);
