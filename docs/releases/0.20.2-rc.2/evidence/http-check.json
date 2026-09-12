@@ -1,0 +1,71 @@
+{
+  "checkedAt": "2026-09-12T05:49:44.847Z",
+  "environment": "staging",
+  "assets": [
+    {
+      "path": "/_next/static/css/index.Dy5aDP96.css",
+      "status": 200,
+      "matchesLocal": true
+    },
+    {
+      "path": "/_next/static/chunks/index-DQlpmLbc.js",
+      "status": 200,
+      "matchesLocal": true
+    },
+    {
+      "path": "/_next/static/chunks/rolldown-runtime-D8crsZiy.js",
+      "status": 200,
+      "matchesLocal": true
+    },
+    {
+      "path": "/_next/static/chunks/framework-BAgm_b2f.js",
+      "status": 200,
+      "matchesLocal": true
+    },
+    {
+      "path": "/_next/static/chunks/layout-segment-context-C1cgKDFH.js",
+      "status": 200,
+      "matchesLocal": true
+    },
+    {
+      "path": "/_next/static/chunks/page-COzgqXR_.js",
+      "status": 200,
+      "matchesLocal": true
+    },
+    {
+      "path": "/_next/static/chunks/dialog-focus-C6A95ozw.js",
+      "status": 200,
+      "matchesLocal": true
+    }
+  ],
+  "unauthenticatedApi": [
+    {
+      "path": "/api/operation-requests",
+      "status": 401
+    },
+    {
+      "path": "/api/warehouse-transfers",
+      "status": 401
+    },
+    {
+      "path": "/api/cleanroom-material-requests",
+      "status": 401
+    },
+    {
+      "path": "/api/module-records",
+      "status": 401
+    },
+    {
+      "path": "/api/workflow-records",
+      "status": 401
+    },
+    {
+      "path": "/api/packaging-batches",
+      "status": 401
+    },
+    {
+      "path": "/api/sterile-dispatches",
+      "status": 401
+    }
+  ]
+}
