@@ -1,0 +1,134 @@
+{
+  "version": "0.20.2-rc.3",
+  "checkedAt": "2026-09-12T07:16:10.421Z",
+  "results": [
+    {
+      "label": "purchaseCreate",
+      "status": 201,
+      "replayed": true,
+      "recovered": true,
+      "documentId": "PR-39099CB6"
+    },
+    {
+      "label": "purchaseEdit",
+      "status": 200,
+      "replayed": true,
+      "recovered": true,
+      "documentId": "PR-39099CB6"
+    },
+    {
+      "label": "purchaseApprove",
+      "status": 200,
+      "replayed": true,
+      "recovered": true,
+      "documentId": "PR-39099CB6"
+    },
+    {
+      "label": "purchaseBought",
+      "status": 200,
+      "replayed": true,
+      "recovered": true,
+      "documentId": "PR-39099CB6"
+    },
+    {
+      "label": "purchaseReceived",
+      "status": 200,
+      "replayed": true,
+      "recovered": true,
+      "documentId": "PR-39099CB6"
+    },
+    {
+      "label": "countCreate",
+      "status": 201,
+      "replayed": true,
+      "recovered": true,
+      "documentId": "IC-A63D428E-7"
+    },
+    {
+      "label": "countSave",
+      "status": 201,
+      "replayed": true,
+      "recovered": true,
+      "documentId": "IC-A63D428E-7"
+    },
+    {
+      "label": "countSubmit",
+      "status": 201,
+      "replayed": true,
+      "recovered": true,
+      "documentId": "IC-A63D428E-7"
+    },
+    {
+      "label": "countReturn",
+      "status": 201,
+      "replayed": true,
+      "recovered": true,
+      "documentId": "IC-A63D428E-7"
+    },
+    {
+      "label": "countRefresh",
+      "status": 201,
+      "replayed": true,
+      "recovered": true,
+      "documentId": "IC-A63D428E-7"
+    },
+    {
+      "label": "countResubmit",
+      "status": 201,
+      "replayed": true,
+      "recovered": true,
+      "documentId": "IC-A63D428E-7"
+    },
+    {
+      "label": "countApprove",
+      "status": 201,
+      "replayed": true,
+      "recovered": true,
+      "documentId": "IC-A63D428E-7"
+    },
+    {
+      "label": "secondPurchase",
+      "status": 201,
+      "replayed": true,
+      "recovered": true,
+      "documentId": "PR-4F57F89A"
+    },
+    {
+      "label": "purchaseReject",
+      "status": 200,
+      "replayed": true,
+      "recovered": true,
+      "documentId": "PR-4F57F89A"
+    }
+  ],
+  "downloads": [
+    {
+      "role": "manager",
+      "status": 200,
+      "contentMatches": true,
+      "persianFilename": true
+    },
+    {
+      "role": "buyer",
+      "status": 200,
+      "contentMatches": true,
+      "persianFilename": true
+    }
+  ],
+  "unauthenticatedFile": 401,
+  "unrelatedFile": 403,
+  "buyerBeforeApproval": 403,
+  "viewOnlyMutations": [
+    403,
+    403
+  ],
+  "purchaseId": "PR-39099CB6",
+  "countId": "IC-A63D428E-7",
+  "rejectedPurchaseId": "PR-4F57F89A",
+  "stock": {
+    "quantity": 3,
+    "unit": "عدد",
+    "lot": "STAGE-RC3-LOT"
+  },
+  "productionMutated": false
+}
