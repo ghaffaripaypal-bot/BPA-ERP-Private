@@ -1,6 +1,7 @@
 import { cleanroomMatches } from "../../lib/cleanroom-matching.mjs";
 import { getD1 } from "../../../db";
 import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
 
 type RequestLineInput = { bomLineId?: unknown; inventoryItemId?: unknown; requestedQty?: unknown };
 type FulfillmentInput = { lineId?: unknown; inventoryItemId?: unknown; quantity?: unknown };
@@ -114,10 +115,10 @@ async function cleanroomWarehouse(d1: D1Database) {
     ORDER BY CASE WHEN code = 'WH-CLEAN' THEN 0 ELSE 1 END LIMIT 1`).first<{ id: string; keeperUserId: string; keeperName: string }>();
 }
 
-async function notify(d1: D1Database, userId: string, key: string, title: string, detail: string) {
-  if (!userId) return;
-  await d1.prepare(`INSERT OR IGNORE INTO user_notifications (id, dedupe_key, user_id, title, detail, target_view)
-    VALUES (?, ?, ?, ?, ?, 'cleanroom-requests')`).bind(`NTF-${crypto.randomUUID()}`, key, userId, title, detail).run();
+function notificationStatements(d1: D1Database, userId: string, key: string, title: string, detail: string) {
+  if (!userId) return [];
+  return [d1.prepare(`INSERT OR IGNORE INTO user_notifications (id, dedupe_key, user_id, title, detail, target_view)
+    VALUES (?, ?, ?, ?, ?, 'cleanroom-requests')`).bind(`NTF-${crypto.randomUUID()}`, key, userId, title, detail)];
 }
 
 export async function GET(request: Request) {
@@ -143,10 +144,21 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = String(payload.action || "create");
+    if(!["create","deliver"].includes(action))return Response.json({error:"عملیات شناخته نشد."},{status:400});
     await requireRolePermission(user, "cleanroom-requests", action === "deliver" ? "approve" : "record");
     const d1 = await ensureSchema();
     const cleanroom = await cleanroomWarehouse(d1);
     if (!cleanroom) return Response.json({ error: "انبار کلین‌روم فعال تعریف نشده است." }, { status: 400 });
+
+    if(action==="create" && !isProductionSupervisor(user))return Response.json({error:"ثبت درخواست قطعه فقط برای سرپرست یا کمک‌سرپرست تولید فعال است."},{status:403});
+    if(action==="deliver"){
+      const access=await d1.prepare("SELECT can_approve as canApprove FROM warehouse_user_access WHERE warehouse_id = ? AND user_id = ? LIMIT 1").bind(cleanroom.id,user.id).first<{canApprove:number}>();
+      if(!(cleanroom.keeperUserId===user.id||user.roleTitle.includes("سرپرست انبارها")||Boolean(access?.canApprove)))return Response.json({error:"ثبت تحویل فقط برای مسئول یا تأییدکننده انبار کلین‌روم فعال است."},{status:403});
+    }
+    const operation=await beginOperation(d1,request,user.id,`cleanroom:${action}`,payload);
+    const respond=async(id:string)=>Response.json({documentId:id,...await loadRequests(d1)});
+    return await operation.run(async()=>{
+    let documentId="";
 
     if (action === "create") {
       if (!isProductionSupervisor(user)) return Response.json({ error: "ثبت درخواست قطعه فقط برای سرپرست یا کمک‌سرپرست تولید فعال است." }, { status: 403 });
@@ -191,7 +203,7 @@ export async function POST(request: Request) {
       if (!selected.length || selected.length !== inputLines.length) return Response.json({ error: "همه ردیف‌ها باید قلم معتبر داشته باشند." }, { status: 400 });
       if (new Set(selected.map(row => row.source.id)).size !== selected.length) return Response.json({ error: "قطعه تکراری را در یک ردیف ثبت کنید." }, { status: 400 });
       const id = `CRQ-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
-      const requestNo = `CR-${String(Date.now()).slice(-9)}`;
+      const requestNo = `CR-${String(Date.now()).slice(-9)}-${id.slice(-6)}`;
       const statements: D1PreparedStatement[] = [
         d1.prepare(`INSERT INTO cleanroom_material_requests (id, request_no, production_order_id, order_code,
           product_name, bom_revision_id, bom_revision_no, cleanroom_warehouse_id, needed_date, notes,
@@ -210,13 +222,15 @@ export async function POST(request: Request) {
             line.source.itemCode, line.source.unit || "عدد", positiveNumber(line.source.quantity), line.requestedQty));
 
       }
-      await d1.batch(statements);
-      await notify(d1, cleanroom.keeperUserId, `cleanroom-request:${id}`, "درخواست جدید قطعات مونتاژ", `${requestNo} ${order ? `برای ${order.productName}` : "به‌صورت عمومی"} ثبت شد.`);
+      statements.push(...notificationStatements(d1, cleanroom.keeperUserId, `cleanroom-request:${id}`, "درخواست جدید قطعات مونتاژ", `${requestNo} ${order ? `برای ${order.productName}` : "به‌صورت عمومی"} ثبت شد.`));
+      await operation.commit(statements,{id});
+      documentId=id;
     } else if (action === "deliver") {
       const assembly = await d1.prepare("SELECT id FROM warehouses WHERE code = 'WH-ASSEMBLY' AND is_active = 1").first<{id: string}>();
       if (!assembly) return Response.json({error: "انبار مونتاژ فعال تعریف نشده است؛ تحویل ثبت نشد."}, {status:400});
 
       const requestId = String(payload.requestId || "").trim();
+      if(!String(payload.deliveryDate||"").trim())return Response.json({error:"تاریخ تحویل الزامی است."},{status:400});
       const fulfillments = Array.isArray(payload.fulfillments) ? payload.fulfillments as FulfillmentInput[] : [];
       const current = await d1.prepare(`${requestFields} WHERE r.id = ?`).bind(requestId).first<{ id: string; requestNo: string; status: string; requestedByUserId: string; requestedByName: string; productName: string }>();
       if (!current) return Response.json({ error: "درخواست پیدا نشد." }, { status: 404 });
@@ -285,18 +299,22 @@ export async function POST(request: Request) {
         completed_by_user_id = ?, completed_by_name = ?,
         completed_at = CASE WHEN EXISTS (${outstanding}) THEN completed_at ELSE CURRENT_TIMESTAMP END WHERE id = ?`)
         .bind(requestId, user.id, user.displayName, requestId, requestId));
+      const historyId=`CRH-${crypto.randomUUID()}`;
       statements.push(d1.prepare(`INSERT INTO cleanroom_material_request_history (id, request_id, action, detail, created_by_user_id, created_by_name)
         VALUES (?, ?, 'delivery', ?, ?, ?)`)
-        .bind(`CRH-${crypto.randomUUID()}`, requestId, String(payload.comment || "تحویل واقعی قطعات به مونتاژ"), user.id, user.displayName));
-      await d1.batch(statements);
-      const finalState = await d1.prepare("SELECT status FROM cleanroom_material_requests WHERE id = ?").bind(requestId).first<{ status: string }>();
-      const completed = finalState?.status === "delivered";
-      await notify(d1, current.requestedByUserId, `cleanroom-delivery:${requestId}:${Date.now()}`, completed ? "تحویل درخواست کلین‌روم تکمیل شد" : "بخشی از درخواست کلین‌روم تحویل شد", current.requestNo);
+        .bind(historyId, requestId, String(payload.comment || "تحویل واقعی قطعات به مونتاژ"), user.id, user.displayName));
+      statements.push(d1.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view)
+        SELECT ?,?,?,CASE WHEN status='delivered' THEN 'تحویل درخواست کلین‌روم تکمیل شد' ELSE 'بخشی از درخواست کلین‌روم تحویل شد' END,request_no,'cleanroom-requests'
+        FROM cleanroom_material_requests WHERE id=?`).bind(`NTF-${crypto.randomUUID()}`,`cleanroom-delivery:${historyId}`,current.requestedByUserId,requestId));
+      await operation.commit(statements,{id:requestId});
+      documentId=requestId;
     } else {
       return Response.json({ error: "عملیات شناخته نشد." }, { status: 400 });
     }
-    return Response.json(await loadRequests(d1));
+    return respond(documentId);
+    },async({id}: {id:string})=>respond(id));
   } catch (error) {
+    const operationResponse=operationErrorResponse(error);if(operationResponse)return operationResponse;
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : error instanceof Error && error.message === "ROLE_PERMISSION_DENIED" ? 403 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : error instanceof Error ? error.message : "ثبت درخواست کلین‌روم انجام نشد." }, { status });

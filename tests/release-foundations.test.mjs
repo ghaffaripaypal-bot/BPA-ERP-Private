@@ -21,7 +21,7 @@ const adapter = {
     };
   },
   async batch(statements) {
-    if (beforeBatch && statements.some(s => /CONFLICT|INSERT INTO workflow_module_outputs|INSERT OR IGNORE INTO operation_cancellations/.test(s.sql))) { const hook = beforeBatch; beforeBatch = null; await hook(); }
+    if (beforeBatch && statements.some(s => /CONFLICT|INSERT INTO operation_requests|INSERT INTO workflow_module_outputs|INSERT OR IGNORE INTO operation_cancellations/.test(s.sql))) { const hook = beforeBatch; beforeBatch = null; await hook(); }
     db.exec('BEGIN');
     try { const results = []; for (const statement of statements) results.push(await statement.run()); db.exec('COMMIT'); return results; }
     catch (error) { db.exec('ROLLBACK'); throw error; }
@@ -591,4 +591,104 @@ test('a monthly plan cannot be reduced below its allocated production orders', a
   assert.equal(db.prepare("SELECT target_count n FROM production_plans WHERE id='TEST-PLAN'").get().n,100);
   const saved=await post(api,{...payload,targetCount:120}); assert.equal(saved.status,200,await saved.text());
   assert.equal(db.prepare("SELECT target_count n FROM production_plans WHERE id='TEST-PLAN'").get().n,120);
+});
+
+
+async function transferOperationFixture(qc=false) {
+  setup();stock(100);
+  if(qc)db.exec("UPDATE warehouses SET code='WH-CLEAN' WHERE id='TEST-DST'");
+  db.exec("UPDATE inventory_items SET lot_number='LOT-TRANSFER' WHERE id='TEST-STOCK'");
+  const api=await route('warehouse-transfers');
+  const payload={action:'create',sourceWarehouseId:'TEST-RAW',targetWarehouseId:'TEST-DST',itemId:'TEST-STOCK',quantity:10,movementDate:'1405/06/21'};
+  return {api,payload};
+}
+test('transfer create and concurrent replay create one document even when stock later changes',async()=>{
+ const {api,payload}=await transferOperationFixture();const key=crypto.randomUUID();
+ beforeBatch=async()=>assert.equal((await post(api,payload,key)).status,200);
+ const result=await post(api,payload,key);assert.equal(result.headers.get('Idempotency-Status'),'replayed');
+ const id=(await result.json()).documentId;assert.ok(id);
+ db.exec("UPDATE inventory_items SET current_qty=0 WHERE id='TEST-STOCK'");
+ const replay=await post(api,payload,key);assert.equal((await replay.json()).documentId,id);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM warehouse_transfers').get().n,1);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+ assert.equal((await post(api,{...payload,quantity:11},key)).status,409);
+});
+test('transfer dispatch and receipt retries preserve quantity, Lot and one movement per side',async()=>{
+ const {api,payload}=await transferOperationFixture();const id=(await(await post(api,payload)).json()).documentId;
+ const send={action:'dispatch',id,movementDate:'1405/06/21'},receive={action:'receive',id,movementDate:'1405/06/21'};
+ for(const body of [send,receive]){
+   const key=crypto.randomUUID();beforeBatch=async()=>assert.equal((await post(api,body,key)).status,200);
+   const response=await post(api,body,key);assert.equal(response.status,200);assert.equal(response.headers.get('Idempotency-Status'),'replayed');
+   assert.equal((await(await post(api,body,key)).json()).documentId,id);
+ }
+ assert.equal(db.prepare("SELECT current_qty n FROM inventory_items WHERE id='TEST-STOCK'").get().n,90);
+ assert.deepEqual({...db.prepare("SELECT current_qty,lot_number,unit FROM inventory_items WHERE warehouse_id='TEST-DST'").get()},{current_qty:10,lot_number:'LOT-TRANSFER',unit:'کیلوگرم'});
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,2);
+});
+test('opposing concurrent transfer QC decisions have one winner; pending QC cannot be received',async()=>{
+ const {api,payload}=await transferOperationFixture(true);const id=(await(await post(api,payload)).json()).documentId;
+ await post(api,{action:'dispatch',id});assert.equal((await post(api,{action:'receive',id})).status,400);
+ const approve={action:'qc-approve',id},key=crypto.randomUUID();
+ beforeBatch=async()=>assert.equal((await post(api,approve,key)).status,200);
+ assert.equal((await post(api,{action:'qc-reject',id,comment:'رد هم‌زمان'})).status,409);
+ assert.equal(db.prepare('SELECT qc_status FROM warehouse_transfers').get().qc_status,'approved');
+ assert.equal((await post(api,approve,key)).headers.get('Idempotency-Status'),'replayed');
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM operation_requests WHERE scope LIKE 'transfer:qc-%'").get().n,1);
+});
+test('revoked transfer role and warehouse scope deny replay before returning a receipt',async()=>{
+ const {api,payload}=await transferOperationFixture();const key=crypto.randomUUID();await post(api,payload,key);
+ globalThis.__releaseTest.denied.add('transfer:record');assert.equal((await post(api,payload,key)).status,403);
+ globalThis.__releaseTest.denied.clear();globalThis.__releaseTest.manager=false;user.roleTitle='انباردار';
+ assert.equal((await post(api,payload,key)).status,403);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM warehouse_transfers').get().n,1);
+});
+async function cleanroomOperationFixture(){
+ setup();stock(100);user.roleTitle='سرپرست تولید';
+ db.exec("UPDATE warehouses SET code='WH-CLEAN',warehouse_type='cleanroom',keeper_user_id='RELEASE-TEST' WHERE id='TEST-RAW';UPDATE warehouses SET code='WH-ASSEMBLY' WHERE id='TEST-DST';UPDATE inventory_items SET lot_number='LOT-CLEAN' WHERE id='TEST-STOCK'");
+ const api=await route('cleanroom-material-requests'),create={action:'create',neededDate:'1405/06/21',lines:[{inventoryItemId:'TEST-STOCK'}]};
+ return {api,create};
+}
+test('cleanroom creation with a lost response creates one request, history and notification without reserving stock',async()=>{
+ const {api,create}=await cleanroomOperationFixture(),key=crypto.randomUUID();
+ beforeBatch=async()=>assert.equal((await post(api,create,key)).status,200);
+ const result=await post(api,create,key);assert.equal(result.headers.get('Idempotency-Status'),'replayed');
+ db.exec("UPDATE inventory_items SET current_qty=0 WHERE id='TEST-STOCK'");
+ assert.equal((await post(api,create,key)).status,200);
+ for(const table of ['cleanroom_material_requests','cleanroom_material_request_lines','cleanroom_material_request_history','user_notifications'])assert.equal(db.prepare('SELECT COUNT(*) n FROM '+table).get().n,1,table);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM stock_reservations').get().n,0);
+});
+test('legacy partial cleanroom delivery retry never applies its quantity twice',async()=>{
+ const {api,create}=await cleanroomOperationFixture();const created=await(await post(api,create)).json();const id=created.documentId,line=created.requests.find(r=>r.id===id).lines[0];
+ db.exec('UPDATE cleanroom_material_request_lines SET requested_qty=30');
+ const delivery={action:'deliver',requestId:id,deliveryDate:'1405/06/21',fulfillments:[{lineId:line.id,inventoryItemId:'TEST-STOCK',quantity:7}]},key=crypto.randomUUID();
+ beforeBatch=async()=>assert.equal((await post(api,delivery,key)).status,200);
+ const response=await post(api,delivery,key);assert.equal(response.headers.get('Idempotency-Status'),'replayed');
+ assert.equal((await post(api,delivery,key)).status,200);
+ assert.equal(db.prepare('SELECT delivered_qty n FROM cleanroom_material_request_lines').get().n,7);
+ assert.equal(db.prepare("SELECT current_qty n FROM inventory_items WHERE id='TEST-STOCK'").get().n,93);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,2);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM user_notifications').get().n,2);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM cleanroom_material_request_history WHERE action='delivery'").get().n,1);
+ assert.deepEqual({...db.prepare("SELECT current_qty,lot_number FROM inventory_items WHERE warehouse_id='TEST-DST'").get()},{current_qty:7,lot_number:'LOT-CLEAN'});
+});
+test('notification failure rolls back delivery, stock, history and receipt together',async()=>{
+ const {api,create}=await cleanroomOperationFixture();const result=await(await post(api,create)).json();const row=result.requests[0];
+ const body={action:'deliver',requestId:row.id,deliveryDate:'1405/06/21',fulfillments:[{lineId:row.lines[0].id,inventoryItemId:'TEST-STOCK',quantity:7}]};
+ db.exec("CREATE TRIGGER test_notification_failure BEFORE INSERT ON user_notifications BEGIN SELECT RAISE(ABORT,'notification failure'); END");
+ assert.equal((await post(api,body)).status,500);
+ assert.equal(db.prepare("SELECT current_qty n FROM inventory_items WHERE id='TEST-STOCK'").get().n,100);
+ assert.equal(db.prepare('SELECT delivered_qty n FROM cleanroom_material_request_lines').get().n,0);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM operation_requests WHERE scope='cleanroom:deliver'").get().n,0);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM cleanroom_material_request_history').get().n,1);
+});
+test('cancelled delivery cannot arrive late; recovery cancellation uses approve and QC permissions',async()=>{
+ const {api,create}=await cleanroomOperationFixture();const row=(await(await post(api,create)).json()).requests[0];
+ const body={action:'deliver',requestId:row.id,deliveryDate:'1405/06/21',fulfillments:[{lineId:row.lines[0].id,inventoryItemId:'TEST-STOCK',quantity:7}]};
+ const identity={scope:'cleanroom:deliver',requestKey:crypto.randomUUID(),payloadHash:await payloadHash(body)},recovery=await route('operation-requests');
+ globalThis.__releaseTest.denied.add('cleanroom-requests:approve');assert.equal((await post(recovery,identity)).status,403);
+ globalThis.__releaseTest.denied.clear();globalThis.__releaseTest.denied.add('cleanroom-requests:record');
+ assert.equal((await post(recovery,identity)).status,200);assert.equal((await post(api,body,identity.requestKey)).headers.get('Idempotency-Status'),'cancelled');
+ globalThis.__releaseTest.denied.add('qc-inspections:approve');assert.equal((await post(recovery,{...identity,scope:'transfer:qc-approve'})).status,403);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
 });

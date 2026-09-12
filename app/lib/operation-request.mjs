@@ -1,5 +1,5 @@
 import { canonicalPayload, payloadHash } from './operation-payload.mjs';
-import { operationScopes } from './operation-scopes.mjs';
+import { operationDefinition } from './operation-scopes.mjs';
 
 // Only the key and hash survive reload. Neither form contents nor credentials
 // are persisted. Recovery checks a receipt or fences a late request on the server.
@@ -50,21 +50,22 @@ export function createOperationClient() {
     try { return (await promise).clone(); } finally { running.delete(scope); notify(); }
   }
 
-  async function getPending(url,userId,storage) {
+  async function getPending(url,userId,storage,action='create') {
     if (!userId) return null;
-    const scope = scopeFor(url,userId), entry = read(await slotFor(scope),storageFor(storage));
+    const scope = scopeFor(url,userId,action), entry = read(await slotFor(scope),storageFor(storage));
     return entry ? {...entry,inFlight:running.get(scope)?.kind==='submit'} : null;
   }
 
-  async function resolvePending(url,userId,cancel=false,fetcher=fetch,storage) {
-    if (!userId || !operationScopes[url]) throw Error('مسیر بررسی درخواست معتبر نیست.');
-    const scope = scopeFor(url,userId);
+  async function resolvePending(url,userId,cancel=false,fetcher=fetch,storage,action='create') {
+    const definition=operationDefinition(url,action);
+    if (!userId || !definition) throw Error('مسیر بررسی درخواست معتبر نیست.');
+    const scope = scopeFor(url,userId,action);
     if (running.has(scope)) throw Error('ثبت قبلی هنوز در حال بررسی است؛ تا دریافت نتیجه صبر کنید.');
     storage = storageFor(storage);
     const promise = (async () => {
       const slot = await slotFor(scope), entry = read(slot,storage);
       if (!entry) return null;
-      const identity = {scope:operationScopes[url].scope,requestKey:entry.key,payloadHash:entry.hash};
+      const identity = {scope:definition.scope,requestKey:entry.key,payloadHash:entry.hash};
       const response = await fetcher('/api/operation-requests' + (cancel ? '' : '?' + new URLSearchParams(identity)),{
         method:cancel?'POST':'GET',cache:'no-store',headers:{'Content-Type':'application/json'},
         ...(cancel ? {body:JSON.stringify(identity)} : {}),

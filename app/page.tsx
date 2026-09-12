@@ -58,7 +58,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.20.2-rc.1"
+const APP_VERSION = "0.20.2-rc.2"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -6396,12 +6396,12 @@ export function CleanroomRequestsView({
   };
   const removeRequestRow = (id: string) =>
     setRequestRows((rows) => rows.length > 1 ? rows.filter((row) => row.id !== id) : rows);
-  const canCreate = /سرپرست تولید|کمک.?سرپرست تولید/.test(
+  const canCreate = userCan(currentUser,"cleanroom-requests","record") && /سرپرست تولید|کمک.?سرپرست تولید/.test(
     currentUser.roleTitle,
   );
-  const canDeliver =
+  const canDeliver = userCan(currentUser,"cleanroom-requests","approve") && (
     currentUser.roleTitle.includes("انبار کلین‌روم") ||
-    currentUser.roleTitle.includes("سرپرست انبارها");
+    currentUser.roleTitle.includes("سرپرست انبارها"));
 
   const createRequest = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -6410,7 +6410,7 @@ export function CleanroomRequestsView({
     setMessage("");
     const form = new FormData(event.currentTarget);
     try {
-      const response = await fetch("/api/cleanroom-material-requests", {
+      const response = await operationFetch("/api/cleanroom-material-requests", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -6423,7 +6423,7 @@ export function CleanroomRequestsView({
             ...(contextualRequest ? { bomLineId: row.inventoryItemId } : { inventoryItemId: row.inventoryItemId }),
           })),
         }),
-      });
+      }, currentUser.id);
       const data = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(data.error || "ثبت درخواست انجام نشد.");
       setMessage("درخواست قطعات کلین‌روم ثبت و برای مسئول انبار ارسال شد.");
@@ -6452,7 +6452,7 @@ export function CleanroomRequestsView({
         inventoryItemId: deliveryDraft[line.id]?.inventoryItemId || cleanroomItems.find(item => cleanroomMatches(line,item))?.id || "",
         quantity: deliveryDraft[line.id]?.quantity || "",
       }));
-      const response = await fetch("/api/cleanroom-material-requests", {
+      const response = await operationFetch("/api/cleanroom-material-requests", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -6462,7 +6462,7 @@ export function CleanroomRequestsView({
           fulfillments,
           comment: "تحویل دستی قطعات به مونتاژ",
         }),
-      });
+      }, currentUser.id);
       const data = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(data.error || "ثبت تحویل انجام نشد.");
       setMessage("تحویل ثبت شد؛ از کلین‌روم کسر و به موجودی مونتاژ اضافه شد.");
@@ -6504,6 +6504,12 @@ export function CleanroomRequestsView({
               : "مشاهده مدیریتی"}
         </span>
       </div>
+      <OperationRecovery endpoint="/api/cleanroom-material-requests" userId={currentUser.id} canCancel={canCreate} title="نتیجه درخواست قبلی کلین‌روم" onResolved={async(result)=>{
+        setError("");if(result.status==="committed"){setRequestRows([{id:"row-1",inventoryItemId:""}]);setNextRowNumber(2);}await onChanged();
+      }} />
+      <OperationRecovery endpoint="/api/cleanroom-material-requests" userId={currentUser.id} action="deliver" canCancel={canDeliver} title="نتیجه تحویل قبلی کلین‌روم" onResolved={async(result)=>{
+        setError("");if(result.status==="committed")setDeliveryDraft({});await onChanged();
+      }} />
       {canCreate && (
         <form className="panel production-plan-form" onSubmit={createRequest}>
           <div className="panel-head">
@@ -15680,7 +15686,7 @@ export function TransfersView({
     setError("");
     const form = new FormData(formElement);
     try {
-      const response = await fetch("/api/warehouse-transfers", {
+      const response = await operationFetch("/api/warehouse-transfers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -15692,7 +15698,7 @@ export function TransfersView({
           movementDate: form.get("movementDate"),
           notes: form.get("notes"),
         }),
-      });
+      }, currentUser.id);
       const data = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(data.error || "ثبت حواله انجام نشد.");
       formElement.reset();
@@ -15708,8 +15714,9 @@ export function TransfersView({
     transfer: WarehouseTransfer,
     action: "dispatch" | "receive" | "qc-approve" | "qc-reject",
   ) => {
-    setError("");
-    const response = await fetch("/api/warehouse-transfers", {
+    setError("");setSaving(true);
+    try {
+    const response = await operationFetch("/api/warehouse-transfers", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -15718,13 +15725,15 @@ export function TransfersView({
         movementDate: toJalaliString(new Date()),
         comment: qcComments[`transfer-${transfer.id}`] || "",
       }),
-    });
+    }, currentUser.id);
     const data = (await response.json()) as { error?: string };
     if (!response.ok) {
       setError(data.error || "عملیات حواله انجام نشد.");
       return;
     }
     await onChanged();
+    } catch(error) {setError(error instanceof Error?error.message:"عملیات حواله انجام نشد.");}
+    finally {setSaving(false);}
   };
   const receiveRelease = async (release: QualityRelease) => {
     setError("");
@@ -15769,6 +15778,16 @@ export function TransfersView({
         </div>
         <span className="revision-chip">چرخه کنترل‌شده</span>
       </div>
+      {error && <div role="alert" className="form-error">{error}</div>}
+      {([
+        ["create","نتیجه ایجاد حواله قبلی",recordWarehouses.length>0],
+        ["dispatch","نتیجه ارسال قبلی حواله",permissions.recordWarehouseIds.length>0],
+        ["receive","نتیجه دریافت قبلی حواله",permissions.approveWarehouseIds.length>0],
+        ["qc-approve","نتیجه تأیید قبلی QC حواله",permissions.canQc],
+        ["qc-reject","نتیجه رد قبلی QC حواله",permissions.canQc],
+      ] as const).map(([action,title,canCancel])=><OperationRecovery key={action} endpoint="/api/warehouse-transfers" userId={currentUser.id} action={action} title={title} canCancel={canCancel} onResolved={async(result)=>{
+        setError("");if(result.status==="committed"&&action==="create"){setSourceWarehouseId("");setTargetWarehouseId("");}await onChanged();
+      }} />)}
       {recordWarehouses.length > 0 && <form className="panel transfer-form" onSubmit={submit}>
         <div className="panel-head">
           <div>
@@ -15876,7 +15895,6 @@ export function TransfersView({
             />
           </label>
         </div>
-        {error && <div className="form-error">{error}</div>}
         <div className="form-actions">
           <button className="primary" disabled={saving}>
             {saving ? "در حال ثبت…" : "ثبت حواله"}
@@ -16078,7 +16096,7 @@ export function TransfersView({
                             <button
                               type="button"
                               className="row-edit"
-                              onClick={() => void act(transfer, "dispatch")}
+                              disabled={saving} onClick={() => void act(transfer, "dispatch")}
                             >
                               ارسال از مبدا
                             </button>
@@ -16107,6 +16125,7 @@ export function TransfersView({
                                   onClick={() =>
                                     void act(transfer, "qc-approve")
                                   }
+                                  disabled={saving}
                                 >
                                   تأیید QC
                                 </button>
@@ -16116,6 +16135,7 @@ export function TransfersView({
                                   onClick={() =>
                                     void act(transfer, "qc-reject")
                                   }
+                                  disabled={saving}
                                 >
                                   رد QC
                                 </button>
@@ -16125,7 +16145,7 @@ export function TransfersView({
                             <button
                               type="button"
                               className="row-edit"
-                              onClick={() => void act(transfer, "receive")}
+                              disabled={saving} onClick={() => void act(transfer, "receive")}
                             >
                               تأیید دریافت
                             </button>

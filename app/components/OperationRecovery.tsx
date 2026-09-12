@@ -2,8 +2,9 @@
 import {useEffect, useRef, useState} from 'react';
 import {operationFetch} from '../lib/operation-request.mjs';
 
-export function OperationRecovery({endpoint,userId,onResolved,client=operationFetch,canCancel=true}: {
+export function OperationRecovery({endpoint,userId,onResolved,client=operationFetch,canCancel=true,action='create',title='نتیجه ثبت قبلی'}: {
   endpoint:string; userId:string; onResolved:(result:{status:string;documentId:string})=>void | Promise<void>; client?:typeof operationFetch; canCancel?:boolean;
+  action?:string; title?:string;
 }) {
   const [pending,setPending] = useState<{key:string;hash:string;inFlight:boolean}|null>(null);
   const [busy,setBusy] = useState(false), [message,setMessage] = useState(''), [error,setError] = useState('');
@@ -12,17 +13,17 @@ export function OperationRecovery({endpoint,userId,onResolved,client=operationFe
     let active=true, sequence=0;
     context.current++;
     setPending(null);setMessage('');setError('');setBusy(false);
-    const refresh = async () => { const revision=++sequence; const result=await client.getPending(endpoint,userId); if(active && revision===sequence)setPending(result); };
+    const refresh = async () => { const revision=++sequence; const result=await client.getPending(endpoint,userId,undefined,action); if(active && revision===sequence)setPending(result); };
     void refresh();
     const unsubscribe=client.subscribe(()=>{void refresh();});
     return () => { active=false;context.current++;unsubscribe(); };
-  },[endpoint,userId,client]);
+  },[endpoint,userId,client,action]);
   useEffect(()=>{if(pending?.key){setMessage('');setError('');}},[pending?.key]);
   const resolve = async (cancel:boolean) => {
     const revision=context.current;
     setBusy(true);setError('');setMessage('');
     try {
-      const result=await client.resolvePending(endpoint,userId,cancel);
+      const result=await client.resolvePending(endpoint,userId,cancel,undefined,undefined,action);
       if(revision!==context.current)return;
       if(!result)return;
       if(result.status==='unknown') {setMessage('هنوز نتیجه قطعی ثبت پیدا نشد. دوباره بررسی کنید یا درخواست ناتمام را ببندید.');return;}
@@ -33,8 +34,8 @@ export function OperationRecovery({endpoint,userId,onResolved,client=operationFe
   };
   if(!pending && !message && !error)return null;
   if(pending?.inFlight)return null;
-  return <section className="operation-recovery" aria-label="نتیجه ثبت قبلی" aria-busy={busy}>
-    <h3>نتیجه ثبت قبلی</h3>
+  return <section className="operation-recovery" aria-label={title} aria-busy={busy}>
+    <h3>{title}</h3>
     {pending && <>
       <p>پاسخ ثبت قبلی کامل دریافت نشده است. بدون واردکردن دوباره اطلاعات، نتیجه را بررسی کنید.</p>
       <div className="operation-recovery-actions">

@@ -1,6 +1,6 @@
 import {getD1} from "../../../db";
 import {requireSessionUser, requireRolePermission} from "../../../db/auth";
-import {operationScopes} from "../../lib/operation-scopes.mjs";
+import {operationScopeDefinition} from "../../lib/operation-scopes.mjs";
 import {cancelOperation, readOperation, operationErrorResponse} from "../../lib/operation-state.mjs";
 
 async function handle(request: Request, cancel: boolean) {
@@ -8,10 +8,13 @@ async function handle(request: Request, cancel: boolean) {
     const user = await requireSessionUser(request);
     const input = cancel ? await request.json() as Record<string,unknown> : Object.fromEntries(new URL(request.url).searchParams);
     const scope = String(input.scope || ''), key = String(input.requestKey || ''), hash = String(input.payloadHash || '');
-    const definition = Object.values(operationScopes).find(item => item.scope === scope);
+    const definition = operationScopeDefinition(scope);
     if (!definition || !/^[a-zA-Z0-9-]{16,80}$/.test(key) || !/^[a-f0-9]{64}$/.test(hash)) return Response.json({error:'شناسه درخواست معتبر نیست.'},{status:400});
     await requireRolePermission(user, definition.view, 'view');
-    if (cancel) await requireRolePermission(user, definition.view, 'record');
+    if (cancel) {
+      await requireRolePermission(user, definition.view, definition.permission || 'record');
+      if(definition.qc)await requireRolePermission(user,'qc-inspections','approve');
+    }
     const operation = await (cancel ? cancelOperation : readOperation)(getD1(),user.id,scope,key,hash);
     return Response.json({operation});
   } catch (error) {

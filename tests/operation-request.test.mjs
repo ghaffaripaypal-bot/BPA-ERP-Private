@@ -1,9 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createOperationClient} from '../app/lib/operation-request.mjs';
+import {payloadHash} from '../app/lib/operation-payload.mjs';
 const storage = () => {const values=new Map();return {getItem:k=>values.get(k)||null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k),values};};
 const init = (quantity=10) => ({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({quantity,item:'PRIVATE-TEST-PART'})});
 const success = key => Response.json({record:{id:'TEST-ONLY'}},{status:201,headers:{'Idempotency-Key':key,'Idempotency-Status':'committed'}});
+test('create and delivery have separate pending keys and action recovery clears only the selected action',async()=>{
+ const store=storage(),client=createOperationClient(),url='/api/cleanroom-material-requests';
+ const make=action=>({method:'POST',body:JSON.stringify({action,requestId:'REQ-A'})});
+ for(const action of ['create','deliver'])await assert.rejects(client(url,make(action),'A',async()=>{throw Error('lost');},store));
+ const create=await client.getPending(url,'A',store),delivery=await client.getPending(url,'A',store,'deliver');assert.notEqual(create.key,delivery.key);
+ const reloaded=createOperationClient();
+ const resolved=await reloaded.resolvePending(url,'A',false,async(target)=>{
+   const identity=Object.fromEntries(new URL(target,'http://local').searchParams);
+   assert.equal(identity.scope,'cleanroom:deliver');assert.equal(identity.payloadHash,await payloadHash({action:'deliver',requestId:'REQ-A'}));
+   return Response.json({operation:{...identity,status:'committed',documentId:'REQ-A'}});
+ },store,'deliver');
+ assert.equal(resolved.documentId,'REQ-A');assert.equal(await reloaded.getPending(url,'A',store,'deliver'),null);assert.equal((await reloaded.getPending(url,'A',store)).key,create.key);
+});
+test('a pending delivery prevents another row from borrowing its key but allows another action',async()=>{
+ const client=createOperationClient(),store=storage(),url='/api/warehouse-transfers';let calls=0;
+ const body=(action,id)=>({method:'POST',body:JSON.stringify({action,id})});
+ const lost=async()=>{calls++;throw Error('lost');};
+ await assert.rejects(client(url,body('dispatch','A'),'U',lost,store));
+ await assert.rejects(client(url,body('dispatch','B'),'U',lost,store),/نتیجه ثبت قبلی/);
+ assert.equal(calls,1);
+ const receive=await client(url,body('receive','B'),'U',async(_,request)=>success(request.headers.get('Idempotency-Key')),store);
+ assert.equal(receive.status,201);assert.ok(await client.getPending(url,'U',store,'dispatch'));
+});
 test('lost response and reload reuse the same scoped key without storing form data',async()=>{
  const store=storage(),keys=[];
  const lost=async(url,req)=>{keys.push(req.headers.get('Idempotency-Key'));throw Error('response lost');};
