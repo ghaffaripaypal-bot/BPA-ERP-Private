@@ -1,9 +1,9 @@
 {
-  "target": "0.20.2",
-  "branch": "codex/release-02002",
+  "target": "0.21.0",
+  "branch": "codex/release-02100",
   "updatedAt": "2026-09-13",
   "baseline": "17c76c041718086b162a7646e11d4219a2d24485",
-  "releasePolicy": "به درخواست میلاد، بسته آماده در 0.20.2 روی سایت اصلی منتشر شد؛ Staging همان 0.20.2-rc.3 و مستقل است. موارد باز ممیزی حفظ شده‌اند و آزمون فرم‌های حساب اصلی پس از ورود مجدد ادامه دارد.",
+  "releasePolicy": "نسخه 0.21.0 به درخواست میلاد روی اصلی منتشر شد؛ QC، کلین‌روم و تولید بسته ورودی افزوده شد. Staging همان 0.20.2-rc.3 است؛ موارد باز ممیزی و پذیرش حساب‌های واقعی حفظ شدند.",
   "current": {
     "id": "D01",
     "task": "D01: بسته بازیابی، انتقال/کلین‌روم، خرید/انبارگردانی و اصلاح پیوست و اعلان در 0.20.2 منتشر شد. ادامه: دریافت بچ quality-releases و سایر تغییرهای مستقیم موجودی؛ سپس D11/D04/C04.",
@@ -725,8 +725,8 @@
   "checks": [
     {
       "label": "آزمون‌های خودکار",
-      "value": "۲۰۹ موفق؛ TypeScript و build انتشار اصلی 0.20.2 موفق",
-      "source": "../../releases/0.20.2/evidence/verify-release.log"
+      "value": "۲۲۰ موفق؛ TypeScript و build نسخه اصلی 0.21.0 موفق",
+      "source": "../../releases/0.21.0/evidence/verify-release.log"
     },
     {
       "label": "محیط پذیرش",
@@ -740,13 +740,13 @@
     },
     {
       "label": "انتشار روی سایت اصلی",
-      "value": "0.20.2 منتشر؛ نسخه ورود مرورگر، هفت فایل برابر build و ده API حفاظت‌شده؛ تست فرم اصلی پس از ورود مجدد باقی است",
-      "source": "../../releases/0.20.2/progress.md"
+      "value": "0.21.0 منتشر؛ نسخه مرورگر، 7 فایل برابر build و 12 API حفاظت‌شده؛ پذیرش فرم با حساب واقعی باقی است",
+      "source": "../../releases/0.21.0/publication.md"
     },
     {
       "label": "حفظ داده هنگام migration",
-      "value": "پشتیبان تازه؛ دو اجرای 0055 روی کپی آن، ۷۸ جدول و ۱۱٬۸۹۱ ردیف قبلی بدون تغییر؛ کلید خارجی بدون خطا",
-      "source": "../../releases/0.20.2/evidence/preflight.json"
+      "value": "پشتیبان تازه؛ دو اجرای 0056 روی کپی آن، ۷۹ جدول و ۱۱٬۸۹۵ ردیف قبلی بدون تغییر؛ کلید خارجی بدون خطا",
+      "source": "../../releases/0.21.0/evidence/preflight.json"
     },
     {
       "label": "حفظ داده migration نامزد",
@@ -869,22 +869,31 @@
         "N09"
       ],
       "detail": "انتشار اصلی 0.20.2 به درخواست میلاد؛ پشتیبان تازه، 0055، ۲۰۹ آزمون و کنترل فایل‌های زنده موفق. برنامه 92aaa3f، Worker 96d67bd0-9251-4976-8e99-568b8eb777e7. نشست اصلی نیازمند ورود مجدد؛ همه موارد باز حفظ شدند."
+    },
+    {
+      "date": "2026-09-13",
+      "ids": [
+        "H04",
+        "H05"
+      ],
+      "detail": "بسته 0.21.0 از GitHub وارد و پس از اصلاح آرگومان SQL ابزار، ۲۲۰ آزمون و build موفق منتشر شد. برنامه 70ab8e1a79d61e852ddb51186f0c2709fa4ccfc8، Worker 18a478fc-3c5b-4bef-a374-12c8f3a7a3ff. موارد باز و D01 حفظ شدند؛ پذیرش حساب واقعی QC/تزریق/کلین‌روم باقی است."
     }
   ],
   "candidate": "0.20.2-rc.3",
   "production": {
     "environment": "production",
-    "version": "0.20.2",
-    "sourceCommit": "92aaa3f64da485ca0d9946283f9be4aafbc19b35",
-    "artifactSha256": "c7a9fd5582517aeefe180474fb679ddf34466c9df68f3f9263ba3ca12e3700a8",
-    "workerVersionId": "96d67bd0-9251-4976-8e99-568b8eb777e7",
+    "version": "0.21.0",
+    "sourceCommit": "70ab8e1a79d61e852ddb51186f0c2709fa4ccfc8",
+    "artifactSha256": "2194056ce0297cb3c8fbbb84c5a9188d23d1ccc91e14210de23562c64b5eabfc",
+    "workerVersionId": "18a478fc-3c5b-4bef-a374-12c8f3a7a3ff",
     "url": "https://kavkanabadi.site/",
-    "deployedAt": "2026-09-13T06:26:50.032Z",
+    "deployedAt": "2026-09-13T16:12:38.348Z",
     "databaseId": "450ab97e-c0c1-4ecb-a6c6-be6a857af3cf",
-    "previousWorkerVersionId": "1dcc898a-fded-4d11-83c1-2239729c4f48",
-    "backupSha256": "81086b6eb3628b9134379b4aff72017bad7f1669158549cef1d49512097aec37",
+    "previousWorkerVersionId": "96d67bd0-9251-4976-8e99-568b8eb777e7",
+    "backupSha256": "e8ee220545d29845d96c0cb24ad20ffb2c8b0c69a8c0bb529bba23b6dae47529",
+    "recoveryBookmark": "0000043f-00000000-000050e5-1a2047928438b065d598510bea967989",
     "migrations": [
-      "0055_operation_cancellations.sql"
+      "0056_qc_entity_workspace.sql"
     ]
   },
   "staging": {

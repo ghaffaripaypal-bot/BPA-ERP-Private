@@ -1,20 +1,47 @@
-# 0.21.0 — QC / CR / production progress
+# انتشار اصلی BPA ERP — ۰.۲۱.۰
 
-User authorized GitHub and production publication on 2026-09-13.
+به درخواست میلاد، نسخه **0.21.0** در ۲۲ شهریور ۱۴۰۵ روی [سایت اصلی](https://kavkanabadi.site/) منتشر شد. وضعیت مسدود گزارش قبلی مربوط به خطای احراز هویت میزبان دیگر بود؛ دسترسی این سیستم و انتشار اکنون تأیید شده‌اند.
 
-- Base: master `b7ad47f`; code and package version: `0.21.0`.
-- Scope, migration, tests and limitations: `docs/qc-cr-implementation-2026-09-13.md`.
-- Pre-publication validation: 220/220 unit tests, TypeScript and production build passed again after the version-only bump. Global lint has 39 pre-existing errors and 14 warnings; targeted changed/new code lint passed. Staged diff whitespace check and common credential-pattern check passed.
-- Cloudflare authentication preflight: OAuth refresh returned HTTP 403 (HTML challenge), Ray `a3a758b1e9718d8a-HEL`. No database migration, export or Worker deployment was attempted after that failure.
-- Production publication is BLOCKED pending valid CLI authentication. The previously recorded production Worker ID `96d67bd0-9251-4976-8e99-568b8eb777e7` is historical evidence only, not a fresh verification.
+## تغییرات
 
-## Required production continuation
+- فضای مشترک QC برای قطعه، ماژول و محصول؛ قالب مرتبط، ثبت هر نوبت بازرسی، ساعت و نمونه، تعمیری و اصلاح‌شده و جزئیات ضایعات.
+- انتخاب مستقل مشخصات QC و ساعت ۲۴ ساعته؛ گزارش پیشرفت تولید با تفکیک هدف، خروج و تأمین.
+- اصلاح انتخاب برنامه در خروج تولید و جلوگیری از تعداد اعشاری؛ اصلاح انتخاب کد/نام قطعه و تعداد درخواست کلین‌روم.
+- گردش تأیید و اجرای برنامه تزریق و ردیابی چندمرحله‌ای Lot. [شرح دقیق و حدود پذیرش](../../qc-cr-implementation-2026-09-13.md).
+- اصلاح ابزار انتشار: SQL دارای توضیح ابتدایی با --command= ارسال می‌شود تا Wrangler آن را گزینه خط فرمان تلقی نکند. این اصلاح رفتار فرم‌ها را تغییر نمی‌دهد.
 
-1. Authenticate securely on the host; never put the token into chat, source files or Git. Required permissions include Workers deployment and Account D1 Edit for the existing account.
-2. Verify current production Worker/deployment ID and take a full D1 export to an ignored or external backup path. Record backup hash and recovery bookmark before schema writes.
-3. Inspect actual QC/master schema and apply only the additive preparation in `scripts/prepare-qc-schema.mjs`; stop on drift or failure. Do not replay all historic migrations blindly.
-4. Deploy the verified clean commit with `wrangler.production.jsonc`. Preserve existing secrets, variables, database, bucket and domains.
-5. Verify the custom domain serves version 0.21.0 and corresponding assets; perform authorized read-only signed-in checks. Do not create test production data without specific test scope.
-6. Record source commit, artifact hash, previous/new Worker ID, migration and smoke-test outcome here or in release evidence. Update the publication status only after verification.
+## شواهد انتشار
 
-Rollback: restore the previous verified Worker while retaining additive columns and all new records. Do not restore an old full database over new user data without an explicit recovery decision.
+| بررسی | نتیجه |
+|---|---|
+| دروازه انتشار | TypeScript، ۲۲۰ آزمون و build موفق، پس از اصلاح ابزار دوباره اجرا شد |
+| پشتیبان | خروجی کامل تازه D1 و نقطه بازیابی پیش از تغییر |
+| حفظ داده روی کپی پشتیبان | دو اجرای migration؛ ۷۹ جدول و ۱۱٬۸۹۵ ردیف قبلی بدون تغییر؛ صفر خطای کلید خارجی |
+| دیتابیس اصلی | ۸ ستون QC و ۲ trigger تأیید شد؛ foreign_key_check بدون خطا؛ schema پشتیبان ۵۶ |
+| فایل‌های سایت | 7 فایل CSS/JS برابر build |
+| حفاظت API | 12 مسیر بدون ورود پاسخ 401 |
+| نسخه مرورگر | v0.21.0 در صفحه ورود سایت اصلی |
+
+فایل SQL با توضیح ابتدایی در نخستین اجرا باعث خطای parser ابزار شد؛ ستون‌ها اضافه شده بودند و Worker منتشر نشده بود. بعد از اصلاح ارسال آرگومان و اجرای مجدد دروازه انتشار، آماده‌سازی تکرارپذیر ادامه یافت و ساختار پیش از انتشار تأیید شد. هیچ سابقه QC یا قالبی بازنویسی نشد و داده آزمایشی عملیاتی روی اصلی ایجاد نشد. فایل خام پشتیبان و لاگ‌های خصوصی فقط در output نادیده‌گرفته‌شده هستند.
+
+## هویت نسخه
+
+| مشخصه | مقدار |
+|---|---|
+| نسخه | 0.21.0 |
+| commit مبنای ورودی GitHub | 94481b67d2d31f5eed722ce4c3a7454f3144f2ea |
+| commit منتشرشده | 70ab8e1a79d61e852ddb51186f0c2709fa4ccfc8 |
+| SHA256 خروجی | 2194056ce0297cb3c8fbbb84c5a9188d23d1ccc91e14210de23562c64b5eabfc |
+| Cloudflare Version ID | 18a478fc-3c5b-4bef-a374-12c8f3a7a3ff |
+| زمان انتشار UTC | 2026-09-13T16:12:38.348Z |
+| Worker قبلی | 96d67bd0-9251-4976-8e99-568b8eb777e7 |
+
+[هویت انتشار](evidence/deployment.json) · [حفظ داده](evidence/preflight.json) · [ساختار اصلی](evidence/schema-after.json) · [فایل‌ها و API](evidence/http-check.json) · [نسخه مرورگر](evidence/login-live.png) · [آزمون‌ها](evidence/verify-release.log)
+
+## باقی‌مانده‌ها
+
+مرورگر داخل Codex صفحه ورود دارد و تب BPA در Brave موجود نبود؛ آزمون فرم‌های حساب واقعی QC، تزریق، خروج و کلین‌روم پس از ورود باقی است. این انتشار معادل پذیرش عملیاتی همه نقش‌ها نیست. نگاشت و تأیید رسمی قالب‌ها توسط QC، تعریف مخرج درصد ضایعات، داده تاریخی ناقص Lot و بررسی شیفت با حساب واقعی باز هستند. lint سراسری طبق بررسی بسته ورودی ۳۹ خطا و ۱۴ هشدار قبلی دارد؛ در این انتشار دوباره بررسی نشده است.
+
+تمام ۴۰ یافته اصلی و ۱۴ پیگیری قبلی در [نقشه و جدول](../../plans/release-02000/execution.html) حفظ شده‌اند؛ D01 و سپس D11/D04/C04 ادامه دارد. Staging همچنان 0.20.2-rc.3 است؛ در این نوبت منتشر نشده است.
+
+برگشت اضطراری: Worker قبلی را بازگردانید و ستون‌های افزایشی و تمام داده جدید را حفظ کنید. بازگرداندن کل دیتابیس قدیمی روی داده تازه نیازمند تصمیم بازیابی صریح است.
