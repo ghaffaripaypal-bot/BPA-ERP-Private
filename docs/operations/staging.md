@@ -1,6 +1,6 @@
 # محیط آزمایشی مستقل BPA
 
-نشانی: [BPA Staging](https://bpa-erp-staging.ghaffaripaypal.workers.dev/). این محیط برای آزمون پذیرش نسخه‌های بعدی است. اکنون نسخه آزمایشی `0.20.2-rc.3` و سایت اصلی `kavkanabadi.site` نسخه `0.20.1` دارند؛ وضعیت جاری در project-state ثبت می‌شود.
+نشانی: [BPA Staging](https://bpa-erp-staging.ghaffaripaypal.workers.dev/). این محیط برای آزمون پذیرش نسخه‌های بعدی است. اکنون نسخه آزمایشی `0.20.2-rc.3` و سایت اصلی `kavkanabadi.site` نسخه `0.20.2` دارند؛ وضعیت جاری در project-state ثبت می‌شود.
 
 | منبع | محیط آزمایشی |
 |---|---|

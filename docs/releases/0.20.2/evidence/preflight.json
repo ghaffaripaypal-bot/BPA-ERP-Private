@@ -1,0 +1,15 @@
+{
+  "testedAt": "2026-09-13T06:24:35.286Z",
+  "backupSha256": "81086b6eb3628b9134379b4aff72017bad7f1669158549cef1d49512097aec37",
+  "backupBytes": 4491006,
+  "migrations": [
+    "0055_operation_cancellations.sql"
+  ],
+  "migrationPasses": 2,
+  "existingTables": 78,
+  "existingRows": 11891,
+  "changedExistingTables": [],
+  "foreignKeyViolationsBefore": 0,
+  "foreignKeyViolationsAfter": 0,
+  "operationRequests": 0
+}
