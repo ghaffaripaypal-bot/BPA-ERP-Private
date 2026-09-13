@@ -729,6 +729,8 @@ export const qualityReleases = sqliteTable("quality_releases", {
 ]);
 
 export const qcTemplates = sqliteTable("qc_templates", {
+  catalogItemId: text("catalog_item_id").notNull().default(""),
+  layoutJson: text("layout_json").notNull().default("{}"),
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   stage: text("stage").notNull(),
@@ -775,6 +777,13 @@ export const qcTemplateItems = sqliteTable("qc_template_items", {
 ]);
 
 export const qcInspections = sqliteTable("qc_inspections", {
+  inventoryItemId: text("inventory_item_id").notNull().default(""),
+  sourceMold: text("source_mold").notNull().default(""),
+  repairQty: integer("repair_qty").notNull().default(0),
+  repairCorrectedQty: integer("repair_corrected_qty").notNull().default(0),
+  scrapDetails: text("scrap_details").notNull().default("[]"),
+  partName: text("part_name").notNull().default(""),
+  traceReference: text("trace_reference").notNull().default(""),
   id: text("id").primaryKey(),
   inspectionNo: text("inspection_no").notNull().unique(),
   templateId: text("template_id").notNull(),
@@ -809,6 +818,7 @@ export const qcInspections = sqliteTable("qc_inspections", {
 ]);
 
 export const qcInspectionResults = sqliteTable("qc_inspection_results", {
+  visitNo: integer("visit_no"),
   id: text("id").primaryKey(),
   inspectionId: text("inspection_id").notNull(),
   templateItemId: text("template_item_id").notNull(),
@@ -984,6 +994,13 @@ export const products = sqliteTable("products", {
   createdByUserId: text("created_by_user_id").notNull().default("system"),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
+
+export const masterDefinitions = sqliteTable("master_definitions", {
+  id:text("id").primaryKey(),category:text("category").notNull(),code:text("code").notNull(),name:text("name").notNull(),
+  sortOrder:integer("sort_order").notNull().default(0),isActive:integer("is_active").notNull().default(1),
+  createdByUserId:text("created_by_user_id").notNull().default("system"),createdByName:text("created_by_name").notNull().default("سیستم"),
+  createdAt:text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),updatedAt:text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, table=>[uniqueIndex("idx_master_definitions_category_code").on(table.category,table.code)]);
 
 export const bomRevisions = sqliteTable("bom_revisions", {
   id: text("id").primaryKey(),

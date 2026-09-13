@@ -188,17 +188,20 @@ export async function POST(request: Request) {
       const bomById = new Map(bomLines.results.map((line) => [line.id, line]));
       const selected = [] as Array<{ source: { id: string; section: string; itemName: string; itemCode: string; quantity: string; unit: string }; requestedQty: number }>;
       for (const line of inputLines) {
-        // Zero is the existing-schema marker for an unquantified request, never a stock reservation.
-        if (line.requestedQty != null && String(line.requestedQty) !== "" && Number(line.requestedQty) !== 0)
-          return Response.json({ error: "تعداد را مسئول انبار هنگام تحویل ثبت می‌کند. صفحه را تازه‌سازی کنید و فقط اقلام را انتخاب کنید." }, { status: 400 });
-        const requestedQty = 0;
+        const requestedQty = Number(line.requestedQty);
+        if ((typeof line.requestedQty !== 'number' && typeof line.requestedQty !== 'string') || !Number.isFinite(requestedQty) || requestedQty <= 0)
+          return Response.json({error:"مقدار درخواستی هر ردیف باید عدد مثبت باشد."},{status:400});
         const bomLine = bomById.get(String(line.bomLineId || ""));
-        if (bomLine) { selected.push({ source: bomLine, requestedQty }); continue; }
-        if (context || line.bomLineId) return Response.json({ error: "قطعه انتخاب‌شده متعلق به BOM این محصول یا برنامه نیست." }, { status: 400 });
+        if (line.bomLineId && !bomLine) return Response.json({ error: "قطعه انتخاب‌شده متعلق به BOM این محصول یا برنامه نیست." }, { status: 400 });
         const inventoryItemId = String(line.inventoryItemId || "").trim();
-        if (!inventoryItemId) continue;
-        const item = await d1.prepare("SELECT id, item_name as itemName, unit FROM inventory_items WHERE id = ? AND warehouse_id = ? AND current_qty > 0").bind(inventoryItemId, cleanroom.id).first<{ id: string; itemName: string; unit: string }>();
-        if (item) selected.push({ source: { id: item.id, section: "موجودی کلین‌روم", itemName: item.itemName, itemCode: "", quantity: "0", unit: item.unit }, requestedQty });
+        const stock = await d1.prepare(`SELECT i.id,i.item_name as itemName,i.unit,c.code as catalogCode
+          FROM inventory_items i LEFT JOIN inventory_catalog c ON c.id=i.catalog_item_id
+          WHERE i.warehouse_id=? AND i.current_qty>0 AND (?='' OR i.id=?)`).bind(cleanroom.id,inventoryItemId,inventoryItemId).all<{id:string;itemName:string;unit:string;catalogCode:string}>();
+        const item = inventoryItemId ? stock.results[0] : bomLine ? stock.results.find(item=>cleanroomMatches(bomLine,item)) : null;
+        if (!item) return Response.json({error:"قطعه باید از موجودی فعلی کلین‌روم انتخاب شود."},{status:400});
+        const matchedBom = bomLine || (context ? bomLines.results.find(line=>cleanroomMatches(line,item)) : null);
+        if (context && (!matchedBom || !cleanroomMatches(matchedBom,item))) return Response.json({error:"این قلم کلین‌روم در BOM محصول انتخاب‌شده وجود ندارد."},{status:400});
+        selected.push({source:matchedBom || {id:item.id,section:"موجودی کلین‌روم",itemName:item.itemName,itemCode:item.catalogCode || "",quantity:"0",unit:item.unit},requestedQty});
       }
       if (!selected.length || selected.length !== inputLines.length) return Response.json({ error: "همه ردیف‌ها باید قلم معتبر داشته باشند." }, { status: 400 });
       if (new Set(selected.map(row => row.source.id)).size !== selected.length) return Response.json({ error: "قطعه تکراری را در یک ردیف ثبت کنید." }, { status: 400 });
@@ -246,9 +249,9 @@ export async function POST(request: Request) {
       for (const input of fulfillments) {
         const line = lineMap.get(String(input.lineId || ""));
         const inventoryItemId = String(input.inventoryItemId || "").trim();
-        const quantity = positiveNumber(input.quantity);
+        const quantity = Number(input.quantity);
         if (!input.quantity || Number(input.quantity) === 0) continue;
-        if (!line || !inventoryItemId || !quantity) return Response.json({ error: "قلم و تعداد واقعی تحویل را بررسی کنید." }, { status: 400 });
+        if (!line || !inventoryItemId || !Number.isFinite(quantity) || quantity<=0 || !['number','string'].includes(typeof input.quantity)) return Response.json({ error: "قلم و تعداد واقعی تحویل را بررسی کنید." }, { status: 400 });
         if (seen.has(line.id)) return Response.json({ error: "ردیف تحویل تکراری است." }, { status: 400 });
         seen.add(line.id);
         if (line.requestedQty === 0 && line.deliveredQty > 0) return Response.json({ error: "این ردیف قبلاً تحویل شده است؛ برای تحویل جدید درخواست تازه ثبت کنید." }, { status: 409 });

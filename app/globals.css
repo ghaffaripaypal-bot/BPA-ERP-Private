@@ -1,4 +1,5 @@
 @import "tailwindcss";
+.time-field { display: grid; gap: 8px; align-content: start; }
 
 @font-face {
   font-family: "BPA-Vazir";
@@ -7439,3 +7440,8 @@ button:disabled {
 .purchase-attachment { display:grid;gap:5px;overflow-wrap:anywhere; }
 .purchase-attachment button { min-height:44px;white-space:normal; }
 @media(max-width:760px){.notification-popover {left:10px;right:10px;bottom:calc(78px + env(safe-area-inset-bottom));max-height:none;} }
+.qc-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.qc-entity-workspace .qc-visit-panel { border-top: 1px solid var(--border, #dde4ec); margin-top: 1rem; padding-top: 1rem; }
+.qc-entity-workspace output { display: block; padding: .65rem; font-weight: 700; }
+.qc-entity-workspace td input { max-width: 18rem; min-width: 5rem; }
+.qc-entity-workspace details { padding: .75rem 0; border-bottom: 1px solid var(--border, #dde4ec); }

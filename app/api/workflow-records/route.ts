@@ -409,14 +409,15 @@ export async function POST(request: Request) {
       actualWorkOrderCode = order.orderCode;
       productionOrderTarget = Number(order.targetCount);
     }
-    const parentCounts = [
+    const countInputs = [
       payload.totalCount,
       payload.acceptedCount,
       payload.repairedCount,
       payload.scrapCount,
       payload.rejectedCount,
-    ].map((value) => Number(value));
-    if (!parentCounts.every((value) => Number.isInteger(value) && value >= 0)) {
+    ];
+    const parentCounts = countInputs.map((value)=>Number(value));
+    if (!countInputs.every(value=>(typeof value==='number'||typeof value==='string') && String(value).trim()!=='') || !parentCounts.every((value) => Number.isSafeInteger(value) && value >= 0)) {
       return Response.json({ error: "شمارش‌های فرم باید عدد صحیح نامنفی باشند." }, { status: 400 });
     }
     const [totalCount, acceptedCount, repairedCount, scrapCount, rejectedCount] = parentCounts;

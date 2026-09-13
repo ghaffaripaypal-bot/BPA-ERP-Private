@@ -1,3 +1,4 @@
+import sourceTemplates from "../app/data/qc-source-templates.json";
 // Definition changes, deduplication and audit are one D1 transaction.
 type User = { id: string; displayName: string };
 type Row = Record<string, unknown>;
@@ -41,7 +42,7 @@ export async function handleQcDefinition(d1: D1Database, user: User, payload: Ro
     if (!item) throw new QcDefinitionError("مشخصه QC پیدا نشد.", 404);
     templateId = String(item.template_id);
   }
-  if (action !== "create-template") {
+  if (action !== "create-template" && action !== "import-source-template") {
     before = await d1.prepare(`SELECT *, (EXISTS(SELECT 1 FROM qc_inspections q WHERE q.template_id = qc_templates.id)
       OR EXISTS(SELECT 1 FROM production_in_process_inspections p WHERE p.criteria_template_id = qc_templates.id)) as used
       FROM qc_templates WHERE id = ?`).bind(templateId).first<Row>();
@@ -54,7 +55,33 @@ export async function handleQcDefinition(d1: D1Database, user: User, payload: Ro
     if (!row) throw new QcDefinitionError("محصول فعال را از فهرست انتخاب کنید.");
     return row;
   };
-  if (action === "create-template" || action === "clone-template") {
+  if (action === "import-source-template") {
+    const source = sourceTemplates.find(row => row.key === value(payload,"sourceKey"));
+    if (!source) throw new QcDefinitionError("فرم مرجع پیدا نشد.");
+    const partStage = ["incoming","imported","injection"].includes(source.stage);
+    const selected = !partStage ? await product(value(payload,"productId")) : null;
+    const catalog = partStage ? await d1.prepare("SELECT id,code,name FROM inventory_catalog WHERE id=? AND is_active=1")
+      .bind(value(payload,"catalogItemId")).first<{id:string;code:string;name:string}>() : null;
+    if (partStage && (!catalog || catalog.code !== source.entityCode)) throw new QcDefinitionError("کد قلم در کاتالوگ باید دقیقاً با کد اکسل مرجع تطابق داشته باشد.");
+    const moduleName = source.stage === "in_process" ? value(payload,"moduleName") : "*";
+    if (source.stage === "in_process") {
+      const matchedModule = await d1.prepare(`SELECT b.section FROM bom_lines b JOIN bom_revisions r ON r.id=b.bom_revision_id
+        WHERE r.product_id=? AND r.status='active' AND b.section=?
+        UNION SELECT module_name FROM module_records WHERE product_name=? AND module_name=? LIMIT 1`)
+        .bind(selected!.id,moduleName,selected!.name,moduleName).first();
+      if (!matchedModule) throw new QcDefinitionError("ماژول را از ماژول‌های موجود همین محصول انتخاب کنید؛ شماره اکسل به‌تنهایی نگاشت نیست.");
+    }
+    entityId = `QCT-${crypto.randomUUID()}`;
+    const reference = `${source.source.archive} / ${source.source.file} / ${source.source.sheet} / SHA256 ${source.source.sha256}`;
+    statements.push(d1.prepare(`INSERT INTO qc_templates (id,name,stage,product_pattern,module_pattern,source_type,product_id,product_family,catalog_item_id,layout_json,governance_status,erp_ready,created_by_user_id,created_by_name)
+      VALUES (?,?,?,?,?,?,?,?,?,?,'Candidate',0,?,?)`).bind(entityId,`${source.source.form} · ${source.label} · ${source.source.sheet}`,
+      source.stage==='imported'?'incoming':source.stage,catalog?.name || selected!.name,moduleName,
+      source.stage==='imported'?'imported':source.stage==='injection'?'injection':source.stage==='final'?'packaging':source.stage==='in_process'?'production':'',
+      selected?.id || '',selected?.family || '',catalog?.id || '',JSON.stringify({source:source.source,sampleMode:source.sampleMode,scrapFields:source.scrapFields}),user.id,user.displayName));
+    for (const [index,item] of source.parameters.entries()) statements.push(d1.prepare(`INSERT INTO qc_template_items (id,template_id,sort_order,category,criterion,specification,result_type,min_value,max_value,unit,method_tool,is_required)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,1)`).bind(`${entityId}:${index}`,entityId,index,item.category,item.criterion,item.specification,item.resultType,item.minValue,item.maxValue,item.unit,item.methodTool));
+    statements.push(d1.prepare("INSERT INTO qc_template_versions (template_id,source_reference) VALUES (?,?)").bind(entityId,reference));
+  } else if (action === "create-template" || action === "clone-template") {
     const name = value(payload, "name");
     const stage = before ? String(before.stage) : value(payload, "stage");
     if (!name || !["incoming", "injection", "in_process", "final"].includes(stage)) throw new QcDefinitionError("نام و مرحله معتبر قالب الزامی است.");
@@ -75,6 +102,7 @@ export async function handleQcDefinition(d1: D1Database, user: User, payload: Ro
         .bind(entityId, entityId, templateId));
     }
     statements.push(d1.prepare("INSERT INTO qc_template_versions (template_id, source_template_id) VALUES (?, ?)").bind(entityId, before ? templateId : ""));
+    if (before) statements.push(d1.prepare("UPDATE qc_templates SET catalog_item_id=?,layout_json=? WHERE id=?").bind(before.catalog_item_id || '',before.layout_json || '{}',entityId));
   } else if (action === "save-template-mapping") {
     const selected = await product(value(payload, "productId"));
     const modulePattern = value(payload, "modulePattern");

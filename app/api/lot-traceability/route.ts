@@ -97,6 +97,40 @@ export async function GET(request: Request) {
       AND movement_type = 'production_consume' AND quantity < 0 ORDER BY created_at, id`)
       .bind(JSON.stringify(moduleIds)).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
 
+    // Follow persisted WIP debits back to their producing module. Never infer a
+    // previous stage from module numbering or today's BOM; cycles are deduped.
+    const visitedModules = new Set(moduleIds);
+    let frontier = moduleConsumptions.results;
+    for (let depth=0; frontier.length && depth<100; depth++) {
+      const inputLots=[...new Set(frontier.map(row=>String(row.lotNumber || '')).filter(Boolean))];
+      if(!inputLots.length)break;
+      const parents=await d1.prepare(`SELECT DISTINCT m.id,m.product_name as productName,m.module_name as moduleName,
+        m.work_date as workDate,m.operator_name as operatorName,m.total_count as totalCount,
+        m.healthy_count as healthyCount,m.repair_pending_count as repairPendingCount
+        FROM module_records m WHERE m.id IN (
+          SELECT q.source_record_id FROM quality_releases q WHERE EXISTS(SELECT 1 FROM json_each(?) f WHERE q.lot_number=json_extract(f.value,'$.lotNumber') AND q.item_name=json_extract(f.value,'$.itemName'))
+          UNION SELECT v.reference_no FROM inventory_movements v WHERE v.quantity>0 AND EXISTS(SELECT 1 FROM json_each(?) f WHERE v.lot_number=json_extract(f.value,'$.lotNumber') AND v.item_name=json_extract(f.value,'$.itemName'))
+        ) ORDER BY m.created_at,m.id`).bind(JSON.stringify(frontier),JSON.stringify(frontier)).all<Record<string,unknown>>();
+      const fresh=parents.results.filter(row=>!visitedModules.has(String(row.id)));
+      if(!fresh.length)break;
+      const ids=fresh.map(row=>String(row.id));ids.forEach(id=>visitedModules.add(id));moduleIds.push(...ids);modules.results.push(...fresh);
+      const inputs=await d1.prepare(`SELECT reference_no as moduleRecordId,item_name as itemName,lot_number as lotNumber,unit,-quantity as quantity
+        FROM inventory_movements WHERE reference_no IN (${idList}) AND movement_type='production_consume' AND quantity<0 ORDER BY created_at,id`)
+        .bind(JSON.stringify(ids)).all<Record<string,unknown>>();
+      moduleConsumptions.results.push(...inputs.results);frontier=inputs.results;
+      if(depth===99 && frontier.length)throw new Error('TRACE_DEPTH_LIMIT: زنجیره بیش از حد طولانی است؛ گزارش ناقص نمایش داده نشد.');
+    }
+
+    // An upstream module owns its output Lot, not the Lot being searched.
+    // Keep ambiguous/missing output identity blank rather than inventing a link.
+    const moduleOutputs = moduleIds.length ? await d1.prepare(`SELECT reference_no as moduleId,lot_number as lot
+      FROM inventory_movements WHERE reference_no IN (${idList}) AND quantity>0 AND lot_number<>''
+      UNION SELECT source_record_id as moduleId,lot_number as lot FROM quality_releases
+      WHERE source_record_id IN (${idList}) AND lot_number<>''`)
+      .bind(JSON.stringify(moduleIds),JSON.stringify(moduleIds)).all<{moduleId:string;lot:string}>() : {results:[]};
+    const outputLots = new Map<string,Set<string>>();
+    for(const row of moduleOutputs.results){const values=outputLots.get(row.moduleId) || new Set<string>();values.add(row.lot);outputLots.set(row.moduleId,values);}
+
     const orderWorkflows = await d1.prepare(`SELECT id FROM workflow_records WHERE work_order_code IN (
       SELECT order_code FROM production_orders WHERE lot_number IN (${marks}))`).bind(JSON.stringify(lots)).all<{ id: string }>();
     const workflowIds = [...new Set([
@@ -121,6 +155,14 @@ export async function GET(request: Request) {
       FROM assembly_consumptions a LEFT JOIN cleanroom_material_request_lines l ON l.id = a.request_line_id
       WHERE a.workflow_record_id IN (${idList}) ORDER BY a.created_at`).bind(JSON.stringify(workflowIds)).all<Record<string, unknown>>() : { results: [] as Record<string, unknown>[] };
     const componentLots = [...new Set([...assemblyConsumptions.results, ...moduleConsumptions.results].map((row) => String(row.lotNumber || "")).filter(Boolean))];
+    const linkedInspections=await d1.prepare(`SELECT id,inspection_no as inspectionNo,template_name as templateName,stage,product_name as productName,
+      lot_number as lotNumber,received_qty as receivedQty,sample_size as sampleSize,accepted_qty as acceptedQty,rejected_qty as rejectedQty,
+      result,inspected_by_name as inspectedByName,inspected_at as inspectedAt,source_machine as sourceMachine,source_mold as sourceMold,
+      source_material as sourceMaterial,source_operator as sourceOperator,batch_counter as batchCounter
+      FROM qc_inspections WHERE lot_number IN (${idList}) OR trace_reference IN (${idList}) ORDER BY inspected_at,id`)
+      .bind(JSON.stringify([...lots,...componentLots]),JSON.stringify(moduleIds.map(id=>`module-record:${id}`))).all<Record<string,unknown>>();
+    const inspectionById=new Map([...qcInspections.results,...linkedInspections.results].map(row=>[String(row.id),row]));
+    qcInspections.results=[...inspectionById.values()];
     const componentReleases = componentLots.length ? await d1.prepare(`SELECT id, release_no as releaseNo,
       source_type as sourceType, source_record_id as sourceRecordId, item_name as itemName, unit, quantity,
       lot_number as lotNumber, status, qc_by_name as qcByName, qc_comment as qcComment, qc_at as qcAt,
@@ -140,13 +182,13 @@ export async function GET(request: Request) {
     const allReleases = [...componentReleases.results, ...releases.results].filter((row, index, rows) => rows.findIndex((item) => item.id === row.id) === index);
 
     const events: TraceEvent[] = [];
-    for (const row of modules.results) events.push({ id: `module-${row.id}`, stage: "ثبت آمار ماژول", title: `${row.productName} · ${row.moduleName}`, date: String(row.workDate), detail: `کل ${row.totalCount} · سالم ${row.healthyCount} · تعمیری ${row.repairPendingCount}`, user: String(row.operatorName), quantity: Number(row.healthyCount), unit: "عدد", lot: requestedLot, rank: 40 });
+    for (const row of modules.results) events.push({ id: `module-${row.id}`, stage: "ثبت آمار ماژول", title: `${row.productName} · ${row.moduleName}`, date: String(row.workDate), detail: `کل ${row.totalCount} · سالم ${row.healthyCount} · تعمیری ${row.repairPendingCount}`, user: String(row.operatorName), quantity: Number(row.healthyCount), unit: "عدد", lot: outputLots.get(String(row.id))?.size===1 ? [...outputLots.get(String(row.id))!][0] : '', rank: 40 });
     for (const row of orders.results) events.push({ id: `order-${row.id}`, stage: "برنامه اجرایی", title: `${row.orderCode} · ${row.productName}`, date: String(row.workDate), detail: `وضعیت ${row.status}`, user: String(row.createdByName), quantity: Number(row.targetCount), unit: "عدد", lot: String(row.lotNumber), rank: 15 });
     for (const row of movements.results) events.push({ id: `movement-${row.id}`, stage: "گردش انبار", title: `${row.itemName} · ${row.movementType}`, date: String(row.movementDate), detail: String(row.referenceNo || row.notes || ""), user: String(row.createdByName), quantity: Number(row.quantity), unit: String(row.unit), lot: String(row.lotNumber), rank: 55 });
     for (const row of plans.results) events.push({ id: `plan-${row.id}`, stage: "برنامه", title: `${row.planCode} · ${row.productName}`, date: String(row.startDate), detail: `هدف ${row.targetCount} عدد · BOM ${row.bomRevisionNo} · وضعیت ${row.status}`, user: String(row.createdByName), quantity: Number(row.targetCount), unit: "عدد", lot: String(row.lotNumber), rank: 10 });
     for (const row of allWorkflows) events.push({ id: `workflow-${row.id}`, stage: String(row.formType) === "injection" ? "تزریق" : "مونتاژ", title: `${row.workOrderCode || row.planCode} · ${row.productName}`, date: String(row.workDate), detail: `${row.moduleName || row.moldCode || "ثبت تولید"} · سالم ${row.acceptedCount} · تعمیری ${row.repairedCount} · ضایعات ${row.scrapCount}${row.materialLot ? ` · Lot ماده ${row.materialLot}` : ""}`, user: String(row.createdByName), quantity: Number(row.acceptedCount) + Number(row.repairedCount), unit: "عدد", lot: String(row.materialLot || requestedLot), rank: String(row.formType) === "injection" ? 20 : 40 });
     for (const row of allReleases) events.push({ id: `qc-${row.id}`, stage: "QC و تحویل انبار", title: `${row.releaseNo} · ${row.itemName}`, date: String(row.qcAt || row.receivedAt || row.createdAt), detail: `وضعیت ${row.status}${row.qcByName ? ` · QC: ${row.qcByName}` : ""}${row.receivedByName ? ` · دریافت: ${row.receivedByName}` : ""}${row.qcComment ? ` · ${row.qcComment}` : ""}`, user: String(row.createdByName), quantity: Number(row.quantity), unit: String(row.unit), lot: String(row.lotNumber), rank: String(row.sourceType).startsWith("injection") ? 30 : String(row.sourceType).startsWith("packaging") ? 70 : 50 });
-    for (const row of qcInspections.results) events.push({ id: `inspection-${row.id}`, stage: "بازرسی QC", title: `${row.inspectionNo} · ${row.templateName}`, date: String(row.inspectedAt), detail: `نمونه ${row.sampleSize} · قبول ${row.acceptedQty} · رد ${row.rejectedQty} · نتیجه ${row.result === "pass" ? "قبول" : "رد"}`, user: String(row.inspectedByName), quantity: Number(row.receivedQty), unit: "عدد", lot: String(row.lotNumber), rank: String(row.stage) === "final" ? 75 : String(row.stage) === "injection" ? 25 : 45 });
+    for (const row of qcInspections.results) events.push({ id: `inspection-${row.id}`, stage: "بازرسی QC", title: `${row.inspectionNo} · ${row.templateName}`, date: String(row.inspectedAt), detail: `نمونه ${row.sampleSize} · قبول ${row.acceptedQty} · رد ${row.rejectedQty} · نتیجه ${row.result === "pass" ? "قبول" : "رد"}${row.sourceMachine ? ` · دستگاه ${row.sourceMachine}` : ''}${row.sourceMold ? ` · قالب ${row.sourceMold}` : ''}${row.sourceMaterial ? ` · مواد ${row.sourceMaterial}` : ''}${row.sourceOperator ? ` · اپراتور ${row.sourceOperator}` : ''}${row.batchCounter ? ` · شمارنده ${row.batchCounter}` : ''}`, user: String(row.inspectedByName), quantity: Number(row.receivedQty), unit: "عدد", lot: String(row.lotNumber), rank: String(row.stage) === "final" ? 75 : String(row.stage) === "injection" ? 25 : 45 });
     for (const row of directlyRelated.results) events.push({ id: `pack-${row.id}`, stage: "بسته‌بندی", title: `${row.batchNo} · ${row.productName}`, date: String(row.packagingDate), detail: `BOM ${row.bomRevisionNo} · Lot ${row.sourceLot} ← ورودی | خروجی → ${row.finalLot} · ضایعات ${row.scrapQty}`, user: String(row.createdByName), quantity: Number(row.packedQty), unit: "عدد", lot: String(row.finalLot), rank: 60 });
     for (const row of dispatches.results) events.push({ id: `dispatch-${row.id}`, stage: "خروج از کارخانه", title: `${row.dispatchNo} · ${row.itemName}`, date: `${row.dispatchDate}${row.dispatchTime ? ` ${row.dispatchTime}` : ""}`, detail: `${row.destinationName} · تحویل ${row.recipientName}${row.waybillNo ? ` · بارنامه ${row.waybillNo}` : ""}${row.driverName ? ` · راننده ${row.driverName}` : ""}${row.vehiclePlate ? ` · پلاک ${row.vehiclePlate}` : ""}`, user: String(row.createdByName), quantity: Number(row.quantity), unit: String(row.unit), lot: String(row.lotNumber), rank: 90 });
     events.sort((a, b) => a.rank - b.rank || a.date.localeCompare(b.date));

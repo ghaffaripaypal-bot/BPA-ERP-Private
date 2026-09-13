@@ -1,0 +1,84 @@
+import { resolveQcTemplate, validateQcScrap } from './qc-workspace.mjs';
+
+export async function qcLookups(d1) {
+  const columns=await d1.prepare('PRAGMA table_info(bom_lines)').all();
+  const catalogJoin=columns.results.some(c=>c.name==='catalog_item_id')
+    ? "c.id=b.catalog_item_id" : "c.code=b.item_code AND TRIM(b.item_code)<>''";
+  const [stock, catalog, products, definitions, modules, parts] = await Promise.all([
+    d1.prepare(`SELECT i.id, i.catalog_item_id as catalogItemId, c.code, i.item_name as name,
+      i.lot_number as lotNumber, i.unit, i.supplier, w.code as warehouseCode
+      FROM inventory_items i JOIN inventory_catalog c ON c.id=i.catalog_item_id AND c.is_active=1
+      JOIN warehouses w ON w.id=i.warehouse_id AND w.is_active=1 ORDER BY c.code,i.lot_number`).all(),
+    d1.prepare('SELECT id,code,name FROM inventory_catalog WHERE is_active=1 ORDER BY code,name').all(),
+    d1.prepare('SELECT id,code,name,family FROM products WHERE is_active=1 ORDER BY name').all(),
+    d1.prepare('SELECT id,category,code,name FROM master_definitions WHERE is_active=1 ORDER BY category,sort_order,name').all(),
+    d1.prepare(`SELECT DISTINCT p.id as productId,p.name as productName,p.family as productFamily,b.section as moduleName
+      FROM products p JOIN bom_revisions r ON r.product_id=p.id AND r.status='active'
+      JOIN bom_lines b ON b.bom_revision_id=r.id WHERE p.is_active=1 AND TRIM(b.section)<>''
+      UNION SELECT p.id,p.name,p.family,m.module_name FROM module_records m JOIN products p ON p.name=m.product_name WHERE p.is_active=1
+      ORDER BY productName,moduleName`).all(),
+    d1.prepare(`SELECT DISTINCT p.id as productId,b.section as moduleName,c.id as catalogItemId,c.name,c.code
+      FROM products p JOIN bom_revisions r ON r.product_id=p.id AND r.status='active'
+      JOIN bom_lines b ON b.bom_revision_id=r.id JOIN inventory_catalog c ON ${catalogJoin} AND c.is_active=1
+      WHERE p.is_active=1`).all(),
+  ]);
+  return { stock:stock.results, catalog:catalog.results, products:products.results, definitions:definitions.results, modules:modules.results, parts:parts.results };
+}
+
+// Resolve IDs against authoritative current master data before entering the
+// existing inspection/warehouse transaction. Never trust client display names.
+export async function resolveEntityInspection(d1, input, templates) {
+  const lookups = await qcLookups(d1);
+  const stage = String(input.stage || '');
+  if (!['incoming','imported','injection','in_process','final'].includes(stage)) throw new Error('مرحله کنترل معتبر نیست.');
+  let entity, productName='', partName='', lotNumber='', sourceModuleRecordId='', traceReference='';
+  let receivedQty=Number(input.receivedQty), productionDate=String(input.productionDate || '');
+  let inventoryItemId='';
+  if (['incoming','imported','injection'].includes(stage)) {
+    const stock = lookups.stock.find(row => row.id === input.inventoryItemId);
+    if (!stock || (stage==='injection' && stock.warehouseCode!=='WH-CLEAN')) throw new Error('قطعه را از موجودی معتبر انبار مربوط انتخاب کنید.');
+    inventoryItemId=stock.id; productName=partName=stock.name;lotNumber=stock.lotNumber;
+    entity={stage,catalogItemId:stock.catalogItemId};
+  } else {
+    const product=lookups.products.find(row=>row.id===input.productId);
+    if (!product) throw new Error('محصول فعال را انتخاب کنید.');
+    const moduleName=stage==='in_process'?String(input.moduleName || ''):'';
+    if (stage==='in_process' && !lookups.modules.some(row=>row.productId===product.id && row.moduleName===moduleName)) throw new Error('ماژول مرتبط با محصول را از فهرست انتخاب کنید.');
+    entity={stage,productId:product.id,productFamily:product.family,moduleName};productName=product.name;
+    sourceModuleRecordId=stage==='in_process'?String(input.sourceModuleRecordId || ''):'';
+    if (sourceModuleRecordId) {
+      const source=await d1.prepare(`SELECT m.*,o.lot_number as lot FROM module_records m
+        LEFT JOIN production_orders o ON o.order_code=m.work_order WHERE m.id=?`).bind(sourceModuleRecordId).first();
+      if (!source || source.product_name!==product.name || source.module_name!==moduleName) throw new Error('رکورد تولید با ماژول انتخاب‌شده تطابق ندارد.');
+      productionDate=source.work_date;receivedQty=source.total_count;lotNumber=source.lot || '';traceReference=`module-record:${source.id}`;
+    } else if (stage==='final') lotNumber=String(input.lotNumber || '').trim();
+  }
+  const resolved=resolveQcTemplate(templates,entity);
+  if (!resolved.template) throw new Error(resolved.message);
+  const template=resolved.template;
+  const definition=(category,key) => {
+    const value=String(input[key] || '');
+    const row=lookups.definitions.find(d=>d.category===category && d.code===value);
+    if (!row) throw new Error(`گزینه معتبر ${category==='machine'?'دستگاه':category==='mold'?'قالب':'مواد اولیه'} را از تعاریف پایه انتخاب کنید.`);
+    return row.code;
+  };
+  const sourceMachine=stage==='injection'?definition('machine','sourceMachine'):'';
+  const sourceMold=stage==='injection'?definition('mold','sourceMold'):'';
+  const sourceMaterial=stage==='injection'?definition('material','sourceMaterial'):'';
+  const layout=JSON.parse(template.layoutJson || '{}');
+  const scrap=stage==='in_process'?validateQcScrap(layout.scrapFields || [], input.scrapDetails || [],lookups.parts.filter(p=>p.productId===entity.productId && p.moduleName===entity.moduleName)):[];
+  const count=key=>{
+    const raw=input[key];const number=Number(raw);
+    if(raw==null || raw==='' || !Number.isSafeInteger(number) || number<0 || number>receivedQty) throw new Error('تعداد تعمیری باید عدد صحیح بین صفر و کل تولید باشد.');
+    return number;
+  };
+  if (!Number.isSafeInteger(receivedQty) || receivedQty<=0) throw new Error('تعداد کل تولید باید عدد صحیح مثبت باشد.');
+  if (input.rejectedQty==null || input.rejectedQty==='' || !Number.isSafeInteger(Number(input.rejectedQty)) || Number(input.rejectedQty)<0) throw new Error('تعداد نمونه مردود باید عدد صحیح نامنفی باشد.');
+  return {...input,action:stage==='incoming'||stage==='imported'?'inspect-incoming':'inspect-independent',
+    stage:stage==='imported'?'incoming':stage,templateId:template.id,productName,partName,productId:entity.productId || '',
+    moduleName:entity.moduleName || '',inventoryItemId,sourceModuleRecordId,lotNumber,traceReference,
+    productionDate,receivedQty,sourceMachine,sourceMold,sourceMaterial,
+    repairQty:stage==='in_process'?count('repairQty'):0,repairCorrectedQty:stage==='in_process'?count('repairCorrectedQty'):0,
+    scrapDetails:scrap,batchCounter:stage==='final'?String(input.batchCounter || '').trim():'',finalizeRelease:false,sourceReleaseId:'',
+    workspaceRevision:1};
+}

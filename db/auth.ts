@@ -1,6 +1,7 @@
 import { getRuntimeD1 } from "./runtime-schema";
 import { writeAudit } from "./audit";
 import { roleAllowsView } from "../app/lib/role-policy.mjs";
+import { injectionAccountPermissions, injectionExecutorUserId, normalizedAccountName } from "../app/lib/injection-workflow-policy.mjs";
 
 export type AuthUser = {
   id: string;
@@ -58,13 +59,18 @@ export async function permissionsForRole(roleTitle: string) {
 
 export async function hasRolePermission(user: AuthUser, viewId: string, action: PermissionAction = "view") {
   if (!roleAllowsView(user.roleTitle, viewId)) return false;
-  const permissions = user.permissions?.length ? user.permissions : await permissionsForRole(user.roleTitle);
+  const permissions: RolePermission[] = await permissionsForUser(user,user.permissions?.length ? user.permissions : undefined);
   const permission = permissions.find((row) => row.viewId === viewId);
   if (!permission) return false;
   if (action === "record") return Boolean(permission.canView) && Boolean(permission.canRecord);
   if (action === "edit") return Boolean(permission.canView) && Boolean(permission.canEdit);
   if (action === "approve") return Boolean(permission.canView) && Boolean(permission.canApprove);
   return Boolean(permission.canView);
+}
+
+async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'roleTitle'>, existing?:RolePermission[]):Promise<RolePermission[]> {
+  const executorId=normalizedAccountName(user.displayName)==='محمدعارفنیا'?await injectionExecutorUserId(getRuntimeD1()):null;
+  return injectionAccountPermissions(user,existing || await permissionsForRole(user.roleTitle),executorId);
 }
 
 export async function requireRolePermission(user: AuthUser, viewId: string, action: PermissionAction = "view") {
@@ -146,7 +152,7 @@ export async function getSessionUser(request: Request): Promise<AuthUser | null>
     u.avatar_key as avatarKey, u.must_change_pin as mustChangePin FROM app_sessions s
     JOIN factory_users u ON u.id = s.user_id
     WHERE s.id = ? AND s.expires_at > CURRENT_TIMESTAMP AND u.is_active = 1`).bind(id).first<AuthUser>();
-  return user ? { ...user, permissions: await permissionsForRole(user.roleTitle) } : null;
+  return user ? { ...user, permissions: await permissionsForUser(user) } : null;
 }
 
 export async function requireSessionUser(request: Request) {
@@ -199,7 +205,7 @@ export async function startSession(identity: string, pin: string) {
   } catch (cause) {
     throw new Error("AUTH_SESSION_CREATE_FAILED", { cause });
   }
-  return { id, user: { id: user.id, username: user.username, displayName: user.displayName, roleTitle: user.roleTitle, email: user.email, mobile: user.mobile, avatarKey: user.avatarKey, mustChangePin: user.mustChangePin, permissions: await permissionsForRole(user.roleTitle) } };
+  return { id, user: { id: user.id, username: user.username, displayName: user.displayName, roleTitle: user.roleTitle, email: user.email, mobile: user.mobile, avatarKey: user.avatarKey, mustChangePin: user.mustChangePin, permissions: await permissionsForUser(user) } };
 }
 
 export async function endSession(request: Request) {

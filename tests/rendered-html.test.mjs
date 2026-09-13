@@ -143,7 +143,7 @@ test("tracks assembly consumption and keeps packaging behind QC", async () => {
     readFile(new URL("../drizzle/0023_typical_kid_colt.sql", import.meta.url), "utf8"),
   ]);
   assert.match(page, /درخواست قطعات کلین‌روم/);
-  assert.match(page, /مصرف هر قطعه متناسب با تعداد کل تولید/);
+  assert.match(page, /cleanroomRequestId: ""/); // New output form has no implicit material consumption.
   assert.match(workflowRoute, /assembly_consumptions/);
   assert.match(workflowRoute, /مانده قابل مصرف/);
   assert.match(workflowRoute, /status = 'closed'/);

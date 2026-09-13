@@ -654,7 +654,7 @@ test('revoked transfer role and warehouse scope deny replay before returning a r
 async function cleanroomOperationFixture(){
  setup();stock(100);user.roleTitle='سرپرست تولید';
  db.exec("UPDATE warehouses SET code='WH-CLEAN',warehouse_type='cleanroom',keeper_user_id='RELEASE-TEST' WHERE id='TEST-RAW';UPDATE warehouses SET code='WH-ASSEMBLY' WHERE id='TEST-DST';UPDATE inventory_items SET lot_number='LOT-CLEAN' WHERE id='TEST-STOCK'");
- const api=await route('cleanroom-material-requests'),create={action:'create',neededDate:'1405/06/21',lines:[{inventoryItemId:'TEST-STOCK'}]};
+ const api=await route('cleanroom-material-requests'),create={action:'create',neededDate:'1405/06/21',lines:[{inventoryItemId:'TEST-STOCK',requestedQty:30}]};
  return {api,create};
 }
 test('cleanroom creation with a lost response creates one request, history and notification without reserving stock',async()=>{

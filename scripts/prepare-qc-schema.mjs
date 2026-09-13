@@ -1,6 +1,7 @@
 // Explicit deployment step only. Inherits the process token; never persists it.
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import {prepareQcWorkspaceSchema} from './qc-workspace-schema.mjs';
 const root = fileURLToPath(new URL("../", import.meta.url));
 const wrangler = fileURLToPath(new URL("../node_modules/wrangler/bin/wrangler.js", import.meta.url));
 function query(sql) {
@@ -18,5 +19,6 @@ try {
   }
   const verified = query("PRAGMA table_info(qc_inspections)")[0].results;
   if (!["part_name", "trace_reference"].every(name => verified.some(row => row.name === name))) throw new Error("QC schema verification failed.");
+  await prepareQcWorkspaceSchema(query);
   console.log("QC trace columns verified. No templates or inspection data were rewritten.");
 } catch (error) { console.error(error.message); process.exitCode = 1; }

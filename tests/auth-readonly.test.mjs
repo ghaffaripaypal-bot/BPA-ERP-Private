@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { roleAllowsView } from "../app/lib/role-policy.mjs";
+import * as injectionPolicy from "../app/lib/injection-workflow-policy.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -93,6 +94,7 @@ test("API-token GET executes authentication with zero D1 writes or schema action
   const authModule = await loadTypeScriptModule("../db/auth.ts", {
     "./runtime-schema": { getRuntimeD1: () => d1 },
     "../app/lib/role-policy.mjs": { roleAllowsView },
+    "../app/lib/injection-workflow-policy.mjs": injectionPolicy,
     "./audit": { writeAudit: async () => undefined },
   });
   const apiLib = await loadTypeScriptModule("../app/api/v1/_lib.ts", {
@@ -158,7 +160,7 @@ test("new roles persist without users and duplicate creation preserves grants, i
       }
     };
     const auth = await loadTypeScriptModule("../db/auth.ts", {
-      "./runtime-schema": { getRuntimeD1: () => d1 }, "../app/lib/role-policy.mjs": { roleAllowsView }, "./audit": { writeAudit: async () => {} }
+      "./runtime-schema": { getRuntimeD1: () => d1 }, "../app/lib/role-policy.mjs": { roleAllowsView }, "../app/lib/injection-workflow-policy.mjs": injectionPolicy, "./audit": { writeAudit: async () => {} }
     });
     const manager = { id: "TEST", roleTitle: "مدیر تولید", permissions: [{ viewId: "admin", canView: 1, canEdit: 1 }] };
     const created = await auth.createRoleAccess(manager, "  مسئول   فني  ");
