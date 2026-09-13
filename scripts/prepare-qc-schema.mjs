@@ -5,7 +5,7 @@ import {prepareQcWorkspaceSchema} from './qc-workspace-schema.mjs';
 const root = fileURLToPath(new URL("../", import.meta.url));
 const wrangler = fileURLToPath(new URL("../node_modules/wrangler/bin/wrangler.js", import.meta.url));
 function query(sql) {
-  const result = spawnSync(process.execPath, [wrangler, "d1", "execute", "bpa-erp-db", "--remote", "--config", "wrangler.production.jsonc", "--command", sql, "--json", "--yes"], { cwd: root, encoding: "utf8", windowsHide: true });
+  const result = spawnSync(process.execPath, [wrangler, "d1", "execute", "bpa-erp-db", "--remote", "--config", "wrangler.production.jsonc", `--command=${sql}`, "--json", "--yes"], { cwd: root, encoding: "utf8", windowsHide: true });
   if (result.error || result.status !== 0) throw new Error("QC schema preparation failed. Check Account > D1 > Edit and the connection; Worker deployment must stop.");
   const output = JSON.parse(result.stdout);
   if (!Array.isArray(output) || output.some(item => item.success !== true)) throw new Error("D1 schema query was not successful.");
