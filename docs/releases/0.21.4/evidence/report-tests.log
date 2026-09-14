@@ -1,0 +1,11 @@
+✔ finance expense report includes both boundary dates, inactive accounts and uncategorized costs but no opening balances (351.8832ms)
+✔ finance expense report rejects empty subset, invalid dates, unknown accounts and unauthorized reads (226.7482ms)
+✔ finance expense report aggregates the entire ledger beyond the 1000-row display limit (223.8764ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1455.2135

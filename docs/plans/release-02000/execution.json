@@ -1,9 +1,9 @@
 {
-  "target": "0.21.3",
-  "branch": "codex/release-02103",
+  "target": "0.21.4",
+  "branch": "codex/release-02104",
   "updatedAt": "2026-09-14",
   "baseline": "17c76c041718086b162a7646e11d4219a2d24485",
-  "releasePolicy": "نسخه 0.21.3: حذف تراکنش و حساب همراه گردش با تأیید نام/دلیل، audit اتمیک و کنترل تعارض منتشر شد؛ حذف فقط محلی آزموده شد و در اصلی صرفاً پیش‌نمایش و انصراف بررسی شد. تمام موارد باز و Staging قبلی محفوظ‌اند.",
+  "releasePolicy": "نسخه 0.21.4: گزارش هزینه و دریافت با بازه زمانی و چند حساب، دسته‌بندی هزینه و اکسل منتشر شد؛ ۲۳۷ آزمون و بررسی گزارش اصلی موفق. داده تغییر نکرد؛ تمام موارد باز و Staging قبلی محفوظ‌اند.",
   "current": {
     "id": "D01",
     "task": "D01: بسته بازیابی، انتقال/کلین‌روم، خرید/انبارگردانی و اصلاح پیوست و اعلان در 0.20.2 منتشر شد. ادامه: دریافت بچ quality-releases و سایر تغییرهای مستقیم موجودی؛ سپس D11/D04/C04.",
@@ -725,8 +725,8 @@
   "checks": [
     {
       "label": "آزمون‌های خودکار",
-      "value": "۲۳۴ آزمون، TypeScript و build نسخه 0.21.3 موفق",
-      "source": "../../releases/0.21.3/publication.md"
+      "value": "۲۳۷ آزمون، TypeScript و build نسخه 0.21.4 موفق",
+      "source": "../../releases/0.21.4/publication.md"
     },
     {
       "label": "محیط پذیرش",
@@ -740,8 +740,8 @@
     },
     {
       "label": "انتشار روی سایت اصلی",
-      "value": "0.21.3 منتشر؛ پیش‌نمایش حذف و انصراف بررسی شد؛ هیچ حذف واقعی انجام نشد",
-      "source": "../../releases/0.21.3/publication.md"
+      "value": "0.21.4 منتشر؛ گزارش کل و تنخواه انتخابی با نشست اصلی بررسی شد؛ هیچ داده‌ای تغییر نکرد",
+      "source": "../../releases/0.21.4/publication.md"
     },
     {
       "label": "حفظ داده هنگام migration",
@@ -903,19 +903,27 @@
         "H05"
       ],
       "detail": "انتشار 0.21.3: حذف مالی با audit اتمیک و تأیید دامنه؛ ۲۳۴ آزمون. حذف محلی موفق و اصلی فقط پیش‌نمایش/انصراف. موارد باز قبلی حفظ شدند."
+    },
+    {
+      "date": "2026-09-14",
+      "ids": [
+        "H04",
+        "H05"
+      ],
+      "detail": "انتشار 0.21.4: گزارش هزینه/دریافت با بازه و زیرمجموعه حساب‌ها، بدون مانده آغازین و بدون محدودیت هزار ردیف؛ ۲۳۷ آزمون و بررسی گزارش اصلی. موارد باز قبلی حفظ شدند."
     }
   ],
   "candidate": "0.20.2-rc.3",
   "production": {
     "environment": "production",
-    "version": "0.21.3",
-    "sourceCommit": "f38750e7df29e255399c9edd36055181ba8281be",
-    "artifactSha256": "94c4f8afc62580385161a47e90797949a9aecfb1f825a9f25138b4b5303383b2",
-    "workerVersionId": "1ab6b6bc-d478-45d9-9627-67ac367cd309",
+    "version": "0.21.4",
+    "sourceCommit": "006039bac094fc9be266f133e68ad1383a4be441",
+    "artifactSha256": "aee3e321190baec3e5a22c774f10d68cc6363878534ce2aba333e92b39cea7f2",
+    "workerVersionId": "9fc39376-6a91-4e5e-b4e8-0439aa72506c",
     "url": "https://kavkanabadi.site/",
-    "deployedAt": "2026-09-14T07:24:58.206Z",
+    "deployedAt": "2026-09-14T10:20:33.258Z",
     "databaseId": "450ab97e-c0c1-4ecb-a6c6-be6a857af3cf",
-    "previousWorkerVersionId": "0eac4323-75a6-47aa-9442-b725056b9085",
+    "previousWorkerVersionId": "1ab6b6bc-d478-45d9-9627-67ac367cd309",
     "migrations": [],
     "schemaVersion": 56,
     "databaseWrites": false
@@ -931,9 +939,9 @@
     "databaseId": "cae82fb4-80fd-4b7b-9f5c-3c7eb3338ac1"
   },
   "financeRelease": {
-    "version": "0.21.3",
+    "version": "0.21.4",
     "status": "published",
-    "report": "../../releases/0.21.3/publication.md",
-    "remainingAcceptance": "استفاده واقعی از قابلیت حذف توسط کاربر در صورت نیاز؛ برای آزمون داده اصلی حذف نشد."
+    "report": "../../releases/0.21.4/publication.md",
+    "remainingAcceptance": "بازبینی مدیریتی گزارش و دریافت اکسل روی دستگاه کاربر"
   }
 }

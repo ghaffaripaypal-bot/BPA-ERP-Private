@@ -3,7 +3,7 @@
 - وضعیت اجرای جاری: [project-state.md](project-state.md)
 - مرجع ادامه کار و وضعیت تمام شناسه‌ها: [نقشه تعاملی](plans/release-02000/execution.html)، [داده وضعیت](plans/release-02000/execution.json) و [فلوچارت و مایندمپ متنی](plans/release-02000/execution.md)
 - ادامه D01 و نسخه آزمایشی جاری: [۰.۲۰.۲-rc.3](releases/0.20.2-rc.3/progress.md)
-- انتشار جاری سایت اصلی: [۰.۲۱.۳](releases/0.21.3/publication.md)
+- انتشار جاری سایت اصلی: [۰.۲۱.۴](releases/0.21.4/publication.md)
 - گردش‌های مصوب: [product/workflows.md](product/workflows.md)
 - ممیزی مبنای ۰.۱۹.۵۹ و چهل یافته: [گزارش ممیزی](audits/2026-09-11/audit.md)
 - ترتیب اصلاحات: [نقشه انتشار](audits/2026-09-11/release-plan.md)
