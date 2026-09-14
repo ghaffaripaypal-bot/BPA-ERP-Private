@@ -1,0 +1,15 @@
+{
+  "local": {
+    "create": true,
+    "rename": true,
+    "deactivate": true,
+    "restore": true,
+    "toolsInPicker": true,
+    "mobileViewport": "390x844"
+  },
+  "production": {
+    "authenticatedUI": "not verified: Brave connection timeout; in-app tab logged out",
+    "mutationsTested": false
+  },
+  "note": "Initial nine category definitions are seeded on finance access; no production test transactions created."
+}
