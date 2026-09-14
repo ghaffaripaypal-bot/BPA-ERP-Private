@@ -730,9 +730,26 @@ test('purchase opposing approvals have one winner and notification failure rolls
  assert.equal(db.prepare('SELECT status FROM purchase_requests WHERE id=?').get(second).status,'pending');
  assert.equal(db.prepare("SELECT COUNT(*) n FROM purchase_request_history WHERE purchase_request_id=? AND action='reject'").get(second).n,0);
 });
+test('buyer starts purchasing once, preserves audit, then completes without receiving stock',async()=>{
+ const {api,payload}=await purchaseFixture(),id=(await(await post(api,payload)).json()).documentId;
+ await post(api,{action:'approve',id});
+ assert.equal((await post(api,{action:'start-purchase',id})).status,403);
+ globalThis.__releaseTest.buyer=true;
+ assert.equal((await post(api,{action:'mark-purchased',id})).status,409);
+ const key=crypto.randomUUID(),body={action:'start-purchase',id};
+ assert.equal((await post(api,body,key)).status,200);
+ assert.equal((await post(api,body,key)).headers.get('Idempotency-Status'),'replayed');
+ assert.equal((await post(api,body)).status,409);
+ assert.equal(db.prepare('SELECT status FROM purchase_requests WHERE id=?').get(id).status,'purchasing');
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM purchase_request_history WHERE action='start-purchase'").get().n,1);
+ assert.equal((await post(api,{action:'mark-purchased',id})).status,200);
+ assert.equal(db.prepare('SELECT status FROM purchase_requests WHERE id=?').get(id).status,'purchased');
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+});
+
 test('purchase receipt applies quantities once, preserves units and Lot, and replays after status changed',async()=>{
  const {api,payload}=await purchaseFixture(),id=(await(await post(api,payload)).json()).documentId;
- assert.equal((await post(api,{action:'approve',id})).status,200);globalThis.__releaseTest.buyer=true;
+ assert.equal((await post(api,{action:'approve',id})).status,200);globalThis.__releaseTest.buyer=true;await post(api,{action:'start-purchase',id});
  assert.equal((await post(api,{action:'mark-purchased',id})).status,200);globalThis.__releaseTest.receiver=true;
  const body={action:'mark-received',id,lots:{0:'LOT-TEST'}},key=crypto.randomUUID();
  const results=await Promise.all([post(api,body,key),post(api,body,key)]);for(const response of results)assert.equal(response.status,200,await response.clone().text());
@@ -744,7 +761,7 @@ test('purchase receipt applies quantities once, preserves units and Lot, and rep
 });
 test('purchase receipt rejects an incompatible unit instead of overwriting warehouse units',async()=>{
  const {api,payload}=await purchaseFixture(),id=(await(await post(api,payload)).json()).documentId;
- await post(api,{action:'approve',id});globalThis.__releaseTest.buyer=true;await post(api,{action:'mark-purchased',id});globalThis.__releaseTest.receiver=true;
+ await post(api,{action:'approve',id});globalThis.__releaseTest.buyer=true;await post(api,{action:'start-purchase',id});await post(api,{action:'mark-purchased',id});globalThis.__releaseTest.receiver=true;
  db.exec("UPDATE inventory_items SET lot_number='LOT-TEST',unit='عدد' WHERE id='TEST-STOCK'");
  assert.equal((await post(api,{action:'mark-received',id,lots:{0:'LOT-TEST'}})).status,409);
  assert.deepEqual({...db.prepare("SELECT current_qty q,unit FROM inventory_items WHERE id='TEST-STOCK'").get()},{q:100,unit:'عدد'});
@@ -777,6 +794,7 @@ test('purchase files follow the request scope and preserve Persian download name
  let response=await get();assert.equal(response.status,200);assert.equal(await response.text(),'test attachment');assert.match(response.headers.get('Content-Disposition'),/filename\*=UTF-8/);
  globalThis.__releaseTest.denied.add('purchase:edit');globalThis.__releaseTest.denied.add('purchase:approve');globalThis.__releaseTest.buyer=true;
  assert.equal((await get()).status,403);db.prepare("UPDATE purchase_requests SET status='approved' WHERE id=?").run(id);assert.equal((await get()).status,200);
+ assert.equal((await post(api,{action:'start-purchase',id})).status,200);assert.equal((await get()).status,200);
  globalThis.__releaseTest.buyer=false;db.prepare("UPDATE purchase_requests SET requested_by_user_id='SOMEONE-ELSE' WHERE id=?").run(id);assert.equal((await get()).status,403);
  globalThis.__releaseTest.denied.add('purchase:view');assert.equal((await get()).status,403);
 });

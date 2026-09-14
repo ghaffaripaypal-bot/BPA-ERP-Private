@@ -67,7 +67,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.6"
+const APP_VERSION = "0.21.7"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -1170,7 +1170,7 @@ type FormCorrection = {
 type PurchaseRequest = {
   id: string;
   requestNo: string;
-  status: "pending" | "approved" | "rejected" | "purchased" | "received";
+  status: "pending" | "approved" | "purchasing" | "rejected" | "purchased" | "received";
   subject: string;
   warehouseId: string;
   supplierName: string;
@@ -10913,7 +10913,7 @@ function SystemAlertsView({
         })(),
     );
     const pendingApproval = purchases.filter((request) => request.status === "pending");
-    const awaitingPurchase = purchases.filter((request) => request.status === "approved");
+    const awaitingPurchase = purchases.filter((request) => request.status === "approved" || request.status === "purchasing");
     const awaitingReceipt = purchases.filter((request) => request.status === "purchased");
     const rejected = releases.filter((release) => release.status === "qc_rejected");
     const pendingQc = releases.filter((release) => release.status === "pending_qc");
@@ -16196,17 +16196,17 @@ export function PurchaseView({
     currentUser.id === "usr-ghavamzadeh" ||
     currentUser.username === "ghavamzadeh";
   const activeRequests = isBuyer
-    ? allRequests.filter((request) => request.status === "approved")
+    ? allRequests.filter((request) => request.status === "approved" || request.status === "purchasing")
     : isWarehouseReceiver
       ? allRequests.filter((request) => request.status === "purchased")
       : isManager
         ? allRequests.filter(
             (request) =>
-              request.status === "pending" || request.status === "approved",
+              request.status === "pending" || request.status === "approved" || request.status === "purchasing",
           )
         : allRequests.filter(
             (request) =>
-              request.status === "pending" || request.status === "approved",
+              request.status === "pending" || request.status === "approved" || request.status === "purchasing",
           );
   const archivedRequests = isBuyer
     ? allRequests.filter(
@@ -16224,13 +16224,14 @@ export function PurchaseView({
   const requests = activeRequests;
   const labels: Record<PurchaseRequest["status"], string> = {
     pending: "در انتظار تأیید",
-    approved: "تأییدشده",
+    approved: "درخواست",
+    purchasing: "در حال خرید",
     rejected: "ردشده",
     purchased: "خرید انجام شد",
     received: "تحویل انبار",
   };
   const currentActionGuide = isBuyer
-    ? "درخواست‌های تأییدشده را بررسی و فقط پس از انجام خرید، «ثبت خرید» را بزنید."
+    ? "درخواست را بررسی و «شروع خرید» را بزنید؛ پس از انجام خرید، «خرید انجام شد» را ثبت کنید."
     : isWarehouseReceiver
       ? "فقط خریدهای ثبت‌شده را می‌بینید؛ هنگام تحویل، Lot هر قلم را ثبت کنید."
       : isManager
@@ -16316,7 +16317,7 @@ export function PurchaseView({
   };
   const changeStatus = async (
     request: PurchaseRequest,
-    action: "approve" | "reject" | "mark-purchased" | "mark-received",
+    action: "approve" | "reject" | "start-purchase" | "mark-purchased" | "mark-received",
   ) => {
     setError("");
     const payload: {
@@ -16469,6 +16470,7 @@ export function PurchaseView({
     reject: "رد درخواست",
     sms_manager: "اطلاع به مدیر",
     sms_buyer: "اطلاع به مسئول خرید",
+    "start-purchase": "شروع خرید",
     "mark-purchased": "ثبت انجام خرید",
     "mark-received": "تحویل به انبار",
   };
@@ -17168,16 +17170,16 @@ export function PurchaseView({
                           </button>}
                         </>
                       )}
-                      {isBuyer && request.status === "approved" && (
+                      {isBuyer && isRequester && (request.status === "approved" || request.status === "purchasing") && (
                         <button
                           type="button"
                           className="row-edit"
                           disabled={saving || uploading > 0}
                           onClick={() =>
-                            void changeStatus(request, "mark-purchased")
+                            void changeStatus(request, request.status === "approved" ? "start-purchase" : "mark-purchased")
                           }
                         >
-                          ثبت خرید
+                          {request.status === "approved" ? "شروع خرید" : "خرید انجام شد"}
                         </button>
                       )}
                       {isWarehouseReceiver &&
@@ -17203,8 +17205,8 @@ export function PurchaseView({
       </article>
       }
       {!loading && !loadError && section === "history" && historyPanel}
-      {['create','edit-request','approve','reject','mark-purchased','mark-received'].map(action=><OperationRecovery key={action} endpoint="/api/purchase-requests" userId={currentUser.id} action={action}
-        title={{create:'نتیجه ثبت قبلی خرید','edit-request':'نتیجه ویرایش قبلی خرید',approve:'نتیجه تأیید قبلی خرید',reject:'نتیجه رد قبلی خرید','mark-purchased':'نتیجه ثبت انجام خرید','mark-received':'نتیجه تحویل قبلی خرید'}[action]}
+      {['create','edit-request','approve','reject','start-purchase','mark-purchased','mark-received'].map(action=><OperationRecovery key={action} endpoint="/api/purchase-requests" userId={currentUser.id} action={action}
+        title={{create:'نتیجه ثبت قبلی خرید','edit-request':'نتیجه ویرایش قبلی خرید',approve:'نتیجه تأیید قبلی خرید',reject:'نتیجه رد قبلی خرید','start-purchase':'نتیجه شروع خرید','mark-purchased':'نتیجه ثبت انجام خرید','mark-received':'نتیجه تحویل قبلی خرید'}[action]}
         canCancel={userCan(currentUser,'purchase',['approve','reject'].includes(action)?'approve':action==='edit-request'?'edit':'record')}
         onResolved={async(result)=>{setError('');if(result.status==='committed'){if(action==='create'){setShowForm(false);setRows([{...emptyItem}]);}if(action==='edit-request')setEditingRequest(null);await onChanged();}}}/>)}
       {dialogNode}

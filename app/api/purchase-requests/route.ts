@@ -186,10 +186,10 @@ export async function POST(request: Request) {
       const relayRequest = "relayRequest" in sms ? sms.relayRequest : null;
       return Response.json({ sent: sms.sent, reason: sms.reason || "", provider: "provider" in sms ? sms.provider : "", patternCode: "patternCode" in sms ? sms.patternCode : "", messageId: "messageId" in sms ? sms.messageId : "", relayRequest, message, recipient: isBuyerTest ? "خانم سقاییان" : "میلاد زمانی", mobile: recipient?.mobile ? `${recipient.mobile.slice(0, 4)}***${recipient.mobile.slice(-3)}` : "" }, { status: sms.sent || relayRequest ? 200 : 502 });
     }
-    if(!['create','edit-request','approve','reject','mark-purchased','mark-received'].includes(action))return Response.json({error:'عملیات خرید شناخته نشد.'},{status:400});
+    if(!['create','edit-request','approve','reject','start-purchase','mark-purchased','mark-received'].includes(action))return Response.json({error:'عملیات خرید شناخته نشد.'},{status:400});
     await requireRolePermission(user,'purchase',['approve','reject'].includes(action)?'approve':action==='edit-request'?'edit':'record');
     const d1=await ensureSchema();
-    if(action==='create'&&!canCreatePurchaseRequest(user) || action==='mark-purchased'&&!isPurchaser(user) || action==='mark-received'&&!isPurchaseWarehouseReceiver(user))return Response.json({error:'مجوز این عملیات خرید برای حساب شما فعال نیست.'},{status:403});
+    if(action==='create'&&!canCreatePurchaseRequest(user) || ['start-purchase','mark-purchased'].includes(action)&&!isPurchaser(user) || action==='mark-received'&&!isPurchaseWarehouseReceiver(user))return Response.json({error:'مجوز این عملیات خرید برای حساب شما فعال نیست.'},{status:403});
     const id=action==='create'?`PR-${crypto.randomUUID().slice(0,8).toUpperCase()}`:text(payload,'id');
     const current=action==='create'?null:await d1.prepare(`${selectFields} WHERE id=?`).bind(id).first<Record<string,any>>();
     if(action!=='create'&&!current)return Response.json({error:'درخواست خرید پیدا نشد.'},{status:404});
@@ -204,7 +204,7 @@ export async function POST(request: Request) {
       const notification=(recipient:string,key:string,title:string,detail:string)=>{if(recipient)statements.push(d1.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view) VALUES(?,?,?,?,?,'purchase')`).bind(`NTF-${crypto.randomUUID()}`,key,recipient,title,detail));};
       const history=(name:string,comment:string)=>statements.push(d1.prepare(`INSERT INTO purchase_request_history(id,purchase_request_id,request_no,action,comment,before_data,after_data,created_by_user_id,created_by_name)
         SELECT ?,id,request_no,?,?,?,json_object('status',status,'subject',subject,'items',items,'notes',notes,'approvalComment',approval_comment,'warehouseId',warehouse_id),?,? FROM purchase_requests WHERE id=?`).bind(`PRH-${crypto.randomUUID()}`,name,comment,JSON.stringify(current||{}),user.id,user.displayName,id));
-      const requiredStatus=action==='create'?'':action==='mark-received'?'purchased':action==='mark-purchased'?'approved':'pending';
+      const requiredStatus=action==='create'?'':action==='mark-received'?'purchased':action==='mark-purchased'?'purchasing':action==='start-purchase'?'approved':'pending';
       if(current&&current.status!==requiredStatus)return Response.json({error:'وضعیت درخواست تغییر کرده یا این عملیات قبلاً انجام شده است؛ فهرست را تازه کنید.'},{status:409});
       if(current)statements.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM purchase_requests WHERE id=? AND status=? AND items=? AND notes=?) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(id,requiredStatus,current.items,current.notes));
       if(action==='create'||action==='edit-request'){
@@ -244,6 +244,9 @@ export async function POST(request: Request) {
           smsTarget=await d1.prepare("SELECT id,mobile FROM factory_users WHERE id='usr-saghian' OR username='saghian' ORDER BY CASE WHEN id='usr-saghian' THEN 0 ELSE 1 END LIMIT 1").first();
           notification(smsTarget?.id||'',`purchase-buy-${id}-${smsTarget?.id||''}`,'درخواست آماده خرید',`${requestNo} · ${subject}`);
         }else notification(current!.requestedByUserId,`purchase-rejected-${id}-${current!.requestedByUserId}`,'درخواست خرید رد شد',`${requestNo} · ${text(payload,'approvalComment')||subject}`);
+      }else if(action==='start-purchase'){
+        statements.push(d1.prepare("UPDATE purchase_requests SET status='purchasing',buyer_user_id=?,buyer_name=? WHERE id=?").bind(user.id,user.displayName,id));
+        history(action,'شروع خرید');
       }else if(action==='mark-purchased'){
         statements.push(d1.prepare("UPDATE purchase_requests SET status='purchased',buyer_user_id=?,buyer_name=?,purchased_at=CURRENT_TIMESTAMP WHERE id=?").bind(user.id,user.displayName,id));
         history(action,'ثبت انجام خرید');notification(current!.requestedByUserId,`purchase-receive-${id}-${current!.requestedByUserId}`,'خرید آماده تحویل به انبار',`${requestNo} · ${subject}`);
