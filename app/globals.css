@@ -7464,6 +7464,6 @@ button:disabled {
 }
 
 @media(max-width:480px) {
- .finance-workspace .report-kpis { grid-template-columns: minmax(0,1fr); }
+ .finance-workspace .report-kpis { grid-template-columns: minmax(0,1fr) !important; }
  .finance-workspace .report-kpis strong { font-size:1.5rem; overflow-wrap:anywhere; line-height:1.5; }
 }
