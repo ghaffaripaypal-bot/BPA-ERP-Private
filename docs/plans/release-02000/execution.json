@@ -1,9 +1,9 @@
 {
-  "target": "0.21.5",
-  "branch": "codex/release-02105",
+  "target": "0.21.6",
+  "branch": "codex/release-02106",
   "updatedAt": "2026-09-14",
   "baseline": "17c76c041718086b162a7646e11d4219a2d24485",
-  "releasePolicy": "نسخه 0.21.5: ابزارآلات و مدیریت دسته‌های مالی منتشر شد؛ ۲۴۰ آزمون و مرورگر محلی موفق. تطبیق فایل‌های اصلی موفق؛ بررسی داخل حساب اصلی به علت اتصال Brave باقی است. موارد باز و Staging محفوظ‌اند.",
+  "releasePolicy": "نسخه 0.21.6: تطبیق مالی تاریخ و مبلغ و شماره ردیف جدول‌ها و اکسل منتشر شد؛ ۲۴۲ آزمون و تطبیق فایل اصلی موفق. بررسی تعاملی اصلی باقی است. موارد باز و Staging محفوظ‌اند.",
   "current": {
     "id": "D01",
     "task": "D01: بسته بازیابی، انتقال/کلین‌روم، خرید/انبارگردانی و اصلاح پیوست و اعلان در 0.20.2 منتشر شد. ادامه: دریافت بچ quality-releases و سایر تغییرهای مستقیم موجودی؛ سپس D11/D04/C04.",
@@ -725,8 +725,8 @@
   "checks": [
     {
       "label": "آزمون‌های خودکار",
-      "value": "۲۴۰ آزمون، TypeScript و build نسخه 0.21.5 موفق",
-      "source": "../../releases/0.21.5/publication.md"
+      "value": "۲۴۲ آزمون، TypeScript و build نسخه 0.21.6 موفق",
+      "source": "../../releases/0.21.6/publication.md"
     },
     {
       "label": "محیط پذیرش",
@@ -740,8 +740,8 @@
     },
     {
       "label": "انتشار روی سایت اصلی",
-      "value": "0.21.5 منتشر؛ هفت فایل تطبیق شد. بررسی دسته‌ها در حساب اصلی به علت timeout مرورگر باقی است.",
-      "source": "../../releases/0.21.5/publication.md"
+      "value": "نسخه 0.21.6: تطبیق مالی تاریخ و مبلغ و شماره ردیف جدول‌ها و اکسل منتشر شد؛ ۲۴۲ آزمون و تطبیق فایل اصلی موفق. بررسی تعاملی اصلی باقی است. موارد باز و Staging محفوظ‌اند.",
+      "source": "../../releases/0.21.6/publication.md"
     },
     {
       "label": "حفظ داده هنگام migration",
@@ -919,23 +919,30 @@
         "H05"
       ],
       "detail": "نسخه 0.21.5: ابزارآلات و مدیریت دسته‌های مالی منتشر شد؛ ۲۴۰ آزمون و مرورگر محلی موفق. تطبیق فایل‌های اصلی موفق؛ بررسی داخل حساب اصلی به علت اتصال Brave باقی است. موارد باز و Staging محفوظ‌اند."
+    },
+    {
+      "date": "2026-09-14",
+      "ids": [
+        "H04",
+        "H05"
+      ],
+      "detail": "نسخه 0.21.6: تطبیق مالی تاریخ و مبلغ و شماره ردیف جدول‌ها و اکسل منتشر شد؛ ۲۴۲ آزمون و تطبیق فایل اصلی موفق. بررسی تعاملی اصلی باقی است. موارد باز و Staging محفوظ‌اند."
     }
   ],
   "candidate": "0.20.2-rc.3",
   "production": {
     "environment": "production",
-    "version": "0.21.5",
-    "sourceCommit": "963296d41d7a7fe176e22d8b065d3326bbf9dddc",
-    "artifactSha256": "f2d4d28e39fe33b64084b2528513e1a43459e8bc29ca5d20374258ca70d19bee",
-    "workerVersionId": "c23cf970-1fc0-42ca-8ef6-e0b5b27237eb",
+    "version": "0.21.6",
+    "sourceCommit": "a5d21d57231c08557117f50bb7b8e111382b5dcf",
+    "artifactSha256": "6ef052876196f9a0adf5e55369a43981b48ba2d06a5efef1ce3f6fc2e721dbff",
+    "workerVersionId": "1f1f0006-5856-4317-9d42-a70ee80037be",
     "url": "https://kavkanabadi.site/",
-    "deployedAt": "2026-09-14T13:07:00.601Z",
+    "deployedAt": "2026-09-14T13:19:58.006Z",
     "databaseId": "450ab97e-c0c1-4ecb-a6c6-be6a857af3cf",
-    "previousWorkerVersionId": "9fc39376-6a91-4e5e-b4e8-0439aa72506c",
+    "previousWorkerVersionId": "c23cf970-1fc0-42ca-8ef6-e0b5b27237eb",
     "migrations": [],
     "schemaVersion": 56,
-    "databaseWrites": true,
-    "databaseChange": "Initialize nine finance category definitions in existing master_definitions; transaction values unchanged"
+    "databaseWrites": false
   },
   "staging": {
     "environment": "staging",
@@ -948,9 +955,9 @@
     "databaseId": "cae82fb4-80fd-4b7b-9f5c-3c7eb3338ac1"
   },
   "financeRelease": {
-    "version": "0.21.5",
+    "version": "0.21.6",
     "status": "published",
-    "report": "../../releases/0.21.5/publication.md",
-    "remainingAcceptance": "بررسی مدیریت دسته‌ها در حساب اصلی؛ دریافت اکسل روی دستگاه کاربر"
+    "report": "../../releases/0.21.6/publication.md",
+    "remainingAcceptance": "بررسی تعاملی مغایرت مالی و دسته‌ها در حساب اصلی و دریافت اکسل روی دستگاه کاربر"
   }
 }
