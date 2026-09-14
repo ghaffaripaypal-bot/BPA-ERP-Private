@@ -16983,6 +16983,17 @@ export function PurchaseView({
           </div>
           {(detailRequest.attachmentData || detailRequest.attachmentUrl) && <p><b>پیوست درخواست: </b><PurchaseAttachment data={detailRequest.attachmentData} url={detailRequest.attachmentUrl} name={detailRequest.attachmentName}/></p>}
           {detailRequest.notes && <p className="purchase-print-notes"><b>توضیحات درخواست:</b> {detailRequest.notes}</p>}
+          {detailLines.some(line => line.attachmentData || line.attachmentUrl || line.attachmentName) && (
+            <section className="purchase-attachments no-print" aria-label="پیوست‌های اقلام درخواست">
+              <h4>پیوست‌های درخواست</h4>
+              <div>{detailLines.map((line,index) => (line.attachmentData || line.attachmentUrl || line.attachmentName) ? (
+                <div className="purchase-attachment-item" key={index}>
+                  <span>{line.itemName}</span>
+                  <PurchaseAttachment data={line.attachmentData} url={line.attachmentUrl} name={line.attachmentName}/>
+                </div>
+              ) : null)}</div>
+            </section>
+          )}
           <div className="responsive-table purchase-screen-table">
             <table>
               <thead>
