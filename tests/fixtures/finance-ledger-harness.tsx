@@ -1,0 +1,28 @@
+import {createRoot} from 'react-dom/client';
+import {FinanceView} from '../../app/page';
+import '../../app/globals.css';
+import '../../app/release-theme.css';
+if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
+const permissions=new URLSearchParams(location.search).get('role')==='view'?{canManage:false,canRecord:false}:{canManage:true,canRecord:true};
+const amount=(v:unknown)=>Number(String(v||'0').replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[,٬\s]/g,''));
+let sequence=0;
+const accounts=[{id:'A',name:'تنخواه آزمایشی پاسارگاد',accountType:'petty_cash',bankName:'بانک آزمایشی',cardNo:'0000000000000000',accountNo:'12345',iban:'IR000000',openingBalance:1000000,balance:750000,isActive:1,revision:'a1'},{id:'B',name:'ملت آزمایشی ۲',accountType:'bank',bankName:'بانک آزمایشی',cardNo:'',accountNo:'222',iban:'',openingBalance:500000,balance:500000,isActive:1,revision:'b1'}];
+const transactions=[{id:'T1',accountId:'A',accountName:accounts[0].name,transactionDate:'1405/06/20',transactionType:'payment',counterparty:'فروشنده آزمایشی',description:'پرداخت آزمایشی',category:'خدمات',debit:0,credit:250000,referenceNo:'TEST-1',notes:'آزمون محلی؛ بدون ارتباط با اطلاعات واقعی',createdByName:'ثبت‌کننده اولیه',createdAt:'2026-09-14',runningBalance:750000,revision:'t1'}];
+function data(id:string){for(const a of accounts){let balance=a.openingBalance;const rows=transactions.filter(t=>t.accountId===a.id).sort((x,y)=>x.transactionDate.localeCompare(y.transactionDate));for(const t of rows){balance+=Number(t.debit)-Number(t.credit);t.runningBalance=balance;t.accountName=a.name;}a.balance=balance;}return {accounts,transactions:transactions.filter(t=>!id||t.accountId===id).sort((x,y)=>y.transactionDate.localeCompare(x.transactionDate)),permissions};}
+window.fetch=async(input,init={})=>{
+ const url=new URL(String(input),location.origin);
+ if(url.pathname!=='/api/finance')return Response.json({});
+ if(init.method==='POST'){
+  const body=JSON.parse(String(init.body));document.querySelector('#fixture-payload')!.textContent=JSON.stringify(body,null,2);
+  if(body.action==='save-account'){
+   const current=accounts.find(a=>a.id===body.id);const a={...body,id:body.id||'NEW-'+(++sequence),openingBalance:amount(body.openingBalance),revision:'revision-'+(++sequence)};
+   if(current)Object.assign(current,a);else accounts.push(a);
+   return Response.json({...data(body.ledgerAccountId),documentId:a.id});
+  }
+  const current=transactions.find(t=>t.id===body.id);const t={...body,id:body.id||'T-'+(++sequence),debit:amount(body.debit),credit:amount(body.credit),createdByName:current?.createdByName||'آزمایشی',revision:'revision-'+(++sequence)};
+  if(current)Object.assign(current,t);else transactions.push(t);
+  return Response.json({...data(body.ledgerAccountId),documentId:t.id});
+ }
+ return Response.json(data(url.searchParams.get('accountId')||''));
+};
+createRoot(document.getElementById('root')!).render(<main className="content" style={{margin:0,padding:16}}><p>محیط آزمون محلی؛ همه اعداد و حساب‌ها ساختگی هستند.</p><FinanceView/><pre id="fixture-payload" dir="ltr" style={{whiteSpace:'pre-wrap'}}/></main>);

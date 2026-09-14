@@ -66,7 +66,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.1"
+const APP_VERSION = "0.21.2"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -808,6 +808,7 @@ type PayrollImportBatch = {
   createdAt: string;
 };
 type FinanceAccount = {
+  revision: string;
   id: string;
   accountType: string;
   name: string;
@@ -820,6 +821,8 @@ type FinanceAccount = {
   isActive: number | boolean;
 };
 type FinanceTransaction = {
+  revision: string;
+  runningBalance: number;
   id: string;
   accountId: string;
   accountName: string;
@@ -23813,120 +23816,96 @@ function ManagementReportsView({
   );
 }
 
-function FinanceView() {
+export function FinanceView() {
   const [accounts, setAccounts] = useState<FinanceAccount[]>([]);
   const [transactions, setTransactions] = useState<FinanceTransaction[]>([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [loadedId, setLoadedId] = useState("");
   const [tab, setTab] = useState("ledger");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [refresh, setRefresh] = useState(0);
+  const [formKey, setFormKey] = useState(0);
+  const [editingAccount, setEditingAccount] = useState<FinanceAccount | null>(null);
+  const [editingTransaction, setEditingTransaction] = useState<FinanceTransaction | null>(null);
   const [reconcileAccountId, setReconcileAccountId] = useState("");
   const [reconciliation, setReconciliation] = useState<{
-    bankCount: number;
-    systemCount: number;
-    bankTotal: number;
-    systemTotal: number;
-    unmatchedBank: Array<{ date: string; amount: number; description: string }>;
+    bankCount: number; systemCount: number; bankTotal: number; systemTotal: number;
+    unmatchedBank: Array<{date:string;amount:number;description:string}>;
     unmatchedSystem: FinanceTransaction[];
   } | null>(null);
-  const [permissions, setPermissions] = useState({
-    canManage: false,
-    canRecord: false,
-  });
-  const load = useCallback(async () => {
-    const response = await fetch("/api/finance", { cache: "no-store" });
-    const data = (await response.json()) as {
-      accounts?: FinanceAccount[];
-      transactions?: FinanceTransaction[];
-      permissions?: { canManage: boolean; canRecord: boolean };
-      error?: string;
-    };
-    if (!response.ok) {
-      setError(data.error || "دریافت اطلاعات مالی انجام نشد.");
-      return;
-    }
-    setAccounts(data.accounts || []);
-    setTransactions(data.transactions || []);
-    setPermissions(data.permissions || { canManage: false, canRecord: false });
-  }, []);
+  const [permissions, setPermissions] = useState({canManage:false,canRecord:false});
   useEffect(() => {
-    void load();
-  }, [load]);
-  const mutate = async (payload: Record<string, unknown>) => {
-    setSaving(true);
-    setError("");
-    setMessage("");
+    const controller = new AbortController();
+    setLoading(true);
+    void (async () => {
+      try {
+        const response = await fetch(`/api/finance${selectedId ? `?accountId=${encodeURIComponent(selectedId)}` : ""}`, {cache:"no-store",signal:controller.signal});
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "دریافت اطلاعات مالی انجام نشد.");
+        if (controller.signal.aborted) return;
+        setAccounts(data.accounts || []);
+        setPermissions(data.permissions || {canManage:false,canRecord:false});
+        if (!selectedId && data.accounts?.length) {
+          setSelectedId((data.accounts.find((a:FinanceAccount)=>a.isActive) || data.accounts[0]).id);
+          return;
+        }
+        setTransactions(data.transactions || []);
+        setLoadedId(selectedId);
+        setError("");
+      } catch (cause) {
+        if (!controller.signal.aborted) { setLoadedId(""); setError(cause instanceof Error ? cause.message : "دریافت اطلاعات انجام نشد."); }
+      } finally { if (!controller.signal.aborted) setLoading(false); }
+    })();
+    return () => controller.abort();
+  }, [selectedId, refresh]);
+  const selected = accounts.find(a=>a.id===selectedId);
+  const ready = !loading && loadedId===selectedId;
+  const ledger = ready ? transactions.filter(t=>t.accountId===selectedId) : [];
+  const chooseAccount = (id:string) => {setSelectedId(id);setEditingTransaction(null);setMessage("");};
+  const mutate = async (payload:Record<string,unknown>) => {
+    if (saving) return false;
+    setSaving(true);setError("");setMessage("");
     try {
-      const response = await fetch("/api/finance", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = (await response.json()) as {
-        accounts?: FinanceAccount[];
-        transactions?: FinanceTransaction[];
-        error?: string;
-      };
-      if (!response.ok)
-        throw new Error(data.error || "ثبت اطلاعات مالی انجام نشد.");
-      setAccounts(data.accounts || []);
-      setTransactions(data.transactions || []);
-      setMessage("اطلاعات مالی با سابقه کاربر و زمان ثبت شد.");
+      const response = await fetch("/api/finance", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...payload,ledgerAccountId:selectedId})});
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "ذخیره اطلاعات مالی انجام نشد.");
+      setAccounts(data.accounts || []);setTransactions(data.transactions || []);setLoadedId(selectedId);
+      if (!selectedId && data.documentId && payload.action==="save-account") setSelectedId(data.documentId);
+      setReconciliation(null);
+      setMessage("تغییرات ذخیره شد؛ مانده حساب به‌روز و سابقه تغییر ثبت شد.");
       return true;
-    } catch (mutationError) {
-      setError(
-        mutationError instanceof Error
-          ? mutationError.message
-          : "ثبت اطلاعات مالی انجام نشد.",
-      );
-      return false;
-    } finally {
-      setSaving(false);
+    } catch(cause) {setError(cause instanceof Error?cause.message:"ذخیره انجام نشد؛ پیش از تکرار، فهرست را تازه کنید.");return false;}
+    finally {setSaving(false);}
+  };
+  const saveAccount = async (event:FormEvent<HTMLFormElement>) => {
+    event.preventDefault();const form=new FormData(event.currentTarget);
+    if(await mutate({...Object.fromEntries(form),action:"save-account",id:editingAccount?.id,expectedRevision:editingAccount?.revision,isActive:form.get("isActive")!=="0"})) {
+      setEditingAccount(null);setFormKey(k=>k+1);
     }
   };
-  const saveAccount = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const formElement = event.currentTarget;
-    const form = new FormData(formElement);
-    if (
-      await mutate({
-        action: "save-account",
-        accountType: form.get("accountType"),
-        name: form.get("name"),
-        bankName: form.get("bankName"),
-        accountNo: form.get("accountNo"),
-        cardNo: form.get("cardNo"),
-        iban: form.get("iban"),
-        openingBalance: form.get("openingBalance"),
-      })
-    )
-      formElement.reset();
-  };
-  const saveTransaction = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const formElement = event.currentTarget;
-    const form = new FormData(formElement);
-    if (!String(form.get("transactionDate") || "").trim()) {
-      setError("تاریخ تراکنش الزامی است.");
-      return;
+  const saveTransaction = async (event:FormEvent<HTMLFormElement>,record?:FinanceTransaction) => {
+    event.preventDefault();const form=new FormData(event.currentTarget);
+    if(await mutate({...Object.fromEntries(form),action:record?"update-transaction":"save-transaction",id:record?.id,expectedRevision:record?.revision})) {
+      setEditingTransaction(null);setFormKey(k=>k+1);
     }
-    if (
-      await mutate({
-        action: "save-transaction",
-        accountId: form.get("accountId"),
-        transactionDate: form.get("transactionDate"),
-        counterparty: form.get("counterparty"),
-        description: form.get("description"),
-        category: form.get("category"),
-        debit: form.get("debit"),
-        credit: form.get("credit"),
-        referenceNo: form.get("referenceNo"),
-        notes: form.get("notes"),
-      })
-    )
-      formElement.reset();
   };
-  const balance = (account: FinanceAccount) => Number(account.balance);
+  const exportLedger = async () => {
+    if (!selected || !ready) return;
+    try {
+      const xlsx=await loadXlsx();
+      const sheet=xlsx.utils.aoa_to_sheet([
+        ["دفتر گردش حساب",selected.name,"واحد مبالغ","ریال"],
+        ["مانده آغازین",selected.openingBalance,"مانده فعلی",selected.balance],
+        ["تاریخ","طرف حساب","شرح","دسته‌بندی","دریافت","پرداخت","مانده پس از گردش","شماره سند","توضیحات","ثبت‌کننده"],
+        ...[...ledger].reverse().map(r=>[r.transactionDate,r.counterparty,r.description,r.category,r.debit,r.credit,r.runningBalance,r.referenceNo,r.notes,r.createdByName])
+      ]);
+      const book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,sheet,"دفتر گردش حساب");
+      await writeRtlWorkbook(book,`گردش-${selected.name.replace(/[\\/:*?"<>|]/g,"-")}.xlsx`);
+    } catch {setError("ساخت خروجی اکسل انجام نشد؛ دوباره تلاش کنید.");}
+  };
   const reconcileStatement = async (file?: File) => {
     if (!file || !reconcileAccountId) {
       setError("ابتدا حساب را انتخاب کنید.");
@@ -23977,9 +23956,10 @@ function FinanceView() {
           description: descCol >= 0 ? String(row[descCol] || "") : "",
         }))
         .filter((row) => row.date && row.amount !== 0);
-      const systemRows = transactions.filter(
-        (row) => row.accountId === reconcileAccountId,
-      );
+      const response = await fetch(`/api/finance?accountId=${encodeURIComponent(reconcileAccountId)}`, { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "دریافت گردش کامل حساب انجام نشد.");
+      const systemRows: FinanceTransaction[] = data.transactions || [];
       const used = new Set<string>();
       const normalizeDate = (value: string) =>
         value
@@ -24017,230 +23997,75 @@ function FinanceView() {
       );
     }
   };
-  const categories = [
-    "مصرفی",
-    "ارسال",
-    "صبحانه",
-    "ناهار پرسنل",
-    "اداری",
-    "تجهیزات",
-    "خدمات",
-    "متفرقه",
-  ];
-  return (
-    <section>
-      <div className="welcome-row compact">
-        <div>
-          <p className="eyebrow">مالی · ثبت ریالی و قابل ممیزی</p>
-          <h1>بانک، تنخواه و گردش مالی</h1>
-          <p className="muted">
-            ساختار دفتر تنخواه خرداد: تاریخ، طرف حساب، شرح، بابت، دسته‌بندی،
-            دریافت، پرداخت و مانده.
-          </p>
+  const categories=["مصرفی","ارسال","صبحانه","ناهار پرسنل","اداری","تجهیزات","خدمات","متفرقه"];
+  const accountTypeName=(type:string)=>type==="bank"?"بانک":type==="cash"?"صندوق نقدی":"تنخواه";
+  const transactionForm=(record?:FinanceTransaction)=>(
+    <form key={`${record?.id || "new"}-${formKey}`} className="finance-edit-form" onSubmit={event=>void saveTransaction(event,record)} aria-label={record?"ویرایش رکورد گردش":"ثبت گردش مالی"}>
+      <fieldset disabled={saving || loading}>
+        <legend>{record?"اصلاح رکورد گردش":"ثبت دریافت / پرداخت"}</legend>
+        <p className="muted">مبالغ به ریال است. فقط یکی از دریافت یا پرداخت را وارد کنید.</p>
+        <div className="fields four">
+          <label>حساب<select name="accountId" required defaultValue={record?.accountId || selectedId}>
+            <option value="">انتخاب حساب</option>{accounts.filter(a=>a.isActive || a.id===record?.accountId).map(a=><option key={a.id} value={a.id}>{a.name}{a.isActive?"":" (غیرفعال)"}</option>)}
+          </select></label>
+          <JalaliDatePicker label="تاریخ" name="transactionDate" required defaultValue={record?.transactionDate}/>
+          <label>طرف حساب<input name="counterparty" defaultValue={record?.counterparty}/></label>
+          <label>دسته‌بندی<select name="category" defaultValue={record?.category || ""}><option value="">انتخاب</option>{[...new Set([...categories,...(record?.category?[record.category]:[])])].map(c=><option key={c}>{c}</option>)}</select></label>
         </div>
-      </div>
-      <WorkspaceSubnav
-        label="بخش مالی"
-        items={[
-          { id: "ledger", label: "گردش و مانده" },
-          { id: "transaction", label: "ثبت دریافت / پرداخت" },
-          { id: "accounts", label: "تعریف بانک و تنخواه" },
-        ]}
-        active={tab}
-        onChange={setTab}
-      />
-      {error && <div className="form-error">{error}</div>}
-      {message && <div className="profile-success">{message}</div>}
-      {tab === "accounts" && permissions.canManage && (
-        <form className="panel" onSubmit={saveAccount}>
-          <div className="panel-head">
-            <div>
-              <h3>تعریف حساب جدید</h3>
-              <p>حساب بانکی یا صندوق تنخواه مستقل تعریف کنید.</p>
-            </div>
+        <div className="fields four">
+          <label>شرح ردیف<input name="description" required defaultValue={record?.description}/></label>
+          <label htmlFor="finance-debit">دریافت (ریال)<input type="text" inputMode="numeric" onChange={e=>e.currentTarget.setCustomValidity(parseIntegerInput(e.target.value,0).valid ? "" : "عدد صحیح غیرمنفی وارد کنید.")} id="finance-debit" name="debit" defaultValue={record?.debit || ""}/></label>
+          <label htmlFor="finance-credit">پرداخت (ریال)<input type="text" inputMode="numeric" onChange={e=>e.currentTarget.setCustomValidity(parseIntegerInput(e.target.value,0).valid ? "" : "عدد صحیح غیرمنفی وارد کنید.")} id="finance-credit" name="credit" defaultValue={record?.credit || ""}/></label>
+          <label>شماره سند<input name="referenceNo" defaultValue={record?.referenceNo}/></label>
+        </div>
+        <label className="full-field">توضیحات<textarea name="notes" defaultValue={record?.notes}/></label>
+        <div className="form-actions"><button className="primary" disabled={saving}>{saving?"در حال ذخیره…":record?"ذخیره اصلاحات":"ثبت گردش"}</button>{record&&<button type="button" className="secondary" onClick={()=>setEditingTransaction(null)}>انصراف</button>}</div>
+      </fieldset>
+    </form>
+  );
+  return (<section className="finance-workspace">
+    <div className="welcome-row compact"><div><p className="eyebrow">امور مالی</p><h1>بانک و تنخواه</h1><p className="muted">حساب‌ها، دریافت‌ها و پرداخت‌ها با مانده مستقل و سابقه تغییرات.</p></div></div>
+    <WorkspaceSubnav label="بخش مالی" items={[{id:"ledger",label:"گردش و مانده"},...(permissions.canRecord?[{id:"transaction",label:"ثبت دریافت / پرداخت"}]:[]),{id:"accounts",label:"تعریف بانک و تنخواه"},{id:"reconciliation",label:"مغایرت‌گیری"}]} active={tab} onChange={value=>{if(!saving){setTab(value);setEditingTransaction(null);}}}/>
+    {error&&<div className="form-error" role="alert">{error} <button type="button" disabled={saving} onClick={()=>{setEditingAccount(null);setEditingTransaction(null);setRefresh(n=>n+1);}}>دریافت دوباره فهرست</button></div>}
+    {message&&<div className="profile-success" role="status">{message}</div>}
+    {loading&&<p role="status">در حال دریافت اطلاعات حساب…</p>}
+    {tab==="accounts"&&<>
+      {permissions.canManage&&<form key={`account-${editingAccount?.id || "new"}-${formKey}`} className="panel finance-account-form" onSubmit={saveAccount}>
+        <fieldset disabled={saving || loading}><legend>{editingAccount?`ویرایش حساب ${editingAccount.name}`:"تعریف حساب جدید"}</legend>
+          <div className="fields four">
+            <label>نوع حساب<select name="accountType" defaultValue={editingAccount?.accountType || "petty_cash"}><option value="petty_cash">تنخواه</option><option value="bank">بانک</option><option value="cash">صندوق نقدی</option></select></label>
+            <label>نام حساب<input name="name" required defaultValue={editingAccount?.name}/></label>
+            <label>نام بانک<input name="bankName" defaultValue={editingAccount?.bankName}/></label>
+            <label htmlFor="finance-opening-balance">مانده آغازین (ریال)<input type="text" inputMode="numeric" onChange={e=>e.currentTarget.setCustomValidity(parseIntegerInput(e.target.value,0).valid ? "" : "عدد صحیح غیرمنفی وارد کنید.")} id="finance-opening-balance" name="openingBalance" defaultValue={editingAccount?.openingBalance ?? ""}/></label>
           </div>
           <div className="fields four">
-            <label>
-              نوع حساب
-              <select name="accountType">
-                <option value="petty_cash">تنخواه</option>
-                <option value="bank">بانک</option>
-                <option value="cash">صندوق نقدی</option>
-              </select>
-            </label>
-            <label>
-              نام حساب
-              <input name="name" placeholder="مثلاً تنخواه پاسارگاد" required />
-            </label>
-            <label>
-              نام بانک
-              <input name="bankName" />
-            </label>
-            <label htmlFor="finance-opening-balance">
-              مانده آغازین (ریال)
-              <IntegerInput id="finance-opening-balance" name="openingBalance" placeholder="اختیاری" />
-            </label>
+            <label>شماره حساب<input name="accountNo" dir="ltr" defaultValue={editingAccount?.accountNo}/></label>
+            <label>شماره کارت<input name="cardNo" dir="ltr" defaultValue={editingAccount?.cardNo}/></label>
+            <label>شبا<input name="iban" dir="ltr" defaultValue={editingAccount?.iban}/></label>
+            <label>وضعیت<select name="isActive" defaultValue={editingAccount?.isActive===0 || editingAccount?.isActive===false?"0":"1"}><option value="1">فعال</option><option value="0">غیرفعال</option></select></label>
           </div>
-          <div className="fields three">
-            <label>
-              شماره حساب
-              <input name="accountNo" dir="ltr" />
-            </label>
-            <label>
-              شماره کارت
-              <input name="cardNo" dir="ltr" />
-            </label>
-            <label>
-              شبا
-              <input name="iban" dir="ltr" />
-            </label>
-          </div>
-          <div className="form-actions">
-            <button className="primary" disabled={saving}>
-              ذخیره حساب
-            </button>
-          </div>
-        </form>
-      )}
-      {tab === "transaction" && permissions.canRecord && (
-        <form className="panel" onSubmit={saveTransaction}>
-          <div className="panel-head">
-            <div>
-              <h3>ثبت گردش مالی</h3>
-              <p>برای هر ردیف فقط یکی از دریافت یا پرداخت را وارد کنید.</p>
-            </div>
-          </div>
-          <div className="fields four">
-            <label>
-              حساب
-              <select name="accountId" required>
-                <option value="">انتخاب حساب</option>
-                {accounts
-                  .filter((row) => row.isActive)
-                  .map((row) => (
-                    <option value={row.id} key={row.id}>
-                      {row.name}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <JalaliDatePicker label="تاریخ" name="transactionDate" required />
-            <label>
-              طرف حساب
-              <input name="counterparty" placeholder="فروشنده، واریزکننده…" />
-            </label>
-            <label>
-              دسته‌بندی
-              <select name="category">
-                <option value="">انتخاب</option>
-                {categories.map((item) => (
-                  <option key={item}>{item}</option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <div className="fields four">
-            <label>
-              شرح ردیف
-              <input name="description" required />
-            </label>
-            <label htmlFor="finance-debit">
-              دریافت / بدهکار (ریال)
-              <IntegerInput id="finance-debit" name="debit" placeholder="اختیاری" />
-            </label>
-            <label htmlFor="finance-credit">
-              پرداخت / بستانکار (ریال)
-              <IntegerInput id="finance-credit" name="credit" placeholder="اختیاری" />
-            </label>
-            <label>
-              شماره سند
-              <input name="referenceNo" />
-            </label>
-          </div>
-          <label className="full-field">
-            توضیحات
-            <textarea name="notes" />
-          </label>
-          <div className="form-actions">
-            <button className="primary" disabled={saving}>
-              ثبت گردش
-            </button>
-          </div>
-        </form>
-      )}
-      {tab === "ledger" && (
-        <>
-          <div className="report-kpis">
-            {accounts.map((account) => (
-              <article className="panel" key={account.id}>
-                <span>
-                  {account.accountType === "bank"
-                    ? "حساب بانکی"
-                    : account.accountType === "petty_cash"
-                      ? "تنخواه"
-                      : "صندوق"}
-                </span>
-                <strong>{formatNumber(balance(account))}</strong>
-                <small>{account.name} · ریال</small>
-              </article>
-            ))}
-          </div>
-          <article className="panel table-panel">
-            <div className="panel-head">
-              <div>
-                <h3>دفتر گردش حساب</h3>
-                <p>دریافت مانده را افزایش و پرداخت مانده را کاهش می‌دهد.</p>
-              </div>
-            </div>
-            <div className="responsive-table">
-              <table>
-                <thead>
-                  <tr>
-                    <th>تاریخ</th>
-                    <th>حساب</th>
-                    <th>طرف حساب</th>
-                    <th>شرح / دسته</th>
-                    <th>دریافت</th>
-                    <th>پرداخت</th>
-                    <th>ثبت‌کننده</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {transactions.length ? (
-                    transactions.map((row) => (
-                      <tr key={row.id}>
-                        <td>{row.transactionDate}</td>
-                        <td>{row.accountName}</td>
-                        <td>{row.counterparty || "—"}</td>
-                        <td>
-                          <b>{row.description}</b>
-                          <small className="table-subline">
-                            {row.category || row.notes || "—"}
-                          </small>
-                        </td>
-                        <td className="green-text">
-                          {row.debit ? formatNumber(row.debit) : "—"}
-                        </td>
-                        <td className="red-text">
-                          {row.credit ? formatNumber(row.credit) : "—"}
-                        </td>
-                        <td>{row.createdByName}</td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan={7} className="empty-cell">
-                        هنوز گردش مالی ثبت نشده است.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </article>
-        </>
-      )}
-      <article className="panel">
+          {editingAccount&&<p className="muted">اصلاح مانده آغازین روی مانده فعلی و مانده تمام ردیف‌های این حساب اثر دارد؛ گردش‌های قبلی حفظ می‌شوند.</p>}
+          <div className="form-actions"><button className="primary">{saving?"در حال ذخیره…":editingAccount?"ذخیره تغییرات حساب":"ذخیره حساب"}</button>{editingAccount&&<button type="button" className="secondary" onClick={()=>setEditingAccount(null)}>انصراف از ویرایش</button>}</div>
+        </fieldset>
+      </form>}
+      <article className="panel table-panel"><div className="panel-head"><h3>حساب‌ها و تنخواه‌های تعریف‌شده</h3></div><div className="responsive-table"><table>
+        <thead><tr><th>نام / نوع</th><th>بانک</th><th>شماره حساب</th><th>شماره کارت / شبا</th><th>مانده آغازین (ریال)</th><th>مانده فعلی (ریال)</th><th>وضعیت</th><th>عملیات</th></tr></thead>
+        <tbody>{accounts.map(a=><tr key={a.id}><td><b>{a.name}</b><small className="table-subline">{accountTypeName(a.accountType)}</small></td><td>{a.bankName || "—"}</td><td dir="ltr">{a.accountNo || "—"}</td><td dir="ltr">{a.cardNo || "—"}<small className="table-subline">{a.iban || "—"}</small></td><td>{formatNumber(a.openingBalance)}</td><td>{formatNumber(a.balance)}</td><td>{a.isActive?"فعال":"غیرفعال"}</td><td><div className="finance-row-actions">{permissions.canManage&&<button type="button" className="secondary" disabled={saving || loading} aria-label={`ویرایش حساب ${a.name}`} onClick={()=>{setEditingAccount(a);document.querySelector('.finance-account-form')?.scrollIntoView({behavior:'smooth',block:'start'});}}>ویرایش</button>}<button type="button" className="secondary" disabled={saving} onClick={()=>{chooseAccount(a.id);setTab("ledger");}}>گردش این حساب</button></div></td></tr>)}{!accounts.length&&!loading&&<tr><td colSpan={8} className="empty-cell">هنوز حسابی تعریف نشده است.</td></tr>}</tbody>
+      </table></div></article>
+    </>}
+    {tab==="transaction"&&permissions.canRecord&&<article className="panel">{transactionForm()}</article>}
+    {tab==="ledger"&&<>
+      <article className="panel finance-ledger-heading"><label>انتخاب حساب یا تنخواه<select value={selectedId} disabled={saving || !!editingTransaction} onChange={e=>chooseAccount(e.target.value)}><option value="">انتخاب حساب</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}{a.isActive?"":" (غیرفعال)"}</option>)}</select></label><button className="secondary" type="button" disabled={!selected || !ready || saving} onClick={()=>void exportLedger()}>دریافت اکسل دفتر گردش</button></article>
+      {selected&&<><h2>گردش و مانده {selected.name}</h2><div className="report-kpis">
+        {[["موجودی فعلی",selected.balance],["مانده آغازین",selected.openingBalance],["جمع دریافت",ledger.reduce((n,r)=>n+Number(r.debit),0)],["جمع پرداخت",ledger.reduce((n,r)=>n+Number(r.credit),0)]].map(([label,amount])=><article className="panel" key={String(label)}><span>{label}</span><strong>{ready?formatNumber(Number(amount)):"…"}</strong><small>ریال</small></article>)}
+      </div></>}
+      <article className="panel table-panel"><div className="panel-head"><div><h3>دفتر گردش حساب{selected?` ${selected.name}`:""}</h3><p>جدیدترین گردش در بالا است؛ مانده هر ردیف پس از همان گردش محاسبه شده است. همه مبالغ به ریال.</p></div></div><div className="responsive-table"><table>
+        <thead><tr><th>تاریخ</th><th>طرف حساب</th><th>شرح / دسته</th><th>دریافت</th><th>پرداخت</th><th>مانده</th><th>سند / ثبت‌کننده</th><th>عملیات</th></tr></thead>
+        <tbody>{ledger.map(row=><Fragment key={row.id}><tr><td>{row.transactionDate}</td><td>{row.counterparty || "—"}</td><td><b>{row.description}</b><small className="table-subline">{row.category}</small>{row.notes&&<small className="table-subline">{row.notes}</small>}</td><td className="green-text">{formatNumber(row.debit)}</td><td className="red-text">{formatNumber(row.credit)}</td><td>{formatNumber(row.runningBalance)}</td><td>{row.referenceNo || "—"}<small className="table-subline">{row.createdByName}</small></td><td>{permissions.canManage?<button className="secondary" type="button" aria-label={`ویرایش گردش ${row.description}`} disabled={saving} onClick={()=>setEditingTransaction(row)}>ویرایش</button>:"فقط مشاهده"}</td></tr>{editingTransaction?.id===row.id&&<tr className="finance-edit-row"><td colSpan={8}>{transactionForm(editingTransaction)}</td></tr>}</Fragment>)}
+        {!ledger.length&&<tr><td colSpan={8} className="empty-cell">{loading?"در حال دریافت گردش…":!ready?"اطلاعات حساب دریافت نشد.":selected?"برای این حساب هنوز گردشی ثبت نشده است.":"حساب یا تنخواه را انتخاب کنید."}</td></tr>}</tbody>
+      </table></div></article>
+    </>}
+      {tab==="reconciliation"&&<article className="panel">
         <div className="panel-head">
           <div>
             <h3>مغایرت‌گیری صورت‌حساب بانک</h3>
@@ -24357,7 +24182,7 @@ function FinanceView() {
             </div>
           </>
         )}
-      </article>
+      </article>}
     </section>
   );
 }

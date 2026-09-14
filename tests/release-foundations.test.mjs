@@ -21,7 +21,7 @@ const adapter = {
     };
   },
   async batch(statements) {
-    if (beforeBatch && statements.some(s => /CONFLICT|INSERT INTO operation_requests|INSERT INTO workflow_module_outputs|INSERT OR IGNORE INTO operation_cancellations/.test(s.sql))) { const hook = beforeBatch; beforeBatch = null; await hook(); }
+    if (beforeBatch && statements.some(s => /INSERT INTO audit_events|CONFLICT|INSERT INTO operation_requests|INSERT INTO workflow_module_outputs|INSERT OR IGNORE INTO operation_cancellations/.test(s.sql))) { const hook = beforeBatch; beforeBatch = null; await hook(); }
     db.exec('BEGIN');
     try { const results = []; for (const statement of statements) results.push(statement.run()); db.exec('COMMIT'); return results; }
     catch (error) { db.exec('ROLLBACK'); throw error; }
@@ -47,7 +47,7 @@ async function route(name) {
   source = source.replaceAll('"../../../db/warehouse-access"', JSON.stringify(warehouseAccess)).replaceAll('"../../../db"', JSON.stringify(moduleUrl('export const getD1 = () => globalThis.__releaseTest.adapter;')))
     .replaceAll('"../../../db/runtime-schema"', JSON.stringify(moduleUrl('export const getRuntimeD1 = () => globalThis.__releaseTest.adapter;')))
     .replaceAll('"../../../db/auth"', JSON.stringify(auth))
-    .replaceAll('"../../../db/audit"', JSON.stringify(moduleUrl('export const writeAudit = async () => {};')));
+    .replaceAll('"../../../db/audit"', JSON.stringify(moduleUrl('export const writeAudit = async () => {}; export const ensureAuditSchema = async () => globalThis.__releaseTest.adapter;')));
   source = source.replace(/"(\.\.\/\.\.\/lib\/[^"\n]+\.mjs)"/g, (_, relative) => JSON.stringify(new URL(relative, new URL(`app/api/${name}/route.ts`, root)).href));
   return import(moduleUrl(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText));
 }
@@ -779,4 +779,77 @@ test('purchase files follow the request scope and preserve Persian download name
  assert.equal((await get()).status,403);db.prepare("UPDATE purchase_requests SET status='approved' WHERE id=?").run(id);assert.equal((await get()).status,200);
  globalThis.__releaseTest.buyer=false;db.prepare("UPDATE purchase_requests SET requested_by_user_id='SOMEONE-ELSE' WHERE id=?").run(id);assert.equal((await get()).status,403);
  globalThis.__releaseTest.denied.add('purchase:view');assert.equal((await get()).status,403);
+});
+
+async function financeFixture() {
+  setup(); const api=await route('finance'); await api.GET(new Request('http://localhost/api/finance'));
+  db.exec("INSERT INTO finance_accounts(id,account_type,name,opening_balance,created_by_user_id,created_by_name) VALUES('F-A','bank','حساب آزمایشی الف',100,'ORIGINAL','ثبت‌کننده اول'),('F-B','petty_cash','تنخواه آزمایشی ب',50,'ORIGINAL','ثبت‌کننده اول')");
+  return api;
+}
+const financeData=async(api,id='F-A')=>await(await api.GET(new Request('http://localhost/api/finance?accountId='+id))).json();
+const financePayload=(row,changes={})=>({...row,action:'update-transaction',id:row.id,expectedRevision:row.revision,ledgerAccountId:'F-A',...changes});
+test('finance edits preserve identity and creator, recompute both accounts, and audit before/after',async()=>{
+ const api=await financeFixture();
+ let r=await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/20',debit:40,description:'گردش اول'});assert.equal(r.status,200);
+ await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/21',credit:10,description:'گردش دوم'});
+ let data=await financeData(api);const first=data.transactions.find(t=>t.description==='گردش اول');
+ r=await post(api,financePayload(first,{accountId:'F-B',transactionDate:'۱۴۰۵/۰۶/۲۲',debit:0,credit:20,referenceNo:'اصلاح شده'}));assert.equal(r.status,200,JSON.stringify(await r.clone().json()));
+ data=await financeData(api);assert.equal(data.accounts.find(a=>a.id==='F-A').balance,90);assert.equal(data.accounts.find(a=>a.id==='F-B').balance,30);
+ assert.equal(data.transactions[0].runningBalance,90);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_transactions').get().n,2);
+ const updated=db.prepare('SELECT * FROM finance_transactions WHERE id=?').get(first.id);assert.equal(updated.created_by_user_id,'RELEASE-TEST');assert.equal(updated.created_at,first.createdAt);assert.equal(updated.transaction_date,'1405/06/22');assert.equal(updated.transaction_type,'payment');
+ const audit=db.prepare("SELECT * FROM audit_events WHERE action='update_transaction'").get();assert.equal(JSON.parse(audit.before_data).debit,40);assert.equal(JSON.parse(audit.after_data).credit,20);
+ const account=(await financeData(api)).accounts.find(a=>a.id==='F-A');
+ r=await post(api,{...account,action:'save-account',name:'نام اصلاح‌شده',cardNo:'۶۰۳۷',openingBalance:200,expectedRevision:account.revision,ledgerAccountId:'F-A'});assert.equal(r.status,200);
+ data=await financeData(api);assert.equal(data.transactions[0].runningBalance,190);assert.equal(data.accounts.find(a=>a.id==='F-A').cardNo,'6037');assert.equal(db.prepare("SELECT created_by_user_id u FROM finance_accounts WHERE id='F-A'").get().u,'ORIGINAL');
+});
+test('finance selected ledger is complete beyond 1000 rows and excludes other accounts',async()=>{
+ const api=await financeFixture();const ins=db.prepare("INSERT INTO finance_transactions(id,account_id,transaction_date,transaction_type,debit,created_by_user_id,created_by_name) VALUES(?,'F-A','1405/06/20','receipt',1,'ORIGINAL','اول')");
+ for(let i=0;i<1005;i++)ins.run('LONG-'+i);
+ await post(api,{action:'save-transaction',accountId:'F-B',transactionDate:'1405/06/20',credit:10});
+ const data=await financeData(api);assert.equal(data.transactions.length,1005);assert.ok(data.transactions.every(t=>t.accountId==='F-A'));assert.equal(data.transactions[0].runningBalance,1105);assert.equal(data.transactions.at(-1).runningBalance,101);
+});
+test('finance mutation permissions are independent and require view access',async()=>{
+ const api=await financeFixture();await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/20',debit:1});const row=(await financeData(api)).transactions[0];
+ globalThis.__releaseTest.denied.add('finance:edit');assert.equal((await post(api,financePayload(row))).status,403);
+ globalThis.__releaseTest.denied.clear();globalThis.__releaseTest.denied.add('finance:record');assert.equal((await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/20',debit:1})).status,403);assert.equal((await post(api,financePayload(row,{notes:'اصلاح'}))).status,200);
+ globalThis.__releaseTest.denied.clear();globalThis.__releaseTest.denied.add('finance:view');assert.equal((await post(api,financePayload(row))).status,403);
+});
+test('finance stale edits and a concurrent update cannot overwrite or add misleading audit entries',async()=>{
+ const api=await financeFixture();await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/20',debit:10});const row=(await financeData(api)).transactions[0];
+ const count=()=>db.prepare('SELECT COUNT(*) n FROM audit_events').get().n;const initial=count();
+ assert.equal((await post(api,financePayload(row,{expectedRevision:'stale'}))).status,409);assert.equal(count(),initial);
+ beforeBatch=()=>db.prepare("UPDATE finance_transactions SET notes='ویرایش هم‌زمان' WHERE id=?").run(row.id);
+ assert.equal((await post(api,financePayload(row,{credit:2,debit:0}))).status,409);assert.equal(count(),initial);assert.equal(db.prepare('SELECT debit FROM finance_transactions WHERE id=?').get(row.id).debit,10);
+});
+test('finance audit failure rolls back both new transactions and edits',async()=>{
+ const api=await financeFixture();await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/20',debit:10});const row=(await financeData(api)).transactions[0];
+ db.exec("CREATE TRIGGER block_finance_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'test audit failure'); END");
+ assert.equal((await post(api,financePayload(row,{debit:900}))).status,500);assert.equal(db.prepare('SELECT debit FROM finance_transactions WHERE id=?').get(row.id).debit,10);
+ assert.equal((await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/20',debit:1})).status,500);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_transactions').get().n,1);
+});
+test('finance validates Jalali dates and integer amounts while allowing corrections on inactive accounts',async()=>{
+ const api=await financeFixture();const base={action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/20',debit:10};
+ for(const transactionDate of ['1405/07/31','1405/12/30','1405/13/01','invalid'])assert.equal((await post(api,{...base,transactionDate})).status,400,transactionDate);
+ for(const debit of ['1.2','-2','9007199254740992'])assert.equal((await post(api,{...base,debit})).status,400);
+ assert.equal((await post(api,{...base,transactionDate:'۱۴۰۳/۱۲/۳۰',debit:'۱٬۲۰۰'})).status,200);
+ const row=(await financeData(api)).transactions[0];db.exec("UPDATE finance_accounts SET is_active=0 WHERE id='F-A'");
+ assert.equal((await post(api,financePayload(row,{notes:'اصلاح سند تاریخی'}))).status,200);
+ const current=(await financeData(api)).transactions[0];beforeBatch=()=>db.exec("UPDATE finance_accounts SET is_active=0 WHERE id='F-B'");
+ assert.equal((await post(api,financePayload(current,{accountId:'F-B'}))).status,409);
+});
+
+test('finance Excel exports the complete selected ledger in chronological order with balances',async()=>{
+ const source=readFileSync(new URL('app/page.tsx',root),'utf8');
+ const ast=ts.createSourceFile('page.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+ const view=ast.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='FinanceView');
+ const declaration=view.body.statements.filter(ts.isVariableStatement).flatMap(s=>[...s.declarationList.declarations]).find(d=>d.name.getText(ast)==='exportLedger');
+ const run=new Function('selected','ready','ledger','loadXlsx','writeRtlWorkbook','setError',`return (${declaration.initializer.getText(ast)})();`);
+ const xlsx=(await import('xlsx-js-style')).default;let captured;
+ const entries=[{transactionDate:'1405/06/22',counterparty:'=1+1',description:'دوم',category:'',debit:0,credit:20,runningBalance:90,referenceNo:'B',notes:'',createdByName:'اول'},{transactionDate:'1405/06/21',counterparty:'',description:'اول',category:'',debit:10,credit:0,runningBalance:110,referenceNo:'A',notes:'',createdByName:'اول'}];
+ await run({name:'حساب/آزمایشی',openingBalance:100,balance:90},true,entries,async()=>xlsx,async(book,name)=>{captured={book,name};},e=>assert.fail(e));
+ assert.equal(captured.name,'گردش-حساب-آزمایشی.xlsx');
+ const restored=xlsx.read(xlsx.write(captured.book,{type:'buffer',bookType:'xlsx'}),{type:'buffer'});
+ const sheet=restored.Sheets['دفتر گردش حساب'];const rows=xlsx.utils.sheet_to_json(sheet,{header:1});
+ assert.equal(rows[1][1],100);assert.equal(rows[1][3],90);assert.equal(rows[3][0],'1405/06/21');assert.equal(rows[4][6],90);assert.equal(sheet.B5.v,'=1+1');assert.equal(sheet.B5.f,undefined);
+ captured=null;await run({name:'empty',openingBalance:10,balance:10},true,[],async()=>xlsx,async(book,name)=>{captured={book,name};},e=>assert.fail(e));assert.equal(xlsx.utils.sheet_to_json(captured.book.Sheets['دفتر گردش حساب'],{header:1}).length,3);
 });

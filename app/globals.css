@@ -7445,3 +7445,20 @@ button:disabled {
 .qc-entity-workspace output { display: block; padding: .65rem; font-weight: 700; }
 .qc-entity-workspace td input { max-width: 18rem; min-width: 5rem; }
 .qc-entity-workspace details { padding: .75rem 0; border-bottom: 1px solid var(--border, #dde4ec); }
+
+/* Finance forms retain readable input widths inside the scrollable ledger. */
+.finance-workspace fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.finance-workspace legend { font-weight: 800; font-size: 1.1rem; margin-bottom: 1rem; }
+.finance-ledger-heading { display:flex; gap:1rem; align-items:end; flex-wrap:wrap; }
+.finance-ledger-heading label { flex:1; min-width:220px; }
+.finance-row-actions { display:flex; gap:.5rem; flex-wrap:wrap; }
+.finance-edit-row > td { background:#f0f7f6; padding:1.25rem; }
+.finance-edit-form { text-align:right; white-space:normal; }
+.finance-workspace .responsive-table { max-width:100%; overflow-x:auto; }
+.finance-workspace td small { white-space:normal; }
+@media(max-width:720px) {
+ .finance-workspace .fields.four { grid-template-columns:1fr; }
+ .finance-edit-row > td { padding:.75rem; }
+ .finance-edit-form { width:min(580px,calc(100vw - 80px)); position:sticky; right:0; }
+ .finance-ledger-heading > button { width:100%; }
+}
