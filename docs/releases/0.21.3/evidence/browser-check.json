@@ -1,0 +1,19 @@
+{
+  "version": "0.21.3",
+  "checkedAt": "2026-09-14",
+  "production": {
+    "versionRendered": true,
+    "accountDeletePreviewOpened": true,
+    "exactNameConfirmationVisible": true,
+    "cancelledWithoutDeletion": true,
+    "financialWrites": false,
+    "transactionDeleteConfirmationOpenedAndCancelled": true
+  },
+  "local": {
+    "deleteTransactionRecomputesBalance": true,
+    "deleteAccountAndItsLedger": true,
+    "otherAccountPreserved": true,
+    "mobileConfirmationAndCancellation": true
+  },
+  "scope": "All executed deletes used synthetic local fixtures or in-memory SQLite; no production deletion."
+}

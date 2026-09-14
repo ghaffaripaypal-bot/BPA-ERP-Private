@@ -1,0 +1,13 @@
+✔ finance deleting one entry recalculates balance and preserves audit and unrelated entries (370.1354ms)
+✔ finance account deletion removes its complete ledger only and preserves the deleted snapshot (483.8888ms)
+✔ finance deletion requires edit, explicit confirmation, reason and exact account name (241.0803ms)
+✔ finance account deletion detects ledger changes even if count and balance stay equal (229.2015ms)
+✔ finance failed cascade or audit rolls back the full deletion (228.3371ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1896.537
