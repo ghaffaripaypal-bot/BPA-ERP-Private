@@ -23,10 +23,12 @@ TypeScript، build و ۲۲۸ آزمون مجموعه انتشار موفق؛ آ�
 
 پیش از انتشار، پشتیبان تازه D1 در output خصوصی گرفته شد. فایل و لینک موقت پشتیبان در Git قرار ندارند. schema ۵۶ حفظ شد؛ Staging همان 0.20.2-rc.3 است. موارد باز ممیزی قبلی، از جمله D01 و پذیرش دانلود N08، بسته نشده‌اند.
 
-برنامه: `097f0807f9a44c945e641947b526cb768e82c7e3`
+برنامه: `516d163cdd02bc201d578a1c83c532a36ca532eb`
 
-Cloudflare: `9263de59-39c1-41e9-92ba-fd39bbebe508`
+Cloudflare: `9393d24d-240d-4150-9485-4d39bb08e458`
 
-SHA-256 بسته: `a750e0551a5a2d9c4561d0193e382e3719e540bc4beb7d75255208a0ebd000b2`
+SHA-256 بسته: `2ae9e937ccd834bd7ea57434d55d0a765b2c61a7fa29c78bf4ea4e01c29c3207`
 
 [شواهد انتشار](evidence/deployment.json) · [آزمون HTTP](evidence/http-check.json) · [آزمون‌ها](evidence/verify-release.log) · [اکسل](evidence/finance-export-test.log) · [مرورگر](evidence/browser-check.json)
+
+در بررسی موبایل اصلی، بریدگی مبلغ‌های بزرگ دیده شد؛ کارت‌های مالی در عرض زیر ۴۸۰ پیکسل تک‌ستونه شدند. build نهایی دوباره موفق و فایل‌های زنده دوباره با همین بسته تطبیق شدند.
