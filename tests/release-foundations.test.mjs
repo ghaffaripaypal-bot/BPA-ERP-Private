@@ -850,7 +850,7 @@ test('finance Excel exports the complete selected ledger in chronological order 
  assert.equal(captured.name,'گردش-حساب-آزمایشی.xlsx');
  const restored=xlsx.read(xlsx.write(captured.book,{type:'buffer',bookType:'xlsx'}),{type:'buffer'});
  const sheet=restored.Sheets['دفتر گردش حساب'];const rows=xlsx.utils.sheet_to_json(sheet,{header:1});
- assert.equal(rows[1][1],100);assert.equal(rows[1][3],90);assert.equal(rows[3][0],'1405/06/21');assert.equal(rows[4][6],90);assert.equal(sheet.B5.v,'=1+1');assert.equal(sheet.B5.f,undefined);
+ assert.equal(rows[1][1],100);assert.equal(rows[1][3],90);assert.equal(rows[2][0],'ردیف');assert.equal(rows[3][0],1);assert.equal(rows[4][0],2);assert.equal(rows[3][1],'1405/06/21');assert.equal(rows[4][7],90);assert.equal(sheet.C5.v,'=1+1');assert.equal(sheet.C5.f,undefined);
  captured=null;await run({name:'empty',openingBalance:10,balance:10},true,[],async()=>xlsx,async(book,name)=>{captured={book,name};},e=>assert.fail(e));assert.equal(xlsx.utils.sheet_to_json(captured.book.Sheets['دفتر گردش حساب'],{header:1}).length,3);
 });
 

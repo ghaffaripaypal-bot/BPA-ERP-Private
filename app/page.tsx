@@ -1,4 +1,5 @@
 "use client";
+import { reconcileFinanceRows } from "./lib/finance-reconciliation.mjs";
 import {QcWorkspace} from './sections/QcWorkspace';
 import {QcSourceImport} from './sections/QcSourceImport';
 import {Time24Picker} from './components/Time24Picker';
@@ -66,7 +67,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.5"
+const APP_VERSION = "0.21.6"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -23843,7 +23844,7 @@ export function FinanceView() {
   const [editingTransaction, setEditingTransaction] = useState<FinanceTransaction | null>(null);
   const [reconcileAccountId, setReconcileAccountId] = useState("");
   const [reconciliation, setReconciliation] = useState<{
-    bankCount: number; systemCount: number; bankTotal: number; systemTotal: number;
+    from: string; to: string; bankCount: number; systemCount: number; bankTotal: number; systemTotal: number;
     unmatchedBank: Array<{date:string;amount:number;description:string}>;
     unmatchedSystem: FinanceTransaction[];
   } | null>(null);
@@ -23932,7 +23933,7 @@ export function FinanceView() {
     if(!expenseReport)return;
     try{
       const xlsx=await loadXlsx(),r=expenseReport;
-      const sheet=xlsx.utils.aoa_to_sheet([['گزارش هزینه و دریافت','ریال'],['از تاریخ',r.from,'تا تاریخ',r.to],['حساب‌ها',r.accounts.map(a=>a.name).join('، ')],['جمع هزینه',r.totalExpense,'جمع دریافت',r.totalReceipt],['دسته‌بندی','هزینه (ریال)'],...r.categories.map(c=>[c.category,c.expense])]);
+      const sheet=xlsx.utils.aoa_to_sheet([['گزارش هزینه و دریافت','ریال'],['از تاریخ',r.from,'تا تاریخ',r.to],['حساب‌ها',r.accounts.map(a=>a.name).join('، ')],['جمع هزینه',r.totalExpense,'جمع دریافت',r.totalReceipt],['ردیف','دسته‌بندی','هزینه (ریال)'],...r.categories.map((c,index)=>[index+1,c.category,c.expense])]);
       const book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,sheet,'گزارش هزینه');await writeRtlWorkbook(book,'گزارش-هزینه-و-دریافت.xlsx');
     }catch{setError('خروجی اکسل آماده نشد.');}
   };
@@ -23963,8 +23964,8 @@ export function FinanceView() {
       const sheet=xlsx.utils.aoa_to_sheet([
         ["دفتر گردش حساب",selected.name,"واحد مبالغ","ریال"],
         ["مانده آغازین",selected.openingBalance,"مانده فعلی",selected.balance],
-        ["تاریخ","طرف حساب","شرح","دسته‌بندی","دریافت","پرداخت","مانده پس از گردش","شماره سند","توضیحات","ثبت‌کننده"],
-        ...[...ledger].reverse().map(r=>[r.transactionDate,r.counterparty,r.description,r.category,r.debit,r.credit,r.runningBalance,r.referenceNo,r.notes,r.createdByName])
+        ["ردیف","تاریخ","طرف حساب","شرح","دسته‌بندی","دریافت","پرداخت","مانده پس از گردش","شماره سند","توضیحات","ثبت‌کننده"],
+        ...[...ledger].reverse().map((r,index)=>[index+1,r.transactionDate,r.counterparty,r.description,r.category,r.debit,r.credit,r.runningBalance,r.referenceNo,r.notes,r.createdByName])
       ]);
       const book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,sheet,"دفتر گردش حساب");
       await writeRtlWorkbook(book,`گردش-${selected.name.replace(/[\\/:*?"<>|]/g,"-")}.xlsx`);
@@ -24003,20 +24004,24 @@ export function FinanceView() {
       const creditCol = find([/بستانکار/i, /واریز/i, /credit/i]);
       const amountCol = find([/^مبلغ$/i, /amount/i]);
       const descCol = find([/شرح/i, /توضیح/i, /description/i]);
-      const numeric = (value: unknown) =>
-        Number(
+      const numeric = (value: unknown) => {
+        const amount = Number(
           String(value || "0")
             .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
+            .replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)))
             .replace(/[,٬\s]/g, ""),
-        ) || 0;
+        );
+        if (!Number.isFinite(amount)) throw new Error("مبلغ نامعتبر در صورت‌حساب؛ مبالغ باید عددی و به ریال باشند.");
+        return amount;
+      };
       const bankRows = raw
         .slice(headerIndex + 1)
         .map((row) => ({
           date: String(row[dateCol] || "").trim(),
           amount:
-            amountCol >= 0
-              ? numeric(row[amountCol])
-              : numeric(row[creditCol]) - numeric(row[debitCol]),
+            debitCol >= 0 || creditCol >= 0
+              ? numeric(row[creditCol]) - numeric(row[debitCol])
+              : numeric(row[amountCol]),
           description: descCol >= 0 ? String(row[descCol] || "") : "",
         }))
         .filter((row) => row.date && row.amount !== 0);
@@ -24024,35 +24029,7 @@ export function FinanceView() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "دریافت گردش کامل حساب انجام نشد.");
       const systemRows: FinanceTransaction[] = data.transactions || [];
-      const used = new Set<string>();
-      const normalizeDate = (value: string) =>
-        value
-          .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
-          .replaceAll("-", "/")
-          .trim();
-      const unmatchedBank = bankRows.filter((bankRow) => {
-        const match = systemRows.find(
-          (row) =>
-            !used.has(row.id) &&
-            normalizeDate(row.transactionDate) ===
-              normalizeDate(bankRow.date) &&
-            Math.abs(Number(row.debit) - Number(row.credit) - bankRow.amount) <
-              1,
-        );
-        if (match) used.add(match.id);
-        return !match;
-      });
-      setReconciliation({
-        bankCount: bankRows.length,
-        systemCount: systemRows.length,
-        bankTotal: bankRows.reduce((sum, row) => sum + row.amount, 0),
-        systemTotal: systemRows.reduce(
-          (sum, row) => sum + Number(row.debit) - Number(row.credit),
-          0,
-        ),
-        unmatchedBank,
-        unmatchedSystem: systemRows.filter((row) => !used.has(row.id)),
-      });
+      setReconciliation(reconcileFinanceRows(bankRows, systemRows));
     } catch (reconcileError) {
       setError(
         reconcileError instanceof Error
@@ -24110,12 +24087,12 @@ export function FinanceView() {
       {expenseReport&&<>
         <article className="panel"><h3>گزارش از {expenseReport.from} تا {expenseReport.to}</h3><p>حساب‌ها: {expenseReport.accounts.map(a=>a.name).join('، ') || 'حسابی تعریف نشده است'}</p><p>{formatNumber(expenseReport.transactionCount)} تراکنش در این بازه</p><button type="button" className="secondary" onClick={()=>void exportExpenseReport()}>دریافت اکسل گزارش</button></article>
         <div className="report-kpis"><article className="panel"><span>جمع کل هزینه‌ها / پرداخت‌ها</span><strong>{formatNumber(expenseReport.totalExpense)}</strong><small>ریال</small></article><article className="panel"><span>جمع کل دریافت‌ها</span><strong>{formatNumber(expenseReport.totalReceipt)}</strong><small>ریال</small></article></div>
-        <article className="panel table-panel"><div className="panel-head"><h3>هزینه به تفکیک دسته‌بندی</h3></div><div className="responsive-table"><table><thead><tr><th>دسته‌بندی</th><th>مجموع هزینه (ریال)</th></tr></thead><tbody>{expenseReport.categories.map(c=><tr key={c.category}><td>{c.category}</td><td>{formatNumber(c.expense)}</td></tr>)}{!expenseReport.categories.length&&<tr><td colSpan={2} className="empty-cell">در این بازه و حساب‌های انتخابی هزینه‌ای ثبت نشده است.</td></tr>}</tbody><tfoot><tr><th>جمع هزینه</th><td>{formatNumber(expenseReport.totalExpense)}</td></tr></tfoot></table></div></article>
+        <article className="panel table-panel"><div className="panel-head"><h3>هزینه به تفکیک دسته‌بندی</h3></div><div className="responsive-table"><table><thead><tr><th>ردیف</th><th>دسته‌بندی</th><th>مجموع هزینه (ریال)</th></tr></thead><tbody>{expenseReport.categories.map((c,index)=><tr key={c.category}><td>{formatNumber(index+1)}</td><td>{c.category}</td><td>{formatNumber(c.expense)}</td></tr>)}{!expenseReport.categories.length&&<tr><td colSpan={3} className="empty-cell">در این بازه و حساب‌های انتخابی هزینه‌ای ثبت نشده است.</td></tr>}</tbody><tfoot><tr><th colSpan={2}>جمع هزینه</th><td>{formatNumber(expenseReport.totalExpense)}</td></tr></tfoot></table></div></article>
       </>}
     </>}
     {tab==="categories"&&<>
       {permissions.canManage&&<form className="panel" key={`category-${editingCategory?.id||'new'}-${formKey}`} onSubmit={saveFinanceCategory}><fieldset disabled={saving || loading}><legend>{editingCategory?'ویرایش دسته‌بندی':'افزودن دسته‌بندی مالی'}</legend><label>نام دسته<input name="name" required maxLength={80} defaultValue={editingCategory?.name}/></label><p className="muted">تغییر نام، عنوان این دسته را در گردش‌های قبلی هم به‌روز می‌کند؛ مبلغ و تاریخ تراکنش تغییر نمی‌کند.</p><div className="form-actions"><button className="primary">ذخیره دسته</button>{editingCategory&&<button type="button" className="secondary" onClick={()=>setEditingCategory(null)}>انصراف از ویرایش دسته</button>}</div></fieldset></form>}
-      <article className="panel table-panel"><div className="panel-head"><h3>دسته‌بندی‌های مالی و تنخواه</h3></div><div className="responsive-table"><table><thead><tr><th>نام دسته</th><th>تراکنش‌های مرتبط</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>{categoryRows.map(c=><tr key={c.id}><td>{c.name}</td><td>{formatNumber(c.usageCount)}</td><td>{c.isActive?'فعال':'حذف‌شده از انتخاب‌ها'}</td><td>{permissions.canManage?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش دسته ${c.name}`} onClick={()=>setEditingCategory(c)}>ویرایش</button><button type="button" className="secondary" disabled={saving} aria-label={`${c.isActive?'حذف':'فعال‌سازی'} دسته ${c.name}`} onClick={()=>void toggleFinanceCategory(c)}>{c.isActive?'حذف':'فعال‌سازی مجدد'}</button></div>:'فقط مشاهده'}</td></tr>)}</tbody></table></div></article>
+      <article className="panel table-panel"><div className="panel-head"><h3>دسته‌بندی‌های مالی و تنخواه</h3></div><div className="responsive-table"><table><thead><tr><th>ردیف</th><th>نام دسته</th><th>تراکنش‌های مرتبط</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>{categoryRows.map((c,index)=><tr key={c.id}><td>{formatNumber(index+1)}</td><td>{c.name}</td><td>{formatNumber(c.usageCount)}</td><td>{c.isActive?'فعال':'حذف‌شده از انتخاب‌ها'}</td><td>{permissions.canManage?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش دسته ${c.name}`} onClick={()=>setEditingCategory(c)}>ویرایش</button><button type="button" className="secondary" disabled={saving} aria-label={`${c.isActive?'حذف':'فعال‌سازی'} دسته ${c.name}`} onClick={()=>void toggleFinanceCategory(c)}>{c.isActive?'حذف':'فعال‌سازی مجدد'}</button></div>:'فقط مشاهده'}</td></tr>)}</tbody></table></div></article>
     </>}
     {tab==="accounts"&&<>
       {permissions.canManage&&<form key={`account-${editingAccount?.id || "new"}-${formKey}`} className="panel finance-account-form" onSubmit={saveAccount}>
@@ -24137,8 +24114,8 @@ export function FinanceView() {
         </fieldset>
       </form>}
       <article className="panel table-panel"><div className="panel-head"><h3>حساب‌ها و تنخواه‌های تعریف‌شده</h3></div><div className="responsive-table"><table>
-        <thead><tr><th>نام / نوع</th><th>بانک</th><th>شماره حساب</th><th>شماره کارت / شبا</th><th>مانده آغازین (ریال)</th><th>مانده فعلی (ریال)</th><th>وضعیت</th><th>عملیات</th></tr></thead>
-        <tbody>{accounts.map(a=><tr key={a.id}><td><b>{a.name}</b><small className="table-subline">{accountTypeName(a.accountType)}</small></td><td>{a.bankName || "—"}</td><td dir="ltr">{a.accountNo || "—"}</td><td dir="ltr">{a.cardNo || "—"}<small className="table-subline">{a.iban || "—"}</small></td><td>{formatNumber(a.openingBalance)}</td><td>{formatNumber(a.balance)}</td><td>{a.isActive?"فعال":"غیرفعال"}</td><td><div className="finance-row-actions">{permissions.canManage&&<button type="button" className="secondary" disabled={saving || loading} aria-label={`ویرایش حساب ${a.name}`} onClick={()=>{setEditingAccount(a);document.querySelector('.finance-account-form')?.scrollIntoView({behavior:'smooth',block:'start'});}}>ویرایش</button>}{permissions.canManage&&<button type="button" className="secondary red-text" disabled={saving || deleting || loading} aria-label={`حذف حساب ${a.name}`} onClick={()=>void deleteRecord(a,true)}>حذف کامل</button>}<button type="button" className="secondary" disabled={saving} onClick={()=>{chooseAccount(a.id);setTab("ledger");}}>گردش این حساب</button></div></td></tr>)}{!accounts.length&&!loading&&<tr><td colSpan={8} className="empty-cell">هنوز حسابی تعریف نشده است.</td></tr>}</tbody>
+        <thead><tr><th>ردیف</th><th>نام / نوع</th><th>بانک</th><th>شماره حساب</th><th>شماره کارت / شبا</th><th>مانده آغازین (ریال)</th><th>مانده فعلی (ریال)</th><th>وضعیت</th><th>عملیات</th></tr></thead>
+        <tbody>{accounts.map((a,index)=><tr key={a.id}><td>{formatNumber(index+1)}</td><td><b>{a.name}</b><small className="table-subline">{accountTypeName(a.accountType)}</small></td><td>{a.bankName || "—"}</td><td dir="ltr">{a.accountNo || "—"}</td><td dir="ltr">{a.cardNo || "—"}<small className="table-subline">{a.iban || "—"}</small></td><td>{formatNumber(a.openingBalance)}</td><td>{formatNumber(a.balance)}</td><td>{a.isActive?"فعال":"غیرفعال"}</td><td><div className="finance-row-actions">{permissions.canManage&&<button type="button" className="secondary" disabled={saving || loading} aria-label={`ویرایش حساب ${a.name}`} onClick={()=>{setEditingAccount(a);document.querySelector('.finance-account-form')?.scrollIntoView({behavior:'smooth',block:'start'});}}>ویرایش</button>}{permissions.canManage&&<button type="button" className="secondary red-text" disabled={saving || deleting || loading} aria-label={`حذف حساب ${a.name}`} onClick={()=>void deleteRecord(a,true)}>حذف کامل</button>}<button type="button" className="secondary" disabled={saving} onClick={()=>{chooseAccount(a.id);setTab("ledger");}}>گردش این حساب</button></div></td></tr>)}{!accounts.length&&!loading&&<tr><td colSpan={9} className="empty-cell">هنوز حسابی تعریف نشده است.</td></tr>}</tbody>
       </table></div></article>
     </>}
     {tab==="transaction"&&permissions.canRecord&&<article className="panel">{transactionForm()}</article>}
@@ -24148,9 +24125,9 @@ export function FinanceView() {
         {[["موجودی فعلی",selected.balance],["مانده آغازین",selected.openingBalance],["جمع دریافت",ledger.reduce((n,r)=>n+Number(r.debit),0)],["جمع پرداخت",ledger.reduce((n,r)=>n+Number(r.credit),0)]].map(([label,amount])=><article className="panel" key={String(label)}><span>{label}</span><strong>{ready?formatNumber(Number(amount)):"…"}</strong><small>ریال</small></article>)}
       </div></>}
       <article className="panel table-panel"><div className="panel-head"><div><h3>دفتر گردش حساب{selected?` ${selected.name}`:""}</h3><p>جدیدترین گردش در بالا است؛ مانده هر ردیف پس از همان گردش محاسبه شده است. همه مبالغ به ریال.</p></div></div><div className="responsive-table"><table>
-        <thead><tr><th>تاریخ</th><th>طرف حساب</th><th>شرح / دسته</th><th>دریافت</th><th>پرداخت</th><th>مانده</th><th>سند / ثبت‌کننده</th><th>عملیات</th></tr></thead>
-        <tbody>{ledger.map(row=><Fragment key={row.id}><tr><td>{row.transactionDate}</td><td>{row.counterparty || "—"}</td><td><b>{row.description}</b><small className="table-subline">{row.category}</small>{row.notes&&<small className="table-subline">{row.notes}</small>}</td><td className="green-text">{formatNumber(row.debit)}</td><td className="red-text">{formatNumber(row.credit)}</td><td>{formatNumber(row.runningBalance)}</td><td>{row.referenceNo || "—"}<small className="table-subline">{row.createdByName}</small></td><td>{permissions.canManage?<div className="finance-row-actions"><button className="secondary" type="button" aria-label={`ویرایش گردش ${row.description}`} disabled={saving} onClick={()=>setEditingTransaction(row)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving || deleting} aria-label={`حذف گردش ${row.description}`} onClick={()=>void deleteRecord(row,false)}>حذف</button></div>:"فقط مشاهده"}</td></tr>{editingTransaction?.id===row.id&&<tr className="finance-edit-row"><td colSpan={8}>{transactionForm(editingTransaction)}</td></tr>}</Fragment>)}
-        {!ledger.length&&<tr><td colSpan={8} className="empty-cell">{loading?"در حال دریافت گردش…":!ready?"اطلاعات حساب دریافت نشد.":selected?"برای این حساب هنوز گردشی ثبت نشده است.":"حساب یا تنخواه را انتخاب کنید."}</td></tr>}</tbody>
+        <thead><tr><th>ردیف</th><th>تاریخ</th><th>طرف حساب</th><th>شرح / دسته</th><th>دریافت</th><th>پرداخت</th><th>مانده</th><th>سند / ثبت‌کننده</th><th>عملیات</th></tr></thead>
+        <tbody>{ledger.map((row,index)=><Fragment key={row.id}><tr><td>{formatNumber(index+1)}</td><td>{row.transactionDate}</td><td>{row.counterparty || "—"}</td><td><b>{row.description}</b><small className="table-subline">{row.category}</small>{row.notes&&<small className="table-subline">{row.notes}</small>}</td><td className="green-text">{formatNumber(row.debit)}</td><td className="red-text">{formatNumber(row.credit)}</td><td>{formatNumber(row.runningBalance)}</td><td>{row.referenceNo || "—"}<small className="table-subline">{row.createdByName}</small></td><td>{permissions.canManage?<div className="finance-row-actions"><button className="secondary" type="button" aria-label={`ویرایش گردش ${row.description}`} disabled={saving} onClick={()=>setEditingTransaction(row)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving || deleting} aria-label={`حذف گردش ${row.description}`} onClick={()=>void deleteRecord(row,false)}>حذف</button></div>:"فقط مشاهده"}</td></tr>{editingTransaction?.id===row.id&&<tr className="finance-edit-row"><td colSpan={9}>{transactionForm(editingTransaction)}</td></tr>}</Fragment>)}
+        {!ledger.length&&<tr><td colSpan={9} className="empty-cell">{loading?"در حال دریافت گردش…":!ready?"اطلاعات حساب دریافت نشد.":selected?"برای این حساب هنوز گردشی ثبت نشده است.":"حساب یا تنخواه را انتخاب کنید."}</td></tr>}</tbody>
       </table></div></article>
     </>}
       {tab==="reconciliation"&&<article className="panel">
@@ -24158,8 +24135,7 @@ export function FinanceView() {
           <div>
             <h3>مغایرت‌گیری صورت‌حساب بانک</h3>
             <p>
-              فایل Excel را با ثبت‌های حساب از نظر تاریخ، تعداد ردیف و مبلغ
-              مقایسه کنید.
+              تطبیق بر اساس تاریخ و مبلغ دقیق با جهت دریافت/پرداخت است؛ شرح و دسته دخالت ندارند. تاریخ‌ها شمسی و مبالغ ریال باشند. در فایل تک‌ستونی مبلغ، دریافت مثبت و پرداخت منفی است. ردیف‌های تکراری یک‌به‌یک تطبیق می‌خورند؛ فقط بازه اولین تا آخرین تاریخ فایل مقایسه می‌شود.
             </p>
           </div>
         </div>
@@ -24196,6 +24172,7 @@ export function FinanceView() {
         </div>
         {reconciliation && (
           <>
+            <p>بازه مقایسه: {reconciliation.from} تا {reconciliation.to}</p>
             <div className="report-kpis">
               <article className="panel">
                 <span>تعداد بانک / سیستم</span>
@@ -24232,6 +24209,7 @@ export function FinanceView() {
               <table>
                 <thead>
                   <tr>
+                    <th>ردیف</th>
                     <th>منبع</th>
                     <th>تاریخ</th>
                     <th>مبلغ خالص</th>
@@ -24241,14 +24219,16 @@ export function FinanceView() {
                 <tbody>
                   {reconciliation.unmatchedBank.map((row, index) => (
                     <tr key={`bank-${index}`}>
+                      <td>{formatNumber(index+1)}</td>
                       <td>صورت‌حساب بانک</td>
                       <td>{row.date}</td>
                       <td>{formatNumber(row.amount)}</td>
                       <td>{row.description || "—"}</td>
                     </tr>
                   ))}
-                  {reconciliation.unmatchedSystem.map((row) => (
+                  {reconciliation.unmatchedSystem.map((row,index) => (
                     <tr key={row.id}>
+                      <td>{formatNumber(reconciliation.unmatchedBank.length+index+1)}</td>
                       <td>ثبت سیستم</td>
                       <td>{row.transactionDate}</td>
                       <td>
@@ -24260,7 +24240,7 @@ export function FinanceView() {
                   {!reconciliation.unmatchedBank.length &&
                     !reconciliation.unmatchedSystem.length && (
                       <tr>
-                        <td colSpan={4} className="empty-cell">
+                        <td colSpan={5} className="empty-cell">
                           صورت‌حساب و ثبت‌های سیستم تطبیق دارند.
                         </td>
                       </tr>
