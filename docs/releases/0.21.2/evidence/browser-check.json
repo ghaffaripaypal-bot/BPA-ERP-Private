@@ -1,0 +1,20 @@
+{
+  "version": "0.21.2",
+  "checkedAt": "2026-09-14",
+  "environment": "production",
+  "userRole": "existing manager session",
+  "accountSelection": true,
+  "accountList": true,
+  "accountEditOpenedAndCancelled": true,
+  "ledgerEditOpenedAndCancelled": true,
+  "liveFinancialWrites": false,
+  "localInteraction": [
+    "Persian amount replacement",
+    "date correction",
+    "opening balance correction",
+    "empty account isolation",
+    "view-only UI",
+    "mobile form 390x844"
+  ],
+  "excel": "Native export action clicked in local browser; workbook contents independently round-tripped through XLSX in test. OS download completion not asserted."
+}
