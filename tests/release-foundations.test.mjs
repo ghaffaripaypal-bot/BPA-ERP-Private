@@ -886,3 +886,24 @@ test('finance failed cascade or audit rolls back the full deletion',async()=>{
  db.exec("CREATE TRIGGER reject_account_delete BEFORE DELETE ON finance_accounts BEGIN SELECT RAISE(ABORT,'test'); END");assert.equal((await post(api,payload)).status,500);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_transactions').get().n,1);assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='delete_account'").get().n,0);
  db.exec("DROP TRIGGER reject_account_delete; CREATE TRIGGER reject_delete_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'test'); END");assert.equal((await post(api,payload)).status,500);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_accounts').get().n,2);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_transactions').get().n,1);
 });
+
+const financeReport=async(api,query='from=1405/06/01&to=1405/06/30&scope=all')=>api.GET(new Request('http://localhost/api/finance?report=expenses&'+query));
+test('finance expense report includes both boundary dates, inactive accounts and uncategorized costs but no opening balances',async()=>{
+ const api=await financeFixture();
+ const add=(accountId,transactionDate,debit,credit,category='')=>post(api,{action:'save-transaction',accountId,transactionDate,debit,credit,category});
+ await add('F-A','1405/06/01',30,0);await add('F-A','1405/06/01',0,20,'ارسال');await add('F-A','1405/06/10',0,5,' ');await add('F-A','1405/06/30',0,15,'خدمات');await add('F-B','1405/06/15',40,0);await add('F-B','1405/06/15',0,10,'ارسال');await add('F-A','1405/05/31',999,0);await add('F-A','1405/07/01',0,999);
+ db.exec("UPDATE finance_accounts SET is_active=0 WHERE id='F-B'");
+ let result=await(await financeReport(api)).json();assert.equal(result.report.totalExpense,50);assert.equal(result.report.totalReceipt,70);assert.equal(result.report.transactionCount,6);assert.deepEqual(result.report.categories,[{category:'ارسال',expense:30},{category:'خدمات',expense:15},{category:'بدون دسته‌بندی',expense:5}]);
+ result=await(await financeReport(api,'from=۱۴۰۵/۰۶/۰۱&to=۱۴۰۵/۰۶/۳۰&scope=selected&accountId=F-A&accountId=F-A')).json();assert.equal(result.report.totalExpense,40);assert.equal(result.report.totalReceipt,30);assert.equal(result.report.accounts.length,1);
+ result=await(await financeReport(api,'from=1405/08/01&to=1405/08/30&scope=all')).json();assert.equal(result.report.totalExpense,0);assert.equal(result.report.totalReceipt,0);assert.deepEqual(result.report.categories,[]);
+});
+test('finance expense report rejects empty subset, invalid dates, unknown accounts and unauthorized reads',async()=>{
+ const api=await financeFixture();
+ for(const query of ['from=1405/06/30&to=1405/06/01','from=1405/12/30&to=1405/12/30','from=1405/06/01&to=1405/06/30&scope=selected','from=1405/06/01&to=1405/06/30&scope=selected&accountId=MISSING'])assert.equal((await financeReport(api,query)).status,400);
+ globalThis.__releaseTest.denied.add('finance:edit');globalThis.__releaseTest.denied.add('finance:record');assert.equal((await financeReport(api)).status,200);
+ globalThis.__releaseTest.denied.add('finance:view');assert.equal((await financeReport(api)).status,403);
+});
+test('finance expense report aggregates the entire ledger beyond the 1000-row display limit',async()=>{
+ const api=await financeFixture();const insert=db.prepare("INSERT INTO finance_transactions(id,account_id,transaction_date,transaction_type,credit,category,created_by_user_id,created_by_name) VALUES(?,'F-A','1405/06/20','payment',2,'خدمات','TEST','آزمایشی')");for(let i=0;i<1005;i++)insert.run('REPORT-'+i);
+ const result=await(await financeReport(api)).json();assert.equal(result.report.totalExpense,2010);assert.equal(result.report.categories[0].expense,2010);assert.equal(result.report.transactionCount,1005);
+});

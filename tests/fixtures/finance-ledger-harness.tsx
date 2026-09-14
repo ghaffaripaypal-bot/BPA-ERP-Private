@@ -32,6 +32,13 @@ window.fetch=async(input,init={})=>{
   if(current)Object.assign(current,t);else transactions.push(t);
   return Response.json({...data(body.ledgerAccountId),documentId:t.id});
  }
+ if(url.searchParams.get('report')==='expenses'){
+  const from=url.searchParams.get('from')!,to=url.searchParams.get('to')!;
+  const selected=accounts.filter(a=>url.searchParams.get('scope')==='all'||url.searchParams.getAll('accountId').includes(a.id));
+  const rows=transactions.filter(t=>selected.some(a=>a.id===t.accountId)&&t.transactionDate>=from&&t.transactionDate<=to);
+  const groups=new Map<string,number>();for(const t of rows)if(t.credit)groups.set(t.category||'بدون دسته‌بندی',(groups.get(t.category||'بدون دسته‌بندی')||0)+t.credit);
+  return Response.json({report:{from,to,accounts:selected,totalExpense:rows.reduce((n,t)=>n+t.credit,0),totalReceipt:rows.reduce((n,t)=>n+t.debit,0),transactionCount:rows.length,categories:[...groups].map(([category,expense])=>({category,expense}))}});
+ }
  if(url.searchParams.has('deleteAccountId')){
   const a=accounts.find(a=>a.id===url.searchParams.get('deleteAccountId'))!;
   return Response.json({preview:{id:a.id,name:a.name,revision:'preview-local',balance:a.balance,transactionCount:transactions.filter(t=>t.accountId===a.id).length}});

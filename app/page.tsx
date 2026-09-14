@@ -66,7 +66,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.3"
+const APP_VERSION = "0.21.4"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -23819,6 +23819,13 @@ function ManagementReportsView({
 export function FinanceView() {
   const {openDialog,dialogNode}=useActionDialog();
   const [deleting,setDeleting]=useState(false);
+  const today=toJalaliString(new Date());
+  const [reportFrom,setReportFrom]=useState(today.slice(0,7)+"/01");
+  const [reportTo,setReportTo]=useState(today);
+  const [reportScope,setReportScope]=useState("all");
+  const [reportIds,setReportIds]=useState<string[]>([]);
+  const [reportLoading,setReportLoading]=useState(false);
+  const [expenseReport,setExpenseReport]=useState<{from:string;to:string;accounts:{id:string;name:string}[];totalExpense:number;totalReceipt:number;transactionCount:number;categories:{category:string;expense:number}[]} | null>(null);
   const [accounts, setAccounts] = useState<FinanceAccount[]>([]);
   const [transactions, setTransactions] = useState<FinanceTransaction[]>([]);
   const [selectedId, setSelectedId] = useState("");
@@ -23848,7 +23855,7 @@ export function FinanceView() {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "دریافت اطلاعات مالی انجام نشد.");
         if (controller.signal.aborted) return;
-        setAccounts(data.accounts || []);
+        setAccounts(data.accounts || []);setReportIds(ids=>ids.filter(id=>(data.accounts || []).some((a:FinanceAccount)=>a.id===id)));
         setPermissions(data.permissions || {canManage:false,canRecord:false});
         if (!selectedId && data.accounts?.length) {
           setSelectedId((data.accounts.find((a:FinanceAccount)=>a.isActive) || data.accounts[0]).id);
@@ -23874,9 +23881,9 @@ export function FinanceView() {
       const response = await fetch("/api/finance", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...payload,ledgerAccountId:selectedId})});
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "ذخیره اطلاعات مالی انجام نشد.");
-      setAccounts(data.accounts || []);setTransactions(data.transactions || []);setLoadedId(selectedId);
+      setAccounts(data.accounts || []);setReportIds(ids=>ids.filter(id=>(data.accounts || []).some((a:FinanceAccount)=>a.id===id)));setTransactions(data.transactions || []);setLoadedId(selectedId);
       if (!selectedId && data.documentId && payload.action==="save-account") setSelectedId(data.documentId);
-      setReconciliation(null);
+      setReconciliation(null);setExpenseReport(null);
       if(payload.action==='delete-account') {
         setEditingAccount(null);setEditingTransaction(null);
         if(payload.id===selectedId){setLoadedId("");setSelectedId(data.accounts?.[0]?.id || "");}
@@ -23906,6 +23913,26 @@ export function FinanceView() {
       if(await mutate({action:accountAction?"delete-account":"delete-transaction",id:record.id,expectedRevision,confirmed:true,...result}))setMessage(accountAction?"حساب و گردش‌های آن حذف و سابقه حذف ثبت شد.":"تراکنش حذف شد؛ مانده حساب به‌روز و سابقه حذف ثبت شد.");
     }catch(cause){setError(cause instanceof Error?cause.message:"حذف انجام نشد.");}
     finally{setDeleting(false);}
+  };
+  const loadExpenseReport=async(event:FormEvent<HTMLFormElement>)=>{
+    event.preventDefault();setError("");setExpenseReport(null);
+    if(reportScope==='selected'&&!reportIds.length){setError('حداقل یک حساب یا تنخواه انتخاب کنید.');return;}
+    setReportLoading(true);
+    try{
+      const query=new URLSearchParams({report:'expenses',from:reportFrom,to:reportTo,scope:reportScope});
+      reportIds.forEach(id=>query.append('accountId',id));
+      const response=await fetch(`/api/finance?${query}`,{cache:'no-store'});const data=await response.json();
+      if(!response.ok)throw new Error(data.error || 'دریافت گزارش انجام نشد.');setExpenseReport(data.report);
+    }catch(cause){setError(cause instanceof Error?cause.message:'گزارش دریافت نشد.');}
+    finally{setReportLoading(false);}
+  };
+  const exportExpenseReport=async()=>{
+    if(!expenseReport)return;
+    try{
+      const xlsx=await loadXlsx(),r=expenseReport;
+      const sheet=xlsx.utils.aoa_to_sheet([['گزارش هزینه و دریافت','ریال'],['از تاریخ',r.from,'تا تاریخ',r.to],['حساب‌ها',r.accounts.map(a=>a.name).join('، ')],['جمع هزینه',r.totalExpense,'جمع دریافت',r.totalReceipt],['دسته‌بندی','هزینه (ریال)'],...r.categories.map(c=>[c.category,c.expense])]);
+      const book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,sheet,'گزارش هزینه');await writeRtlWorkbook(book,'گزارش-هزینه-و-دریافت.xlsx');
+    }catch{setError('خروجی اکسل آماده نشد.');}
   };
   const saveAccount = async (event:FormEvent<HTMLFormElement>) => {
     event.preventDefault();const form=new FormData(event.currentTarget);
@@ -24054,10 +24081,28 @@ export function FinanceView() {
     {dialogNode}
     <div inert={deleting || undefined}>
     <div className="welcome-row compact"><div><p className="eyebrow">امور مالی</p><h1>بانک و تنخواه</h1><p className="muted">حساب‌ها، دریافت‌ها و پرداخت‌ها با مانده مستقل و سابقه تغییرات.</p></div></div>
-    <WorkspaceSubnav label="بخش مالی" items={[{id:"ledger",label:"گردش و مانده"},...(permissions.canRecord?[{id:"transaction",label:"ثبت دریافت / پرداخت"}]:[]),{id:"accounts",label:"تعریف بانک و تنخواه"},{id:"reconciliation",label:"مغایرت‌گیری"}]} active={tab} onChange={value=>{if(!saving){setTab(value);setEditingTransaction(null);}}}/>
+    <WorkspaceSubnav label="بخش مالی" items={[{id:"ledger",label:"گردش و مانده"},...(permissions.canRecord?[{id:"transaction",label:"ثبت دریافت / پرداخت"}]:[]),{id:"expenses",label:"گزارش هزینه و دریافت"},{id:"accounts",label:"تعریف بانک و تنخواه"},{id:"reconciliation",label:"مغایرت‌گیری"}]} active={tab} onChange={value=>{if(!saving){setTab(value);setEditingTransaction(null);}}}/>
     {error&&<div className="form-error" role="alert">{error} <button type="button" disabled={saving} onClick={()=>{setEditingAccount(null);setEditingTransaction(null);setRefresh(n=>n+1);}}>دریافت دوباره فهرست</button></div>}
     {message&&<div className="profile-success" role="status">{message}</div>}
     {loading&&<p role="status">در حال دریافت اطلاعات حساب…</p>}
+    {tab==="expenses"&&<>
+      <form className="panel" onSubmit={loadExpenseReport}><fieldset disabled={reportLoading || loading}>
+        <legend>گزارش هزینه و دریافت</legend>
+        <p className="muted">بر اساس تاریخ تراکنش، از ابتدای روز شروع تا پایان روز پایان. مانده آغازین در دریافت‌ها محاسبه نمی‌شود؛ همه مبالغ به ریال هستند.</p>
+        <div className="fields three">
+          <JalaliDatePicker label="از تاریخ" name="reportFrom" required value={reportFrom} onChange={v=>{setReportFrom(v);setExpenseReport(null);}}/>
+          <JalaliDatePicker label="تا تاریخ" name="reportTo" required value={reportTo} onChange={v=>{setReportTo(v);setExpenseReport(null);}}/>
+          <label>محدوده حساب‌ها<select value={reportScope} onChange={e=>{setReportScope(e.target.value);setExpenseReport(null);}}><option value="all">همه حساب‌ها و تنخواه‌ها</option><option value="selected">انتخاب چند حساب یا تنخواه</option></select></label>
+        </div>
+        {reportScope==='selected'&&<fieldset><legend>حساب‌ها و تنخواه‌های موردنظر</legend><div className="finance-account-options">{accounts.map(account=><label key={account.id}><input type="checkbox" checked={reportIds.includes(account.id)} onChange={e=>{setReportIds(ids=>e.target.checked?[...ids,account.id]:ids.filter(id=>id!==account.id));setExpenseReport(null);}}/>{account.name}{account.isActive?'':' (غیرفعال)'}</label>)}</div></fieldset>}
+        <div className="form-actions"><button className="primary" disabled={reportLoading}>{reportLoading?'در حال محاسبه…':'نمایش گزارش'}</button></div>
+      </fieldset></form>
+      {expenseReport&&<>
+        <article className="panel"><h3>گزارش از {expenseReport.from} تا {expenseReport.to}</h3><p>حساب‌ها: {expenseReport.accounts.map(a=>a.name).join('، ') || 'حسابی تعریف نشده است'}</p><p>{formatNumber(expenseReport.transactionCount)} تراکنش در این بازه</p><button type="button" className="secondary" onClick={()=>void exportExpenseReport()}>دریافت اکسل گزارش</button></article>
+        <div className="report-kpis"><article className="panel"><span>جمع کل هزینه‌ها / پرداخت‌ها</span><strong>{formatNumber(expenseReport.totalExpense)}</strong><small>ریال</small></article><article className="panel"><span>جمع کل دریافت‌ها</span><strong>{formatNumber(expenseReport.totalReceipt)}</strong><small>ریال</small></article></div>
+        <article className="panel table-panel"><div className="panel-head"><h3>هزینه به تفکیک دسته‌بندی</h3></div><div className="responsive-table"><table><thead><tr><th>دسته‌بندی</th><th>مجموع هزینه (ریال)</th></tr></thead><tbody>{expenseReport.categories.map(c=><tr key={c.category}><td>{c.category}</td><td>{formatNumber(c.expense)}</td></tr>)}{!expenseReport.categories.length&&<tr><td colSpan={2} className="empty-cell">در این بازه و حساب‌های انتخابی هزینه‌ای ثبت نشده است.</td></tr>}</tbody><tfoot><tr><th>جمع هزینه</th><td>{formatNumber(expenseReport.totalExpense)}</td></tr></tfoot></table></div></article>
+      </>}
+    </>}
     {tab==="accounts"&&<>
       {permissions.canManage&&<form key={`account-${editingAccount?.id || "new"}-${formKey}`} className="panel finance-account-form" onSubmit={saveAccount}>
         <fieldset disabled={saving || loading}><legend>{editingAccount?`ویرایش حساب ${editingAccount.name}`:"تعریف حساب جدید"}</legend>
