@@ -907,3 +907,27 @@ test('finance expense report aggregates the entire ledger beyond the 1000-row di
  const api=await financeFixture();const insert=db.prepare("INSERT INTO finance_transactions(id,account_id,transaction_date,transaction_type,credit,category,created_by_user_id,created_by_name) VALUES(?,'F-A','1405/06/20','payment',2,'خدمات','TEST','آزمایشی')");for(let i=0;i<1005;i++)insert.run('REPORT-'+i);
  const result=await(await financeReport(api)).json();assert.equal(result.report.totalExpense,2010);assert.equal(result.report.categories[0].expense,2010);assert.equal(result.report.transactionCount,1005);
 });
+
+test('finance categories include tools and support audited create rename removal and restore',async()=>{
+ const api=await financeFixture();let data=await financeData(api);assert.ok(data.categories.some(c=>c.name==='ابزارآلات'&&c.isActive));
+ assert.equal((await post(api,{action:'save-category',name:'تست ابزار'})).status,200);data=await financeData(api);let category=data.categories.find(c=>c.name==='تست ابزار');
+ assert.equal((await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/20',credit:10,category:category.name})).status,200);
+ assert.equal((await post(api,{action:'save-category',id:category.id,expectedRevision:category.revision,name:'ابزار تست اصلاحی'})).status,200);
+ data=await financeData(api);category=data.categories.find(c=>c.id===category.id);assert.equal(data.transactions[0].category,'ابزار تست اصلاحی');assert.equal(data.accounts.find(a=>a.id==='F-A').balance,90);
+ assert.equal((await post(api,{action:'save-category',id:category.id,expectedRevision:category.revision,name:category.name,isActive:false})).status,200);
+ data=await financeData(api);category=data.categories.find(c=>c.id===category.id);assert.equal(category.isActive,0);assert.equal(data.transactions.length,1);assert.equal((await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/20',credit:1,category:category.name})).status,400);
+ assert.equal((await post(api,{action:'save-category',id:category.id,expectedRevision:category.revision,name:category.name,isActive:true})).status,200);assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE entity_type='finance_category'").get().n,4);
+});
+test('finance category duplicates stale changes permissions and audit failure are rejected',async()=>{
+ const api=await financeFixture();const category=(await financeData(api)).categories.find(c=>c.name==='خدمات');
+ assert.equal((await post(api,{action:'save-category',name:'خدمات'})).status,409);
+ assert.equal((await post(api,{action:'save-category',id:category.id,expectedRevision:'stale',name:'تغییر'})).status,409);
+ globalThis.__releaseTest.denied.add('finance:edit');assert.equal((await post(api,{action:'save-category',name:'تست'})).status,403);globalThis.__releaseTest.denied.clear();
+ db.exec("CREATE TRIGGER reject_cat_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'test'); END");assert.equal((await post(api,{action:'save-category',id:category.id,expectedRevision:category.revision,name:'تغییر'})).status,500);assert.ok((await financeData(api)).categories.some(c=>c.name==='خدمات'));
+});
+test('finance removed default category stays removed after reload and stale new entries cannot use it',async()=>{
+ const api=await financeFixture();const category=(await financeData(api)).categories.find(c=>c.name==='ابزارآلات');
+ await post(api,{action:'save-category',id:category.id,name:category.name,expectedRevision:category.revision,isActive:false});assert.equal((await financeData(api)).categories.find(c=>c.id===category.id).isActive,0);
+ const services=(await financeData(api)).categories.find(c=>c.name==='خدمات');beforeBatch=()=>db.prepare('UPDATE master_definitions SET is_active=0 WHERE id=?').run(services.id);
+ assert.equal((await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/20',credit:2,category:'خدمات'})).status,409);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_transactions').get().n,0);
+});
