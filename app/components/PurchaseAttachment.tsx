@@ -1,25 +1,13 @@
-"use client";
-import {useState} from 'react';
-
 export function PurchaseAttachment({data='',url='',name='پیوست خرید'}:{data?:string;url?:string;name?:string}) {
-  const [error,setError]=useState(''),[busy,setBusy]=useState(false);
-  const external=/^https?:\/\//i.test(url)?url:'';
-  if(!data)return external?<a href={external} target="_blank" rel="noreferrer">مشاهده پیوست</a>:<>—</>;
-  const download=async()=>{
-    setBusy(true);setError('');
-    try {
-      let blob:Blob;
-      if(data.startsWith('r2:')) {
-        const response=await fetch(`/api/files?${new URLSearchParams({key:data.slice(3)})}`,{cache:'no-store'});
-        if(!response.ok){const result=await response.json().catch(()=>({}));throw Error(result.error || 'دریافت پیوست انجام نشد.');}
-        blob=await response.blob();
-      } else if(data.startsWith('data:')) blob=await(await fetch(data)).blob();
-      else throw Error('نشانی پیوست معتبر نیست.');
-      const href=URL.createObjectURL(blob),link=document.createElement('a');
-      link.href=href;link.download=name || 'attachment';link.click();
-      setTimeout(()=>URL.revokeObjectURL(href),30000);
-    } catch(cause){setError(cause instanceof Error?cause.message:'دریافت پیوست انجام نشد.');}
-    finally{setBusy(false);}
-  };
-  return <span className="purchase-attachment"><button type="button" className="text-button" disabled={busy} onClick={()=>void download()}>{busy?'در حال دریافت…':`دریافت ${name || 'پیوست خرید'}`}</button>{error&&<span role="alert" className="form-error">{error}</span>}</span>;
+  const reference=data.trim();
+  const external=/^https?:\/\//i.test(url.trim()) ? url.trim() : '';
+  const href=reference.startsWith('r2:attachments/purchase/')
+    ? `/api/files?${new URLSearchParams({key:reference.slice(3)})}`
+    : reference.startsWith('data:') ? reference : !reference ? external : '';
+  if(!href)return name && (reference || url || name!=='پیوست خرید')
+    ? <span className="purchase-attachment-missing">{name}<small>فایل قابل دریافت موجود نیست؛ پیوست باید دوباره بارگذاری شود.</small></span>
+    : <>—</>;
+  // Native navigation preserves the download gesture on mobile; the file API
+  // checks the same purchase scope and supplies the original filename.
+  return <span className="purchase-attachment"><a className="purchase-attachment-link" href={href} download={external && !reference ? undefined : name || 'attachment'} target="_blank" rel="noopener noreferrer"><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4"/></svg><span><b>{name || 'پیوست خرید'}</b><small>{external && !reference ? 'باز کردن پیوست' : 'دریافت فایل'}</small></span></a></span>;
 }

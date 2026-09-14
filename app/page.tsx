@@ -66,7 +66,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.0"
+const APP_VERSION = "0.21.1"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -28342,7 +28342,7 @@ export default function Home() {
             BPA ERP · v{APP_VERSION}
           </div>
           <button className="logout" onClick={() => void logout()}>
-            خروج از حساب <span>←</span>
+            خروج از حساب <span aria-hidden="true">→</span>
           </button>
         </div>
       </aside>
