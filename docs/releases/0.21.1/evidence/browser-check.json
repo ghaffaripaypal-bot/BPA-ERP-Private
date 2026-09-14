@@ -1,0 +1,12 @@
+{
+  "checkedAt": "2026-09-14T06:16:24.402Z",
+  "version": "0.21.1",
+  "signedInRole": "production manager",
+  "sidebarDesktop": "visually verified: dark group, light selected child",
+  "sidebarMobile": "390px visually verified; open and close verified",
+  "logoutArrow": "right",
+  "purchaseAttachments": "native authenticated link; independent file list visible above table at 390px",
+  "realFileDownload": "started but canceled in browser tool; successful save unconfirmed",
+  "downloadInspection": "internal browser downloads URL rejected by browser security policy; no workaround attempted",
+  "buyerAcceptance": "API scope tests passed; live buyer account untested"
+}
