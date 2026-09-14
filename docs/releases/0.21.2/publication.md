@@ -23,11 +23,11 @@ TypeScript، build و ۲۲۸ آزمون مجموعه انتشار موفق؛ آ�
 
 پیش از انتشار، پشتیبان تازه D1 در output خصوصی گرفته شد. فایل و لینک موقت پشتیبان در Git قرار ندارند. schema ۵۶ حفظ شد؛ Staging همان 0.20.2-rc.3 است. موارد باز ممیزی قبلی، از جمله D01 و پذیرش دانلود N08، بسته نشده‌اند.
 
-برنامه: `516d163cdd02bc201d578a1c83c532a36ca532eb`
+برنامه: `ed0a0b941be3c55a8b212b867649958e32aa79c4`
 
-Cloudflare: `9393d24d-240d-4150-9485-4d39bb08e458`
+Cloudflare: `0eac4323-75a6-47aa-9442-b725056b9085`
 
-SHA-256 بسته: `2ae9e937ccd834bd7ea57434d55d0a765b2c61a7fa29c78bf4ea4e01c29c3207`
+SHA-256 بسته: `984f1cda67d184f4fee3c731d452e997a5771eb14f2bfab85ae146ac002ad31b`
 
 [شواهد انتشار](evidence/deployment.json) · [آزمون HTTP](evidence/http-check.json) · [آزمون‌ها](evidence/verify-release.log) · [اکسل](evidence/finance-export-test.log) · [مرورگر](evidence/browser-check.json)
 

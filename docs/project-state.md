@@ -1,6 +1,6 @@
 # وضعیت پروژه — ۲۳ شهریور ۱۴۰۵
 
-**سایت اصلی 0.21.2 است**؛ commit برنامه 516d163cdd02bc201d578a1c83c532a36ca532eb، Cloudflare Worker 9393d24d-240d-4150-9485-4d39bb08e458. [گزارش جاری](releases/0.21.2/publication.md).
+**سایت اصلی 0.21.2 است**؛ commit برنامه ed0a0b941be3c55a8b212b867649958e32aa79c4، Cloudflare Worker 0eac4323-75a6-47aa-9442-b725056b9085. [گزارش جاری](releases/0.21.2/publication.md).
 
 شاخه ادامه codex/release-02102 در BPA ERP Main است. master گیت‌هاب کد و مستندات همین انتشار را نگه می‌دارد؛ checkoutها و master تاریخی محلی را reset نکنید.
 
