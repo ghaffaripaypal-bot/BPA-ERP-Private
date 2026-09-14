@@ -14,6 +14,15 @@ window.fetch=async(input,init={})=>{
  if(url.pathname!=='/api/finance')return Response.json({});
  if(init.method==='POST'){
   const body=JSON.parse(String(init.body));document.querySelector('#fixture-payload')!.textContent=JSON.stringify(body,null,2);
+  if(body.action==='delete-transaction'){
+   const index=transactions.findIndex(t=>t.id===body.id);if(index>=0)transactions.splice(index,1);
+   return Response.json({...data(body.ledgerAccountId),documentId:body.id});
+  }
+  if(body.action==='delete-account'){
+   const index=accounts.findIndex(a=>a.id===body.id);if(index>=0)accounts.splice(index,1);
+   for(let i=transactions.length-1;i>=0;i--)if(transactions[i].accountId===body.id)transactions.splice(i,1);
+   return Response.json({...data(body.ledgerAccountId),documentId:body.id});
+  }
   if(body.action==='save-account'){
    const current=accounts.find(a=>a.id===body.id);const a={...body,id:body.id||'NEW-'+(++sequence),openingBalance:amount(body.openingBalance),revision:'revision-'+(++sequence)};
    if(current)Object.assign(current,a);else accounts.push(a);
@@ -22,6 +31,10 @@ window.fetch=async(input,init={})=>{
   const current=transactions.find(t=>t.id===body.id);const t={...body,id:body.id||'T-'+(++sequence),debit:amount(body.debit),credit:amount(body.credit),createdByName:current?.createdByName||'آزمایشی',revision:'revision-'+(++sequence)};
   if(current)Object.assign(current,t);else transactions.push(t);
   return Response.json({...data(body.ledgerAccountId),documentId:t.id});
+ }
+ if(url.searchParams.has('deleteAccountId')){
+  const a=accounts.find(a=>a.id===url.searchParams.get('deleteAccountId'))!;
+  return Response.json({preview:{id:a.id,name:a.name,revision:'preview-local',balance:a.balance,transactionCount:transactions.filter(t=>t.accountId===a.id).length}});
  }
  return Response.json(data(url.searchParams.get('accountId')||''));
 };

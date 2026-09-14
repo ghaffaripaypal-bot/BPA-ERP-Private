@@ -38,12 +38,61 @@ async function listData(d1:D1Database,accountId=''){
  return {accounts:a.results.map(r=>({id:r.id,accountType:r.account_type,name:r.name,bankName:r.bank_name,accountNo:r.account_no,cardNo:r.card_no,iban:r.iban,openingBalance:r.opening_balance,isActive:r.is_active,balance:r.balance,revision:revision(r,accountColumns)})),transactions:t.results.map(r=>({id:r.id,accountId:r.account_id,accountName:r.account_name,transactionDate:r.transaction_date,transactionType:r.transaction_type,counterparty:r.counterparty,description:r.description,category:r.category,debit:r.debit,credit:r.credit,referenceNo:r.reference_no,notes:r.notes,createdByName:r.created_by_name,createdAt:r.created_at,runningBalance:r.running_balance,revision:revision(r,transactionColumns)})),ledgerAccountId:accountId};
 }
 function failure(error:unknown){const message=error instanceof Error?error.message:'';return Response.json({error:message==='AUTH_REQUIRED'?'ابتدا وارد سامانه شوید.':message==='ROLE_PERMISSION_DENIED'?'مجوز این عملیات مالی را ندارید.':error instanceof FinanceError?message:'عملیات مالی انجام نشد؛ دوباره اطلاعات را دریافت کنید.'},{status:message==='AUTH_REQUIRED'?401:message==='ROLE_PERMISSION_DENIED'?403:error instanceof FinanceError?error.status:500});}
-export async function GET(request:Request){try{const user=await requireSessionUser(request);await requireRolePermission(user,'finance','view');const d1=await ensureSchema();return Response.json({...await listData(d1,new URL(request.url).searchParams.get('accountId')||''),permissions:{canManage:await hasRolePermission(user,'finance','edit'),canRecord:await hasRolePermission(user,'finance','record')}});}catch(e){return failure(e);}}
+// A deterministic snapshot protects account deletion from newly added or edited entries.
+const snapshotColumns=['id',...transactionColumns,'created_by_user_id','created_by_name','created_at'];
+const ledgerSnapshotSql=`(SELECT COALESCE(json_group_array(json_object(${snapshotColumns.map(c=>`'${c}',${c}`).join(',')})), '[]') FROM (SELECT * FROM finance_transactions WHERE account_id=finance_accounts.id ORDER BY id))`;
+async function accountDeletionSnapshot(d1:D1Database,id:string) {
+ const row=await d1.prepare(`SELECT finance_accounts.*,${ledgerSnapshotSql} AS entries FROM finance_accounts WHERE id=?`).bind(id).first<Row>();
+ if(!row) throw new FinanceError('حساب پیدا نشد؛ فهرست را تازه کنید.',404);
+ const entries=String(row.entries), account={...row};delete account.entries;
+ const bytes=new TextEncoder().encode(revision(account,accountColumns)+entries);
+ const hash=await crypto.subtle.digest('SHA-256',bytes);
+ const token=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+ const transactions=JSON.parse(entries) as Row[];
+ return {account,entries,transactions,token};
+}
+async function deleteFinance(d1:D1Database,user:Awaited<ReturnType<typeof requireSessionUser>>,p:Row) {
+ const accountAction=text(p,'action')==='delete-account',id=text(p,'id'),reason=text(p,'reason');
+ if(!id||!reason||p.confirmed!==true) throw new FinanceError('تأیید حذف و دلیل آن الزامی است.');
+ const auditId='AUD-'+crypto.randomUUID();
+ const auditInsert='INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)';
+ let before:Row,entries='',transactions:Row[]=[];
+ if(accountAction){
+  const snapshot=await accountDeletionSnapshot(d1,id);
+  before=snapshot.account;entries=snapshot.entries;transactions=snapshot.transactions;
+  if(text(p,'expectedRevision')!==snapshot.token) throw new FinanceError('حساب یا گردش‌های آن تغییر کرده‌اند؛ پیش‌نمایش حذف را دوباره باز کنید.',409);
+  if(text(p,'confirmName')!==before.name) throw new FinanceError('برای حذف کامل، نام حساب را دقیق وارد کنید.');
+ }else{
+  const row=await d1.prepare('SELECT * FROM finance_transactions WHERE id=?').bind(id).first<Row>();
+  if(!row) throw new FinanceError('تراکنش پیدا نشد؛ فهرست را تازه کنید.',404);
+  before=row;
+  if(text(p,'expectedRevision')!==revision(row,transactionColumns)) throw new FinanceError('تراکنش تغییر کرده است؛ فهرست را تازه کنید.',409);
+ }
+ const table=accountAction?'finance_accounts':'finance_transactions',columns=accountAction?accountColumns:transactionColumns;
+ const where=['id=?',...columns.map(c=>`${c} IS ?`),...(accountAction?[`${ledgerSnapshotSql} IS ?`]:[])].join(' AND ');
+ const expected=[id,...columns.map(c=>before[c]),...(accountAction?[entries]:[])];
+ const args=[auditId,'finance',accountAction?'delete_account':'delete_transaction',accountAction?'finance_account':'finance_transaction',id,reason,JSON.stringify(accountAction?{account:before,transactions}:before),JSON.stringify({deleted:true,reason,deletedTransactionCount:accountAction?transactions.length:1}),user.id,user.displayName];
+ const statements=[d1.prepare(`${auditInsert} SELECT ?,?,?,?,?,?,?,?,?,? FROM ${table} WHERE ${where}`).bind(...args,...expected)];
+ if(accountAction) statements.push(d1.prepare('DELETE FROM finance_transactions WHERE account_id=? AND EXISTS(SELECT 1 FROM audit_events WHERE id=?)').bind(id,auditId));
+ statements.push(d1.prepare(`DELETE FROM ${table} WHERE id=? AND EXISTS(SELECT 1 FROM audit_events WHERE id=?)`).bind(id,auditId));
+ const results=await d1.batch(statements);
+ if(!results[results.length-1].meta.changes) throw new FinanceError('اطلاعات هم‌زمان تغییر کرده است؛ حذف انجام نشد. فهرست را تازه کنید.',409);
+ return Response.json({...await listData(d1,text(p,'ledgerAccountId')),documentId:id});
+}
+export async function GET(request:Request){try{
+ const user=await requireSessionUser(request);await requireRolePermission(user,'finance','view');
+ const query=new URL(request.url).searchParams,deleteId=query.get('deleteAccountId');
+ if(deleteId)await requireRolePermission(user,'finance','edit');
+ const d1=await ensureSchema();
+ if(deleteId){const snapshot=await accountDeletionSnapshot(d1,deleteId);return Response.json({preview:{id:deleteId,name:snapshot.account.name,transactionCount:snapshot.transactions.length,balance:Number(snapshot.account.opening_balance)+snapshot.transactions.reduce((sum,t)=>sum+Number(t.debit)-Number(t.credit),0),revision:snapshot.token}});}
+ return Response.json({...await listData(d1,query.get('accountId')||''),permissions:{canManage:await hasRolePermission(user,'finance','edit'),canRecord:await hasRolePermission(user,'finance','record')}});
+}catch(e){return failure(e);}}
 export async function POST(request:Request){try{
  const user=await requireSessionUser(request),p=await request.json() as Row,action=text(p,'action'),editing=Boolean(text(p,'id'));
- if(!['save-account','save-transaction','update-transaction'].includes(action))throw new FinanceError('عملیات مالی معتبر نیست.');
- await requireRolePermission(user,'finance','view');await requireRolePermission(user,'finance',action==='save-account'||action==='update-transaction'?'edit':'record');
+ if(!['save-account','save-transaction','update-transaction','delete-account','delete-transaction'].includes(action))throw new FinanceError('عملیات مالی معتبر نیست.');
+ await requireRolePermission(user,'finance','view');await requireRolePermission(user,'finance',action==='save-transaction'?'record':'edit');
  const d1=await ensureSchema();await ensureAuditSchema();
+ if(action==='delete-account'||action==='delete-transaction')return await deleteFinance(d1,user,p);
  const accountAction=action==='save-account',update=accountAction?editing:action==='update-transaction';
  const table=accountAction?'finance_accounts':'finance_transactions',columns=accountAction?accountColumns:transactionColumns;
  const id=text(p,'id')||(accountAction?'FAC-':'FTX-')+crypto.randomUUID();

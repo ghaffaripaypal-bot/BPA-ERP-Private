@@ -66,7 +66,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.2"
+const APP_VERSION = "0.21.3"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -23817,6 +23817,8 @@ function ManagementReportsView({
 }
 
 export function FinanceView() {
+  const {openDialog,dialogNode}=useActionDialog();
+  const [deleting,setDeleting]=useState(false);
   const [accounts, setAccounts] = useState<FinanceAccount[]>([]);
   const [transactions, setTransactions] = useState<FinanceTransaction[]>([]);
   const [selectedId, setSelectedId] = useState("");
@@ -23875,10 +23877,35 @@ export function FinanceView() {
       setAccounts(data.accounts || []);setTransactions(data.transactions || []);setLoadedId(selectedId);
       if (!selectedId && data.documentId && payload.action==="save-account") setSelectedId(data.documentId);
       setReconciliation(null);
+      if(payload.action==='delete-account') {
+        setEditingAccount(null);setEditingTransaction(null);
+        if(payload.id===selectedId){setLoadedId("");setSelectedId(data.accounts?.[0]?.id || "");}
+      }
+      if(payload.action==='delete-transaction')setEditingTransaction(null);
       setMessage("تغییرات ذخیره شد؛ مانده حساب به‌روز و سابقه تغییر ثبت شد.");
       return true;
     } catch(cause) {setError(cause instanceof Error?cause.message:"ذخیره انجام نشد؛ پیش از تکرار، فهرست را تازه کنید.");return false;}
     finally {setSaving(false);}
+  };
+  const deleteRecord = async (record:FinanceAccount | FinanceTransaction,accountAction:boolean) => {
+    if(saving || deleting)return;
+    setDeleting(true);setError("");
+    try {
+      let expectedRevision=record.revision,description:string,name="";
+      if(accountAction){
+        const response=await fetch(`/api/finance?deleteAccountId=${encodeURIComponent(record.id)}`,{cache:"no-store"});
+        const data=await response.json();if(!response.ok)throw new Error(data.error || "پیش‌نمایش حذف دریافت نشد.");
+        expectedRevision=data.preview.revision;name=data.preview.name;
+        description=`حساب «${name}» و تمام ${formatNumber(data.preview.transactionCount)} تراکنش آن حذف می‌شوند. مانده فعلی: ${formatNumber(data.preview.balance)} ریال. اطلاعات از دفتر و گزارش‌ها حذف و فقط در سابقه ممیزی نگهداری می‌شوند.`;
+      }else{
+        const t=record as FinanceTransaction;
+        description=`تراکنش «${t.description || t.referenceNo || t.id}» در حساب «${t.accountName}»، تاریخ ${t.transactionDate}، ${t.debit?"دریافت":"پرداخت"} ${formatNumber(t.debit || t.credit)} ریال حذف می‌شود و مانده حساب دوباره محاسبه می‌شود. سابقه حذف باقی می‌ماند.`;
+      }
+      const result=await openDialog({title:accountAction?"حذف کامل حساب و گردش‌ها":"حذف تراکنش",description,tone:"danger",confirmLabel:accountAction?"حذف حساب و تمام گردش‌ها":"حذف تراکنش",fields:[...(accountAction?[{name:"confirmName",label:"نام حساب را برای تأیید وارد کنید",hint:name,required:true}]:[]),{name:"reason",label:"دلیل حذف",required:true,type:"textarea"}]});
+      if(!result)return;
+      if(await mutate({action:accountAction?"delete-account":"delete-transaction",id:record.id,expectedRevision,confirmed:true,...result}))setMessage(accountAction?"حساب و گردش‌های آن حذف و سابقه حذف ثبت شد.":"تراکنش حذف شد؛ مانده حساب به‌روز و سابقه حذف ثبت شد.");
+    }catch(cause){setError(cause instanceof Error?cause.message:"حذف انجام نشد.");}
+    finally{setDeleting(false);}
   };
   const saveAccount = async (event:FormEvent<HTMLFormElement>) => {
     event.preventDefault();const form=new FormData(event.currentTarget);
@@ -24024,6 +24051,8 @@ export function FinanceView() {
     </form>
   );
   return (<section className="finance-workspace">
+    {dialogNode}
+    <div inert={deleting || undefined}>
     <div className="welcome-row compact"><div><p className="eyebrow">امور مالی</p><h1>بانک و تنخواه</h1><p className="muted">حساب‌ها، دریافت‌ها و پرداخت‌ها با مانده مستقل و سابقه تغییرات.</p></div></div>
     <WorkspaceSubnav label="بخش مالی" items={[{id:"ledger",label:"گردش و مانده"},...(permissions.canRecord?[{id:"transaction",label:"ثبت دریافت / پرداخت"}]:[]),{id:"accounts",label:"تعریف بانک و تنخواه"},{id:"reconciliation",label:"مغایرت‌گیری"}]} active={tab} onChange={value=>{if(!saving){setTab(value);setEditingTransaction(null);}}}/>
     {error&&<div className="form-error" role="alert">{error} <button type="button" disabled={saving} onClick={()=>{setEditingAccount(null);setEditingTransaction(null);setRefresh(n=>n+1);}}>دریافت دوباره فهرست</button></div>}
@@ -24050,7 +24079,7 @@ export function FinanceView() {
       </form>}
       <article className="panel table-panel"><div className="panel-head"><h3>حساب‌ها و تنخواه‌های تعریف‌شده</h3></div><div className="responsive-table"><table>
         <thead><tr><th>نام / نوع</th><th>بانک</th><th>شماره حساب</th><th>شماره کارت / شبا</th><th>مانده آغازین (ریال)</th><th>مانده فعلی (ریال)</th><th>وضعیت</th><th>عملیات</th></tr></thead>
-        <tbody>{accounts.map(a=><tr key={a.id}><td><b>{a.name}</b><small className="table-subline">{accountTypeName(a.accountType)}</small></td><td>{a.bankName || "—"}</td><td dir="ltr">{a.accountNo || "—"}</td><td dir="ltr">{a.cardNo || "—"}<small className="table-subline">{a.iban || "—"}</small></td><td>{formatNumber(a.openingBalance)}</td><td>{formatNumber(a.balance)}</td><td>{a.isActive?"فعال":"غیرفعال"}</td><td><div className="finance-row-actions">{permissions.canManage&&<button type="button" className="secondary" disabled={saving || loading} aria-label={`ویرایش حساب ${a.name}`} onClick={()=>{setEditingAccount(a);document.querySelector('.finance-account-form')?.scrollIntoView({behavior:'smooth',block:'start'});}}>ویرایش</button>}<button type="button" className="secondary" disabled={saving} onClick={()=>{chooseAccount(a.id);setTab("ledger");}}>گردش این حساب</button></div></td></tr>)}{!accounts.length&&!loading&&<tr><td colSpan={8} className="empty-cell">هنوز حسابی تعریف نشده است.</td></tr>}</tbody>
+        <tbody>{accounts.map(a=><tr key={a.id}><td><b>{a.name}</b><small className="table-subline">{accountTypeName(a.accountType)}</small></td><td>{a.bankName || "—"}</td><td dir="ltr">{a.accountNo || "—"}</td><td dir="ltr">{a.cardNo || "—"}<small className="table-subline">{a.iban || "—"}</small></td><td>{formatNumber(a.openingBalance)}</td><td>{formatNumber(a.balance)}</td><td>{a.isActive?"فعال":"غیرفعال"}</td><td><div className="finance-row-actions">{permissions.canManage&&<button type="button" className="secondary" disabled={saving || loading} aria-label={`ویرایش حساب ${a.name}`} onClick={()=>{setEditingAccount(a);document.querySelector('.finance-account-form')?.scrollIntoView({behavior:'smooth',block:'start'});}}>ویرایش</button>}{permissions.canManage&&<button type="button" className="secondary red-text" disabled={saving || deleting || loading} aria-label={`حذف حساب ${a.name}`} onClick={()=>void deleteRecord(a,true)}>حذف کامل</button>}<button type="button" className="secondary" disabled={saving} onClick={()=>{chooseAccount(a.id);setTab("ledger");}}>گردش این حساب</button></div></td></tr>)}{!accounts.length&&!loading&&<tr><td colSpan={8} className="empty-cell">هنوز حسابی تعریف نشده است.</td></tr>}</tbody>
       </table></div></article>
     </>}
     {tab==="transaction"&&permissions.canRecord&&<article className="panel">{transactionForm()}</article>}
@@ -24061,7 +24090,7 @@ export function FinanceView() {
       </div></>}
       <article className="panel table-panel"><div className="panel-head"><div><h3>دفتر گردش حساب{selected?` ${selected.name}`:""}</h3><p>جدیدترین گردش در بالا است؛ مانده هر ردیف پس از همان گردش محاسبه شده است. همه مبالغ به ریال.</p></div></div><div className="responsive-table"><table>
         <thead><tr><th>تاریخ</th><th>طرف حساب</th><th>شرح / دسته</th><th>دریافت</th><th>پرداخت</th><th>مانده</th><th>سند / ثبت‌کننده</th><th>عملیات</th></tr></thead>
-        <tbody>{ledger.map(row=><Fragment key={row.id}><tr><td>{row.transactionDate}</td><td>{row.counterparty || "—"}</td><td><b>{row.description}</b><small className="table-subline">{row.category}</small>{row.notes&&<small className="table-subline">{row.notes}</small>}</td><td className="green-text">{formatNumber(row.debit)}</td><td className="red-text">{formatNumber(row.credit)}</td><td>{formatNumber(row.runningBalance)}</td><td>{row.referenceNo || "—"}<small className="table-subline">{row.createdByName}</small></td><td>{permissions.canManage?<button className="secondary" type="button" aria-label={`ویرایش گردش ${row.description}`} disabled={saving} onClick={()=>setEditingTransaction(row)}>ویرایش</button>:"فقط مشاهده"}</td></tr>{editingTransaction?.id===row.id&&<tr className="finance-edit-row"><td colSpan={8}>{transactionForm(editingTransaction)}</td></tr>}</Fragment>)}
+        <tbody>{ledger.map(row=><Fragment key={row.id}><tr><td>{row.transactionDate}</td><td>{row.counterparty || "—"}</td><td><b>{row.description}</b><small className="table-subline">{row.category}</small>{row.notes&&<small className="table-subline">{row.notes}</small>}</td><td className="green-text">{formatNumber(row.debit)}</td><td className="red-text">{formatNumber(row.credit)}</td><td>{formatNumber(row.runningBalance)}</td><td>{row.referenceNo || "—"}<small className="table-subline">{row.createdByName}</small></td><td>{permissions.canManage?<div className="finance-row-actions"><button className="secondary" type="button" aria-label={`ویرایش گردش ${row.description}`} disabled={saving} onClick={()=>setEditingTransaction(row)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving || deleting} aria-label={`حذف گردش ${row.description}`} onClick={()=>void deleteRecord(row,false)}>حذف</button></div>:"فقط مشاهده"}</td></tr>{editingTransaction?.id===row.id&&<tr className="finance-edit-row"><td colSpan={8}>{transactionForm(editingTransaction)}</td></tr>}</Fragment>)}
         {!ledger.length&&<tr><td colSpan={8} className="empty-cell">{loading?"در حال دریافت گردش…":!ready?"اطلاعات حساب دریافت نشد.":selected?"برای این حساب هنوز گردشی ثبت نشده است.":"حساب یا تنخواه را انتخاب کنید."}</td></tr>}</tbody>
       </table></div></article>
     </>}
@@ -24183,7 +24212,7 @@ export function FinanceView() {
           </>
         )}
       </article>}
-    </section>
+    </div></section>
   );
 }
 

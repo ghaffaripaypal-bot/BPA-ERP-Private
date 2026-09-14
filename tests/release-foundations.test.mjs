@@ -853,3 +853,36 @@ test('finance Excel exports the complete selected ledger in chronological order 
  assert.equal(rows[1][1],100);assert.equal(rows[1][3],90);assert.equal(rows[3][0],'1405/06/21');assert.equal(rows[4][6],90);assert.equal(sheet.B5.v,'=1+1');assert.equal(sheet.B5.f,undefined);
  captured=null;await run({name:'empty',openingBalance:10,balance:10},true,[],async()=>xlsx,async(book,name)=>{captured={book,name};},e=>assert.fail(e));assert.equal(xlsx.utils.sheet_to_json(captured.book.Sheets['دفتر گردش حساب'],{header:1}).length,3);
 });
+
+const deletePreview=async(api,id='F-A')=>await(await api.GET(new Request('http://localhost/api/finance?deleteAccountId='+id))).json();
+const deleteAccountPayload=preview=>({action:'delete-account',id:preview.id,confirmName:preview.name,expectedRevision:preview.revision,confirmed:true,reason:'آزمون حذف محلی',ledgerAccountId:'F-B'});
+test('finance deleting one entry recalculates balance and preserves audit and unrelated entries',async()=>{
+ const api=await financeFixture();await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/20',debit:30});await post(api,{action:'save-transaction',accountId:'F-B',transactionDate:'1405/06/20',credit:5});
+ const row=(await financeData(api)).transactions[0];const payload={action:'delete-transaction',id:row.id,expectedRevision:row.revision,confirmed:true,reason:'اشتباه آزمایشی',ledgerAccountId:'F-A'};
+ assert.equal((await post(api,payload)).status,200);const data=await financeData(api);assert.equal(data.transactions.length,0);assert.equal(data.accounts.find(a=>a.id==='F-A').balance,100);assert.equal(data.accounts.find(a=>a.id==='F-B').balance,45);
+ const audit=db.prepare("SELECT * FROM audit_events WHERE action='delete_transaction'").get();assert.equal(JSON.parse(audit.before_data).debit,30);assert.equal(JSON.parse(audit.after_data).deleted,true);assert.equal(audit.created_by_user_id,'RELEASE-TEST');
+ assert.equal((await post(api,payload)).status,404);assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='delete_transaction'").get().n,1);
+});
+test('finance account deletion removes its complete ledger only and preserves the deleted snapshot',async()=>{
+ const api=await financeFixture();await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/20',debit:30});await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/21',credit:10});await post(api,{action:'save-transaction',accountId:'F-B',transactionDate:'1405/06/20',debit:5});
+ const {preview}=await deletePreview(api);assert.equal(preview.transactionCount,2);assert.equal(preview.balance,120);
+ assert.equal((await post(api,deleteAccountPayload(preview))).status,200);assert.equal(db.prepare("SELECT COUNT(*) n FROM finance_accounts WHERE id='F-A'").get().n,0);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_transactions').get().n,1);
+ const audit=db.prepare("SELECT * FROM audit_events WHERE action='delete_account'").get();const snapshot=JSON.parse(audit.before_data);assert.equal(snapshot.account.id,'F-A');assert.equal(snapshot.transactions.length,2);assert.equal((await financeData(api,'F-B')).accounts[0].balance,55);
+ const emptyApi=await financeFixture();const empty=(await deletePreview(emptyApi)).preview;assert.equal(empty.transactionCount,0);assert.equal((await post(emptyApi,deleteAccountPayload(empty))).status,200);
+});
+test('finance deletion requires edit, explicit confirmation, reason and exact account name',async()=>{
+ const api=await financeFixture();const payload=deleteAccountPayload((await deletePreview(api)).preview);
+ for(const change of [{confirmed:false},{reason:''},{confirmName:'wrong'}])assert.equal((await post(api,{...payload,...change})).status,400);
+ globalThis.__releaseTest.denied.add('finance:edit');assert.equal((await api.GET(new Request('http://localhost/api/finance?deleteAccountId=F-A'))).status,403);assert.equal((await post(api,payload)).status,403);assert.equal((await post(api,{...payload,action:'delete-transaction'})).status,403);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_accounts').get().n,2);
+});
+test('finance account deletion detects ledger changes even if count and balance stay equal',async()=>{
+ const api=await financeFixture();await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/20',debit:10});const payload=deleteAccountPayload((await deletePreview(api)).preview);
+ db.exec("UPDATE finance_transactions SET description='changed' WHERE account_id='F-A'");assert.equal((await post(api,payload)).status,409);
+ const current=deleteAccountPayload((await deletePreview(api)).preview);beforeBatch=()=>db.exec("UPDATE finance_transactions SET transaction_date='1405/06/22' WHERE account_id='F-A'");assert.equal((await post(api,current)).status,409);assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='delete_account'").get().n,0);
+ const next=deleteAccountPayload((await deletePreview(api)).preview);beforeBatch=()=>db.exec("INSERT INTO finance_transactions(id,account_id,transaction_date,transaction_type,debit,created_by_user_id,created_by_name) VALUES('RACE-DELETE','F-A','1405/06/23','receipt',1,'OTHER','دیگر')");assert.equal((await post(api,next)).status,409);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_transactions').get().n,2);
+});
+test('finance failed cascade or audit rolls back the full deletion',async()=>{
+ const api=await financeFixture();await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/20',debit:10});const payload=deleteAccountPayload((await deletePreview(api)).preview);
+ db.exec("CREATE TRIGGER reject_account_delete BEFORE DELETE ON finance_accounts BEGIN SELECT RAISE(ABORT,'test'); END");assert.equal((await post(api,payload)).status,500);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_transactions').get().n,1);assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='delete_account'").get().n,0);
+ db.exec("DROP TRIGGER reject_account_delete; CREATE TRIGGER reject_delete_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'test'); END");assert.equal((await post(api,payload)).status,500);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_accounts').get().n,2);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_transactions').get().n,1);
+});
