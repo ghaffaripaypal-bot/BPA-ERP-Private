@@ -68,7 +68,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.8"
+const APP_VERSION = "0.21.9"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -3483,6 +3483,7 @@ export function Login({
               رمز ورود
               <input
                 type="password"
+                style={{ textAlign: "right" }}
                 inputMode="numeric"
                 autoComplete="current-password"
                 value={pin}
@@ -3629,6 +3630,7 @@ export function Login({
                     value={recoveryNewPin}
                     onChange={(event) => setRecoveryNewPin(event.target.value)}
                     type="password"
+                style={{ textAlign: "right" }}
                     inputMode="numeric"
                     minLength={6}
                     required
@@ -3642,6 +3644,7 @@ export function Login({
                       setRecoveryConfirmPin(event.target.value)
                     }
                     type="password"
+                style={{ textAlign: "right" }}
                     inputMode="numeric"
                     minLength={6}
                     required
@@ -17770,6 +17773,7 @@ function UserAdminView({
                 <input
                   name="newPin"
                   type="password"
+                style={{ textAlign: "right" }}
                   minLength={6}
                   required={!selected}
                   placeholder={selected ? "بدون تغییر" : "حداقل ۶ رقم"}
@@ -18092,6 +18096,7 @@ function ProfileView({
               رمز ورود فعلی
               <input
                 type="password"
+                style={{ textAlign: "right" }}
                 value={currentPin}
                 onChange={(event) => setCurrentPin(event.target.value)}
               />
@@ -18100,6 +18105,7 @@ function ProfileView({
               رمز ورود جدید
               <input
                 type="password"
+                style={{ textAlign: "right" }}
                 minLength={6}
                 value={newPin}
                 onChange={(event) => setNewPin(event.target.value)}
@@ -18109,6 +18115,7 @@ function ProfileView({
               تکرار رمز ورود جدید
               <input
                 type="password"
+                style={{ textAlign: "right" }}
                 minLength={6}
                 value={confirmPin}
                 onChange={(event) => setConfirmPin(event.target.value)}
