@@ -1,3 +1,4 @@
+import {purchaseSmsCode} from "../../lib/purchase-sms-result.mjs";
 import {beginOperation,operationErrorResponse} from "../../lib/operation-guard.mjs";
 import {purchaseReadScope} from '../../../db/purchase-access';
 import { getD1 } from "../../../db";
@@ -196,7 +197,7 @@ export async function POST(request: Request) {
     const scope=await purchaseReadScope(user);
     if(action!=='create'&&!await d1.prepare(`SELECT id FROM purchase_requests WHERE id=? AND (${scope.sql})`).bind(id,...scope.args).first())return Response.json({error:'به این درخواست خرید دسترسی ندارید.'},{status:403});
     const operation=await beginOperation(d1,request,user.id,`purchase:${action}`,payload);
-    const respond=async(documentId:string,relayRequest:unknown=null)=>Response.json({documentId,purchaseRequest:await d1.prepare(`${selectFields} WHERE id=?`).bind(documentId).first(),relayRequest},{status:action==='create'?201:200});
+    const respond=async(documentId:string,relayRequest:unknown=null,smsStatus="unknown")=>Response.json({documentId,smsStatus,purchaseRequest:await d1.prepare(`${selectFields} WHERE id=?`).bind(documentId).first(),relayRequest},{status:action==='create'?201:200});
     return await operation.run(async()=>{
       const statements:D1PreparedStatement[]=[];
       let requestNo=String(current?.requestNo||''),subject=String(current?.subject||'');
@@ -280,13 +281,17 @@ export async function POST(request: Request) {
       await operation.commit(statements,{id});
       // External SMS is attempted only by the winning commit, never by a replay.
       let relayRequest:unknown=null;
+      let smsStatus = action==='create'||action==='approve' ? "failed" : "not_requested";
       if(smsTarget&&(action==='create'||action==='approve')){
         const created=action==='create';
-        const sms=await sendWorkflowSms(smsTarget.mobile,created?`درخواست خرید ${requestNo} توسط ${user.displayName} در ${workflowSmsDateTime()} ثبت شد و منتظر تأیید شماست. اقلام: ${subject}`:`درخواست خرید ${requestNo} در ${workflowSmsDateTime()} توسط ${user.displayName} تأیید شد و برای اقدام خرید به شما ارجاع شد.`,created?'purchase_created':'purchase_approved',id.slice(-6),purchaseSmsParameters(requestNo,user.displayName,subject));
+        try {
+        const sms=await sendWorkflowSms(smsTarget.mobile,created?`درخواست خرید ${requestNo} توسط ${user.displayName} در ${workflowSmsDateTime()} ثبت شد و منتظر تأیید شماست. اقلام: ${subject}`:`درخواست خرید ${requestNo} در ${workflowSmsDateTime()} توسط ${user.displayName} تأیید شد و برای اقدام خرید به شما ارجاع شد.`,created?'purchase_created':'purchase_approved',purchaseSmsCode(requestNo),purchaseSmsParameters(requestNo,user.displayName,subject));
         relayRequest='relayRequest' in sms?sms.relayRequest:null;
-        await addHistory(d1,id,requestNo,created?'sms_manager':'sms_buyer',sms.sent?'اطلاع ارسال شد':relayRequest?'اطلاع در صف ارسال است':'ارسال اطلاع ناموفق بود',{},{},user);
+        smsStatus=sms.sent?'sent':relayRequest?'pending':'failed';
+        await addHistory(d1,id,requestNo,created?'sms_manager':'sms_buyer',sms.sent?'اطلاع ارسال شد':relayRequest?'ارسال به مرورگر واگذار شد؛ نتیجه ارسال هنوز تأیید نشده است':'ارسال اطلاع ناموفق بود',{},{},user);
+        } catch { console.error('PURCHASE_SMS_POST_COMMIT_FAILED',{id,action}); }
       }
-      return respond(id,relayRequest);
+      return respond(id,relayRequest,smsStatus);
     },async(result)=>respond(result.id));
 
   } catch (error) {

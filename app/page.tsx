@@ -1,4 +1,5 @@
 "use client";
+import {purchaseSmsNotice} from "./lib/purchase-sms-result.mjs";
 import { reconcileFinanceRows } from "./lib/finance-reconciliation.mjs";
 import {QcWorkspace} from './sections/QcWorkspace';
 import {QcSourceImport} from './sections/QcSourceImport';
@@ -67,7 +68,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.7"
+const APP_VERSION = "0.21.8"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -2890,6 +2891,7 @@ async function deliverSignedSmsRelay(relayRequest?: SmsRelayRequest | null) {
       "X-BPA-Signature": relayRequest.signature,
     },
     body: relayRequest.body,
+    signal: AbortSignal.timeout(15000),
   });
   const responseText = await response.text();
   if (response.status === 429)
@@ -16303,12 +16305,15 @@ export function PurchaseView({
       const data = (await response.json()) as {
         error?: string;
         relayRequest?: SmsRelayRequest | null;
+        smsStatus?: string; purchaseRequest?: {requestNo?:string};
       };
       if (!response.ok) throw new Error(data.error || "ثبت درخواست انجام نشد.");
-      await deliverSignedSmsRelay(data.relayRequest);
+      setMessage(`درخواست ${data.purchaseRequest?.requestNo || ""} با موفقیت ثبت شد.`);
       setShowForm(false);
       setRows([{ ...emptyItem }]);
-      await onChanged();
+      const smsNotice=await purchaseSmsNotice(data,deliverSignedSmsRelay);
+      if(smsNotice)setMessage(`درخواست ${data.purchaseRequest?.requestNo || ""} با موفقیت ثبت شد. ${smsNotice}`);
+      try { await onChanged(); } catch { setMessage(previous=>previous+" فهرست تازه نشد؛ صفحه را تازه کنید، درخواست را دوباره ثبت نکنید."); }
     } catch (e) {
       setError(e instanceof Error ? e.message : "ثبت درخواست انجام نشد.");
     } finally {
@@ -16367,14 +16372,17 @@ export function PurchaseView({
     const data = (await response.json()) as {
       error?: string;
       relayRequest?: SmsRelayRequest | null;
+      smsStatus?: string;
     };
     if (!response.ok) {
       setError(data.error || "عملیات انجام نشد.");
       return;
     }
-    await deliverSignedSmsRelay(data.relayRequest);
+    setMessage("تغییر وضعیت درخواست با موفقیت ثبت شد.");
+    const smsNotice=await purchaseSmsNotice(data,deliverSignedSmsRelay);
+    if(smsNotice)setMessage(`تغییر وضعیت ثبت شد. ${smsNotice}`);
     setReviewComments((comments) => ({ ...comments, [request.id]: "" }));
-    await onChanged();
+    try { await onChanged(); } catch { setMessage(previous=>previous+" فهرست تازه نشد؛ صفحه را تازه کنید."); }
     } catch(cause){setError(cause instanceof Error?cause.message:"عملیات انجام نشد.");} finally{setSaving(false);}
   };
   const startEdit = (request: PurchaseRequest) => {

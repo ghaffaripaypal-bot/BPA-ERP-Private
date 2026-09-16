@@ -41,7 +41,7 @@ async function route(name) {
   const purchaseAccess=moduleUrl(ts.transpileModule(readFileSync(new URL('db/purchase-access.ts',root),'utf8').replace("'./auth'",JSON.stringify(auth)),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText);
   source=source.replaceAll('"../../../db/purchase-access"',JSON.stringify(purchaseAccess)).replaceAll("'../../../db/purchase-access'",JSON.stringify(purchaseAccess));
   source=source.replaceAll('"../../../db/files"',JSON.stringify(moduleUrl('export const storePrivateAttachment=async(c,n,t,d)=>{if(d.includes("FORBIDDEN"))throw Error("FILE_REFERENCE_FORBIDDEN");return d;};')));
-  source=source.replaceAll('"../../../db/sms"',JSON.stringify(moduleUrl('export const sendWorkflowSms=async()=>{globalThis.__releaseTest.smsCalls++;return {sent:false,reason:"Test only"};};export const workflowSmsDateTime=()=>"1405/06/21";')));
+  source=source.replaceAll('"../../../db/sms"',JSON.stringify(moduleUrl('export const sendWorkflowSms=async()=>{globalThis.__releaseTest.smsCalls++;if(globalThis.__releaseTest.smsThrows)throw Error("SMS_NETWORK");return {sent:false,reason:"Test only"};};export const workflowSmsDateTime=()=>"1405/06/21";')));
   source=source.replaceAll('"cloudflare:workers"',JSON.stringify(moduleUrl('export const env={BPA_FILES:globalThis.__releaseTest.files};')));
   const warehouseAccess = moduleUrl(ts.transpileModule(readFileSync(new URL('db/warehouse-access.ts', root),'utf8').replace('"./auth"',JSON.stringify(auth)), { compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022} }).outputText);
   source = source.replaceAll('"../../../db/warehouse-access"', JSON.stringify(warehouseAccess)).replaceAll('"../../../db"', JSON.stringify(moduleUrl('export const getD1 = () => globalThis.__releaseTest.adapter;')))
@@ -54,7 +54,7 @@ async function route(name) {
 function setup() {
   db?.close(); db = new DatabaseSync(':memory:'); beforeBatch = null; globalThis.__releaseTest.manager = true;
   user.roleTitle = 'مدیر تولید';
-  globalThis.__releaseTest.buyer=false;globalThis.__releaseTest.receiver=false;globalThis.__releaseTest.smsCalls=0;
+  globalThis.__releaseTest.buyer=false;globalThis.__releaseTest.receiver=false;globalThis.__releaseTest.smsCalls=0;globalThis.__releaseTest.smsThrows=false;
   globalThis.__releaseTest.denied.clear();
   for (const file of readdirSync(new URL('drizzle/', root)).filter(f => /^\d{4}_.+\.sql$/.test(f)).sort()) db.exec(readFileSync(new URL(`drizzle/${file}`, root), 'utf8'));
 }
@@ -948,4 +948,13 @@ test('finance removed default category stays removed after reload and stale new 
  await post(api,{action:'save-category',id:category.id,name:category.name,expectedRevision:category.revision,isActive:false});assert.equal((await financeData(api)).categories.find(c=>c.id===category.id).isActive,0);
  const services=(await financeData(api)).categories.find(c=>c.name==='خدمات');beforeBatch=()=>db.prepare('UPDATE master_definitions SET is_active=0 WHERE id=?').run(services.id);
  assert.equal((await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/20',credit:2,category:'خدمات'})).status,409);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_transactions').get().n,0);
+});
+
+test('purchase stays committed when SMS transport throws after commit',async()=>{
+ const {api,payload}=await purchaseFixture();globalThis.__releaseTest.smsThrows=true;
+ const key=crypto.randomUUID();const response=await post(api,payload,key);
+ assert.equal(response.status,201);const body=await response.json();assert.equal(body.smsStatus,'failed');
+ assert.ok(body.documentId);assert.equal(db.prepare('SELECT COUNT(*) n FROM purchase_requests').get().n,1);
+ const replay=await post(api,payload,key);assert.equal(replay.status,201);assert.equal((await replay.json()).documentId,body.documentId);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM purchase_requests').get().n,1);
 });
