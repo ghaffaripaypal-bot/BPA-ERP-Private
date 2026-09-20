@@ -1,0 +1,17 @@
+{
+  "environment": "production",
+  "version": "0.21.10",
+  "sourceCommit": "9676f81cff5ae7c92082f6bb41f7935fad2a2995",
+  "artifactSha256": "fab93a2a8e63ce3896addceb91c9f8d973ffc00b6d4c3aadf7edcb1b6b3c1a0d",
+  "workerVersionId": "b97147db-e39c-456c-b789-2ed154c01226",
+  "url": "https://kavkanabadi.site/",
+  "deployedAt": "2026-09-20T16:27:59.968Z",
+  "databaseId": "450ab97e-c0c1-4ecb-a6c6-be6a857af3cf",
+  "previousWorkerVersionId": "6a0a514e-68de-42bf-ad86-6c349db08148",
+  "migrations": [
+    "0057_payroll_leave_categories"
+  ],
+  "schemaVersion": 57,
+  "databaseWrites": true,
+  "operationalTestRecordsCreated": false
+}

@@ -1,9 +1,9 @@
 {
-  "target": "0.21.9",
-  "branch": "codex/release-02109",
-  "updatedAt": "2026-09-16",
+  "target": "0.21.10",
+  "branch": "codex/release-02110",
+  "updatedAt": "2026-09-20",
   "baseline": "17c76c041718086b162a7646e11d4219a2d24485",
-  "releasePolicy": "نسخه 0.21.9: کادر رمز راست‌چین شد؛ build و تطبیق فایل اصلی موفق. پذیرش خرید اخیر و همه موارد باز نقشه حفظ شدند.",
+  "releasePolicy": "۰.۲۱.۱۰ منتشر شد: جست‌وجو و مبلغ مالی، گزارش پرسنل، مبنای مصرف، انواع مرخصی و غیبت؛ ۲۵۵ آزمون و تطبیق فایل اصلی موفق. پذیرش تعاملی رستمی/زمانی N11 و تکمیل گردش مرخصی N12 باز است.",
   "current": {
     "id": "D01",
     "task": "D01: بسته بازیابی، انتقال/کلین‌روم، خرید/انبارگردانی و اصلاح پیوست و اعلان در 0.20.2 منتشر شد. ادامه: دریافت بچ quality-releases و سایر تغییرهای مستقیم موجودی؛ سپس D11/D04/C04.",
@@ -726,6 +726,18 @@
       "title": "ترتیب تاریخچه خرید در زمان یکسان",
       "status": "todo",
       "summary": "در آزمون زنده rc.3 ویرایش و تأیید با created_at یکسان، به علت ترتیب id تصادفی جابه‌جا نمایش یافتند. نیاز به ترتیب رویداد پایدار با سازگاری سوابق قدیمی؛ موجودی این آزمون صحیح است."
+    },
+    {
+      "id": "N11",
+      "title": "پذیرش مالی و حقوق با رستمی و زمانی",
+      "status": "local_verified",
+      "summary": "۰.۲۱.۱۰ منتشر شد؛ تنظیمات دسترسی هر دو بررسی شد، ۲۵۵ آزمون و فایل‌های سایت موفق. ابزار مرورگر پیش از اتصال خطا داد؛ جست‌وجو، مبلغ، گزارش و مبنای مرخصی داخل دو حساب و موبایل هنوز پذیرش تعاملی ندارند. docs/releases/0.21.10/publication.md"
+    },
+    {
+      "id": "N12",
+      "title": "تکمیل اصلاح سوابق و هم‌پوشانی مرخصی",
+      "status": "todo",
+      "summary": "نیاز بعدی: اصلاح/لغو و دسته‌بندی سوابق قدیمی، اتمیک‌کردن ثبت مرخصی قدیمی و audit، سیاست ثبت چند بازه ساعتی غیرمتداخل. مبنای مصرف جدید اتمیک است؛ این موارد به عنوان انجام‌شده گزارش نشده‌اند."
     }
   ],
   "checks": [
@@ -965,22 +977,33 @@
         "H05"
       ],
       "detail": "نسخه 0.21.9: کادر رمز راست‌چین شد؛ build و تطبیق فایل اصلی موفق. پذیرش خرید اخیر و همه موارد باز نقشه حفظ شدند."
+    },
+    {
+      "date": "2026-09-20",
+      "ids": [
+        "N11",
+        "N12"
+      ],
+      "detail": "۰.۲۱.۱۰ منتشر شد: جست‌وجو و مبلغ مالی، گزارش پرسنل، مبنای مصرف، انواع مرخصی و غیبت؛ ۲۵۵ آزمون و تطبیق فایل اصلی موفق. پذیرش تعاملی رستمی/زمانی N11 و تکمیل گردش مرخصی N12 باز است."
     }
   ],
   "candidate": "0.20.2-rc.3",
   "production": {
     "environment": "production",
-    "version": "0.21.9",
-    "sourceCommit": "e595ca44c5b0b049ee675d4c4fa25ceec279f3e7",
-    "artifactSha256": "a177344422f046648a0cc2bcdb3e9b3f57c3a8209e2c36656ba6226869c19019",
-    "workerVersionId": "6a0a514e-68de-42bf-ad86-6c349db08148",
+    "version": "0.21.10",
+    "sourceCommit": "9676f81cff5ae7c92082f6bb41f7935fad2a2995",
+    "artifactSha256": "fab93a2a8e63ce3896addceb91c9f8d973ffc00b6d4c3aadf7edcb1b6b3c1a0d",
+    "workerVersionId": "b97147db-e39c-456c-b789-2ed154c01226",
     "url": "https://kavkanabadi.site/",
-    "deployedAt": "2026-09-16T08:20:32.118Z",
+    "deployedAt": "2026-09-20T16:27:59.968Z",
     "databaseId": "450ab97e-c0c1-4ecb-a6c6-be6a857af3cf",
-    "previousWorkerVersionId": "7ecdedce-3331-47db-ac04-eab6cbce24bd",
-    "migrations": [],
-    "schemaVersion": 56,
-    "databaseWrites": false
+    "previousWorkerVersionId": "6a0a514e-68de-42bf-ad86-6c349db08148",
+    "migrations": [
+      "0057_payroll_leave_categories"
+    ],
+    "schemaVersion": 57,
+    "databaseWrites": true,
+    "operationalTestRecordsCreated": false
   },
   "staging": {
     "environment": "staging",
