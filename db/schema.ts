@@ -162,6 +162,7 @@ export const personnelLeaves = sqliteTable("personnel_leaves", {
   id: text("id").primaryKey(),
   personnelId: text("personnel_id").notNull(),
   personnelName: text("personnel_name").notNull(),
+  leaveCategory: text("leave_category").notNull().default("annual"),
   leaveType: text("leave_type").notNull(),
   leaveDate: text("leave_date").notNull(),
   leaveEndDate: text("leave_end_date").notNull().default(""),
@@ -178,6 +179,16 @@ export const personnelLeaves = sqliteTable("personnel_leaves", {
 }, (table) => [
   index("idx_personnel_leaves_date_person").on(table.leaveDate, table.personnelId),
 ]);
+
+export const personnelLeaveOpenings = sqliteTable("personnel_leave_openings", {
+ personnelId:text("personnel_id").primaryKey().references(()=>personnel.id),
+ asOfDate:text("as_of_date").notNull(),
+ usedDays:real("used_days").notNull().default(0),
+ usedMinutes:integer("used_minutes").notNull().default(0),
+ notes:text("notes").notNull().default(""),
+ updatedBy:text("updated_by").notNull(),
+ updatedAt:text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
 
 export const payrollAdvances = sqliteTable("payroll_advances", {
   id: text("id").primaryKey(),

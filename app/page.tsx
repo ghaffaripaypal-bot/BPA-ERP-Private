@@ -1,4 +1,7 @@
 "use client";
+import {moneyEdit,normalizeFinanceSearch} from "./lib/money-input.mjs";
+import {PersonnelSummary} from "./sections/PersonnelSummary";
+import {leaveCategoryLabels} from "./lib/personnel-summary.mjs";
 import {purchaseSmsNotice} from "./lib/purchase-sms-result.mjs";
 import { reconcileFinanceRows } from "./lib/finance-reconciliation.mjs";
 import {QcWorkspace} from './sections/QcWorkspace';
@@ -68,7 +71,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.9"
+const APP_VERSION = "0.21.10"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -780,6 +783,7 @@ type PersonnelLeave = {
   status: string;
   createdByName: string;
   createdAt: string;
+  leaveCategory?: "annual" | "sick" | "incentive" | "absence";
 };
 type PayrollAdvance = {
   id: string;
@@ -23835,6 +23839,7 @@ function ManagementReportsView({
 }
 
 export function FinanceView() {
+  const [ledgerSearch,setLedgerSearch]=useState("");
   const {openDialog,dialogNode}=useActionDialog();
   const [deleting,setDeleting]=useState(false);
   const today=toJalaliString(new Date());
@@ -23893,6 +23898,8 @@ export function FinanceView() {
   const selected = accounts.find(a=>a.id===selectedId);
   const ready = !loading && loadedId===selectedId;
   const ledger = ready ? transactions.filter(t=>t.accountId===selectedId) : [];
+  const normalizedLedgerSearch=normalizeFinanceSearch(ledgerSearch);
+  const visibleLedger=ledger.filter(row=>normalizeFinanceSearch([row.transactionDate,row.counterparty,row.description,row.category,row.notes,row.referenceNo,row.debit,row.credit].join(" ")).includes(normalizedLedgerSearch));
   const chooseAccount = (id:string) => {setSelectedId(id);setEditingTransaction(null);setMessage("");};
   const mutate = async (payload:Record<string,unknown>) => {
     if (saving) return false;
@@ -24072,8 +24079,8 @@ export function FinanceView() {
         </div>
         <div className="fields four">
           <label>شرح ردیف<input name="description" required defaultValue={record?.description}/></label>
-          <label htmlFor="finance-debit">دریافت (ریال)<input type="text" inputMode="numeric" onChange={e=>e.currentTarget.setCustomValidity(parseIntegerInput(e.target.value,0).valid ? "" : "عدد صحیح غیرمنفی وارد کنید.")} id="finance-debit" name="debit" defaultValue={record?.debit || ""}/></label>
-          <label htmlFor="finance-credit">پرداخت (ریال)<input type="text" inputMode="numeric" onChange={e=>e.currentTarget.setCustomValidity(parseIntegerInput(e.target.value,0).valid ? "" : "عدد صحیح غیرمنفی وارد کنید.")} id="finance-credit" name="credit" defaultValue={record?.credit || ""}/></label>
+          <label htmlFor="finance-debit">دریافت (ریال)<input type="text" inputMode="numeric" onChange={e=>{const input=e.currentTarget,formatted=moneyEdit(input.value,input.selectionStart??input.value.length);input.setCustomValidity(formatted.valid?"":"عدد صحیح غیرمنفی وارد کنید.");if(formatted.valid){input.value=formatted.text;input.setSelectionRange(formatted.caret,formatted.caret);}}} id="finance-debit" name="debit" defaultValue={record?.debit || ""}/></label>
+          <label htmlFor="finance-credit">پرداخت (ریال)<input type="text" inputMode="numeric" onChange={e=>{const input=e.currentTarget,formatted=moneyEdit(input.value,input.selectionStart??input.value.length);input.setCustomValidity(formatted.valid?"":"عدد صحیح غیرمنفی وارد کنید.");if(formatted.valid){input.value=formatted.text;input.setSelectionRange(formatted.caret,formatted.caret);}}} id="finance-credit" name="credit" defaultValue={record?.credit || ""}/></label>
           <label>شماره سند<input name="referenceNo" defaultValue={record?.referenceNo}/></label>
         </div>
         <label className="full-field">توضیحات<textarea name="notes" defaultValue={record?.notes}/></label>
@@ -24118,7 +24125,7 @@ export function FinanceView() {
             <label>نوع حساب<select name="accountType" defaultValue={editingAccount?.accountType || "petty_cash"}><option value="petty_cash">تنخواه</option><option value="bank">بانک</option><option value="cash">صندوق نقدی</option></select></label>
             <label>نام حساب<input name="name" required defaultValue={editingAccount?.name}/></label>
             <label>نام بانک<input name="bankName" defaultValue={editingAccount?.bankName}/></label>
-            <label htmlFor="finance-opening-balance">مانده آغازین (ریال)<input type="text" inputMode="numeric" onChange={e=>e.currentTarget.setCustomValidity(parseIntegerInput(e.target.value,0).valid ? "" : "عدد صحیح غیرمنفی وارد کنید.")} id="finance-opening-balance" name="openingBalance" defaultValue={editingAccount?.openingBalance ?? ""}/></label>
+            <label htmlFor="finance-opening-balance">مانده آغازین (ریال)<input type="text" inputMode="numeric" onChange={e=>{const input=e.currentTarget,formatted=moneyEdit(input.value,input.selectionStart??input.value.length);input.setCustomValidity(formatted.valid?"":"عدد صحیح غیرمنفی وارد کنید.");if(formatted.valid){input.value=formatted.text;input.setSelectionRange(formatted.caret,formatted.caret);}}} id="finance-opening-balance" name="openingBalance" defaultValue={editingAccount?.openingBalance ?? ""}/></label>
           </div>
           <div className="fields four">
             <label>شماره حساب<input name="accountNo" dir="ltr" defaultValue={editingAccount?.accountNo}/></label>
@@ -24141,10 +24148,11 @@ export function FinanceView() {
       {selected&&<><h2>گردش و مانده {selected.name}</h2><div className="report-kpis">
         {[["موجودی فعلی",selected.balance],["مانده آغازین",selected.openingBalance],["جمع دریافت",ledger.reduce((n,r)=>n+Number(r.debit),0)],["جمع پرداخت",ledger.reduce((n,r)=>n+Number(r.credit),0)]].map(([label,amount])=><article className="panel" key={String(label)}><span>{label}</span><strong>{ready?formatNumber(Number(amount)):"…"}</strong><small>ریال</small></article>)}
       </div></>}
+      <label>جست‌وجو در گردش حساب<input type="search" value={ledgerSearch} onChange={e=>setLedgerSearch(e.target.value)} placeholder="شرح، طرف حساب، دسته، تاریخ یا شماره سند"/></label><p className="muted">{formatNumber(visibleLedger.length)} ردیف از {formatNumber(ledger.length)}؛ مانده و خروجی اکسل مربوط به کل حساب هستند.</p>
       <article className="panel table-panel"><div className="panel-head"><div><h3>دفتر گردش حساب{selected?` ${selected.name}`:""}</h3><p>جدیدترین گردش در بالا است؛ مانده هر ردیف پس از همان گردش محاسبه شده است. همه مبالغ به ریال.</p></div></div><div className="responsive-table"><table>
         <thead><tr><th>ردیف</th><th>تاریخ</th><th>طرف حساب</th><th>شرح / دسته</th><th>دریافت</th><th>پرداخت</th><th>مانده</th><th>سند / ثبت‌کننده</th><th>عملیات</th></tr></thead>
-        <tbody>{ledger.map((row,index)=><Fragment key={row.id}><tr><td>{formatNumber(index+1)}</td><td>{row.transactionDate}</td><td>{row.counterparty || "—"}</td><td><b>{row.description}</b><small className="table-subline">{row.category}</small>{row.notes&&<small className="table-subline">{row.notes}</small>}</td><td className="green-text">{formatNumber(row.debit)}</td><td className="red-text">{formatNumber(row.credit)}</td><td>{formatNumber(row.runningBalance)}</td><td>{row.referenceNo || "—"}<small className="table-subline">{row.createdByName}</small></td><td>{permissions.canManage?<div className="finance-row-actions"><button className="secondary" type="button" aria-label={`ویرایش گردش ${row.description}`} disabled={saving} onClick={()=>setEditingTransaction(row)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving || deleting} aria-label={`حذف گردش ${row.description}`} onClick={()=>void deleteRecord(row,false)}>حذف</button></div>:"فقط مشاهده"}</td></tr>{editingTransaction?.id===row.id&&<tr className="finance-edit-row"><td colSpan={9}>{transactionForm(editingTransaction)}</td></tr>}</Fragment>)}
-        {!ledger.length&&<tr><td colSpan={9} className="empty-cell">{loading?"در حال دریافت گردش…":!ready?"اطلاعات حساب دریافت نشد.":selected?"برای این حساب هنوز گردشی ثبت نشده است.":"حساب یا تنخواه را انتخاب کنید."}</td></tr>}</tbody>
+        <tbody>{visibleLedger.map((row,index)=><Fragment key={row.id}><tr><td>{formatNumber(index+1)}</td><td>{row.transactionDate}</td><td>{row.counterparty || "—"}</td><td><b>{row.description}</b><small className="table-subline">{row.category}</small>{row.notes&&<small className="table-subline">{row.notes}</small>}</td><td className="green-text">{formatNumber(row.debit)}</td><td className="red-text">{formatNumber(row.credit)}</td><td>{formatNumber(row.runningBalance)}</td><td>{row.referenceNo || "—"}<small className="table-subline">{row.createdByName}</small></td><td>{permissions.canManage?<div className="finance-row-actions"><button className="secondary" type="button" aria-label={`ویرایش گردش ${row.description}`} disabled={saving} onClick={()=>setEditingTransaction(row)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving || deleting} aria-label={`حذف گردش ${row.description}`} onClick={()=>void deleteRecord(row,false)}>حذف</button></div>:"فقط مشاهده"}</td></tr>{editingTransaction?.id===row.id&&<tr className="finance-edit-row"><td colSpan={9}>{transactionForm(editingTransaction)}</td></tr>}</Fragment>)}
+        {!visibleLedger.length&&<tr><td colSpan={9} className="empty-cell">{loading?"در حال دریافت گردش…":!ready?"اطلاعات حساب دریافت نشد.":selected?(ledger.length?"گردشی مطابق جست‌وجو پیدا نشد.":"برای این حساب هنوز گردشی ثبت نشده است."):"حساب یا تنخواه را انتخاب کنید."}</td></tr>}</tbody>
       </table></div></article>
     </>}
       {tab==="reconciliation"&&<article className="panel">
@@ -24275,7 +24283,7 @@ export function FinanceView() {
 function PayrollView({
   initialTab = "reconciliation",
 }: {
-  initialTab?: "payroll" | "reconciliation" | "attendance" | "personnel" | "leaves" | "advances" | "shifts";
+  initialTab?: "payroll" | "reconciliation" | "attendance" | "personnel" | "leaves" | "absences" | "summary" | "advances" | "shifts";
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   useEffect(() => {
@@ -24299,7 +24307,7 @@ function PayrollView({
   const [advances, setAdvances] = useState<PayrollAdvance[]>([]);
   const [importBatches, setImportBatches] = useState<PayrollImportBatch[]>([]);
   const [permissions, setPermissions] = useState({
-    canManage: false,
+    canManage: false, canRecord:false,
     canEditPersonnel: false,
   });
   const [selectedPerson, setSelectedPerson] = useState<PersonnelRecord | null>(
@@ -24367,7 +24375,7 @@ function PayrollView({
         leaves?: PersonnelLeave[];
         advances?: PayrollAdvance[];
         importBatches?: PayrollImportBatch[];
-        permissions?: { canManage: boolean; canEditPersonnel: boolean };
+        permissions?: { canManage: boolean; canRecord:boolean; canEditPersonnel: boolean };
         error?: string;
       };
       if (!response.ok)
@@ -24380,7 +24388,7 @@ function PayrollView({
       setAdvances(data.advances || []);
       setImportBatches(data.importBatches || []);
       setPermissions(
-        data.permissions || { canManage: false, canEditPersonnel: false },
+        data.permissions || { canManage: false, canRecord:false, canEditPersonnel: false },
       );
     } catch (loadError) {
       setError(
@@ -24535,6 +24543,7 @@ function PayrollView({
         action: "save-leave",
         personnelId: form.get("personnelId"),
         leaveType,
+        leaveCategory:tab==="absences"?"absence":form.get("leaveCategory"),
         leaveDate: leaveStartDate,
         leaveEndDate: leaveType === "daily" ? leaveEndDate : leaveStartDate,
         startTime: form.get("startTime"),
@@ -24634,13 +24643,7 @@ function PayrollView({
   const visibleEntries = entries.filter(
     (entry) => !periodLabel || entry.periodLabel === periodLabel,
   );
-  const payableWorkDays = (entry: PayrollEntry) =>
-    Math.max(
-      0,
-      Number(entry.workDays) -
-        Number(entry.leaveDays || 0) -
-        Number(entry.leaveMinutes || 0) / 510,
-    );
+  const recordedWorkDays = (entry: PayrollEntry) => Number(entry.workDays);
   const exportPayroll = async () => {
     const XLSX = await loadXlsx();
     const rows = visibleEntries.map((entry) => {
@@ -24659,12 +24662,12 @@ function PayrollView({
         شماره_شبا: person?.iban || "",
         نام_صاحب_حساب: person?.accountHolderName || "",
         روز_کارکرد_ثبت_شده: entry.workDays,
-        مرخصی_روزانه: entry.leaveDays || 0,
-        مرخصی_ساعتی_دقیقه: entry.leaveMinutes || 0,
+        استحقاقی_روزانه: entry.leaveDays || 0,
+        استحقاقی_ساعتی_دقیقه: entry.leaveMinutes || 0,
         مرخصی_گزارش_فایل_روز: entry.reportedLeaveDays || 0,
         مرخصی_گزارش_فایل_دقیقه: entry.reportedLeaveMinutes || 0,
         کل_مرخصی_استفاده_شده: entry.totalLeaveUsedText || "",
-        کارکرد_قابل_پرداخت: Number(payableWorkDays(entry).toFixed(3)),
+        کارکرد_ثبت_شده: Number(recordedWorkDays(entry).toFixed(3)),
         اضافه_کار_دقیقه: entry.overtimeMinutes,
         کسر_کار_دقیقه: entry.undertimeMinutes,
         هزینه_ناهار: entry.lunchCost,
@@ -24719,6 +24722,8 @@ function PayrollView({
           { id: "payroll", label: "محاسبات دوره" },
           { id: "attendance", label: "حضور و غیاب" },
           { id: "leaves", label: "مرخصی" },
+          { id: "absences", label: "ثبت غیبت" },
+          { id: "summary", label: "گزارش پرسنل و مبنای مرخصی" },
           { id: "advances", label: "مساعده" },
           { id: "personnel", label: "فهرست پرسنل" },
         ];
@@ -25013,7 +25018,7 @@ function PayrollView({
       attendanceByPerson.set(key, current);
     }
     const registeredLeaveMinutes = new Map<string, number>();
-    for (const leave of leaves.filter((item) => item.status === "registered")) {
+    for (const leave of leaves.filter((item) => item.status === "registered" && item.leaveCategory!=="absence")) {
       let minutes = Number(leave.minutes || 0);
       if (leave.leaveType === "daily") {
         let covered: string[] = [];
@@ -25259,12 +25264,13 @@ function PayrollView({
           )}
         </>
       )}
-      {tab === "leaves" && (
+      {tab === "summary" && <PersonnelSummary personnel={personnel} DatePicker={JalaliDatePicker}/>}
+      {(tab === "leaves" || tab === "absences") && (
         <>
-          <form className="panel warehouse-form" onSubmit={saveLeave}>
+          <form key={tab} className="panel warehouse-form" onSubmit={saveLeave}><fieldset disabled={saving || !permissions.canRecord}><legend>{tab==="absences"?"غیبت":"مرخصی"}</legend>
             <div className="panel-head">
               <div>
-                <h3>ثبت مرخصی پرسنل</h3>
+                <h3>{tab==="absences"?"ثبت غیبت پرسنل":"ثبت مرخصی پرسنل"}</h3>
                 <p>
                   مرخصی روزانه می‌تواند یک روز یا یک بازه پیوسته باشد؛ روزهای
                   هر ماه به‌صورت دقیق در محاسبات همان دوره شمرده می‌شوند.
@@ -25286,7 +25292,7 @@ function PayrollView({
                 </select>
               </label>
               <label>
-                نوع مرخصی
+                مدت مرخصی / غیبت
                 <select
                   name="leaveType"
                   value={leaveType}
@@ -25296,6 +25302,7 @@ function PayrollView({
                   <option value="hourly">ساعتی</option>
                 </select>
               </label>
+              {tab!=="absences"&&<label>نوع مرخصی<select name="leaveCategory"><option value="annual">استحقاقی — کسر از سهمیه</option><option value="sick">استعلاجی — بدون کسر</option><option value="incentive">تشویقی — بدون کسر</option></select></label>}
               <JalaliDatePicker
                 label={leaveType === "daily" ? "از تاریخ" : "تاریخ مرخصی"}
                 name="leaveDate"
@@ -25338,10 +25345,10 @@ function PayrollView({
             )}
             <div className="form-actions">
               <button className="primary" disabled={saving}>
-                ثبت مرخصی
+                {tab==="absences"?"ثبت غیبت":"ثبت مرخصی"}
               </button>
             </div>
-          </form>
+          </fieldset></form>
           <article className="panel table-panel">
             <div className="responsive-table">
               <table>
@@ -25357,8 +25364,8 @@ function PayrollView({
                   </tr>
                 </thead>
                 <tbody>
-                  {leaves.length ? (
-                    leaves.map((leave) => (
+                  {leaves.some(leave=>tab==="absences"?leave.leaveCategory==="absence":leave.leaveCategory!=="absence") ? (
+                    leaves.filter(leave=>tab==="absences"?leave.leaveCategory==="absence":leave.leaveCategory!=="absence").map((leave) => (
                       <tr key={leave.id}>
                         <td>
                           {leave.leaveDate}
@@ -25370,7 +25377,7 @@ function PayrollView({
                           <b>{leave.personnelName}</b>
                         </td>
                         <td>
-                          {leave.leaveType === "hourly" ? "ساعتی" : "روزانه"}
+                          {leaveCategoryLabels[leave.leaveCategory||"annual"]} · {leave.leaveType === "hourly" ? "ساعتی" : "روزانه"}
                         </td>
                         <td>
                           {leave.leaveType === "hourly"
@@ -26208,8 +26215,8 @@ function PayrollView({
                 <thead>
                   <tr>
                     <th>پرسنل</th>
-                    <th>کارکرد قابل پرداخت</th>
-                    <th>مرخصی ماه</th>
+                    <th>کارکرد ثبت‌شده</th>
+                    <th>مصرف استحقاقی ماه</th>
                     <th>اضافه‌کار</th>
                     <th>کسرکار</th>
                     <th>پاداش</th>
@@ -26231,7 +26238,7 @@ function PayrollView({
                           </small>
                         </td>
                         <td>
-                          {payableWorkDays(entry).toLocaleString("fa-IR", {
+                          {recordedWorkDays(entry).toLocaleString("fa-IR", {
                             maximumFractionDigits: 2,
                           })}
                           <small className="table-subline">

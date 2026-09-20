@@ -38,6 +38,7 @@ async function route(name) {
     export const canCreatePurchaseRequest = () => true;
     export const isPurchaser = () => globalThis.__releaseTest.buyer;
     export const isPurchaseWarehouseReceiver = () => globalThis.__releaseTest.receiver;`);
+  source=source.replaceAll('"../../data/factory-source-data"',JSON.stringify(moduleUrl('export const authoritativePersonnel=[];')));
   const purchaseAccess=moduleUrl(ts.transpileModule(readFileSync(new URL('db/purchase-access.ts',root),'utf8').replace("'./auth'",JSON.stringify(auth)),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText);
   source=source.replaceAll('"../../../db/purchase-access"',JSON.stringify(purchaseAccess)).replaceAll("'../../../db/purchase-access'",JSON.stringify(purchaseAccess));
   source=source.replaceAll('"../../../db/files"',JSON.stringify(moduleUrl('export const storePrivateAttachment=async(c,n,t,d)=>{if(d.includes("FORBIDDEN"))throw Error("FILE_REFERENCE_FORBIDDEN");return d;};')));
@@ -957,4 +958,48 @@ test('purchase stays committed when SMS transport throws after commit',async()=>
  assert.ok(body.documentId);assert.equal(db.prepare('SELECT COUNT(*) n FROM purchase_requests').get().n,1);
  const replay=await post(api,payload,key);assert.equal(replay.status,201);assert.equal((await replay.json()).documentId,body.documentId);
  assert.equal(db.prepare('SELECT COUNT(*) n FROM purchase_requests').get().n,1);
+});
+
+test('personnel summary enforces read and edit permissions and validates opening balances',async()=>{
+ setup();db.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PS-TEST','PS-TEST','پرسنل آزمایشی')");const api=await route('personnel-summary');
+ const request=()=>new Request('http://localhost/api/personnel-summary?personnelId=PS-TEST&from=1405/07/01&to=1405/07/30');
+ globalThis.__releaseTest.denied.add('payroll:view');assert.equal((await api.GET(request())).status,403);globalThis.__releaseTest.denied.clear();
+ globalThis.__releaseTest.denied.add('payroll:edit');let body=await(await api.GET(request())).json();assert.equal(body.canEdit,false);
+ const payload={personnelId:'PS-TEST',asOfDate:'1405/06/31',usedDays:8,usedMinutes:30,expectedRevision:body.openingRevision};
+ assert.equal((await post(api,payload)).status,403);globalThis.__releaseTest.denied.clear();
+ for(const patch of [{usedDays:-1},{usedMinutes:1.5},{usedDays:''},{usedMinutes:null},{asOfDate:'1405/07/31'}])assert.equal((await post(api,{...payload,...patch})).status,400);
+ let res=await post(api,payload);assert.equal(res.status,200,JSON.stringify(await res.json()));
+ body=await(await api.GET(request())).json();assert.deepEqual(body.cumulativeAnnual,{days:8,minutes:30});assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE area='payroll'").get().n,1);
+ assert.equal((await post(api,payload)).status,409);
+ assert.equal((await post(api,{...payload,usedDays:10,expectedRevision:body.openingRevision})).status,200);
+ body=await(await api.GET(request())).json();assert.equal(body.cumulativeAnnual.days,10);
+});
+test('opening and audit roll back together and concurrent updates cannot overwrite a newer baseline',async()=>{
+ setup();db.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PS-TEST','PS-TEST','پرسنل آزمایشی')");const api=await route('personnel-summary');
+ const payload={personnelId:'PS-TEST',asOfDate:'1405/06/31',usedDays:8,usedMinutes:30,expectedRevision:'null'};
+ db.exec("CREATE TRIGGER fail_opening_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'TEST_AUDIT_FAILURE'); END");
+ assert.equal((await post(api,payload)).status,500);assert.equal(db.prepare('SELECT COUNT(*) n FROM personnel_leave_openings').get().n,0);
+ db.exec('DROP TRIGGER fail_opening_audit');
+ beforeBatch=()=>db.exec("INSERT INTO personnel_leave_openings(personnel_id,as_of_date,used_days,updated_by) VALUES('PS-TEST','1405/06/31',12,'OTHER')");
+ assert.notEqual((await post(api,payload)).status,200);assert.equal(db.prepare('SELECT used_days FROM personnel_leave_openings').get().used_days,12);
+});
+
+test('payroll saves all leave categories, preserves monthly annual consumption and denies view-only writes',async()=>{
+ setup();db.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PS-TEST','PS-TEST','پرسنل آزمایشی')");const api=await route('payroll');
+ const payload={action:'save-leave',personnelId:'PS-TEST',leaveType:'daily',leaveDate:'1405/07/01',leaveEndDate:'1405/07/01'};
+ globalThis.__releaseTest.denied.add('payroll:record');assert.equal((await post(api,payload)).status,403);const view=await(await api.GET(new Request('http://localhost/api/payroll'))).json();assert.equal(view.permissions.canRecord,false);globalThis.__releaseTest.denied.clear();
+ for(const [index,category] of ['annual','sick','incentive','absence'].entries()){
+  const date='1405/07/0'+(index+1);const r=await post(api,{...payload,leaveCategory:category,leaveDate:date,leaveEndDate:date});assert.equal(r.status,200,JSON.stringify(await r.json()));
+ }
+ db.exec("INSERT INTO payroll_entries(id,period_label,personnel_id,personnel_name,created_by_user_id,created_by_name) VALUES('PAYTEST','1405/07','PS-TEST','آزمایش','TEST','TEST')");
+ const body=await(await api.GET(new Request('http://localhost/api/payroll'))).json();assert.equal(body.payrollEntries[0].leaveDays,1);assert.equal(body.leaves.length,4);
+ assert.equal((await post(api,{...payload,leaveCategory:'unknown'})).status,400);
+ assert.equal((await post(api,{...payload,leaveType:'hourly',startTime:'25:00',endTime:'26:00'})).status,400);
+});
+
+test('payroll schema preparation is repeatable without changing saved categories or openings',async()=>{
+ setup();const {payrollSchemaSql}=await import('../scripts/payroll-schema.mjs');
+ db.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PS-TEST','PS-TEST','پرسنل آزمایشی'); INSERT INTO personnel_leave_openings(personnel_id,as_of_date,used_days,updated_by) VALUES('PS-TEST','1405/06/31',7,'TEST')");
+ for(let i=0;i<2;i++)db.exec(payrollSchemaSql(db.prepare('PRAGMA table_info(personnel_leaves)').all()));
+ assert.equal(db.prepare('SELECT used_days FROM personnel_leave_openings').get().used_days,7);assert.equal(db.prepare('PRAGMA foreign_key_check').all().length,0);
 });

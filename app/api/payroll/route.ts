@@ -218,9 +218,9 @@ async function responseData(d1: D1Database, includePayroll: boolean) {
     (SELECT COUNT(*) FROM personnel_leaves l,
       json_each(CASE WHEN json_valid(l.covered_dates) AND json_array_length(l.covered_dates) > 0
         THEN l.covered_dates ELSE json_array(l.leave_date) END) covered
-      WHERE l.personnel_id = payroll_entries.personnel_id AND l.leave_type = 'daily'
+      WHERE l.personnel_id = payroll_entries.personnel_id AND l.leave_category = 'annual' AND l.leave_type = 'daily'
       AND l.status = 'registered' AND covered.value LIKE payroll_entries.period_label || '/%') as leaveDays,
-    COALESCE((SELECT SUM(l.minutes) FROM personnel_leaves l WHERE l.personnel_id = payroll_entries.personnel_id AND l.leave_type = 'hourly'
+    COALESCE((SELECT SUM(l.minutes) FROM personnel_leaves l WHERE l.personnel_id = payroll_entries.personnel_id AND l.leave_category = 'annual' AND l.leave_type = 'hourly'
       AND l.status = 'registered' AND l.leave_date LIKE payroll_entries.period_label || '/%'), 0) as leaveMinutes
     FROM payroll_entries ORDER BY period_label DESC, personnel_name`).all() : { results: [] };
   const attendance = includePayroll ? await d1.prepare(`SELECT id, personnel_id as personnelId, personnel_name as personnelName, device_code as deviceCode,
@@ -229,7 +229,7 @@ async function responseData(d1: D1Database, includePayroll: boolean) {
     early_leave_minutes as earlyLeaveMinutes, hourly_leave_minutes as hourlyLeaveMinutes, source_file as sourceFile, created_at as createdAt
     FROM attendance_records ORDER BY work_date DESC, personnel_name LIMIT 5000`).all() : { results: [] };
   const leaves = includePayroll ? await d1.prepare(`SELECT id, personnel_id as personnelId, personnel_name as personnelName,
-    leave_type as leaveType, leave_date as leaveDate, COALESCE(NULLIF(leave_end_date, ''), leave_date) as leaveEndDate,
+    leave_category as leaveCategory, leave_type as leaveType, leave_date as leaveDate, COALESCE(NULLIF(leave_end_date, ''), leave_date) as leaveEndDate,
     duration_days as durationDays, covered_dates as coveredDates, start_time as startTime, end_time as endTime, minutes, notes, status,
     created_by_name as createdByName, created_at as createdAt FROM personnel_leaves ORDER BY leave_date DESC, created_at DESC LIMIT 3000`).all() : { results: [] };
   const advances = includePayroll ? await d1.prepare(`SELECT id, advance_no as advanceNo, personnel_id as personnelId,
@@ -255,7 +255,7 @@ export async function GET(request: Request) {
       || await hasRolePermission(user, "forms", "view");
     if (!canUseOperationalDirectory) return Response.json({ error: "دسترسی مشاهده فهرست عملیاتی پرسنل برای این نقش فعال نیست." }, { status: 403 });
     const canEditPersonnel = await hasRolePermission(user, "payroll", "edit");
-    return Response.json({ ...(await responseData(d1, includePayroll)), permissions: { canManage: includePayroll, canEditPersonnel } });
+    return Response.json({ ...(await responseData(d1, includePayroll)), permissions: { canManage: includePayroll, canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel } });
   } catch (error) {
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت اطلاعات پرسنل و حقوق انجام نشد." }, { status });
@@ -316,12 +316,14 @@ export async function POST(request: Request) {
     } else if (action === "save-leave") {
       const personnelId = text(payload, "personnelId");
       const person = await d1.prepare("SELECT id, full_name as fullName FROM personnel WHERE id = ? AND is_active = 1").bind(personnelId).first<{ id: string; fullName: string }>();
+      const category=text(payload,"leaveCategory")||"annual";
+      if(!["annual","sick","incentive","absence"].includes(category))return Response.json({error:"نوع مرخصی معتبر نیست."},{status:400});
       const leaveType = text(payload, "leaveType"); const leaveDate = text(payload, "leaveDate");
       if (!person || !["daily", "hourly"].includes(leaveType) || !leaveDate) return Response.json({ error: "پرسنل، نوع و تاریخ مرخصی معتبر الزامی است." }, { status: 400 });
       const startTime = text(payload, "startTime"); const endTime = text(payload, "endTime");
       const toMinutes = (value: string) => { const [hour, minute] = value.split(":").map(Number); return Number.isFinite(hour) && Number.isFinite(minute) ? hour * 60 + minute : 0; };
       const minutes = leaveType === "hourly" ? Math.max(0, toMinutes(endTime) - toMinutes(startTime)) : 0;
-      if (leaveType === "hourly" && (!startTime || !endTime || minutes <= 0)) return Response.json({ error: "برای مرخصی ساعتی، ساعت شروع و پایان معتبر وارد کنید." }, { status: 400 });
+      if (leaveType === "hourly" && (!/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(endTime) || minutes <= 0)) return Response.json({ error: "برای مرخصی ساعتی، ساعت شروع و پایان معتبر وارد کنید." }, { status: 400 });
       const leaveEndDate = leaveType === "daily" ? text(payload, "leaveEndDate") || leaveDate : leaveDate;
       const coveredDates = enumerateJalaliRange(leaveDate, leaveEndDate);
       if (!coveredDates.length) return Response.json({ error: "بازه تاریخ مرخصی معتبر نیست یا بیشتر از ۳۶۶ روز است." }, { status: 400 });
@@ -329,17 +331,17 @@ export async function POST(request: Request) {
         AND ((leave_type = 'daily' AND NOT (COALESCE(NULLIF(leave_end_date, ''), leave_date) < ? OR leave_date > ?))
           OR (leave_type = 'hourly' AND leave_date BETWEEN ? AND ?)) LIMIT 1`)
         .bind(person.id, leaveDate, leaveEndDate, leaveDate, leaveEndDate).first<{ id: string }>();
-      if (overlap) return Response.json({ error: "برای این پرسنل در تاریخ یا بازه انتخاب‌شده مرخصی دیگری ثبت شده است." }, { status: 409 });
+      if (overlap) return Response.json({ error: "برای این پرسنل در تاریخ یا بازه انتخاب‌شده مرخصی یا غیبت دیگری ثبت شده است." }, { status: 409 });
       const id = `LEV-${crypto.randomUUID()}`;
       await d1.prepare(`INSERT INTO personnel_leaves (id, personnel_id, personnel_name, leave_type, leave_date, leave_end_date,
-        duration_days, covered_dates, start_time, end_time, minutes, notes, created_by_user_id, created_by_name)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        duration_days, covered_dates, start_time, end_time, minutes, notes, created_by_user_id, created_by_name, leave_category)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .bind(id, person.id, person.fullName, leaveType, leaveDate, leaveEndDate, coveredDates.length, JSON.stringify(coveredDates),
-          startTime, endTime, minutes, text(payload, "notes"), user.id, user.displayName).run();
+          startTime, endTime, minutes, text(payload, "notes"), user.id, user.displayName, category).run();
       operationSummary = { type: "leave", durationDays: coveredDates.length, leaveDate, leaveEndDate };
       await writeAudit(user, { area: "payroll", action: "save_leave", entityType: "personnel_leave", entityId: id,
         summary: `مرخصی ${person.fullName} از ${leaveDate} تا ${leaveEndDate} ثبت شد`,
-        after: { personnelId, leaveType, leaveDate, leaveEndDate, durationDays: coveredDates.length, startTime, endTime, minutes } });
+        after: { personnelId, leaveCategory:category, leaveType, leaveDate, leaveEndDate, durationDays: coveredDates.length, startTime, endTime, minutes } });
     } else if (action === "save-advance") {
       const personnelId = text(payload, "personnelId");
       const person = await d1.prepare("SELECT id, full_name as fullName FROM personnel WHERE id = ? AND is_active = 1")
@@ -494,7 +496,7 @@ export async function POST(request: Request) {
       await writeAudit(user, { area: "payroll", action: before ? "update_payroll" : "create_payroll", entityType: "payroll_entry", entityId: existingId, summary: `حقوق ${person.fullName} برای ${periodLabel} ذخیره شد`, before, after: { ...payload, grossPay, totalDeductions, netPay } });
     } else return Response.json({ error: "عملیات حقوق و پرسنل شناخته نشد." }, { status: 400 });
 
-    return Response.json({ ...(await responseData(d1, true)), permissions: { canManage: true, canEditPersonnel: true }, operationSummary });
+    return Response.json({ ...(await responseData(d1, true)), permissions: { canManage: await hasRolePermission(user,"payroll","view"), canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel: await hasRolePermission(user,"payroll","edit") }, operationSummary });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     const status = message === "AUTH_REQUIRED" ? 401 : message === "ROLE_PERMISSION_DENIED" ? 403 : 500;

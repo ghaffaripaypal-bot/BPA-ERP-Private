@@ -68,6 +68,9 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Release migration $releaseMigration failed. Worker deployment was NOT started." }
   }
 
+  node scripts/prepare-payroll-schema.mjs
+  if ($LASTEXITCODE -ne 0) { throw "Payroll schema preparation failed. Worker deployment was NOT started." }
+
   pnpm exec wrangler deploy --config wrangler.production.jsonc
   if ($LASTEXITCODE -ne 0) { throw "Deployment failed (exit code $LASTEXITCODE)." }
 

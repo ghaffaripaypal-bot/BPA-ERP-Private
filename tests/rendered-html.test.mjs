@@ -488,7 +488,7 @@ test("adds personnel shifts payroll and preserves the digitized incoming QC cata
   for (const label of ["حقوق و دستمزد", "فهرست پرسنل", "تعریف شیفت", "هزینه ناهار", "جریمه انضباطی", "پاداش عملکرد", "چندمین مساعده سال", "هزینه سرویس راننده"]) assert.match(page, new RegExp(label));
   assert.match(payroll, /save-personnel/); assert.match(payroll, /save-shift/); assert.match(payroll, /save-payroll/); assert.match(payroll, /netPay/);
   for (const field of ["employment_start_date", "marital_status", "children_count", "insurance_history", "bank_name", "card_no", "iban", "account_holder_name"]) assert.match(payroll, new RegExp(field));
-  assert.match(payroll, /leave_type = 'daily'/); assert.match(payroll, /leave_type = 'hourly'/); assert.match(page, /کارکرد قابل پرداخت/);
+  assert.match(payroll, /leave_type = 'daily'/); assert.match(payroll, /leave_type = 'hourly'/); assert.match(page, /کارکرد ثبت‌شده/);
   assert.match(schema, /payrollEntries/); assert.match(schema, /workShifts/); assert.match(migration, /CREATE TABLE `payroll_entries`/);
   assert.match(profileMigration, /ALTER TABLE `personnel` ADD `iban`/);
   const seeds = JSON.parse(incomingSeeds); assert.equal(seeds.length, 84); assert.ok(seeds.some((seed) => seed.productPattern === "کانولا سایز 10"));
