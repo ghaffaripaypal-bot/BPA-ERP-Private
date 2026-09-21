@@ -59,6 +59,44 @@ test("auth runtime reads contain no schema bootstrap, seed, or corrective write"
   }
 });
 
+test("a user can safely change only their own unique username from profile", async () => {
+  const calls = [];
+  const audits = [];
+  const user = {
+    id: "USR-PROFILE", username: "old.name", displayName: "کاربر آزمون", roleTitle: "اپراتور",
+    email: "old@example.invalid", mobile: "09120000000", avatarKey: "", mustChangePin: 0,
+  };
+  const updated = { ...user, username: "new.name" };
+  const d1 = {
+    prepare(sql) {
+      const call = { sql, bindings: [] };
+      calls.push(call);
+      const prepared = {
+        bind(...bindings) { call.bindings = bindings; return prepared; },
+        async first() {
+          if (sql.includes("lower(username)")) return undefined;
+          if (sql.includes("SELECT id, username")) return updated;
+          throw new Error("Unexpected query: " + sql);
+        },
+        async run() { return { success: true }; },
+      };
+      return prepared;
+    },
+  };
+  const auth = await loadTypeScriptModule("../db/auth.ts", {
+    "./runtime-schema": { getRuntimeD1: () => d1 },
+    "../app/lib/role-policy.mjs": { roleAllowsView },
+    "../app/lib/injection-workflow-policy.mjs": injectionPolicy,
+    "./audit": { writeAudit: async (_actor, event) => audits.push(event) },
+  });
+  const result = await auth.updateUserProfile(user, { username: "New.Name" });
+  assert.equal(result.username, "new.name");
+  assert.ok(calls.some(call => call.sql.startsWith("UPDATE factory_users SET username") && call.bindings[0] === "new.name"));
+  assert.equal(audits[0]?.before?.username, "old.name");
+  assert.equal(audits[0]?.after?.username, "new.name");
+  await assert.rejects(() => auth.updateUserProfile(user, { username: "نادرست" }), /USERNAME_INVALID/);
+});
+
 test("API-token GET executes authentication with zero D1 writes or schema actions", async () => {
   const statements = [];
   const expectedUser = {

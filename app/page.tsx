@@ -71,7 +71,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.12"
+const APP_VERSION = "0.21.13"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -17879,6 +17879,7 @@ function ProfileView({
   onChanged: (user: FactoryUser) => void;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
+  const [username, setUsername] = useState(currentUser.username);
   const [email, setEmail] = useState(currentUser.email || "");
   const [mobile, setMobile] = useState(currentUser.mobile || "");
   const [currentPin, setCurrentPin] = useState("");
@@ -17904,6 +17905,7 @@ function ProfileView({
     if (response.ok) {
       if (data.user) {
         onChanged(data.user);
+        setUsername(data.user.username);
         setEmail(data.user.email || "");
         setMobile(data.user.mobile || "");
       }
@@ -17928,7 +17930,7 @@ function ProfileView({
       const response = await fetch("/api/profile", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, mobile, currentPin, newPin, avatarData }),
+        body: JSON.stringify({ username, email, mobile, currentPin, newPin, avatarData }),
       });
       const data = (await response.json()) as {
         user?: FactoryUser;
@@ -18066,7 +18068,18 @@ function ProfileView({
           <div className="fields three">
             <label>
               نام کاربری
-              <input value={currentUser.username} disabled />
+              <input
+                dir="ltr"
+                value={username}
+                onChange={(event) => setUsername(event.target.value.toLowerCase())}
+                minLength={3}
+                maxLength={32}
+                pattern="[a-z0-9][a-z0-9._-]{2,31}"
+                autoComplete="username"
+                spellCheck={false}
+                placeholder="مثال: zamani"
+              />
+              <small>برای ورود بعدی از نام جدید استفاده کنید.</small>
             </label>
             <label>
               شماره موبایل
@@ -28267,12 +28280,12 @@ export default function Home() {
               <b style={{ width: "63%" }} />
             </i>
           </div>
-          <div className="app-version sidebar-version" dir="ltr">
-            BPA ERP · v{APP_VERSION}
-          </div>
           <button className="logout" onClick={() => void logout()}>
             خروج از حساب <span aria-hidden="true">→</span>
           </button>
+          <div className="app-version sidebar-version" dir="ltr">
+            BPA ERP · v{APP_VERSION}
+          </div>
         </div>
       </aside>
       {menuOpen && (

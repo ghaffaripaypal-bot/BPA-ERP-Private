@@ -288,12 +288,19 @@ export async function adminSaveUser(manager: AuthUser, payload: Record<string, u
   return d1.prepare("SELECT id, username, display_name as displayName, role_title as roleTitle, email, mobile, avatar_key as avatarKey, is_active as isActive, must_change_pin as mustChangePin FROM factory_users ORDER BY rowid").all();
 }
 
-export async function updateUserProfile(user: AuthUser, payload: { email?: string; mobile?: string; currentPin?: string; newPin?: string }) {
+export async function updateUserProfile(user: AuthUser, payload: { username?: string; email?: string; mobile?: string; currentPin?: string; newPin?: string }) {
   const d1 = getRuntimeD1();
+  const username = String(payload.username ?? user.username).trim().toLowerCase();
   const email = String(payload.email ?? user.email).trim().toLowerCase();
   const mobile = String(payload.mobile ?? user.mobile).trim().replace(/[\s-]/g, "");
+  if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(username)) throw new Error("USERNAME_INVALID");
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("EMAIL_INVALID");
   if (mobile && !/^(?:\+98|0098|98|0)?9\d{9}$/.test(mobile)) throw new Error("MOBILE_INVALID");
+  if (username !== user.username.toLowerCase()) {
+    const existing = await d1.prepare("SELECT id FROM factory_users WHERE lower(username) = ? AND id <> ? LIMIT 1")
+      .bind(username, user.id).first<{ id: string }>();
+    if (existing) throw new Error("USERNAME_TAKEN");
+  }
   const newPin = String(payload.newPin ?? "");
   if (newPin && newPin.length < 6) throw new Error("PIN_SHORT");
   if (newPin) {
@@ -304,12 +311,17 @@ export async function updateUserProfile(user: AuthUser, payload: { email?: strin
       : current?.pinHash === await pinHash(currentPin);
     if (!valid) throw new Error("PIN_CURRENT_INVALID");
     const salt = randomSalt();
-    await d1.prepare("UPDATE factory_users SET email = ?, mobile = ?, pin_hash = ?, pin_salt = ?, pin_iterations = ?, must_change_pin = 0 WHERE id = ?")
-      .bind(email, mobile, await strongPinHash(newPin, salt), salt, PIN_ITERATIONS, user.id).run();
+    await d1.prepare("UPDATE factory_users SET username = ?, email = ?, mobile = ?, pin_hash = ?, pin_salt = ?, pin_iterations = ?, must_change_pin = 0 WHERE id = ?")
+      .bind(username, email, mobile, await strongPinHash(newPin, salt), salt, PIN_ITERATIONS, user.id).run();
   } else {
-    await d1.prepare("UPDATE factory_users SET email = ?, mobile = ? WHERE id = ?").bind(email, mobile, user.id).run();
+    await d1.prepare("UPDATE factory_users SET username = ?, email = ?, mobile = ? WHERE id = ?").bind(username, email, mobile, user.id).run();
   }
-  return d1.prepare(`SELECT ${userFields} FROM factory_users WHERE id = ?`).bind(user.id).first<AuthUser>();
+  const updated = await d1.prepare(`SELECT ${userFields} FROM factory_users WHERE id = ?`).bind(user.id).first<AuthUser>();
+  if (username !== user.username.toLowerCase()) {
+    await writeAudit(user, { area: "access", action: "self_update_username", entityType: "user", entityId: user.id,
+      summary: "نام کاربری حساب تغییر کرد", before: { username: user.username }, after: { username } });
+  }
+  return updated;
 }
 
 function normalizedMobile(value: string) {

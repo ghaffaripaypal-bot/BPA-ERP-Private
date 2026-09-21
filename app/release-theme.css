@@ -33,6 +33,20 @@ body { font-size: 16px; line-height: 1.8; }
 .sidebar nav .nav-section-items > a.active > span { color: #155c57; background: #c5e9e2; }
 .sidebar nav .nav-section-items > a.active i { color: #155c57; background: #c5e9e2; }
 .sidebar nav .nav-section-items > a:focus-visible, .sidebar nav .nav-group-toggle:focus-visible { outline: 3px solid #f8d58c; outline-offset: -3px; }
+/* Desktop navigation needs a clear distinction before click as well as after it. */
+.sidebar nav .nav-section-items > a:hover:not(.active) { color: #fff; background: rgb(116 190 211 / 25%); border-color: rgb(190 235 245 / 42%); box-shadow: inset -3px 0 #f8d58c; }
+.sidebar nav .nav-section-items > a:hover:not(.active) > span { color: #fff; background: rgb(255 255 255 / 16%); }
+@media (min-width: 761px) {
+  .top-actions { position: absolute; left: 30px; }
+  .top-actions .user-card { order: -1; border-right: 0; border-left: 1px solid var(--line); padding-right: 0; padding-left: 16px; }
+  .sidebar-bottom { padding-top: 7px; }
+  .shift-card { padding: 6px 9px; gap: 2px; border-radius: 9px; }
+  .shift-card span, .shift-card small { font-size: 9px; line-height: 1.35; }
+  .shift-card b { font-size: 12px; line-height: 1.35; }
+  .shift-card i { height: 3px; margin-top: 3px; }
+  .logout { margin-top: 7px; min-height: 38px; padding: 7px 10px; }
+  .sidebar-version { margin: 6px 0 0; font-size: 9px; }
+}
 .purchase-attachment-link { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 9px 12px; border: 1px solid #a6cbd4; border-radius: 10px; background: #eef7f9; color: #14556b; text-decoration: none; max-width: 100%; }
 .purchase-attachment-link:hover { background: #dceff3; border-color: #277b91; }
 .purchase-attachment-link svg { flex: 0 0 20px; }
