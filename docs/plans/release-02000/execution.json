@@ -1,9 +1,9 @@
 {
-  "target": "0.21.11",
-  "branch": "codex/release-02111",
+  "target": "0.21.12",
+  "branch": "codex/release-02112",
   "updatedAt": "2026-09-21",
   "baseline": "17c76c041718086b162a7646e11d4219a2d24485",
-  "releasePolicy": "۰.۲۱.۱۱ منتشر شد: اصلاح فرم QC، نمونه/سالم، ساعت و نوبت، قطعه مستقل از موجودی، تفکیک ماژول و عملیات؛ ۲۵۹ آزمون، مرورگر محلی و تطبیق فایل اصلی موفق. نگاشت و تأیید QC، آزمون حساب QC و دامنه ایرادهای مونتاژ باز است. پذیرش رستمی/زمانی N11 و تکمیل مرخصی N12 همچنان باز است. جزئیات: docs/releases/0.21.11/publication.md.",
+  "releasePolicy": "۰.۲۱.۱۲ منتشر شد: ۹۵ قالب رسمی QC با ۴۱۹ معیار منطبق و ۵۲ مرجع باز؛ ۲۶۱ آزمون و تطبیق فایل اصلی موفق. ورودی‌های کریمی روی ۰.۲۱.۱۱ بررسی شد؛ پذیرش ثبت با قالب رسمی و دامنه ایرادهای مونتاژ باز است. N11/N12 و سایر موارد باز حفظ شدند. docs/releases/0.21.12/publication.md",
   "current": {
     "id": "D01",
     "task": "D01: بسته بازیابی، انتقال/کلین‌روم، خرید/انبارگردانی و اصلاح پیوست و اعلان در 0.20.2 منتشر شد. ادامه: دریافت بچ quality-releases و سایر تغییرهای مستقیم موجودی؛ سپس D11/D04/C04.",
@@ -985,25 +985,30 @@
         "N12"
       ],
       "detail": "۰.۲۱.۱۰ منتشر شد: جست‌وجو و مبلغ مالی، گزارش پرسنل، مبنای مصرف، انواع مرخصی و غیبت؛ ۲۵۵ آزمون و تطبیق فایل اصلی موفق. پذیرش تعاملی رستمی/زمانی N11 و تکمیل گردش مرخصی N12 باز است."
+    },
+    {
+      "date": "2026-09-21",
+      "ids": [
+        "H04",
+        "H05"
+      ],
+      "detail": "۰.۲۱.۱۲ منتشر شد: ۹۵ قالب رسمی QC با ۴۱۹ معیار منطبق و ۵۲ مرجع باز؛ ۲۶۱ آزمون و تطبیق فایل اصلی موفق. ورودی‌های کریمی روی ۰.۲۱.۱۱ بررسی شد؛ پذیرش ثبت با قالب رسمی و دامنه ایرادهای مونتاژ باز است. N11/N12 و سایر موارد باز حفظ شدند. docs/releases/0.21.12/publication.md"
     }
   ],
   "candidate": "0.20.2-rc.3",
   "production": {
     "environment": "production",
-    "version": "0.21.10",
-    "sourceCommit": "9676f81cff5ae7c92082f6bb41f7935fad2a2995",
-    "artifactSha256": "fab93a2a8e63ce3896addceb91c9f8d973ffc00b6d4c3aadf7edcb1b6b3c1a0d",
-    "workerVersionId": "b97147db-e39c-456c-b789-2ed154c01226",
+    "version": "0.21.12",
+    "sourceCommit": "e991416b4de757807535bf646041f2c7ce5e5792",
+    "artifactSha256": "95cc537cb96a269354badf999d10f0ef1f0ca3a188db7af3e99ff6d1ec21dffa",
+    "workerVersionId": "a900e330-8425-4113-ab71-997e447ec8bd",
     "url": "https://kavkanabadi.site/",
-    "deployedAt": "2026-09-20T16:27:59.968Z",
+    "deployedAt": "2026-09-21T05:30:31.268Z",
     "databaseId": "450ab97e-c0c1-4ecb-a6c6-be6a857af3cf",
-    "previousWorkerVersionId": "6a0a514e-68de-42bf-ad86-6c349db08148",
-    "migrations": [
-      "0057_payroll_leave_categories"
-    ],
+    "previousWorkerVersionId": "7fc2b6b9-40a5-4869-b1d7-456dfdb0887c",
+    "migrations": [],
     "schemaVersion": 57,
-    "databaseWrites": true,
-    "operationalTestRecordsCreated": false
+    "databaseWrites": "no schema migration; QC definitions managed separately through authorized UI; no operational test records"
   },
   "staging": {
     "environment": "staging",

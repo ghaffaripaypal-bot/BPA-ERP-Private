@@ -1,6 +1,6 @@
 {
   "asOf": "2026-09-21",
-  "purpose": "Review only; no production writes or approval",
+  "purpose": "Source mapping review with separately verified production execution; unresolved sources are not activated.",
   "summary": {
     "injection": {
       "total": 47,
@@ -3424,5 +3424,15 @@
       "status": "unmapped",
       "targets": []
     }
-  ]
+  ],
+  "execution": {
+    "verifiedAt": "2026-09-21",
+    "release": "0.21.12",
+    "officialTemplates": 95,
+    "activeCriteria": 419,
+    "remainingSources": 52,
+    "inspectionRecordsCreated": 0,
+    "duplicateMappings": 0,
+    "sourceMismatches": 0
+  }
 }

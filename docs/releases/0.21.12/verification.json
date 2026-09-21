@@ -1,0 +1,52 @@
+{
+  "stages": [
+    {
+      "stage": "final",
+      "source_type": "packaging",
+      "count": 10
+    },
+    {
+      "stage": "in_process",
+      "source_type": "production",
+      "count": 11
+    },
+    {
+      "stage": "incoming",
+      "source_type": "",
+      "count": 5
+    },
+    {
+      "stage": "incoming",
+      "source_type": "imported",
+      "count": 31
+    },
+    {
+      "stage": "injection",
+      "source_type": "injection",
+      "count": 38
+    }
+  ],
+  "inspectionCount": 1,
+  "templateCount": 219,
+  "permissions": [
+    {
+      "role_title": "مدیر تولید",
+      "can_view": 1,
+      "can_record": 0,
+      "can_edit": 1,
+      "can_approve": 1
+    },
+    {
+      "role_title": "مسئول QC",
+      "can_view": 1,
+      "can_record": 1,
+      "can_edit": 1,
+      "can_approve": 0
+    }
+  ],
+  "duplicateMappings": [],
+  "officialCount": 95,
+  "criterionCount": 419,
+  "sourceMismatches": [],
+  "approvedWithReference": 95
+}
