@@ -22,14 +22,17 @@ export function qcProductionChoices(products,modules){
 }
 const referenceCode=c=>String(c).toUpperCase().replace(/^STP-/,'').replace(/^HMC-/,'HPA-').replace(/^(BP[SD]-)0+(\d)/,'$1$2');
 export function qcReferences(sources,stage,part,product,moduleName=''){
- const options=sources.filter(s=>s.stage===stage&&(part?s.entityCode===part.code:product&&referenceCode(s.entityCode)===referenceCode(product.code)));
+ const options=sources.filter(s=>s.stage===stage&&!s.importIssues?.length&&(part?s.entityCode===part.code:product&&referenceCode(s.entityCode)===referenceCode(product.code)));
  if(stage!=='in_process')return options;
  const title=v=>normalizeModuleText(v).replace(/^ماژول\s*\d+\s*/,'').trim();
- return options.filter(s=>title(s.moduleLabel)===title(moduleName)&&title(moduleName));
+ // Explicit title equivalences verified against source station descriptions.
+ const aliases={'کنترل کیفی ربات پوشر':'QC پوشر','ربات سوزن و کنترل کیفی':'ربات سوزن','تست فایر':'QC فایر','پرچ نهایی و هولدر فک فلزی':'پرچ نهایی هولدر و فک فلزی'};
+ const canonical=v=>title(aliases[title(v)] || v);
+ return options.filter(s=>canonical(s.moduleLabel)===canonical(moduleName)&&title(moduleName));
 }
 export function qcPartChoices(catalog,templates,sources,stage){
  const target=stage==='imported'?'incoming':stage;
- const codes=new Set(sources.filter(s=>s.stage===stage).map(s=>s.entityCode));
+ const codes=new Set(sources.filter(s=>s.stage===stage&&!s.importIssues?.length).map(s=>s.entityCode));
  const ids=new Set(templates.filter(t=>t.stage===target&&(stage==='imported'?t.sourceType==='imported':t.sourceType!=='imported')).map(t=>t.catalogItemId));
  return catalog.filter(p=>stage==='incoming'||codes.has(p.code)||ids.has(p.id));
 }

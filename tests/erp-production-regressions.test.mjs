@@ -160,6 +160,7 @@ test('QC Excel import is a candidate; entity inspection persists independent vis
     const imported=await post(api,{action:'import-source-template',sourceKey:source.key,catalogItemId:'QC-C'});
     assert.equal(imported.status,201,await imported.clone().text());
     const templateId=(await imported.json()).entityId;
+    assert.equal((await post(api,{action:'import-source-template',sourceKey:source.key,catalogItemId:'QC-C'})).status,409,'same source must not create a competing template');
     const template=database.prepare('SELECT * FROM qc_templates WHERE id=?').get(templateId);
     assert.equal(template.governance_status,'Candidate');assert.equal(template.erp_ready,0);
     const criteria=database.prepare('SELECT id FROM qc_template_items WHERE template_id=?').all(templateId);

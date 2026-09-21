@@ -5,6 +5,8 @@
     "label": "اسلایدر استپلر",
     "entityCode": "ES013",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی استپلر/اقلام تزریقی/اسلایدر.xlsx",
@@ -68,6 +70,8 @@
     "label": "محافظ شفت بزرگ",
     "entityCode": "ES017",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی استپلر/اقلام تزریقی/محافظ شفت بزرگ.xlsx",
@@ -142,6 +146,8 @@
     "label": "محافظ شفت کوچک",
     "entityCode": "ES016",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی استپلر/اقلام تزریقی/محافظ شفت کوچک.xlsx",
@@ -213,9 +219,15 @@
   {
     "key": "f78d1827eace500b5fd5",
     "stage": "injection",
-    "label": "",
+    "label": "محافظ شفت کوچک",
     "entityCode": "",
     "moduleLabel": "",
+    "importIssues": [
+      "عنوان و کد قطعه از سربرگ یکتا قابل استخراج نیست",
+      "شیت حین تولید در بسته اقلام ورودی؛ مرحله و چیدمان باید بازبینی شود",
+      "کد قطعه در سربرگ مشخص نیست"
+    ],
+    "identitySourceCell": "",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی استپلر/اقلام تزریقی/محافظ شفت کوچک.xlsx",
@@ -273,6 +285,8 @@
     "label": "محافظ قفل",
     "entityCode": "ES024",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی استپلر/اقلام تزریقی/محافظ قفل.xlsx",
@@ -336,6 +350,8 @@
     "label": "پوشر راست",
     "entityCode": "ES011",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی استپلر/اقلام تزریقی/پوشر راست.xlsx",
@@ -399,6 +415,8 @@
     "label": "پوشر چپ",
     "entityCode": "ES012",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی استپلر/اقلام تزریقی/پوشر چپ.xlsx",
@@ -462,6 +480,8 @@
     "label": "کارتریج استپلر",
     "entityCode": "ES060",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی استپلر/اقلام تزریقی/کارتریج استپلر.xlsx",
@@ -525,6 +545,8 @@
     "label": "کلاهک قفل ایمنی",
     "entityCode": "ES025",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی استپلر/اقلام تزریقی/کلاهک قفل ایمنی.xlsx",
@@ -585,9 +607,11 @@
   {
     "key": "e604e3008f193e608429",
     "stage": "imported",
-    "label": "",
-    "entityCode": "",
+    "label": "اتصال رابط فک فلزی",
+    "entityCode": "ES022",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A3",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی استپلر/اقلام وارداتی/اتصال رابط فک فلزی.xlsx",
@@ -637,9 +661,11 @@
   {
     "key": "682f54092efbad412ad6",
     "stage": "imported",
-    "label": "",
-    "entityCode": "",
+    "label": "انویل",
+    "entityCode": "ES020",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A3",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی استپلر/اقلام وارداتی/انویل.xlsx",
@@ -700,9 +726,11 @@
   {
     "key": "ddbdce69a80244a788c5",
     "stage": "imported",
-    "label": "",
-    "entityCode": "",
+    "label": "اچ استپلر سایز بزرگ",
+    "entityCode": "ES001",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A3",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی استپلر/اقلام وارداتی/اچ سایز بزرگ.xlsx",
@@ -763,9 +791,11 @@
   {
     "key": "cab6a76ab190e0fc4ba5",
     "stage": "imported",
-    "label": "",
-    "entityCode": "",
+    "label": "اچ استپلر سایز کوچک",
+    "entityCode": "ES002",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A3",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی استپلر/اقلام وارداتی/اچ سایز کوچک.xlsx",
@@ -826,9 +856,11 @@
   {
     "key": "ea0dca9c35e9e8dba740",
     "stage": "imported",
-    "label": "",
-    "entityCode": "",
+    "label": "تیغ استپلر",
+    "entityCode": "ES015",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A3",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی استپلر/اقلام وارداتی/تیغ استپلر.xlsx",
@@ -878,9 +910,11 @@
   {
     "key": "9397233cb050170b71f4",
     "stage": "imported",
-    "label": "",
-    "entityCode": "",
+    "label": "رابط فک بزرگ",
+    "entityCode": "ES023",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A3",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی استپلر/اقلام وارداتی/رابط فک بزرگ.xlsx",
@@ -930,9 +964,11 @@
   {
     "key": "1f5d41b479f756c1ca74",
     "stage": "imported",
-    "label": "",
-    "entityCode": "",
+    "label": "رابط فک کوچک",
+    "entityCode": "ES003",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A3",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی استپلر/اقلام وارداتی/رابط فک کوچک.xlsx",
@@ -982,9 +1018,11 @@
   {
     "key": "8c21844754d78d4a9d71",
     "stage": "imported",
-    "label": "",
-    "entityCode": "",
+    "label": "شفت استپلر",
+    "entityCode": "ES014",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A3",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی استپلر/اقلام وارداتی/شفت استپلر.xlsx",
@@ -1034,9 +1072,11 @@
   {
     "key": "3b548f7a028d39368063",
     "stage": "imported",
-    "label": "",
-    "entityCode": "",
+    "label": "فنر کارتریج استپلر",
+    "entityCode": "ES004",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A3",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی استپلر/اقلام وارداتی/فنر کارتریج استپلر.xlsx",
@@ -1086,9 +1126,11 @@
   {
     "key": "0188cdb87130d2f31f86",
     "stage": "imported",
-    "label": "",
-    "entityCode": "",
+    "label": "قفل استپلر",
+    "entityCode": "ES008",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A3",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی استپلر/اقلام وارداتی/قفل استپلر.xlsx",
@@ -1138,9 +1180,11 @@
   {
     "key": "87180bf1116080e02b73",
     "stage": "imported",
-    "label": "",
-    "entityCode": "",
+    "label": "لوله استپلر",
+    "entityCode": "ES021",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A3",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی استپلر/اقلام وارداتی/لوله استپلر.xlsx",
@@ -1190,9 +1234,11 @@
   {
     "key": "3b1d511a120e6ec87fab",
     "stage": "imported",
-    "label": "",
-    "entityCode": "",
+    "label": "منگنه استپلر C سایز 3.5",
+    "entityCode": "ES006",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A3",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی استپلر/اقلام وارداتی/منگنه استپلر C سایز 3.5.xlsx",
@@ -1253,9 +1299,11 @@
   {
     "key": "cc4b63b7b27dd089cead",
     "stage": "imported",
-    "label": "",
-    "entityCode": "",
+    "label": "منگنه استپلر C سایز 3",
+    "entityCode": "ES005",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A3",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی استپلر/اقلام وارداتی/منگنه استپلر C سایز 3.xlsx",
@@ -1316,9 +1364,11 @@
   {
     "key": "aecd73fb933780aa1953",
     "stage": "imported",
-    "label": "",
-    "entityCode": "",
+    "label": "منگنه استپلر C سایز 4",
+    "entityCode": "ES007",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A3",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی استپلر/اقلام وارداتی/منگنه استپلر C سایز 4.xlsx",
@@ -1379,9 +1429,11 @@
   {
     "key": "a25cd530a0323d2715fd",
     "stage": "imported",
-    "label": "",
-    "entityCode": "",
+    "label": "هولدر کارتریج استپلر",
+    "entityCode": "ES009",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A3",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی استپلر/اقلام وارداتی/هولدر کارتریج استپلر.xlsx",
@@ -1431,9 +1483,11 @@
   {
     "key": "af4405ac46343e25b897",
     "stage": "imported",
-    "label": "",
-    "entityCode": "",
+    "label": "پرچ بغل",
+    "entityCode": "ES018",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A3",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی استپلر/اقلام وارداتی/پرچ بغل.xlsx",
@@ -1483,9 +1537,11 @@
   {
     "key": "ed592c9ce56644614a7a",
     "stage": "imported",
-    "label": "",
-    "entityCode": "",
+    "label": "پرچ وسط",
+    "entityCode": "ES019",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A3",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی استپلر/اقلام وارداتی/پرچ وسط.xlsx",
@@ -1535,9 +1591,11 @@
   {
     "key": "889e4efbf5b529bc5197",
     "stage": "incoming",
-    "label": "بلیستر کلیپس مدیوم کد محصول : EC010",
-    "entityCode": "شرح قطعه / مواد اولیه : بلیستر کلیپس مدیوم کد محصول : EC010",
+    "label": "بلیستر کلیپس مدیوم",
+    "entityCode": "EC010",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی بسته‌بندی/بلیستر کلیپس.xlsx",
@@ -1609,9 +1667,11 @@
   {
     "key": "fab7fe795a041c5a5970",
     "stage": "incoming",
-    "label": "تایوک استپلر کد محصول : ES029",
-    "entityCode": "شرح قطعه / مواد اولیه : تایوک استپلر کد محصول : ES029",
+    "label": "تایوک استپلر",
+    "entityCode": "ES029",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی بسته‌بندی/تایوک استپلر.xlsx",
@@ -1672,9 +1732,11 @@
   {
     "key": "529c8f24409b2d5407cc",
     "stage": "incoming",
-    "label": "تایوک هندل کارتریج استپلر کد محصول : EHL002",
-    "entityCode": "شرح قطعه / مواد اولیه : تایوک هندل کارتریج استپلر کد محصول : EHL002",
+    "label": "تایوک هندل کارتریج استپلر",
+    "entityCode": "EHL002",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی بسته‌بندی/تایوک هندل.xlsx",
@@ -1735,9 +1797,11 @@
   {
     "key": "04ecf876891486c970f0",
     "stage": "incoming",
-    "label": "گرید پیپر کلیپس کد محصول : EC015",
-    "entityCode": "شرح قطعه / مواد اولیه : گرید پیپر کلیپس کد محصول : EC015",
+    "label": "گرید پیپر کلیپس",
+    "entityCode": "EC015",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی بسته‌بندی/گرید پیپر کلیپس.xlsx",
@@ -1801,6 +1865,8 @@
     "label": "U سایز 10- 12",
     "entityCode": "ET017",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/U سایز 10.12.xlsx",
@@ -1875,6 +1941,8 @@
     "label": "U سایز 5",
     "entityCode": "ET016",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/U سایز 5.xlsx",
@@ -1949,6 +2017,10 @@
     "label": "آپرکپ سایز 10- 12",
     "entityCode": "ET015",
     "moduleLabel": "",
+    "importIssues": [
+      "کد مشترک در چند فایل مرجع؛ تطبیق عنوان و کد باید رفع شود"
+    ],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/آپرکپ سایز 10-12.xlsx",
@@ -2023,6 +2095,8 @@
     "label": "آپرکپ سایز 5",
     "entityCode": "ET014",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/آپرکپ سایز 5.xlsx",
@@ -2097,6 +2171,10 @@
     "label": "التراسونیک بالا سایز 10",
     "entityCode": "ET015",
     "moduleLabel": "",
+    "importIssues": [
+      "کد مشترک در چند فایل مرجع؛ تطبیق عنوان و کد باید رفع شود"
+    ],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/التراسونیک بالا سایز 10.xlsx",
@@ -2171,6 +2249,8 @@
     "label": "التراسونیک بالا سایز 12",
     "entityCode": "ET045",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/التراسونیک بالا سایز 12.xlsx",
@@ -2245,6 +2325,8 @@
     "label": "التراسونیک پایین سایز 10",
     "entityCode": "ET042",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/التراسونیک پایین سایز 10.xlsx",
@@ -2319,6 +2401,8 @@
     "label": "التراسونیک پایین سایز 12",
     "entityCode": "ET044",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/التراسونیک پایین سایز 12.xlsx",
@@ -2393,6 +2477,8 @@
     "label": "اچ سایز 5- 10 -12",
     "entityCode": "ET013",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/اچ سایز 5- 10 -12.xlsx",
@@ -2456,6 +2542,8 @@
     "label": "درب آپرکپ سایز 10- 12",
     "entityCode": "ET012",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/درب آپرکپ سایز 10 -12.xlsx",
@@ -2519,6 +2607,10 @@
     "label": "درب آپرکپ سایز 5",
     "entityCode": "ET027",
     "moduleLabel": "",
+    "importIssues": [
+      "کد مشترک در چند فایل مرجع؛ تطبیق عنوان و کد باید رفع شود"
+    ],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/درب آپرکپ سایز 5.xlsx",
@@ -2582,6 +2674,8 @@
     "label": "درب کانولا سایز 10 - 12",
     "entityCode": "ET029",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/درب کانولا سایز  10-12.xlsx",
@@ -2656,6 +2750,8 @@
     "label": "درب کانولا سایز 5",
     "entityCode": "ET028",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/درب کانولا سایز 5.xlsx",
@@ -2730,6 +2826,8 @@
     "label": "شیر سایز 5- 10 -12",
     "entityCode": "ET026",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/شیر سایز 5- 10 -12.xlsx",
@@ -2804,6 +2902,8 @@
     "label": "محافظ تیغ سایز 12",
     "entityCode": "ET010",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/محافظ تیغ سایز 12.xlsx",
@@ -2878,6 +2978,8 @@
     "label": "محافظ شفت تروکار سایز 10- 12",
     "entityCode": "ET007",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/محافظ شفت تروکار سایز 10- 12.xlsx",
@@ -2941,6 +3043,8 @@
     "label": "محافظ شفت تروکار سایز 5",
     "entityCode": "ET006",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/محافظ شفت تروکار سایز 5.xlsx",
@@ -3004,6 +3108,10 @@
     "label": "مغزی شیر سایز 5- 10 -12",
     "entityCode": "ET027",
     "moduleLabel": "",
+    "importIssues": [
+      "کد مشترک در چند فایل مرجع؛ تطبیق عنوان و کد باید رفع شود"
+    ],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/مغزی شیر سایز 5- 10 -12.xlsx",
@@ -3078,6 +3186,8 @@
     "label": "هولدر میانی سایز 10- 12",
     "entityCode": "ET039",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/هولدر میانی سایز 10- 12.xlsx",
@@ -3141,6 +3251,8 @@
     "label": "هولدر نهایی سایز 10- 12",
     "entityCode": "ET040",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/هولدر نهایی سایز 10- 12.xlsx",
@@ -3204,6 +3316,8 @@
     "label": "هولدر نگهدارنده سایز 10",
     "entityCode": "ET047",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/هولدر نگهدارنده سایز 10.xlsx",
@@ -3278,6 +3392,8 @@
     "label": "هولدر نگهدارنده سایز 12",
     "entityCode": "ET048",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/هولدر نگهدارنده سایز 12.xlsx",
@@ -3352,6 +3468,8 @@
     "label": "هولدر نگهدارنده سایز 5",
     "entityCode": "ET046",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/هولدر نگهدارنده سایز 5.xlsx",
@@ -3426,6 +3544,8 @@
     "label": "هولدر کف سایز 10- 12",
     "entityCode": "ET041",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/هولدر کف سایز 10- 12.xlsx",
@@ -3489,6 +3609,8 @@
     "label": "پین پلی‌کربنات تروکار",
     "entityCode": "ET053",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/پین پلی‌کربنات.xlsx",
@@ -3552,6 +3674,8 @@
     "label": "کانولا سایز 10",
     "entityCode": "ET024",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/کانولا سایز 10.xlsx",
@@ -3626,6 +3750,8 @@
     "label": "کانولا سایز 12",
     "entityCode": "ET025",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/کانولا سایز 12.xlsx",
@@ -3700,6 +3826,8 @@
     "label": "کانولا سایز 5",
     "entityCode": "ET023",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/کانولا سایز 5.xlsx",
@@ -3774,6 +3902,8 @@
     "label": "کلید قرمز سایز 5- 10 - 12",
     "entityCode": "ET021",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام تزریقی/کلید قرمز سایز 5.10.12.xlsx",
@@ -3837,6 +3967,8 @@
     "label": "تیغ تروکار سایز 10",
     "entityCode": "ET002",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام وارداتی/تیغ تروکار سایز 10.xlsx",
@@ -3900,6 +4032,8 @@
     "label": "تیغ تروکار سایز 12",
     "entityCode": "ET003",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام وارداتی/تیغ تروکار سایز 12.xlsx",
@@ -3963,6 +4097,8 @@
     "label": "تیغ تروکار سایز 5",
     "entityCode": "ET001",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام وارداتی/تیغ تروکار سایز 5.xlsx",
@@ -4026,6 +4162,8 @@
     "label": "سیلیکون 4 تیکه سایز 10- 12",
     "entityCode": "ET036",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام وارداتی/سیلیکون 4تکه سایز 10-12.xlsx",
@@ -4100,6 +4238,8 @@
     "label": "سیلیکون بزرگ سایز 5",
     "entityCode": "ET033",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام وارداتی/سیلیکون بزرگ سایز 5.xlsx",
@@ -4163,6 +4303,8 @@
     "label": "سیلیکون ساپورت",
     "entityCode": "ET037",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام وارداتی/سیلیکون ساپورت.xlsx",
@@ -4226,6 +4368,8 @@
     "label": "سیلیکون ناخنی سایز 10- 12",
     "entityCode": "ET035",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام وارداتی/سیلیکون ناخنی سایز 10- 12.xlsx",
@@ -4300,6 +4444,10 @@
     "label": "شفت سایز 5",
     "entityCode": "ET004",
     "moduleLabel": "",
+    "importIssues": [
+      "کد مشترک در چند فایل مرجع؛ تطبیق عنوان و کد باید رفع شود"
+    ],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام وارداتی/سیلیکون کف سایز 10- 12.xlsx",
@@ -4374,6 +4522,8 @@
     "label": "سیلیکون کوچک سایز 5",
     "entityCode": "ET032",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام وارداتی/سیلیکون کوچک سایز 5.xlsx",
@@ -4437,6 +4587,8 @@
     "label": "شفت سایز 10- 12",
     "entityCode": "ET005",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام وارداتی/شفت سایز 10- 12.xlsx",
@@ -4511,6 +4663,10 @@
     "label": "شفت سایز 5",
     "entityCode": "ET004",
     "moduleLabel": "",
+    "importIssues": [
+      "کد مشترک در چند فایل مرجع؛ تطبیق عنوان و کد باید رفع شود"
+    ],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام وارداتی/شفت سایز 5.xlsx",
@@ -4585,6 +4741,8 @@
     "label": "فنر وسط سایز 5- 10 -12",
     "entityCode": "ET020",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام وارداتی/فنر وسط سایز 5- 10 -12.xlsx",
@@ -4659,6 +4817,8 @@
     "label": "فنر پین سایز 5- 10 -12",
     "entityCode": "ET019",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام وارداتی/فنر پین سایز 5- 10 -12.xlsx",
@@ -4733,6 +4893,8 @@
     "label": "فنر کانولا سایز 10-12",
     "entityCode": "ET030",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام وارداتی/فنر کانولا سایز 10- 1.xlsx",
@@ -4796,6 +4958,8 @@
     "label": "فنر کلید سایز 5- 10- 12",
     "entityCode": "ET022",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام وارداتی/فنر کلید سایز 5- 10 -12.xlsx",
@@ -4870,6 +5034,8 @@
     "label": "پین تروکار سایز 5- 10 -12",
     "entityCode": "ET018",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی تروکار/اقلام وارداتی/پین تروکار سایز 5- 10 -12.xlsx",
@@ -4941,9 +5107,11 @@
   {
     "key": "2be33e93a960fe297d89",
     "stage": "incoming",
-    "label": "سیلیکون چهارتکه کد محصول : ET036",
-    "entityCode": "شرح قطعه / مواد اولیه : سیلیکون چهارتکه کد محصول : ET036",
+    "label": "سیلیکون چهارتکه",
+    "entityCode": "ET036",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی سیلیکون/سیلیکون چهارتکه.xlsx",
@@ -5004,9 +5172,11 @@
   {
     "key": "9c7772f8f592fe419865",
     "stage": "incoming",
-    "label": "سیلیکون یک‌تکه کد محصول : ET049",
-    "entityCode": "شرح قطعه / مواد اولیه : سیلیکون یک‌تکه کد محصول : ET049",
+    "label": "سیلیکون یک‌تکه",
+    "entityCode": "ET049",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی سیلیکون/سیلیکون یک تکه.xlsx",
@@ -5070,6 +5240,8 @@
     "label": "کارتریج کلیپس L",
     "entityCode": "EC005",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی هموکلیپس/اقلام تزریقی/کارتریج کلیپس L.xlsx",
@@ -5144,6 +5316,8 @@
     "label": "کارتریج کلیپس M",
     "entityCode": "EC004",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی هموکلیپس/اقلام تزریقی/کارتریج کلیپس M.xlsx",
@@ -5218,6 +5392,8 @@
     "label": "کارتریج کلیپس XL",
     "entityCode": "EC006",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی هموکلیپس/اقلام تزریقی/کارتریج کلیپس XL.xlsx",
@@ -5292,6 +5468,8 @@
     "label": "کاور کلیپس L",
     "entityCode": "EC008",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی هموکلیپس/اقلام تزریقی/کاور کلیپس L.xlsx",
@@ -5366,6 +5544,8 @@
     "label": "کاور کلیپس M",
     "entityCode": "EC007",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی هموکلیپس/اقلام تزریقی/کاور کلیپس M.xlsx",
@@ -5440,6 +5620,8 @@
     "label": "کاور کلیپس XL",
     "entityCode": "EC009",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی هموکلیپس/اقلام تزریقی/کاور کلیپس XL.xlsx",
@@ -5514,6 +5696,8 @@
     "label": "کلیپس سایز L",
     "entityCode": "EC002",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی هموکلیپس/اقلام تزریقی/کلیپس سایز L.xlsx",
@@ -5577,6 +5761,8 @@
     "label": "کلیپس سایز M",
     "entityCode": "EC001",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی هموکلیپس/اقلام تزریقی/کلیپس سایز M.xlsx",
@@ -5640,6 +5826,8 @@
     "label": "کلیپس سایز XL",
     "entityCode": "EC003",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "A2",
     "source": {
       "archive": "اقلام ورودی.zip",
       "file": "اقلام ورودی هموکلیپس/اقلام تزریقی/کلیپس سایز XL.xlsx",
@@ -5703,6 +5891,8 @@
     "label": "کنترل کیفی حین تولید استپلر- ویرایش 05.02.21",
     "entityCode": "60P",
     "moduleLabel": "ماژول 1 ربات پوشر",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "حین تولید استپلر.zip",
       "file": "استپلر/کنترل کیفی حین تولید استپلر- ویرایش 05.02.21.xlsx",
@@ -5746,6 +5936,8 @@
     "label": "کنترل کیفی حین تولید استپلر- ویرایش 05.02.21",
     "entityCode": "60P",
     "moduleLabel": "ماژول 2 کنترل‌کیفی ربات پوشر",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "حین تولید استپلر.zip",
       "file": "استپلر/کنترل کیفی حین تولید استپلر- ویرایش 05.02.21.xlsx",
@@ -5789,6 +5981,8 @@
     "label": "کنترل کیفی حین تولید استپلر- ویرایش 05.02.21",
     "entityCode": "60P",
     "moduleLabel": "ماژول 3 ربات سوزن و کنترل کیفی",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "حین تولید استپلر.zip",
       "file": "استپلر/کنترل کیفی حین تولید استپلر- ویرایش 05.02.21.xlsx",
@@ -5854,6 +6048,8 @@
     "label": "کنترل کیفی حین تولید استپلر- ویرایش 05.02.21",
     "entityCode": "60P",
     "moduleLabel": "ماژول 4 مونتاژ هولدر فلزی",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "حین تولید استپلر.zip",
       "file": "استپلر/کنترل کیفی حین تولید استپلر- ویرایش 05.02.21.xlsx",
@@ -5912,6 +6108,8 @@
     "label": "کنترل کیفی حین تولید استپلر- ویرایش 05.02.21",
     "entityCode": "60P",
     "moduleLabel": "ماژول 5 کنترل کیفی نهایی سوزن",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "حین تولید استپلر.zip",
       "file": "استپلر/کنترل کیفی حین تولید استپلر- ویرایش 05.02.21.xlsx",
@@ -5958,6 +6156,8 @@
     "label": "کنترل کیفی حین تولید استپلر- ویرایش 05.02.21",
     "entityCode": "60P",
     "moduleLabel": "ماژول 6 پیش‌تولید انویل",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "حین تولید استپلر.zip",
       "file": "استپلر/کنترل کیفی حین تولید استپلر- ویرایش 05.02.21.xlsx",
@@ -6008,6 +6208,8 @@
     "label": "کنترل کیفی حین تولید استپلر- ویرایش 05.02.21",
     "entityCode": "60P",
     "moduleLabel": "ماژول 7 پیش‌تولید رابط بزرگ",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "حین تولید استپلر.zip",
       "file": "استپلر/کنترل کیفی حین تولید استپلر- ویرایش 05.02.21.xlsx",
@@ -6058,6 +6260,8 @@
     "label": "کنترل کیفی حین تولید استپلر- ویرایش 05.02.21",
     "entityCode": "60P",
     "moduleLabel": "ماژول 8 پیش‌تولید اچ",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "حین تولید استپلر.zip",
       "file": "استپلر/کنترل کیفی حین تولید استپلر- ویرایش 05.02.21.xlsx",
@@ -6097,6 +6301,8 @@
     "label": "کنترل کیفی حین تولید استپلر- ویرایش 05.02.21",
     "entityCode": "60P",
     "moduleLabel": "ماژول 9 پیش‌تولید تیغ",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "حین تولید استپلر.zip",
       "file": "استپلر/کنترل کیفی حین تولید استپلر- ویرایش 05.02.21.xlsx",
@@ -6147,6 +6353,8 @@
     "label": "کنترل کیفی حین تولید استپلر- ویرایش 05.02.21",
     "entityCode": "60P",
     "moduleLabel": "ماژول 10 مونتاژ فک فلزی",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "حین تولید استپلر.zip",
       "file": "استپلر/کنترل کیفی حین تولید استپلر- ویرایش 05.02.21.xlsx",
@@ -6232,6 +6440,8 @@
     "label": "کنترل کیفی حین تولید استپلر- ویرایش 05.02.21",
     "entityCode": "60P",
     "moduleLabel": "ماژول 11 پرچ بغل",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "حین تولید استپلر.zip",
       "file": "استپلر/کنترل کیفی حین تولید استپلر- ویرایش 05.02.21.xlsx",
@@ -6271,6 +6481,8 @@
     "label": "کنترل کیفی حین تولید استپلر- ویرایش 05.02.21",
     "entityCode": "60P",
     "moduleLabel": "ماژول 12 تست فایر",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "حین تولید استپلر.zip",
       "file": "استپلر/کنترل کیفی حین تولید استپلر- ویرایش 05.02.21.xlsx",
@@ -6312,6 +6524,8 @@
     "label": "کنترل کیفی حین تولید استپلر- ویرایش 05.02.21",
     "entityCode": "60P",
     "moduleLabel": "ماژول 13 چاپ لیزر ردیابی",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "حین تولید استپلر.zip",
       "file": "استپلر/کنترل کیفی حین تولید استپلر- ویرایش 05.02.21.xlsx",
@@ -6342,6 +6556,8 @@
     "label": "کنترل کیفی حین تولید استپلر- ویرایش 05.02.21",
     "entityCode": "60P",
     "moduleLabel": "ماژول 14 بازکردن قفل و پرس لوله",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "حین تولید استپلر.zip",
       "file": "استپلر/کنترل کیفی حین تولید استپلر- ویرایش 05.02.21.xlsx",
@@ -6388,6 +6604,8 @@
     "label": "کنترل کیفی حین تولید استپلر- ویرایش 05.02.21",
     "entityCode": "60P",
     "moduleLabel": "ماژول 15 کنترل کیفی نهایی قفل",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "حین تولید استپلر.zip",
       "file": "استپلر/کنترل کیفی حین تولید استپلر- ویرایش 05.02.21.xlsx",
@@ -6440,6 +6658,8 @@
     "label": "کنترل کیفی حین تولید استپلر- ویرایش 05.02.21",
     "entityCode": "60P",
     "moduleLabel": "ماژول 16 پرچ نهایی و هولدر فک فلزی",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "حین تولید استپلر.zip",
       "file": "استپلر/کنترل کیفی حین تولید استپلر- ویرایش 05.02.21.xlsx",
@@ -6486,6 +6706,8 @@
     "label": "کنترل کیفی حین تولید استپلر- ویرایش 05.02.21",
     "entityCode": "60P",
     "moduleLabel": "ماژول 17 کنترل کیفی نهایی",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "حین تولید استپلر.zip",
       "file": "استپلر/کنترل کیفی حین تولید استپلر- ویرایش 05.02.21.xlsx",
@@ -6516,6 +6738,8 @@
     "label": "کنترل کیفی حین تولید استپلر- ویرایش 05.02.21",
     "entityCode": "60P",
     "moduleLabel": "ماژول 18 بسته‌بندی اولیه",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "حین تولید استپلر.zip",
       "file": "استپلر/کنترل کیفی حین تولید استپلر- ویرایش 05.02.21.xlsx",
@@ -6600,6 +6824,8 @@
     "label": "کنترل کیفی حین تولید هموکلیپس ایکس لارج-ویرایش 05.02.22",
     "entityCode": "HPA-XL",
     "moduleLabel": "ماژول 1",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "حین تولید کلیپس.zip",
       "file": "هموکلیپس/کنترل کیفی حین تولید هموکلیپس ایکس لارج-ویرایش 05.02.22.xlsx",
@@ -6687,6 +6913,8 @@
     "label": "کنترل کیفی حین تولید هموکلیپس ایکس لارج-ویرایش 05.02.22",
     "entityCode": "HPA-XL",
     "moduleLabel": "ماژول 2 بسته‌بندی اولیه",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "حین تولید کلیپس.zip",
       "file": "هموکلیپس/کنترل کیفی حین تولید هموکلیپس ایکس لارج-ویرایش 05.02.22.xlsx",
@@ -6756,6 +6984,8 @@
     "label": "کنترل کیفی حین تولید هموکلیپس لارج- ویرایش 05.02.22",
     "entityCode": "HPA-L",
     "moduleLabel": "ماژول 1",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "حین تولید کلیپس.zip",
       "file": "هموکلیپس/کنترل کیفی حین تولید هموکلیپس لارج- ویرایش 05.02.22.xlsx",
@@ -6843,6 +7073,8 @@
     "label": "کنترل کیفی حین تولید هموکلیپس لارج- ویرایش 05.02.22",
     "entityCode": "HPA-L",
     "moduleLabel": "ماژول 2 بسته‌بندی اولیه",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "حین تولید کلیپس.zip",
       "file": "هموکلیپس/کنترل کیفی حین تولید هموکلیپس لارج- ویرایش 05.02.22.xlsx",
@@ -6912,6 +7144,8 @@
     "label": "کنترل کیفی حین تولید هموکلیپس مدیوم-ویرایش 05.02.22",
     "entityCode": "HPA-M",
     "moduleLabel": "ماژول 1",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "حین تولید کلیپس.zip",
       "file": "هموکلیپس/کنترل کیفی حین تولید هموکلیپس مدیوم-ویرایش 05.02.22.xlsx",
@@ -6999,6 +7233,8 @@
     "label": "کنترل کیفی حین تولید هموکلیپس مدیوم-ویرایش 05.02.22",
     "entityCode": "HPA-M",
     "moduleLabel": "ماژول 2 بسته‌بندی اولیه",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "حین تولید کلیپس.zip",
       "file": "هموکلیپس/کنترل کیفی حین تولید هموکلیپس مدیوم-ویرایش 05.02.22.xlsx",
@@ -7068,6 +7304,8 @@
     "label": "کنترل کیفی نهایی کلیپس ایکس لارج -ویرایش 05.02.22",
     "entityCode": "HPA-XL",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "E4",
     "source": {
       "archive": "محصول نهایی.zip",
       "file": "هموکلیپس/کنترل کیفی نهایی کلیپس ایکس لارج -ویرایش 05.02.22.xlsx",
@@ -7186,6 +7424,8 @@
     "label": "کنترل کیفی نهایی کلیپس لارج ویرایش 05.02.22",
     "entityCode": "HPA-L",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "E4",
     "source": {
       "archive": "محصول نهایی.zip",
       "file": "هموکلیپس/کنترل کیفی نهایی کلیپس لارج ویرایش 05.02.22.xlsx",
@@ -7304,6 +7544,8 @@
     "label": "کنترل کیفی نهایی کلیپس مدیوم ویرایش 05.02.22",
     "entityCode": "HPA-M",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "E4",
     "source": {
       "archive": "محصول نهایی.zip",
       "file": "هموکلیپس/کنترل کیفی نهایی کلیپس مدیوم ویرایش 05.02.22.xlsx",
@@ -7422,6 +7664,8 @@
     "label": "کنترل کیفی نهایی استپلر- ویرایش 05.02.22",
     "entityCode": "60P",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "E4",
     "source": {
       "archive": "محصول نهایی.zip",
       "file": "استپلر/کنترل کیفی نهایی استپلر- ویرایش 05.02.22.xlsx",
@@ -7529,6 +7773,8 @@
     "label": "کنترل کیفی نهایی تروکار 10 سینگل- ویرایش 05.02.22",
     "entityCode": "BPS-10",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "E4",
     "source": {
       "archive": "محصول نهایی.zip",
       "file": "تروکار/کنترل کیفی نهایی تروکار 10 سینگل- ویرایش 05.02.22.xlsx",
@@ -7636,6 +7882,8 @@
     "label": "کنترل کیفی نهایی تروکار 10دوقلو-ویرایش 05.02.22",
     "entityCode": "BPD-10",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "E4",
     "source": {
       "archive": "محصول نهایی.zip",
       "file": "تروکار/کنترل کیفی نهایی تروکار 10دوقلو-ویرایش 05.02.22.xlsx",
@@ -7743,6 +7991,8 @@
     "label": "کنترل کیفی نهایی تروکار 12دوقلو-ویرایش 05.02.22",
     "entityCode": "BPD-12",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "E4",
     "source": {
       "archive": "محصول نهایی.zip",
       "file": "تروکار/کنترل کیفی نهایی تروکار 12دوقلو-ویرایش 05.02.22.xlsx",
@@ -7850,6 +8100,8 @@
     "label": "کنترل کیفی نهایی تروکار 12سینگل- ویرایش 05.02.22",
     "entityCode": "BPS-12",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "E4",
     "source": {
       "archive": "محصول نهایی.zip",
       "file": "تروکار/کنترل کیفی نهایی تروکار 12سینگل- ویرایش 05.02.22.xlsx",
@@ -7957,6 +8209,8 @@
     "label": "کنترل کیفی نهایی تروکار 5 دوقلو-ویرایش 05.02.22",
     "entityCode": "BPD-05",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "E4",
     "source": {
       "archive": "محصول نهایی.zip",
       "file": "تروکار/کنترل کیفی نهایی تروکار 5 دوقلو-ویرایش 05.02.22.xlsx",
@@ -8064,6 +8318,8 @@
     "label": "کنترل کیفی نهایی تروکار 5 سینگل- ویرایش 05.02.22",
     "entityCode": "BPS-05",
     "moduleLabel": "",
+    "importIssues": [],
+    "identitySourceCell": "E4",
     "source": {
       "archive": "محصول نهایی.zip",
       "file": "تروکار/کنترل کیفی نهایی تروکار 5 سینگل- ویرایش 05.02.22.xlsx",
@@ -8171,6 +8427,8 @@
     "label": "کنترل کیفی حین تولید تروکار سایز 10- ویرایش 05.02.21",
     "entityCode": "BP(S/D)-10",
     "moduleLabel": "ماژول 1 سایز 10",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "تروکار.zip",
       "file": "تروکار/کنترل کیفی حین تولید تروکار سایز 10- ویرایش 05.02.21.xlsx",
@@ -8270,6 +8528,8 @@
     "label": "کنترل کیفی حین تولید تروکار سایز 10- ویرایش 05.02.21",
     "entityCode": "BP(S/D)-10",
     "moduleLabel": "ماژول 2 سایز 10",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "تروکار.zip",
       "file": "تروکار/کنترل کیفی حین تولید تروکار سایز 10- ویرایش 05.02.21.xlsx",
@@ -8358,6 +8618,8 @@
     "label": "کنترل کیفی حین تولید تروکار سایز 10- ویرایش 05.02.21",
     "entityCode": "BP(S/D)-10",
     "moduleLabel": "ماژول 3 سایز 10",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "تروکار.zip",
       "file": "تروکار/کنترل کیفی حین تولید تروکار سایز 10- ویرایش 05.02.21.xlsx",
@@ -8397,6 +8659,8 @@
     "label": "کنترل کیفی حین تولید تروکار سایز 10- ویرایش 05.02.21",
     "entityCode": "BP(S/D)-10",
     "moduleLabel": "ماژول 4 سایز 10",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "تروکار.zip",
       "file": "تروکار/کنترل کیفی حین تولید تروکار سایز 10- ویرایش 05.02.21.xlsx",
@@ -8436,6 +8700,8 @@
     "label": "کنترل کیفی حین تولید تروکار سایز 10- ویرایش 05.02.21",
     "entityCode": "BP(S/D)-10",
     "moduleLabel": "ماژول 5 سایز 10",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "تروکار.zip",
       "file": "تروکار/کنترل کیفی حین تولید تروکار سایز 10- ویرایش 05.02.21.xlsx",
@@ -8475,6 +8741,8 @@
     "label": "کنترل کیفی حین تولید تروکار سایز 10- ویرایش 05.02.21",
     "entityCode": "BP(S/D)-10",
     "moduleLabel": "ماژول 6 سایز 10",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "تروکار.zip",
       "file": "تروکار/کنترل کیفی حین تولید تروکار سایز 10- ویرایش 05.02.21.xlsx",
@@ -8540,6 +8808,8 @@
     "label": "کنترل کیفی حین تولید تروکار سایز 10- ویرایش 05.02.21",
     "entityCode": "BP(S/D)-10",
     "moduleLabel": "ماژول 7 سایز 10",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "تروکار.zip",
       "file": "تروکار/کنترل کیفی حین تولید تروکار سایز 10- ویرایش 05.02.21.xlsx",
@@ -8614,6 +8884,8 @@
     "label": "کنترل کیفی حین تولید تروکار سایز 10- ویرایش 05.02.21",
     "entityCode": "BP(S/D)-10",
     "moduleLabel": "ماژول 8 سایز 10",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "تروکار.zip",
       "file": "تروکار/کنترل کیفی حین تولید تروکار سایز 10- ویرایش 05.02.21.xlsx",
@@ -8683,6 +8955,8 @@
     "label": "کنترل کیفی حین تولید تروکار سایز 10- ویرایش 05.02.21",
     "entityCode": "BP(S/D)-10",
     "moduleLabel": "ماژول 9 سایز 10",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "تروکار.zip",
       "file": "تروکار/کنترل کیفی حین تولید تروکار سایز 10- ویرایش 05.02.21.xlsx",
@@ -8713,6 +8987,8 @@
     "label": "کنترل کیفی حین تولید تروکار سایز 10- ویرایش 05.02.21",
     "entityCode": "BP(S/D)-10",
     "moduleLabel": "ماژول 10 سایز 10",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "تروکار.zip",
       "file": "تروکار/کنترل کیفی حین تولید تروکار سایز 10- ویرایش 05.02.21.xlsx",
@@ -8743,6 +9019,8 @@
     "label": "کنترل کیفی حین تولید تروکار سایز 12- ویرایش 05.02.21",
     "entityCode": "BP(S/D)-12",
     "moduleLabel": "ماژول 1 سایز 12",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "تروکار.zip",
       "file": "تروکار/کنترل کیفی حین تولید تروکار سایز 12- ویرایش 05.02.21.xlsx",
@@ -8842,6 +9120,8 @@
     "label": "کنترل کیفی حین تولید تروکار سایز 12- ویرایش 05.02.21",
     "entityCode": "BP(S/D)-12",
     "moduleLabel": "ماژول 2 سایز 12",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "تروکار.zip",
       "file": "تروکار/کنترل کیفی حین تولید تروکار سایز 12- ویرایش 05.02.21.xlsx",
@@ -8930,6 +9210,8 @@
     "label": "کنترل کیفی حین تولید تروکار سایز 12- ویرایش 05.02.21",
     "entityCode": "BP(S/D)-12",
     "moduleLabel": "ماژول 3 سایز 12",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "تروکار.zip",
       "file": "تروکار/کنترل کیفی حین تولید تروکار سایز 12- ویرایش 05.02.21.xlsx",
@@ -8969,6 +9251,8 @@
     "label": "کنترل کیفی حین تولید تروکار سایز 12- ویرایش 05.02.21",
     "entityCode": "BP(S/D)-12",
     "moduleLabel": "ماژول 4 سایز 12",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "تروکار.zip",
       "file": "تروکار/کنترل کیفی حین تولید تروکار سایز 12- ویرایش 05.02.21.xlsx",
@@ -9008,6 +9292,8 @@
     "label": "کنترل کیفی حین تولید تروکار سایز 12- ویرایش 05.02.21",
     "entityCode": "BP(S/D)-12",
     "moduleLabel": "ماژول 5 سایز 12",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "تروکار.zip",
       "file": "تروکار/کنترل کیفی حین تولید تروکار سایز 12- ویرایش 05.02.21.xlsx",
@@ -9047,6 +9333,8 @@
     "label": "کنترل کیفی حین تولید تروکار سایز 12- ویرایش 05.02.21",
     "entityCode": "BP(S/D)-12",
     "moduleLabel": "ماژول 6 سایز 12",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "تروکار.zip",
       "file": "تروکار/کنترل کیفی حین تولید تروکار سایز 12- ویرایش 05.02.21.xlsx",
@@ -9112,6 +9400,8 @@
     "label": "کنترل کیفی حین تولید تروکار سایز 12- ویرایش 05.02.21",
     "entityCode": "BP(S/D)-12",
     "moduleLabel": "ماژول 7 سایز 12",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "تروکار.zip",
       "file": "تروکار/کنترل کیفی حین تولید تروکار سایز 12- ویرایش 05.02.21.xlsx",
@@ -9186,6 +9476,8 @@
     "label": "کنترل کیفی حین تولید تروکار سایز 12- ویرایش 05.02.21",
     "entityCode": "BP(S/D)-12",
     "moduleLabel": "ماژول 8 سایز 12",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "تروکار.zip",
       "file": "تروکار/کنترل کیفی حین تولید تروکار سایز 12- ویرایش 05.02.21.xlsx",
@@ -9255,6 +9547,8 @@
     "label": "کنترل کیفی حین تولید تروکار سایز 12- ویرایش 05.02.21",
     "entityCode": "BP(S/D)-12",
     "moduleLabel": "ماژول 9 سایز 12",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "تروکار.zip",
       "file": "تروکار/کنترل کیفی حین تولید تروکار سایز 12- ویرایش 05.02.21.xlsx",
@@ -9285,6 +9579,8 @@
     "label": "کنترل کیفی حین تولید تروکار سایز 12- ویرایش 05.02.21",
     "entityCode": "BP(S/D)-12",
     "moduleLabel": "ماژول 10 سایز 12",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "تروکار.zip",
       "file": "تروکار/کنترل کیفی حین تولید تروکار سایز 12- ویرایش 05.02.21.xlsx",
@@ -9315,6 +9611,8 @@
     "label": "کنترل کیفی حین تولید تروکار سایز 5- ویرایش 05.02.21",
     "entityCode": "BP(S/D)-05",
     "moduleLabel": "ماژول 1 سایز 5",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "تروکار.zip",
       "file": "تروکار/کنترل کیفی حین تولید تروکار سایز 5- ویرایش 05.02.21.xlsx",
@@ -9414,6 +9712,8 @@
     "label": "کنترل کیفی حین تولید تروکار سایز 5- ویرایش 05.02.21",
     "entityCode": "BP(S/D)-05",
     "moduleLabel": "ماژول 2 سایز 5",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "تروکار.zip",
       "file": "تروکار/کنترل کیفی حین تولید تروکار سایز 5- ویرایش 05.02.21.xlsx",
@@ -9502,6 +9802,8 @@
     "label": "کنترل کیفی حین تولید تروکار سایز 5- ویرایش 05.02.21",
     "entityCode": "BP(S/D)-05",
     "moduleLabel": "ماژول 3 سایز 5",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "تروکار.zip",
       "file": "تروکار/کنترل کیفی حین تولید تروکار سایز 5- ویرایش 05.02.21.xlsx",
@@ -9541,6 +9843,8 @@
     "label": "کنترل کیفی حین تولید تروکار سایز 5- ویرایش 05.02.21",
     "entityCode": "BP(S/D)-05",
     "moduleLabel": "ماژول 4 سایز 5",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "تروکار.zip",
       "file": "تروکار/کنترل کیفی حین تولید تروکار سایز 5- ویرایش 05.02.21.xlsx",
@@ -9580,6 +9884,8 @@
     "label": "کنترل کیفی حین تولید تروکار سایز 5- ویرایش 05.02.21",
     "entityCode": "BP(S/D)-05",
     "moduleLabel": "ماژول 5 سایز 5",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "تروکار.zip",
       "file": "تروکار/کنترل کیفی حین تولید تروکار سایز 5- ویرایش 05.02.21.xlsx",
@@ -9634,6 +9940,8 @@
     "label": "کنترل کیفی حین تولید تروکار سایز 5- ویرایش 05.02.21",
     "entityCode": "BP(S/D)-05",
     "moduleLabel": "ماژول 6 سایز 5",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "تروکار.zip",
       "file": "تروکار/کنترل کیفی حین تولید تروکار سایز 5- ویرایش 05.02.21.xlsx",
@@ -9664,6 +9972,8 @@
     "label": "کنترل کیفی حین تولید تروکار سایز 5- ویرایش 05.02.21",
     "entityCode": "BP(S/D)-05",
     "moduleLabel": "ماژول 7 سایز 5",
+    "importIssues": [],
+    "identitySourceCell": "H4",
     "source": {
       "archive": "تروکار.zip",
       "file": "تروکار/کنترل کیفی حین تولید تروکار سایز 5- ویرایش 05.02.21.xlsx",

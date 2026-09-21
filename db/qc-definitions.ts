@@ -59,6 +59,7 @@ export async function handleQcDefinition(d1: D1Database, user: User, payload: Ro
   if (action === "import-source-template") {
     const source = sourceTemplates.find(row => row.key === value(payload,"sourceKey"));
     if (!source) throw new QcDefinitionError("فرم مرجع پیدا نشد.");
+    if (source.importIssues?.length) throw new QcDefinitionError(source.importIssues.join("؛ "));
     const partStage = ["incoming","imported","injection"].includes(source.stage);
     const selected = !partStage ? await product(value(payload,"productId")) : null;
     const catalog = partStage ? await d1.prepare("SELECT id,code,name FROM inventory_catalog WHERE id=? AND is_active=1")
@@ -69,6 +70,10 @@ export async function handleQcDefinition(d1: D1Database, user: User, payload: Ro
       const matchedModule = (await qcLookups(d1)).modules.some((row:{productId:string;moduleName:string})=>row.productId===selected!.id && row.moduleName===moduleName);
       if (!matchedModule) throw new QcDefinitionError("ماژول را از ماژول‌های موجود همین محصول انتخاب کنید؛ شماره اکسل به‌تنهایی نگاشت نیست.");
     }
+    const duplicate = await d1.prepare(`SELECT id FROM qc_templates WHERE is_active=1 AND catalog_item_id=? AND product_id=? AND module_pattern=?
+      AND json_extract(layout_json,'$.source.sha256')=? AND json_extract(layout_json,'$.source.sheet')=?`)
+      .bind(catalog?.id || '',selected?.id || '',moduleName,source.source.sha256,source.source.sheet).first();
+    if (duplicate) throw new QcDefinitionError("این مرجع برای همین قطعه یا محصول قبلاً وارد شده است؛ قالب موجود را بررسی کنید.",409);
     entityId = `QCT-${crypto.randomUUID()}`;
     const reference = `${source.source.archive} / ${source.source.file} / ${source.source.sheet} / SHA256 ${source.source.sha256}`;
     statements.push(d1.prepare(`INSERT INTO qc_templates (id,name,stage,product_pattern,module_pattern,source_type,product_id,product_family,catalog_item_id,layout_json,governance_status,erp_ready,created_by_user_id,created_by_name)

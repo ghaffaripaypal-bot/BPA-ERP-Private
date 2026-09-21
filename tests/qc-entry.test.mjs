@@ -30,3 +30,12 @@ test('QC part selector works without inventory and isolates inspection stages',(
  assert.deepEqual(qcPartChoices(catalog,[],sources,'imported').map(r=>r.id),['A']);
  assert.deepEqual(qcPartChoices(catalog,[{stage:'incoming',sourceType:'imported',catalogItemId:'C'}],sources,'imported').map(r=>r.id),['A','C']);
 });
+
+test('source issues cannot populate reference preview or part selector and named QC stations map explicitly',()=>{
+ const blocked={stage:'injection',entityCode:'C1',importIssues:['conflicting source code']};
+ assert.deepEqual(qcReferences([blocked],'injection',{code:'C1'}),[]);
+ assert.deepEqual(qcPartChoices([{id:'C',code:'C1'}],[],[blocked],'injection'),[]);
+ const pusher={stage:'in_process',entityCode:'60P',moduleLabel:'ماژول 2 کنترل‌کیفی ربات پوشر'};
+ assert.equal(qcReferences([pusher],'in_process',null,{code:'STP-60P'},'QC پوشر').length,1);
+ assert.equal(qcReferences([pusher],'in_process',null,{code:'STP-60P'},'ربات پوشر').length,0);
+});

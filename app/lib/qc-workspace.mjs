@@ -64,7 +64,7 @@ export function validateQcScrap(fields, rows, parts) {
     const row = rows[index];
     const part = parts.find(p => p.catalogItemId === row.catalogItemId);
     const quantity = Number(row.quantity);
-    if (row.label !== field.label || !part || !Number.isSafeInteger(quantity) || quantity < 0) throw new Error(`قطعه مرتبط و تعداد صحیح ضایعات «${field.label}» را مشخص کنید.`);
-    return { label:field.label, catalogItemId:part.catalogItemId, partName:part.name, quantity };
+    if (row.label !== field.label || !Number.isSafeInteger(quantity) || quantity < 0 || (!part && (quantity>0 || Boolean(row.catalogItemId)))) throw new Error(`قطعه مرتبط و تعداد صحیح ضایعات «${field.label}» را مشخص کنید.`);
+    return { label:field.label, catalogItemId:part?.catalogItemId || '', partName:part?.name || '', quantity };
   });
 }

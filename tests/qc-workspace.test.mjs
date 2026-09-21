@@ -33,6 +33,8 @@ test('scrap uses linked BOM catalog identity and never fabricates percentages',(
   const fields=[{label:'ضایعات شفت'}],parts=[{catalogItemId:'C',name:'شفت',quantity:2}];
   const result=validateQcScrap(fields,[{label:'ضایعات شفت',catalogItemId:'C',quantity:3}],parts);
   assert.equal(result[0].quantity,3);assert.equal('percentage' in result[0],false);
+  assert.equal(validateQcScrap(fields,[{label:'ضایعات شفت',catalogItemId:'',quantity:0}],[])[0].quantity,0);
+  assert.throws(()=>validateQcScrap(fields,[{label:'ضایعات شفت',catalogItemId:'',quantity:1}],[]));
   for(const quantity of [-1,1.2,NaN]) assert.throws(()=>validateQcScrap(fields,[{label:'ضایعات شفت',catalogItemId:'C',quantity}],parts));
   assert.throws(()=>validateQcScrap(fields,[{label:'ضایعات شفت',catalogItemId:'WRONG',quantity:0}],parts));
 });
@@ -44,4 +46,14 @@ test('Excel source catalog retains provenance, typed tolerances and no filled in
   const weights=sources.flatMap(s=>s.parameters).filter(p=>p.resultType==='number');
   assert.ok(weights.some(p=>p.minValue===580 && p.maxValue===620));
   assert.ok(weights.every(p=>p.specification.includes('±')));
+});
+
+test('source identities retain cell provenance and quarantine conflicting workbook headers',()=>{
+ const sources=JSON.parse(readFileSync(new URL('../app/data/qc-source-templates.json',import.meta.url)));
+ const connector=sources.find(s=>s.source.file.endsWith('/اتصال رابط فک فلزی.xlsx'));
+ assert.equal(connector.entityCode,'ES022');assert.equal(connector.identitySourceCell,'A3');assert.equal(connector.importIssues.length,0);
+ const tyvek=sources.find(s=>s.source.file==='اقلام ورودی بسته‌بندی/تایوک استپلر.xlsx');
+ assert.equal(tyvek.entityCode,'ES029');
+ assert.ok(sources.filter(s=>s.stage==='injection'&&s.entityCode==='ET015').every(s=>s.importIssues.length));
+ assert.ok(sources.find(s=>s.stage==='injection'&&s.source.sheet.includes('حین تولید')).importIssues.length);
 });

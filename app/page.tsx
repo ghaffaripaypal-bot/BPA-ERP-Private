@@ -71,7 +71,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.11"
+const APP_VERSION = "0.21.12"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -1280,6 +1280,7 @@ type QcTemplateItem = {
   isRequired: number | boolean;
 };
 type QcTemplate = {
+  catalogItemId?: string;
   isLocked?: number | boolean;
   sourceTemplateId?: string;
   sourceReference?: string;
@@ -14898,8 +14899,8 @@ export function QcInspectionsView({
                     {template.isActive ? "فعال" : "غیرفعال"}
                   </span>
                 </summary>
-                <p className="form-hint">{template.governanceStatus === "Official Controlled Current" ? "قالب رسمی" : "پیش‌نویس / نیازمند تأیید رسمی"} · محصول: {products.find(product => product.id === template.productId)?.name || "نگاشت دقیق تعیین نشده"} · {isOperationalQcTemplate(template) && template.items.length ? "آماده استفاده طبق محدوده تعریف‌شده" : "هنوز آماده ثبت عملیاتی نیست"}</p>
-                {!template.isLocked && <form onSubmit={event => {
+                <p className="form-hint">{template.governanceStatus === "Official Controlled Current" ? "قالب رسمی" : "پیش‌نویس / نیازمند تأیید رسمی"} · {template.catalogItemId ? `قطعه: ${template.productPattern}` : `محصول: ${products.find(product => product.id === template.productId)?.name || "نگاشت دقیق تعیین نشده"}`} · {isOperationalQcTemplate(template) && template.items.length ? "آماده استفاده طبق محدوده تعریف‌شده" : "هنوز آماده ثبت عملیاتی نیست"}</p>
+                {!template.isLocked && !template.catalogItemId && <form onSubmit={event => {
                   event.preventDefault();
                   const form = new FormData(event.currentTarget);
                   void manageQc({ action: "save-template-mapping", templateId: template.id, productId: form.get("productId"), modulePattern: form.get("modulePattern") }, "نگاشت پیش‌نویس ذخیره شد؛ تأیید رسمی قالب همچنان لازم است.");

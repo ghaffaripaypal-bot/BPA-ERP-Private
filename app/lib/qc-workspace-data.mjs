@@ -23,7 +23,7 @@ export async function qcLookups(d1) {
       JOIN bom_lines b ON b.bom_revision_id=r.id JOIN inventory_catalog c ON ${catalogJoin} AND c.is_active=1
       WHERE p.is_active=1`).all(),
   ]);
-  return { stock:stock.results, catalog:catalog.results, products:products.results, definitions:definitions.results, modules:qcProductionChoices(products.results,modules.results), parts:parts.results };
+  return { stock:stock.results, catalog:catalog.results, products:products.results, definitions:definitions.results, modules:qcProductionChoices(products.results,modules.results), parts:[...parts.results,...parts.results.filter(p=>p.moduleName==='ربات پوشر').map(p=>({...p,moduleName:'QC پوشر'}))] };
 }
 
 // Resolve IDs against authoritative current master data before entering the
