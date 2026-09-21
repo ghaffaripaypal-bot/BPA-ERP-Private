@@ -227,11 +227,11 @@ export function canCreatePurchaseRequest(user: AuthUser) {
 }
 
 export function isPurchaser(user: AuthUser) {
-  return user.id === "usr-saghian" || user.username === "saghian";
+  return user.id === "usr-saghian";
 }
 
 export function isPurchaseWarehouseReceiver(user: AuthUser) {
-  return user.id === "usr-ghavamzadeh" || user.username === "ghavamzadeh";
+  return user.id === "usr-ghavamzadeh";
 }
 
 export function isProductionManager(user: AuthUser) {

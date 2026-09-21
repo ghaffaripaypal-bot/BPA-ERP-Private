@@ -51,7 +51,7 @@ async function syncActionableNotifications(d1: D1Database, user: Awaited<ReturnT
     for (const row of delayed.results) await insertNotification(d1, user.id, `plan-overdue-${row.id}-${user.id}-${jalaliToday()}`, "برنامه تولید عقب‌افتاده", `${row.planCode} · ${row.productName} · سررسید ${row.dueDate}`, "progress");
   }
   if (hasPurchases) {
-    if (user.id === "usr-saghian" || user.username === "saghian" || user.roleTitle.includes("مسئول خرید")) {
+    if (user.id === "usr-saghian" || user.roleTitle.includes("مسئول خرید")) {
       const rows = await d1.prepare("SELECT id, request_no as requestNo, subject FROM purchase_requests WHERE status = 'approved'").all<{ id: string; requestNo: string; subject: string }>();
       for (const row of rows.results) await insertNotification(d1, user.id, `purchase-buy-${row.id}-${user.id}`, "درخواست آماده خرید", `${row.requestNo} · ${row.subject}`, "purchase");
     }

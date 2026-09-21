@@ -71,7 +71,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.13"
+const APP_VERSION = "0.21.14"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -5994,7 +5994,7 @@ function ProductionOrdersView({
               <select
                 name="responsibleName"
                 defaultValue={
-                  executors.find((person) => person.username === "yazdan")
+                  executors.find((person) => person.id === "usr-yazdan")
                     ?.displayName || ""
                 }
                 required
@@ -16200,11 +16200,8 @@ export function PurchaseView({
   const canEditPurchase = userCan(currentUser, "purchase", "edit");
   const isManager = canApprovePurchase || canEditPurchase;
   const isRequester = userCan(currentUser, "purchase", "record");
-  const isBuyer =
-    currentUser.id === "usr-saghian" || currentUser.username === "saghian";
-  const isWarehouseReceiver =
-    currentUser.id === "usr-ghavamzadeh" ||
-    currentUser.username === "ghavamzadeh";
+  const isBuyer = currentUser.id === "usr-saghian";
+  const isWarehouseReceiver = currentUser.id === "usr-ghavamzadeh";
   const activeRequests = isBuyer
     ? allRequests.filter((request) => request.status === "approved" || request.status === "purchasing")
     : isWarehouseReceiver

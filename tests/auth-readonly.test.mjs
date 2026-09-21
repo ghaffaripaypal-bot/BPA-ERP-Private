@@ -97,6 +97,19 @@ test("a user can safely change only their own unique username from profile", asy
   await assert.rejects(() => auth.updateUserProfile(user, { username: "نادرست" }), /USERNAME_INVALID/);
 });
 
+test("renaming a login cannot change fixed purchase assignments", async () => {
+  const auth = await loadTypeScriptModule("../db/auth.ts", {
+    "./runtime-schema": { getRuntimeD1: () => { throw new Error("D1 is not needed"); } },
+    "../app/lib/role-policy.mjs": { roleAllowsView },
+    "../app/lib/injection-workflow-policy.mjs": injectionPolicy,
+    "./audit": { writeAudit: async () => undefined },
+  });
+  assert.equal(auth.isPurchaser({ id: "usr-saghian", username: "buyer.renamed" }), true);
+  assert.equal(auth.isPurchaser({ id: "other-user", username: "saghian" }), false);
+  assert.equal(auth.isPurchaseWarehouseReceiver({ id: "usr-ghavamzadeh", username: "warehouse.renamed" }), true);
+  assert.equal(auth.isPurchaseWarehouseReceiver({ id: "other-user", username: "ghavamzadeh" }), false);
+});
+
 test("API-token GET executes authentication with zero D1 writes or schema actions", async () => {
   const statements = [];
   const expectedUser = {
