@@ -1,0 +1,35 @@
+import {parseIntegerInput} from './integer-input.mjs';
+import {normalizeModuleText} from './module-context.mjs';
+import {STAPLER_STAGES,STAPLER_RECORD_ONLY_OPERATIONS} from './stapler-pilot.mjs';
+export const qcCount=value=>{const p=parseIntegerInput(value,0);return p.valid&&!p.empty?p.value:null;};
+export function resizeQcTotal(visits,value){
+ const total=qcCount(value);if(total==null)return visits;
+ const before=visits.slice(0,-1).reduce((sum,v)=>sum+Number(v.sampleSize||0),0);
+ // Preserve previous visits; never silently redistribute their recorded samples.
+ return total>=before?visits.map((v,i)=>i===visits.length-1?{...v,sampleSize:total-before}:v):visits;
+}
+export function qcWorkKind(name){
+ const key=normalizeModuleText(name);const stage=STAPLER_STAGES.find(s=>normalizeModuleText(s.name)===key);
+ return stage?(stage.output?'module':'operation'):[...STAPLER_RECORD_ONLY_OPERATIONS,'QC کلیپس','پرس کلیپس','نصب لیبل محصول'].some(n=>normalizeModuleText(n)===key)?'operation':'module';
+}
+export function qcProductionChoices(products,modules){
+ const rows=modules.filter(m=>!['مواد اولیه','موارد مصرفی','مصرفی','پلیمر','تزریق'].includes(normalizeModuleText(m.moduleName)));
+ for(const p of products){
+  const extras=p.code==='STP-60P'?STAPLER_STAGES.map(s=>s.name):p.family==='هموکلیپس'?['QC کلیپس','پرس کلیپس','نصب لیبل محصول']:p.family==='تروکار'?['نصب لیبل محصول']:[];
+  for(const name of extras)if(!rows.some(r=>r.productId===p.id&&normalizeModuleText(r.moduleName)===normalizeModuleText(name)))rows.push({productId:p.id,productName:p.name,productFamily:p.family,moduleName:name});
+ }
+ return rows.map(r=>({...r,workKind:qcWorkKind(r.moduleName)}));
+}
+const referenceCode=c=>String(c).toUpperCase().replace(/^STP-/,'').replace(/^HMC-/,'HPA-').replace(/^(BP[SD]-)0+(\d)/,'$1$2');
+export function qcReferences(sources,stage,part,product,moduleName=''){
+ const options=sources.filter(s=>s.stage===stage&&(part?s.entityCode===part.code:product&&referenceCode(s.entityCode)===referenceCode(product.code)));
+ if(stage!=='in_process')return options;
+ const title=v=>normalizeModuleText(v).replace(/^ماژول\s*\d+\s*/,'').trim();
+ return options.filter(s=>title(s.moduleLabel)===title(moduleName)&&title(moduleName));
+}
+export function qcPartChoices(catalog,templates,sources,stage){
+ const target=stage==='imported'?'incoming':stage;
+ const codes=new Set(sources.filter(s=>s.stage===stage).map(s=>s.entityCode));
+ const ids=new Set(templates.filter(t=>t.stage===target&&(stage==='imported'?t.sourceType==='imported':t.sourceType!=='imported')).map(t=>t.catalogItemId));
+ return catalog.filter(p=>stage==='incoming'||codes.has(p.code)||ids.has(p.id));
+}

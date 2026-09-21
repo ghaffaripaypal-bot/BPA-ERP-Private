@@ -1,3 +1,4 @@
+import {qcLookups} from "../app/lib/qc-workspace-data.mjs";
 import sourceTemplates from "../app/data/qc-source-templates.json";
 // Definition changes, deduplication and audit are one D1 transaction.
 type User = { id: string; displayName: string };
@@ -65,10 +66,7 @@ export async function handleQcDefinition(d1: D1Database, user: User, payload: Ro
     if (partStage && (!catalog || catalog.code !== source.entityCode)) throw new QcDefinitionError("کد قلم در کاتالوگ باید دقیقاً با کد اکسل مرجع تطابق داشته باشد.");
     const moduleName = source.stage === "in_process" ? value(payload,"moduleName") : "*";
     if (source.stage === "in_process") {
-      const matchedModule = await d1.prepare(`SELECT b.section FROM bom_lines b JOIN bom_revisions r ON r.id=b.bom_revision_id
-        WHERE r.product_id=? AND r.status='active' AND b.section=?
-        UNION SELECT module_name FROM module_records WHERE product_name=? AND module_name=? LIMIT 1`)
-        .bind(selected!.id,moduleName,selected!.name,moduleName).first();
+      const matchedModule = (await qcLookups(d1)).modules.some((row:{productId:string;moduleName:string})=>row.productId===selected!.id && row.moduleName===moduleName);
       if (!matchedModule) throw new QcDefinitionError("ماژول را از ماژول‌های موجود همین محصول انتخاب کنید؛ شماره اکسل به‌تنهایی نگاشت نیست.");
     }
     entityId = `QCT-${crypto.randomUUID()}`;

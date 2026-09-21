@@ -54,7 +54,7 @@ async function route(name) {
   let source = await readFile(new URL(`app/api/${name}/route.ts`, root), "utf8");
   source = source.replaceAll('"../../../db"', JSON.stringify(url("export const getD1 = () => globalThis.__erpRegression.d1();")))
     .replaceAll('"../../../db/runtime-schema"', JSON.stringify(url("export const getRuntimeD1 = () => globalThis.__erpRegression.d1();")))
-    .replaceAll('"../../../db/qc-definitions"', JSON.stringify(url(compile((await readFile(new URL("db/qc-definitions.ts", root), "utf8")).replace('import sourceTemplates from "../app/data/qc-source-templates.json";',`const sourceTemplates = ${await readFile(new URL('app/data/qc-source-templates.json',root),'utf8')};`)))))
+    .replaceAll('"../../../db/qc-definitions"', JSON.stringify(url(compile((await readFile(new URL("db/qc-definitions.ts", root), "utf8")).replace('"../app/lib/qc-workspace-data.mjs"',JSON.stringify(new URL("app/lib/qc-workspace-data.mjs",root).href)).replace('import sourceTemplates from "../app/data/qc-source-templates.json";',`const sourceTemplates = ${await readFile(new URL('app/data/qc-source-templates.json',root),'utf8')};`)))))
     .replaceAll('"../../../db/auth"' , JSON.stringify(authUrl))
     .replaceAll('"cloudflare:workers"', JSON.stringify(url("export const env = {};")))
     .replaceAll('"../../../db/audit"', JSON.stringify(url("export const writeAudit = async () => {};")))
@@ -178,9 +178,14 @@ test('QC Excel import is a candidate; entity inspection persists independent vis
     assert.equal(database.prepare('SELECT current_qty FROM inventory_items WHERE id=?').get('QC-S').current_qty,100);
     const loaded=await(await api.GET(new Request('http://test.invalid?workspace=1'))).json();
     assert.equal(loaded.inspections[0].results.length,criteria.length*2);assert.equal(loaded.inspections[0].sourceMold,'D');
-    for(const bad of [{receivedQty:-1},{receivedQty:1.2},{rejectedQty:0.5},{sourceMachine:'missing'},{inventoryItemId:'missing'},{results:input.results.slice(1)}])
+    for(const bad of [{receivedQty:-1},{receivedQty:1.2},{rejectedQty:0.5},{sampleSize:9},{acceptedQty:9},{catalogItemId:'OTHER'},{sourceMachine:'missing'},{inventoryItemId:'missing'},{results:input.results.slice(1)}])
       assert.equal((await post(api,{...input,...bad})).status,400,JSON.stringify(bad));
     assert.equal(database.prepare('SELECT COUNT(*) n FROM qc_inspections').get().n,1);
+    const beforeStock=await post(api,{...input,inventoryItemId:'',catalogItemId:'QC-C',lotNumber:'PRE-STOCK',sampleSize:8,acceptedQty:8});
+    assert.equal(beforeStock.status,201,await beforeStock.clone().text());
+    const pre=database.prepare("SELECT * FROM qc_inspections WHERE lot_number='PRE-STOCK'").get();
+    assert.equal(pre.inventory_item_id,'');assert.equal(pre.accepted_qty,8);
+    assert.equal(database.prepare('SELECT current_qty FROM inventory_items WHERE id=?').get('QC-S').current_qty,100);
     assert.throws(()=>database.prepare('UPDATE qc_templates SET catalog_item_id=? WHERE id=?').run('OTHER',templateId),/QC_DEFINITION_LOCKED/);
   } finally { database.close(); }
 });

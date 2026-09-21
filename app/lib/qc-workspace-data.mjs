@@ -1,3 +1,4 @@
+import {qcProductionChoices} from './qc-entry.mjs';
 import { resolveQcTemplate, validateQcScrap } from './qc-workspace.mjs';
 
 export async function qcLookups(d1) {
@@ -22,7 +23,7 @@ export async function qcLookups(d1) {
       JOIN bom_lines b ON b.bom_revision_id=r.id JOIN inventory_catalog c ON ${catalogJoin} AND c.is_active=1
       WHERE p.is_active=1`).all(),
   ]);
-  return { stock:stock.results, catalog:catalog.results, products:products.results, definitions:definitions.results, modules:modules.results, parts:parts.results };
+  return { stock:stock.results, catalog:catalog.results, products:products.results, definitions:definitions.results, modules:qcProductionChoices(products.results,modules.results), parts:parts.results };
 }
 
 // Resolve IDs against authoritative current master data before entering the
@@ -35,10 +36,12 @@ export async function resolveEntityInspection(d1, input, templates) {
   let receivedQty=Number(input.receivedQty), productionDate=String(input.productionDate || '');
   let inventoryItemId='';
   if (['incoming','imported','injection'].includes(stage)) {
-    const stock = lookups.stock.find(row => row.id === input.inventoryItemId);
-    if (!stock || (stage==='injection' && stock.warehouseCode!=='WH-CLEAN')) throw new Error('قطعه را از موجودی معتبر انبار مربوط انتخاب کنید.');
-    inventoryItemId=stock.id; productName=partName=stock.name;lotNumber=stock.lotNumber;
-    entity={stage,catalogItemId:stock.catalogItemId};
+    const stock = input.inventoryItemId ? lookups.stock.find(row => row.id === input.inventoryItemId) : null;
+    if(input.inventoryItemId && (!stock || (stage==='injection' && stock.warehouseCode!=='WH-CLEAN')))throw new Error('موجودی معتبر همین قطعه را انتخاب کنید.');
+    const part=lookups.catalog.find(row=>row.id===(input.catalogItemId || stock?.catalogItemId));
+    if(!part || (stock && stock.catalogItemId!==part.id))throw new Error('قطعه و موجودی انتخاب‌شده با هم مطابقت ندارند.');
+    inventoryItemId=stock?.id || ''; productName=partName=part.name;lotNumber=stock?.lotNumber || String(input.lotNumber || '').trim();
+    entity={stage,catalogItemId:part.id};
   } else {
     const product=lookups.products.find(row=>row.id===input.productId);
     if (!product) throw new Error('محصول فعال را انتخاب کنید.');

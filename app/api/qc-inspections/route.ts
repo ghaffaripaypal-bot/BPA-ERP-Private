@@ -233,6 +233,7 @@ export async function POST(request: Request) {
       visitData = validateQcVisits(payload.visits ?? [{ inspectionDate: text(payload, "inspectionDate") || productionDate, inspectionTime: text(payload, "inspectionTime"), sampleSize: Number(payload.sampleSize) }], receivedQty, rejectedQty);
     } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "ردیف بازرسی معتبر نیست." }, { status: 400 }); }
 
+    if(entityInspection && payload.sampleSize!==undefined && Number(payload.sampleSize)!==visitData.sampleSize)return Response.json({error:"تعداد کل نمونه باید با جمع نمونه نوبت‌ها برابر باشد."},{status:400});
     const acceptedQty = visitData.sampleSize - rejectedQty;
     if (payload.acceptedQty !== undefined && Number(payload.acceptedQty) !== acceptedQty) {
       return Response.json({ error: "تعداد نمونه سالم باید برابر تعداد نمونه بازرسی‌شده منهای نمونه مردود باشد؛ این مقدار از کل بچ محاسبه نمی‌شود." }, { status: 400 });
