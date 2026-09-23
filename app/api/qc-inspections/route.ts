@@ -129,6 +129,20 @@ export async function POST(request: Request) {
     if (action !== "inspect-release" && action !== "inspect-incoming" && action !== "inspect-independent" && action !== "inspect-entity") return Response.json({ error: "عملیات QC شناخته نشد." }, { status: 400 });
     if (!canInspect(user)) return Response.json({ error: "ثبت نتیجه فقط برای کاربران QC فعال است." }, { status: 403 });
     const entityInspection = action === "inspect-entity";
+    const reportId = text(payload, "reportId");
+    const reportRequestId = text(payload, "requestId");
+    let reportPayloadHash = "";
+    if (reportId) {
+      if (!entityInspection || text(payload, "stage") !== "in_process") return Response.json({error:"فرم محصول فقط برای کنترل حین تولید معتبر است."},{status:400});
+      if (!/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(reportRequestId)) return Response.json({error:"شناسه ذخیرهٔ مرحله معتبر نیست."},{status:400});
+      reportPayloadHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(payload)))),byte=>byte.toString(16).padStart(2,"0")).join("");
+      const replay = await d1.prepare("SELECT payload_hash as payloadHash,created_by_user_id as userId FROM qc_product_report_inspections WHERE request_id=?")
+        .bind(reportRequestId).first<{payloadHash:string;userId:string}>();
+      if (replay) {
+        if (replay.payloadHash !== reportPayloadHash || replay.userId !== user.id) return Response.json({error:"این شناسه برای ثبت دیگری استفاده شده است."},{status:409});
+        return Response.json({...(await loadData(d1)),replayed:true});
+      }
+    }
     if (entityInspection) {
       try { payload = await resolveEntityInspection(d1, payload, (await loadData(d1)).templates); action = String(payload.action); }
       catch (error) { return Response.json({error:error instanceof Error ? error.message : "انتخاب QC معتبر نیست."},{status:400}); }
@@ -195,6 +209,21 @@ export async function POST(request: Request) {
         return Response.json({ error: "قالب رسمی با Product ID و خانواده دقیق محصول تطابق ندارد." }, { status: 400 });
       }
     }
+    let reportRevision = 0;
+    if (reportId) {
+      const report=await d1.prepare("SELECT product_id as productId,product_name as productName,work_date as workDate,lot_number as lotNumber,required_operations_json as requiredOperations,status FROM qc_product_reports WHERE id=?")
+        .bind(reportId).first<{productId:string;productName:string;workDate:string;lotNumber:string;requiredOperations:string;status:string}>();
+      if (!report || report.status !== "draft" || report.productId !== authoritativeProduct?.id || report.productName !== productName
+        || report.workDate !== productionDate || !Array.isArray(JSON.parse(report.requiredOperations))
+        || !JSON.parse(report.requiredOperations).includes(moduleName))
+        return Response.json({error:"فرم پیش‌نویس، محصول، تاریخ یا عملیات تطابق ندارد."},{status:409});
+      if (report.lotNumber && lotNumber && report.lotNumber !== lotNumber)
+        return Response.json({error:"Lot رکورد تولید با فرم محصول تطابق ندارد."},{status:409});
+      lotNumber ||= report.lotNumber;
+      const previous=await d1.prepare("SELECT COALESCE(MAX(revision),0) as revision FROM qc_product_report_inspections WHERE report_id=? AND operation_name=?")
+        .bind(reportId,moduleName).first<{revision:number}>();
+      reportRevision=Number(previous?.revision||0)+1;
+    }
     const sourceOperatorPersonnelId = text(payload, "sourceOperatorPersonnelId");
     const sourceOperatorRequired = (entityInspection && String(template.sourceType) !== "imported")
       || (action === "inspect-independent" && String(template.stage) === "in_process");
@@ -258,6 +287,8 @@ export async function POST(request: Request) {
         acceptedQty, rejectedQty, overall, finalizeRelease ? 1 : 0, notes, user.id, user.displayName)];
     if (entityInspection) statements.push(d1.prepare(`UPDATE qc_inspections SET inventory_item_id=?,source_mold=?,repair_qty=?,repair_corrected_qty=?,scrap_details=? WHERE id=?`)
       .bind(text(payload,"inventoryItemId"),text(payload,"sourceMold"),Number(payload.repairQty),Number(payload.repairCorrectedQty),JSON.stringify(payload.scrapDetails || []),inspectionId));
+    if (reportId) statements.push(d1.prepare(`INSERT INTO qc_product_report_inspections(report_id,operation_name,revision,inspection_id,request_id,payload_hash,created_by_user_id)
+      VALUES(?,?,?,?,?,?,?)`).bind(reportId,moduleName,reportRevision,inspectionId,reportRequestId,reportPayloadHash,user.id));
     visitData.visits.forEach((visit, index) => statements.push(d1.prepare(`INSERT INTO qc_inspection_visits (inspection_id, row_no, inspection_date, inspection_time, sample_size) VALUES (?, ?, ?, ?, ?)`).bind(inspectionId, index, visit.inspectionDate, visit.inspectionTime, visit.sampleSize)));
     for (const row of normalized) statements.push(d1.prepare(`INSERT INTO qc_inspection_results (id, inspection_id,
       template_item_id, criterion, specification, result_value, status, notes, visit_no) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
@@ -297,6 +328,8 @@ export async function POST(request: Request) {
     return Response.json(await loadData(d1), { status: 201 });
   } catch (error) {
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
+    if (error instanceof Error && /QC_REPORT_FINALIZED|UNIQUE constraint failed: qc_product_report_inspections/.test(error.message))
+      return Response.json({error:"فرم محصول نهایی شده یا همین عملیات هم‌زمان ثبت شده است؛ فهرست را تازه‌سازی کنید."},{status:409});
     console.error("QC_INSPECTIONS_POST_FAILED", error instanceof Error ? `${error.name}: ${error.message}` : String(error));
     const status = error instanceof QcDefinitionError ? error.status : error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : error instanceof Error && error.message === "ROLE_PERMISSION_DENIED" ? 403 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : error instanceof Error ? error.message : "ثبت کنترل کیفیت انجام نشد." }, { status });

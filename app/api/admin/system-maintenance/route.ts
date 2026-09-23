@@ -8,7 +8,7 @@ const transactionTables = [
   "packaging_batches", "packaging_consumptions", "sterile_dispatches",
   "inventory_items", "inventory_movements", "stock_reservations",
   "purchase_requests", "purchase_request_history", "warehouse_transfers", "quality_releases",
-  "qc_inspections", "qc_inspection_results", "qc_manual_trace_forms", "quality_nonconformities", "quality_nonconformity_history",
+  "qc_inspections", "qc_inspection_results", "qc_manual_trace_forms", "qc_product_report_inspections", "qc_product_reports", "quality_nonconformities", "quality_nonconformity_history",
   "monthly_closings", "monthly_closing_history", "inventory_counts", "inventory_count_lines", "inventory_count_history",
   "user_notifications", "form_corrections", "injection_weekly_plans", "injection_material_requests",
   "conversation_messages", "conversation_members", "conversations",

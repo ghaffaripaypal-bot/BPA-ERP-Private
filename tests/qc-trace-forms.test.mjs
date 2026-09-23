@@ -12,10 +12,9 @@ test('FR-QC-04 keeps every column of six source sheets and selects a separate fo
   assert.equal(new Set(row.fields.map(field=>field.column)).size,row.fields.length);
   assert.match(row.sha256,/^[0-9a-f]{64}$/);
  }
- for(const [code,sheet] of [['BPS-5','تروکار سایز 5'],['BPD-05','تروکار سایز 5'],['BPS-10','تروکار سایز 10'],['BPD-12','تروکار سایز 12'],['HMC-M','هموکلیپس'],['HMC-XL','هموکلیپس']]){
+ for(const [code,sheet] of [['BPS-5','تروکار سایز 5'],['BPD-05','تروکار سایز 5'],['BPS-10','تروکار سایز 10'],['BPD-12','تروکار سایز 12'],['HMC-M','هموکلیپس'],['HMC-XL','هموکلیپس'],['STP-60P','کارتریج استپلر']]){
   assert.equal(qcTraceTemplateForProduct({code,name:code})?.sheet,sheet);
  }
- assert.equal(qcTraceTemplateForProduct({code:'STP-60P',name:'استپلر 60P'}),null);
  assert.equal(qcTraceTemplateForProduct({code:'UNKNOWN',name:'فورسپس بیوپسی'}),null);
  const template=qcTraceTemplateForProduct({code:'HMC-M',name:'هموکلیپس Medium'});
  const values={A:{value:'HML0504001'},B:{value:'۱۴۰۵/۰۴/۲۳'},C:{value:'برنامه ۱'},D:{value:'D004'},E:{value:'PPA',detail:'PPA',date:'۱۴۰۵/۰۴/۰۱'}};

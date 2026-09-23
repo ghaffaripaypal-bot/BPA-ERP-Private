@@ -10,8 +10,9 @@ export function qcTraceTemplateForProduct(product){
  else if(/^BP[SD]-10$/.test(code))sheet='تروکار سایز 10';
  else if(/^BP[SD]-12$/.test(code))sheet='تروکار سایز 12';
  else if(/^HMC-(M|L|XL)$/.test(code))sheet='هموکلیپس';
- // The source says cartridge, not the complete stapler. Do not silently attach
- // that sheet to STP-60P, or attach forceps by a fuzzy product name.
+ else if(code==='STP-60P')sheet='کارتریج استپلر';
+ // Per the product owner's decision, this source sheet records whole-stapler
+ // traceability. Forceps stays inactive until its exact product code is known.
  return templates.find(row=>row.sheet===sheet)||null;
 }
 

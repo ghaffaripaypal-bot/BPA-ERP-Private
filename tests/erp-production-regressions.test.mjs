@@ -61,6 +61,7 @@ async function route(name) {
     .replaceAll('"../../data/factory-source-data"', JSON.stringify(url(compile(await readFile(new URL("app/data/factory-source-data.ts", root), "utf8")))));
   source = source.replace(/"(\.\.\/\.\.\/lib\/[^"]+\.mjs)"/g, (_, rel) => JSON.stringify(new URL(rel, new URL(`app/api/${name}/route.ts`, root)).href));
   if (name === "qc-inspections") source = source.replace('import incomingSeedData from "./incoming-seeds.generated.json";', `const incomingSeedData = ${await readFile(new URL("app/api/qc-inspections/incoming-seeds.generated.json", root), "utf8")};`);
+  if (name === "qc-product-reports") source = source.replace('import sources from "../../data/qc-source-templates.json";', `const sources = ${await readFile(new URL("app/data/qc-source-templates.json",root),"utf8")};`);
   return import(url(compile(source)));
 }
 async function setup() {
@@ -879,5 +880,46 @@ test('manual QC trace create, retry and correction keep distinct revisions and e
   assert.equal((await post(handler,{...input,requestId:crypto.randomUUID()})).status,409);
   user.roleTitle='سرپرست تولید';
   assert.equal((await post(handler,{...input,requestId:crypto.randomUUID(),rootId:first.rootId,expectedRevision:2})).status,403);
+ }finally{Object.assign(user,original);database.close();}
+});
+
+test('product QC report saves operations progressively and finalizes only a complete draft',async()=>{
+ await setup();
+ const original={...user};
+ try{
+  Object.assign(user,{id:'QC-MANAGER',displayName:'سرپرست QC آزمایشی',roleTitle:'سرپرست QC'});
+  database.exec(`INSERT INTO products(id,code,name,family,variant) VALUES('P-HMC','HMC-M','هموکلیپس Medium','هموکلیپس','Medium');
+    INSERT INTO personnel(id,personnel_no,full_name,job_title) VALUES('P-OP','P-OP','اپراتور آزمایشی','مونتاژ');`);
+  database.exec(await readFile(new URL('drizzle/0058_qc_in_process_operations.sql',root),'utf8'));
+  const qc=await route('qc-inspections');
+  const reportApi=await route('qc-product-reports');
+  const candidates=database.prepare("SELECT id,module_pattern FROM qc_templates WHERE product_id='P-HMC' AND id LIKE 'QCT-SRC-%' ORDER BY module_pattern").all();
+  assert.equal(candidates.length,2);
+  for(const row of candidates)assert.equal((await post(qc,{action:'approve-template',templateId:row.id,sourceReference:'TEST ONLY FR-QC-02'})).status,201);
+  const created=await post(reportApi,{action:'create',requestId:crypto.randomUUID(),productId:'P-HMC',workDate:'1405/07/01',lotNumber:'LOT-HMC'});
+  assert.equal(created.status,201,await created.clone().text());
+  const draft=await created.json();const reportId=draft.reportId;
+  assert.equal(draft.reports.find(row=>row.id===reportId).requiredOperations.length,2);
+  assert.equal((await post(reportApi,{action:'finalize',reportId})).status,409);
+  for(const row of candidates){
+   const items=database.prepare('SELECT id,result_type,min_value,max_value FROM qc_template_items WHERE template_id=? ORDER BY sort_order').all(row.id);
+   const fields=JSON.parse(database.prepare('SELECT layout_json FROM qc_templates WHERE id=?').get(row.id).layout_json).scrapFields||[];
+   const requestId=crypto.randomUUID();
+   const body={action:'inspect-entity',stage:'in_process',productId:'P-HMC',moduleName:row.module_pattern,
+     reportId,requestId,sourceOperatorPersonnelId:'P-OP',productionDate:'1405/07/01',receivedQty:10,
+     sampleSize:1,acceptedQty:1,rejectedQty:0,repairQty:0,repairCorrectedQty:0,
+     visits:[{inspectionDate:'1405/07/01',inspectionTime:'08:00',sampleSize:1}],
+     scrapDetails:fields.map(field=>({label:field.label,catalogItemId:'',quantity:0})),
+     results:items.map(item=>({visitNo:0,templateItemId:item.id,resultValue:item.result_type==='number'?String(item.min_value??item.max_value??0):'',status:'pass'}))};
+   const saved=await post(qc,body);assert.equal(saved.status,201,await saved.clone().text());
+   assert.equal((await post(qc,body)).status,200,'lost response must replay without duplicate inspection');
+   assert.equal(database.prepare('SELECT COUNT(*) n FROM qc_product_report_inspections WHERE report_id=? AND operation_name=?').get(reportId,row.module_pattern).n,1);
+  }
+  const finalized=await post(reportApi,{action:'finalize',reportId});
+  assert.equal(finalized.status,200,await finalized.clone().text());
+  assert.equal(database.prepare('SELECT status,overall_result FROM qc_product_reports WHERE id=?').get(reportId).status,'final');
+  assert.equal((await post(reportApi,{action:'finalize',reportId})).status,200);
+  assert.equal(database.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='finalize' AND entity_id=?").get(reportId).n,1);
+  assert.throws(()=>database.prepare("UPDATE qc_product_reports SET status='draft' WHERE id=?").run(reportId),/QC_REPORT_FINALIZED/);
  }finally{Object.assign(user,original);database.close();}
 });

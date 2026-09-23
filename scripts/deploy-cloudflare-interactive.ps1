@@ -71,7 +71,7 @@ try {
   node scripts/prepare-payroll-schema.mjs
   if ($LASTEXITCODE -ne 0) { throw "Payroll schema preparation failed. Worker deployment was NOT started." }
 
-  foreach ($qcReleaseFile in @('0059_qc_manual_trace_forms.sql', '0058_qc_in_process_operations.sql')) {
+  foreach ($qcReleaseFile in @('0059_qc_manual_trace_forms.sql', '0058_qc_in_process_operations.sql', '0060_qc_product_reports.sql')) {
     pnpm exec wrangler d1 execute bpa-erp-db --remote --config wrangler.production.jsonc --file (Join-Path 'drizzle' $qcReleaseFile) --yes
     if ($LASTEXITCODE -ne 0) { throw "QC release migration $qcReleaseFile failed. Worker deployment was NOT started." }
   }
