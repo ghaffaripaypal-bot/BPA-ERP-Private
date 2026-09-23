@@ -5,7 +5,10 @@ import {leaveCategoryLabels} from "./lib/personnel-summary.mjs";
 import {purchaseSmsNotice} from "./lib/purchase-sms-result.mjs";
 import { reconcileFinanceRows } from "./lib/finance-reconciliation.mjs";
 import {QcWorkspace} from './sections/QcWorkspace';
+import {QcTraceForm} from './sections/QcTraceForm';
 import {QcSourceImport} from './sections/QcSourceImport';
+import qcSourceTemplates from './data/qc-source-templates.json';
+import {qcProductionChoices} from './lib/qc-entry.mjs';
 import {Time24Picker} from './components/Time24Picker';
 import {qcSection, qcSections} from './lib/qc-workspace.mjs';
 import {injectionStatusLabels,normalizedAccountName} from './lib/injection-workflow-policy.mjs';
@@ -71,7 +74,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.15"
+const APP_VERSION = "0.21.16"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -13588,6 +13591,7 @@ export function QcInspectionsView({
   const [releaseId, setReleaseId] = useState("");
   const [templateId, setTemplateId] = useState("");
   const [templateQuery, setTemplateQuery] = useState("");
+  const [sourceOperationsOnly, setSourceOperationsOnly] = useState(false);
   const [results, setResults] = useState<
     Record<string, { resultValue: string; status: string; notes: string }>
   >({});
@@ -13648,7 +13652,10 @@ export function QcInspectionsView({
   const qcProductLines = bomLines.filter(
     (line) => line.bomRevisionId === qcRevision?.id,
   );
-  const qcModules = buildModuleContext(modulesForProduct(qcProduct?.name || ""), qcProductLines).map(row => row.label);
+  const qcModules = [...new Set([
+    ...buildModuleContext(modulesForProduct(qcProduct?.name || ""), qcProductLines).map(row => row.label),
+    ...qcProductionChoices(qcProduct ? [qcProduct] : [], [], qcSourceTemplates).map((row: {moduleName:string}) => row.moduleName),
+  ])];
   const qcParts = (() => {
     const fromBom = qcProductLines
       .filter(
@@ -13920,7 +13927,7 @@ export function QcInspectionsView({
   };
   const approveTemplate = async (template: QcTemplate) => {
     const values = await openDialog({ title: "تأیید رسمی نسخه قالب", description: "فقط پس از تطبیق تمام مشخصه‌ها با سند مصوب تأیید کنید. بعد از تأیید، تغییرات به نسخه جدید نیاز دارد.", confirmLabel: "تأیید رسمی طبق سند",
-      fields: [{ name: "sourceReference", label: "شماره سند، بازنگری و محل دسترسی به سند مصوب", value: "", required: true }] });
+      fields: [{ name: "sourceReference", label: "شماره سند، بازنگری و محل دسترسی به سند مصوب", value: template.sourceReference || "", required: true }] });
     if (values) await manageQc({ action: "approve-template", templateId: template.id, sourceReference: values.sourceReference }, "نسخه قالب طبق سند مرجع تأیید و قفل شد.");
   };
   const editTemplate = async (template: QcTemplate) => {
@@ -14063,13 +14070,14 @@ export function QcInspectionsView({
   };
   const visibleAdminTemplates = templates.filter(
     (template) =>
-      !templateQuery.trim() ||
+      (!sourceOperationsOnly || template.id.startsWith("QCT-SRC-")) &&
+      (!templateQuery.trim() ||
       [template.name, template.productPattern, template.modulePattern].some(
         (value) =>
           value
             .toLocaleLowerCase("fa-IR")
             .includes(templateQuery.trim().toLocaleLowerCase("fa-IR")),
-      ),
+      )),
   );
   const exportQc = async () => {
     const XLSX = await loadXlsx();
@@ -14875,6 +14883,11 @@ export function QcInspectionsView({
             </form>
           </div>
           <div className="qc-template-library">
+            <div className="qc-source-strip">
+              <span>عملیات مستقل از اکسل‌های حین تولید: {formatNumber(templates.filter(row => row.id.startsWith('QCT-SRC-')).length)} قالب محصولی</span>
+              <span>تأییدشده: {formatNumber(templates.filter(row => row.id.startsWith('QCT-SRC-') && isOperationalQcTemplate(row)).length)}</span>
+              <button type="button" className="secondary" onClick={() => setSourceOperationsOnly(value => !value)}>{sourceOperationsOnly ? 'نمایش همه قالب‌ها' : 'نمایش عملیات جدید'}</button>
+            </div>
             <label className="table-search">
               جست‌وجوی قالب
               <input
@@ -27886,7 +27899,7 @@ export default function Home() {
       />
     ),
     "qc-inspections": (
-      qcTab!=='definitions' && qcTab!=='release' ? <QcWorkspace key={qcTab} section={qcTab} DatePicker={JalaliDatePicker} onChanged={refreshNotifications}/> :
+      qcTab==='trace_form' ? <QcTraceForm key={qcTab}/> : qcTab!=='definitions' && qcTab!=='release' ? <QcWorkspace key={qcTab} section={qcTab} DatePicker={JalaliDatePicker} onChanged={refreshNotifications}/> :
       <QcInspectionsView
         key={qcTab}
         workspaceMode={qcTab as 'release'|'definitions'}

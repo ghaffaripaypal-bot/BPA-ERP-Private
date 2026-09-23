@@ -856,3 +856,28 @@ test("needle operation requires a valid type and saves it with the same atomic i
     assert.deepEqual(data.records.map(row=>JSON.parse(row.operationDetails).needleType).sort(),['final','fire']);
   } finally {database.close();}
 });
+
+test('manual QC trace create, retry and correction keep distinct revisions and enforce QC permission',async()=>{
+ await setup();
+ const original={...user};
+ try{
+  Object.assign(user,{id:'QC-TEST',displayName:'بازرس آزمایشی',roleTitle:'مسئول QC'});
+  database.prepare("INSERT INTO products(id,code,name,family,variant) VALUES('P-TRACE','BPS-10','تروکار ۱۰','تروکار','10')").run();
+  const handler=await route('qc-trace-forms');
+  const values={A:{value:'LOT-10'},B:{value:'۱۴۰۵/۰۷/۰۱'},C:{value:'PLAN-1'},D:{value:'COUNT-1'}};
+  const requestId=crypto.randomUUID();
+  const input={requestId,productId:'P-TRACE',sourceSheet:'تروکار سایز 10',values};
+  const created=await post(handler,input);
+  assert.equal(created.status,201,await created.clone().text());
+  const first=await created.json();
+  assert.equal(first.revision,1);
+  const retry=await (await post(handler,input)).json();
+  assert.equal(retry.replayed,true);assert.equal(retry.rootId,first.rootId);assert.equal(retry.revision,1);
+  const corrected=await post(handler,{...input,requestId:crypto.randomUUID(),rootId:first.rootId,expectedRevision:1,values:{...values,B:{value:'۱۴۰۵/۰۷/۰۲'}}});
+  assert.equal(corrected.status,201,await corrected.clone().text());
+  assert.equal(database.prepare('SELECT COUNT(*) n FROM qc_manual_trace_forms WHERE root_id=?').get(first.rootId).n,2);
+  assert.equal((await post(handler,{...input,requestId:crypto.randomUUID()})).status,409);
+  user.roleTitle='سرپرست تولید';
+  assert.equal((await post(handler,{...input,requestId:crypto.randomUUID(),rootId:first.rootId,expectedRevision:2})).status,403);
+ }finally{Object.assign(user,original);database.close();}
+});

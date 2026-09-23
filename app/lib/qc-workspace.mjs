@@ -2,7 +2,7 @@ import { normalizeSelectSearch } from './select-search.mjs';
 
 export const qcSections = [
   ['incoming', 'اقلام ورودی'], ['injection', 'قطعات تزریقی'], ['imported', 'قطعات وارداتی'],
-  ['in_process', 'حین تولید'], ['final', 'محصول نهایی'], ['release', 'تعیین تکلیف بچ'], ['definitions', 'تعریف و تأیید قالب‌ها'],
+  ['in_process', 'حین تولید'], ['final', 'محصول نهایی'], ['trace_form', 'شناسایی ردیابی محصول'], ['release', 'تعیین تکلیف بچ'], ['definitions', 'تعریف و تأیید قالب‌ها'],
 ];
 export const qcSection = value => qcSections.some(([id]) => id === value) ? value : 'in_process';
 const normalize = value => normalizeSelectSearch(value).replace(/\u200c/g, ' ').replace(/\s+/g, ' ');

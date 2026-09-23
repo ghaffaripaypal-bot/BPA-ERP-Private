@@ -10,25 +10,51 @@ export function resizeQcTotal(visits,value){
 }
 export function qcWorkKind(name){
  const key=normalizeModuleText(name);const stage=STAPLER_STAGES.find(s=>normalizeModuleText(s.name)===key);
- return stage?(stage.output?'module':'operation'):[...STAPLER_RECORD_ONLY_OPERATIONS,'QC کلیپس','پرس کلیپس','نصب لیبل محصول'].some(n=>normalizeModuleText(n)===key)?'operation':'module';
+ return stage?(stage.output?'module':'operation'):key.startsWith(normalizeModuleText('QC ·'))||[...STAPLER_RECORD_ONLY_OPERATIONS,'QC کلیپس','پرس کلیپس','نصب لیبل محصول'].some(n=>normalizeModuleText(n)===key)?'operation':'module';
 }
-export function qcProductionChoices(products,modules){
+// The eleven already controlled stapler references keep their existing station
+// names. Other FR-QC-02 rows are separate QC operations, never BOM modules.
+const existingStaplerSourceKeys=new Set([
+ 'acc6040276c65e470ede','578f1c8466db91cfc506','5735dcf234b45bb029ce',
+ '934b3a6a85c79eea0077','0a351b93b6e616e2ee32','647318310d9b0d608080',
+ 'f4e5c72c300c13e097d6','4ad5155ce1aeaff9675e','2427067964ab2a2c5f96',
+ '21a06512e041d14c7395','2518709bc11944ad39b3',
+]);
+export function qcSourceOperationName(source){
+ if(source.stage!=='in_process'||existingStaplerSourceKeys.has(source.key))return '';
+ const label=String(source.moduleLabel||'').trim();
+ const suffix=label.replace(/^ماژول\s*\d+\s*/,'').trim();
+ const title=!suffix||/^سایز\s*\d/.test(suffix)?label:suffix;
+ return `QC · ${title||source.moduleLabel}`;
+}
+export function qcSourceProductCodes(source){
+ const code=String(source.entityCode||'');
+ if(code==='60P')return ['STP-60P'];
+ if(/^HPA-(M|L|XL)$/.test(code))return [code.replace('HPA-','HMC-')];
+ const size=code.match(/^BP\(S\/D\)-(05|10|12)$/)?.[1];
+ return size?[`BPS-${size}`,`BPD-${size}`,...(size==='05'?['BPS-5','BPD-5']:[])]:[];
+}
+export function qcProductionChoices(products,modules,sources=[]){
  const rows=modules.filter(m=>!['مواد اولیه','موارد مصرفی','مصرفی','پلیمر','تزریق'].includes(normalizeModuleText(m.moduleName)));
  for(const p of products){
   const extras=p.code==='STP-60P'?STAPLER_STAGES.map(s=>s.name):p.family==='هموکلیپس'?['QC کلیپس','پرس کلیپس','نصب لیبل محصول']:p.family==='تروکار'?['نصب لیبل محصول']:[];
   for(const name of extras)if(!rows.some(r=>r.productId===p.id&&normalizeModuleText(r.moduleName)===normalizeModuleText(name)))rows.push({productId:p.id,productName:p.name,productFamily:p.family,moduleName:name});
+  for(const source of sources){
+   const name=qcSourceOperationName(source);
+   if(name&&qcSourceProductCodes(source).includes(p.code)&&!rows.some(r=>r.productId===p.id&&normalizeModuleText(r.moduleName)===normalizeModuleText(name)))rows.push({productId:p.id,productName:p.name,productFamily:p.family,moduleName:name});
+  }
  }
  return rows.map(r=>({...r,workKind:qcWorkKind(r.moduleName)}));
 }
 const referenceCode=c=>String(c).toUpperCase().replace(/^STP-/,'').replace(/^HMC-/,'HPA-').replace(/^(BP[SD]-)0+(\d)/,'$1$2');
 export function qcReferences(sources,stage,part,product,moduleName=''){
- const options=sources.filter(s=>s.stage===stage&&!s.importIssues?.length&&(part?s.entityCode===part.code:product&&referenceCode(s.entityCode)===referenceCode(product.code)));
+ const options=sources.filter(s=>s.stage===stage&&!s.importIssues?.length&&(part?s.entityCode===part.code:product&&(referenceCode(s.entityCode)===referenceCode(product.code)||(stage==='in_process'&&qcSourceProductCodes(s).includes(product.code)))));
  if(stage!=='in_process')return options;
  const title=v=>normalizeModuleText(v).replace(/^ماژول\s*\d+\s*/,'').trim();
  // Explicit title equivalences verified against source station descriptions.
  const aliases={'کنترل کیفی ربات پوشر':'QC پوشر','ربات سوزن و کنترل کیفی':'ربات سوزن','تست فایر':'QC فایر','پرچ نهایی و هولدر فک فلزی':'پرچ نهایی هولدر و فک فلزی'};
  const canonical=v=>title(aliases[title(v)] || v);
- return options.filter(s=>canonical(s.moduleLabel)===canonical(moduleName)&&title(moduleName));
+ return options.filter(s=>qcSourceOperationName(s)===moduleName||(canonical(s.moduleLabel)===canonical(moduleName)&&title(moduleName)));
 }
 export function qcPartChoices(catalog,templates,sources,stage){
  const target=stage==='imported'?'incoming':stage;

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {qcCount,resizeQcTotal,qcWorkKind,qcProductionChoices,qcReferences,qcPartChoices,qcUnmatchedPartSources} from '../app/lib/qc-entry.mjs';
+import {qcCount,resizeQcTotal,qcWorkKind,qcProductionChoices,qcReferences,qcPartChoices,qcUnmatchedPartSources,qcSourceOperationName} from '../app/lib/qc-entry.mjs';
+import sourceTemplates from '../app/data/qc-source-templates.json' with {type:'json'};
 test('editable QC totals accept Persian integers and preserve completed visit counts',()=>{
  assert.equal(qcCount('۱۲'),12);assert.equal(qcCount('-1'),null);assert.equal(qcCount('1.5'),null);
  const rows=[{sampleSize:4,inspectionTime:'08:00'},{sampleSize:3,inspectionTime:'09:00'}];
@@ -39,4 +40,24 @@ test('source issues stay visible as parts but cannot populate reference preview 
  const pusher={stage:'in_process',entityCode:'60P',moduleLabel:'ماژول 2 کنترل‌کیفی ربات پوشر'};
  assert.equal(qcReferences([pusher],'in_process',null,{code:'STP-60P'},'QC پوشر').length,1);
  assert.equal(qcReferences([pusher],'in_process',null,{code:'STP-60P'},'ربات پوشر').length,0);
+});
+
+test('all 40 unresolved in-process references become independent, product-specific QC operations',()=>{
+ const missing=sourceTemplates.filter(source=>source.stage==='in_process'&&qcSourceOperationName(source));
+ assert.equal(missing.length,40);
+ const products=[
+  {id:'S',code:'STP-60P',name:'استپلر 60P',family:'استپلر'},
+  {id:'M',code:'HMC-M',name:'هموکلیپس Medium',family:'هموکلیپس'},
+  {id:'T',code:'BPS-10',name:'تروکار 10 سینگل',family:'تروکار'},
+  {id:'D',code:'BPD-10',name:'تروکار 10 دوقلو',family:'تروکار'},
+ ];
+ const choices=qcProductionChoices(products,[],sourceTemplates);
+ for(const [code,count] of [['STP-60P',7],['HMC-M',2],['BPS-10',10],['BPD-10',10]]){
+  const product=products.find(p=>p.code===code);
+  const operations=choices.filter(row=>row.productId===product.id&&row.moduleName.startsWith('QC ·'));
+  assert.equal(operations.length,count);
+  assert.equal(new Set(operations.map(row=>row.moduleName)).size,count);
+  assert.ok(operations.every(row=>row.workKind==='operation'));
+  assert.ok(operations.every(row=>qcReferences(sourceTemplates,'in_process',null,product,row.moduleName).length===1));
+ }
 });

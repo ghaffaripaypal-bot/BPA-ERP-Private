@@ -7471,3 +7471,12 @@ button:disabled {
 .finance-account-options {display:flex;flex-wrap:wrap;gap:1rem;margin:1rem 0;}
 .finance-account-options label {display:flex;align-items:center;gap:.5rem;}
 .finance-account-options input {width:auto;min-width:20px;}
+.qc-trace-group{border:1px solid #d9e4ee;border-radius:14px;margin:1rem 0;padding:1rem;background:#fbfdff}
+.qc-trace-group legend{font-weight:700;color:#153b5d;padding:0 .5rem}
+.qc-trace-field{display:grid;gap:.55rem;align-content:start;border:1px solid #e4ebf1;border-radius:10px;padding:.8rem;background:#fff;min-width:0}
+.qc-trace-field label{display:grid;gap:.35rem;min-width:0}
+.qc-trace-field textarea{min-height:5rem;resize:vertical}
+.qc-trace-field small{font-weight:400;color:#65788a}
+.qc-activity-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
+.qc-activity-card{display:flex;flex-direction:column;align-items:flex-start;text-align:right;gap:6px;min-height:76px}
+.qc-activity-card.selected{border-color:#196a8a;box-shadow:0 0 0 2px rgba(25,106,138,.18)}

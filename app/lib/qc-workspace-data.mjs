@@ -1,4 +1,5 @@
 import {qcProductionChoices} from './qc-entry.mjs';
+import qcSourceTemplates from '../data/qc-source-templates.json' with {type:'json'};
 import { resolveQcTemplate, validateQcScrap } from './qc-workspace.mjs';
 
 export async function qcLookups(d1) {
@@ -23,7 +24,7 @@ export async function qcLookups(d1) {
       JOIN bom_lines b ON b.bom_revision_id=r.id JOIN inventory_catalog c ON ${catalogJoin} AND c.is_active=1
       WHERE p.is_active=1`).all(),
   ]);
-  return { stock:stock.results, catalog:catalog.results, products:products.results, definitions:definitions.results, modules:qcProductionChoices(products.results,modules.results), parts:[...parts.results,...parts.results.filter(p=>p.moduleName==='ربات پوشر').map(p=>({...p,moduleName:'QC پوشر'}))] };
+  return { stock:stock.results, catalog:catalog.results, products:products.results, definitions:definitions.results, modules:qcProductionChoices(products.results,modules.results,qcSourceTemplates), parts:[...parts.results,...parts.results.filter(p=>p.moduleName==='ربات پوشر').map(p=>({...p,moduleName:'QC پوشر'}))] };
 }
 
 // Resolve IDs against authoritative current master data before entering the
@@ -69,7 +70,7 @@ export async function resolveEntityInspection(d1, input, templates) {
   const sourceMold=stage==='injection'?definition('mold','sourceMold'):'';
   const sourceMaterial=stage==='injection'?definition('material','sourceMaterial'):'';
   const layout=JSON.parse(template.layoutJson || '{}');
-  const scrap=stage==='in_process'?validateQcScrap(layout.scrapFields || [], input.scrapDetails || [],lookups.parts.filter(p=>p.productId===entity.productId && p.moduleName===entity.moduleName)):[];
+  const scrap=stage==='in_process'?validateQcScrap(layout.scrapFields || [], input.scrapDetails || [],lookups.parts.filter(p=>p.productId===entity.productId && (entity.moduleName.startsWith('QC ·') || p.moduleName===entity.moduleName))):[];
   const count=key=>{
     const raw=input[key];const number=Number(raw);
     if(raw==null || raw==='' || !Number.isSafeInteger(number) || number<0 || number>receivedQty) throw new Error('تعداد تعمیری باید عدد صحیح بین صفر و کل تولید باشد.');

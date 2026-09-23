@@ -47,7 +47,7 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
   const resolved=resolveQcTemplate(data?.templates || [],entity);
   const template=resolved.template as Template|null;
   const layout=JSON.parse(template?.layoutJson || '{}') as {scrapFields?:Array<{label:string}>};
-  const relatedParts=data?.lookups.parts.filter(p=>p.productId===product?.id && p.moduleName===selectedModule?.moduleName) || [];
+  const relatedParts=data?.lookups.parts.filter(p=>p.productId===product?.id && (selectedModule?.moduleName.startsWith('QC ·') || p.moduleName===selectedModule?.moduleName)) || [];
   const operators=qcOperators(data?.personnel || [],section,allPersonnel) as Person[];
   const availableParts=qcPartChoices(catalog,data?.templates || [],sources,section) as Array<{id:string;code:string;name:string}>;
   const unmatchedParts=qcUnmatchedPartSources(catalog,sources,section) as Array<{key:string;entityCode:string;label:string}>;
@@ -58,6 +58,7 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
   const changeTotal=(value:string)=>{setSampleTotal(value);setVisits(resizeQcTotal(visits,value));};
   const changeVisit=(index:number,value:string)=>{const count=qcCount(value);if(value!==''&&count==null)return;const rows=visits.map((r,i)=>i===index?{...r,sampleSize:count||0}:r);setVisits(rows);setSampleTotal(String(rows.reduce((s,r)=>s+r.sampleSize,0)));};
   const sourceRecord=data?.moduleSources.find(row=>row.id===source);
+  const productActivities=(data?.lookups.modules || []).filter(row=>row.productId===selectedProduct);
   useEffect(()=>{setResults({});setVisits([firstVisit()]);setSource('');setOperator('');setAllPersonnel(false);setTotal('');setRejected('0');setHealthy('');setSampleTotal('');setStockId('');setError('');setMessage('');},[identity,section]);
   useEffect(()=>{const parsed=JSON.parse(template?.layoutJson || '{}');setScrap((parsed.scrapFields || []).map((f:{label:string})=>({label:f.label,catalogItemId:'',quantity:0})));setProductionDate(date());},[identity,template?.id,template?.layoutJson]);
   const updateResult=(visitNo:number,item:Criterion,patch:Partial<Result>)=>setResults(previous=>{
@@ -90,6 +91,17 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
     {loadError && <p role="alert" className="form-error">{loadError}<button type="button" onClick={()=>void load()}>تلاش مجدد</button></p>}
     {data && !loading && !loadError && <>
       {!data.permissions.canInspect && <p>دسترسی شما به سوابق این بخش محدود است؛ ثبت نتیجه نیازمند مجوز QC است.</p>}
+      {section==='in_process' && selectedProduct && <article className="panel qc-product-activities" dir="rtl">
+        <h2>فرم کنترل محصول · {data.lookups.products.find(row=>row.id===selectedProduct)?.name}</h2>
+        <p className="form-hint">همهٔ ماژول‌ها و عملیات مستقل این محصول در همین صفحه‌اند. هر بازرسی پس از ثبت در سوابق پایین صفحه می‌ماند.</p>
+        <div className="qc-activity-grid">{productActivities.map(row=>{
+          const match=resolveQcTemplate(data.templates,{stage:'in_process',productId:row.productId,productFamily:row.productFamily,moduleName:row.moduleName});
+          const recorded=data.inspections.filter(item=>item.stage==='in_process'&&item.productName===row.productName&&item.moduleName===row.moduleName).length;
+          return <button key={`${row.productId}|${row.moduleName}`} type="button" className={`secondary qc-activity-card${identity===`${row.productId}|${row.moduleName}`?' selected':''}`} onClick={()=>{setWorkKind(row.workKind||'module');setIdentity(`${row.productId}|${row.moduleName}`);}}>
+            <b>{row.moduleName}</b><small>{row.workKind==='operation'?'عملیات مستقل':'ماژول'} · {match.template?'قالب رسمی':'در انتظار تأیید قالب'} · {n(recorded)} ثبت</small>
+          </button>;
+        })}</div>
+      </article>}
       {data.permissions.canInspect && <form key={`${section}:${identity}`} className="panel warehouse-form" onSubmit={submit}>
         <fieldset disabled={saving} className="qc-fieldset"><div className="fields three">
           {section==='in_process'&&<><label>محصول<select value={selectedProduct} onChange={e=>{setSelectedProduct(e.target.value);setIdentity('');}}><option value="">انتخاب محصول</option>{data.lookups.products.map(p=><option key={p.id} value={p.id}>{p.code} - {p.name}</option>)}</select></label><label>نوع فعالیت<select value={workKind} onChange={e=>{setWorkKind(e.target.value);setIdentity('');}}><option value="module">ماژول‌ها</option><option value="operation">عملیات تولید و کنترل</option></select></label></>}
