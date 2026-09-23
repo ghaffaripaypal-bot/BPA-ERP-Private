@@ -191,6 +191,35 @@ test('QC Excel import is a candidate; entity inspection persists independent vis
   } finally { database.close(); }
 });
 
+test('imported QC registers without an operator, stock batch or lot and respects separately entered sample counts',async()=>{
+  await setup();
+  try {
+    database.exec("INSERT INTO inventory_catalog(id,code,name) VALUES('IMPORTED-PART','ET002','تیغ تروکار سایز 10')");
+    const sources=JSON.parse(await readFile(new URL('app/data/qc-source-templates.json',root),'utf8'));
+    const source=sources.find(row=>row.stage==='imported'&&row.entityCode==='ET002'&&!row.importIssues?.length);
+    assert.ok(source);
+    const api=await route('qc-inspections');
+    const created=await post(api,{action:'import-source-template',sourceKey:source.key,catalogItemId:'IMPORTED-PART'});
+    assert.equal(created.status,201,await created.clone().text());
+    const templateId=(await created.json()).entityId;
+    assert.equal((await post(api,{action:'approve-template',templateId,sourceReference:'TEST ONLY source reviewed'})).status,201);
+    const criteria=database.prepare('SELECT id FROM qc_template_items WHERE template_id=?').all(templateId);
+    const base={action:'inspect-entity',stage:'imported',catalogItemId:'IMPORTED-PART',receivedQty:100,
+      productionDate:'1405/06/20',visits:[{inspectionDate:'1405/06/20',inspectionTime:'08:00',sampleSize:8}],
+      results:criteria.map(row=>({visitNo:0,templateItemId:row.id,status:'pass'}))};
+    const saved=await post(api,{...base,sampleSize:8,acceptedQty:6,rejectedQty:2});
+    assert.equal(saved.status,201,await saved.clone().text());
+    const record=database.prepare('SELECT * FROM qc_inspections').get();
+    assert.equal(record.source_operator_personnel_id,'');
+    assert.equal(record.inventory_item_id,'');
+    assert.equal(record.lot_number,'');
+    assert.equal(record.accepted_qty,6);
+    assert.equal(record.rejected_qty,2);
+    assert.equal(database.prepare('SELECT source_type FROM quality_nonconformities WHERE inspection_id=?').get(record.id).source_type,'imported');
+    assert.equal((await post(api,{...base,sampleSize:8,acceptedQty:9,rejectedQty:0})).status,400);
+  } finally { database.close(); }
+});
+
 test('in-process entity QC persists per-part scrap and repair counts with its real module record',async()=>{
   await setup();
   try{

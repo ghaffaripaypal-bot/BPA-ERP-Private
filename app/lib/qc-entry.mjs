@@ -32,7 +32,13 @@ export function qcReferences(sources,stage,part,product,moduleName=''){
 }
 export function qcPartChoices(catalog,templates,sources,stage){
  const target=stage==='imported'?'incoming':stage;
- const codes=new Set(sources.filter(s=>s.stage===stage&&!s.importIssues?.length).map(s=>s.entityCode));
+ // Keep source-coded parts visible even while their QC reference needs review.
+ // Registration still requires one approved template for the selected item.
+ const codes=new Set(sources.filter(s=>s.stage===stage&&s.entityCode).map(s=>s.entityCode));
  const ids=new Set(templates.filter(t=>t.stage===target&&(stage==='imported'?t.sourceType==='imported':t.sourceType!=='imported')).map(t=>t.catalogItemId));
  return catalog.filter(p=>stage==='incoming'||codes.has(p.code)||ids.has(p.id));
+}
+export function qcUnmatchedPartSources(catalog,sources,stage){
+ const codes=new Set(catalog.map(p=>p.code));
+ return sources.filter(s=>s.stage===stage&&(!s.entityCode||!codes.has(s.entityCode)));
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {qcCount,resizeQcTotal,qcWorkKind,qcProductionChoices,qcReferences,qcPartChoices} from '../app/lib/qc-entry.mjs';
+import {qcCount,resizeQcTotal,qcWorkKind,qcProductionChoices,qcReferences,qcPartChoices,qcUnmatchedPartSources} from '../app/lib/qc-entry.mjs';
 test('editable QC totals accept Persian integers and preserve completed visit counts',()=>{
  assert.equal(qcCount('۱۲'),12);assert.equal(qcCount('-1'),null);assert.equal(qcCount('1.5'),null);
  const rows=[{sampleSize:4,inspectionTime:'08:00'},{sampleSize:3,inspectionTime:'09:00'}];
@@ -31,10 +31,11 @@ test('QC part selector works without inventory and isolates inspection stages',(
  assert.deepEqual(qcPartChoices(catalog,[{stage:'incoming',sourceType:'imported',catalogItemId:'C'}],sources,'imported').map(r=>r.id),['A','C']);
 });
 
-test('source issues cannot populate reference preview or part selector and named QC stations map explicitly',()=>{
+test('source issues stay visible as parts but cannot populate reference preview or an operational template',()=>{
  const blocked={stage:'injection',entityCode:'C1',importIssues:['conflicting source code']};
  assert.deepEqual(qcReferences([blocked],'injection',{code:'C1'}),[]);
- assert.deepEqual(qcPartChoices([{id:'C',code:'C1'}],[],[blocked],'injection'),[]);
+ assert.deepEqual(qcPartChoices([{id:'C',code:'C1'}],[],[blocked],'injection').map(r=>r.id),['C']);
+ assert.equal(qcUnmatchedPartSources([{id:'C',code:'C1'}],[blocked,{stage:'injection',entityCode:'MISSING',label:'Missing'}],'injection').length,1);
  const pusher={stage:'in_process',entityCode:'60P',moduleLabel:'ماژول 2 کنترل‌کیفی ربات پوشر'};
  assert.equal(qcReferences([pusher],'in_process',null,{code:'STP-60P'},'QC پوشر').length,1);
  assert.equal(qcReferences([pusher],'in_process',null,{code:'STP-60P'},'ربات پوشر').length,0);

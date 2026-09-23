@@ -173,6 +173,7 @@ export async function POST(request: Request) {
       if (!templateMatches(template, releaseStage(sourceType), sourceType, productName, moduleName)) return Response.json({ error: "قالب انتخابی با نوع بچ، محصول یا ماژول تطابق ندارد." }, { status: 400 });
     } else if (action === "inspect-incoming") {
       if (String(template.stage) !== "incoming" || !productName) return Response.json({ error: "برای کنترل ورودی، شرح کالا و قالب ورودی الزامی است." }, { status: 400 });
+      sourceType = entityInspection && String(template.sourceType) === "imported" ? "imported" : "incoming";
       partName ||= productName;
       if (!entityInspection && !templateMatches(template, "incoming", "incoming", productName)) return Response.json({ error: "قالب انتخابی با کالای ورودی تطابق ندارد." }, { status: 400 });
     } else {
@@ -195,7 +196,8 @@ export async function POST(request: Request) {
       }
     }
     const sourceOperatorPersonnelId = text(payload, "sourceOperatorPersonnelId");
-    const sourceOperatorRequired = entityInspection || (action === "inspect-independent" && String(template.stage) === "in_process");
+    const sourceOperatorRequired = (entityInspection && String(template.sourceType) !== "imported")
+      || (action === "inspect-independent" && String(template.stage) === "in_process");
     if (sourceOperatorRequired && !sourceOperatorPersonnelId) {
       return Response.json({ error: "برای بازرسی حین تولید / مونتاژ، انتخاب اپراتور فعال از Personnel Master الزامی است." }, { status: 400 });
     }
