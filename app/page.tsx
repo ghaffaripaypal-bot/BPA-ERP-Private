@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.29"
+const APP_VERSION = "0.21.30"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -27110,6 +27110,12 @@ export default function Home() {
         : { ...current, "برنامه‌ریزی و تولید": false },
     );
   }, [currentUser?.id, currentUser?.roleTitle]);
+  useEffect(() => {
+    if (!loggedIn || !currentUser) return;
+    const group = navItems.find((item) => item.id === view)?.group;
+    if (!group || group === "داشبورد" || group === "گفت‌وگو") return;
+    setCollapsedGroups((current) => current[group] === false ? current : { ...current, [group]: false });
+  }, [loggedIn, currentUser?.id, view, qcTab]);
   useEffect(() => {
     const applyUrlView = () => {
       setQcTab(qcSection(new URLSearchParams(window.location.search).get('qc')));
