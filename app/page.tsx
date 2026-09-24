@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.28"
+const APP_VERSION = "0.21.29"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -3186,6 +3186,8 @@ function JalaliDatePicker({
         <button
           type="button"
           className="calendar-trigger"
+          aria-label={`باز کردن تقویم ${label}`}
+          aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
           ▦

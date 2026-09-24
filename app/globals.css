@@ -1882,9 +1882,18 @@ textarea:focus {
 }
 .defect-row {
   display: grid;
-  grid-template-columns: 1.3fr 90px 1.3fr 34px;
+  grid-template-columns: 1.3fr 90px 1.3fr 44px;
   gap: 9px;
   margin-top: 10px;
+}
+.defect-row.detailed {
+  grid-template-columns: minmax(0, 1.2fr) 90px minmax(0, 1.2fr) minmax(150px, 1fr) 44px;
+}
+.defect-row.detailed button:last-child { min-width: 44px; min-height: 44px; }
+@media (max-width: 1100px) {
+  .defect-row.detailed { grid-template-columns: minmax(0, 1fr) minmax(80px, .45fr); }
+  .defect-row.detailed input[placeholder], .defect-row.detailed button:last-child { grid-column: 1 / -1; }
+  .defect-row.detailed button:last-child { justify-self: end; }
 }
 .defect-row button {
   border: 0;
@@ -2840,16 +2849,16 @@ textarea:focus {
 .jalali-picker > input {
   direction: ltr;
   text-align: center;
-  padding-left: 42px;
+  padding-left: 50px;
   cursor: pointer;
   font-weight: 700;
 }
 .calendar-trigger {
   position: absolute;
-  left: 5px;
-  top: 5px;
-  width: 33px;
-  height: 33px;
+  left: 0;
+  top: 0;
+  width: 44px;
+  height: 44px;
   border: 0;
   border-radius: 7px;
   background: #edf4fa;
@@ -2973,7 +2982,9 @@ tbody tr:hover {
   align-items: center;
   gap: 5px;
   border: 0;
-  padding: 0;
+  padding: 4px 6px;
+  min-width: 40px;
+  min-height: 44px;
   color: inherit;
   background: transparent;
   font: inherit;
@@ -4982,6 +4993,7 @@ tbody tr:hover {
   font: inherit;
   font-size: 11px;
   font-weight: 800;
+  min-height: 44px;
 }
 .permission-group-toggle:hover {
   background: #f7fcf9;
@@ -7683,6 +7695,8 @@ tbody tr:hover { background: #f1f8fb; }
 /* Resolve older desktop specificity and the remaining undersized controls. */
 .content .primary, .content .secondary, .content .ghost,
 .content .row-edit, .content .row-delete { font-size: 14px; }
+.content .text-button { min-height: 44px; padding: 8px 12px; border-radius: 8px; }
+.content details > summary { min-width: 40px; min-height: 44px; }
 .calendar-head button, .calendar-days button { min-height: 40px; }
 .calendar-days button { font-size: 13px; }
 .calendar-week { font-size: 11px; }
