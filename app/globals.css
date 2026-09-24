@@ -7686,6 +7686,11 @@ tbody tr:hover { background: #f1f8fb; }
   .mobile-nav { background: rgba(255, 255, 255, .98); border-top-color: #cbdce8; box-shadow: 0 -8px 24px rgba(22, 52, 76, .12); }
   .mobile-nav a { min-width: 60px; min-height: 48px; color: #546d7e; font-size: 11px; border-radius: 11px; padding: 4px 8px; }
   .mobile-nav a.active { background: #e6f3f8; color: #155b82; }
+  /* Keep the horizontal tab affordance visible on narrow screens. */
+  .workspace-subnav { scrollbar-width: thin; scrollbar-color: #7aa8bf #e8f1f6; padding-bottom: 11px; }
+  .workspace-subnav::-webkit-scrollbar { display: block; height: 6px; }
+  .workspace-subnav::-webkit-scrollbar-track { background: #e8f1f6; border-radius: 999px; }
+  .workspace-subnav::-webkit-scrollbar-thumb { background: #7aa8bf; border-radius: 999px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
