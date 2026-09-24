@@ -7481,3 +7481,183 @@ button:disabled {
 .qc-activity-card{display:flex;flex-direction:column;align-items:flex-start;text-align:right;gap:6px;min-height:76px}
 .qc-activity-card.selected{border-color:#196a8a;box-shadow:0 0 0 2px rgba(25,106,138,.18)}
 .qc-report-status{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:1rem 0;padding:.85rem;border:1px solid #bdd3df;border-radius:12px;background:#f2f8fb}
+
+/* 0.21.17: one visual language for every ERP workspace. Domain state colors
+   remain semantic; this layer changes shared hierarchy and interaction only. */
+:root {
+  --ink: #172c40;
+  --muted: #53687b;
+  --line: #d8e3ed;
+  --paper: #fff;
+  --canvas: #f2f6fa;
+  --green: #155b82;
+  --green-2: #247da5;
+  --mint: #e9f4f7;
+  --blue: #1c628d;
+  --amber: #a46a19;
+  --red: #a73942;
+  --surface-shadow: 0 6px 24px rgba(25, 52, 79, .065);
+  --surface-shadow-hover: 0 12px 32px rgba(25, 52, 79, .11);
+  --focus-ring: 0 0 0 3px rgba(34, 128, 164, .22);
+}
+html { scroll-behavior: smooth; }
+body { background: radial-gradient(circle at 82% 2%, #e7f0f7 0, transparent 28rem), var(--canvas); font-size: 15px; line-height: 1.7; }
+.content { padding-top: clamp(20px, 2.5vw, 34px); }
+.content > * { min-width: 0; }
+.welcome-row { margin-bottom: 24px; }
+.welcome-row h1 { color: #102e48; letter-spacing: -.02em; }
+.eyebrow { color: #287696; font-size: 12px; }
+.muted, .form-hint, .panel-head p, .table-subline { color: var(--muted); }
+.panel, .kpi-card, .login-card, .workspace-shortcut {
+  border-color: var(--line);
+  border-radius: 16px;
+  box-shadow: var(--surface-shadow);
+}
+.panel-head { align-items: flex-start; gap: 16px; }
+.panel-head h3 { color: #153652; font-size: 18px; }
+.content .panel-head p, .content .panel small, .content .table-subline { font-size: 12px; line-height: 1.75; }
+.kpi-card strong { color: #143e5c; }
+.badge, .status { border-radius: 999px; font-size: 11px; padding: 5px 10px; }
+
+/* Primary, secondary and destructive controls are recognizable before hover. */
+.primary, .secondary, .ghost, .row-edit, .row-delete,
+.form-actions > button, .page-actions > button, .row-actions > button {
+  min-height: 42px;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.45;
+  font-weight: 750;
+  padding: 9px 16px;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease,
+    box-shadow 160ms ease, transform 160ms ease;
+}
+.primary { background: linear-gradient(140deg, #155b82, #207ba1); color: #fff; box-shadow: 0 5px 13px rgba(21, 91, 130, .2); }
+.secondary { background: #f8fbfe; color: #155b82; border: 1px solid #b9d0df; box-shadow: 0 2px 5px rgba(21, 91, 130, .04); }
+.ghost { background: #e9f2f7; color: #155b82; }
+.row-edit { background: #edf5fb; color: #155b82; border: 1px solid #cbdfea; }
+.row-delete { background: #fff2f2; color: #a73942; border: 1px solid #edc9cd; }
+@media (hover: hover) and (pointer: fine) {
+  .primary:not(:disabled):hover { background: #104b6f; box-shadow: 0 8px 20px rgba(21, 91, 130, .27); transform: translateY(-2px); }
+  .secondary:not(:disabled):hover, .row-edit:not(:disabled):hover { background: #e8f4fa; border-color: #70aaca; box-shadow: 0 5px 13px rgba(21, 91, 130, .1); transform: translateY(-1px); }
+  .ghost:not(:disabled):hover { background: #d9eaf3; }
+  .row-delete:not(:disabled):hover { background: #fde7e9; border-color: #d38d95; box-shadow: 0 4px 10px rgba(167, 57, 66, .1); transform: translateY(-1px); }
+  .kpi-card:hover, .workspace-shortcut:hover { box-shadow: var(--surface-shadow-hover); }
+}
+button:disabled, [aria-disabled="true"] { opacity: .55; cursor: not-allowed; box-shadow: none; transform: none; }
+:where(button, a, input, select, textarea, summary):focus-visible {
+  outline: 2px solid #187ba9;
+  outline-offset: 2px;
+  box-shadow: var(--focus-ring);
+}
+
+/* Navigation: active item, hover and nested levels have distinct treatments. */
+@media (min-width: 761px) {
+  .sidebar:not(.collapsed) { width: 266px; }
+  .app-shell:not(.sidebar-is-collapsed) .main-area { margin-right: 266px; }
+}
+.sidebar { background: linear-gradient(175deg, #173c5a 0%, #12324e 58%, #102a43 100%); box-shadow: -8px 0 28px rgba(15, 39, 62, .12); }
+.sidebar nav { gap: 6px; }
+.sidebar nav button, .sidebar nav a { min-height: 42px; color: #d5e4ef; font-size: 13px; line-height: 1.6; }
+.sidebar nav .nav-group-toggle { min-height: 44px; font-size: 13px; background: rgba(255, 255, 255, .065); }
+.sidebar nav .nav-section-toggle { min-height: 38px; font-size: 12px !important; }
+.sidebar nav .nav-section-items > a { min-height: 40px; font-size: 12px !important; }
+.sidebar nav .nav-workspace-children > button { min-height: 36px; font-size: 12px !important; color: #c4d8e6 !important; }
+.sidebar nav button.active, .sidebar nav a.active, .nav-workspace-children > button.active {
+  background: #28678e !important;
+  color: #fff !important;
+  box-shadow: inset -3px 0 #f0bd55, 0 4px 12px rgba(7, 27, 44, .18) !important;
+  font-weight: 850;
+}
+.nav-group.active-group > .nav-group-toggle { background: rgba(64, 148, 186, .25); color: #fff; }
+@media (hover: hover) and (pointer: fine) {
+  .sidebar nav button:not(.active):hover, .sidebar nav a:not(.active):hover,
+  .nav-workspace-children > button:not(.active):hover {
+    background: rgba(133, 207, 234, .18) !important;
+    color: #fff !important;
+    box-shadow: inset -2px 0 #76d2dc;
+  }
+}
+.topbar { background: rgba(255, 255, 255, .97); box-shadow: 0 2px 14px rgba(26, 55, 82, .05); }
+.notification-button, .menu-button { border-color: #ccdce8; background: #f7fbfd; color: #155b82; }
+.notification-item { min-height: 64px; }
+.notification-item b { font-size: 13px; }
+.notification-item small { font-size: 12px; }
+
+/* Forms, tabs and tables preserve dense business data without tiny controls. */
+.content label { color: #304d64; font-size: 13px; line-height: 1.6; }
+.content input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+.content select, .content textarea {
+  min-height: 44px;
+  border-color: #cbdbe6;
+  border-radius: 10px;
+  background: #fff;
+  color: #18334a;
+  font-size: 14px;
+}
+.content textarea { min-height: 82px; }
+.content input::placeholder, .content textarea::placeholder { color: #718698; opacity: 1; }
+.content input:focus, .content select:focus, .content textarea:focus { border-color: #2c83ad; box-shadow: var(--focus-ring); }
+.section-tabs button, .report-workspace-tabs button, .workflow-tabs > button {
+  min-height: 48px;
+  border-color: #cedee9;
+  background: #fff;
+  color: #35546b;
+  border-radius: 11px;
+  box-shadow: 0 2px 6px rgba(24, 57, 85, .04);
+  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+.workspace-subnav { border-color: var(--line); border-radius: 13px; box-shadow: var(--surface-shadow); }
+.workspace-subnav button { min-height: 42px; border: 1px solid transparent; background: #eef4f8; color: #365a72; border-radius: 9px; font-size: 13px; padding: 9px 15px; }
+.workspace-subnav button.active { background: #155b82; border-color: #155b82; color: #fff; box-shadow: 0 4px 12px rgba(21, 91, 130, .18); }
+.section-tabs button.active, .report-workspace-tabs button.active, .workflow-tabs > button.active {
+  background: #e8f3f8;
+  border-color: #4a9ac0;
+  color: #134d70;
+  box-shadow: inset 0 -3px #1f78a4;
+}
+@media (hover: hover) and (pointer: fine) {
+  .section-tabs button:not(.active):hover, .report-workspace-tabs button:not(.active):hover,
+  .workflow-tabs > button:not(.active):hover { background: #f0f8fb; border-color: #84b6cc; box-shadow: 0 5px 14px rgba(21, 91, 130, .1); }
+  .workspace-subnav button:not(.active):hover { background: #dcecf4; border-color: #98bfce; color: #154c70; }
+}
+.responsive-table { border-radius: 10px; }
+.content .responsive-table th { color: #35556a; background: #eff5f8; font-size: 12px; font-weight: 850; }
+.content .responsive-table td { color: #243b4e; font-size: 13px; line-height: 1.7; }
+tbody tr:hover { background: #f1f8fb; }
+.form-actions, .page-actions, .row-actions { flex-wrap: wrap; }
+.form-actions { align-items: center; }
+.form-error, .form-success, .empty-state { border-radius: 11px; line-height: 1.8; }
+.empty-state { border: 1px dashed #b9cfde; background: #f8fbfd; }
+
+/* Conversation and QC have their own dense layouts but share the new scale. */
+.chat-list { background: #f6fafd; }
+.chat-list > div > button { min-height: 68px; border-bottom-color: #dfe9f0; font-size: 14px; }
+.chat-list > div > button.active { background: #e6f3f9; box-shadow: inset -4px 0 #1f78a4; }
+.chat-list > div > button small, .chat-room > header small { font-size: 12px; }
+.chat-room { background: #f0f6fa; }
+.chat-bubble { border-radius: 15px; box-shadow: 0 3px 12px rgba(22, 56, 83, .07); }
+.chat-bubble.mine { background: #e2f3f5; border-color: #b9dce5; }
+.chat-bubble > div { font-size: 12px; }
+.chat-bubble time, .chat-bubble > small { font-size: 11px; }
+.chat-message-actions button { min-height: 32px; font-size: 12px; padding: 3px 7px; border-radius: 6px; }
+.chat-compose { border-top-color: #cfdfeb; box-shadow: 0 -5px 18px rgba(22, 56, 83, .05); }
+.qc-activity-card { border-color: #cbdce8; background: #f9fcfe; min-height: 86px; }
+.qc-activity-card.selected { border-color: #2a83ad; background: #eaf5fa; box-shadow: 0 0 0 2px rgba(42, 131, 173, .18); }
+.qc-report-status { background: #eaf5fa; border-color: #bad8e5; }
+
+@media (max-width: 760px) {
+  .content { padding: 18px 14px calc(94px + env(safe-area-inset-bottom)); }
+  .panel, .kpi-card { border-radius: 14px; }
+  .content .primary, .content .secondary, .content .ghost,
+  .content .row-edit, .content .row-delete,
+  .content .form-actions > button, .content .page-actions > button,
+  .content .row-actions > button { min-height: 44px; }
+  .form-actions > button { flex: 1 1 min(170px, 100%); }
+  .mobile-nav { background: rgba(255, 255, 255, .98); border-top-color: #cbdce8; box-shadow: 0 -8px 24px rgba(22, 52, 76, .12); }
+  .mobile-nav a { min-width: 60px; min-height: 48px; color: #546d7e; font-size: 11px; border-radius: 11px; padding: 4px 8px; }
+  .mobile-nav a.active { background: #e6f3f8; color: #155b82; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}
