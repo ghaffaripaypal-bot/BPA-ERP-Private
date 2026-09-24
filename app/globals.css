@@ -7645,6 +7645,27 @@ tbody tr:hover { background: #f1f8fb; }
 .qc-activity-card.selected { border-color: #2a83ad; background: #eaf5fa; box-shadow: 0 0 0 2px rgba(42, 131, 173, .18); }
 .qc-report-status { background: #eaf5fa; border-color: #bad8e5; }
 
+/* Resolve older desktop specificity and the remaining undersized controls. */
+.content .primary, .content .secondary, .content .ghost,
+.content .row-edit, .content .row-delete { font-size: 14px; }
+.calendar-head button, .calendar-days button { min-height: 40px; }
+.calendar-days button { font-size: 13px; }
+.calendar-week { font-size: 11px; }
+.warehouse-switch button { min-height: 40px; font-size: 13px; padding-inline: 13px; }
+.warehouse-switch button.active { color: #154d70; box-shadow: inset 0 -2px #2a83ad, 0 2px 7px rgba(21, 91, 130, .1); }
+.quick-routes { font-size: 12px; }
+.quick-routes button { min-height: 40px; font-size: 13px; padding-inline: 13px; }
+.admin-section-tabs button { min-height: 58px; color: #294a62; }
+.admin-section-tabs button small { font-size: 12px; }
+.admin-section-tabs button.active { background: #e8f3f8; border-color: #4a9ac0; box-shadow: inset 0 -3px #1f78a4; }
+.chat-mode-tabs button { min-height: 44px; font-size: 13px; }
+.dossier-list > button { min-height: 60px; }
+.dossier-list > button span, .dossier-list > button small { font-size: 12px; }
+.notification-head > button { min-height: 40px; font-size: 13px; }
+.action-dialog p, .action-dialog-fields label { font-size: 13px; }
+.action-dialog-fields small { font-size: 12px; }
+.report-workspace-tabs button small, .purchase-history-list time { font-size: 12px; }
+
 @media (max-width: 760px) {
   .content { padding: 18px 14px calc(94px + env(safe-area-inset-bottom)); }
   .panel, .kpi-card { border-radius: 14px; }
