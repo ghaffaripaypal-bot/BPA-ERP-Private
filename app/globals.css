@@ -7666,6 +7666,15 @@ tbody tr:hover { background: #f1f8fb; }
 .action-dialog-fields small { font-size: 12px; }
 .report-workspace-tabs button small, .purchase-history-list time { font-size: 12px; }
 
+/* Permission editor: keep four labeled actions readable at 320px. */
+@media (max-width: 760px) {
+  .permission-group-head { flex-wrap: wrap; gap: 9px; }
+  .permission-group-actions { flex-wrap: wrap; justify-content: flex-start; }
+  .permission-group-toggle { min-height: 44px; font-size: 13px; }
+  .permission-row label { min-height: 66px !important; font-size: 12px; gap: 7px; }
+  .permission-row input { width: 20px; height: 20px; }
+}
+
 @media (max-width: 760px) {
   .content { padding: 18px 14px calc(94px + env(safe-area-inset-bottom)); }
   .panel, .kpi-card { border-radius: 14px; }
