@@ -1,6 +1,7 @@
 import {getRuntimeD1} from "../../../db/runtime-schema";
 import {requireRolePermission,requireSessionUser} from "../../../db/auth";
 import {qcTraceTemplateForProduct,validateQcTraceForm} from "../../lib/qc-trace-forms.mjs";
+import {isQcInspector} from "../../lib/qa-role.mjs";
 
 type Product={id:string;code:string;name:string};
 const errorResponse=(error:unknown)=>{
@@ -18,14 +19,14 @@ export async function GET(request:Request){
   const forms=await db.prepare(`SELECT f.* FROM qc_manual_trace_forms f
     WHERE f.revision=(SELECT MAX(revision) FROM qc_manual_trace_forms r WHERE r.root_id=f.root_id)
     ORDER BY f.created_at DESC LIMIT 100`).all();
-  return Response.json({products:available,forms:forms.results,canRecord:user.roleTitle.includes('QC')&&await (async()=>{try{await requireRolePermission(user,'qc-inspections','record');return true;}catch{return false;}})()});
+  return Response.json({products:available,forms:forms.results,canRecord:isQcInspector(user)&&await (async()=>{try{await requireRolePermission(user,'qc-inspections','record');return true;}catch{return false;}})()});
  }catch(error){return errorResponse(error);}
 }
 export async function POST(request:Request){
  try{
   const user=await requireSessionUser(request);
   await requireRolePermission(user,'qc-inspections','record');
-  if(!user.roleTitle.includes('QC'))throw Error('ROLE_PERMISSION_DENIED');
+  if(!isQcInspector(user))throw Error('ROLE_PERMISSION_DENIED');
   const body=await request.json() as Record<string,unknown>;
   const requestId=String(body.requestId||'');
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId))throw Error('شناسه درخواست معتبر نیست.');

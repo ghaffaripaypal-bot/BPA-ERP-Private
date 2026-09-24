@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { roleAllowsView } from "../app/lib/role-policy.mjs";
+import * as qaRole from "../app/lib/qa-role.mjs";
 import * as injectionPolicy from "../app/lib/injection-workflow-policy.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -85,7 +86,7 @@ test("a user can safely change only their own unique username from profile", asy
   };
   const auth = await loadTypeScriptModule("../db/auth.ts", {
     "./runtime-schema": { getRuntimeD1: () => d1 },
-    "../app/lib/role-policy.mjs": { roleAllowsView },
+    "../app/lib/role-policy.mjs": { roleAllowsView }, "../app/lib/qa-role.mjs": qaRole,
     "../app/lib/injection-workflow-policy.mjs": injectionPolicy,
     "./audit": { writeAudit: async (_actor, event) => audits.push(event) },
   });
@@ -100,7 +101,7 @@ test("a user can safely change only their own unique username from profile", asy
 test("renaming a login cannot change fixed purchase assignments", async () => {
   const auth = await loadTypeScriptModule("../db/auth.ts", {
     "./runtime-schema": { getRuntimeD1: () => { throw new Error("D1 is not needed"); } },
-    "../app/lib/role-policy.mjs": { roleAllowsView },
+    "../app/lib/role-policy.mjs": { roleAllowsView }, "../app/lib/qa-role.mjs": qaRole,
     "../app/lib/injection-workflow-policy.mjs": injectionPolicy,
     "./audit": { writeAudit: async () => undefined },
   });
@@ -108,6 +109,37 @@ test("renaming a login cannot change fixed purchase assignments", async () => {
   assert.equal(auth.isPurchaser({ id: "other-user", username: "saghian" }), false);
   assert.equal(auth.isPurchaseWarehouseReceiver({ id: "usr-ghavamzadeh", username: "warehouse.renamed" }), true);
   assert.equal(auth.isPurchaseWarehouseReceiver({ id: "other-user", username: "ghavamzadeh" }), false);
+  assert.equal(auth.isPurchaser({ id: "usr-milad-zamani", roleTitle: qaRole.QA_ROLE_TITLE }), true);
+  assert.equal(auth.isPurchaseWarehouseReceiver({ id: "usr-milad-zamani", roleTitle: qaRole.QA_ROLE_TITLE }), true);
+  assert.equal(auth.isPurchaser({ id: "other-user", roleTitle: qaRole.QA_ROLE_TITLE }), false);
+});
+
+test("the audit role fails closed when assigned to a non-owner", async () => {
+  let activeId = "other-user";
+  const d1 = { prepare(sql) {
+    return { bind() { return this; },
+      async first() {
+        if (sql.includes("FROM app_sessions")) return { id: activeId, displayName: "بازبین", roleTitle: qaRole.QA_ROLE_TITLE, username: "audit" };
+        throw new Error("Unexpected query: " + sql);
+      },
+      async all() {
+        if (sql.includes("FROM role_permissions")) return { results: [{ roleTitle: qaRole.QA_ROLE_TITLE, viewId: "finance", canView: 1, canRecord: 1, canEdit: 1, canApprove: 1 }] };
+        throw new Error("Unexpected query: " + sql);
+      } };
+  } };
+  const auth = await loadTypeScriptModule("../db/auth.ts", {
+    "./runtime-schema": { getRuntimeD1: () => d1 },
+    "../app/lib/role-policy.mjs": { roleAllowsView }, "../app/lib/qa-role.mjs": qaRole,
+    "../app/lib/injection-workflow-policy.mjs": injectionPolicy,
+    "./audit": { writeAudit: async () => undefined },
+  });
+  const request = new Request("https://erp.invalid/api/auth/me", { headers: { cookie: "bpa_session=test" } });
+  const outsider = await auth.getSessionUser(request);
+  assert.equal(outsider.permissions[0].canView, 0);
+  assert.equal(await auth.hasRolePermission(outsider, "finance", "approve"), false);
+  activeId = "usr-milad-zamani";
+  const owner = await auth.getSessionUser(request);
+  assert.equal(owner.permissions[0].canApprove, 1);
 });
 
 test("API-token GET executes authentication with zero D1 writes or schema actions", async () => {
@@ -144,7 +176,7 @@ test("API-token GET executes authentication with zero D1 writes or schema action
 
   const authModule = await loadTypeScriptModule("../db/auth.ts", {
     "./runtime-schema": { getRuntimeD1: () => d1 },
-    "../app/lib/role-policy.mjs": { roleAllowsView },
+    "../app/lib/role-policy.mjs": { roleAllowsView }, "../app/lib/qa-role.mjs": qaRole,
     "../app/lib/injection-workflow-policy.mjs": injectionPolicy,
     "./audit": { writeAudit: async () => undefined },
   });
@@ -211,7 +243,7 @@ test("new roles persist without users and duplicate creation preserves grants, i
       }
     };
     const auth = await loadTypeScriptModule("../db/auth.ts", {
-      "./runtime-schema": { getRuntimeD1: () => d1 }, "../app/lib/role-policy.mjs": { roleAllowsView }, "../app/lib/injection-workflow-policy.mjs": injectionPolicy, "./audit": { writeAudit: async () => {} }
+      "./runtime-schema": { getRuntimeD1: () => d1 }, "../app/lib/role-policy.mjs": { roleAllowsView }, "../app/lib/qa-role.mjs": qaRole, "../app/lib/injection-workflow-policy.mjs": injectionPolicy, "./audit": { writeAudit: async () => {} }
     });
     const manager = { id: "TEST", roleTitle: "مدیر تولید", permissions: [{ viewId: "admin", canView: 1, canEdit: 1 }] };
     const created = await auth.createRoleAccess(manager, "  مسئول   فني  ");

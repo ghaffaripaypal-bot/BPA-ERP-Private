@@ -1,5 +1,6 @@
 import { getD1 } from "../../../db";
 import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { isQaOwner } from "../../lib/qa-role.mjs";
 import { writeAudit } from "../../../db/audit";
 import {injectionExecutorUserId} from "../../lib/injection-workflow-policy.mjs";
 
@@ -73,7 +74,7 @@ export async function POST(request: Request) {
     if(['submit','approve','start','complete'].includes(action)) {
       await requireRolePermission(user,"injection-plan",action==='approve'?'approve':'record');
       const d1=await ensureSchema();
-      if(action==='approve' ? user.id!=='usr-yazdan' : action==='submit' ? !canAnnounce(user) : user.id!==await injectionExecutorUserId(d1))return Response.json({error:"این مرحله برای حساب شما مجاز نیست؛ حساب فعال و یکتای محمد عارف‌نیا برای اجرا لازم است."},{status:403});
+      if(!isQaOwner(user) && (action==='approve' ? user.id!=='usr-yazdan' : action==='submit' ? !canAnnounce(user) : user.id!==await injectionExecutorUserId(d1)))return Response.json({error:"این مرحله برای حساب شما مجاز نیست؛ حساب فعال و یکتای محمد عارف‌نیا برای اجرا لازم است."},{status:403});
       const before=await d1.prepare(`${selectFields} WHERE id=?`).bind(text('id')).first<Record<string,unknown>>();
       if(!before)return Response.json({error:"برنامه پیدا نشد."},{status:404});
       if(action==='submit' && !isProductionManager(user) && before.announcedByUserId!==user.id)return Response.json({error:"فقط ثبت‌کننده می‌تواند برنامه را ارسال کند."},{status:403});

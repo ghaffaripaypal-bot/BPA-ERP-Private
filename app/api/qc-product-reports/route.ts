@@ -2,6 +2,7 @@ import {getRuntimeD1} from "../../../db/runtime-schema";
 import {requireRolePermission,requireSessionUser} from "../../../db/auth";
 import sources from "../../data/qc-source-templates.json";
 import {qcReportOperations,qcReportRemaining} from "../../lib/qc-product-report.mjs";
+import {isQcInspector} from "../../lib/qa-role.mjs";
 
 type Product={id:string;code:string;name:string};
 type Report={id:string;request_id:string;payload_hash:string;product_id:string;product_code:string;product_name:string;work_date:string;lot_number:string;required_operations_json:string;status:string;overall_result:string;created_by_user_id:string;created_by_name:string;created_at:string;finalized_by_name:string;finalized_at:string};
@@ -38,7 +39,7 @@ export async function POST(request:Request){
  try{
   const user=await requireSessionUser(request);
   await requireRolePermission(user,'qc-inspections','record');
-  if(!user.roleTitle.includes('QC'))throw Error('ROLE_PERMISSION_DENIED');
+  if(!isQcInspector(user))throw Error('ROLE_PERMISSION_DENIED');
   const body=await request.json() as Record<string,unknown>;
   const action=bodyText(body,'action');const db=getRuntimeD1();
   if(action==='create'){

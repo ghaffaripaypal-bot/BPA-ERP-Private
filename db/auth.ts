@@ -1,6 +1,7 @@
 import { getRuntimeD1 } from "./runtime-schema";
 import { writeAudit } from "./audit";
 import { roleAllowsView } from "../app/lib/role-policy.mjs";
+import { isQaOwner, QA_ROLE_TITLE } from "../app/lib/qa-role.mjs";
 import { injectionAccountPermissions, injectionExecutorUserId, normalizedAccountName } from "../app/lib/injection-workflow-policy.mjs";
 
 export type AuthUser = {
@@ -69,8 +70,11 @@ export async function hasRolePermission(user: AuthUser, viewId: string, action: 
 }
 
 async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'roleTitle'>, existing?:RolePermission[]):Promise<RolePermission[]> {
+  const granted = existing || await permissionsForRole(user.roleTitle);
+  if (user.roleTitle === QA_ROLE_TITLE && !isQaOwner(user))
+    return granted.map(row => ({ ...row, canView: 0, canRecord: 0, canEdit: 0, canApprove: 0 }));
   const executorId=normalizedAccountName(user.displayName)==='محمدعارفنیا'?await injectionExecutorUserId(getRuntimeD1()):null;
-  return injectionAccountPermissions(user,existing || await permissionsForRole(user.roleTitle),executorId);
+  return injectionAccountPermissions(user,granted,executorId);
 }
 
 export async function requireRolePermission(user: AuthUser, viewId: string, action: PermissionAction = "view") {
@@ -227,11 +231,11 @@ export function canCreatePurchaseRequest(user: AuthUser) {
 }
 
 export function isPurchaser(user: AuthUser) {
-  return user.id === "usr-saghian";
+  return user.id === "usr-saghian" || isQaOwner(user);
 }
 
 export function isPurchaseWarehouseReceiver(user: AuthUser) {
-  return user.id === "usr-ghavamzadeh";
+  return user.id === "usr-ghavamzadeh" || isQaOwner(user);
 }
 
 export function isProductionManager(user: AuthUser) {

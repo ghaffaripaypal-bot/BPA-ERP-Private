@@ -27,6 +27,7 @@ import { definitionRequest } from "./lib/qc-definition-request.mjs";
 import { displayDigits, reportFilterSummary } from "./lib/display-format.mjs";
 import { STAPLER_STAGES } from "./lib/stapler-pilot.mjs";
 import { roleAllowsView } from "./lib/role-policy.mjs";
+import { isQaOwner } from "./lib/qa-role.mjs";
 import { bomReadiness } from "./lib/definition-readiness.mjs";
 import { parseIntegerInput } from "./lib/integer-input.mjs";
 import { buildModuleContext, moduleReturnParts, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield, belongsToModule as matchesBomModule } from "./lib/module-context.mjs";
@@ -74,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.21"
+const APP_VERSION = "0.21.22"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -5061,7 +5062,7 @@ export function ModuleForm({
                     <td>{(record.wasteRows || []).length ? record.wasteRows!.map((row, index) => <small className="table-subline" key={index}>{row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</small>) : "—"}</td>
                     <td>{formatNumber(record.actualMinutes)} دقیقه</td>
                     <td>
-                      {currentUser.roleTitle.includes("مدیر تولید") ||
+                      {currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser) ||
                       record.operatorUserId === currentUser.id ? (
                         <button
                           type="button"
@@ -5134,11 +5135,11 @@ function ProductionPlan({
     Boolean(product.isActive),
   );
   const canCreatePlan =
-    (currentUser.roleTitle.includes("مدیر تولید") ||
+    (currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser) ||
       /برنامه.?ریزی/.test(currentUser.roleTitle)) &&
     userCan(currentUser, "plan", "record");
   const canEditPlan =
-    (currentUser.roleTitle.includes("مدیر تولید") ||
+    (currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser) ||
       /برنامه.?ریزی/.test(currentUser.roleTitle)) &&
     userCan(currentUser, "plan", "edit");
 
@@ -5813,12 +5814,12 @@ function ProductionOrdersView({
   const allocatedCount = orders.filter(order => order.planId === selectedPlan?.id).reduce((sum, order) => sum + Number(order.targetCount || 0), 0);
   const remainingCount = Math.max(0, Number(selectedPlan?.targetCount || 0) - allocatedCount);
   const canCreate =
-    /مدیر تولید|برنامه.?ریزی/.test(currentUser.roleTitle) &&
+    (/مدیر تولید|برنامه.?ریزی/.test(currentUser.roleTitle) || isQaOwner(currentUser)) &&
     userCan(currentUser, "work-orders", "record");
   const canClose = userCan(currentUser, "work-orders", "record") &&
-    /مدیر تولید|برنامه.?ریزی|سرپرست تولید|کمک.?سرپرست تولید/.test(
+    (/مدیر تولید|برنامه.?ریزی|سرپرست تولید|کمک.?سرپرست تولید/.test(
       currentUser.roleTitle,
-    );
+    ) || isQaOwner(currentUser));
   const visibleOrders = canCreate
     ? orders
     : orders.filter(
@@ -6396,12 +6397,12 @@ export function CleanroomRequestsView({
   };
   const removeRequestRow = (id: string) =>
     setRequestRows((rows) => rows.length > 1 ? rows.filter((row) => row.id !== id) : rows);
-  const canCreate = userCan(currentUser,"cleanroom-requests","record") && /سرپرست تولید|کمک.?سرپرست تولید/.test(
+  const canCreate = userCan(currentUser,"cleanroom-requests","record") && (/سرپرست تولید|کمک.?سرپرست تولید/.test(
     currentUser.roleTitle,
-  );
+  ) || isQaOwner(currentUser));
   const canDeliver = userCan(currentUser,"cleanroom-requests","approve") && (
     currentUser.roleTitle.includes("انبار کلین‌روم") ||
-    currentUser.roleTitle.includes("سرپرست انبارها"));
+    currentUser.roleTitle.includes("سرپرست انبارها") || isQaOwner(currentUser));
 
   const createRequest = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -8996,11 +8997,11 @@ function InjectionMaterialRequestsPanel({
   const [saving, setSaving] = useState(false);
   const canCreate =
     (currentUser.roleTitle.includes("تزریق") ||
-      currentUser.roleTitle.includes("مدیر تولید")) &&
+      currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser)) &&
     userCan(currentUser, "forms", "record");
   const canWarehouse =
     (currentUser.roleTitle.includes("انبار") ||
-      currentUser.roleTitle.includes("مدیر تولید")) &&
+      currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser)) &&
     userCan(currentUser, "warehouse", "approve");
   const load = useCallback(async () => {
     const response = await fetch("/api/injection-material-requests", {
@@ -9562,7 +9563,7 @@ export function FormsView({
     ),
   );
   if (!qcDefectPartOptions.includes("سایر")) qcDefectPartOptions.push("سایر");
-  const isManager = currentUser.roleTitle.includes("مدیر تولید");
+  const isManager = currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser);
   const visibleRecords = records.filter((record) =>
     allowedFormTypes.includes(record.formType),
   );
@@ -16213,8 +16214,8 @@ export function PurchaseView({
   const canEditPurchase = userCan(currentUser, "purchase", "edit");
   const isManager = canApprovePurchase || canEditPurchase;
   const isRequester = userCan(currentUser, "purchase", "record");
-  const isBuyer = currentUser.id === "usr-saghian";
-  const isWarehouseReceiver = currentUser.id === "usr-ghavamzadeh";
+  const isBuyer = currentUser.id === "usr-saghian" || isQaOwner(currentUser);
+  const isWarehouseReceiver = currentUser.id === "usr-ghavamzadeh" || isQaOwner(currentUser);
   const activeRequests = isBuyer
     ? allRequests.filter((request) => request.status === "approved" || request.status === "purchasing")
     : isWarehouseReceiver
@@ -18268,9 +18269,9 @@ function InjectionWeeklyView({
   const [error, setError] = useState("");
   const canAnnounce =
     userCan(currentUser,'injection-plan','record') && (currentUser.id === "usr-vahedi" ||
-    currentUser.roleTitle.includes("مدیر تولید"));
-  const canApprove = currentUser.id==='usr-yazdan' && userCan(currentUser,'injection-plan','approve');
-  const canExecute = normalizedAccountName(currentUser.displayName)==='محمدعارفنیا' && userCan(currentUser,'injection-plan','record');
+    currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser));
+  const canApprove = (currentUser.id==='usr-yazdan' || isQaOwner(currentUser)) && userCan(currentUser,'injection-plan','approve');
+  const canExecute = (normalizedAccountName(currentUser.displayName)==='محمدعارفنیا' || isQaOwner(currentUser)) && userCan(currentUser,'injection-plan','record');
   const transition = async (id:string,action:string) => {
     if(saving)return;setSaving(true);setError('');
     try { const response=await fetch('/api/injection-weekly-plans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,action})});
@@ -18909,7 +18910,7 @@ function InjectionWeeklyView({
                               : "بدون ویرایش"}
                           </small>
                           {canAnnounce && ['draft','pending_approval','announced'].includes(notice.status) &&
-                            (currentUser.roleTitle.includes("مدیر تولید") ||
+                            (currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser) ||
                               notice.announcedByUserId === currentUser.id) && (
                               <button
                                 type="button"
@@ -20093,7 +20094,7 @@ function PerformanceReviewView({
   const [error, setError] = useState("");
   const [savingId, setSavingId] = useState("");
   const canReview =
-    currentUser.roleTitle.includes("مدیر تولید") ||
+    currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser) ||
     currentUser.roleTitle.includes("سرپرست تولید");
   const performanceRecords = records.filter(
     (record) => Number(record.performanceMaxPerHour) > 0,
@@ -22686,7 +22687,7 @@ function ReportsView({
                         </span>
                       </td>
                       <td>
-                        {currentUser.roleTitle.includes("مدیر تولید") &&
+                        {(currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser)) &&
                         plan.status === "active" ? (
                           <button
                             type="button"

@@ -4,10 +4,11 @@ import { qcLookups, resolveEntityInspection } from "../../lib/qc-workspace-data.
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { handleQcDefinition, QcDefinitionError } from "../../../db/qc-definitions";
 import { AuthUser, hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { isQcInspector } from "../../lib/qa-role.mjs";
 
 const OFFICIAL_CONTROLLED_CURRENT = "Official Controlled Current";
 
-function canInspect(user: AuthUser) { return user.roleTitle.includes("QC"); }
+function canInspect(user: AuthUser) { return isQcInspector(user); }
 function canManage(user: AuthUser) { return isProductionManager(user) || /سرپرست.*QC/.test(user.roleTitle); }
 function text(payload: Record<string, unknown>, key: string) { return String(payload[key] ?? "").trim(); }
 

@@ -1,6 +1,7 @@
 import { cleanroomMatches } from "../../lib/cleanroom-matching.mjs";
 import { getD1 } from "../../../db";
 import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { isQaOwner } from "../../lib/qa-role.mjs";
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
 
 type RequestLineInput = { bomLineId?: unknown; inventoryItemId?: unknown; requestedQty?: unknown };
@@ -14,7 +15,7 @@ const requestFields = `SELECT r.id, r.request_no as requestNo, r.production_orde
   r.completed_at as completedAt, r.created_at as createdAt FROM cleanroom_material_requests r`;
 
 function isProductionSupervisor(user: AuthUser) {
-  return /سرپرست تولید|کمک.?سرپرست تولید/.test(user.roleTitle);
+  return /سرپرست تولید|کمک.?سرپرست تولید/.test(user.roleTitle) || isQaOwner(user);
 }
 
 function canView(user: AuthUser) {
@@ -153,7 +154,7 @@ export async function POST(request: Request) {
     if(action==="create" && !isProductionSupervisor(user))return Response.json({error:"ثبت درخواست قطعه فقط برای سرپرست یا کمک‌سرپرست تولید فعال است."},{status:403});
     if(action==="deliver"){
       const access=await d1.prepare("SELECT can_approve as canApprove FROM warehouse_user_access WHERE warehouse_id = ? AND user_id = ? LIMIT 1").bind(cleanroom.id,user.id).first<{canApprove:number}>();
-      if(!(cleanroom.keeperUserId===user.id||user.roleTitle.includes("سرپرست انبارها")||Boolean(access?.canApprove)))return Response.json({error:"ثبت تحویل فقط برای مسئول یا تأییدکننده انبار کلین‌روم فعال است."},{status:403});
+      if(!(cleanroom.keeperUserId===user.id||user.roleTitle.includes("سرپرست انبارها")||Boolean(access?.canApprove)||isQaOwner(user)))return Response.json({error:"ثبت تحویل فقط برای مسئول یا تأییدکننده انبار کلین‌روم فعال است."},{status:403});
     }
     const operation=await beginOperation(d1,request,user.id,`cleanroom:${action}`,payload);
     const respond=async(id:string)=>Response.json({documentId:id,...await loadRequests(d1)});
@@ -238,7 +239,7 @@ export async function POST(request: Request) {
       const current = await d1.prepare(`${requestFields} WHERE r.id = ?`).bind(requestId).first<{ id: string; requestNo: string; status: string; requestedByUserId: string; requestedByName: string; productName: string }>();
       if (!current) return Response.json({ error: "درخواست پیدا نشد." }, { status: 404 });
       const access = await d1.prepare("SELECT can_approve as canApprove FROM warehouse_user_access WHERE warehouse_id = ? AND user_id = ? LIMIT 1").bind(cleanroom.id, user.id).first<{ canApprove: number }>();
-      const canDeliver = cleanroom.keeperUserId === user.id || user.roleTitle.includes("سرپرست انبارها") || Boolean(access?.canApprove);
+      const canDeliver = cleanroom.keeperUserId === user.id || user.roleTitle.includes("سرپرست انبارها") || Boolean(access?.canApprove) || isQaOwner(user);
       if (!canDeliver) return Response.json({ error: "ثبت تحویل فقط برای مسئول یا تأییدکننده انبار کلین‌روم فعال است." }, { status: 403 });
       if (!["requested", "partially_delivered"].includes(current.status)) return Response.json({ error: "این درخواست قابل تحویل نیست." }, { status: 400 });
       const requestLines = await d1.prepare("SELECT id, item_name as itemName, item_code as itemCode, unit, inventory_item_id as inventoryItemId, requested_qty as requestedQty, delivered_qty as deliveredQty FROM cleanroom_material_request_lines WHERE request_id = ?").bind(requestId).all<{ id: string; itemName: string; itemCode: string; unit: string; inventoryItemId: string; requestedQty: number; deliveredQty: number }>();

@@ -1,5 +1,6 @@
 import { getD1 } from "../../../db";
 import { AuthUser, isProductionManager, requireSessionUser } from "../../../db/auth";
+import { isQaOwner } from "../../lib/qa-role.mjs";
 
 const ncrFields = `SELECT n.id, n.ncr_no as ncrNo, n.inspection_id as inspectionId,
   n.source_release_id as sourceReleaseId, n.product_name as productName, n.lot_number as lotNumber,
@@ -12,9 +13,9 @@ const ncrFields = `SELECT n.id, n.ncr_no as ncrNo, n.inspection_id as inspection
 function canView(user: AuthUser) {
   return isProductionManager(user) || /QC|سرپرست تولید|کمک.?سرپرست تولید|تزریق|انبار/.test(user.roleTitle);
 }
-function canDisposition(user: AuthUser) { return user.roleTitle.includes("سرپرست QC"); }
+function canDisposition(user: AuthUser) { return user.roleTitle.includes("سرپرست QC") || isQaOwner(user); }
 function canCompleteRework(user: AuthUser, assignedToUserId: string) {
-  return user.id === assignedToUserId || /سرپرست تولید|کمک.?سرپرست تولید|سرپرست تزریق/.test(user.roleTitle);
+  return user.id === assignedToUserId || /سرپرست تولید|کمک.?سرپرست تولید|سرپرست تزریق/.test(user.roleTitle) || isQaOwner(user);
 }
 function text(payload: Record<string, unknown>, key: string) { return String(payload[key] ?? "").trim(); }
 
@@ -56,7 +57,7 @@ async function loadData(d1: D1Database, user: AuthUser) {
     ncrs: ncrs.results.map((row) => ({ ...row, history: grouped.get(String(row.id)) || [] })),
     people: people.results, warehouses: warehouses.results,
     permissions: { canDisposition: canDisposition(user), currentUserId: user.id,
-      canCompleteAny: /سرپرست تولید|کمک.?سرپرست تولید|سرپرست تزریق/.test(user.roleTitle) },
+      canCompleteAny: /سرپرست تولید|کمک.?سرپرست تولید|سرپرست تزریق/.test(user.roleTitle) || isQaOwner(user) },
   };
 }
 

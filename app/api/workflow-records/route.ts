@@ -255,7 +255,10 @@ export async function GET(request: Request) {
     const d1 = getRuntimeD1();
     const url = new URL(request.url);
     if (url.searchParams.get("action") === "output-warehouses") {
-      const codes = roleAllowsWorkflow(user, "production") ? ["WH-PACK", "WH-FP"] : roleAllowsWorkflow(user, "injection") ? ["WH-CLEAN"] : [];
+      const codes = [
+        ...(roleAllowsWorkflow(user, "production") ? ["WH-PACK", "WH-FP"] : []),
+        ...(roleAllowsWorkflow(user, "injection") ? ["WH-CLEAN"] : []),
+      ];
       if (!codes.length) return Response.json({ warehouses: [] });
       // Destination identity is operational form context, not inventory access.
       const result = await d1.prepare(`SELECT id,code,name FROM warehouses WHERE is_active=1 AND code IN (${codes.map(()=>"?").join(",")}) ORDER BY code`).bind(...codes).all();
