@@ -36,12 +36,14 @@ window.fetch=async(input,init={})=>{
 };
 function Harness(){
  const [open,setOpen]=useState(false),[section,setSection]=useState('requests'),[mode,setMode]=useState(network),[menu,setMenu]=useState(false);
- const roleTitle='مدیر آزمایشی',user={id:'LOCAL-TEST',username:'local',email:'',mobile:'',isActive:1,displayName:'مدیر آزمایشی',roleTitle,permissions:['purchase','inventory-counts'].map(viewId=>({roleTitle,viewId,canView:1,canRecord:1,canEdit:1,canApprove:1}))};
+ const auditRole=scenario==='audit-role';
+ const roleTitle=auditRole?'ممیز جامع سامانه':'مدیر آزمایشی',user={id:auditRole?'usr-milad-zamani':'LOCAL-TEST',username:'local',email:'',mobile:'',isActive:1,displayName:'مدیر آزمایشی',roleTitle,permissions:['purchase','inventory-counts'].map(viewId=>({roleTitle,viewId,canView:1,canRecord:1,canEdit:1,canApprove:1}))};
+ const fixtureRequests=auditRole?[request,{...request,id:'PR-REJECTED',requestNo:'DRK-REJECTED',subject:'درخواست ردشده آزمایشی',status:'rejected'}]:[request];
  return <div><header className={`topbar ${open?'notifications-open':''}`}><button type="button" aria-label="منو" onClick={()=>{setOpen(false);setMenu(!menu);}}>☰</button><b>آزمون محلی</b><NotificationCenter open={open} onClose={()=>setOpen(false)} onToggle={()=>{setMenu(false);setOpen(!open);}} notices={Array.from({length:16},(_,i)=>({id:String(i),title:'تأیید درخواست خرید',detail:'درخواست آزمایشی خرید با توضیحات طولانی و چند قلم کالا',createdAt:'1405/06/21',isRead:i!==0}))} onRead={()=>setOpen(false)} onReadAll={()=>{}} formatDate={value=>value}/></header>
  {menu&&<p role="status">منو باز است</p>}
  <div style={{padding:12}}><label>وضعیت شبکه<select value={mode} onChange={e=>{network=e.target.value;setMode(network);}}><option value="lost-after">قطع پاسخ پس از ثبت</option><option value="lost-before">قطع قبل از ثبت</option><option value="success">پاسخ موفق</option></select></label><p>ارسال: <b id="fixture-posts">{posts}</b> · دریافت پیوست: <b id="fixture-downloads">{downloads}</b></p></div>
  <nav className="workspace-subnav"><button onClick={()=>setSection('requests')}>درخواست‌ها</button><button onClick={()=>setSection('new')}>درخواست جدید</button><button onClick={()=>setSection('history')}>تاریخچه و آرشیو</button></nav>
- <main style={{padding:16}}>{scenario==='count'?<InventoryCountsView {...({currentUser:user,warehouses:[warehouse],onChanged:async()=>{}} as Parameters<typeof InventoryCountsView>[0])}/>:<PurchaseView {...({currentUser:user,warehouses:[warehouse],requests:[request],history:[],section,initialShowForm:section==='new',onChanged:async()=>{}} as Parameters<typeof PurchaseView>[0])}/>}<pre id="fixture-payload" dir="ltr" style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}/></main>
+ <main style={{padding:16}}>{scenario==='count'?<InventoryCountsView {...({currentUser:user,warehouses:[warehouse],onChanged:async()=>{}} as Parameters<typeof InventoryCountsView>[0])}/>:<PurchaseView {...({currentUser:user,warehouses:[warehouse],requests:fixtureRequests,history:[],section,initialShowForm:section==='new',onChanged:async()=>{}} as Parameters<typeof PurchaseView>[0])}/>}<pre id="fixture-payload" dir="ltr" style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}/></main>
  </div>;
 }
 createRoot(document.getElementById('root')!).render(<Harness/>);

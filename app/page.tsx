@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.26"
+const APP_VERSION = "0.21.27"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -16232,9 +16232,14 @@ export function PurchaseView({
   const canEditPurchase = userCan(currentUser, "purchase", "edit");
   const isManager = canApprovePurchase || canEditPurchase;
   const isRequester = userCan(currentUser, "purchase", "record");
+  const isAuditOwner = isQaOwner(currentUser);
   const isBuyer = currentUser.id === "usr-saghian" || isQaOwner(currentUser);
   const isWarehouseReceiver = currentUser.id === "usr-ghavamzadeh" || isQaOwner(currentUser);
-  const activeRequests = isBuyer
+  const activeRequests = isAuditOwner
+    ? allRequests.filter((request) =>
+        request.status === "pending" || request.status === "approved" || request.status === "purchasing",
+      )
+    : isBuyer
     ? allRequests.filter((request) => request.status === "approved" || request.status === "purchasing")
     : isWarehouseReceiver
       ? allRequests.filter((request) => request.status === "purchased")
@@ -16247,7 +16252,11 @@ export function PurchaseView({
             (request) =>
               request.status === "pending" || request.status === "approved" || request.status === "purchasing",
           );
-  const archivedRequests = isBuyer
+  const archivedRequests = isAuditOwner
+    ? allRequests.filter((request) =>
+        request.status === "purchased" || request.status === "received" || request.status === "rejected",
+      )
+    : isBuyer
     ? allRequests.filter(
         (request) =>
           request.status === "purchased" || request.status === "received",
@@ -16285,7 +16294,9 @@ export function PurchaseView({
   const visibleRequests = requests.filter(matchesRequestFilters);
   const visibleArchivedRequests = archivedRequests.filter(matchesRequestFilters);
   const filterableStatuses = new Set((section === "history" ? archivedRequests : requests).map(request => request.status));
-  const currentActionGuide = isBuyer
+  const currentActionGuide = isAuditOwner
+    ? "همهٔ درخواست‌های مجاز را در کارپوشه و آرشیو ببینید؛ اقدام‌های هر مرحله فقط با مجوز صریح نقش فعال می‌شوند."
+    : isBuyer
     ? "درخواست را بررسی و «شروع خرید» را بزنید؛ پس از انجام خرید، «خرید انجام شد» را ثبت کنید."
     : isWarehouseReceiver
       ? "فقط خریدهای ثبت‌شده را می‌بینید؛ هنگام تحویل، Lot هر قلم را ثبت کنید."
@@ -16619,14 +16630,18 @@ export function PurchaseView({
         <div className="panel-head">
           <div>
             <h3>
-              {isBuyer
+              {isAuditOwner
+                ? "آرشیو درخواست‌های خرید"
+                : isBuyer
                 ? "آرشیو خریدهای سقاییان"
                 : isWarehouseReceiver
                   ? "آرشیو تحویل‌های قوام‌زاده"
                   : "آرشیو درخواست‌های خرید"}
             </h3>
             <p>
-              {isBuyer
+              {isAuditOwner
+                ? "درخواست‌های خریداری‌شده، تحویل‌شده یا ردشده همراه با گردش‌های مرتبط نمایش داده می‌شوند."
+                : isBuyer
                 ? "درخواست‌ها بلافاصله پس از ثبت خرید به این بخش منتقل می‌شوند."
                 : isWarehouseReceiver
                   ? "درخواست‌ها بلافاصله پس از ثبت تحویل انبار به این بخش منتقل می‌شوند."
