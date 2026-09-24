@@ -7,6 +7,7 @@ export function normalizeSelectSearch(value) {
     .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
     .replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)))
     .replace(/[\u064B-\u065F\u0670]/g, "")
+    .replace(/\u200c/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }

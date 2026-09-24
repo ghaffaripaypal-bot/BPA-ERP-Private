@@ -11,6 +11,7 @@ import {
 test("normalizes Persian and Arabic letters and digits for master-data search", () => {
   assert.equal(normalizeSelectSearch("  كالا ۱۲٣  "), "کالا 123");
   assert.equal(normalizeSelectSearch("يى"), "یی");
+  assert.equal(normalizeSelectSearch("قوام‌زاده"), normalizeSelectSearch("قوام زاده"));
 });
 
 test("only explicitly opted-in selects use the search dialog", () => {
