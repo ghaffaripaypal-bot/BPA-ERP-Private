@@ -9,7 +9,7 @@ export function ProductionProgressReport(){
   const [data,setData]=useState<Data|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false);
   const load=useCallback(async()=>{setLoading(true);setError('');try{const r=await fetch('/api/production-progress',{cache:'no-store'}),next=await r.json();if(!r.ok)throw Error(next.error);setData(next);}catch(e){setError(e instanceof Error?e.message:'دریافت گزارش انجام نشد.');}finally{setLoading(false);}},[]);
   useEffect(()=>{void load();},[load]);
-  return <article className="panel"><div className="panel-head"><h3>پیشرفت واقعی تأمین و تولید</h3><button type="button" onClick={()=>void load()} disabled={loading}>تازه‌سازی پیشرفت</button></div>
+  return <article className="panel"><div className="panel-head"><h3>پیشرفت واقعی تأمین و تولید</h3><button type="button" className="secondary" onClick={()=>void load()} disabled={loading}>تازه‌سازی پیشرفت</button></div>
     <p className="form-hint">تأمین: مقدار تحویل قطعه از CR نسبت به نیاز BOM ثابت برنامه، به تفکیک قطعه و واحد. تولید: خروج محصول ثبت‌شده نسبت به هدف برنامه؛ این شاخص به معنی تأیید QC نیست. وضعیت‌ها مستقیماً از اسناد خوانده می‌شوند.</p>
     {loading&&<p role="status">در حال دریافت…</p>}{error&&<p role="alert">{error}</p>}
     {data&&!loading&&!error&&<><p>نمایش {display(data.orders.length)} از {display(data.totalOrders)} برنامه اجرایی؛ سقف گزارش {display(data.limit)} برنامه اخیر.</p>

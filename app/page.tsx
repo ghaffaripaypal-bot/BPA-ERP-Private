@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.31"
+const APP_VERSION = "0.21.32"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -4974,7 +4974,7 @@ export function ModuleForm({
             <button type="button" className="add-row" onClick={() => setWasteRows(all => [...all, { part: "", count: 0, reason: "", detail: "" }])}>افزودن ردیف ضایعات</button>
           </section>}
           {!isSupportActivity && availableModules.some(row => STAPLER_STAGES.some(stage => stage.name === row.label)) && <section className="inventory-preview" aria-label="پیش‌نمایش اثر ثبت">
-            <button type="button" disabled={previewLoading || total <= 0} onClick={() => void previewInventory()}>{previewLoading ? "در حال محاسبه…" : "بررسی مصرف و موجودی پیش از ثبت"}</button>
+            <button type="button" className="secondary" disabled={previewLoading || total <= 0} onClick={() => void previewInventory()}>{previewLoading ? "در حال محاسبه…" : "بررسی مصرف و موجودی پیش از ثبت"}</button>
             <p className="form-hint">این بررسی موجودی را رزرو نمی‌کند؛ هنگام ثبت دوباره کنترل می‌شود.</p>
             {inventoryPreview?.key === previewKey && <>
               {inventoryPreview.issues.map((issue, index) => <p role="alert" className="form-error" key={index}>{issue}</p>)}
