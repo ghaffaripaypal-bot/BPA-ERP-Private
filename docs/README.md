@@ -3,7 +3,7 @@
 - وضعیت اجرای جاری: [project-state.md](project-state.md)
 - مرجع ادامه کار و وضعیت تمام شناسه‌ها: [نقشه تعاملی](plans/release-02000/execution.html)، [داده وضعیت](plans/release-02000/execution.json) و [فلوچارت و مایندمپ متنی](plans/release-02000/execution.md)
 - ادامه D01 و نسخه آزمایشی جاری: [۰.۲۰.۲-rc.3](releases/0.20.2-rc.3/progress.md)
-- انتشار جاری سایت اصلی: [۰.۲۱.۲۲ و زیرساخت نقش جامع](releases/0.21.22/universal-role.md)؛ نقش فعلاً بدون مجوز و بدون تخصیص به کاربر است. [ممیزی منوها](releases/0.21.21/menu-audit.md) و [چک‌لیست دسکتاپ و گوشی](releases/0.21.19/acceptance.html).
+- انتشار جاری سایت اصلی: [۰.۲۱.۲۳ و خوانایی مانده/تمرکز پنجره](releases/0.21.23/finance-and-dialog.md). [وضعیت پذیرش دسکتاپ و گوشی](releases/0.21.23/acceptance-status.md) آزمون‌شده‌ها را از موارد باز جدا می‌کند. [زیرساخت نقش جامع](releases/0.21.22/universal-role.md) فعلاً بدون مجوز کامل و بدون تخصیص به کاربر است.
 - اصلاح کنترل‌های پیشین: [۰.۲۱.۱۸](releases/0.21.18/ui-control-refinement.md)
 - بازطراحی سراسری پیشین: [۰.۲۱.۱۷](releases/0.21.17/visual-refresh.md)
 - بستهٔ QC و ردیابی منتشرشده: [۰.۲۱.۱۶](releases/0.21.16/progress.md)
