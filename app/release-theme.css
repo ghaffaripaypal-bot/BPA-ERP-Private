@@ -28,7 +28,7 @@ body { font-size: 16px; line-height: 1.8; }
 .sidebar nav .nav-section-items > a { color: #d6e4ec; min-height: 44px; border: 1px solid transparent; }
 .sidebar nav .nav-section-items > a[aria-current="page"],
 .sidebar nav .nav-section-items > a.active,
-.sidebar nav .nav-section-items > a.active:hover { color: #12374d; background: #e2f5f1; font-weight: 900; border-color: #9ed7cb; box-shadow: inset -4px 0 #258d80, 0 3px 8px rgb(0 0 0 / 15%); }
+.sidebar nav .nav-section-items > a.active:hover { color: #12374d !important; background: #e2f5f1 !important; font-weight: 900; border-color: #9ed7cb; box-shadow: inset -4px 0 #258d80, 0 3px 8px rgb(0 0 0 / 15%) !important; }
 .sidebar nav .nav-section-items > a.active > span { color: #155c57; background: #c5e9e2; }
 .sidebar nav .nav-section-items > a.active i { color: #155c57; background: #c5e9e2; }
 .sidebar nav .nav-section-items > a:focus-visible, .sidebar nav .nav-group-toggle:focus-visible { outline: 3px solid #f8d58c; outline-offset: -3px; }
