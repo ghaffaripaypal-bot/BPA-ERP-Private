@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.27"
+const APP_VERSION = "0.21.28"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -3693,6 +3693,8 @@ export function Login({
 
 function Dashboard({
   setView,
+  onNavigate,
+  auditOwner,
   allowedViews,
   records,
   plans,
@@ -3705,6 +3707,8 @@ function Dashboard({
   canOpenExecution,
 }: {
   setView: (view: View) => void;
+  onNavigate: (view: View, qcSection?: string) => void;
+  auditOwner: boolean;
   allowedViews: Set<View>;
   records: ModuleRecord[];
   plans: ProductionPlanRecord[];
@@ -3716,6 +3720,17 @@ function Dashboard({
   canOpenPlan: boolean;
   canOpenExecution: boolean;
 }) {
+  const auditGroups = auditOwner
+    ? [...new Set(navItems.filter(item => allowedViews.has(item.id)).map(item => item.group))].map(group => ({
+        group,
+        routes: navItems.filter(item => item.group === group && allowedViews.has(item.id)).flatMap(item =>
+          item.id === "qc-inspections"
+            ? qcSections.map(([section, label]) => ({ id: item.id, label, section }))
+            : [{ id: item.id, label: item.id === "forms" ? "ثبت روزانه تولید و تزریق" : item.label, section: "" }],
+        ),
+      }))
+    : [];
+  const auditRouteCount = auditGroups.reduce((count, group) => count + group.routes.length, 0);
   const today = toJalaliString(new Date());
   const totals = records.reduce(
     (sum, record) => ({
@@ -3857,10 +3872,10 @@ function Dashboard({
         <div className="panel-head">
           <div>
             <p className="eyebrow">کارپوشه نقش شما</p>
-            <h2 id="my-tasks-title">کارهای من</h2>
+            <h2 id="my-tasks-title">{auditOwner ? "کارهای فوری" : "کارهای من"}</h2>
           </div>
           <span className="badge blue">
-            {formatNumber(roleTasks.length)} مسیر
+            {formatNumber(roleTasks.length)} اقدام
           </span>
         </div>
         <div className="role-task-grid">
@@ -3877,6 +3892,27 @@ function Dashboard({
           ))}
         </div>
       </section>
+
+      {auditOwner && <section className="panel audit-route-panel" aria-labelledby="audit-route-title">
+        <div className="panel-head">
+          <div>
+            <p className="eyebrow">ممیز جامع سامانه</p>
+            <h2 id="audit-route-title">همهٔ فرم‌ها و مسیرهای قابل بررسی</h2>
+            <p className="form-hint">کارهای فوری بالا فقط اقدام‌های امروز هستند. مسیرهای هر بخش را اینجا باز کنید؛ برای QC، هر فرم جداگانه آمده است.</p>
+          </div>
+          <span className="badge blue">{formatNumber(auditRouteCount)} مسیر</span>
+        </div>
+        <div className="audit-route-groups">
+          {auditGroups.map(({group,routes}) => <details key={group} open={group === "کنترل کیفیت"}>
+            <summary>{group}<span>{formatNumber(routes.length)}</span></summary>
+            <div className="audit-route-links">
+              {routes.map(route => <button type="button" key={`${route.id}:${route.section}`} onClick={() => onNavigate(route.id,route.section)}>
+                {route.label}<span aria-hidden="true">←</span>
+              </button>)}
+            </div>
+          </details>)}
+        </div>
+      </section>}
 
       <section className="kpi-grid">
         <article className="kpi-card accent-card">
@@ -27915,6 +27951,8 @@ export default function Home() {
       <Dashboard
         allowedViews={allowedViews}
         setView={navigateTo}
+        onNavigate={(target, section) => { void navigateTo(target, true, section); }}
+        auditOwner={isQaOwner(currentUser)}
         records={records}
         plans={plans}
         inventoryItems={inventoryItems}

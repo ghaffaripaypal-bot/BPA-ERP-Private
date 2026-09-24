@@ -451,6 +451,18 @@ textarea:focus {
 .role-workbench {
   margin: 16px 0;
 }
+.audit-route-panel { margin: 16px 0; }
+.audit-route-panel .panel-head { align-items: flex-start; }
+.audit-route-panel .form-hint { margin: 8px 0 0; max-width: 65ch; }
+.audit-route-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.audit-route-groups details { min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: #fbfdff; }
+.audit-route-groups summary { cursor: pointer; padding: 12px 14px; font-weight: 750; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.audit-route-groups summary span { color: var(--blue); font-size: 12px; }
+.audit-route-groups details[open] summary { border-bottom: 1px solid var(--line); }
+.audit-route-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 10px; }
+.audit-route-links button { min-height: 44px; text-align: right; border: 1px solid #cadce8; border-radius: 9px; background: #fff; color: #174567; padding: 9px 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; }
+.audit-route-links button:hover, .audit-route-links button:focus-visible { border-color: #4f99bf; background: #eaf5fb; color: #123852; box-shadow: 0 4px 10px rgba(24, 76, 111, .09); }
+@media (max-width: 760px) { .audit-route-groups, .audit-route-links { grid-template-columns: 1fr; } }
 .role-task-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
