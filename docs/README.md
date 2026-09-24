@@ -3,7 +3,7 @@
 - وضعیت اجرای جاری: [project-state.md](project-state.md)
 - مرجع ادامه کار و وضعیت تمام شناسه‌ها: [نقشه تعاملی](plans/release-02000/execution.html)، [داده وضعیت](plans/release-02000/execution.json) و [فلوچارت و مایندمپ متنی](plans/release-02000/execution.md)
 - ادامه D01 و نسخه آزمایشی جاری: [۰.۲۰.۲-rc.3](releases/0.20.2-rc.3/progress.md)
-- انتشار جاری سایت اصلی: [۰.۲۱.۲۹ و اصلاح کنترل‌های مشترک](releases/0.21.29/shared-control-sizes.md). [چک‌لیست پوشش و موارد باز](audits/2026-09-25/ui-checklist.html) آزمون‌شده‌ها را از موارد باز جدا می‌کند. [نقش جامع](operations/universal-role-live-2026-09-25.md) به حساب میلاد زمانی تخصیص یافته و آزمون نمایشی آن ادامه دارد.
+- انتشار جاری سایت اصلی: [۰.۲۱.۳۱ و ناوبری نقش جامع](releases/0.21.31/universal-role-navigation.md). [اصلاح کنترل‌های مشترک ۰.۲۱.۲۹](releases/0.21.29/shared-control-sizes.md) و [چک‌لیست پوشش و موارد باز](audits/2026-09-25/ui-checklist.html) نیز محفوظ‌اند. [نقش جامع](operations/universal-role-live-2026-09-25.md) به حساب میلاد زمانی تخصیص یافته و آزمون تعاملی آن ادامه دارد.
 - اصلاح کنترل‌های پیشین: [۰.۲۱.۱۸](releases/0.21.18/ui-control-refinement.md)
 - بازطراحی سراسری پیشین: [۰.۲۱.۱۷](releases/0.21.17/visual-refresh.md)
 - بستهٔ QC و ردیابی منتشرشده: [۰.۲۱.۱۶](releases/0.21.16/progress.md)
