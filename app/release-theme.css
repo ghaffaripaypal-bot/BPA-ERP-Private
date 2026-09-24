@@ -19,7 +19,6 @@ body { font-size: 16px; line-height: 1.8; }
 .sidebar-brand small, .sidebar-version { color: #c0d7e2; }
 .sidebar nav { gap: 5px; }
 .sidebar nav button { border-radius: 12px; transition: background-color .15s; }
-.sidebar nav button:hover { background-color: rgb(255 255 255 / 9%); }
 .sidebar nav button.active { background: #246780; box-shadow: inset -3px 0 #62c8bb; }
 /* Group headers describe a section; only its current page gets a light tile. */
 .sidebar nav .nav-group-toggle { color: #e3edf3; font-weight: 900; background: rgb(255 255 255 / 5%); }
@@ -34,8 +33,6 @@ body { font-size: 16px; line-height: 1.8; }
 .sidebar nav .nav-section-items > a.active i { color: #155c57; background: #c5e9e2; }
 .sidebar nav .nav-section-items > a:focus-visible, .sidebar nav .nav-group-toggle:focus-visible { outline: 3px solid #f8d58c; outline-offset: -3px; }
 /* Desktop navigation needs a clear distinction before click as well as after it. */
-.sidebar nav .nav-section-items > a:hover:not(.active) { color: #fff; background: rgb(116 190 211 / 25%); border-color: rgb(190 235 245 / 42%); box-shadow: inset -3px 0 #f8d58c; }
-.sidebar nav .nav-section-items > a:hover:not(.active) > span { color: #fff; background: rgb(255 255 255 / 16%); }
 @media (min-width: 761px) {
   .top-actions { position: absolute; left: 30px; }
   .top-actions .user-card { order: -1; border-right: 0; border-left: 1px solid var(--line); padding-right: 0; padding-left: 16px; }
@@ -48,7 +45,6 @@ body { font-size: 16px; line-height: 1.8; }
   .sidebar-version { margin: 6px 0 0; font-size: 9px; }
 }
 .purchase-attachment-link { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 9px 12px; border: 1px solid #a6cbd4; border-radius: 10px; background: #eef7f9; color: #14556b; text-decoration: none; max-width: 100%; }
-.purchase-attachment-link:hover { background: #dceff3; border-color: #277b91; }
 .purchase-attachment-link svg { flex: 0 0 20px; }
 .purchase-attachment-link > span { display: grid; min-width: 0; overflow-wrap: anywhere; }
 .purchase-attachment-link b { font-weight: 700; unicode-bidi: plaintext; }
@@ -67,9 +63,7 @@ body { font-size: 16px; line-height: 1.8; }
 .panel-head { gap: 12px; }
 .panel-head h2, .panel-head h3 { line-height: 1.8; }
 .primary { background: #186b85; border-radius: 10px; box-shadow: 0 3px 9px rgb(24 107 133 / 15%); }
-.primary:hover:not(:disabled) { background: #12586e; transform: none; }
 .secondary { border-color: #c9dce4; color: #1d5d78; background: #fff; }
-.secondary:hover:not(:disabled) { background: #eef6f8; }
 .ghost { color: #1d5d78; background: #edf5f8; }
 .primary, .secondary { min-height: 44px; }
 button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid #3d91b2; outline-offset: 3px; }
@@ -88,7 +82,15 @@ input[aria-invalid="true"] { border-color: var(--red); background-color: #fff7f7
 .table-wrap { overflow-x: auto; max-width: 100%; }
 thead th { color: #35586d; background: #edf4f7; font-weight: 700; }
 tbody td { border-bottom-color: #e6edf1; }
-tbody tr:hover { background-color: #f7fafc; }
+@media (hover: hover) and (pointer: fine) {
+  .sidebar nav button:hover { background-color: rgb(255 255 255 / 9%); }
+  .sidebar nav .nav-section-items > a:hover:not(.active) { color: #fff; background: rgb(116 190 211 / 25%); border-color: rgb(190 235 245 / 42%); box-shadow: inset -3px 0 #f8d58c; }
+  .sidebar nav .nav-section-items > a:hover:not(.active) > span { color: #fff; background: rgb(255 255 255 / 16%); }
+  .purchase-attachment-link:hover { background: #dceff3; border-color: #277b91; }
+  .primary:hover:not(:disabled) { background: #12586e; transform: none; }
+  .secondary:hover:not(:disabled) { background: #eef6f8; }
+  tbody tr:hover { background-color: #f7fafc; }
+}
 .notice { border-radius: 12px; line-height: 1.9; }
 .form-error { border-radius: 10px; line-height: 1.9; }
 .workspace-shortcut { border-right: 3px solid #3a9a99; }
