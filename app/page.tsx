@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.23"
+const APP_VERSION = "0.21.24"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -16194,6 +16194,8 @@ export function PurchaseView({
     attachmentData: "",
   };
   const [showForm, setShowForm] = useState(initialShowForm);
+  const [requestQuery, setRequestQuery] = useState("");
+  const [requestStatusFilter, setRequestStatusFilter] = useState("all");
   const [rows, setRows] = useState<PurchaseItem[]>([{ ...emptyItem }]);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -16254,6 +16256,22 @@ export function PurchaseView({
     purchased: "خرید انجام شد",
     received: "تحویل انبار",
   };
+  const normalizedRequestQuery = normalizeSelectSearch(requestQuery);
+  const matchesRequestFilters = (request: PurchaseRequest) =>
+    (requestStatusFilter === "all" || request.status === requestStatusFilter) &&
+    (!normalizedRequestQuery || normalizeSelectSearch([
+      request.requestNo,
+      request.subject,
+      request.requestedByName,
+      request.supplierName,
+      request.notes,
+      request.items,
+      normalizeJalaliDate(request.createdAt),
+      labels[request.status],
+    ].join(" ")).includes(normalizedRequestQuery));
+  const visibleRequests = requests.filter(matchesRequestFilters);
+  const visibleArchivedRequests = archivedRequests.filter(matchesRequestFilters);
+  const filterableStatuses = new Set((section === "history" ? archivedRequests : requests).map(request => request.status));
   const currentActionGuide = isBuyer
     ? "درخواست را بررسی و «شروع خرید» را بزنید؛ پس از انجام خرید، «خرید انجام شد» را ثبت کنید."
     : isWarehouseReceiver
@@ -16567,6 +16585,21 @@ export function PurchaseView({
         return entries;
       });
   const displayedHistory = [...history, ...legacyHistory.filter(entry => !history.some(saved => saved.purchaseRequestId === entry.purchaseRequestId && saved.action === entry.action))];
+  const requestById = new Map(allRequests.map(request => [request.id, request]));
+  const visibleHistory = displayedHistory.filter(entry => {
+    const request = requestById.get(entry.purchaseRequestId);
+    if (requestStatusFilter !== "all" && request?.status !== requestStatusFilter) return false;
+    if (!normalizedRequestQuery) return true;
+    return normalizeSelectSearch([
+      entry.requestNo,
+      entry.comment,
+      entry.createdByName,
+      normalizeJalaliDate(entry.createdAt),
+      request?.subject,
+      request?.requestedByName,
+      request?.items,
+    ].join(" ")).includes(normalizedRequestQuery);
+  });
   const historyPanel = (
     <>
       <article className="panel table-panel archive-panel purchase-archive">
@@ -16588,7 +16621,7 @@ export function PurchaseView({
             </p>
           </div>
           <span className="badge blue">
-            {formatNumber(archivedRequests.length)} مورد
+            {formatNumber(visibleArchivedRequests.length)} از {formatNumber(archivedRequests.length)} مورد
           </span>
         </div>
         <div className="responsive-table">
@@ -16603,8 +16636,8 @@ export function PurchaseView({
               </tr>
             </thead>
             <tbody>
-              {archivedRequests.length ? (
-                archivedRequests.map((request) => (
+              {visibleArchivedRequests.length ? (
+                visibleArchivedRequests.map((request) => (
                   <tr key={request.id}>
                     <td>
                       <b>{request.requestNo}</b>
@@ -16633,7 +16666,7 @@ export function PurchaseView({
               ) : (
                 <tr>
                   <td colSpan={5} className="empty-cell">
-                    هنوز موردی به این آرشیو منتقل نشده است.
+                    {archivedRequests.length ? "درخواستی با این فیلتر پیدا نشد." : "هنوز موردی به این آرشیو منتقل نشده است."}
                   </td>
                 </tr>
               )}
@@ -16651,7 +16684,7 @@ export function PurchaseView({
             </p>
           </div>
           <span className="badge blue">
-            {formatNumber(displayedHistory.length)} رویداد
+            {formatNumber(visibleHistory.length)} از {formatNumber(displayedHistory.length)} رویداد
           </span>
         </div>
         <div className="responsive-table">
@@ -16666,8 +16699,8 @@ export function PurchaseView({
               </tr>
             </thead>
             <tbody>
-              {displayedHistory.length ? (
-                [...displayedHistory]
+              {visibleHistory.length ? (
+                [...visibleHistory]
                   .sort(
                     (left, right) =>
                       left.createdAt.localeCompare(right.createdAt) ||
@@ -16702,7 +16735,7 @@ export function PurchaseView({
               ) : (
                 <tr>
                   <td colSpan={5} className="empty-cell">
-                    تاریخچه درخواست‌های جدید از این نسخه ثبت می‌شود.
+                    {displayedHistory.length ? "رویدادی با این فیلتر پیدا نشد." : "تاریخچه درخواست‌های جدید از این نسخه ثبت می‌شود."}
                   </td>
                 </tr>
               )}
@@ -17125,6 +17158,22 @@ export function PurchaseView({
         </article>
       )}
       <DataFeedback loading={loading} error={loadError} label="درخواست‌های خرید" onRetry={onRetry} />
+      {!loading && !loadError && (section === "requests" || section === "history") && (
+        <div className="panel purchase-filter-bar" role="search" aria-label="یافتن درخواست خرید">
+          <label>
+            جست‌وجوی درخواست
+            <input type="search" value={requestQuery} onChange={event => setRequestQuery(event.currentTarget.value)} placeholder="شماره، قلم، درخواست‌کننده یا تاریخ" />
+          </label>
+          <label>
+            وضعیت
+            <select value={requestStatusFilter} onChange={event => setRequestStatusFilter(event.currentTarget.value)}>
+              <option value="all">همه وضعیت‌ها</option>
+              {Object.entries(labels).filter(([value]) => filterableStatuses.has(value as PurchaseRequest["status"])).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <p className="muted">{section === "requests" ? `${formatNumber(visibleRequests.length)} از ${formatNumber(requests.length)} درخواست بارگذاری‌شده` : `${formatNumber(visibleArchivedRequests.length)} از ${formatNumber(archivedRequests.length)} درخواست آرشیوی بارگذاری‌شده`}</p>
+        </div>
+      )}
       {!loading && !loadError && section === "requests" && <article className="panel table-panel purchase-table">
         <div className="panel-head">
           <div>
@@ -17144,7 +17193,7 @@ export function PurchaseView({
               </tr>
             </thead>
             <tbody>
-              {requests.map((request) => (
+              {visibleRequests.map((request) => (
                 <tr key={request.id}>
                   <td>
                     {request.requestNo}
@@ -17229,6 +17278,7 @@ export function PurchaseView({
                   </td>
                 </tr>
               ))}
+              {!visibleRequests.length && <tr><td colSpan={5} className="empty-cell">{requests.length ? "درخواستی با این فیلتر پیدا نشد." : "درخواست فعالی وجود ندارد."}</td></tr>}
             </tbody>
           </table>
         </div>
