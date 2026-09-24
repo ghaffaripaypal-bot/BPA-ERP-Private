@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.25"
+const APP_VERSION = "0.21.26"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -1444,6 +1444,7 @@ type UserNotification = {
   title: string;
   detail: string;
   targetView: View;
+  targetRecordId?: string;
   isRead: number | boolean;
   readAt: string;
   createdAt: string;
@@ -16150,6 +16151,8 @@ export function PurchaseView({
   history,
   onChanged,
   initialShowForm = false,
+  focusRequestId = "",
+  focusToken = "",
   section = "requests",
   loading = false,
   loadError = "",
@@ -16161,6 +16164,8 @@ export function PurchaseView({
   history: PurchaseHistory[];
   onChanged: () => Promise<void>;
   initialShowForm?: boolean;
+  focusRequestId?: string;
+  focusToken?: string;
   section?: string;
   loading?: boolean;
   loadError?: string;
@@ -16212,6 +16217,14 @@ export function PurchaseView({
   const [detailRequest, setDetailRequest] = useState<PurchaseRequest | null>(
     null,
   );
+  const openedFocusToken = useRef("");
+  useEffect(() => {
+    if (!focusRequestId || !focusToken || openedFocusToken.current === focusToken) return;
+    const target = allRequests.find(request => request.id === focusRequestId);
+    if (!target) return;
+    openedFocusToken.current = focusToken;
+    setDetailRequest(target);
+  }, [allRequests, focusRequestId, focusToken]);
   useEffect(() => {
     if (initialShowForm) setShowForm(true);
   }, [initialShowForm]);
@@ -26973,6 +26986,9 @@ export default function Home() {
   const [view, setView] = useState<View>("dashboard");
   const [warehouseSection, setWarehouseSection] = useState("stock");
   const [purchaseSection, setPurchaseSection] = useState("requests");
+  const [purchaseFocusId, setPurchaseFocusId] = useState("");
+  const [purchaseFocusAttempt, setPurchaseFocusAttempt] = useState(0);
+  const [focusedPurchase, setFocusedPurchase] = useState<{ request: PurchaseRequest; history: PurchaseHistory[] } | null>(null);
   const [reportSection, setReportSection] =
     useState<ManagementReportTab>("production");
   const [chatSection, setChatSection] = useState<ChatMode>("direct");
@@ -27047,6 +27063,7 @@ export default function Home() {
       const requested = new URLSearchParams(window.location.search).get(
         "view",
       ) as View | null;
+      setPurchaseFocusId(requested === "purchase" ? new URLSearchParams(window.location.search).get("request") || "" : "");
       if (requested && navItems.some((item) => item.id === requested))
         setView(requested);
     };
@@ -27187,6 +27204,7 @@ export default function Home() {
             const requestedView = new URLSearchParams(
               window.location.search,
             ).get("view") as View | null;
+            setPurchaseFocusId(requestedView === "purchase" ? new URLSearchParams(window.location.search).get("request") || "" : "");
             setView(
               sessionData.user.mustChangePin
                 ? "profile"
@@ -27371,6 +27389,28 @@ export default function Home() {
       setPurchaseLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (!loggedIn || view !== "purchase" || !purchaseFocusId) return;
+    const controller = new AbortController();
+    setFocusedPurchase(null);
+    void (async () => {
+      try {
+        const response = await fetch(`/api/purchase-requests?requestId=${encodeURIComponent(purchaseFocusId)}`, { cache: "no-store", signal: controller.signal });
+        const data = await response.json() as { requests?: PurchaseRequest[]; history?: PurchaseHistory[]; error?: string };
+        if (!response.ok) throw new Error(data.error || "دریافت درخواست مرتبط با اعلان انجام نشد.");
+        if (controller.signal.aborted) return;
+        const request = data.requests?.[0];
+        if (!request) throw new Error("درخواست مرتبط با اعلان در دسترسی شما پیدا نشد.");
+        setFocusedPurchase({ request, history: data.history ?? [] });
+        setPurchaseSection(["purchased", "received", "rejected"].includes(request.status) ? "history" : "requests");
+        setNavigationNotice("");
+      } catch (error) {
+        if (!controller.signal.aborted) setNavigationNotice(error instanceof Error ? error.message : "دریافت درخواست مرتبط با اعلان انجام نشد.");
+      }
+    })();
+    return () => controller.abort();
+  }, [loggedIn, view, purchaseFocusId, purchaseFocusAttempt]);
 
   const refreshWarehouseTransfers = useCallback(async () => {
     const response = await fetch("/api/warehouse-transfers", {
@@ -27748,6 +27788,8 @@ export default function Home() {
       setView("dashboard");
       setWarehouseSection("stock");
       setPurchaseSection("requests");
+      setPurchaseFocusId("");
+      setFocusedPurchase(null);
       setReportSection("production");
       setChatSection("direct");
       setMenuOpen(false);
@@ -27767,6 +27809,7 @@ export default function Home() {
     const nextQuery=`?view=${target}${target==='qc-inspections'?`&qc=${qcSection(requestedQc)}`:''}`;
     if (window.location.search !== nextQuery) window.history.pushState({}, "", `/${nextQuery}`);
     if(target==='qc-inspections')setQcTab(qcSection(requestedQc));
+    if(target!=='purchase'||announce){setPurchaseFocusId("");setFocusedPurchase(null);}
     setView(target);
     setMenuOpen(false);
     if (!announce) return true;
@@ -27783,13 +27826,25 @@ export default function Home() {
     // Set the destination tab before the async navigation so the newly mounted
     // PurchaseView cannot lose the user's requested form state during loading.
     setPurchaseSection("new");
+    setPurchaseFocusId("");
+    setFocusedPurchase(null);
     await navigateTo("purchase");
   };
   const unreadNotifications = userNotifications.filter(
     (notification) => !notification.isRead,
   );
   const markNotification = async (notification: UserNotification) => {
+    if (notification.targetView === "purchase" && view === "purchase" && hasUnsavedFormChanges && !(await confirmDiscardUnsavedChanges())) return;
     if (!(await navigateTo(notification.targetView, false))) return;
+    if (notification.targetView === "purchase") {
+      const requestId = notification.targetRecordId?.trim() || "";
+      setPurchaseSection("requests");
+      setPurchaseFocusId(requestId);
+      setFocusedPurchase(null);
+      setPurchaseFocusAttempt(attempt => attempt + 1);
+      if (requestId) setNavigationNotice("در حال باز کردن درخواست مرتبط با اعلان…");
+      if (requestId) window.history.replaceState({}, "", `/?view=purchase&request=${encodeURIComponent(requestId)}`);
+    }
     setNotificationsOpen(false);
     if (!notification.isRead) {
       const response = await fetch("/api/notifications", {
@@ -27834,6 +27889,12 @@ export default function Home() {
     { id: "history", label: "تاریخچه و آرشیو" },
   ];
 
+  const purchaseRequestsForView = focusedPurchase
+    ? [focusedPurchase.request, ...purchaseRequests.filter(request => request.id !== focusedPurchase.request.id)]
+    : purchaseRequests;
+  const purchaseHistoryForView = focusedPurchase
+    ? [...purchaseHistory, ...focusedPurchase.history.filter(entry => !purchaseHistory.some(saved => saved.id === entry.id))]
+    : purchaseHistory;
   const content = {
     dashboard: (
       <Dashboard
@@ -28131,19 +28192,26 @@ export default function Home() {
           label="بخش‌های خرید و تدارکات"
           items={purchaseTabs}
           active={purchaseSection}
-          onChange={setPurchaseSection}
+          onChange={section => {
+            setPurchaseSection(section);
+            setPurchaseFocusId("");
+            setFocusedPurchase(null);
+            if (new URLSearchParams(window.location.search).has("request")) window.history.replaceState({}, "", "/?view=purchase");
+          }}
         />
         <PurchaseView
-          key={purchaseSection}
+          key={`${purchaseSection}:${purchaseFocusAttempt}`}
           section={purchaseSection}
+          focusRequestId={purchaseFocusId}
+          focusToken={purchaseFocusId ? `${purchaseFocusId}:${purchaseFocusAttempt}` : ""}
           loading={purchaseLoading}
           loadError={purchaseLoadError}
           onRetry={() => void refreshPurchaseRequests()}
           initialShowForm={purchaseSection === "new"}
           currentUser={currentUser}
           warehouses={purchaseDestinations}
-          requests={purchaseRequests}
-          history={purchaseHistory}
+          requests={purchaseRequestsForView}
+          history={purchaseHistoryForView}
           onChanged={async () => {
             await Promise.all([
               refreshPurchaseRequests(),

@@ -711,6 +711,26 @@ async function purchaseFixture(){
  const payload={action:'create',notes:'آزمایش',items:[{itemName:'آزمایشی',quantity:4,unit:'کیلوگرم',warehouseId:'TEST-RAW',supplierName:'',description:'',attachmentData:'r2:attachments/purchase/fixture',attachmentName:'مشخصات.txt'}]};
  return {api,payload};
 }
+test('purchase notification target loads an older authorized request without the list cap',async()=>{
+ const {api,payload}=await purchaseFixture();
+ const oldId=(await(await post(api,payload)).json()).documentId;
+ const insert=db.prepare("INSERT INTO purchase_requests(id,request_no,subject,requested_by_user_id,requested_by_name,created_at) VALUES(?,?,?,?,?,?)");
+ for(let index=0;index<201;index++)insert.run(`NEW-${index}`,`DRK-NEW-${index}`,'درخواست تازه',user.id,user.displayName,`2026-10-${String(index%28+1).padStart(2,'0')} ${String(index).padStart(4,'0')}:00:00`);
+ const list=(await(await api.GET(new Request('http://localhost/api/purchase-requests'))).json()).requests;
+ assert.equal(list.length,200);
+ assert.equal(list.some(row=>row.id===oldId),false);
+ const exact=(await(await api.GET(new Request(`http://localhost/api/purchase-requests?requestId=${encodeURIComponent(oldId)}`))).json()).requests;
+ assert.equal(exact.length,1);
+ assert.equal(exact[0].id,oldId);
+ db.prepare("INSERT INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view) VALUES(?,?,?,?,?,'purchase')").run('NOTICE-OLD',`purchase-approve-${oldId}-${user.id}`,user.id,'تأیید درخواست خرید','درخواست قدیمی');
+ const notificationApi=await route('notifications');
+ const notices=(await(await notificationApi.GET(new Request('http://localhost/api/notifications'))).json()).notifications;
+ assert.equal(notices.find(notice=>notice.id==='NOTICE-OLD')?.targetRecordId,oldId);
+ globalThis.__releaseTest.denied.add('purchase:edit');globalThis.__releaseTest.denied.add('purchase:approve');
+ db.prepare('UPDATE purchase_requests SET requested_by_user_id=? WHERE id=?').run('OTHER-USER',oldId);
+ const denied=(await(await api.GET(new Request(`http://localhost/api/purchase-requests?requestId=${encodeURIComponent(oldId)}`))).json()).requests;
+ assert.equal(denied.length,0);
+});
 test('purchase creation replays one request and transaction history, and validates every attachment',async()=>{
  const {api,payload}=await purchaseFixture(),key=crypto.randomUUID();
  const results=await Promise.all([post(api,payload,key),post(api,payload,key)]);for(const response of results)assert.equal(response.status,201,await response.clone().text());

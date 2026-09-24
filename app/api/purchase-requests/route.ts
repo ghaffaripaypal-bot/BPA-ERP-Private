@@ -148,9 +148,11 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     await requireRolePermission(user, "purchase", "view");
+    const requestId = new URL(request.url).searchParams.get("requestId")?.trim() || "";
+    if (requestId.length > 120) return Response.json({ error: "شناسه درخواست معتبر نیست." }, { status: 400 });
     const d1 = await ensureSchema();
     const scope=await purchaseReadScope(user);
-    const requests=await d1.prepare(`${selectFields} WHERE ${scope.sql} ORDER BY created_at DESC LIMIT 200`).bind(...scope.args).all();
+    const requests=await d1.prepare(`${selectFields} WHERE ${scope.sql}${requestId ? " AND id = ?" : ""} ORDER BY created_at DESC LIMIT ${requestId ? 1 : 200}`).bind(...scope.args,...(requestId ? [requestId] : [])).all();
     const visibleIds = (requests.results as Array<{ id: string }>).map((row) => row.id);
     const history = visibleIds.length ? await d1.prepare(`SELECT id, purchase_request_id as purchaseRequestId, request_no as requestNo, action, comment,
       before_data as beforeData, after_data as afterData, created_by_name as createdByName, created_at as createdAt

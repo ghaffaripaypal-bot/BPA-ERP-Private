@@ -1,6 +1,7 @@
 import { getD1 } from "../../../db";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { isProductionManager, requireSessionUser, hasRolePermission } from "../../../db/auth";
+import { purchaseRecordIdFromNotificationKey } from "../../lib/notification-target.mjs";
 
 async function ensureSchema() {
   const d1 = getD1();
@@ -116,7 +117,13 @@ async function notificationList(d1: D1Database, user: Awaited<ReturnType<typeof 
   const stored = await d1.prepare(`SELECT id, dedupe_key as dedupeKey, title, detail, target_view as targetView, is_read as isRead,
     read_at as readAt, created_at as createdAt FROM user_notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 100`).bind(user.id).all<Record<string,unknown>>();
   const pending = await pendingCleanroom(d1,user);
-  return [...pending.filter(row=>!stored.results.some(saved=>saved.id===row.id||saved.dedupeKey===row.requestKey)),...stored.results];
+  const saved = stored.results.map(row => ({
+    ...row,
+    targetRecordId: row.targetView === "purchase"
+      ? purchaseRecordIdFromNotificationKey(row.dedupeKey, user.id)
+      : "",
+  }));
+  return [...pending.filter(row=>!stored.results.some(saved=>saved.id===row.id||saved.dedupeKey===row.requestKey)),...saved];
 }
 
 export async function GET(request: Request) {
