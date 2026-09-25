@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.72"
+const APP_VERSION = "0.21.73"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -29213,7 +29213,7 @@ export default function Home() {
               }}
             >
               <span>{item.icon}</span>
-              {item.label.split(" ")[0]}
+              <span className="mobile-nav-label">{item.label}</span>
             </a>
           ))}
         </nav>

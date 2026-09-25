@@ -4221,7 +4221,10 @@ tbody tr:hover {
   }
   table {
     min-width: 0 !important;
-    font-size: 9px;
+    font-size: 11px;
+    min-width: 0;
+    flex: 1 1 0;
+    white-space: nowrap;
   }
   @page {
     size: A4 landscape;
@@ -4461,16 +4464,30 @@ tbody tr:hover {
   .mobile-nav a span {
     font-size: 17px;
   }
+  .mobile-nav a .mobile-nav-label {
+    font-size: 11px;
+    line-height: 1.2;
+  }
   .mobile-nav a.active {
     color: var(--green);
     font-weight: bold;
   }
-  .top-actions .notification {
-    display: none;
+  .top-actions {
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .notification-center {
+    display: block;
+    flex: 0 0 auto;
+  }
+  .notification-button {
+    width: 44px;
+    height: 44px;
   }
   .user-card {
     border: 0;
-    padding: 0;
+    border-left: 1px solid var(--line);
+    padding: 0 0 0 8px;
   }
   .user-card div {
     display: none;
