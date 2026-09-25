@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.54"
+const APP_VERSION = "0.21.55"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -11303,10 +11303,12 @@ export function WarehouseView({
   const [importMap, setImportMap] = useState<Record<string, number>>({});
   const [importing, setImporting] = useState(false);
   const [stockQuery, setStockQuery] = useState("");
+  const [catalogQuery, setCatalogQuery] = useState("");
   const [stockWarehouseId, setStockWarehouseId] = useState("all");
   const [historyQuery, setHistoryQuery] = useState("");
   const [warehousePageSize, setWarehousePageSize] = useState(20);
   const [stockVisibleCount, setStockVisibleCount] = useState(20);
+  const [catalogVisibleCount, setCatalogVisibleCount] = useState(20);
   const [historyVisibleCount, setHistoryVisibleCount] = useState(20);
   useEffect(() => {
     const media = window.matchMedia("(max-width: 760px)");
@@ -11316,6 +11318,7 @@ export function WarehouseView({
     return () => media.removeEventListener("change", update);
   }, []);
   useEffect(() => { setStockVisibleCount(warehousePageSize); }, [stockQuery, stockWarehouseId, warehousePageSize]);
+  useEffect(() => { setCatalogVisibleCount(warehousePageSize); }, [catalogQuery, warehousePageSize]);
   const [stockSort, setStockSort] = useState<
     | "warehouse"
     | "item"
@@ -11408,6 +11411,11 @@ export function WarehouseView({
       item.warehouseId === selectedWarehouseId && Number(item.currentQty) > 0,
   );
   const catalogById = useMemo(() => new Map(catalogItems.map(item => [item.id, item])), [catalogItems]);
+  const catalogNeedle = normalizeSelectSearch(catalogQuery);
+  const filteredCatalogItems = catalogItems.filter(item => !catalogNeedle || normalizeSelectSearch(
+    `${item.code} ${item.name} ${item.category} ${item.baseUnit} ${item.barcode || ""}`,
+  ).includes(catalogNeedle));
+  const displayedCatalogItems = filteredCatalogItems.slice(0, catalogVisibleCount);
   const activeCentralItems = useMemo(() => catalogItems.filter((item) => Boolean(item.isActive)), [catalogItems]);
   const visibleCentralItems = activeCentralItems.filter((item) => {
     const needle = normalizeSelectSearch(centralItemPickerQuery);
@@ -12837,6 +12845,9 @@ export function WarehouseView({
               {formatNumber(catalogItems.length)} کالا
             </span>
           </div>
+          <label className="table-search">جست‌وجو در شناسنامهٔ همهٔ کالاها
+            <input type="search" value={catalogQuery} onChange={event => setCatalogQuery(event.target.value)} placeholder="نام، کد، گروه، واحد یا بارکد" />
+          </label>
           {permissions.canCreate && <form className="fields four" onSubmit={saveCatalogItem}>
             <label>
               کد یکتا
@@ -12887,8 +12898,8 @@ export function WarehouseView({
                 </tr>
               </thead>
               <tbody>
-                {catalogItems.length ? (
-                  catalogItems.map((item) => (
+                {displayedCatalogItems.length ? (
+                  displayedCatalogItems.map((item) => (
                     <tr key={item.id}>
                       <td>
                         <b>{item.name}</b>
@@ -12948,14 +12959,17 @@ export function WarehouseView({
                 ) : (
                   <tr>
                     <td colSpan={8} className="empty-cell">
-                      با ثبت یا ورود موجودی، شناسنامه کالا به‌صورت خودکار ساخته
-                      می‌شود.
+                      {catalogItems.length ? "کالایی مطابق جست‌وجو پیدا نشد." : "با ثبت یا ورود موجودی، شناسنامه کالا به‌صورت خودکار ساخته می‌شود."}
                     </td>
                   </tr>
                 )}
               </tbody>
             </table>
           </div>
+          {filteredCatalogItems.length > 0 && <div className="warehouse-stock-pagination">
+            <span role="status">نمایش {formatNumber(displayedCatalogItems.length)} از {formatNumber(filteredCatalogItems.length)} کالا؛ جست‌وجو روی همهٔ شناسنامه‌ها انجام می‌شود.</span>
+            {displayedCatalogItems.length < filteredCatalogItems.length && <button type="button" className="secondary" onClick={() => setCatalogVisibleCount(count => count + warehousePageSize)}>نمایش {formatNumber(warehousePageSize)} کالای دیگر</button>}
+          </div>}
         </article>
       )}
       {["in", "out", "return"].includes(activeSection) && permissions.canMove && (

@@ -114,6 +114,14 @@ test("warehouse builds only the active section on desktop and mobile", async t =
     await evaluate(client, `(() => { const node=document.querySelector('.warehouse-history input[type=search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(node,'قطعه 249'); node.dispatchEvent(new Event('input',{bubbles:true})); })()`);
     await eventually(() => evaluate(client, `document.querySelectorAll('.warehouse-history tbody tr').length === 1 && document.querySelector('.warehouse-history tbody')?.textContent.includes('قطعه 249')`), "search across all received movements");
     assert.equal(await evaluate(client, `document.querySelector('.warehouse-stock-table') === null`), true);
+    await evaluate(client, `document.querySelector('[data-section="catalog"]').click()`);
+    await eventually(() => evaluate(client, `document.querySelectorAll('.warehouse-catalog-panel tbody tr').length === ${pageSize}`), "first catalog page");
+    assert.equal(await evaluate(client, `document.querySelector('.warehouse-catalog-panel').getBoundingClientRect().height < ${width === 390 ? 15000 : 30000}`), true, "catalog page must stay manageable");
+    assert.equal(await evaluate(client, `document.querySelector('.warehouse-catalog-panel .warehouse-stock-pagination button').getBoundingClientRect().height >= 44`), true);
+    await evaluate(client, `document.querySelector('.warehouse-catalog-panel .warehouse-stock-pagination button').click()`);
+    await eventually(() => evaluate(client, `document.querySelectorAll('.warehouse-catalog-panel tbody tr').length === ${pageSize * 2}`), "second catalog page");
+    await evaluate(client, `(() => { const node=document.querySelector('.warehouse-catalog-panel input[type=search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(node,'قطعه آزمایشی 4999'); node.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+    await eventually(() => evaluate(client, `document.querySelectorAll('.warehouse-catalog-panel tbody tr').length === 1 && document.querySelector('.warehouse-catalog-panel tbody')?.textContent.includes('4999')`), "search across all catalog records");
     await evaluate(client, `document.querySelector('[data-section="define"]').click()`);
     await eventually(() => evaluate(client, `document.querySelector('.warehouse-admin-grid') !== null`), "definition panel");
     assert.equal(await evaluate(client, `document.querySelector('.import-panel') === null`), true);
