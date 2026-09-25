@@ -3306,6 +3306,8 @@ tbody tr:hover {
 .workflow-history {
   margin-top: 16px;
 }
+.workflow-history-search { display: grid; gap: 8px; max-width: 420px; margin: 0 0 16px; color: #355571; font-weight: 700; }
+.workflow-history-search input { min-height: 44px; width: 100%; }
 .form-hint {
   align-self: end;
   margin: 0;

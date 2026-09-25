@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { AuditRouteDirectory, WarehouseView } from "../../app/page";
+import { AuditRouteDirectory, FormsView, WarehouseView } from "../../app/page";
 import "../../app/globals.css";
 import "../../app/release-theme.css";
 
@@ -29,7 +29,10 @@ window.fetch = async input => {
   return Response.json({ requests: [], materials: [], definitions: [] });
 };
 const permissions = { canManage: true, canCreate: true, canImport: true, canMove: true, recordWarehouseIds: ['W-1'] };
-const sections = ['stock', 'history', 'define', 'import', 'access', 'catalog', 'suggestions', 'injection', 'in', 'out', 'return'];
+const sections = ['stock', 'history', 'define', 'import', 'access', 'catalog', 'suggestions', 'injection', 'in', 'out', 'return', 'daily-history'];
+const dailyRecords = Array.from({length:320},(_,index)=>({id:`FORM-${index}`,formType:'production',workDate:'1405/07/03',workOrderCode:index===319?'ORDER-OLDEST-319':`ORDER-${index}`,
+  productName:`قطعه آزمایشی ${index}`,planCode:'PLAN',moduleName:'مونتاژ',createdByName:'ممیز آزمایشی',acceptedCount:1,repairedCount:0,scrapCount:0,rejectedCount:0,totalCount:1,
+  bomRevisionNo:1,operationDetails:'',qcStage:''}));
 
 function Harness() {
   const [section, setSection] = useState('stock');
@@ -40,10 +43,11 @@ function Harness() {
     }} as Parameters<typeof AuditRouteDirectory>[0])} />
     <output id="audit-target" />
     <nav>{sections.map(value => <button key={value} type="button" data-section={value} onClick={() => setSection(value)}>{value}</button>)}</nav>
-    <div className={`warehouse-workspace warehouse-mode-${section}`}>
+    {section==='daily-history' ? <FormsView {...({currentUser:user,plans:[],productionOrders:[],cleanroomRequests:[],records:dailyRecords,products:[],revisions:[],bomLines:[],
+      personnel:[],productionCriteriaTemplates:[],warehouses:[],items:[],onChanged:async()=>{}} as unknown as Parameters<typeof FormsView>[0])} /> : <div className={`warehouse-workspace warehouse-mode-${section}`}>
       <WarehouseView key={section} activeSection={section} {...({ currentUser: user, users: [user], warehouses, items, catalogItems,
         movements:movements.slice(0,250), workflowRecords: [], accesses: [], permissions, onChanged: () => {} } as Parameters<typeof WarehouseView>[0])} />
-    </div>
+    </div>}
   </main>;
 }
 

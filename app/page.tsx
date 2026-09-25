@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.61"
+const APP_VERSION = "0.21.62"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -9531,6 +9531,17 @@ export function FormsView({
     allowedFormTypes.includes(initialFormType) ? initialFormType : allowedFormTypes[0] || "production";
   const [formType, setFormType] =
     useState<WorkflowRecord["formType"]>(roleDefault);
+  const [historyQuery, setHistoryQuery] = useState("");
+  const [historyPageSize, setHistoryPageSize] = useState(20);
+  const [historyVisibleCount, setHistoryVisibleCount] = useState(20);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 760px)");
+    const update = () => setHistoryPageSize(media.matches ? 20 : 100);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  useEffect(() => { setHistoryVisibleCount(historyPageSize); }, [historyQuery, historyPageSize]);
   const [selectedPlanId, setSelectedPlanId] = useState(
     plans.find((plan) => plan.status === "active")?.id || plans[0]?.id || "",
   );
@@ -9707,6 +9718,12 @@ export function FormsView({
   const visibleRecords = records.filter((record) =>
     allowedFormTypes.includes(record.formType),
   );
+  const normalizedHistoryQuery = normalizeSelectSearch(historyQuery);
+  const filteredHistoryRecords = normalizedHistoryQuery ? visibleRecords.filter(record =>
+    [record.workDate, record.workOrderCode, record.productName, record.moduleName,
+      record.machineCode, record.createdByName, record.planCode, record.materialLot]
+      .some(value => normalizeSelectSearch(String(value || "")).includes(normalizedHistoryQuery))) : visibleRecords;
+  const shownHistoryRecords = filteredHistoryRecords.slice(0, historyVisibleCount);
   const requestCorrection = async (record: WorkflowRecord) => {
     const values = await openDialog({
       title: "ثبت اصلاحیه فرم قفل‌شده",
@@ -10717,10 +10734,11 @@ export function FormsView({
               همراه تاریخ، ساعت و نام کاربر ثبت می‌شود.
             </p>
           </div>
-          <span className="badge green">
-            {formatNumber(visibleRecords.length)} ثبت
-          </span>
+          <span className="badge green">{formatNumber(filteredHistoryRecords.length)} ثبت{historyQuery ? ` از ${formatNumber(visibleRecords.length)}` : ""}</span>
         </div>
+        <label className="workflow-history-search">جست‌وجو در تمام سوابق فرم‌های مجاز
+          <input type="search" value={historyQuery} onChange={event => setHistoryQuery(event.target.value)} placeholder="تاریخ، محصول، دستور یا ثبت‌کننده" />
+        </label>
         <div className="responsive-table">
           <table>
             <thead>
@@ -10739,8 +10757,8 @@ export function FormsView({
               </tr>
             </thead>
             <tbody>
-              {visibleRecords.length ? (
-                visibleRecords.map((record) => (
+              {shownHistoryRecords.length ? (
+                shownHistoryRecords.map((record) => (
                   <tr key={record.id}>
                     <td>
                       <span className="status active">
@@ -10799,13 +10817,17 @@ export function FormsView({
               ) : (
                 <tr>
                   <td colSpan={11} className="empty-cell">
-                    هنوز فرمی برای این واحد ثبت نشده است.
+                    {historyQuery ? "فرمی مطابق جست‌وجو پیدا نشد." : "هنوز فرمی برای این واحد ثبت نشده است."}
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
+        {filteredHistoryRecords.length > 0 && <div className="warehouse-stock-pagination">
+          <span role="status">نمایش {formatNumber(Math.min(historyVisibleCount, filteredHistoryRecords.length))} از {formatNumber(filteredHistoryRecords.length)} ثبت مجاز</span>
+          {historyVisibleCount < filteredHistoryRecords.length && <button className="secondary" type="button" onClick={() => setHistoryVisibleCount(count => count + historyPageSize)}>{formatNumber(historyPageSize)} ثبت بعدی</button>}
+        </div>}
       </article>
       {savedId && (
         <div className="toast">
@@ -27373,6 +27395,9 @@ export default function Home() {
   const [plansLoading, setPlansLoading] = useState(false);
   const [plansLoadError, setPlansLoadError] = useState("");
   const [workflowRecords, setWorkflowRecords] = useState<WorkflowRecord[]>([]);
+  const [workflowRecordsLoading, setWorkflowRecordsLoading] = useState(false);
+  const [workflowRecordsError, setWorkflowRecordsError] = useState("");
+  const workflowRefreshGeneration = useRef(0);
   const [workflowPersonnel, setWorkflowPersonnel] = useState<ProductionPersonnel[]>([]);
   const [workflowCriteriaTemplates, setWorkflowCriteriaTemplates] = useState<
     ProductionCriteriaTemplate[]
@@ -27570,18 +27595,37 @@ export default function Home() {
   }, []);
 
   const refreshWorkflowRecords = useCallback(async () => {
-    const response = await fetch("/api/workflow-records", {
-      cache: "no-store",
-    });
-    const data = (await response.json()) as {
-      records?: WorkflowRecord[];
-      personnel?: ProductionPersonnel[];
-      criteriaTemplates?: ProductionCriteriaTemplate[];
-    };
-    if (response.ok) {
-      setWorkflowRecords(data.records ?? []);
-      setWorkflowPersonnel(data.personnel ?? []);
-      setWorkflowCriteriaTemplates(data.criteriaTemplates ?? []);
+    const generation = ++workflowRefreshGeneration.current;
+    setWorkflowRecordsLoading(true);
+    setWorkflowRecordsError("");
+    try {
+      const allRecords: WorkflowRecord[] = [];
+      const seen = new Set<string>();
+      let cursor: string | null = null;
+      let personnel: ProductionPersonnel[] = [];
+      let criteriaTemplates: ProductionCriteriaTemplate[] = [];
+      do {
+        const params = new URLSearchParams({ pageSize: "100" });
+        if (cursor) params.set("cursor", cursor);
+        const response = await fetch(`/api/workflow-records?${params}`, { cache: "no-store" });
+        const data = await response.json() as { records?: WorkflowRecord[]; personnel?: ProductionPersonnel[];
+          criteriaTemplates?: ProductionCriteriaTemplate[]; nextCursor?: string | null; error?: string };
+        if (!response.ok) throw new Error(data.error || "دریافت سوابق فرم‌های روزانه انجام نشد.");
+        allRecords.push(...(data.records || []));
+        if (!cursor) { personnel = data.personnel || []; criteriaTemplates = data.criteriaTemplates || []; }
+        cursor = data.nextCursor || null;
+        if (cursor && seen.has(cursor)) throw new Error("بارگذاری سوابق فرم‌های روزانه کامل نشد؛ دوباره تلاش کنید.");
+        if (cursor) seen.add(cursor);
+      } while (cursor);
+      if (generation === workflowRefreshGeneration.current) {
+        setWorkflowRecords(allRecords);
+        setWorkflowPersonnel(personnel);
+        setWorkflowCriteriaTemplates(criteriaTemplates);
+      }
+    } catch (error) {
+      if (generation === workflowRefreshGeneration.current) setWorkflowRecordsError(error instanceof Error ? error.message : "دریافت سوابق فرم‌های روزانه انجام نشد.");
+    } finally {
+      if (generation === workflowRefreshGeneration.current) setWorkflowRecordsLoading(false);
     }
   }, []);
 
@@ -28513,6 +28557,9 @@ export default function Home() {
       window.history.pushState({}, "", `/?view=finance&finance=${section}`);
     }} />,
     forms: (
+      <>
+      {workflowRecordsError && <div className="form-error" role="alert">{workflowRecordsError}<button type="button" onClick={() => void refreshWorkflowRecords()}>تلاش دوباره</button></div>}
+      {workflowRecordsLoading && <p role="status">در حال دریافت تمام سوابق فرم‌های روزانه…</p>}
       <FormsView
         initialFormType={dailyFormSection}
         onFormTypeChange={section => {
@@ -28542,6 +28589,7 @@ export default function Home() {
           ]);
         }}
       />
+      </>
     ),
     reports: (
       <ManagementReportsView

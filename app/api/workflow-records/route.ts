@@ -265,26 +265,48 @@ export async function GET(request: Request) {
       return Response.json({ warehouses: result.results });
     }
     if (url.searchParams.get("action") === "module-output-sources") return Response.json({ sources: await staplerOutputSources(d1, url.searchParams.get("productName") || "", url.searchParams.get("workOrder") || "") });
-    const [records, wasteRows, inspections, parameterResults, personnel, criteriaTemplates, criteriaItems] = await Promise.all([
-      d1.prepare(`${selectFields} ORDER BY created_at DESC LIMIT 200`).all<Record<string, unknown>>(),
-      d1.prepare(`SELECT id, workflow_record_id as workflowRecordId, sort_order as sortOrder,
+    const cursorText = url.searchParams.get("cursor");
+    let cursor: [string, string] | null = null;
+    if (cursorText) {
+      try {
+        const parsed: unknown = JSON.parse(cursorText);
+        if (Array.isArray(parsed) && parsed.length === 2 && parsed.every(value => typeof value === "string" && value.length > 0 && value.length <= 100)) cursor = parsed as [string, string];
+      } catch { /* invalid cursor is handled below */ }
+      if (!cursor) return Response.json({ error: "نشانی صفحهٔ سوابق نامعتبر است." }, { status: 400 });
+    }
+    const requestedSize = Number(url.searchParams.get("pageSize") || 100);
+    const pageSize = Number.isInteger(requestedSize) ? Math.max(20, Math.min(requestedSize, 200)) : 100;
+    const allowedTypes = isProductionManager(user) ? null : ["production", "injection", "qc"].filter(type => roleAllowsWorkflow(user, type));
+    const filters = allowedTypes === null ? [] : allowedTypes.length ? [`form_type IN (${allowedTypes.map(() => "?").join(",")})`] : ["1=0"];
+    const values: (string | number)[] = allowedTypes || [];
+    if (cursor) { filters.push("(created_at < ? OR (created_at = ? AND id < ?))"); values.push(cursor[0], cursor[0], cursor[1]); }
+    const where = filters.length ? `WHERE ${filters.join(" AND ")}` : "";
+    const records = await d1.prepare(`${selectFields} ${where} ORDER BY created_at DESC, id DESC LIMIT ?`).bind(...values, pageSize + 1).all<Record<string, unknown>>();
+    const visibleParents = records.results.slice(0, pageSize);
+    const last = visibleParents.at(-1);
+    const nextCursor = records.results.length > pageSize && last ? JSON.stringify([last.createdAt, last.id]) : null;
+    const visibleIds = visibleParents.map(record => String(record.id || ""));
+    const placeholders = visibleIds.map(() => "?").join(",");
+    const [wasteRows, inspections, parameterResults, personnel, criteriaTemplates, criteriaItems] = await Promise.all([
+      visibleIds.length ? d1.prepare(`SELECT id, workflow_record_id as workflowRecordId, sort_order as sortOrder,
         item_name as itemName, quantity, reason, created_at as createdAt
-        FROM production_waste_rows ORDER BY workflow_record_id, sort_order, created_at, id`).all<ProductionWasteRecord>(),
-      d1.prepare(`SELECT id, workflow_record_id as workflowRecordId, sort_order as sortOrder,
+        FROM production_waste_rows WHERE workflow_record_id IN (${placeholders}) ORDER BY workflow_record_id, sort_order, created_at, id`).bind(...visibleIds).all<ProductionWasteRecord>() : { results: [] as ProductionWasteRecord[] },
+      visibleIds.length ? d1.prepare(`SELECT id, workflow_record_id as workflowRecordId, sort_order as sortOrder,
         product_name_snapshot as productNameSnapshot, product_family_snapshot as productFamilySnapshot,
         operator_personnel_id as operatorPersonnelId, operator_name_snapshot as operatorNameSnapshot,
         inspection_time as inspectionTime, cumulative_total_count as cumulativeTotalCount,
         sample_count as sampleCount, healthy_count as healthyCount, rejected_count as rejectedCount,
         result, notes, criteria_template_id as criteriaTemplateId,
         criteria_template_name_snapshot as criteriaTemplateNameSnapshot, created_at as createdAt
-        FROM production_in_process_inspections
-        ORDER BY workflow_record_id, sort_order, inspection_time, created_at, id`).all<ProductionInspectionRecord>(),
-      d1.prepare(`SELECT id, inspection_id as inspectionId, sort_order as sortOrder,
+        FROM production_in_process_inspections WHERE workflow_record_id IN (${placeholders})
+        ORDER BY workflow_record_id, sort_order, inspection_time, created_at, id`).bind(...visibleIds).all<ProductionInspectionRecord>() : { results: [] as ProductionInspectionRecord[] },
+      visibleIds.length ? d1.prepare(`SELECT id, inspection_id as inspectionId, sort_order as sortOrder,
         criteria_template_id as criteriaTemplateId, criterion_id as criterionId,
         criterion_snapshot as criterionSnapshot, specification_snapshot as specificationSnapshot,
         result_value as resultValue, status, notes, created_at as createdAt
         FROM production_inspection_parameter_results
-        ORDER BY inspection_id, sort_order, created_at, id`).all<ProductionParameterRecord>(),
+        WHERE inspection_id IN (SELECT id FROM production_in_process_inspections WHERE workflow_record_id IN (${placeholders}))
+        ORDER BY inspection_id, sort_order, created_at, id`).bind(...visibleIds).all<ProductionParameterRecord>() : { results: [] as ProductionParameterRecord[] },
       d1.prepare(`SELECT id, personnel_no as personnelNo, full_name as fullName, department, job_title as jobTitle,
         default_shift_id as defaultShiftId
         FROM personnel WHERE is_active = 1 ORDER BY full_name, personnel_no`).all(),
@@ -299,19 +321,14 @@ export async function GET(request: Request) {
            unit, is_required as isRequired
         FROM qc_template_items ORDER BY template_id, sort_order, id`).all<Record<string, unknown>>(),
     ]);
-    const visibleParents = isProductionManager(user)
-      ? records.results
-      : records.results.filter((record: Record<string, unknown>) => roleAllowsWorkflow(user, String(record.formType ?? "")));
-    const visibleIds = new Set(visibleParents.map((record: Record<string, unknown>) => String(record.id || "")));
-    const visibleInspections = inspections.results.filter((row: ProductionInspectionRecord) => visibleIds.has(row.workflowRecordId));
-    const visibleInspectionIds = new Set(visibleInspections.map((row: ProductionInspectionRecord) => row.id));
     return Response.json({
       records: attachProductionChildren(
         visibleParents,
-        wasteRows.results.filter((row: ProductionWasteRecord) => visibleIds.has(row.workflowRecordId)),
-        visibleInspections,
-        parameterResults.results.filter((row: ProductionParameterRecord) => visibleInspectionIds.has(row.inspectionId)),
+        wasteRows.results,
+        inspections.results,
+        parameterResults.results,
       ),
+      nextCursor,
       personnel: personnel.results,
       criteriaTemplates: criteriaTemplates.results.map((template: Record<string, unknown>) => ({
         ...template,

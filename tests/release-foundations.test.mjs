@@ -33,7 +33,7 @@ async function route(name) {
   const auth = moduleUrl(`export const requireSessionUser = async () => globalThis.__releaseTest.user;
     export const hasRolePermission = async (user,view,action='view') => !globalThis.__releaseTest.denied.has(view+':'+action);
     export const requireRolePermission = async (user,view,action='view') => {if(!await hasRolePermission(user,view,action))throw new Error('ROLE_PERMISSION_DENIED');};
-    export const isProductionPlanner = () => true; export const canViewProductionData = () => true; export const roleAllowsWorkflow = () => true;
+    export const isProductionPlanner = () => true; export const canViewProductionData = () => true; export const roleAllowsWorkflow = (_user,type) => !globalThis.__releaseTest.allowedWorkflowTypes || globalThis.__releaseTest.allowedWorkflowTypes.includes(type);
     export const isProductionManager = () => globalThis.__releaseTest.manager;
     export const canCreatePurchaseRequest = () => true;
     export const isPurchaser = () => globalThis.__releaseTest.buyer;
@@ -55,6 +55,7 @@ async function route(name) {
 function setup() {
   db?.close(); db = new DatabaseSync(':memory:'); beforeBatch = null; globalThis.__releaseTest.manager = true;
   user.roleTitle = 'مدیر تولید';
+  globalThis.__releaseTest.allowedWorkflowTypes=null;
   globalThis.__releaseTest.buyer=false;globalThis.__releaseTest.receiver=false;globalThis.__releaseTest.smsCalls=0;globalThis.__releaseTest.smsThrows=false;
   globalThis.__releaseTest.denied.clear();
   for (const file of readdirSync(new URL('drizzle/', root)).filter(f => /^\d{4}_.+\.sql$/.test(f)).sort()) db.exec(readFileSync(new URL(`drizzle/${file}`, root), 'utf8'));
@@ -516,6 +517,33 @@ test('production form reads only destination identity without inventory permissi
   assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_records').get().n,0);
   globalThis.__releaseTest.denied.add('forms:view');
   assert.equal((await api.GET(new Request('http://test.invalid/api/workflow-records?action=output-warehouses'))).status,403);
+});
+test('daily form history pages beyond 200 and filters permissions before paging',async()=>{
+  setup();
+  const insert=db.prepare(`INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,product_name,work_date,created_by_user_id,created_by_name,created_at)
+    VALUES(?,?,?,?,?,?,?,?,?,'2026-09-25 08:00:00')`);
+  for(let index=1;index<=230;index++)insert.run(`WR-${String(index).padStart(3,'0')}`,'production','PLAN','PLAN','ORDER','محصول','1405/07/03',user.id,user.displayName);
+  for(let index=1;index<=105;index++)insert.run(`IR-${String(index).padStart(3,'0')}`,'injection','PLAN','PLAN','ORDER','قطعه تزریقی','1405/07/03',user.id,user.displayName);
+  db.prepare(`INSERT INTO production_waste_rows(id,workflow_record_id,sort_order,item_name,quantity) VALUES('WASTE-OLD','IR-001',1,'ضایعات آزمایشی',2)`).run();
+  const api=await route('workflow-records');
+  let cursor=null,all=[];
+  do {
+    const params=new URLSearchParams({pageSize:'100'});if(cursor)params.set('cursor',cursor);
+    const response=await api.GET(new Request(`http://test.invalid/api/workflow-records?${params}`));
+    assert.equal(response.status,200);
+    const data=await response.json();all.push(...data.records);cursor=data.nextCursor;
+  }while(cursor);
+  assert.equal(all.length,335);assert.equal(new Set(all.map(row=>row.id)).size,335);
+  assert.equal(all.find(row=>row.id==='IR-001')?.wasteRows?.[0]?.itemName,'ضایعات آزمایشی');
+  globalThis.__releaseTest.manager=false;globalThis.__releaseTest.allowedWorkflowTypes=['injection'];
+  const first=await (await api.GET(new Request('http://test.invalid/api/workflow-records?pageSize=100'))).json();
+  assert.equal(first.records.length,100);assert.ok(first.records.every(row=>row.formType==='injection'));
+  const second=await (await api.GET(new Request(`http://test.invalid/api/workflow-records?${new URLSearchParams({pageSize:'100',cursor:first.nextCursor})}`))).json();
+  assert.equal(second.records.length,5);assert.equal(second.nextCursor,null);
+  assert.equal(second.records.at(-1).id,'IR-001');
+  assert.equal((await api.GET(new Request('http://test.invalid/api/workflow-records?cursor=broken'))).status,400);
+  globalThis.__releaseTest.denied.add('forms:view');
+  assert.equal((await api.GET(new Request('http://test.invalid/api/workflow-records?pageSize=100'))).status,403);
 });
 test('injection delivery retry changes stock and movement once', async () => {
   const api = await injection();

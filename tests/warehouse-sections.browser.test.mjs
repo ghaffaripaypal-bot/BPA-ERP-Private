@@ -149,4 +149,16 @@ test("warehouse builds only the active section on desktop and mobile", async t =
     if (width === 390) assert.equal(await evaluate(client, `document.documentElement.scrollWidth <= innerWidth + 2`), true);
     await evaluate(client, `document.querySelector('[data-section="stock"]').click()`);
   }
+  await evaluate(client, `document.querySelector('[data-section="daily-history"]').click()`);
+  await eventually(() => evaluate(client, `document.querySelector('.workflow-history .badge')?.textContent.includes('۳۲۰')`), "complete daily form history");
+  assert.equal(await evaluate(client, `document.querySelectorAll('.workflow-history tbody tr').length`), 20);
+  assert.equal(await evaluate(client, `document.querySelector('.workflow-history .warehouse-stock-pagination button').getBoundingClientRect().height >= 44`), true);
+  await evaluate(client, `document.querySelector('.workflow-history .warehouse-stock-pagination button').click()`);
+  await eventually(() => evaluate(client, `document.querySelectorAll('.workflow-history tbody tr').length === 40`), "second daily history group");
+  await evaluate(client, `(() => { const node=document.querySelector('.workflow-history-search input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(node,'قطعه آزمایشی 319'); node.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+  await eventually(() => evaluate(client, `document.querySelectorAll('.workflow-history tbody tr').length === 1 && document.querySelector('.workflow-history tbody')?.textContent.includes('ORDER-OLDEST-319')`), "search older than first 200 forms");
+  assert.equal(await evaluate(client, `document.documentElement.scrollWidth <= innerWidth + 2`), true);
+  await client.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await evaluate(client, `(() => { const node=document.querySelector('.workflow-history-search input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(node,''); node.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+  await eventually(() => evaluate(client, `document.querySelectorAll('.workflow-history tbody tr').length === 100`), "desktop daily history group");
 });
