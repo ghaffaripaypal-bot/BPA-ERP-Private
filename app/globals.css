@@ -5075,38 +5075,71 @@ tbody tr:hover {
   overflow: hidden;
 }
 .permission-group-head {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  padding: 12px 14px;
+  gap: 10px;
+  padding: 10px 12px;
   background: #edf6f2;
 }
-.permission-group-head label {
+.permission-group-summary,
+.permission-group-select-all {
+  min-height: 44px;
+  border-radius: 10px;
+  font: inherit;
+  font-weight: 850;
+}
+.permission-group-summary {
+  border: 1px solid transparent;
+  background: transparent;
+  color: #214f3f;
+  display: grid;
+  grid-template-columns: 30px minmax(0, auto) auto;
+  align-items: center;
+  justify-content: start;
+  gap: 8px;
+  padding: 6px 10px;
+  text-align: right;
+}
+.permission-group-summary > span {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: #fff;
+  color: #27634c;
+  border: 1px solid #b9d6c8;
+  font-size: 18px;
+  line-height: 1;
+}
+.permission-group-summary small {
+  color: #6e817a;
+  font-size: 11px;
+  font-weight: 750;
+}
+.permission-group-summary:hover,
+.permission-group-summary:focus-visible {
+  background: #f7fcf9;
+  border-color: #b9d6c8;
+  color: #174d39;
+  outline: 0;
+  box-shadow: 0 4px 12px rgba(39, 99, 76, 0.1);
+}
+.permission-group-select-all {
   display: flex;
   align-items: center;
   gap: 9px;
-}
-.permission-group-head small {
-  color: #6e817a;
-}
-.permission-group-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.permission-group-toggle {
-  border: 1px solid #b9d6c8;
+  padding: 5px 10px;
   background: #fff;
-  color: #27634c;
-  border-radius: 9px;
-  padding: 6px 10px;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 800;
-  min-height: 44px;
+  border: 1px solid #d4e5dd;
+  color: #315c4c;
+  cursor: pointer;
+  white-space: nowrap;
 }
-.permission-group-toggle:hover {
+.permission-group-select-all:hover {
   background: #f7fcf9;
+  border-color: #b9d6c8;
 }
 .permission-row {
   padding: 11px 14px;
@@ -7033,7 +7066,8 @@ tbody tr:hover {
   .permission-group-head {
     padding: 11px 10px;
   }
-  .permission-group-head label {
+  .permission-group-summary,
+  .permission-group-select-all {
     min-height: 44px;
   }
   .workspace-subnav {
@@ -7846,11 +7880,24 @@ tbody tr:hover { background: #f1f8fb; }
 
 /* Permission editor: keep four labeled actions readable at 320px. */
 @media (max-width: 760px) {
-  .permission-group-head { flex-wrap: wrap; gap: 9px; }
-  .permission-group-actions { flex-wrap: wrap; justify-content: flex-start; }
-  .permission-group-toggle { min-height: 44px; font-size: 13px; }
+  .permission-group-head {
+    grid-template-columns: 1fr;
+    gap: 9px;
+  }
+  .permission-group-summary {
+    width: 100%;
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+    justify-content: stretch;
+    font-size: 13px;
+  }
+  .permission-group-select-all {
+    width: 100%;
+    justify-content: center;
+    font-size: 13px;
+  }
   .permission-row label { min-height: 66px !important; font-size: 12px; gap: 7px; }
-  .permission-row input { width: 20px; height: 20px; }
+  .permission-row input,
+  .permission-group-select-all input { width: 20px; height: 20px; }
 }
 
 @media (max-width: 760px) {

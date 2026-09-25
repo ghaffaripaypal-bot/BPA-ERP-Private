@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.79"
+const APP_VERSION = "0.21.80"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -18118,55 +18118,38 @@ function UserAdminView({
               canApprove: "تأیید",
             };
             const expanded = Boolean(expandedPermissionGroups[group]);
+            const groupPanelId = `permission-group-${group}`;
+            const toggleExpanded = () =>
+              setExpandedPermissionGroups((current) => ({
+                ...current,
+                [group]: !expanded,
+              }));
             return (
               <div className="permission-group" key={group}>
-              <div
-                className="permission-group-head"
-                role="button"
-                tabIndex={0}
-                aria-expanded={expanded}
-                onClick={(event) => {
-                  if (event.target instanceof HTMLInputElement || event.target instanceof HTMLButtonElement) return;
-                  setExpandedPermissionGroups((current) => ({ ...current, [group]: !expanded }));
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    setExpandedPermissionGroups((current) => ({ ...current, [group]: !expanded }));
-                  }
-                }}
-              >
-                  <label>
+                <div className="permission-group-head">
+                  <button
+                    type="button"
+                    className="permission-group-summary"
+                    aria-expanded={expanded}
+                    aria-controls={groupPanelId}
+                    onClick={toggleExpanded}
+                  >
+                    <span aria-hidden="true">{expanded ? "−" : "+"}</span>
+                    <b>{group}</b>
+                    <small>{groupItems.length} زیرمنو</small>
+                  </button>
+                  <label className="permission-group-select-all">
                     <input
                       type="checkbox"
                       checked={allChecked}
                       onChange={(event) =>
                         toggleGroup(group, event.target.checked)
                       }
-                    />{" "}
-                    <b>{group}</b>
+                    />
+                    <span>انتخاب همه زیرمنوها</span>
                   </label>
-                  <div className="permission-group-actions">
-                    <small>
-                      {groupItems.length} زیرمنو · انتخاب همه زیرمنوها
-                    </small>
-                    <button
-                      type="button"
-                      className="permission-group-toggle"
-                      aria-expanded={expanded}
-                      aria-controls={`permission-group-${group}`}
-                      onClick={() =>
-                        setExpandedPermissionGroups((current) => ({
-                          ...current,
-                          [group]: !expanded,
-                        }))
-                      }
-                    >
-                      {expanded ? "بستن −" : "باز کردن +"}
-                    </button>
-                  </div>
                 </div>
-                {expanded && <div id={`permission-group-${group}`}>
+                {expanded && <div id={groupPanelId}>
                 {groupItems.map((item) => {
                   const permission = rolePermissions.find(
                     (row) => row.viewId === item.id,
