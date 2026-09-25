@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.73"
+const APP_VERSION = "0.21.74"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -17876,6 +17876,20 @@ function UserAdminView({
         setPermission(item.id, "canRecord", enabled);
         setPermission(item.id, "canEdit", enabled);
       });
+  const grantAllPermissions = () => {
+    setPermissions((all) => [
+      ...all.filter((permission) => permission.roleTitle !== selectedRole),
+      ...accessNavItems.map((item) => ({
+        roleTitle: selectedRole,
+        viewId: item.id,
+        canView: true,
+        canRecord: true,
+        canEdit: true,
+        canApprove: true,
+      })),
+    ]);
+    setExpandedPermissionGroups(Object.fromEntries(adminNavGroups.map((group) => [group, true])));
+  };
   const savePermissions = async () => {
     setSaving(true);
     setError("");
@@ -18099,7 +18113,22 @@ function UserAdminView({
             const expanded = Boolean(expandedPermissionGroups[group]);
             return (
               <div className="permission-group" key={group}>
-                <div className="permission-group-head">
+              <div
+                className="permission-group-head"
+                role="button"
+                tabIndex={0}
+                aria-expanded={expanded}
+                onClick={(event) => {
+                  if (event.target instanceof HTMLInputElement || event.target instanceof HTMLButtonElement) return;
+                  setExpandedPermissionGroups((current) => ({ ...current, [group]: !expanded }));
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    setExpandedPermissionGroups((current) => ({ ...current, [group]: !expanded }));
+                  }
+                }}
+              >
                   <label>
                     <input
                       type="checkbox"
@@ -18177,6 +18206,14 @@ function UserAdminView({
             );
           })}
           <div className="form-actions">
+            <button
+              type="button"
+              className="secondary"
+              disabled={saving || rolesLoading || !selectedRole}
+              onClick={grantAllPermissions}
+            >
+              اعطای دسترسی کامل ۰–۱۰۰
+            </button>
             <button
               type="button"
               className="primary"
@@ -29138,15 +29175,15 @@ export default function Home() {
           >
             ☰
           </button>
+          <NotificationCenter open={notificationsOpen} onToggle={()=>{setMenuOpen(false);setNotificationsOpen(value=>!value);}} onClose={()=>setNotificationsOpen(false)} notices={userNotifications}
+            onRead={notice=>{const original=userNotifications.find(row=>row.id===notice.id);if(original)void markNotification(original);}}
+            onReadAll={()=>void markAllNotifications()} formatDate={normalizeJalaliDate}/>
           <div className="top-date">
             <b>{today}</b>
             <span>کارخانه تجهیزات پزشکی BPA</span>
             <time dir="ltr">{currentTime}</time>
           </div>
           <div className="top-actions">
-            <NotificationCenter open={notificationsOpen} onToggle={()=>{setMenuOpen(false);setNotificationsOpen(value=>!value);}} onClose={()=>setNotificationsOpen(false)} notices={userNotifications}
-              onRead={notice=>{const original=userNotifications.find(row=>row.id===notice.id);if(original)void markNotification(original);}}
-              onReadAll={()=>void markAllNotifications()} formatDate={normalizeJalaliDate}/>
             {hasExportableTable && activeView !== "reports" && (
               <button
                 type="button"
