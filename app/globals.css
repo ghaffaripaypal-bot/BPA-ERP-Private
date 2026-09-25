@@ -1346,6 +1346,27 @@ textarea:focus {
   color: #2d638c;
   font-size: 11px;
 }
+.page-context-link {
+  min-height: 44px;
+  border: 0;
+  padding: 0 4px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 7px;
+}
+.page-context-link:hover,
+.page-context-link:focus-visible {
+  color: #0f6b91;
+  background: #eaf4f8;
+  outline: 0;
+}
+.page-context-link.current {
+  color: #2d638c;
+  font-size: 11px;
+  font-weight: 850;
+}
 .navigation-notice {
   display: flex;
   align-items: center;

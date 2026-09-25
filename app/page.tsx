@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.75"
+const APP_VERSION = "0.21.76"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -2313,18 +2313,25 @@ function WorkspaceSubnav({
 function PageContext({
   item,
   notice,
+  onNavigate,
 }: {
-  item?: { label: string; group: NavGroup };
+  item?: { id: View; label: string; group: NavGroup };
   notice: string;
+  onNavigate: (view: View) => void;
 }) {
+  const groupTarget = item
+    ? navItems.find((candidate) => candidate.group === item.group)?.id
+    : undefined;
   return (
     <>
       <nav className="page-context no-print" aria-label="مسیر فعلی صفحه">
-        <span>سامانه BPA</span>
+        <button type="button" className="page-context-link" onClick={() => onNavigate("dashboard")}>سامانه BPA</button>
         <i>‹</i>
-        <span>{item?.group || "نمای کلی"}</span>
+        {groupTarget ? (
+          <button type="button" className="page-context-link" onClick={() => onNavigate(groupTarget)}>{item?.group}</button>
+        ) : <span>نمای کلی</span>}
         <i>‹</i>
-        <strong>{item?.label || "کارهای من"}</strong>
+        {item ? <button type="button" className="page-context-link current" onClick={() => onNavigate(item.id)}>{item.label}</button> : <strong>کارهای من</strong>}
       </nav>
       {notice && (
         <div
@@ -29225,7 +29232,7 @@ export default function Home() {
           </div>
         </header>
         <div className="content">
-          <PageContext item={activeNavItem} notice={accessNotice} />
+          <PageContext item={activeNavItem} notice={accessNotice} onNavigate={(view) => { void navigateTo(view, true); }} />
           {content}
         </div>
       </div>
