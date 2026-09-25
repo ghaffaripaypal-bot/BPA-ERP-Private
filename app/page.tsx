@@ -27,7 +27,7 @@ import { definitionRequest } from "./lib/qc-definition-request.mjs";
 import { displayDigits, reportFilterSummary } from "./lib/display-format.mjs";
 import { STAPLER_STAGES } from "./lib/stapler-pilot.mjs";
 import { roleAllowsView } from "./lib/role-policy.mjs";
-import { isQaOwner } from "./lib/qa-role.mjs";
+import { isQaOwner, QA_ROLE_TITLE } from "./lib/qa-role.mjs";
 import { bomReadiness } from "./lib/definition-readiness.mjs";
 import { parseIntegerInput } from "./lib/integer-input.mjs";
 import { buildModuleContext, moduleReturnParts, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield, belongsToModule as matchesBomModule } from "./lib/module-context.mjs";
@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.40"
+const APP_VERSION = "0.21.41"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -3743,6 +3743,7 @@ function Dashboard({
   canOpenPlan: boolean;
   canOpenExecution: boolean;
 }) {
+  const [auditRouteQuery, setAuditRouteQuery] = useState("");
   const auditGroups = auditOwner
     ? [...new Set(navItems.filter(item => allowedViews.has(item.id)).map(item => item.group))].map(group => ({
         group,
@@ -3754,6 +3755,15 @@ function Dashboard({
       }))
     : [];
   const auditRouteCount = auditGroups.reduce((count, group) => count + group.routes.length, 0);
+  const auditNeedle = normalizeSelectSearch(auditRouteQuery);
+  const filteredAuditGroups = auditNeedle
+    ? auditGroups.map(({ group, routes }) => ({
+        group,
+        routes: normalizeSelectSearch(group).includes(auditNeedle)
+          ? routes
+          : routes.filter(route => normalizeSelectSearch(route.label).includes(auditNeedle)),
+      })).filter(({ routes }) => routes.length > 0)
+    : auditGroups;
   const today = toJalaliString(new Date());
   const totals = records.reduce(
     (sum, record) => ({
@@ -3925,8 +3935,11 @@ function Dashboard({
           </div>
           <span className="badge blue">{formatNumber(auditRouteCount)} مسیر</span>
         </div>
+        <label className="audit-route-search">جست‌وجو در همهٔ فرم‌ها و مسیرها
+          <input type="search" value={auditRouteQuery} onChange={event => setAuditRouteQuery(event.target.value)} placeholder="مثلاً قطعات تزریقی، خرید یا انبار" />
+        </label>
         <div className="audit-route-groups">
-          {auditGroups.map(({group,routes}) => <details key={group} open={group === "کنترل کیفیت"}>
+          {filteredAuditGroups.map(({group,routes}) => <details key={`${group}:${auditNeedle}`} open={Boolean(auditNeedle) || group === "کنترل کیفیت"}>
             <summary>{group}<span>{formatNumber(routes.length)}</span></summary>
             <div className="audit-route-links">
               {routes.map(route => <button type="button" key={`${route.id}:${route.section}`} onClick={() => onNavigate(route.id,route.section)}>
@@ -3935,6 +3948,7 @@ function Dashboard({
             </div>
           </details>)}
         </div>
+        {auditNeedle && !filteredAuditGroups.length && <p role="status">فرم یا مسیری با این عبارت پیدا نشد.</p>}
       </section>}
 
       <section className="kpi-grid">
@@ -17780,6 +17794,9 @@ function UserAdminView({
             همیشه در دسترس می‌ماند. همهٔ نقش‌ها، از جمله مدیر سامانه، دقیقاً از
             همین جدول پیروی می‌کنند.
           </p>
+          {selectedRole === QA_ROLE_TITLE && <p className="form-hint" role="note">
+            مجوز «کنترل کیفیت» در این جدول، همهٔ فرم‌های اقلام ورودی، قطعات تزریقی، قطعات وارداتی، حین تولید، محصول نهایی، شناسایی ردیابی محصول، تعیین تکلیف بچ و تعریف قالب‌ها را پوشش می‌دهد. هر فرم در صفحهٔ «همهٔ فرم‌ها و مسیرها» جداگانه قابل بازکردن است؛ مشاهدهٔ فرم به معنی کامل‌بودن دادهٔ مرجع یا موفق‌بودن ثبت نیست.
+          </p>}
           {!roleAllowsView(selectedRole, "plan") && <p className="form-hint">طبق تفکیک مصوب مسئولیت‌ها، برنامه‌ریزی برای سرپرست و کمک‌سرپرست تولید بسته است؛ برنامه اجرایی و ثبت تولید در منوی تولید قرار دارند.</p>}
           {adminNavGroups.map((group) => {
             const groupItems = accessNavItems.filter((item) => item.group === group);
@@ -18051,9 +18068,11 @@ function UserAdminView({
 function ProfileView({
   currentUser,
   onChanged,
+  onNavigate,
 }: {
   currentUser: FactoryUser;
   onChanged: (user: FactoryUser) => void;
+  onNavigate: (view: View) => void;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   const [username, setUsername] = useState(currentUser.username);
@@ -18206,6 +18225,10 @@ function ProfileView({
         </div>
         <span className="revision-chip">{currentUser.roleTitle}</span>
       </div>
+      {isQaOwner(currentUser) && <article className="panel audit-profile-shortcut">
+        <div><h2>دسترسی جامع سامانه</h2><p>همهٔ مسیرهای نقش ممیز، از جمله هشت فرم کنترل کیفیت، در نمای کلی فهرست شده‌اند. برای پیدا کردن فرم، نام آن را جست‌وجو کنید.</p></div>
+        <button type="button" className="primary" onClick={() => onNavigate("dashboard")}>دیدن همهٔ فرم‌ها و مسیرها ←</button>
+      </article>}
       <article className="panel profile-photo-panel">
         <div>
           <UserAvatar
@@ -28428,7 +28451,7 @@ export default function Home() {
     ),
     backup: <BackupRestoreView currentUser={currentUser} />,
     profile: (
-      <ProfileView currentUser={currentUser} onChanged={setCurrentUser} />
+      <ProfileView currentUser={currentUser} onChanged={setCurrentUser} onNavigate={navigateTo} />
     ),
   }[activeView];
   return (
