@@ -1137,8 +1137,8 @@ textarea:focus {
 }
 .notification-button {
   position: relative;
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: #fff;
@@ -4333,8 +4333,8 @@ tbody tr:hover {
     border: 0;
     background: #edf4f1;
     border-radius: 8px;
-    width: 35px;
-    height: 35px;
+    width: 44px;
+    height: 44px;
   }
   .top-date {
     min-width: 0;
