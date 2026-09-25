@@ -5,7 +5,6 @@ import "../../app/globals.css";
 import "../../app/release-theme.css";
 
 if (!['127.0.0.1', 'localhost'].includes(location.hostname)) throw Error('Local fixture only');
-window.fetch = async () => Response.json({ requests: [], materials: [], definitions: [] });
 
 const roleTitle = 'ممیز جامع سامانه';
 const user = { id: 'usr-milad-zamani', username: 'local', displayName: 'ممیز آزمایشی', roleTitle, email: '', mobile: '', isActive: 1,
@@ -16,10 +15,19 @@ const items = Array.from({ length: 5000 }, (_, index) => ({ id: `I-${index}`, wa
   supplier: '', lotNumber: `TEST-${index}`, barcode: '', itemCategory: '', lastMovementAt: '1405/07/03' }));
 const catalogItems = items.map((item, index) => ({ id: item.catalogItemId, code: `T-${index}`, name: item.itemName, category: '',
   baseUnit: 'عدد', barcode: '', description: '', isActive: 1, onHandQty: index + 1, reservedQty: 0, availableQty: index + 1, updatedAt: '' }));
-const movements = Array.from({ length: 250 }, (_, index) => ({ id: `M-${index}`, warehouseId: 'W-1', warehouseName: 'انبار آزمایشی',
+const movements = Array.from({ length: 320 }, (_, index) => ({ id: `M-${index}`, warehouseId: 'W-1', warehouseName: 'انبار آزمایشی',
   movementType: 'in' as const, movementDate: '1405/07/03', itemId: `I-${index}`, itemName: `قطعه ${index}`, quantity: 1, unit: 'عدد',
   supplier: '', lotNumber: `TEST-${index}`, requesterName: '', delivererName: '', keeperName: user.displayName,
   referenceNo: '', notes: '', createdByName: user.displayName, createdAt: '' }));
+window.fetch = async input => {
+  const url = new URL(String(input), location.origin);
+  if(url.pathname==='/api/warehouses' && url.searchParams.get('action')==='movement-history'){
+    const q=url.searchParams.get('q')?.trim()||'',page=Number(url.searchParams.get('page')||0),pageSize=Number(url.searchParams.get('pageSize')||20);
+    const filtered=movements.filter(row=>!q||`${row.itemName} ${row.movementDate} ${row.lotNumber}`.includes(q));
+    return Response.json({movements:filtered.slice(page*pageSize,(page+1)*pageSize),total:filtered.length,page,pageSize});
+  }
+  return Response.json({ requests: [], materials: [], definitions: [] });
+};
 const permissions = { canManage: true, canCreate: true, canImport: true, canMove: true, recordWarehouseIds: ['W-1'] };
 const sections = ['stock', 'history', 'define', 'import', 'access', 'catalog', 'suggestions', 'injection', 'in', 'out', 'return'];
 
@@ -34,7 +42,7 @@ function Harness() {
     <nav>{sections.map(value => <button key={value} type="button" data-section={value} onClick={() => setSection(value)}>{value}</button>)}</nav>
     <div className={`warehouse-workspace warehouse-mode-${section}`}>
       <WarehouseView key={section} activeSection={section} {...({ currentUser: user, users: [user], warehouses, items, catalogItems,
-        movements, workflowRecords: [], accesses: [], permissions, onChanged: () => {} } as Parameters<typeof WarehouseView>[0])} />
+        movements:movements.slice(0,250), workflowRecords: [], accesses: [], permissions, onChanged: () => {} } as Parameters<typeof WarehouseView>[0])} />
     </div>
   </main>;
 }

@@ -7619,7 +7619,7 @@ body { background: radial-gradient(circle at 82% 2%, #e7f0f7 0, transparent 28re
 /* Primary, secondary and destructive controls are recognizable before hover. */
 .primary, .secondary, .ghost, .row-edit, .row-delete,
 .form-actions > button, .page-actions > button, .row-actions > button {
-  min-height: 42px;
+  min-height: 44px;
   border-radius: 10px;
   font-size: 14px;
   line-height: 1.45;

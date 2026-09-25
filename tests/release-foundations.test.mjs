@@ -583,6 +583,30 @@ test('catalog cardex respects warehouse scope and treats signed production use a
   response=await api.GET(new Request('http://localhost/api/warehouses?catalogItemId=TEST-CAT'));
   assert.equal(response.status,403);
 });
+test('warehouse history pages, searches and sorts beyond the general response without leaking other warehouses', async () => {
+  setup(); stock();
+  const insert=db.prepare(`INSERT INTO inventory_movements
+    (id,movement_type,warehouse_id,item_name,unit,quantity,movement_date,created_by_user_id,created_by_name)
+    VALUES (?,'in',?,?,'عدد',?,'1405/06/01','RELEASE-TEST','آزمایش')`);
+  for(let index=0;index<320;index++)insert.run(`H-${String(index).padStart(3,'0')}`,'TEST-RAW',`قطعه قدیمی ${index}`,index+1);
+  insert.run('H-OTHER','TEST-DST','قطعه محرمانه',1);
+  const api=await route('warehouses');
+  let response=await api.GET(new Request('http://localhost/api/warehouses?action=movement-history&pageSize=100&page=0&sort=quantity&direction=desc'));
+  assert.equal(response.status,200);let data=await response.json();
+  assert.equal(data.total,321);assert.equal(data.movements.length,100);assert.equal(data.movements[0].id,'H-319');
+  response=await api.GET(new Request('http://localhost/api/warehouses?action=movement-history&pageSize=100&page=3&sort=quantity&direction=desc'));
+  data=await response.json();assert.equal(data.movements.length,21);assert.equal(new Set(data.movements.map(row=>row.id)).size,21);
+  response=await api.GET(new Request('http://localhost/api/warehouses?action=movement-history&q=%D9%82%D8%AF%DB%8C%D9%85%DB%8C%20319'));
+  data=await response.json();assert.equal(data.total,1);assert.equal(data.movements[0].id,'H-319');
+  db.exec(`INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view)
+    VALUES('H-ACCESS','TEST-RAW','RELEASE-TEST',1)`);
+  globalThis.__releaseTest.manager=false;user.roleTitle='نقش سفارشی آزمون';
+  response=await api.GET(new Request('http://localhost/api/warehouses?action=movement-history&pageSize=100'));
+  data=await response.json();assert.equal(data.total,320);assert.equal(data.movements.some(row=>row.id==='H-OTHER'),false);
+  globalThis.__releaseTest.denied.add('warehouse:view');
+  response=await api.GET(new Request('http://localhost/api/warehouses?action=movement-history'));
+  assert.equal(response.status,403);
+});
 test('used catalog base unit cannot silently reinterpret stock', async () => {
   setup(); stock(); db.exec(`INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('TEST-CAT','TEST-CAT','آزمایشی','کیلوگرم');
     UPDATE inventory_items SET catalog_item_id='TEST-CAT' WHERE id='TEST-STOCK'`);
