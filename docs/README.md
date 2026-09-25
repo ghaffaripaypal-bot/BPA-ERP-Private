@@ -3,6 +3,7 @@
 - وضعیت اجرای جاری: [project-state.md](project-state.md)
 - مرجع ادامه کار و وضعیت تمام شناسه‌ها: [نقشه تعاملی](plans/release-02000/execution.html)، [داده وضعیت](plans/release-02000/execution.json) و [فلوچارت و مایندمپ متنی](plans/release-02000/execution.md)
 - ادامه D01 و نسخه آزمایشی جاری: [۰.۲۰.۲-rc.3](releases/0.20.2-rc.3/progress.md)
+- بستهٔ آمادهٔ GitHub برای انتشار بعدی: ۰.۲۱.۸۰؛ اصلاح نوار پایین موبایل، breadcrumb/hover و درخت دسترسی در [چک‌لیست UI/UX](audits/2026-09-25/ui-checklist.html) ثبت شده و پس از انتشار Cloudflare باید live smoke شود.
 - انتشار جاری سایت اصلی: [۰.۲۱.۷۲ و بستهٔ UI/UX](releases/0.21.72-ui-ux-batch.md).
 - انتشار پیشین سایت اصلی: [۰.۲۱.۷۱ و تکمیل کنترل‌های لمس/عنوان مسیر](releases/0.21.71/mobile-touch-and-route-labels.md).
 - انتشار پیشین سایت اصلی: [۰.۲۱.۶۶ و تاریخچهٔ انتقال بین انبارها](releases/0.21.66/transfer-full-history.md)، [۰.۲۱.۶۵ و آرشیو تزریق](releases/0.21.65/injection-replacement-row.md)، [۰.۲۱.۶۴ و منبع گزارش تزریق](releases/0.21.64/injection-report-source.md)، [۰.۲۱.۶۳ و سوابق برنامهٔ تزریق](releases/0.21.63/injection-plan-full-history.md).
