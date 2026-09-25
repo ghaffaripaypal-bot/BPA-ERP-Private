@@ -7891,3 +7891,89 @@ tbody tr:hover { background: #f1f8fb; }
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+@media (max-width: 760px) {
+  .topbar {
+    direction: ltr;
+    display: grid !important;
+    grid-template-columns: 44px minmax(0, 1fr) 44px 44px !important;
+    grid-template-areas: "profile date notifications menu";
+    align-items: center;
+    gap: 8px;
+    overflow: hidden;
+  }
+
+  .top-actions {
+    grid-area: profile;
+    direction: rtl;
+    justify-self: start;
+    width: 44px;
+    min-width: 44px;
+    max-width: 44px;
+    overflow: hidden;
+  }
+
+  .top-actions .header-report,
+  .top-actions .user-card div {
+    display: none !important;
+  }
+
+  .top-actions .user-card,
+  .top-actions .user-card-button,
+  .topbar .user-avatar,
+  .topbar .user-card > span {
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+    max-width: 44px !important;
+    max-height: 44px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+  }
+
+  .top-date {
+    grid-area: date;
+    direction: rtl;
+    min-width: 0;
+    text-align: center;
+  }
+
+  .topbar > .notification-center {
+    grid-area: notifications;
+    direction: rtl;
+    justify-self: center;
+    width: 44px;
+    height: 44px;
+  }
+
+  .notification-popover {
+    direction: rtl;
+  }
+
+  .menu-button {
+    grid-area: menu;
+    justify-self: end;
+    width: 44px;
+    height: 44px;
+  }
+
+  .sidebar:not(.open),
+  .sidebar.collapsed:not(.open) {
+    transform: translateX(calc(100% + 24px)) !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+
+  .sidebar.open,
+  .sidebar.collapsed.open {
+    transform: translateX(0) !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+  }
+}
