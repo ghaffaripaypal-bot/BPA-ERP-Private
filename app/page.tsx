@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.42"
+const APP_VERSION = "0.21.43"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -18204,7 +18204,7 @@ function ProfileView({
 
   return (
     <section>
-      {currentUser.mustChangePin && (
+      {Boolean(currentUser.mustChangePin) && (
         <div className="notice">
           <div className="pulse" />
           <b>تغییر رمز ورود الزامی است</b>
