@@ -57,9 +57,27 @@ export async function GET(request: Request) {
     await requireRolePermission(user,"injection-plan","view");
     const d1=await ensureSchema();
     if (!canAnnounce(user) && user.id!=="usr-yazdan" && !user.roleTitle.includes("تزریق") && user.id!==await injectionExecutorUserId(d1)) return Response.json({error:"مجوز مشاهده برنامه تزریق ندارید."},{status:403});
-    const filter=canAnnounce(user)||user.id==='usr-yazdan'?"":" WHERE status IN ('approved','in_progress','completed')";
-    const plans=await d1.prepare(`${selectFields}${filter} ORDER BY created_at DESC LIMIT 150`).all();
-    return Response.json({plans:plans.results});
+    const url = new URL(request.url);
+    const cursorText = url.searchParams.get("cursor");
+    let cursor: [string, string] | null = null;
+    if (cursorText) {
+      try {
+        const parsed: unknown = JSON.parse(cursorText);
+        if (Array.isArray(parsed) && parsed.length === 2 && parsed.every(value => typeof value === "string" && value.length > 0 && value.length <= 100)) cursor = parsed as [string, string];
+      } catch { /* Return a validation error below. */ }
+      if (!cursor) return Response.json({error:"نشانی صفحهٔ برنامه‌ها نامعتبر است."},{status:400});
+    }
+    const requestedSize = Number(url.searchParams.get("pageSize") || 100);
+    const pageSize = Number.isInteger(requestedSize) ? Math.max(20, Math.min(requestedSize, 200)) : 100;
+    const filters = canAnnounce(user) || user.id === "usr-yazdan" ? [] : ["status IN ('approved','in_progress','completed')"];
+    const values: (string | number)[] = [];
+    if (cursor) { filters.push("(created_at < ? OR (created_at = ? AND id < ?))"); values.push(cursor[0], cursor[0], cursor[1]); }
+    const where = filters.length ? ` WHERE ${filters.join(" AND ")}` : "";
+    const plans = await d1.prepare(`${selectFields}${where} ORDER BY created_at DESC, id DESC LIMIT ?`).bind(...values,pageSize+1).all<{id:string;createdAt:string}>();
+    const visible = plans.results.slice(0,pageSize);
+    const last = visible.at(-1);
+    const nextCursor = plans.results.length > pageSize && last ? JSON.stringify([last.createdAt,last.id]) : null;
+    return Response.json({plans:visible,nextCursor});
   }
   catch (error) { return Response.json({ error: error instanceof Error ? error.message : "دریافت برنامه تزریق انجام نشد." }, { status: error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : error instanceof Error && error.message==='ROLE_PERMISSION_DENIED'?403:500 }); }
 }

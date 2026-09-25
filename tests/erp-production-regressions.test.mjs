@@ -116,6 +116,38 @@ test('injection approval is account-scoped, ordered, audited and hidden from exe
   } finally {Object.assign(user,savedUser);allowed=true;database.close();}
 });
 
+test('injection plan pages include older rows without duplicates and apply status scope before pagination',async()=>{
+  await setup(); const savedUser={...user};
+  try {
+    const insert=database.prepare(`INSERT INTO injection_weekly_plans
+      (id,week_label,product_name,target_count,status,announced_by_user_id,announced_by_name,created_at)
+      VALUES (?,'1405/07/03','قطعه آزمایشی',1,?,'TEST','Test',?)`);
+    for(let i=0;i<260;i++) insert.run(`IWP-${String(i).padStart(3,'0')}`,i%3===0?'pending_approval':'approved',i<210?'2026-09-25 10:00:00':'2026-09-24 10:00:00');
+    const api=await route('injection-weekly-plans');
+    Object.assign(user,{id:'usr-yazdan',roleTitle:'سرپرست تولید'});
+    const all=[];let cursor=null;
+    do {
+      const params=new URLSearchParams({pageSize:'100'});if(cursor)params.set('cursor',cursor);
+      const response=await api.GET(new Request(`http://test.invalid/api/injection-weekly-plans?${params}`));
+      assert.equal(response.status,200,await response.clone().text());
+      const page=await response.json();all.push(...page.plans);cursor=page.nextCursor;
+    }while(cursor);
+    assert.equal(all.length,260);assert.equal(new Set(all.map(row=>row.id)).size,260);
+    assert.equal(all.at(-1).id,'IWP-210');
+    assert.equal((await api.GET(new Request('http://test.invalid/api/injection-weekly-plans?cursor=bad'))).status,400);
+    database.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('AREF','test-aref','محمد عارف نیا','اپراتور تزریق')");
+    Object.assign(user,{id:'AREF',displayName:'محمد عارف نیا',roleTitle:'اپراتور تزریق'});
+    const scoped=[];cursor=null;
+    do {
+      const params=new URLSearchParams({pageSize:'100'});if(cursor)params.set('cursor',cursor);
+      const page=await (await api.GET(new Request(`http://test.invalid/api/injection-weekly-plans?${params}`))).json();
+      scoped.push(...page.plans);cursor=page.nextCursor;
+    }while(cursor);
+    assert.equal(scoped.length,173);
+    assert.ok(scoped.every(row=>row.status==='approved'));
+  }finally{Object.assign(user,savedUser);database.close();}
+});
+
 test('daily output saves against the selected order without hidden CR consumption and updates separate PPC measures',async()=>{
   await setup();
   try {

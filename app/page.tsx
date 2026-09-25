@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.62"
+const APP_VERSION = "0.21.63"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -3738,11 +3738,17 @@ const auditDailyFormTabs = [
   ["production", "ثبت تولید روزانه"],
   ["injection", "ثبت تزریق روزانه"],
 ] as const;
+const auditInjectionTabs = [
+  ["schedule", "برنامه تزریق"],
+  ["archive", "آرشیو برنامه‌های تزریق"],
+  ["report", "گزارش تزریق"],
+] as const;
 type PayrollTab = (typeof auditPayrollTabs)[number][0];
 type DailyFormTab = (typeof auditDailyFormTabs)[number][0];
+type InjectionTab = (typeof auditInjectionTabs)[number][0];
 const auditSection = (view: View, section?: string) => {
   if (view === "qc-inspections") return qcSection(section);
-  const tabs = view === "warehouse" ? auditWarehouseTabs : view === "finance" ? auditFinanceTabs : view === "payroll" ? auditPayrollTabs : view === "forms" ? auditDailyFormTabs : null;
+  const tabs = view === "warehouse" ? auditWarehouseTabs : view === "finance" ? auditFinanceTabs : view === "payroll" ? auditPayrollTabs : view === "forms" ? auditDailyFormTabs : view === "injection-plan" ? auditInjectionTabs : null;
   return tabs?.find(([id]) => id === section)?.[0] || tabs?.[0]?.[0] || "";
 };
 
@@ -3759,8 +3765,8 @@ export function AuditRouteDirectory({
     routes: navItems.filter(item => item.group === group && allowedViews.has(item.id)).flatMap(item =>
       item.id === "qc-inspections"
         ? qcSections.map(([section, label]) => ({ id: item.id, label, section }))
-        : item.id === "warehouse" || item.id === "finance" || item.id === "payroll" || item.id === "forms"
-          ? (item.id === "warehouse" ? auditWarehouseTabs : item.id === "finance" ? auditFinanceTabs : item.id === "payroll" ? auditPayrollTabs : auditDailyFormTabs).map(([section, label]) => ({ id: item.id, label, section }))
+        : item.id === "warehouse" || item.id === "finance" || item.id === "payroll" || item.id === "forms" || item.id === "injection-plan"
+          ? (item.id === "warehouse" ? auditWarehouseTabs : item.id === "finance" ? auditFinanceTabs : item.id === "payroll" ? auditPayrollTabs : item.id === "forms" ? auditDailyFormTabs : auditInjectionTabs).map(([section, label]) => ({ id: item.id, label, section }))
         : [{ id: item.id, label: item.label, section: "" }],
     ),
   }));
@@ -18562,16 +18568,25 @@ function InjectionWeeklyView({
   notices,
   records,
   onChanged,
+  initialTab,
+  onTabChange,
+  loading,
+  loadError,
 }: {
   currentUser: FactoryUser;
   notices: InjectionWeeklyPlan[];
   records: WorkflowRecord[];
   onChanged: () => Promise<void>;
+  initialTab: InjectionTab;
+  onTabChange: (tab: InjectionTab) => void;
+  loading: boolean;
+  loadError: string;
 }) {
   const { active: activeDefinitions } = useMasterDefinitions();
-  const [injectionTab, setInjectionTab] = useState<
-    "schedule" | "archive" | "report"
-  >("schedule");
+  const injectionTab = initialTab;
+  const [search, setSearch] = useState("");
+  const [visibleCount, setVisibleCount] = useState(50);
+  useEffect(() => setVisibleCount(50), [injectionTab, search]);
   const [machineCode, setMachineCode] = useState("120-1");
   const [moldCode, setMoldCode] = useState("");
   const [editing, setEditing] = useState<InjectionWeeklyPlan | null>(null);
@@ -18602,10 +18617,15 @@ function InjectionWeeklyView({
     ? activeDefinitions("color").map((row) => row.name)
     : colorOptions;
   const today = toJalaliString(new Date());
-  const visibleNotices =
+  const noticesForTab =
     injectionTab === "archive"
       ? notices.filter((notice) => notice.endDate && notice.endDate < today)
       : notices.filter((notice) => !notice.endDate || notice.endDate >= today);
+  const needle = normalizeSelectSearch(search);
+  const visibleNotices = needle ? noticesForTab.filter(notice =>
+    [notice.weekLabel, notice.partName, notice.productName, notice.machineCode, notice.moldCode,
+      notice.replacementMoldCode, notice.materialName, notice.announcedByName, notice.status]
+      .some(value => normalizeSelectSearch(String(value || "")).includes(needle))) : noticesForTab;
   const injectionRecords = records.filter(
     (record) => record.formType === "injection",
   );
@@ -18650,7 +18670,7 @@ function InjectionWeeklyView({
     setEditing(notice);
     setMachineCode(notice.machineCode || "120-1");
     setMoldCode(notice.moldCode);
-    setInjectionTab("schedule");
+    onTabChange("schedule");
     setError("");
     window.requestAnimationFrame(() =>
       document
@@ -18813,10 +18833,10 @@ function InjectionWeeklyView({
         label="کارپوشه تزریق"
         items={injectionTabs}
         active={injectionTab}
-        onChange={(id) =>
-          setInjectionTab(id as "schedule" | "archive" | "report")
-        }
+        onChange={(id) => onTabChange(id as InjectionTab)}
       />
+      {loadError && <div className="form-error" role="alert">{loadError}<button type="button" onClick={() => void onChanged()}>تلاش دوباره</button></div>}
+      {loading && <p role="status">در حال دریافت همهٔ برنامه‌های تزریق…</p>}
       {canAnnounce && injectionTab === "schedule" && (
         <form
           key={editing?.id || "new-injection-plan"}
@@ -19160,6 +19180,9 @@ function InjectionWeeklyView({
       {injectionTab !== "report" && (
         <article className="panel table-panel">
           {error && <p role="alert" className="form-error">{error}</p>}
+          <label className="audit-route-search">جست‌وجو در همهٔ برنامه‌های {injectionTab === "archive" ? "آرشیوی" : "جاری"}
+            <input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="قطعه، قالب، دستگاه، هفته یا ثبت‌کننده" />
+          </label>
           <div className="panel-head">
             <div>
               <h3>
@@ -19189,7 +19212,7 @@ function InjectionWeeklyView({
               </thead>
               <tbody>
                 {visibleNotices.length ? (
-                  visibleNotices.map((notice) => (
+                  visibleNotices.slice(0, visibleCount).map((notice) => (
                     <Fragment key={notice.id}>
                       <tr>
                         <td>
@@ -19267,13 +19290,17 @@ function InjectionWeeklyView({
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={5} className="empty-cell">
+                    <td colSpan={6} className="empty-cell">
                       ردیفی در این بخش وجود ندارد.
                     </td>
                   </tr>
                 )}
               </tbody>
             </table>
+          </div>
+          <div className="warehouse-stock-pagination" role="status">
+            <span>{formatNumber(Math.min(visibleCount, visibleNotices.length))} از {formatNumber(visibleNotices.length)} ردیف</span>
+            {visibleCount < visibleNotices.length && <button type="button" className="secondary" onClick={() => setVisibleCount(count => count + 50)}>نمایش ۵۰ ردیف بعدی</button>}
           </div>
         </article>
       )}
@@ -27252,6 +27279,7 @@ export default function Home() {
   const [financeSection, setFinanceSection] = useState("ledger");
   const [payrollSection, setPayrollSection] = useState<PayrollTab>("reconciliation");
   const [dailyFormSection, setDailyFormSection] = useState<DailyFormTab>("production");
+  const [injectionSection, setInjectionSection] = useState<InjectionTab>("schedule");
   const [purchaseSection, setPurchaseSection] = useState("requests");
   const [purchaseFocusId, setPurchaseFocusId] = useState("");
   const [purchaseFocusAttempt, setPurchaseFocusAttempt] = useState(0);
@@ -27348,6 +27376,7 @@ export default function Home() {
       setFinanceSection(auditSection("finance", params.get("finance") || undefined));
       setPayrollSection(auditSection("payroll", params.get("payroll") || undefined) as PayrollTab);
       setDailyFormSection(auditSection("forms", params.get("form") || undefined) as DailyFormTab);
+      setInjectionSection(auditSection("injection-plan", params.get("injection") || undefined) as InjectionTab);
       const requested = params.get(
         "view",
       ) as View | null;
@@ -27444,6 +27473,9 @@ export default function Home() {
   const [injectionWeeklyPlans, setInjectionWeeklyPlans] = useState<
     InjectionWeeklyPlan[]
   >([]);
+  const [injectionPlansLoading, setInjectionPlansLoading] = useState(false);
+  const [injectionPlansError, setInjectionPlansError] = useState("");
+  const injectionRefreshGeneration = useRef(0);
   const [warehousePermissions, setWarehousePermissions] =
     useState<WarehousePermissions>({ canManage: false, canMove: false });
   const [warehouseAccesses, setWarehouseAccesses] = useState<WarehouseAccess[]>(
@@ -27784,11 +27816,30 @@ export default function Home() {
   }, []);
 
   const refreshInjectionWeeklyPlans = useCallback(async () => {
-    const response = await fetch("/api/injection-weekly-plans", {
-      cache: "no-store",
-    });
-    const data = (await response.json()) as { plans?: InjectionWeeklyPlan[] };
-    if (response.ok) setInjectionWeeklyPlans(data.plans ?? []);
+    const generation = ++injectionRefreshGeneration.current;
+    setInjectionPlansLoading(true);
+    setInjectionPlansError("");
+    try {
+      const allPlans: InjectionWeeklyPlan[] = [];
+      const seen = new Set<string>();
+      let cursor: string | null = null;
+      do {
+        const params = new URLSearchParams({pageSize:"100"});
+        if (cursor) params.set("cursor",cursor);
+        const response = await fetch(`/api/injection-weekly-plans?${params}`, {cache:"no-store"});
+        const data = await response.json() as {plans?:InjectionWeeklyPlan[];nextCursor?:string|null;error?:string};
+        if (!response.ok) throw new Error(data.error || "دریافت برنامه‌های تزریق انجام نشد.");
+        allPlans.push(...(data.plans || []));
+        cursor = data.nextCursor || null;
+        if (cursor && seen.has(cursor)) throw new Error("بارگذاری برنامه‌های تزریق کامل نشد؛ دوباره تلاش کنید.");
+        if (cursor) seen.add(cursor);
+      } while (cursor);
+      if (generation === injectionRefreshGeneration.current) setInjectionWeeklyPlans(allPlans);
+    } catch (error) {
+      if (generation === injectionRefreshGeneration.current) setInjectionPlansError(error instanceof Error ? error.message : "دریافت برنامه‌های تزریق انجام نشد.");
+    } finally {
+      if (generation === injectionRefreshGeneration.current) setInjectionPlansLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -28108,6 +28159,7 @@ export default function Home() {
       setFinanceSection("ledger");
       setPayrollSection("reconciliation");
       setDailyFormSection("production");
+      setInjectionSection("schedule");
       setPurchaseSection("requests");
       setPurchaseFocusId("");
       setFocusedPurchase(null);
@@ -28130,15 +28182,17 @@ export default function Home() {
       : target === "warehouse" ? auditSection(target, requestedSection) !== warehouseSection
       : target === "finance" ? auditSection(target, requestedSection) !== financeSection
       : target === "payroll" ? auditSection(target, requestedSection) !== payrollSection
-      : target === "forms" ? auditSection(target, requestedSection) !== dailyFormSection : false;
+      : target === "forms" ? auditSection(target, requestedSection) !== dailyFormSection
+      : target === "injection-plan" ? auditSection(target, requestedSection) !== injectionSection : false;
     if ((target !== view || sectionChanged) && !(await confirmDiscardUnsavedChanges())) return false;
-    const nextQuery=`?view=${target}${target==='qc-inspections'?`&qc=${auditSection(target, requestedSection)}`:target==='warehouse'&&requestedSection?`&section=${auditSection(target, requestedSection)}`:target==='finance'&&requestedSection?`&finance=${auditSection(target, requestedSection)}`:target==='payroll'&&requestedSection?`&payroll=${auditSection(target, requestedSection)}`:target==='forms'&&requestedSection?`&form=${auditSection(target, requestedSection)}`:''}`;
+    const nextQuery=`?view=${target}${target==='qc-inspections'?`&qc=${auditSection(target, requestedSection)}`:target==='warehouse'&&requestedSection?`&section=${auditSection(target, requestedSection)}`:target==='finance'&&requestedSection?`&finance=${auditSection(target, requestedSection)}`:target==='payroll'&&requestedSection?`&payroll=${auditSection(target, requestedSection)}`:target==='forms'&&requestedSection?`&form=${auditSection(target, requestedSection)}`:target==='injection-plan'&&requestedSection?`&injection=${auditSection(target,requestedSection)}`:''}`;
     if (window.location.search !== nextQuery) window.history.pushState({}, "", `/${nextQuery}`);
     if(target==='qc-inspections')setQcTab(auditSection(target, requestedSection));
     if(target==='warehouse')setWarehouseSection(auditSection(target, requestedSection));
     if(target==='finance')setFinanceSection(auditSection(target, requestedSection));
     if(target==='payroll')setPayrollSection(auditSection(target, requestedSection) as PayrollTab);
     if(target==='forms')setDailyFormSection(auditSection(target, requestedSection) as DailyFormTab);
+    if(target==='injection-plan')setInjectionSection(auditSection(target, requestedSection) as InjectionTab);
     if(target!=='purchase'||announce){setPurchaseFocusId("");setFocusedPurchase(null);}
     setView(target);
     setMenuOpen(false);
@@ -28334,6 +28388,13 @@ export default function Home() {
         notices={injectionWeeklyPlans}
         records={workflowRecords}
         onChanged={refreshInjectionWeeklyPlans}
+        initialTab={injectionSection}
+        onTabChange={section => {
+          setInjectionSection(section);
+          window.history.pushState({}, "", `/?view=injection-plan&injection=${section}`);
+        }}
+        loading={injectionPlansLoading}
+        loadError={injectionPlansError}
       />
     ),
     "qc-inspections": (

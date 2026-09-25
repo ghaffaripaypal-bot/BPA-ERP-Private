@@ -89,8 +89,12 @@ test("warehouse builds only the active section on desktop and mobile", async t =
   client = connectToPage(target.webSocketDebuggerUrl);
   await client.ready;
   await client.send("Runtime.enable");
-  await eventually(() => evaluate(client, `document.querySelector('.audit-route-panel .badge')?.textContent.includes('۳۶')`), "complete audit subroute directory");
-  assert.equal(await evaluate(client, `document.querySelectorAll('.audit-route-panel button').length`), 36, "QC, warehouse, finance, payroll and both daily forms must be discoverable");
+  await eventually(() => evaluate(client, `document.querySelector('.audit-route-panel .badge')?.textContent.includes('۳۹')`), "complete audit subroute directory");
+  assert.equal(await evaluate(client, `document.querySelectorAll('.audit-route-panel button').length`), 39, "QC, warehouse, finance, payroll, daily forms and injection plan tabs must be discoverable");
+  await evaluate(client, `([...document.querySelectorAll('.audit-route-panel button')].find(button=>button.textContent.includes('قطعات تزریقی'))).click()`);
+  assert.equal(await evaluate(client, `document.getElementById('audit-target').textContent`), "qc-inspections:injection");
+  await evaluate(client, `([...document.querySelectorAll('.audit-route-panel button')].find(button=>button.textContent.includes('آرشیو برنامه‌های تزریق'))).click()`);
+  assert.equal(await evaluate(client, `document.getElementById('audit-target').textContent`), "injection-plan:archive");
   await evaluate(client, `([...document.querySelectorAll('.audit-route-panel button')].find(button=>button.textContent.includes('ثبت تزریق روزانه'))).click()`);
   assert.equal(await evaluate(client, `document.getElementById('audit-target').textContent`), "forms:injection");
   await evaluate(client, `([...document.querySelectorAll('.audit-route-panel button')].find(button=>button.textContent.includes('مغایرت‌گیری'))).click()`);
