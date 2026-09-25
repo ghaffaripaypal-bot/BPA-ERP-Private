@@ -152,6 +152,10 @@ test('transfer history pages all authorized rows before cursor filtering and rej
   assert.equal(all.length,240);assert.equal(new Set(all.map(row=>row.id)).size,240);
   assert.ok(all.every(row=>row.sourceWarehouseId==='TEST-RAW'));
   assert.equal(all.at(-1).id,'VISIBLE-210');
+  db.prepare("INSERT INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view) VALUES(?,?,?,?,?,'transfer')")
+    .run('NOTICE-TRANSFER',`transfer-requested-VISIBLE-239-${user.id}`,user.id,'درخواست خروج','حواله آزمایشی');
+  const notices=(await(await(await route('notifications')).GET(new Request('http://localhost/api/notifications'))).json()).notifications;
+  assert.equal(notices.find(notice=>notice.id==='NOTICE-TRANSFER')?.targetRecordId,'VISIBLE-239');
   assert.equal((await api.GET(new Request('http://localhost/api/warehouse-transfers?cursor=bad'))).status,400);
   globalThis.__releaseTest.denied.add('transfer:view');
   assert.equal((await api.GET(new Request('http://localhost/api/warehouse-transfers'))).status,403);

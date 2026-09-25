@@ -1,7 +1,7 @@
 import { getD1 } from "../../../db";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { isProductionManager, requireSessionUser, hasRolePermission } from "../../../db/auth";
-import { purchaseRecordIdFromNotificationKey } from "../../lib/notification-target.mjs";
+import { purchaseRecordIdFromNotificationKey, transferRecordIdFromNotificationKey } from "../../lib/notification-target.mjs";
 
 async function ensureSchema() {
   const d1 = getD1();
@@ -121,7 +121,9 @@ async function notificationList(d1: D1Database, user: Awaited<ReturnType<typeof 
     ...row,
     targetRecordId: row.targetView === "purchase"
       ? purchaseRecordIdFromNotificationKey(row.dedupeKey, user.id)
-      : "",
+      : row.targetView === "transfer"
+        ? transferRecordIdFromNotificationKey(row.dedupeKey, user.id)
+        : "",
   }));
   return [...pending.filter(row=>!stored.results.some(saved=>saved.id===row.id||saved.dedupeKey===row.requestKey)),...saved];
 }

@@ -86,6 +86,8 @@ input[aria-invalid="true"] { border-color: var(--red); background-color: #fff7f7
 @media (max-width: 760px) { .cleanroom-request-row { grid-template-columns: minmax(0, 1fr); } .cleanroom-row-actions { justify-content: flex-start; } }
 thead th { color: #35586d; background: #edf4f7; font-weight: 700; }
 tbody td { border-bottom-color: #e6edf1; }
+.notification-target-row { background: #e7f4f5; box-shadow: inset -4px 0 #258d80; }
+.notification-target-row:focus { outline: 3px solid #258d80; outline-offset: -3px; }
 @media (hover: hover) and (pointer: fine) {
   .sidebar nav button:hover { background-color: rgb(255 255 255 / 9%); }
   .sidebar nav button.nav-group-toggle[aria-expanded]:hover { background: #34768e !important; color: #fff; box-shadow: inset -3px 0 #f8d58c, 0 3px 10px rgb(0 0 0 / 16%) !important; }

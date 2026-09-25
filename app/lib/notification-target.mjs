@@ -13,3 +13,13 @@ export function purchaseRecordIdFromNotificationKey(dedupeKey, userId) {
   if (!prefix) return "";
   return key.slice(prefix.length, -suffix.length);
 }
+
+const transferPrefixes = ["transfer-requested-", "transfer-dispatched-", "transfer-rejected-", "transfer-quality-"];
+
+export function transferRecordIdFromNotificationKey(dedupeKey, userId) {
+  const key = String(dedupeKey ?? "");
+  const suffix = `-${String(userId ?? "")}`;
+  if (!userId || !key.endsWith(suffix)) return "";
+  const prefix = transferPrefixes.find(candidate => key.startsWith(candidate));
+  return prefix ? key.slice(prefix.length, -suffix.length) : "";
+}

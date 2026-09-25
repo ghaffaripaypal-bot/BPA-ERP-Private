@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.66"
+const APP_VERSION = "0.21.67"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -15864,6 +15864,8 @@ export function TransfersView({
   loading,
   loadError,
   onRetry,
+  focusTransferId,
+  focusToken,
 }: {
   currentUser: FactoryUser;
   warehouses: Warehouse[];
@@ -15875,6 +15877,8 @@ export function TransfersView({
   loading?: boolean;
   loadError?: string;
   onRetry?: () => Promise<void>;
+  focusTransferId?: string;
+  focusToken?: number;
 }) {
   const [sourceWarehouseId, setSourceWarehouseId] = useState("");
   const [targetWarehouseId, setTargetWarehouseId] = useState("");
@@ -15882,6 +15886,7 @@ export function TransfersView({
   const [saving, setSaving] = useState(false);
   const [qcComments, setQcComments] = useState<Record<string, string>>({});
   const [transferQuery, setTransferQuery] = useState("");
+  const [focusedOnlyId, setFocusedOnlyId] = useState("");
   const [transferPageSize, setTransferPageSize] = useState(20);
   const [transferVisibleCount, setTransferVisibleCount] = useState(20);
   useEffect(() => {
@@ -15893,11 +15898,26 @@ export function TransfersView({
   }, []);
   useEffect(() => setTransferVisibleCount(transferPageSize), [transferQuery,transferPageSize]);
   const transferNeedle = normalizeSelectSearch(transferQuery);
-  const filteredTransfers = transfers.filter(row => !transferNeedle || normalizeSelectSearch(
+  const filteredTransfers = transfers.filter(row => focusedOnlyId ? row.id === focusedOnlyId : !transferNeedle || normalizeSelectSearch(
     [row.transferNo,row.sourceWarehouseName,row.targetWarehouseName,row.itemName,row.lotNumber,
       row.requestedByName,row.status,row.qcStatus,row.requestedAt].join(" "),
   ).includes(transferNeedle));
   const displayedTransfers = filteredTransfers.slice(0,transferVisibleCount);
+  useEffect(() => {
+    if (!focusTransferId || loading) return;
+    const row = transfers.find(item => item.id === focusTransferId);
+    if (!row) return;
+    setFocusedOnlyId(row.id);
+    setTransferQuery(row.transferNo);
+  }, [focusTransferId, focusToken, loading, transfers]);
+  useEffect(() => { if (!focusTransferId) setFocusedOnlyId(""); }, [focusTransferId]);
+  useEffect(() => {
+    if (!focusTransferId || loading) return;
+    const row = document.getElementById(`transfer-${focusTransferId}`);
+    if (!row) return;
+    row.scrollIntoView({block:"center",behavior:"smooth"});
+    row.focus({preventScroll:true});
+  }, [focusTransferId, focusToken, focusedOnlyId, loading, transferVisibleCount, transfers]);
   const activeWarehouses = warehouses.filter((warehouse) => warehouse.isActive);
   const sourceItems = items.filter(
     (item) =>
@@ -16238,11 +16258,13 @@ export function TransfersView({
         </div>
       </article>
       <article className="panel table-panel transfer-table">
+        {focusTransferId && !loading && !loadError && !transfers.some(row => row.id === focusTransferId) && <p className="notice" role="status">حوالهٔ مرتبط با اعلان در فهرست مجاز شما پیدا نشد؛ ممکن است حذف شده یا دسترسی‌اش تغییر کرده باشد.</p>}
         {loadError && <div className="form-error" role="alert">{loadError}{onRetry && <button type="button" onClick={() => void onRetry()}>تلاش دوباره</button>}</div>}
         {loading && <p role="status">در حال دریافت همهٔ حواله‌های مجاز…</p>}
         <label className="audit-route-search">جست‌وجو در همهٔ حواله‌های مجاز
-          <input type="search" value={transferQuery} onChange={event => setTransferQuery(event.target.value)} placeholder="شماره حواله، کالا، Lot، انبار یا ثبت‌کننده" />
+          <input type="search" value={transferQuery} onChange={event => {setFocusedOnlyId("");setTransferQuery(event.target.value);}} placeholder="شماره حواله، کالا، Lot، انبار یا ثبت‌کننده" />
         </label>
+        {focusedOnlyId && <p className="form-hint" role="status">حوالهٔ مرتبط با اعلان نمایش داده شد. برای دیدن همهٔ حواله‌ها، جست‌وجو را پاک کنید.</p>}
         <div className="panel-head">
           <div>
             <h3>کارپوشه حواله‌های انبار</h3>
@@ -16283,7 +16305,7 @@ export function TransfersView({
                     permissions.approveWarehouseIds.includes(transfer.targetWarehouseId) &&
                     ["approved", "not_required"].includes(transfer.qcStatus);
                   return (
-                    <tr key={transfer.id}>
+                    <tr key={transfer.id} id={`transfer-${transfer.id}`} tabIndex={-1} className={transfer.id === focusTransferId ? "notification-target-row" : undefined}>
                       <td>
                         <b>{transfer.transferNo}</b>
                         <small className="table-subline">
@@ -27326,6 +27348,8 @@ export default function Home() {
   const [purchaseSection, setPurchaseSection] = useState("requests");
   const [purchaseFocusId, setPurchaseFocusId] = useState("");
   const [purchaseFocusAttempt, setPurchaseFocusAttempt] = useState(0);
+  const [transferFocusId, setTransferFocusId] = useState("");
+  const [transferFocusAttempt, setTransferFocusAttempt] = useState(0);
   const [focusedPurchase, setFocusedPurchase] = useState<{ request: PurchaseRequest; history: PurchaseHistory[] } | null>(null);
   const [reportSection, setReportSection] =
     useState<ManagementReportTab>("production");
@@ -27424,6 +27448,7 @@ export default function Home() {
         "view",
       ) as View | null;
       setPurchaseFocusId(requested === "purchase" ? new URLSearchParams(window.location.search).get("request") || "" : "");
+      setTransferFocusId(requested === "transfer" ? params.get("transfer") || "" : "");
       if (requested && navItems.some((item) => item.id === requested))
         setView(requested);
     };
@@ -27495,7 +27520,7 @@ export default function Home() {
   const [warehouseTransfers, setWarehouseTransfers] = useState<
     WarehouseTransfer[]
   >([]);
-  const [transferLoading, setTransferLoading] = useState(false);
+  const [transferLoading, setTransferLoading] = useState(true);
   const [transferLoadError, setTransferLoadError] = useState("");
   const transferRefreshGeneration = useRef(0);
   const [qualityReleases, setQualityReleases] = useState<QualityRelease[]>([]);
@@ -27576,6 +27601,7 @@ export default function Home() {
               window.location.search,
             ).get("view") as View | null;
             setPurchaseFocusId(requestedView === "purchase" ? new URLSearchParams(window.location.search).get("request") || "" : "");
+            setTransferFocusId(requestedView === "transfer" ? new URLSearchParams(window.location.search).get("transfer") || "" : "");
             setView(
               sessionData.user.mustChangePin
                 ? "profile"
@@ -28235,6 +28261,7 @@ export default function Home() {
       setInjectionSection("schedule");
       setPurchaseSection("requests");
       setPurchaseFocusId("");
+      setTransferFocusId("");
       setFocusedPurchase(null);
       setReportSection("production");
       setChatSection("direct");
@@ -28267,6 +28294,7 @@ export default function Home() {
     if(target==='forms')setDailyFormSection(auditSection(target, requestedSection) as DailyFormTab);
     if(target==='injection-plan')setInjectionSection(auditSection(target, requestedSection) as InjectionTab);
     if(target!=='purchase'||announce){setPurchaseFocusId("");setFocusedPurchase(null);}
+    if(target!=='transfer'||announce)setTransferFocusId("");
     setView(target);
     setMenuOpen(false);
     if (!announce) return true;
@@ -28301,6 +28329,12 @@ export default function Home() {
       setPurchaseFocusAttempt(attempt => attempt + 1);
       if (requestId) setNavigationNotice("در حال باز کردن درخواست مرتبط با اعلان…");
       if (requestId) window.history.replaceState({}, "", `/?view=purchase&request=${encodeURIComponent(requestId)}`);
+    }
+    if (notification.targetView === "transfer") {
+      const transferId = notification.targetRecordId?.trim() || "";
+      setTransferFocusId(transferId);
+      setTransferFocusAttempt(attempt => attempt + 1);
+      if (transferId) window.history.replaceState({}, "", `/?view=transfer&transfer=${encodeURIComponent(transferId)}`);
     }
     setNotificationsOpen(false);
     if (!notification.isRead) {
@@ -28646,6 +28680,8 @@ export default function Home() {
         loading={transferLoading}
         loadError={transferLoadError}
         onRetry={refreshWarehouseTransfers}
+        focusTransferId={transferFocusId}
+        focusToken={transferFocusAttempt}
         onChanged={async () => {
           await Promise.all([
             refreshWarehouseTransfers(),

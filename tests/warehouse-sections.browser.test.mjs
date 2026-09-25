@@ -60,12 +60,13 @@ test("warehouse builds only the active section on desktop and mobile", async t =
   const vite = await createViteServer({ root: repositoryRoot, configFile: false, appType: "spa", logLevel: "error",
     server: { host: "127.0.0.1", port: 0 } });
   t.after(async () => {
-    client?.close();
     if (chrome?.exitCode === null) {
       const exited = new Promise(resolve => chrome.once("exit", resolve));
+      try { await Promise.race([client?.send("Browser.close"),new Promise(resolve=>setTimeout(resolve,1000))]); } catch { /* Continue cleanup if Chrome already closed. */ }
       chrome.kill();
-      await exited;
+      await Promise.race([exited,new Promise(resolve=>setTimeout(resolve,3000))]);
     }
+    client?.close();
     if (profileDirectory) {
       const resolved = path.resolve(profileDirectory);
       if (path.dirname(resolved) !== path.resolve(tmpdir()) || !path.basename(resolved).startsWith("bpa-warehouse-sections-")) throw Error("Unsafe profile cleanup path");
@@ -165,4 +166,18 @@ test("warehouse builds only the active section on desktop and mobile", async t =
   await client.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await evaluate(client, `(() => { const node=document.querySelector('.workflow-history-search input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(node,''); node.dispatchEvent(new Event('input',{bubbles:true})); })()`);
   await eventually(() => evaluate(client, `document.querySelectorAll('.workflow-history tbody tr').length === 100`), "desktop daily history group");
+  for (const width of [1440, 390]) {
+    await client.send("Emulation.setDeviceMetricsOverride", {width,height:900,deviceScaleFactor:1,mobile:width<600});
+    await evaluate(client, `document.querySelector('[data-section="transfer-history"]').click()`);
+    const firstPage = width===390?20:100;
+    await eventually(() => evaluate(client, `document.querySelectorAll('.transfer-table tbody tr').length === ${firstPage}`), "first transfer page");
+    assert.equal(await evaluate(client, `document.querySelector('.transfer-table .badge')?.textContent.includes('۲۴۰')`), true);
+    await evaluate(client, `document.querySelector('[data-focus-transfer]').click()`);
+    await eventually(() => evaluate(client, `document.querySelectorAll('.transfer-table tbody tr').length === 1 && document.querySelector('#transfer-TR-239')?.classList.contains('notification-target-row')`), "notification target outside first 200 transfers");
+    assert.equal(await evaluate(client, `document.activeElement?.id === 'transfer-TR-239'`), true);
+    assert.equal(await evaluate(client, `document.documentElement.scrollWidth <= innerWidth + 2`), true);
+    await evaluate(client, `(() => { const node=document.querySelector('.transfer-table input[type=search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(node,''); node.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+    await eventually(() => evaluate(client, `document.querySelectorAll('.transfer-table tbody tr').length === ${firstPage}`), "full transfer list after clearing focus");
+    await evaluate(client, `document.querySelector('[data-section="stock"]').click()`);
+  }
 });
