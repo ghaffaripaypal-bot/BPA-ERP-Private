@@ -129,6 +129,7 @@ tbody td { border-bottom-color: #e6edf1; }
   .mobile-card-table tbody tr { box-shadow: none; }
   .page-actions { gap: 8px; flex-wrap: wrap; }
   .chat-compose { padding: 10px; }
+  .content label:has(> input[type="checkbox"]), .content label:has(> input[type="radio"]) { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
