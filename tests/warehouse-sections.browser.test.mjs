@@ -105,7 +105,14 @@ test("warehouse builds only the active section on desktop and mobile", async t =
     await evaluate(client, `(() => { const node=document.querySelector('.warehouse-stock-table .table-search input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(node,'قطعه آزمایشی 4999'); node.dispatchEvent(new Event('input',{bubbles:true})); })()`);
     await eventually(() => evaluate(client, `document.querySelectorAll('.warehouse-stock-table tbody tr').length === 1 && document.querySelector('.warehouse-stock-table tbody')?.textContent.includes('4999')`), "search across all stock rows");
     await evaluate(client, `document.querySelector('[data-section="history"]').click()`);
-    await eventually(() => evaluate(client, `document.querySelectorAll('.warehouse-history tbody tr').length === 250`), "history rows");
+    await eventually(() => evaluate(client, `document.querySelectorAll('.warehouse-history tbody tr').length === ${pageSize}`), "first history page");
+    assert.equal(await evaluate(client, `getComputedStyle(document.querySelector('.warehouse-history')).display !== 'none' && document.querySelector('.warehouse-history').getBoundingClientRect().height > 0`), true, "history panel must actually be visible");
+    if (width === 390) assert.equal(await evaluate(client, `document.querySelector('.warehouse-history').getBoundingClientRect().height < 15000 && document.documentElement.scrollWidth <= innerWidth + 2`), true);
+    assert.equal(await evaluate(client, `document.querySelector('.warehouse-history .warehouse-stock-pagination button').getBoundingClientRect().height >= 44`), true);
+    await evaluate(client, `document.querySelector('.warehouse-history .warehouse-stock-pagination button').click()`);
+    await eventually(() => evaluate(client, `document.querySelectorAll('.warehouse-history tbody tr').length === ${pageSize * 2}`), "second history page");
+    await evaluate(client, `(() => { const node=document.querySelector('.warehouse-history input[type=search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(node,'قطعه 249'); node.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+    await eventually(() => evaluate(client, `document.querySelectorAll('.warehouse-history tbody tr').length === 1 && document.querySelector('.warehouse-history tbody')?.textContent.includes('قطعه 249')`), "search across all received movements");
     assert.equal(await evaluate(client, `document.querySelector('.warehouse-stock-table') === null`), true);
     await evaluate(client, `document.querySelector('[data-section="define"]').click()`);
     await eventually(() => evaluate(client, `document.querySelector('.warehouse-admin-grid') !== null`), "definition panel");

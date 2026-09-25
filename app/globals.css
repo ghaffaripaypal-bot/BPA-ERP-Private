@@ -968,7 +968,7 @@ textarea:focus {
   > article.warehouse-history:not(.warehouse-form) {
   display: block;
 }
-.warehouse-mode-history section > article.warehouse-history {
+.warehouse-workspace.warehouse-mode-history section > article.warehouse-history:not(.warehouse-form) {
   display: block;
 }
 .warehouse-mode-catalog .warehouse-catalog-panel {

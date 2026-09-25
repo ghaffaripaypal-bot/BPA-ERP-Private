@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.53"
+const APP_VERSION = "0.21.54"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -11304,16 +11304,18 @@ export function WarehouseView({
   const [importing, setImporting] = useState(false);
   const [stockQuery, setStockQuery] = useState("");
   const [stockWarehouseId, setStockWarehouseId] = useState("all");
-  const [stockPageSize, setStockPageSize] = useState(20);
+  const [historyQuery, setHistoryQuery] = useState("");
+  const [warehousePageSize, setWarehousePageSize] = useState(20);
   const [stockVisibleCount, setStockVisibleCount] = useState(20);
+  const [historyVisibleCount, setHistoryVisibleCount] = useState(20);
   useEffect(() => {
     const media = window.matchMedia("(max-width: 760px)");
-    const update = () => setStockPageSize(media.matches ? 20 : 100);
+    const update = () => setWarehousePageSize(media.matches ? 20 : 100);
     update();
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
-  useEffect(() => { setStockVisibleCount(stockPageSize); }, [stockQuery, stockWarehouseId, stockPageSize]);
+  useEffect(() => { setStockVisibleCount(warehousePageSize); }, [stockQuery, stockWarehouseId, warehousePageSize]);
   const [stockSort, setStockSort] = useState<
     | "warehouse"
     | "item"
@@ -12108,6 +12110,17 @@ export function WarehouseView({
         : String(a).localeCompare(String(b), "fa");
     return movementSortDirection === "asc" ? result : -result;
   });
+  const normalizedHistoryQuery = normalizeSelectSearch(historyQuery);
+  const filteredMovements = sortedMovements.filter((movement) =>
+    !normalizedHistoryQuery || [
+      movementLabels[movement.movementType], movement.movementDate,
+      movement.warehouseName, movement.itemName, movement.quantity,
+      movement.lotNumber, movement.requesterName, movement.delivererName,
+      movement.keeperName,
+    ].some((value) => normalizeSelectSearch(String(value || "")).includes(normalizedHistoryQuery)),
+  );
+  const displayedMovements = filteredMovements.slice(0, historyVisibleCount);
+  useEffect(() => { setHistoryVisibleCount(warehousePageSize); }, [historyQuery, movementSort, movementSortDirection, warehousePageSize]);
   const stockHeader = (label: string, key: typeof stockSort) => (
     <th>
       <button
@@ -13472,7 +13485,7 @@ export function WarehouseView({
         </div>
         {sortedStockItems.length > 0 && <div className="warehouse-stock-pagination">
           <span role="status">نمایش {formatNumber(displayedStockItems.length)} از {formatNumber(sortedStockItems.length)} قلم مطابق فیلتر؛ جست‌وجو در همهٔ اقلام انجام می‌شود.</span>
-          {displayedStockItems.length < sortedStockItems.length && <button type="button" className="secondary" onClick={() => setStockVisibleCount(count => count + stockPageSize)}>نمایش {formatNumber(stockPageSize)} قلم دیگر</button>}
+          {displayedStockItems.length < sortedStockItems.length && <button type="button" className="secondary" onClick={() => setStockVisibleCount(count => count + warehousePageSize)}>نمایش {formatNumber(warehousePageSize)} قلم دیگر</button>}
         </div>}
       </article>}
       {activeSection === "stock" && cardex && (
@@ -13601,6 +13614,9 @@ export function WarehouseView({
               ردگیری انبار حفظ شود.
             </p>
           </div>
+          <label className="table-search">جست‌وجو در گردش‌های دریافت‌شده
+            <input type="search" value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} placeholder="کالا، Lot، تاریخ، انبار یا نام فرد" />
+          </label>
           <span className="badge blue">
             {formatNumber(movements.length)} گردش
           </span>
@@ -13621,8 +13637,8 @@ export function WarehouseView({
               </tr>
             </thead>
             <tbody>
-              {sortedMovements.length ? (
-                sortedMovements.map((movement) => (
+              {displayedMovements.length ? (
+                displayedMovements.map((movement) => (
                   <tr key={movement.id}>
                     <td>
                       <span
@@ -13648,13 +13664,17 @@ export function WarehouseView({
               ) : (
                 <tr>
                   <td colSpan={9} className="empty-cell">
-                    هنوز گردش انباری ثبت نشده است.
+                    {movements.length ? "گردشی مطابق جست‌وجو پیدا نشد." : "هنوز گردش انباری ثبت نشده است."}
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
+        {sortedMovements.length > 0 && <div className="warehouse-stock-pagination">
+          <span role="status">نمایش {formatNumber(displayedMovements.length)} از {formatNumber(filteredMovements.length)} گردش دریافت‌شده؛ جست‌وجو روی تمام این گردش‌ها انجام می‌شود.</span>
+          {displayedMovements.length < filteredMovements.length && <button type="button" className="secondary" onClick={() => setHistoryVisibleCount(count => count + warehousePageSize)}>نمایش {formatNumber(warehousePageSize)} گردش دیگر</button>}
+        </div>}
       </article>}
       {dialogNode}
     </section>
