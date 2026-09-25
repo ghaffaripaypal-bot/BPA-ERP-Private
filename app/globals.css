@@ -7545,6 +7545,8 @@ button:disabled {
 .finance-ledger-heading { display:flex; gap:1rem; align-items:end; flex-wrap:wrap; }
 .finance-ledger-heading label { flex:1; min-width:220px; }
 .finance-row-actions { display:flex; gap:.5rem; flex-wrap:wrap; }
+.finance-ledger-more { display:flex; justify-content:center; padding:1rem .25rem .1rem; }
+.finance-ledger-more button { min-height:44px; min-width:min(100%,220px); }
 .finance-edit-row > td { background:#f0f7f6; padding:1.25rem; }
 .finance-edit-form { text-align:right; white-space:normal; }
 .finance-workspace .responsive-table { max-width:100%; overflow-x:auto; }
@@ -7554,6 +7556,8 @@ button:disabled {
  .finance-edit-row > td { padding:.75rem; }
  .finance-edit-form { width:min(580px,calc(100vw - 80px)); position:sticky; right:0; }
  .finance-ledger-heading > button { width:100%; }
+ .finance-ledger-table tbody td[data-label="عملیات"] .finance-row-actions { width:100%; }
+ .finance-ledger-table tbody td[data-label="عملیات"] .finance-row-actions button { min-height:44px; }
 }
 
 @media(max-width:480px) {

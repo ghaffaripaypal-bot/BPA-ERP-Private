@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.50"
+const APP_VERSION = "0.21.51"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -24067,6 +24067,7 @@ function ManagementReportsView({
 
 export function FinanceView() {
   const [ledgerSearch,setLedgerSearch]=useState("");
+  const [ledgerLimit,setLedgerLimit]=useState(10);
   const {openDialog,dialogNode}=useActionDialog();
   const [deleting,setDeleting]=useState(false);
   const today=toJalaliString(new Date());
@@ -24127,7 +24128,8 @@ export function FinanceView() {
   const ledger = ready ? transactions.filter(t=>t.accountId===selectedId) : [];
   const normalizedLedgerSearch=normalizeFinanceSearch(ledgerSearch);
   const visibleLedger=ledger.filter(row=>normalizeFinanceSearch([row.transactionDate,row.counterparty,row.description,row.category,row.notes,row.referenceNo,row.debit,row.credit].join(" ")).includes(normalizedLedgerSearch));
-  const chooseAccount = (id:string) => {setSelectedId(id);setEditingTransaction(null);setMessage("");};
+  const displayedLedger=visibleLedger.slice(0,ledgerLimit);
+  const chooseAccount = (id:string) => {setSelectedId(id);setLedgerLimit(10);setEditingTransaction(null);setMessage("");};
   const mutate = async (payload:Record<string,unknown>) => {
     if (saving) return false;
     setSaving(true);setError("");setMessage("");
@@ -24375,12 +24377,12 @@ export function FinanceView() {
       {selected&&<><h2>گردش و مانده {selected.name}</h2><div className="report-kpis">
         {[["موجودی فعلی",selected.balance],["مانده آغازین",selected.openingBalance],["جمع دریافت",ledger.reduce((n,r)=>n+Number(r.debit),0)],["جمع پرداخت",ledger.reduce((n,r)=>n+Number(r.credit),0)]].map(([label,amount])=><article className="panel" key={String(label)}><span>{label}</span><strong className={ready&&Number(amount)<0?"red-text":undefined}>{ready?formatNumber(Number(amount)):"…"}</strong><small>ریال{ready&&Number(amount)<0?" · مانده منفی":""}</small></article>)}
       </div></>}
-      <label>جست‌وجو در گردش حساب<input type="search" value={ledgerSearch} onChange={e=>setLedgerSearch(e.target.value)} placeholder="شرح، طرف حساب، دسته، تاریخ یا شماره سند"/></label><p className="muted">{formatNumber(visibleLedger.length)} ردیف از {formatNumber(ledger.length)}؛ مانده و خروجی اکسل مربوط به کل حساب هستند.</p>
-      <article className="panel table-panel"><div className="panel-head"><div><h3>دفتر گردش حساب{selected?` ${selected.name}`:""}</h3><p>جدیدترین گردش در بالا است؛ مانده هر ردیف پس از همان گردش محاسبه شده است. همه مبالغ به ریال.</p></div></div><div className="responsive-table"><table>
+      <label>جست‌وجو در گردش حساب<input type="search" value={ledgerSearch} onChange={e=>{setLedgerSearch(e.target.value);setLedgerLimit(10);setEditingTransaction(null);}} placeholder="شرح، طرف حساب، دسته، تاریخ یا شماره سند"/></label><p className="muted">نمایش {formatNumber(displayedLedger.length)} ردیف از {formatNumber(visibleLedger.length)} نتیجهٔ جست‌وجو و {formatNumber(ledger.length)} گردش این حساب؛ مانده و خروجی اکسل مربوط به کل حساب هستند.</p>
+      <article className="panel table-panel"><div className="panel-head"><div><h3>دفتر گردش حساب{selected?` ${selected.name}`:""}</h3><p>جدیدترین گردش در بالا است؛ مانده هر ردیف پس از همان گردش محاسبه شده است. همه مبالغ به ریال.</p></div></div><div className="responsive-table"><table className="mobile-card-table finance-ledger-table">
         <thead><tr><th>ردیف</th><th>تاریخ</th><th>طرف حساب</th><th>شرح / دسته</th><th>دریافت</th><th>پرداخت</th><th>مانده</th><th>سند / ثبت‌کننده</th><th>عملیات</th></tr></thead>
-        <tbody>{visibleLedger.map((row,index)=><Fragment key={row.id}><tr><td>{formatNumber(index+1)}</td><td>{row.transactionDate}</td><td>{row.counterparty || "—"}</td><td><b>{row.description}</b><small className="table-subline">{row.category}</small>{row.notes&&<small className="table-subline">{row.notes}</small>}</td><td className="green-text">{formatNumber(row.debit)}</td><td className="red-text">{formatNumber(row.credit)}</td><td className={Number(row.runningBalance)<0?"red-text":undefined}>{formatNumber(row.runningBalance)}</td><td>{row.referenceNo || "—"}<small className="table-subline">{row.createdByName}</small></td><td>{permissions.canManage?<div className="finance-row-actions"><button className="secondary" type="button" aria-label={`ویرایش گردش ${row.description}`} disabled={saving} onClick={()=>setEditingTransaction(row)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving || deleting} aria-label={`حذف گردش ${row.description}`} onClick={()=>void deleteRecord(row,false)}>حذف</button></div>:"فقط مشاهده"}</td></tr>{editingTransaction?.id===row.id&&<tr className="finance-edit-row"><td colSpan={9}>{transactionForm(editingTransaction)}</td></tr>}</Fragment>)}
+        <tbody>{displayedLedger.map((row,index)=><Fragment key={row.id}><tr><td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="تاریخ">{row.transactionDate}</td><td data-label="طرف حساب">{row.counterparty || "—"}</td><td data-label="شرح / دسته"><b>{row.description}</b><small className="table-subline">{row.category}</small>{row.notes&&<small className="table-subline">{row.notes}</small>}</td><td data-label="دریافت" className="green-text">{formatNumber(row.debit)}</td><td data-label="پرداخت" className="red-text">{formatNumber(row.credit)}</td><td data-label="مانده" className={Number(row.runningBalance)<0?"red-text":undefined}>{formatNumber(row.runningBalance)}</td><td data-label="سند / ثبت‌کننده">{row.referenceNo || "—"}<small className="table-subline">{row.createdByName}</small></td><td data-label="عملیات">{permissions.canManage?<div className="finance-row-actions"><button className="secondary" type="button" aria-label={`ویرایش گردش ${row.description}`} disabled={saving} onClick={()=>setEditingTransaction(row)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving || deleting} aria-label={`حذف گردش ${row.description}`} onClick={()=>void deleteRecord(row,false)}>حذف</button></div>:"فقط مشاهده"}</td></tr>{editingTransaction?.id===row.id&&<tr className="finance-edit-row"><td colSpan={9}>{transactionForm(editingTransaction)}</td></tr>}</Fragment>)}
         {!visibleLedger.length&&<tr><td colSpan={9} className="empty-cell">{loading?"در حال دریافت گردش…":!ready?"اطلاعات حساب دریافت نشد.":selected?(ledger.length?"گردشی مطابق جست‌وجو پیدا نشد.":"برای این حساب هنوز گردشی ثبت نشده است."):"حساب یا تنخواه را انتخاب کنید."}</td></tr>}</tbody>
-      </table></div></article>
+      </table></div>{displayedLedger.length<visibleLedger.length&&<div className="finance-ledger-more"><button className="secondary" type="button" onClick={()=>setLedgerLimit(limit=>limit+10)}>نمایش ۱۰ گردش دیگر</button></div>}</article>
     </>}
       {tab==="reconciliation"&&<article className="panel">
         <div className="panel-head">
