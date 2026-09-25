@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.39"
+const APP_VERSION = "0.21.40"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -11241,6 +11241,7 @@ export function WarehouseView({
   permissions,
   onChanged,
   initialMovementType = "in",
+  activeSection = "stock",
 }: {
   currentUser: FactoryUser;
   users: FactoryUser[];
@@ -11259,6 +11260,7 @@ export function WarehouseView({
     accesses?: WarehouseAccess[];
   }) => void;
   initialMovementType?: "in" | "out" | "return";
+  activeSection?: string;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   const [movementType, setMovementType] = useState<"in" | "out" | "return">(
@@ -11278,6 +11280,8 @@ export function WarehouseView({
   const [importing, setImporting] = useState(false);
   const [stockQuery, setStockQuery] = useState("");
   const [stockWarehouseId, setStockWarehouseId] = useState("all");
+  const [stockVisibleCount, setStockVisibleCount] = useState(100);
+  useEffect(() => { setStockVisibleCount(100); }, [stockQuery, stockWarehouseId]);
   const [stockSort, setStockSort] = useState<
     | "warehouse"
     | "item"
@@ -11315,7 +11319,7 @@ export function WarehouseView({
   const recordWarehouses = activeWarehouses.filter(w => permissions.recordWarehouseIds?.includes(w.id));
   const editingWarehouse =
     warehouses.find((warehouse) => warehouse.id === editingWarehouseId) || null;
-  const warehouseSuggestions = workflowRecords
+  const warehouseSuggestions = (activeSection === "suggestions" ? workflowRecords : [])
     .filter(
       (record) =>
         record.formType === "injection" &&
@@ -11938,7 +11942,7 @@ export function WarehouseView({
       return row;
     });
   const normalizedStockQuery = normalizeSelectSearch(stockQuery);
-  const visibleStockItems = items.filter(
+  const visibleStockItems = (activeSection === "stock" ? items : []).filter(
     (item) =>
       (stockWarehouseId === "all" || item.warehouseId === stockWarehouseId) &&
       (!normalizedStockQuery ||
@@ -12044,7 +12048,8 @@ export function WarehouseView({
         : String(a).localeCompare(String(b), "fa");
     return stockSortDirection === "asc" ? result : -result;
   });
-  const sortedMovements = [...movements].sort((left, right) => {
+  const displayedStockItems = sortedStockItems.slice(0, stockVisibleCount);
+  const sortedMovements = (activeSection === "history" ? [...movements] : []).sort((left, right) => {
     const value = (item: InventoryMovement) =>
       movementSort === "type"
         ? movementLabels[item.movementType]
@@ -12263,8 +12268,8 @@ export function WarehouseView({
           {formatNumber(items.length)} قلم فعال
         </span>
       </div>
-      <InjectionMaterialRequestsPanel currentUser={currentUser} />
-      <div className="warehouse-kpis">
+      {activeSection === "injection" && <InjectionMaterialRequestsPanel currentUser={currentUser} />}
+      {activeSection === "stock" && <div className="warehouse-kpis">
         <article className="panel">
           <span>انبارهای فعال</span>
           <strong>{formatNumber(activeWarehouses.length)}</strong>
@@ -12284,10 +12289,10 @@ export function WarehouseView({
           <strong>{formatNumber(movements.length)}</strong>
           <small>۲۵۰ گردش آخر قابل مشاهده است</small>
         </article>
-      </div>
-      {(permissions.canManage || permissions.canCreate || permissions.canImport) && (
+      </div>}
+      {(["define", "import"].includes(activeSection) && (permissions.canManage || permissions.canCreate || permissions.canImport)) && (
         <div className="warehouse-admin-grid">
-          <article className="panel warehouse-form">
+          {activeSection === "define" && <article className="panel warehouse-form">
             <div className="panel-head">
               <div>
                 <h3>مدیریت انبارها</h3>
@@ -12384,8 +12389,8 @@ export function WarehouseView({
                 </tbody>
               </table>
             </div>
-          </article>
-          {(editingWarehouse ? permissions.canManage : permissions.canCreate) && <form
+          </article>}
+          {activeSection === "define" && (editingWarehouse ? permissions.canManage : permissions.canCreate) && <form
             key={editingWarehouse?.id || "new-warehouse"}
             className="panel warehouse-form"
             onSubmit={submitWarehouse}
@@ -12467,7 +12472,7 @@ export function WarehouseView({
               </button>
             </div>
           </form>}
-          {permissions.canImport && <article className="panel import-panel">
+          {activeSection === "import" && permissions.canImport && <article className="panel import-panel">
             <div className="panel-head">
               <div>
                 <h3>ورود اولیه از Excel</h3>
@@ -12604,7 +12609,7 @@ export function WarehouseView({
           </article>}
         </div>
       )}
-      {permissions.canManage && (
+      {activeSection === "access" && permissions.canManage && (
         <article className="panel warehouse-form warehouse-history warehouse-access-card">
           <div className="panel-head">
             <div>
@@ -12773,7 +12778,7 @@ export function WarehouseView({
           </div>
         </article>
       )}
-      {(permissions.canManage || permissions.canCreate) && (
+      {activeSection === "catalog" && (permissions.canManage || permissions.canCreate) && (
         <article className="panel warehouse-catalog-panel">
           <div className="panel-head">
             <div>
@@ -12908,7 +12913,7 @@ export function WarehouseView({
           </div>
         </article>
       )}
-      {permissions.canMove && (
+      {["in", "out", "return"].includes(activeSection) && permissions.canMove && (
         <form
           className="panel warehouse-form warehouse-movement-form"
           onSubmit={submitMovement}
@@ -13144,7 +13149,7 @@ export function WarehouseView({
           {movementError || message}
         </div>
       )}
-      {reorderAlerts.length > 0 && (
+      {activeSection === "stock" && reorderAlerts.length > 0 && (
         <article className="panel alert-board">
           <div className="panel-head">
             <div>
@@ -13197,7 +13202,7 @@ export function WarehouseView({
           </div>
         </article>
       )}
-      <article className="panel">
+      {activeSection === "stock" && <article className="panel">
         <div className="panel-head">
           <div>
             <h3>نمای موجودی تعدادی</h3>
@@ -13243,8 +13248,8 @@ export function WarehouseView({
             />
           </label>
         </div>
-      </article>
-      <article className="panel table-panel warehouse-history">
+      </article>}
+      {activeSection === "suggestions" && <article className="panel table-panel warehouse-history">
         <div className="panel-head">
           <div>
             <h3>پیشنهادهای انبار از تولید و QC</h3>
@@ -13296,8 +13301,8 @@ export function WarehouseView({
             </tbody>
           </table>
         </div>
-      </article>
-      <article className="panel table-panel warehouse-stock-table">
+      </article>}
+      {activeSection === "stock" && <article className="panel table-panel warehouse-stock-table">
         <div className="panel-head">
           <div>
             <h3>موجودی فعلی به تفکیک انبار و کالا</h3>
@@ -13335,7 +13340,7 @@ export function WarehouseView({
             </thead>
             <tbody>
               {sortedStockItems.length ? (
-                sortedStockItems.map((item) => {
+                displayedStockItems.map((item) => {
                   const low =
                     Number(item.minQty) > 0 &&
                     Number(item.currentQty) <= Number(item.minQty);
@@ -13433,8 +13438,12 @@ export function WarehouseView({
             </tbody>
           </table>
         </div>
-      </article>
-      {cardex && (
+        {sortedStockItems.length > 0 && <div className="warehouse-stock-pagination">
+          <span role="status">نمایش {formatNumber(displayedStockItems.length)} از {formatNumber(sortedStockItems.length)} قلم مطابق فیلتر؛ جست‌وجو در همهٔ اقلام انجام می‌شود.</span>
+          {displayedStockItems.length < sortedStockItems.length && <button type="button" className="secondary" onClick={() => setStockVisibleCount(count => count + 100)}>نمایش ۱۰۰ قلم دیگر</button>}
+        </div>}
+      </article>}
+      {activeSection === "stock" && cardex && (
         <article className="panel table-panel inventory-cardex-panel">
           <div className="panel-head">
             <div>
@@ -13551,7 +13560,7 @@ export function WarehouseView({
           </div>
         </article>
       )}
-      <article className="panel table-panel warehouse-history">
+      {activeSection === "history" && <article className="panel table-panel warehouse-history">
         <div className="panel-head">
           <div>
             <h3>گردش‌های ورود و خروج</h3>
@@ -13614,7 +13623,7 @@ export function WarehouseView({
             </tbody>
           </table>
         </div>
-      </article>
+      </article>}
       {dialogNode}
     </section>
   );
@@ -27977,12 +27986,15 @@ export default function Home() {
     { id: "in", label: "ورود به انبار" },
     { id: "out", label: "خروج و تحویل" },
     { id: "return", label: "برگشت به انبار" },
+    { id: "injection", label: "درخواست مواد تزریق" },
     { id: "history", label: "گردش و سوابق" },
+    { id: "suggestions", label: "پیشنهادهای تولید و QC" },
     { id: "catalog", label: "کالاها و لیبل‌ها" },
     { id: "define", label: "تعریف انبارها" },
     { id: "import", label: "ورود اولیه Excel" },
     { id: "access", label: "دسترسی انبارها" },
-  ].filter(tab => ["in", "out", "return"].includes(tab.id) ? warehousePermissions.canMove
+  ].filter(tab => tab.id === "injection" ? allowedViews.has("forms") || userCan(currentUser, "warehouse", "approve")
+    : ["in", "out", "return"].includes(tab.id) ? warehousePermissions.canMove
     : tab.id === "import" ? warehousePermissions.canImport
     : tab.id === "access" ? warehousePermissions.canManage
     : ["define", "catalog"].includes(tab.id) ? warehousePermissions.canManage || warehousePermissions.canCreate : true);
@@ -28188,6 +28200,7 @@ export default function Home() {
         />
         {(warehouses.length > 0 || (!warehouseLoading && !warehouseLoadError)) && <WarehouseView
           key={warehouseSection}
+          activeSection={warehouseSection}
           initialMovementType={
             warehouseSection === "out"
               ? "out"

@@ -956,14 +956,26 @@ textarea:focus {
 }
 .warehouse-mode-suggestions
   section
-  > article.warehouse-history:not(.warehouse-form):not(:last-child) {
+  > article.warehouse-history:not(.warehouse-form) {
   display: block;
 }
-.warehouse-mode-history section > article.warehouse-history:last-child {
+.warehouse-mode-history section > article.warehouse-history {
   display: block;
 }
 .warehouse-mode-catalog .warehouse-catalog-panel {
   display: block;
+}
+.warehouse-stock-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  color: #456780;
+}
+.warehouse-stock-pagination button {
+  min-height: 44px;
 }
 .purchase-diagnostics { position: relative; font-size: 14px; }
 .purchase-diagnostics summary { cursor: pointer; padding: 10px; }
