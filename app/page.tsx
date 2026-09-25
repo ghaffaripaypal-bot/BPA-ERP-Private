@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.68"
+const APP_VERSION = "0.21.69"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -28137,6 +28137,7 @@ export default function Home() {
         void Promise.all([
           refreshPurchaseRequests(),
           refreshWarehouseTransfers(),
+          refreshQualityReleases(),
           refreshPackaging(),
           refreshSterileDispatches(),
         ]);
@@ -28162,6 +28163,7 @@ export default function Home() {
     refreshPackaging,
     refreshProductionOrders,
     refreshPurchaseRequests,
+    refreshQualityReleases,
     refreshSterileDispatches,
     refreshUsers,
     refreshWarehouseTransfers,
@@ -28219,6 +28221,7 @@ export default function Home() {
           refreshWarehouses(),
           refreshPurchaseRequests(),
           refreshWarehouseTransfers(),
+          refreshQualityReleases(),
           refreshPackaging(),
           refreshSterileDispatches(),
         ]);
@@ -28243,6 +28246,7 @@ export default function Home() {
     refreshPlans,
     refreshProductionOrders,
     refreshPurchaseRequests,
+    refreshQualityReleases,
     refreshSterileDispatches,
     refreshWarehouseTransfers,
     refreshWarehouses,
