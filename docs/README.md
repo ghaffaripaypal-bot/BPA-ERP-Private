@@ -3,7 +3,7 @@
 - وضعیت اجرای جاری: [project-state.md](project-state.md)
 - مرجع ادامه کار و وضعیت تمام شناسه‌ها: [نقشه تعاملی](plans/release-02000/execution.html)، [داده وضعیت](plans/release-02000/execution.json) و [فلوچارت و مایندمپ متنی](plans/release-02000/execution.md)
 - ادامه D01 و نسخه آزمایشی جاری: [۰.۲۰.۲-rc.3](releases/0.20.2-rc.3/progress.md)
-- انتشار جاری سایت اصلی: [۰.۲۱.۳۹ و چرخهٔ پیش‌نویس ماژول](releases/0.21.39/module-draft-lifecycle.md). [فرم کلین‌روم در ۰.۲۱.۳۸](releases/0.21.38/cleanroom-form-states.md)، [ممیزی مسیرها و hover در ۰.۲۱.۳۷](releases/0.21.37/navigation-hover-audit.md)، [کنترل منوی راست در ۰.۲۱.۳۵](releases/0.21.35/sidebar-control.md) و [چک‌لیست پوشش و موارد باز](audits/2026-09-25/ui-checklist.html) نیز محفوظ‌اند. [نقش جامع](operations/universal-role-live-2026-09-25.md) به حساب میلاد زمانی تخصیص یافته و آزمون تعاملی آن ادامه دارد.
+- انتشار جاری سایت اصلی: [۰.۲۱.۴۱ و دسترسی روشن به فرم‌های نقش جامع](releases/0.21.41/universal-role-discovery.md). [بهبود تب‌های انبار در ۰.۲۱.۴۰](releases/0.21.40/warehouse-active-panels.md)، [چرخهٔ پیش‌نویس ماژول در ۰.۲۱.۳۹](releases/0.21.39/module-draft-lifecycle.md) و [چک‌لیست پوشش و موارد باز](audits/2026-09-25/ui-checklist.html) نیز محفوظ‌اند. [نقش جامع](operations/universal-role-live-2026-09-25.md) به حساب میلاد زمانی تخصیص یافته و آزمون تعاملی آن ادامه دارد.
 - اصلاح کنترل‌های پیشین: [۰.۲۱.۱۸](releases/0.21.18/ui-control-refinement.md)
 - بازطراحی سراسری پیشین: [۰.۲۱.۱۷](releases/0.21.17/visual-refresh.md)
 - بستهٔ QC و ردیابی منتشرشده: [۰.۲۱.۱۶](releases/0.21.16/progress.md)
