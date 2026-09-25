@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.56"
+const APP_VERSION = "0.21.57"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -24574,7 +24574,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
   );
 }
 
-function PayrollView({
+export function PayrollView({
   initialTab = "reconciliation",
 }: {
   initialTab?: "payroll" | "reconciliation" | "attendance" | "personnel" | "leaves" | "absences" | "summary" | "advances" | "shifts";
@@ -24597,9 +24597,25 @@ function PayrollView({
   const [shifts, setShifts] = useState<WorkShift[]>([]);
   const [entries, setEntries] = useState<PayrollEntry[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
+  const [attendanceQuery, setAttendanceQuery] = useState("");
+  const [attendancePageSize, setAttendancePageSize] = useState(20);
+  const [attendanceVisibleCount, setAttendanceVisibleCount] = useState(20);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 760px)");
+    const update = () => setAttendancePageSize(media.matches ? 20 : 100);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  useEffect(() => { setAttendanceVisibleCount(attendancePageSize); }, [attendanceQuery, attendancePageSize]);
   const [leaves, setLeaves] = useState<PersonnelLeave[]>([]);
   const [advances, setAdvances] = useState<PayrollAdvance[]>([]);
   const [importBatches, setImportBatches] = useState<PayrollImportBatch[]>([]);
+  const attendanceNeedle = normalizeSelectSearch(attendanceQuery);
+  const filteredAttendance = attendance.filter(row => !attendanceNeedle || normalizeSelectSearch(
+    `${row.workDate} ${row.personnelName} ${row.deviceCode} ${row.status} ${row.weekday} ${row.firstIn} ${row.lastOut}`,
+  ).includes(attendanceNeedle));
+  const displayedAttendance = filteredAttendance.slice(0, attendanceVisibleCount);
   const [permissions, setPermissions] = useState({
     canManage: false, canRecord:false,
     canEditPersonnel: false,
@@ -25807,9 +25823,12 @@ function PayrollView({
             <div className="panel-head">
               <div>
                 <h3>ریز حضور و غیاب</h3>
-                <p>{formatNumber(attendance.length)} رکورد ثبت‌شده</p>
+                <p>{formatNumber(attendance.length)} رکورد دریافت‌شده</p>
               </div>
             </div>
+            <label className="table-search">جست‌وجو در ریز حضور و غیاب
+              <input type="search" value={attendanceQuery} onChange={event => setAttendanceQuery(event.target.value)} placeholder="نام، شناسه، تاریخ یا وضعیت" />
+            </label>
             <div className="responsive-table">
               <table>
                 <thead>
@@ -25825,8 +25844,8 @@ function PayrollView({
                   </tr>
                 </thead>
                 <tbody>
-                  {attendance.length ? (
-                    attendance.map((row) => (
+                  {displayedAttendance.length ? (
+                    displayedAttendance.map((row) => (
                       <tr key={row.id}>
                         <td>
                           {row.workDate}
@@ -25851,13 +25870,17 @@ function PayrollView({
                   ) : (
                     <tr>
                       <td colSpan={8} className="empty-cell">
-                        هنوز فایل حضور‌وغیاب وارد نشده است.
+                        {attendance.length ? "رکوردی مطابق جست‌وجو پیدا نشد." : "هنوز فایل حضور‌وغیاب وارد نشده است."}
                       </td>
                     </tr>
                   )}
                 </tbody>
               </table>
             </div>
+            {filteredAttendance.length > 0 && <div className="warehouse-stock-pagination">
+              <span role="status">نمایش {formatNumber(displayedAttendance.length)} از {formatNumber(filteredAttendance.length)} رکورد دریافت‌شده؛ جست‌وجو روی همهٔ این رکوردها انجام می‌شود.</span>
+              {displayedAttendance.length < filteredAttendance.length && <button type="button" className="secondary" onClick={() => setAttendanceVisibleCount(count => count + attendancePageSize)}>نمایش {formatNumber(attendancePageSize)} رکورد دیگر</button>}
+            </div>}
           </article>
         </>
       )}
