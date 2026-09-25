@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.48"
+const APP_VERSION = "0.21.49"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -16352,7 +16352,7 @@ export function PurchaseView({
   const isWarehouseReceiver = currentUser.id === "usr-ghavamzadeh" || isQaOwner(currentUser);
   const activeRequests = isAuditOwner
     ? allRequests.filter((request) =>
-        request.status === "pending" || request.status === "approved" || request.status === "purchasing",
+        request.status === "pending" || request.status === "approved" || request.status === "purchasing" || request.status === "purchased",
       )
     : isBuyer
     ? allRequests.filter((request) => request.status === "approved" || request.status === "purchasing")
@@ -16369,7 +16369,7 @@ export function PurchaseView({
           );
   const archivedRequests = isAuditOwner
     ? allRequests.filter((request) =>
-        request.status === "purchased" || request.status === "received" || request.status === "rejected",
+        request.status === "received" || request.status === "rejected",
       )
     : isBuyer
     ? allRequests.filter(
@@ -16410,7 +16410,7 @@ export function PurchaseView({
   const visibleArchivedRequests = archivedRequests.filter(matchesRequestFilters);
   const filterableStatuses = new Set((section === "history" ? archivedRequests : requests).map(request => request.status));
   const currentActionGuide = isAuditOwner
-    ? "همهٔ درخواست‌های مجاز را در کارپوشه و آرشیو ببینید؛ اقدام‌های هر مرحله فقط با مجوز صریح نقش فعال می‌شوند."
+    ? "درخواست‌های باز، از تأیید تا تحویل انبار، در کارپوشه‌اند؛ موارد تحویل‌شده و ردشده در آرشیو قرار می‌گیرند."
     : isBuyer
     ? "درخواست را بررسی و «شروع خرید» را بزنید؛ پس از انجام خرید، «خرید انجام شد» را ثبت کنید."
     : isWarehouseReceiver
@@ -16755,7 +16755,7 @@ export function PurchaseView({
             </h3>
             <p>
               {isAuditOwner
-                ? "درخواست‌های خریداری‌شده، تحویل‌شده یا ردشده همراه با گردش‌های مرتبط نمایش داده می‌شوند."
+                ? "درخواست‌های تحویل‌شده یا ردشده همراه با گردش‌های مرتبط نمایش داده می‌شوند."
                 : isBuyer
                 ? "درخواست‌ها بلافاصله پس از ثبت خرید به این بخش منتقل می‌شوند."
                 : isWarehouseReceiver
