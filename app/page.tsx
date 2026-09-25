@@ -25621,7 +25621,7 @@ export function PayrollView({
       <div className="welcome-row compact">
         <div>
           <p className="eyebrow">پرونده پرسنلی، کارکرد و کسورات</p>
-          <h1>حقوق و دستمزد</h1>
+          <h1>{tab === "shifts" ? "تعریف شیفت‌ها" : "حقوق و دستمزد"}</h1>
           <p className="muted">
             پرونده ثابت پرسنل یک‌بار تکمیل می‌شود؛ فایل حقوق و حضور‌وغیاب هر ماه
             وارد و ردیف‌های متفاوت برای بررسی جدا می‌شوند.
