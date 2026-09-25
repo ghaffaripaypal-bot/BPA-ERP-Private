@@ -77,6 +77,10 @@ test("manages menu permissions by role and keeps product deletion recoverable", 
   assert.match(page, /admin-section-tabs/);
   assert.match(page, /ثبت نقش/);
   assert.match(page, /انتخاب همه زیرمنوها/);
+  assert.match(page, /permission-group-summary/);
+  assert.match(page, /permission-group-select-all/);
+  assert.doesNotMatch(page, /className="permission-group-head"[\s\S]{0,160}role="button"/);
+  assert.doesNotMatch(page, /className="permission-group-actions"/);
   assert.match(page, /افزودن محصول/);
   assert.match(auth, /saveRoleAccess/);
   const permissionsForRoleSource = auth.match(/export async function permissionsForRole[\s\S]*?(?=\nexport async function hasRolePermission)/)?.[0] ?? "";
