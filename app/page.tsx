@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.64"
+const APP_VERSION = "0.21.65"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -19274,6 +19274,7 @@ function InjectionWeeklyView({
                         <tr className="sub-row">
                           <td>
                             <span className="badge blue">قالب جایگزین</span>
+                            <small className="table-subline">همان دستگاه و بازهٔ ردیف اصلی</small>
                           </td>
                           <td>
                             <b>
@@ -19284,7 +19285,7 @@ function InjectionWeeklyView({
                             </b>
                           </td>
                           <td>
-                            {formatNumber(notice.replacementTargetCount || 0)}
+                            {Number(notice.replacementTargetCount || 0) > 0 ? formatNumber(notice.replacementTargetCount || 0) : "ثبت نشده"}
                           </td>
                           <td>
                             {notice.replacementMaterialName || "—"}
@@ -19292,7 +19293,8 @@ function InjectionWeeklyView({
                               {notice.replacementColorName || "بدون رنگ"}
                             </small>
                           </td>
-                          <td>روی همان دستگاه و بازه</td>
+                          <td>ثبت همراه ردیف اصلی</td>
+                          <td>{injectionStatusLabels[notice.status as keyof typeof injectionStatusLabels] || notice.status}</td>
                         </tr>
                       )}
                     </Fragment>
