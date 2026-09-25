@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.43"
+const APP_VERSION = "0.21.44"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -13824,6 +13824,11 @@ export function QcInspectionsView({
   const selectedTemplate = eligibleTemplates.find(
     (template) => template.id === templateId,
   );
+  const qcSelectionReady = mode === "release"
+    ? Boolean(selectedRelease)
+    : mode === "incoming"
+      ? Boolean(incomingProductName)
+      : Boolean(qcProductId) && (independentStage !== "in_process" || Boolean(qcModule));
   useEffect(() => {
     setSourceModuleRecordId("");
     setVisits([{ id: crypto.randomUUID(), inspectionDate: toJalaliString(new Date()), inspectionTime: "", sampleSize: 0 }]);
@@ -14274,7 +14279,9 @@ export function QcInspectionsView({
       </div>
       {(loading || catalogLoading) && <p role="status">در حال دریافت اطلاعات QC، پرسنل و کاتالوگ…</p>}
       {(loadError || catalogError) && <div className="form-error" role="alert">{loadError || catalogError}<button type="button" onClick={() => { void load(); void onRetryCatalog?.(); }}>تلاش مجدد</button></div>}
-      {workspaceMode !== 'definitions' && permissions.canInspect && !loading && !loadError && (
+      {workspaceMode === 'release' && permissions.canInspect && !loading && !loadError && releases.length === 0 &&
+        <div className="panel empty-state" role="status">در حال حاضر بچی منتظر تعیین تکلیف QC نیست. بازرسی‌های ثبت‌شده را در سوابق همین صفحه ببینید.</div>}
+      {workspaceMode !== 'definitions' && permissions.canInspect && !loading && !loadError && !(workspaceMode === 'release' && releases.length === 0) && (
         <form
           key={`${mode}:${independentStage}:${qcProductId}:${qcModule}:${qcPart}:${templateId}`}
           className="panel warehouse-form qc-form"
@@ -14756,8 +14763,9 @@ export function QcInspectionsView({
               </span>
             </label>
           )}
-          {!selectedTemplate && !catalogLoading && !catalogError && <p className="form-error" role="status">قالب کنترل تأییدشده برای این انتخاب در دسترس نیست. محصول و ماژول را بررسی کنید؛ مسئول QC باید قالب معتبر را تعریف یا فعال کند. ثبت تا آن زمان بسته است.</p>}
-          {!selectedTemplate && !loading && !catalogLoading && <details className="qc-readiness"><summary>وضعیت تعریف و تأیید قالب‌ها</summary><p>قالب اولیه، غیرفعال یا فاقد نگاشت دقیق محصول و مرحله، برای ثبت عملیاتی قابل استفاده نیست.</p>{templates.filter(row => row.stage === (mode === "incoming" ? "incoming" : mode === "release" ? releaseStage : independentStage)).map(row => <p key={row.id}><b>{row.name}</b> — {!row.isActive ? "غیرفعال" : !isOperationalQcTemplate(row) ? "نیازمند تأیید رسمی و آمادگی ERP" : !eligibleTemplates.some(item => item.id === row.id) ? "نگاشت محصول یا مرحله تطابق ندارد" : "آماده"}</p>)}</details>}
+          {!qcSelectionReady && !catalogLoading && !catalogError && <p className="form-hint" role="status">ابتدا {mode === "release" ? "بچ منتظر کنترل" : mode === "incoming" ? "قطعهٔ ورودی" : independentStage === "in_process" ? "محصول و ماژول" : "محصول"} را انتخاب کنید تا قالب و معیارهای مرتبط نمایش داده شوند.</p>}
+          {qcSelectionReady && eligibleTemplates.length === 0 && !catalogLoading && !catalogError && <p className="form-error" role="status">قالب کنترل تأییدشده برای این انتخاب در دسترس نیست. محصول و ماژول را بررسی کنید؛ مسئول QC باید قالب معتبر را تعریف یا فعال کند. ثبت تا آن زمان بسته است.</p>}
+          {qcSelectionReady && eligibleTemplates.length === 0 && !loading && !catalogLoading && <details className="qc-readiness"><summary>وضعیت تعریف و تأیید قالب‌ها</summary><p>قالب اولیه، غیرفعال یا فاقد نگاشت دقیق محصول و مرحله، برای ثبت عملیاتی قابل استفاده نیست.</p>{templates.filter(row => row.stage === (mode === "incoming" ? "incoming" : mode === "release" ? releaseStage : independentStage)).map(row => <p key={row.id}><b>{row.name}</b> — {!row.isActive ? "غیرفعال" : !isOperationalQcTemplate(row) ? "نیازمند تأیید رسمی و آمادگی ERP" : !eligibleTemplates.some(item => item.id === row.id) ? "نگاشت محصول یا مرحله تطابق ندارد" : "آماده"}</p>)}</details>}
           {selectedTemplate && (
             <div className="responsive-table qc-checklist">
               <table>
