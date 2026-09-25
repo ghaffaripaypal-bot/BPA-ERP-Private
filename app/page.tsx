@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.51"
+const APP_VERSION = "0.21.52"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -437,7 +437,7 @@ function useActionDialog() {
   return { openDialog, dialogNode };
 }
 
-function useResponsiveTableCards(viewKey: string) {
+export function useResponsiveTableCards(viewKey: string) {
   useEffect(() => {
     let frame = 0;
     const applyLabels = () => {
@@ -478,8 +478,10 @@ function useResponsiveTableCards(viewKey: string) {
     };
     schedule();
     const observer = new MutationObserver(schedule);
-    const root = document.querySelector(".content");
-    if (root) observer.observe(root, { childList: true, subtree: true });
+    // The authenticated .content node may mount after this effect. Observe the
+    // document until then so tables loaded with the session still get labels.
+    const root = document.querySelector(".content") || document.body;
+    observer.observe(root, { childList: true, subtree: true });
     return () => {
       observer.disconnect();
       window.cancelAnimationFrame(frame);
