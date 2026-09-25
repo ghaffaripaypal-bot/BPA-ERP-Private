@@ -242,4 +242,47 @@ test("module helper controls add, remove, select and submit on desktop and mobil
       await eventually(() => evaluate(client, `document.querySelectorAll('.module-helper-card').length === 0 && document.querySelector('[data-personnel-picker="پرسنل"] .personnel-picker-trigger')?.innerText.includes('انتخاب پرسنل')`), "fresh module form");
     }
   }
+  // U11: the observation-only module table must remain a readable card at
+  // phone and small-tablet widths, including long labels and nested details.
+  await evaluate(client, `sessionStorage.removeItem('module-regression-records')`);
+  await client.send("Page.reload", { ignoreCache: true });
+  await eventually(() => evaluate(client, `document.querySelector('button')?.textContent.includes('حالت مشاهده مدیر')`), "fresh read-only fixture");
+  await evaluate(client, clickTextExpression("حالت مشاهده مدیر"));
+  for (const width of [390, 760]) {
+    await client.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
+    await eventually(() => evaluate(client, `document.querySelector('.table-wrap .mobile-card-table tbody tr')?.textContent.includes('نفر کمکی آزمایشی دوم')`), "read-only module card");
+    const card = await evaluate(client, `(() => {
+      const table = document.querySelector('.table-wrap .mobile-card-table');
+      const row = table?.querySelector('tbody tr');
+      const cells = [...(row?.querySelectorAll('td') || [])];
+      const wrapper = table?.parentElement;
+      return { width: innerWidth, documentWidth: document.documentElement.scrollWidth,
+        tableWidth: table?.getBoundingClientRect().width, wrapperWidth: wrapper?.getBoundingClientRect().width,
+        cardMode: getComputedStyle(row).display === 'block',
+        labels: cells.map(cell => getComputedStyle(cell,'::before').content),
+        helpers: row?.textContent.includes('نفر کمکی آزمایشی اول') && row?.textContent.includes('نفر کمکی آزمایشی دوم'),
+        nested: row?.textContent.includes('مشاهده جزئیات') };
+    })()`);
+    assert.ok(card.documentWidth <= width + 1, `U11 document overflow at ${width}: ${JSON.stringify(card)}`);
+    assert.ok(card.tableWidth <= card.wrapperWidth + 1, `U11 table overflow at ${width}: ${JSON.stringify(card)}`);
+    assert.equal(card.cardMode, true, `U11 card layout at ${width}`);
+    assert.equal(card.helpers, true);
+    assert.equal(card.nested, true);
+    assert.ok(card.labels.every(label => label !== 'none' && label !== '""'), `U11 labels at ${width}: ${JSON.stringify(card)}`);
+    await evaluate(client, `(() => { const details=document.querySelector('.table-wrap .mobile-card-table tbody tr details'); if (!details.open) details.querySelector('summary').click(); return details.open; })()`);
+    const details = await evaluate(client, `(() => {
+      const row=document.querySelector('.table-wrap .mobile-card-table tbody tr');
+      const bounds=row.getBoundingClientRect();
+      const notes=[...row.querySelectorAll('details p')];
+      const detail= row.querySelector('details');
+      const cell=detail.closest('td');
+      return { notes:notes.map(note=>note.textContent.trim()), outside:notes.some(note=>{const r=note.getBoundingClientRect();return r.left<bounds.left-1||r.right>bounds.right+1;}),
+        fullWidth:detail.getBoundingClientRect().width >= cell.getBoundingClientRect().width - 1 };
+    })()`);
+    assert.ok(details.notes.some(note => note.includes('جزئیات ضایعات قابل خواندن')), `U11 waste detail at ${width}`);
+    assert.ok(details.notes.some(note => note.includes('مرجوعی مرحله قبل')), `U11 return detail at ${width}`);
+    assert.equal(details.outside, false, `U11 nested detail overflow at ${width}`);
+    assert.equal(details.fullWidth, true, `U11 full-width details at ${width}`);
+    await screenshot(client, `module-readonly-${width}.png`);
+  }
 });

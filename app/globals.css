@@ -7794,6 +7794,23 @@ tbody tr:hover { background: #f1f8fb; }
   .workspace-subnav::-webkit-scrollbar-track { background: #e8f1f6; border-radius: 999px; }
   .workspace-subnav::-webkit-scrollbar-thumb { background: #7aa8bf; border-radius: 999px; }
 }
+@media (max-width: 760px) {
+  .module-readonly-table .mobile-card-table tbody td[data-label="مرجوعی / ضایعات قطعات"] {
+    display: block !important;
+    text-align: right;
+  }
+  .module-readonly-table .mobile-card-table tbody td[data-label="مرجوعی / ضایعات قطعات"]::before {
+    display: block;
+    margin-bottom: 6px;
+  }
+  .module-readonly-table .mobile-card-table tbody td[data-label="مرجوعی / ضایعات قطعات"] details {
+    width: 100%;
+  }
+  .module-readonly-table .mobile-card-table tbody td[data-label="مرجوعی / ضایعات قطعات"] details p {
+    margin: 8px 0;
+    overflow-wrap: anywhere;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
