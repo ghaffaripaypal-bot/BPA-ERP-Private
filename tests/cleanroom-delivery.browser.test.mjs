@@ -192,8 +192,10 @@ test("cleanroom requester selects parts without quantities; keeper supplies actu
     await client.send("Emulation.setDeviceMetricsOverride", { width, height:900,deviceScaleFactor:1,mobile:width<600 });
     await eventually(() => evaluate(client, `document.querySelector('.module-form') !== null`), "fixture ready");
     await evaluate(client, clickTextExpression("تست درخواست کلین‌روم"));
+    await eventually(() => evaluate(client, `document.querySelector('.cleanroom-requests-view') !== null`), "cleanroom view ready");
     for (const role of ["نقش یزدان","نقش عزیزی"]) {
       await evaluate(client, clickTextExpression(role));
+      await eventually(() => evaluate(client, `document.querySelector('.cleanroom-request-row select') !== null`), "cleanroom requester form ready");
       assert.equal(await evaluate(client, `document.querySelectorAll('.cleanroom-request-rows input[type="number"]').length`),0);
       await evaluate(client, setValueExpression('.cleanroom-request-row select', 'I-1'));
       await evaluate(client, clickTextExpression("افزودن ردیف قطعه"));
@@ -217,6 +219,12 @@ test("cleanroom requester selects parts without quantities; keeper supplies actu
     const sent=await evaluate(client, `JSON.parse(sessionStorage.getItem('cleanroom-regression-payload'))`);
     assert.equal(sent.fulfillments[0].quantity,'7');
     assert.equal(sent.fulfillments[0].inventoryItemId,'I-1');
+    await evaluate(client, clickTextExpression("شبیه‌سازی بارگیری کارپوشه"));
+    assert.match(await evaluate(client, `document.querySelector('p[role="status"]')?.textContent || ''`), /در حال دریافت درخواست‌های کلین‌روم/);
+    await evaluate(client, clickTextExpression("شبیه‌سازی خطای کارپوشه"));
+    assert.match(await evaluate(client, `document.querySelector('p[role="status"]')?.textContent || ''`), /فهرست فعلی قابل اتکا نیست/);
+    assert.equal(await evaluate(client, `document.querySelector('p[role="status"]')?.textContent.includes('پیدا نشد')`), false);
+    await evaluate(client, clickTextExpression("بازگشت دادهٔ کارپوشه"));
     if(width===1440) {
       await client.send("Page.reload",{ignoreCache:true});
     }

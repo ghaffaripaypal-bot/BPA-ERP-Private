@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.37"
+const APP_VERSION = "0.21.38"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -6379,6 +6379,9 @@ export function CleanroomRequestsView({
   cleanroomStock,
   requests,
   history,
+  loading = false,
+  loadError = "",
+  loadedAt = "",
   onChanged,
 }: {
   currentUser: FactoryUser;
@@ -6389,10 +6392,13 @@ export function CleanroomRequestsView({
   cleanroomStock: CleanroomStockItem[];
   requests: CleanroomMaterialRequest[];
   history: CleanroomRequestHistory[];
+  loading?: boolean;
+  loadError?: string;
+  loadedAt?: string;
   onChanged: () => Promise<void>;
 }) {
   const [requestRows, setRequestRows] = useState([
-    { id: "row-1", inventoryItemId: "", requestedQty: "" },
+    { id: "row-1", inventoryItemId: "" },
   ]);
   const [nextRowNumber, setNextRowNumber] = useState(2);
   const [deliveryDraft, setDeliveryDraft] = useState<
@@ -6414,26 +6420,22 @@ export function CleanroomRequestsView({
   const availableProducts = products.filter(product=>product.isActive && revisions.some(revision=>revision.productId===product.id && revision.status==='active' && bomLines.some(line=>line.bomRevisionId===revision.id && cleanroomStock.some(item=>cleanroomMatches(line,item)))));
   const selectableStock = contextualRequest ? cleanroomStock.filter(item=>selectableBomLines.some(line=>cleanroomMatches(line,item))) : cleanroomStock;
   const changeRequestContext = () => {
-    setRequestRows([{ id: "row-1", inventoryItemId: "", requestedQty: "" }]);
+    setRequestRows([{ id: "row-1", inventoryItemId: "" }]);
     setNextRowNumber(2);
   };
   const cleanroomItems = cleanroomStock;
   const hasCompleteRequestRows =
     requestRows.length > 0 &&
-    requestRows.every((row) => row.inventoryItemId && Number(row.requestedQty)>0) &&
+    requestRows.every((row) => row.inventoryItemId) &&
     new Set(requestRows.map((row) => row.inventoryItemId)).size === requestRows.length;
-  const updateRequestRow = (
-    id: string,
-    field: "inventoryItemId" | "requestedQty",
-    value: string,
-  ) =>
+  const updateRequestRow = (id: string, value: string) =>
     setRequestRows((rows) =>
-      rows.map((row) => (row.id === id ? { ...row, [field]: value } : row)),
+      rows.map((row) => (row.id === id ? { ...row, inventoryItemId: value } : row)),
     );
   const addRequestRow = () => {
     setRequestRows((rows) => [
       ...rows,
-      { id: `row-${nextRowNumber}`, inventoryItemId: "", requestedQty: "" },
+      { id: `row-${nextRowNumber}`, inventoryItemId: "" },
     ]);
     setNextRowNumber((value) => value + 1);
   };
@@ -6462,16 +6464,13 @@ export function CleanroomRequestsView({
           productId,
           neededDate: form.get("neededDate"),
           notes: form.get("notes"),
-          lines: requestRows.map((row) => ({
-            inventoryItemId: row.inventoryItemId,
-            requestedQty: row.requestedQty,
-          })),
+          lines: requestRows.map((row) => ({ inventoryItemId: row.inventoryItemId })),
         }),
       }, currentUser.id);
       const data = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(data.error || "ثبت درخواست انجام نشد.");
       setMessage("درخواست قطعات کلین‌روم ثبت و برای مسئول انبار ارسال شد.");
-      setRequestRows([{ id: "row-1", inventoryItemId: "", requestedQty: "" }]);
+      setRequestRows([{ id: "row-1", inventoryItemId: "" }]);
       setNextRowNumber(2);
       await onChanged();
     } catch (requestError) {
@@ -6537,7 +6536,7 @@ export function CleanroomRequestsView({
           <p className="eyebrow">اتصال BOM، دستور تولید و موجودی</p>
           <h1>درخواست قطعات از انبار کلین‌روم</h1>
           <p className="muted">
-            محصول و قطعه از ارتباط BOM با موجودی کلین‌روم انتخاب می‌شوند. مقدار درخواستی را وارد کنید؛ مسئول انبار مقدار تحویل واقعی را ثبت می‌کند.
+            محصول و قطعه از ارتباط BOM با موجودی کلین‌روم انتخاب می‌شوند. درخواست‌کننده تعداد وارد نمی‌کند؛ مسئول انبار مقدار واقعی تحویل را ثبت می‌کند.
           </p>
         </div>
         <span className="revision-chip">
@@ -6549,7 +6548,7 @@ export function CleanroomRequestsView({
         </span>
       </div>
       <OperationRecovery endpoint="/api/cleanroom-material-requests" userId={currentUser.id} canCancel={canCreate} title="نتیجه درخواست قبلی کلین‌روم" onResolved={async(result)=>{
-        setError("");if(result.status==="committed"){setRequestRows([{id:"row-1",inventoryItemId:"",requestedQty:""}]);setNextRowNumber(2);}await onChanged();
+        setError("");if(result.status==="committed"){setRequestRows([{id:"row-1",inventoryItemId:""}]);setNextRowNumber(2);}await onChanged();
       }} />
       <OperationRecovery endpoint="/api/cleanroom-material-requests" userId={currentUser.id} action="deliver" canCancel={canDeliver} title="نتیجه تحویل قبلی کلین‌روم" onResolved={async(result)=>{
         setError("");if(result.status==="committed")setDeliveryDraft({});await onChanged();
@@ -6589,14 +6588,14 @@ export function CleanroomRequestsView({
           </p>
           <div className="cleanroom-request-rows">
             {requestRows.map((row, index) => (
-              <div className="fields two cleanroom-request-row" key={row.id}>
+              <div className="fields cleanroom-request-row" key={row.id}>
                 <label>
                   کالا · ردیف {formatNumber(index + 1)}
                   <select
                     data-searchable-select="true"
                     value={row.inventoryItemId}
                     onChange={(event) =>
-                      updateRequestRow(row.id, "inventoryItemId", event.target.value)
+                      updateRequestRow(row.id, event.target.value)
                     }
                     aria-label={`انتخاب کالای ردیف ${index + 1}`}
                   >
@@ -6615,7 +6614,6 @@ export function CleanroomRequestsView({
                     ))}
                   </select>
                 </label>
-                <label>مقدار درخواستی<input aria-label={`مقدار درخواستی ردیف ${index+1}`} type="number" required min="0" step="any" value={row.requestedQty} onChange={event=>updateRequestRow(row.id,'requestedQty',event.currentTarget.value)}/></label>
                 <div className="form-actions cleanroom-row-actions">
                   {requestRows.length > 1 && (
                     <button
@@ -6666,8 +6664,9 @@ export function CleanroomRequestsView({
         <label>جست‌وجوی درخواست<input type="search" value={requestSearch} onChange={event=>setRequestSearch(event.target.value)} placeholder="شماره، درخواست‌کننده یا قطعه…" /></label>
         <label>وضعیت<select value={requestStatus} onChange={event=>setRequestStatus(event.target.value)}><option value="open">در انتظار / تحویل ناقص</option><option value="closed">تکمیل‌شده / لغوشده</option><option value="all">همه درخواست‌ها</option></select></label>
         <p>درخواست‌های باز: {formatNumber(requests.filter(row=>["requested","partially_delivered"].includes(row.status)).length)} · برای مشاهده اقلام، روی درخواست بزنید.</p>
+        {loadedAt && <p className="form-hint">آخرین دریافت موفق: {loadedAt}{loadError ? " · اطلاعات ممکن است قدیمی باشد" : loading ? " · در حال تازه‌سازی…" : ""}</p>}
       </div>
-      {!filteredRequests.length && <p role="status" className="panel">درخواستی با این وضعیت و جست‌وجو پیدا نشد.</p>}
+      {!filteredRequests.length && <p role="status" className="panel">{loading && !loadedAt ? "در حال دریافت درخواست‌های کلین‌روم…" : loadError ? "دریافت درخواست‌ها ناموفق بود؛ فهرست فعلی قابل اتکا نیست. از «تلاش دوباره» استفاده کنید." : "درخواستی با این وضعیت و جست‌وجو پیدا نشد."}</p>}
       <div className="request-board">
         {filteredRequests.map((request) => (
           <details className="panel table-panel cleanroom-request-card" key={request.id}>
@@ -27071,7 +27070,7 @@ export default function Home() {
       description:
         "اطلاعات واردشده در فرم ذخیره نشده است. با خروج از این بخش، این تغییرات از دست می‌روند.",
       confirmLabel: "خروج بدون ذخیره",
-      cancelLabel: "ادامه و ذخیره",
+      cancelLabel: "ماندن در فرم",
       tone: "danger",
     });
     if (!confirmed) return false;
@@ -27159,7 +27158,9 @@ export default function Home() {
   const [cleanroomRequestHistory, setCleanroomRequestHistory] = useState<
     CleanroomRequestHistory[]
   >([]);
+  const [cleanroomLoading, setCleanroomLoading] = useState(true);
   const [cleanroomLoadError, setCleanroomLoadError] = useState("");
+  const [cleanroomLoadedAt, setCleanroomLoadedAt] = useState("");
   const [cleanroomStock, setCleanroomStock] = useState<CleanroomStockItem[]>([]);
   const [plansLoading, setPlansLoading] = useState(false);
   const [plansLoadError, setPlansLoadError] = useState("");
@@ -27347,13 +27348,17 @@ export default function Home() {
   }, []);
 
   const refreshCleanroomRequests = useCallback(async () => {
+    setCleanroomLoading(true);
+    setCleanroomLoadError("");
     try {
       const response = await fetch("/api/cleanroom-material-requests", { cache: "no-store" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "دریافت درخواست‌های کلین‌روم انجام نشد.");
       setCleanroomRequests(data.requests ?? []); setCleanroomRequestHistory(data.history ?? []); setCleanroomStock(data.stock ?? []);
+      setCleanroomLoadedAt(new Date().toLocaleString("fa-IR"));
       setCleanroomLoadError("");
     } catch (error) { setCleanroomLoadError(error instanceof Error ? error.message : "ارتباط با سرور برقرار نشد؛ فهرست ممکن است قدیمی باشد."); }
+    finally { setCleanroomLoading(false); }
   }, []);
 
   const refreshWorkflowRecords = useCallback(async () => {
@@ -28182,7 +28187,7 @@ export default function Home() {
       />
     ),
     "cleanroom-requests": (
-      <><DataFeedback error={cleanroomLoadError} onRetry={() => void refreshCleanroomRequests()} label="درخواست‌های کلین‌روم" /><CleanroomRequestsView
+      <><DataFeedback loading={cleanroomLoading && !cleanroomLoadedAt} error={cleanroomLoadError} onRetry={() => void refreshCleanroomRequests()} label="درخواست‌های کلین‌روم" /><CleanroomRequestsView
         currentUser={currentUser}
         products={catalogProducts}
         revisions={bomRevisions}
@@ -28191,6 +28196,9 @@ export default function Home() {
         cleanroomStock={cleanroomStock}
         requests={cleanroomRequests}
         history={cleanroomRequestHistory}
+        loading={cleanroomLoading}
+        loadError={cleanroomLoadError}
+        loadedAt={cleanroomLoadedAt}
         onChanged={async () => {
           await Promise.all([
             refreshCleanroomRequests(),

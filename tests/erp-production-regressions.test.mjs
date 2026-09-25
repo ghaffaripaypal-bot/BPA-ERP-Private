@@ -125,7 +125,7 @@ test('daily output saves against the selected order without hidden CR consumptio
       VALUES('A','WO-A','PLAN-A','PLAN-A','هموکلیپس Large','B-CLIP',1,'1405/06/20',100,'Test','TEST','Test'),('B','WO-B','PLAN-B','PLAN-B','هموکلیپس Large','B-CLIP',1,'1405/06/20',100,'Test','TEST','Test');
       INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty,lot_number) VALUES('GLUE','CR','چسب','عدد',200,'TEST-GLUE');`);
     const cr=await route('cleanroom-material-requests');
-    const response=await post(cr,{action:'create',productId:'P-CLIP',productionOrderId:'B',neededDate:'1405/06/20',lines:[{inventoryItemId:'GLUE',requestedQty:100}]});
+    const response=await post(cr,{action:'create',productId:'P-CLIP',productionOrderId:'B',neededDate:'1405/06/20',lines:[{inventoryItemId:'GLUE'}]});
     assert.equal(response.status,200,await response.clone().text());const request=(await response.json()).requests[0];
     const original=user.roleTitle;user.roleTitle='سرپرست انبارها';
     try{assert.equal((await post(cr,{action:'deliver',requestId:request.id,deliveryDate:'1405/06/20',fulfillments:[{lineId:request.lines[0].id,inventoryItemId:'GLUE',quantity:5}]})).status,200);}finally{user.roleTitle=original;}
@@ -564,16 +564,16 @@ test("cleanroom API restricts requested BOM parts to the selected product and pe
     database.prepare("INSERT INTO warehouses (id,code,name,warehouse_type) VALUES ('W-CLEAN','WH-CLEAN','Test cleanroom','cleanroom')").run();
     database.exec("INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty) VALUES('CR-GLUE','W-CLEAN','چسب','عدد',100)");
     const handler = await route("cleanroom-material-requests");
-    const request = { action: "create", productId: "P-CLIP", neededDate: "1405/06/14", lines: [{ inventoryItemId:'CR-GLUE',requestedQty:5 }] };
+    const request = { action: "create", productId: "P-CLIP", neededDate: "1405/06/14", lines: [{ inventoryItemId:'CR-GLUE' }] };
     const response = await post(handler, request);
     assert.equal(response.status, 200, await response.clone().text());
     const saved = database.prepare("SELECT product_name,bom_revision_id FROM cleanroom_material_requests").get();
     assert.equal(saved.product_name, "هموکلیپس Large");
     assert.equal(saved.bom_revision_id, "B-CLIP");
     assert.equal(database.prepare("SELECT item_name,requested_qty FROM cleanroom_material_request_lines").get().item_name, "چسب");
-    assert.equal(database.prepare("SELECT requested_qty,bom_line_id FROM cleanroom_material_request_lines").get().requested_qty,5);
+    assert.equal(database.prepare("SELECT requested_qty,bom_line_id FROM cleanroom_material_request_lines").get().requested_qty,0);
     assert.equal(database.prepare("SELECT bom_line_id FROM cleanroom_material_request_lines").get().bom_line_id,'L-3');
-    assert.equal((await post(handler, { ...request, lines: [{ bomLineId: "FOREIGN-LINE", requestedQty: 2 }] })).status, 400);
+    assert.equal((await post(handler, { ...request, lines: [{ bomLineId: "FOREIGN-LINE" }] })).status, 400);
     assert.equal((await post(handler, { ...request, lines: [...request.lines, ...request.lines] })).status, 400);
     assert.equal(database.prepare("SELECT COUNT(*) AS n FROM cleanroom_material_requests").get().n, 1);
   } finally { database.close(); }
@@ -670,7 +670,7 @@ test("Stapler module consumption is atomic, idempotent and rejects raced stock",
     const body = {...payload(), operatorPersonnelId: "STP-PRIMARY", helpers: [{ personnelId: "STP-HELPER", startTime: "08:00", endTime: "09:00", downtimeMinutes: 0 }], requestKey:"test-stapler-request-0001", productName:"استپلر 60P",moduleName:"ربات پوشر",totalCount:10,healthyCount:9,repairPendingCount:1,returnedCount:0,previousModuleReturnDetails:[],wasteRows:[]};
     assert.equal((await (await post(handler,{...body,action:'preview-inventory'})).json()).ready,false);
     const cr = await route('cleanroom-material-requests');
-    const made = await post(cr,{action:'create',neededDate:'1405/06/15',lines:['LEFT','CART','RIGHT'].map(inventoryItemId=>({inventoryItemId,requestedQty:inventoryItemId==='CART'?20:300}))});
+    const made = await post(cr,{action:'create',neededDate:'1405/06/15',lines:['LEFT','CART','RIGHT'].map(inventoryItemId=>({inventoryItemId}))});
     const request=(await made.json()).requests[0];
     const oldRole=user.roleTitle; user.roleTitle='سرپرست انبارها';
     try {
@@ -743,7 +743,7 @@ test("QC recognizes packaging releases sourced by module records as final inspec
 });
 
 
-test("quantified cleanroom requests do not reserve stock; keeper delivery owns stock, trace and completion atomically", async () => {
+test("unquantified cleanroom requests do not reserve stock; keeper delivery owns stock, trace and completion atomically", async () => {
   await setup();
   const oldRole = user.roleTitle;
   try {
@@ -751,14 +751,14 @@ test("quantified cleanroom requests do not reserve stock; keeper delivery owns s
     database.exec("INSERT INTO inventory_items (id,warehouse_id,item_name,unit,current_qty,lot_number) VALUES ('I-A','W-CLEAN','Part A','عدد',100,'LOT-A'),('I-B','W-CLEAN','Part B','عدد',50,'LOT-B')");
     database.exec("INSERT INTO warehouses (id,code,name,warehouse_type) VALUES ('W-ASSEMBLY','WH-ASSEMBLY','Assembly','assembly')");
     const handler = await route("cleanroom-material-requests");
-    const request = { action:'create', neededDate:'1405/06/15', lines:[{inventoryItemId:'I-A',requestedQty:7},{inventoryItemId:'I-B',requestedQty:12}] };
+    const request = { action:'create', neededDate:'1405/06/15', lines:[{inventoryItemId:'I-A'},{inventoryItemId:'I-B'}] };
     const created = await post(handler, request);
     assert.equal(created.status,200,await created.clone().text());
     const saved = (await created.json()).requests[0];
-    assert.equal(saved.lines.reduce((s,l)=>s+l.requestedQty,0),19);
+    assert.equal(saved.lines.reduce((s,l)=>s+l.requestedQty,0),0);
     assert.equal(database.prepare('SELECT COUNT(*) n FROM stock_reservations').get().n,0);
     assert.equal(database.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
-    for(const requestedQty of [undefined,null,'',0,-1,'abc',true])assert.equal((await post(handler,{...request,lines:[{inventoryItemId:'I-A',requestedQty}]})).status,400);
+    for(const requestedQty of [null,'',0,7,-1,'abc',true])assert.equal((await post(handler,{...request,lines:[{inventoryItemId:'I-A',requestedQty}]})).status,400);
     const a=saved.lines.find(line=>line.itemName==='Part A'), b=saved.lines.find(line=>line.itemName==='Part B');
     const delivery={action:'deliver',requestId:saved.id,deliveryDate:'1405/06/15',fulfillments:[{lineId:a.id,inventoryItemId:'I-A',quantity:7}]};
     assert.equal((await post(handler,delivery)).status,403);
@@ -777,7 +777,7 @@ test("quantified cleanroom requests do not reserve stock; keeper delivery owns s
     assert.equal((await post(handler,delivery)).status,200);
     assert.equal(database.prepare("SELECT current_qty n FROM inventory_items WHERE id='I-A'").get().n,93);
     assert.equal(database.prepare('SELECT status FROM cleanroom_material_requests').get().status,'partially_delivered');
-    assert.equal((await post(handler,delivery)).status,400);
+    assert.equal((await post(handler,delivery)).status,409);
     assert.equal((await post(handler,{...delivery,fulfillments:[{lineId:b.id,inventoryItemId:'I-B',quantity:12}]})).status,200);
     assert.equal(database.prepare('SELECT status FROM cleanroom_material_requests').get().status,'delivered');
     assert.equal(database.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,4);
@@ -801,12 +801,11 @@ test("unquantified BOM request consumption uses BOM per-product quantity rather 
       VALUES ('ORDER','WO','PLAN','PLAN','هموکلیپس Large','B-CLIP',1,'1405/06/15',100,'Test','TEST','Test')`);
     const requestHandler=await route('cleanroom-material-requests');
     database.exec("INSERT INTO inventory_items (id,warehouse_id,item_name,unit,current_qty,lot_number) VALUES ('GLUE','W-CLEAN','چسب','عدد',30,'TEST-GLUE')");
-    const created=await post(requestHandler,{action:'create',productionOrderId:'ORDER',neededDate:'1405/06/15',lines:[{bomLineId:'L-3',requestedQty:20}]});
+    const created=await post(requestHandler,{action:'create',productionOrderId:'ORDER',neededDate:'1405/06/15',lines:[{bomLineId:'L-3'}]});
     assert.equal(created.status,200,await created.clone().text());
     const request=(await created.json()).requests[0];
     database.exec("INSERT INTO warehouses (id,code,name,warehouse_type) VALUES ('W-ASSEMBLY','WH-ASSEMBLY','Assembly','assembly')");
-    // Simulate an existing pre-change unquantified request; new UI never writes zero.
-    database.exec('UPDATE cleanroom_material_request_lines SET requested_qty=0');
+    // New requests carry zero requested quantity; the keeper records the actual delivery.
     const oldRole=user.roleTitle;user.roleTitle='سرپرست انبارها';
     try {assert.equal((await post(requestHandler,{action:'deliver',requestId:request.id,deliveryDate:'1405/06/15',fulfillments:[{lineId:request.lines[0].id,inventoryItemId:'GLUE',quantity:20}]})).status,200);} finally {user.roleTitle=oldRole;}
 
@@ -844,7 +843,7 @@ test("cleanroom action notifications recover pending work read-only and retain r
   try {
     database.exec("INSERT INTO warehouses (id,code,name,warehouse_type,keeper_user_id) VALUES ('WC','WH-CLEAN','Test','cleanroom','TEST-USER')");
     database.exec("INSERT INTO inventory_items (id,warehouse_id,item_name,unit,current_qty) VALUES ('TEST-I','WC','Test part','عدد',10)");
-    const created=await post(await route('cleanroom-material-requests'),{action:'create',neededDate:'1405/06/15',lines:[{inventoryItemId:'TEST-I',requestedQty:3}]});
+    const created=await post(await route('cleanroom-material-requests'),{action:'create',neededDate:'1405/06/15',lines:[{inventoryItemId:'TEST-I'}]});
     assert.equal(created.status,200);
     database.exec('DELETE FROM user_notifications');
     const handler=await route('notifications');

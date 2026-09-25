@@ -80,6 +80,10 @@ input:read-only, textarea:read-only { background-color: #f2f6f8; }
 input[aria-invalid="true"] { border-color: var(--red); background-color: #fff7f7; }
 .integer-field-error { color: var(--red); display: block; font-size: 12px; line-height: 1.7; }
 .table-wrap { overflow-x: auto; max-width: 100%; }
+.cleanroom-request-row { grid-template-columns: minmax(0, 1fr) auto; align-items: end; padding: 12px; border: 1px solid #d5e4eb; border-radius: 12px; background: #f8fbfc; }
+.cleanroom-request-row > label { min-width: 0; }
+.cleanroom-row-actions { border: 0; margin: 0; padding: 0; }
+@media (max-width: 760px) { .cleanroom-request-row { grid-template-columns: minmax(0, 1fr); } .cleanroom-row-actions { justify-content: flex-start; } }
 thead th { color: #35586d; background: #edf4f7; font-weight: 700; }
 tbody td { border-bottom-color: #e6edf1; }
 @media (hover: hover) and (pointer: fine) {

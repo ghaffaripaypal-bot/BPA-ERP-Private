@@ -187,11 +187,10 @@ export async function POST(request: Request) {
       const bomLines = await d1.prepare(`SELECT id, section, item_name as itemName, item_code as itemCode,
         quantity, unit FROM bom_lines WHERE bom_revision_id = ?`).bind(context?.bomRevisionId || "").all<{ id: string; section: string; itemName: string; itemCode: string; quantity: string; unit: string }>();
       const bomById = new Map(bomLines.results.map((line) => [line.id, line]));
-      const selected = [] as Array<{ source: { id: string; section: string; itemName: string; itemCode: string; quantity: string; unit: string }; requestedQty: number }>;
+      const selected = [] as Array<{ source: { id: string; section: string; itemName: string; itemCode: string; quantity: string; unit: string } }>;
       for (const line of inputLines) {
-        const requestedQty = Number(line.requestedQty);
-        if ((typeof line.requestedQty !== 'number' && typeof line.requestedQty !== 'string') || !Number.isFinite(requestedQty) || requestedQty <= 0)
-          return Response.json({error:"مقدار درخواستی هر ردیف باید عدد مثبت باشد."},{status:400});
+        if (line.requestedQty !== undefined)
+          return Response.json({error:"درخواست‌کننده تعداد وارد نمی‌کند؛ صفحه را تازه کنید و فقط اقلام را انتخاب کنید."},{status:400});
         const bomLine = bomById.get(String(line.bomLineId || ""));
         if (line.bomLineId && !bomLine) return Response.json({ error: "قطعه انتخاب‌شده متعلق به BOM این محصول یا برنامه نیست." }, { status: 400 });
         const inventoryItemId = String(line.inventoryItemId || "").trim();
@@ -202,7 +201,7 @@ export async function POST(request: Request) {
         if (!item) return Response.json({error:"قطعه باید از موجودی فعلی کلین‌روم انتخاب شود."},{status:400});
         const matchedBom = bomLine || (context ? bomLines.results.find(line=>cleanroomMatches(line,item)) : null);
         if (context && (!matchedBom || !cleanroomMatches(matchedBom,item))) return Response.json({error:"این قلم کلین‌روم در BOM محصول انتخاب‌شده وجود ندارد."},{status:400});
-        selected.push({source:matchedBom || {id:item.id,section:"موجودی کلین‌روم",itemName:item.itemName,itemCode:item.catalogCode || "",quantity:"0",unit:item.unit},requestedQty});
+        selected.push({source:matchedBom || {id:item.id,section:"موجودی کلین‌روم",itemName:item.itemName,itemCode:item.catalogCode || "",quantity:"0",unit:item.unit}});
       }
       if (!selected.length || selected.length !== inputLines.length) return Response.json({ error: "همه ردیف‌ها باید قلم معتبر داشته باشند." }, { status: 400 });
       if (new Set(selected.map(row => row.source.id)).size !== selected.length) return Response.json({ error: "قطعه تکراری را در یک ردیف ثبت کنید." }, { status: 400 });
@@ -223,7 +222,7 @@ export async function POST(request: Request) {
         statements.push(d1.prepare(`INSERT INTO cleanroom_material_request_lines (id, request_id, bom_line_id,
           section, item_name, item_code, unit, per_product_qty, requested_qty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
           .bind(lineId, id, line.source.id, line.source.section, line.source.itemName,
-            line.source.itemCode, line.source.unit || "عدد", positiveNumber(line.source.quantity), line.requestedQty));
+            line.source.itemCode, line.source.unit || "عدد", positiveNumber(line.source.quantity), 0));
 
       }
       statements.push(...notificationStatements(d1, cleanroom.keeperUserId, `cleanroom-request:${id}`, "درخواست جدید قطعات مونتاژ", `${requestNo} ${order ? `برای ${order.productName}` : "به‌صورت عمومی"} ثبت شد.`));

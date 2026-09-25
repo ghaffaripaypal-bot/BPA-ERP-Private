@@ -17,7 +17,7 @@ const lines = [
   ["P-CLIP", "ماژول چسب Large", "چسب"],
   ["P-TROCAR", "ماژول ۳", "کانولا ۱۲"],
 ].map(([productId, section, itemName], index) => ({ id: "L-" + index, bomRevisionId: "B-" + productId, section, itemName, itemCode: "", catalogItemId: "", quantity: "1", unit: "عدد", notes: "" }));
-const user = { id: "TEST", username: "test", displayName: "کاربر آزمایشی", roleTitle: "سرپرست تولید", isActive: 1, email: "", mobile: "", avatarKey: "", permissions: [{ roleTitle: "سرپرست تولید", viewId: "module", canView: 1, canRecord: 1, canEdit: 0, canApprove: 0 }] };
+const user = { id: "TEST", username: "test", displayName: "کاربر آزمایشی", roleTitle: "سرپرست تولید", isActive: 1, email: "", mobile: "", avatarKey: "", permissions: [{ roleTitle: "سرپرست تولید", viewId: "module", canView: 1, canRecord: 1, canEdit: 0, canApprove: 0 }, { roleTitle: "سرپرست تولید", viewId: "cleanroom-requests", canView: 1, canRecord: 1, canEdit: 0, canApprove: 1 }] };
 const personnel = [{ id: "PERSON-1", fullName: "اپراتور آزمایشی", personnelNo: "TEST-1", isActive: 1 }];
 personnel.push({ id: "PERSON-2", fullName: "نفر کمکی آزمایشی", personnelNo: "TEST-2", isActive: 1 });
 const shifts = [{ id: "SHIFT-1", name: "شیفت آزمایشی", code: "1", startTime: "07:00", endTime: "17:00", isActive: 1 }];
@@ -57,7 +57,8 @@ window.fetch = async (input, init) => {
   if (path === "/api/module-records") return Response.json({ records: stored().map(row => { const details = decodeModuleDetails(row.encoded); return { ...row, previousModuleReturnDetails: JSON.stringify(details.returns), wasteRows: details.waste }; }) });
   if (path === "/api/cleanroom-material-requests" && init?.method === "POST") {
     sessionStorage.setItem("cleanroom-regression-payload", String(init.body));
-    return Response.json({ ok: true });
+    const key = new Headers(init.headers).get("Idempotency-Key") || "";
+    return Response.json({ ok: true }, { headers: { "Idempotency-Key": key, "Idempotency-Status": "committed" } });
   }
   return Response.json({ error: "Unknown isolated test API" }, { status: 404 });
 };
@@ -72,17 +73,18 @@ function Harness() {
   const [readonly, setReadonly] = useState(false);
   const [tab, setTab] = useState("module");
   const [cleanroomRole, setCleanroomRole] = useState(user.roleTitle);
+  const [cleanroomUi, setCleanroomUi] = useState<"loaded" | "loading" | "error">("loaded");
   const [records, setRecords] = useState(stored().map(row => ({ ...row, previousModuleReturnDetails: JSON.stringify(decodeModuleDetails(row.encoded).returns), wasteRows: decodeModuleDetails(row.encoded).waste })));
   const [bomLines, setBomLines] = useState(lines);
   const refresh = async () => setRecords((await (await fetch("/api/module-records")).json()).records);
   return <main style={{ padding: 24 }}>
     <h2>محیط آزمایشی جدا — هیچ داده واقعی تغییر نمی‌کند</h2>
-    {tab === "cleanroom" && <nav><button onClick={() => setCleanroomRole("سرپرست تولید")}>نقش یزدان</button><button onClick={() => setCleanroomRole("کمک‌سرپرست تولید")}>نقش عزیزی</button><button onClick={() => setCleanroomRole("مسئول انبار کلین‌روم")}>نقش انبار</button></nav>}
+    {tab === "cleanroom" && <nav><button onClick={() => setCleanroomRole("سرپرست تولید")}>نقش یزدان</button><button onClick={() => setCleanroomRole("کمک‌سرپرست تولید")}>نقش عزیزی</button><button onClick={() => setCleanroomRole("مسئول انبار کلین‌روم")}>نقش انبار</button><button onClick={() => setCleanroomUi("loading")}>شبیه‌سازی بارگیری کارپوشه</button><button onClick={() => setCleanroomUi("error")}>شبیه‌سازی خطای کارپوشه</button><button onClick={() => setCleanroomUi("loaded")}>بازگشت دادهٔ کارپوشه</button></nav>}
     <nav><button onClick={() => setReadonly(value => !value)}>{readonly ? "حالت ثبت اپراتور" : "حالت مشاهده مدیر"}</button><button onClick={() => setTab("module")}>تست آمار ماژول</button><button onClick={() => setTab("cleanroom")}>تست درخواست کلین‌روم</button><button onClick={() => setTab("qc")}>تست QC</button><button onClick={() => setTab("lot")}>تست ردیابی</button><button onClick={() => setBomLines([...lines])}>شبیه‌سازی تازه‌سازی BOM</button></nav>
     {tab === "module" ? <ModuleForm {...({ currentUser: user, records: readonly && !records.length ? [{ id: "READONLY-TEST", workDate: "1405/06/20", productName: "استپلر 60P", moduleName: "ربات پوشر", operatorName: "اپراتور آزمایشی", totalCount: 123, healthyCount: 120, shift: "شیفت آزمایشی", wasteRows: [], helpers: [{personnelId:"PERSON-2",name:"نفر کمکی آزمایشی",startTime:"07:00",endTime:"08:00",actualMinutes:60}] }] : records, products, revisions, bomLines, canRecord: !readonly, onSaved: refresh } as Parameters<typeof ModuleForm>[0])} />
       : tab === "qc" ? <QcInspectionsView {...({ products, revisions, bomLines, onChanged: async () => {} } as Parameters<typeof QcInspectionsView>[0])} />
       : tab === "lot" ? <LotTraceabilityView />
-      : <CleanroomRequestsView {...({ currentUser: {...user, roleTitle: cleanroomRole}, products, revisions, bomLines, orders: [], cleanroomStock: [{id:"I-1",itemName:"چسب",unit:"عدد",lotNumber:"TEST-LOT",currentQty:20},{id:"I-2",itemName:"کارتریج Large",unit:"عدد",lotNumber:"TEST-LOT-2",currentQty:30}], requests: [request], history: [], onChanged: async () => {} } as Parameters<typeof CleanroomRequestsView>[0])} />}
+      : <CleanroomRequestsView {...({ currentUser: {...user, roleTitle: cleanroomRole}, products, revisions, bomLines, orders: [], cleanroomStock: [{id:"I-1",itemName:"چسب",unit:"عدد",lotNumber:"TEST-LOT",currentQty:20},{id:"I-2",itemName:"کارتریج Large",unit:"عدد",lotNumber:"TEST-LOT-2",currentQty:30}], requests: cleanroomUi === "loaded" ? [request] : [], history: [], loading: cleanroomUi === "loading", loadError: cleanroomUi === "error" ? "ارتباط آزمایشی قطع شد." : "", loadedAt: cleanroomUi === "loaded" ? "۱۴۰۵/۰۷/۰۳ ۱۰:۰۰" : "", onChanged: async () => {} } as Parameters<typeof CleanroomRequestsView>[0])} />}
   </main>;
 }
 createRoot(document.getElementById("root")!).render(<Harness />);
