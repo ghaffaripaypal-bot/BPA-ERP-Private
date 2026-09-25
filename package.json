@@ -1,6 +1,6 @@
 {
   "name": "site-creator-vinext-starter",
-  "version": "0.21.36",
+  "version": "0.21.37",
   "private": true,
   "packageManager": "pnpm@11.24.0",
   "engines": {
