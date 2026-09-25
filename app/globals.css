@@ -5644,14 +5644,14 @@ tbody tr:hover {
     display: inline-flex;
     flex: 0 0 auto;
     align-items: center;
-    min-height: 36px;
+    min-height: 44px;
     border: 0;
     border-radius: 10px;
-    padding: 7px 9px;
+    padding: 9px 12px;
     background: #eaf4fb;
     color: #2674a8;
     font: inherit;
-    font-size: 10px;
+    font-size: 13px;
     font-weight: 900;
   }
   .chat-room > header {
@@ -7732,7 +7732,9 @@ tbody tr:hover { background: #f1f8fb; }
 .chat-bubble.mine { background: #e2f3f5; border-color: #b9dce5; }
 .chat-bubble > div { font-size: 12px; }
 .chat-bubble time, .chat-bubble > small { font-size: 11px; }
-.chat-message-actions button { min-height: 32px; font-size: 12px; padding: 3px 7px; border-radius: 6px; }
+.chat-message-actions button { min-height: 44px; font-size: 13px; padding: 8px 12px; border-radius: 8px; background: #f2f8fb; color: #24536b; }
+.chat-message-actions button:hover { background: #dceef6; color: #123f58; box-shadow: inset 0 0 0 1px #97bed1; }
+.chat-message-actions button:focus-visible, .chat-mobile-back:focus-visible { outline: 2px solid #176f9a; outline-offset: 2px; }
 .chat-compose { border-top-color: #cfdfeb; box-shadow: 0 -5px 18px rgba(22, 56, 83, .05); }
 .qc-activity-card { border-color: #cbdce8; background: #f9fcfe; min-height: 86px; }
 .qc-activity-card.selected { border-color: #2a83ad; background: #eaf5fa; box-shadow: 0 0 0 2px rgba(42, 131, 173, .18); }

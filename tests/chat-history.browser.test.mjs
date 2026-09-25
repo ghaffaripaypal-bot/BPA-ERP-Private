@@ -97,6 +97,13 @@ test("chat reveals older messages without losing them on polls or room changes",
     await evaluate(client, `document.querySelector('.chat-compose .primary').click()`);
     await eventually(() => evaluate(client, `document.querySelectorAll('.chat-bubble').length === 126`), "new message without lost history");
     assert.equal(await evaluate(client, `document.querySelector('.chat-messages')?.textContent.includes('پیام 1 الف')`), true);
+    const messageActions = await evaluate(client, `([...document.querySelectorAll('.chat-bubble.mine .chat-message-actions button')].map(button=>({height:button.getBoundingClientRect().height,fontSize:parseFloat(getComputedStyle(button).fontSize)})))`);
+    assert.equal(messageActions.length, 2);
+    assert.equal(messageActions.every(action => action.height >= 44 && action.fontSize >= 13), true, JSON.stringify(messageActions));
+    if (width === 390) {
+      const backButton = await evaluate(client, `(() => { const button=document.querySelector('.chat-mobile-back'); return {height:button.getBoundingClientRect().height,fontSize:parseFloat(getComputedStyle(button).fontSize)}; })()`);
+      assert.equal(backButton.height >= 44 && backButton.fontSize >= 13, true, JSON.stringify(backButton));
+    }
     await evaluate(client, `(() => { const button=document.querySelector('.chat-bubble.mine .chat-message-actions button'); button.focus(); button.click(); })()`);
     await eventually(() => evaluate(client, `document.querySelector('[role="dialog"] textarea') !== null`), "chat edit dialog");
     await eventually(() => evaluate(client, `document.querySelector('[role="dialog"]')?.contains(document.activeElement)`), "chat dialog initial focus");
