@@ -110,6 +110,8 @@ tbody td { border-bottom-color: #e6edf1; }
 .chat-compose { background: #fff; border-top-color: #d9e5eb; }
 .chat-compose textarea { font-size: 15px; line-height: 1.8; }
 .chat-list > div > button.active { background: #e8f4f3; }
+.inline-check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+.inline-check:focus-within { outline: 2px solid #267e91; outline-offset: 2px; border-radius: 6px; }
 @media (min-width: 761px) {
   .content { padding-block: 28px 40px; }
   .panel { padding: 24px; }
