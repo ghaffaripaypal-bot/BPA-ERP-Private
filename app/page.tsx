@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.44"
+const APP_VERSION = "0.21.45"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -27192,10 +27192,20 @@ export default function Home() {
   }, [currentUser?.id, currentUser?.roleTitle]);
   useEffect(() => {
     if (!loggedIn || !currentUser) return;
-    const group = navItems.find((item) => item.id === view)?.group;
-    if (!group || group === "داشبورد" || group === "گفت‌وگو") return;
-    setCollapsedGroups((current) => current[group] === false ? current : { ...current, [group]: false });
-  }, [loggedIn, currentUser?.id, view, qcTab]);
+    const group = view === "cleanroom-requests" && currentUser.roleTitle.includes("انبار")
+      ? "انبار"
+      : navItems.find((item) => item.id === view)?.group;
+    if (!group) return;
+    const next = Object.fromEntries(
+      [...new Set(navItems.map((item) => item.group))].map((title) => [title, title !== group]),
+    );
+    setCollapsedGroups((current) =>
+      Object.keys(current).length === Object.keys(next).length &&
+      Object.keys(next).every((title) => current[title] === next[title])
+        ? current
+        : next,
+    );
+  }, [loggedIn, currentUser?.id, currentUser?.roleTitle, view, qcTab]);
   useEffect(() => {
     const applyUrlView = () => {
       setQcTab(qcSection(new URLSearchParams(window.location.search).get('qc')));
