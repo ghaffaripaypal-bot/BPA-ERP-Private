@@ -92,12 +92,16 @@ test("warehouse builds only the active section on desktop and mobile", async t =
 
   for (const width of [1440, 390]) {
     await client.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
-    await eventually(() => evaluate(client, `document.querySelectorAll('.warehouse-stock-table tbody tr').length === 100`), "first stock page");
+    const pageSize = width === 390 ? 20 : 100;
+    await eventually(() => evaluate(client, `document.querySelectorAll('.warehouse-stock-table tbody tr').length === ${pageSize}`), "first stock page");
     assert.equal(await evaluate(client, `document.querySelectorAll('.warehouse-workspace table').length`), 1);
     assert.equal(await evaluate(client, `document.querySelector('.warehouse-admin-grid') === null`), true);
     assert.equal(await evaluate(client, `document.querySelector('.warehouse-stock-pagination')?.textContent.includes('۵٬۰۰۰')`), true);
+    assert.equal(await evaluate(client, `document.querySelector('.warehouse-stock-pagination button')?.textContent.includes('${width === 390 ? '۲۰' : '۱۰۰'}')`), true);
+    assert.equal(await evaluate(client, `document.querySelector('.warehouse-stock-pagination button').getBoundingClientRect().height >= 44`), true);
     await evaluate(client, `document.querySelector('.warehouse-stock-pagination button').click()`);
-    await eventually(() => evaluate(client, `document.querySelectorAll('.warehouse-stock-table tbody tr').length === 200`), "second stock page");
+    await eventually(() => evaluate(client, `document.querySelectorAll('.warehouse-stock-table tbody tr').length === ${pageSize * 2}`), "second stock page");
+    if (width === 390) assert.equal(await evaluate(client, `document.querySelector('.warehouse-stock-table').getBoundingClientRect().height < 15000`), true);
     await evaluate(client, `(() => { const node=document.querySelector('.warehouse-stock-table .table-search input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(node,'قطعه آزمایشی 4999'); node.dispatchEvent(new Event('input',{bubbles:true})); })()`);
     await eventually(() => evaluate(client, `document.querySelectorAll('.warehouse-stock-table tbody tr').length === 1 && document.querySelector('.warehouse-stock-table tbody')?.textContent.includes('4999')`), "search across all stock rows");
     await evaluate(client, `document.querySelector('[data-section="history"]').click()`);

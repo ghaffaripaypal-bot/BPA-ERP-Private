@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.52"
+const APP_VERSION = "0.21.53"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -11304,8 +11304,16 @@ export function WarehouseView({
   const [importing, setImporting] = useState(false);
   const [stockQuery, setStockQuery] = useState("");
   const [stockWarehouseId, setStockWarehouseId] = useState("all");
-  const [stockVisibleCount, setStockVisibleCount] = useState(100);
-  useEffect(() => { setStockVisibleCount(100); }, [stockQuery, stockWarehouseId]);
+  const [stockPageSize, setStockPageSize] = useState(20);
+  const [stockVisibleCount, setStockVisibleCount] = useState(20);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 760px)");
+    const update = () => setStockPageSize(media.matches ? 20 : 100);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  useEffect(() => { setStockVisibleCount(stockPageSize); }, [stockQuery, stockWarehouseId, stockPageSize]);
   const [stockSort, setStockSort] = useState<
     | "warehouse"
     | "item"
@@ -13464,7 +13472,7 @@ export function WarehouseView({
         </div>
         {sortedStockItems.length > 0 && <div className="warehouse-stock-pagination">
           <span role="status">نمایش {formatNumber(displayedStockItems.length)} از {formatNumber(sortedStockItems.length)} قلم مطابق فیلتر؛ جست‌وجو در همهٔ اقلام انجام می‌شود.</span>
-          {displayedStockItems.length < sortedStockItems.length && <button type="button" className="secondary" onClick={() => setStockVisibleCount(count => count + 100)}>نمایش ۱۰۰ قلم دیگر</button>}
+          {displayedStockItems.length < sortedStockItems.length && <button type="button" className="secondary" onClick={() => setStockVisibleCount(count => count + stockPageSize)}>نمایش {formatNumber(stockPageSize)} قلم دیگر</button>}
         </div>}
       </article>}
       {activeSection === "stock" && cardex && (
