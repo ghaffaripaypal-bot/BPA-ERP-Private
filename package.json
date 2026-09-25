@@ -18,7 +18,7 @@
     "types:generate": "wrangler types --config wrangler.production.jsonc && node scripts/isolate-worker-types.mjs",
     "types:staging": "wrangler types worker-staging-configuration.d.ts --env-interface StagingEnv --config wrangler.staging.jsonc && node scripts/isolate-staging-types.mjs",
     "typecheck": "tsc --noEmit",
-    "smoke:live": "node scripts/check-live-ui-version.mjs https://kavkanabadi.site"
+    "smoke:live": "node scripts/check-live-ui-version.mjs https://kavkanabadi.site https://bpa-erp.ghaffaripaypal.workers.dev"
   },
   "dependencies": {
     "drizzle-orm": "0.45.2",

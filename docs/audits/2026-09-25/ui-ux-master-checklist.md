@@ -72,7 +72,7 @@
 3. فرم‌های عملیاتی: production، module، QC، warehouse، purchase، finance.
 4. فرم‌های مدیریتی: definitions، roles، payroll، reports، closing.
 5. برای هر ایراد: ثبت تصویر/DOM، اصلاح کد، آزمون واحد یا مرورگری، سپس بازبینی هر دو viewport.
-6. در پایان یک build، انتشار واحد و smoke test live؛ تا آن زمان هیچ اصلاحی جداگانه روی production منتشر نمی‌شود. ابزار سریع public: `pnpm run smoke:live` باید بعد از Cloudflare نسخهٔ package و قراردادهای CSS موبایل را تأیید کند.
+6. در پایان یک build، انتشار واحد و smoke test live؛ تا آن زمان هیچ اصلاحی جداگانه روی production منتشر نمی‌شود. ابزار سریع public: `pnpm run smoke:live` باید بعد از Cloudflare نسخهٔ package و قراردادهای CSS موبایل را روی دامنهٔ اصلی و worker تأیید کند.
 
 ## قانون ثبت نتیجه
 
