@@ -216,72 +216,30 @@ test("isolated production interaction correction scenarios", async (t) => {
     await eventually(() => evaluate(client, `[...document.querySelectorAll('select')].some((select) => select.value === ${JSON.stringify(orderId)})`), `${orderId} selection`);
   };
 
-  const exerciseSharedRows = async () => {
-    await evaluate(client, setValueExpression('input[type="search"]', "Operator One"));
-    await evaluate(client, setValueExpression('select[name="operatorPersonnelId"]', "PER-001"));
-    assert.equal(await evaluate(client, `document.querySelector('select[name="operatorPersonnelId"]').value`), "PER-001");
-    assert.equal(await evaluate(client, `Boolean(document.querySelector('input[name="operatorPersonnelId"]'))`), false);
-    await evaluate(client, clickTextExpression("افزودن ضایعات"));
-    assert.equal(await evaluate(client, `document.querySelectorAll('.production-waste-row').length`), 1);
-    await evaluate(client, clickTextExpression("افزودن بازرسی"));
-    await evaluate(client, clickTextExpression("افزودن بازرسی"));
-    await eventually(() => evaluate(client, `document.querySelectorAll('.production-inspection-card').length === 3`), "three inspections");
-    for (const [index, time] of ["09:00", "11:00", "14:00"].entries()) {
-      await evaluate(client, setValueExpression(`.production-inspection-card:nth-of-type(${index + 1}) input[type="time"]`, time));
-    }
-    return evaluate(client, `[...document.querySelectorAll('.production-inspection-card input[type="time"]')].map((node) => node.value).join(',')`);
+  const exerciseCurrentOutputForm = async () => {
+    const state = await evaluate(client, `(() => ({
+      productSize: Boolean(document.querySelector('input[name="productSize"]')),
+      counter: Boolean(document.querySelector('input[name="counter"]')),
+      lot: Boolean(document.querySelector('input[name="outputLotNumber"]')),
+      output: Boolean(document.querySelector('select[name="outputItemName"]:disabled')),
+      moduleNotice: document.body.innerText.includes('اپراتور و ضایعات در آمار ماژول ثبت می‌شوند'),
+    }))()`);
+    assert.deepEqual(state, { productSize: true, counter: true, lot: true, output: true, moduleNotice: true });
   };
 
   await selectOrder("order-trocar");
   console.error("BROWSER_PHASE trocar-selected");
-  assert.equal(await exerciseSharedRows(), "09:00,11:00,14:00");
-  console.error("BROWSER_PHASE trocar-rows");
-  await evaluate(client, setValueExpression("#workflow-total-count", "120"));
-  await evaluate(client, setValueExpression("#inspection-cumulative-0", "30"));
-  await evaluate(client, setValueExpression("#inspection-sample-0", "5"));
-  await evaluate(client, setValueExpression("#inspection-healthy-0", "2"));
-  await evaluate(client, setValueExpression("#inspection-rejected-0", "1"));
-  assert.equal(await evaluate(client, `document.querySelector('.production-count-check').classList.contains('bad')`), true);
-  await evaluate(client, setValueExpression("#inspection-healthy-0", "4"));
-  assert.equal(await evaluate(client, `document.querySelector('.production-count-check').classList.contains('ok')`), true);
-  assert.deepEqual(await evaluate(client, `({
-    total: document.querySelector('#workflow-total-count').value,
-    cumulative: document.querySelector('#inspection-cumulative-0').value,
-    sample: document.querySelector('#inspection-sample-0').value,
-  })`), { total: "120", cumulative: "30", sample: "5" });
-  const official = await evaluate(client, `(() => {
-    const rows = [...document.querySelectorAll('.production-criterion-row')];
-    const required = rows.map((row) => row.querySelector('input[type=number], select')).filter(Boolean);
-    return {
-      template: document.querySelector('.production-criteria-results > b')?.textContent || '',
-      rows: rows.length,
-      allRequired: required.every((node) => node.required),
-      emptyRequiredInvalid: required.every((node) => !node.checkValidity()),
-    };
-  })()`);
-  assert.deepEqual(official, {
-    template: "Official Trocar In-Process",
-    rows: 6,
-    allRequired: true,
-    emptyRequiredInvalid: true,
-  });
-  await screenshot(client, "02-trocar-official-criteria.png");
+  await exerciseCurrentOutputForm();
+  await screenshot(client, "02-trocar-output-form.png");
 
   await selectOrder("order-stapler");
   console.error("BROWSER_PHASE stapler-selected");
-  assert.equal(await exerciseSharedRows(), "09:00,11:00,14:00");
-  assert.match(await evaluate(client, `document.querySelector('.production-criteria-results')?.textContent || ''`), /Official Stapler In-Process/);
+  await exerciseCurrentOutputForm();
 
   await selectOrder("order-clips");
   console.error("BROWSER_PHASE clips-selected");
-  assert.equal(await exerciseSharedRows(), "09:00,11:00,14:00");
-  const gap = await evaluate(client, `({
-    message: document.querySelector('.production-qc-gap')?.textContent || '',
-    criterionRows: document.querySelectorAll('.production-criterion-row').length,
-  })`);
-  assert.match(gap.message, /BUSINESS-DATA-GAP \/ معیار رسمی موجود نیست/);
-  assert.equal(gap.criterionRows, 0);
-  await screenshot(client, "03-polymer-clips-business-data-gap.png");
+  await exerciseCurrentOutputForm();
+  await screenshot(client, "03-polymer-clips-output-form.png");
 
   const historical = await evaluate(client, `({
     loaded: document.body.innerText.includes('ORDER-HIST'),
@@ -296,12 +254,11 @@ test("isolated production interaction correction scenarios", async (t) => {
       verdict: "PASS",
       login: { noSixDigitHint: true, freshDashboard: true, refreshPreservedForms: true },
       families: {
-        Trocar: { personnelSelect: true, waste: true, inspections: ["09:00", "11:00", "14:00"], officialCriteria: true },
-        Stapler: { personnelSelect: true, waste: true, inspections: ["09:00", "11:00", "14:00"], officialCriteria: true },
-        "Polymer Clips": { personnelSelect: true, waste: true, inspections: ["09:00", "11:00", "14:00"], businessDataGap: true, inventedCriteria: false },
+        Trocar: { productSize: true, counter: true, outputLot: true, moduleNotice: true },
+        Stapler: { productSize: true, counter: true, outputLot: true, moduleNotice: true },
+        "Polymer Clips": { productSize: true, counter: true, outputLot: true, moduleNotice: true },
       },
-      totalIndependentFromSample: true,
-      healthyRejectedValidation: true,
+      outputFormKeepsQcAndModuleResponsibilitiesSeparate: true,
       historicalRecordWithoutChildrenLoaded: true,
       syntheticBackfillCreated: false,
     }, null, 2), "utf8");
