@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.45"
+const APP_VERSION = "0.21.46"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -3714,6 +3714,58 @@ export function Login({
   );
 }
 
+function AuditRouteDirectory({
+  allowedViews,
+  onNavigate,
+}: {
+  allowedViews: Set<View>;
+  onNavigate: (view: View, section?: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const groups = [...new Set(navItems.filter(item => allowedViews.has(item.id)).map(item => item.group))].map(group => ({
+    group,
+    routes: navItems.filter(item => item.group === group && allowedViews.has(item.id)).flatMap(item =>
+      item.id === "qc-inspections"
+        ? qcSections.map(([section, label]) => ({ id: item.id, label, section }))
+        : [{ id: item.id, label: item.id === "forms" ? "ثبت روزانه تولید و تزریق" : item.label, section: "" }],
+    ),
+  }));
+  const count = groups.reduce((total, group) => total + group.routes.length, 0);
+  const needle = normalizeSelectSearch(query);
+  const filtered = needle
+    ? groups.map(({ group, routes }) => ({
+        group,
+        routes: normalizeSelectSearch(group).includes(needle)
+          ? routes
+          : routes.filter(route => normalizeSelectSearch(route.label).includes(needle)),
+      })).filter(({ routes }) => routes.length > 0)
+    : groups;
+  return <section className="panel audit-route-panel" aria-labelledby="audit-route-title">
+    <div className="panel-head">
+      <div>
+        <p className="eyebrow">ممیز جامع سامانه</p>
+        <h2 id="audit-route-title">همهٔ فرم‌ها و مسیرهای قابل بررسی</h2>
+        <p className="form-hint">از اینجا مستقیم وارد هر بخش شوید. فرم‌های کنترل کیفیت جداگانه فهرست شده‌اند.</p>
+      </div>
+      <span className="badge blue">{formatNumber(count)} مسیر</span>
+    </div>
+    <label className="audit-route-search">جست‌وجو در همهٔ فرم‌ها و مسیرها
+      <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="مثلاً قطعات تزریقی، خرید یا انبار" />
+    </label>
+    <div className="audit-route-groups">
+      {filtered.map(({group,routes}) => <details key={group} open={Boolean(needle) || group === "کنترل کیفیت"}>
+        <summary>{group}<span>{formatNumber(routes.length)}</span></summary>
+        <div className="audit-route-links">
+          {routes.map(route => <button type="button" key={`${route.id}:${route.section}`} onClick={() => onNavigate(route.id,route.section)}>
+            {route.label}<span aria-hidden="true">←</span>
+          </button>)}
+        </div>
+      </details>)}
+    </div>
+    {needle && !filtered.length && <p role="status">فرم یا مسیری با این عبارت پیدا نشد.</p>}
+  </section>;
+}
+
 function Dashboard({
   setView,
   onNavigate,
@@ -3743,27 +3795,6 @@ function Dashboard({
   canOpenPlan: boolean;
   canOpenExecution: boolean;
 }) {
-  const [auditRouteQuery, setAuditRouteQuery] = useState("");
-  const auditGroups = auditOwner
-    ? [...new Set(navItems.filter(item => allowedViews.has(item.id)).map(item => item.group))].map(group => ({
-        group,
-        routes: navItems.filter(item => item.group === group && allowedViews.has(item.id)).flatMap(item =>
-          item.id === "qc-inspections"
-            ? qcSections.map(([section, label]) => ({ id: item.id, label, section }))
-            : [{ id: item.id, label: item.id === "forms" ? "ثبت روزانه تولید و تزریق" : item.label, section: "" }],
-        ),
-      }))
-    : [];
-  const auditRouteCount = auditGroups.reduce((count, group) => count + group.routes.length, 0);
-  const auditNeedle = normalizeSelectSearch(auditRouteQuery);
-  const filteredAuditGroups = auditNeedle
-    ? auditGroups.map(({ group, routes }) => ({
-        group,
-        routes: normalizeSelectSearch(group).includes(auditNeedle)
-          ? routes
-          : routes.filter(route => normalizeSelectSearch(route.label).includes(auditNeedle)),
-      })).filter(({ routes }) => routes.length > 0)
-    : auditGroups;
   const today = toJalaliString(new Date());
   const totals = records.reduce(
     (sum, record) => ({
@@ -3926,30 +3957,7 @@ function Dashboard({
         </div>
       </section>
 
-      {auditOwner && <section className="panel audit-route-panel" aria-labelledby="audit-route-title">
-        <div className="panel-head">
-          <div>
-            <p className="eyebrow">ممیز جامع سامانه</p>
-            <h2 id="audit-route-title">همهٔ فرم‌ها و مسیرهای قابل بررسی</h2>
-            <p className="form-hint">کارهای فوری بالا فقط اقدام‌های امروز هستند. مسیرهای هر بخش را اینجا باز کنید؛ برای QC، هر فرم جداگانه آمده است.</p>
-          </div>
-          <span className="badge blue">{formatNumber(auditRouteCount)} مسیر</span>
-        </div>
-        <label className="audit-route-search">جست‌وجو در همهٔ فرم‌ها و مسیرها
-          <input type="search" value={auditRouteQuery} onChange={event => setAuditRouteQuery(event.target.value)} placeholder="مثلاً قطعات تزریقی، خرید یا انبار" />
-        </label>
-        <div className="audit-route-groups">
-          {filteredAuditGroups.map(({group,routes}) => <details key={`${group}:${auditNeedle}`} open={Boolean(auditNeedle) || group === "کنترل کیفیت"}>
-            <summary>{group}<span>{formatNumber(routes.length)}</span></summary>
-            <div className="audit-route-links">
-              {routes.map(route => <button type="button" key={`${route.id}:${route.section}`} onClick={() => onNavigate(route.id,route.section)}>
-                {route.label}<span aria-hidden="true">←</span>
-              </button>)}
-            </div>
-          </details>)}
-        </div>
-        {auditNeedle && !filteredAuditGroups.length && <p role="status">فرم یا مسیری با این عبارت پیدا نشد.</p>}
-      </section>}
+      {auditOwner && <AuditRouteDirectory allowedViews={allowedViews} onNavigate={onNavigate} />}
 
       <section className="kpi-grid">
         <article className="kpi-card accent-card">
@@ -18233,12 +18241,7 @@ function ProfileView({
         </div>
         <span className="revision-chip">{currentUser.roleTitle}</span>
       </div>
-      {isQaOwner(currentUser) && <article className="panel audit-profile-shortcut">
-        <div><h2>دسترسی جامع سامانه</h2><p>همهٔ مسیرهای نقش ممیز در نمای کلی فهرست شده‌اند. فرم‌های کنترل کیفیت را از همین‌جا نیز مستقیم باز کنید.</p>
-          <div className="audit-profile-qc-links">{qcSections.map(([section, label]) => <button key={section} type="button" className="secondary" onClick={() => onNavigate("qc-inspections", section)}>{label}</button>)}</div>
-        </div>
-        <button type="button" className="primary" onClick={() => onNavigate("dashboard")}>دیدن همهٔ فرم‌ها و مسیرها ←</button>
-      </article>}
+      {isQaOwner(currentUser) && <AuditRouteDirectory allowedViews={userVisibleViews(currentUser)} onNavigate={onNavigate} />}
       <article className="panel profile-photo-panel">
         <div>
           <UserAvatar
