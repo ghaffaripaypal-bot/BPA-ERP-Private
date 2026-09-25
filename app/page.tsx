@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.60"
+const APP_VERSION = "0.21.61"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -2996,7 +2996,7 @@ const workflowTabs: {
   step: string;
 }[] = [
   { id: "production", label: "ثبت تولید روزانه", step: "۱" },
-  { id: "injection", label: "تزریق", step: "۲" },
+  { id: "injection", label: "ثبت تزریق روزانه", step: "۲" },
 ];
 
 function allowedWorkflowTypes(user: FactoryUser): WorkflowRecord["formType"][] {
@@ -27983,7 +27983,9 @@ export default function Home() {
     allowedForms.length > 0 && userCan(currentUser, "forms", "record");
   const allowedViews = userVisibleViews(currentUser);
   const roleFormLabel =
-    allowedForms[0] === "injection"
+    isQaOwner(currentUser)
+      ? dailyFormSection === "injection" ? "ثبت تزریق روزانه" : "ثبت تولید روزانه"
+      : allowedForms[0] === "injection"
       ? "فرم روزانه تزریق"
       : allowedForms[0] === "qc"
         ? "فرم‌های کنترل کیفیت"
