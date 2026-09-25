@@ -4311,9 +4311,11 @@ tbody tr:hover {
     transform: translateX(105%);
     transition: 0.25s ease;
     box-shadow: -20px 0 40px rgba(0, 0, 0, 0.18);
+    visibility: hidden;
   }
   .sidebar.open {
     transform: translateX(0);
+    visibility: visible;
   }
   .sidebar-backdrop {
     display: block;
@@ -4680,11 +4682,17 @@ tbody tr:hover {
     flex: 1;
     overflow: hidden;
     white-space: nowrap;
-    text-overflow: ellipsis;
+    text-overflow: clip;
     padding: 2px;
   }
   .mobile-nav a span {
     line-height: 1;
+  }
+  .mobile-nav a .mobile-nav-label {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: nowrap;
+    font-size: 10px;
   }
   .kpi-grid,
   .warehouse-kpis,
