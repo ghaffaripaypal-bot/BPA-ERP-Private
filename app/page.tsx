@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.55"
+const APP_VERSION = "0.21.56"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -3716,7 +3716,25 @@ export function Login({
   );
 }
 
-function AuditRouteDirectory({
+const auditWarehouseTabs = [
+  ["stock", "همه انبارها"], ["in", "ورود به انبار"], ["out", "خروج و تحویل"],
+  ["return", "برگشت به انبار"], ["injection", "درخواست مواد تزریق"],
+  ["history", "گردش و سوابق"], ["suggestions", "پیشنهادهای تولید و QC"],
+  ["catalog", "کالاها و لیبل‌ها"], ["define", "تعریف انبارها"],
+  ["import", "ورود اولیه Excel"], ["access", "دسترسی انبارها"],
+] as const;
+const auditFinanceTabs = [
+  ["ledger", "گردش و مانده"], ["transaction", "ثبت دریافت / پرداخت"],
+  ["expenses", "گزارش هزینه و دریافت"], ["accounts", "تعریف بانک و تنخواه"],
+  ["reconciliation", "مغایرت‌گیری"], ["categories", "دسته‌بندی‌های مالی"],
+] as const;
+const auditSection = (view: View, section?: string) => {
+  if (view === "qc-inspections") return qcSection(section);
+  const tabs = view === "warehouse" ? auditWarehouseTabs : view === "finance" ? auditFinanceTabs : null;
+  return tabs?.find(([id]) => id === section)?.[0] || tabs?.[0]?.[0] || "";
+};
+
+export function AuditRouteDirectory({
   allowedViews,
   onNavigate,
 }: {
@@ -3729,6 +3747,8 @@ function AuditRouteDirectory({
     routes: navItems.filter(item => item.group === group && allowedViews.has(item.id)).flatMap(item =>
       item.id === "qc-inspections"
         ? qcSections.map(([section, label]) => ({ id: item.id, label, section }))
+        : item.id === "warehouse" || item.id === "finance"
+          ? (item.id === "warehouse" ? auditWarehouseTabs : auditFinanceTabs).map(([section, label]) => ({ id: item.id, label, section }))
         : [{ id: item.id, label: item.id === "forms" ? "ثبت روزانه تولید و تزریق" : item.label, section: "" }],
     ),
   }));
@@ -24109,7 +24129,7 @@ function ManagementReportsView({
   );
 }
 
-export function FinanceView() {
+export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab?: string; onTabChange?: (tab: string) => void } = {}) {
   const [ledgerSearch,setLedgerSearch]=useState("");
   const [ledgerLimit,setLedgerLimit]=useState(10);
   const {openDialog,dialogNode}=useActionDialog();
@@ -24127,7 +24147,8 @@ export function FinanceView() {
   const [transactions, setTransactions] = useState<FinanceTransaction[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [loadedId, setLoadedId] = useState("");
-  const [tab, setTab] = useState("ledger");
+  const [tab, setTab] = useState(initialTab);
+  useEffect(() => { setTab(initialTab); }, [initialTab]);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
@@ -24365,7 +24386,7 @@ export function FinanceView() {
     {dialogNode}
     <div inert={deleting || undefined}>
     <div className="welcome-row compact"><div><p className="eyebrow">امور مالی</p><h1>بانک و تنخواه</h1><p className="muted">حساب‌ها، دریافت‌ها و پرداخت‌ها با مانده مستقل و سابقه تغییرات.</p></div></div>
-    <WorkspaceSubnav label="بخش مالی" items={[{id:"ledger",label:"گردش و مانده"},...(permissions.canRecord?[{id:"transaction",label:"ثبت دریافت / پرداخت"}]:[]),{id:"expenses",label:"گزارش هزینه و دریافت"},{id:"accounts",label:"تعریف بانک و تنخواه"},{id:"reconciliation",label:"مغایرت‌گیری"},{id:"categories",label:"دسته‌بندی‌های مالی"}]} active={tab} onChange={value=>{if(!saving){setTab(value);setEditingTransaction(null);}}}/>
+    <WorkspaceSubnav label="بخش مالی" items={auditFinanceTabs.filter(([id]) => id !== "transaction" || permissions.canRecord).map(([id, label]) => ({ id, label }))} active={tab} onChange={value=>{if(!saving){setTab(value);setEditingTransaction(null);onTabChange?.(value);}}}/>
     {error&&<div className="form-error" role="alert">{error} <button type="button" disabled={saving} onClick={()=>{setEditingAccount(null);setEditingTransaction(null);setRefresh(n=>n+1);}}>دریافت دوباره فهرست</button></div>}
     {message&&<div className="profile-success" role="status">{message}</div>}
     {loading&&<p role="status">در حال دریافت اطلاعات حساب…</p>}
@@ -27167,6 +27188,7 @@ export default function Home() {
   const [sessionResolved, setSessionResolved] = useState(false);
   const [view, setView] = useState<View>("dashboard");
   const [warehouseSection, setWarehouseSection] = useState("stock");
+  const [financeSection, setFinanceSection] = useState("ledger");
   const [purchaseSection, setPurchaseSection] = useState("requests");
   const [purchaseFocusId, setPurchaseFocusId] = useState("");
   const [purchaseFocusAttempt, setPurchaseFocusAttempt] = useState(0);
@@ -27257,8 +27279,11 @@ export default function Home() {
   }, [loggedIn, currentUser?.id, currentUser?.roleTitle, view, qcTab]);
   useEffect(() => {
     const applyUrlView = () => {
-      setQcTab(qcSection(new URLSearchParams(window.location.search).get('qc')));
-      const requested = new URLSearchParams(window.location.search).get(
+      const params = new URLSearchParams(window.location.search);
+      setQcTab(qcSection(params.get('qc')));
+      setWarehouseSection(auditSection("warehouse", params.get("section") || undefined));
+      setFinanceSection(auditSection("finance", params.get("finance") || undefined));
+      const requested = params.get(
         "view",
       ) as View | null;
       setPurchaseFocusId(requested === "purchase" ? new URLSearchParams(window.location.search).get("request") || "" : "");
@@ -27991,6 +28016,7 @@ export default function Home() {
       window.history.replaceState({}, "", "/");
       setView("dashboard");
       setWarehouseSection("stock");
+      setFinanceSection("ledger");
       setPurchaseSection("requests");
       setPurchaseFocusId("");
       setFocusedPurchase(null);
@@ -28002,17 +28028,22 @@ export default function Home() {
       setCurrentUser(null);
     }
   };
-  const navigateTo = async (target: View, announce = true, requestedQc?:string) => {
+  const navigateTo = async (target: View, announce = true, requestedSection?:string) => {
     const targetItem = navItems.find((item) => item.id === target);
     if (!canOpenView(target)) {
       setNavigationNotice("دسترسی لازم برای این بخش به نقش شما داده نشده است.");
       setView("dashboard");
       return false;
     }
-    if ((target !== view || (target==='qc-inspections' && qcSection(requestedQc)!==qcTab)) && !(await confirmDiscardUnsavedChanges())) return false;
-    const nextQuery=`?view=${target}${target==='qc-inspections'?`&qc=${qcSection(requestedQc)}`:''}`;
+    const sectionChanged = target === "qc-inspections" ? auditSection(target, requestedSection) !== qcTab
+      : target === "warehouse" ? auditSection(target, requestedSection) !== warehouseSection
+      : target === "finance" ? auditSection(target, requestedSection) !== financeSection : false;
+    if ((target !== view || sectionChanged) && !(await confirmDiscardUnsavedChanges())) return false;
+    const nextQuery=`?view=${target}${target==='qc-inspections'?`&qc=${auditSection(target, requestedSection)}`:target==='warehouse'&&requestedSection?`&section=${auditSection(target, requestedSection)}`:target==='finance'&&requestedSection?`&finance=${auditSection(target, requestedSection)}`:''}`;
     if (window.location.search !== nextQuery) window.history.pushState({}, "", `/${nextQuery}`);
-    if(target==='qc-inspections')setQcTab(qcSection(requestedQc));
+    if(target==='qc-inspections')setQcTab(auditSection(target, requestedSection));
+    if(target==='warehouse')setWarehouseSection(auditSection(target, requestedSection));
+    if(target==='finance')setFinanceSection(auditSection(target, requestedSection));
     if(target!=='purchase'||announce){setPurchaseFocusId("");setFocusedPurchase(null);}
     setView(target);
     setMenuOpen(false);
@@ -28073,19 +28104,7 @@ export default function Home() {
     };
     if (response.ok) setUserNotifications(data.notifications ?? []);
   };
-  const warehouseTabs = [
-    { id: "stock", label: "همه انبارها" },
-    { id: "in", label: "ورود به انبار" },
-    { id: "out", label: "خروج و تحویل" },
-    { id: "return", label: "برگشت به انبار" },
-    { id: "injection", label: "درخواست مواد تزریق" },
-    { id: "history", label: "گردش و سوابق" },
-    { id: "suggestions", label: "پیشنهادهای تولید و QC" },
-    { id: "catalog", label: "کالاها و لیبل‌ها" },
-    { id: "define", label: "تعریف انبارها" },
-    { id: "import", label: "ورود اولیه Excel" },
-    { id: "access", label: "دسترسی انبارها" },
-  ].filter(tab => tab.id === "injection" ? allowedViews.has("forms") || userCan(currentUser, "warehouse", "approve")
+  const warehouseTabs = auditWarehouseTabs.map(([id, label]) => ({ id, label })).filter(tab => tab.id === "injection" ? allowedViews.has("forms") || userCan(currentUser, "warehouse", "approve")
     : ["in", "out", "return"].includes(tab.id) ? warehousePermissions.canMove
     : tab.id === "import" ? warehousePermissions.canImport
     : tab.id === "access" ? warehousePermissions.canManage
@@ -28288,7 +28307,10 @@ export default function Home() {
           label="بخش‌های انبار"
           items={warehouseTabs}
           active={warehouseSection}
-          onChange={setWarehouseSection}
+          onChange={section => {
+            setWarehouseSection(section);
+            window.history.pushState({}, "", `/?view=warehouse&section=${section}`);
+          }}
         />
         {(warehouses.length > 0 || (!warehouseLoading && !warehouseLoadError)) && <WarehouseView
           key={warehouseSection}
@@ -28435,7 +28457,10 @@ export default function Home() {
         />
       </div>
     ),
-    finance: <FinanceView />,
+    finance: <FinanceView initialTab={financeSection} onTabChange={section => {
+      setFinanceSection(section);
+      window.history.pushState({}, "", `/?view=finance&finance=${section}`);
+    }} />,
     forms: (
       <FormsView
         plans={plans}

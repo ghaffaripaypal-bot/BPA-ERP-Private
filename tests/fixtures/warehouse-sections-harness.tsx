@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { WarehouseView } from "../../app/page";
+import { AuditRouteDirectory, WarehouseView } from "../../app/page";
 import "../../app/globals.css";
 import "../../app/release-theme.css";
 
@@ -27,6 +27,10 @@ function Harness() {
   const [section, setSection] = useState('stock');
   return <main dir="rtl" style={{ padding: 12 }}>
     <h1>آزمون محلی انبار؛ دادهٔ ساختگی</h1>
+    <AuditRouteDirectory {...({allowedViews:new Set(['dashboard','qc-inspections','warehouse','finance']),onNavigate:(view:string,subsection:string)=>{
+      document.getElementById('audit-target')!.textContent=`${view}:${subsection}`;
+    }} as Parameters<typeof AuditRouteDirectory>[0])} />
+    <output id="audit-target" />
     <nav>{sections.map(value => <button key={value} type="button" data-section={value} onClick={() => setSection(value)}>{value}</button>)}</nav>
     <div className={`warehouse-workspace warehouse-mode-${section}`}>
       <WarehouseView key={section} activeSection={section} {...({ currentUser: user, users: [user], warehouses, items, catalogItems,

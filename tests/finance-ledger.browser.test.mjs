@@ -51,6 +51,9 @@ test('finance ledger stays readable and searchable in desktop and phone widths',
   await evaluate(client,"(()=>{const select=document.querySelector('.finance-ledger-heading select');select.value='A';select.dispatchEvent(new Event('change',{bubbles:true}));})()");
   await eventually(()=>evaluate(client,"document.querySelector('.finance-ledger-heading select').value==='A' && document.querySelectorAll('.finance-ledger-table tbody tr:not(.finance-edit-row)').length===10"),'account reset to ten rows');
  }
+ await evaluate(client,"location.href='/tests/fixtures/finance-ledger.html?tab=reconciliation'");
+ await eventually(()=>evaluate(client,"document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('مغایرت‌گیری')"),'direct finance tab');
+ assert.equal(await evaluate(client,"document.body.innerText.includes('صورت‌حساب Excel')"),true);
  await evaluate(client,"location.href='/tests/fixtures/finance-ledger.html?scenario=delayed'");
  await eventually(()=>evaluate(client,"document.querySelector('.responsive-table table tbody td[data-label=\"ردیف\"]')!==null"),'late-mounted table labels');
  assert.equal(await evaluate(client,"document.querySelector('.responsive-table table').classList.contains('mobile-card-table')"),true);

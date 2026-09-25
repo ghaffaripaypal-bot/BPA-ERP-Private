@@ -21,4 +21,5 @@ function DelayedTable(){
  useEffect(()=>{const timer=window.setTimeout(()=>setReady(true),100);return()=>window.clearTimeout(timer)},[]);
  return ready?<main className="content" style={{padding:16}}><div className="responsive-table"><table><thead><tr><th>ردیف</th><th>شرح</th></tr></thead><tbody><tr><td>۱</td><td>جدول پس از ورود ساخته شد</td></tr></tbody></table></div></main>:<p role="status">در حال ورود…</p>;
 }
-createRoot(document.getElementById('root')!).render(new URLSearchParams(location.search).get('scenario')==='delayed'?<DelayedTable/>:<main className="content" style={{padding:16}}><FinanceView/></main>);
+const fixtureParams=new URLSearchParams(location.search);
+createRoot(document.getElementById('root')!).render(fixtureParams.get('scenario')==='delayed'?<DelayedTable/>:<main className="content" style={{padding:16}}><FinanceView initialTab={fixtureParams.get('tab')||'ledger'} /></main>);
