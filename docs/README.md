@@ -3,7 +3,7 @@
 - وضعیت اجرای جاری: [project-state.md](project-state.md)
 - مرجع ادامه کار و وضعیت تمام شناسه‌ها: [نقشه تعاملی](plans/release-02000/execution.html)، [داده وضعیت](plans/release-02000/execution.json) و [فلوچارت و مایندمپ متنی](plans/release-02000/execution.md)
 - ادامه D01 و نسخه آزمایشی جاری: [۰.۲۰.۲-rc.3](releases/0.20.2-rc.3/progress.md)
-- انتشار جاری سایت اصلی: [۰.۲۱.۴۳ و گذر زندهٔ مسیرها](releases/0.21.43/profile-render-and-route-audit.md). [سابقهٔ گفت‌وگو و میانبر QC در ۰.۲۱.۴۲](releases/0.21.42/chat-history-and-qa-shortcuts.md)، [چک‌لیست پوشش و موارد باز](audits/2026-09-25/ui-checklist.html) و [وضعیت نقش جامع](operations/universal-role-live-2026-09-25.md) نیز محفوظ‌اند.
+- انتشار جاری سایت اصلی: [۰.۲۱.۴۴ و حالت خالی QC](releases/0.21.44/qc-empty-state.md). [گذر مسیرها در ۰.۲۱.۴۳](releases/0.21.43/profile-render-and-route-audit.md)، [چک‌لیست پوشش و موارد باز](audits/2026-09-25/ui-checklist.html) و [وضعیت نقش جامع](operations/universal-role-live-2026-09-25.md) نیز محفوظ‌اند.
 - اصلاح کنترل‌های پیشین: [۰.۲۱.۱۸](releases/0.21.18/ui-control-refinement.md)
 - بازطراحی سراسری پیشین: [۰.۲۱.۱۷](releases/0.21.17/visual-refresh.md)
 - بستهٔ QC و ردیابی منتشرشده: [۰.۲۱.۱۶](releases/0.21.16/progress.md)
