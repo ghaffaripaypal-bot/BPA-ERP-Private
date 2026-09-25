@@ -9818,10 +9818,17 @@ export function FormsView({
   };
 
   useEffect(() => {
-    void fetch("/api/payroll", { cache: "no-store" }).then(async (response) => {
-      const data = (await response.json()) as { shifts?: WorkShift[] };
-      if (response.ok) setShifts(data.shifts || []);
-    });
+    void fetch("/api/payroll", { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const data = (await response.json().catch(() => ({}))) as {
+          shifts?: WorkShift[];
+        };
+        setShifts(data.shifts || []);
+      })
+      .catch(() => {
+        // A transient payroll read must not surface an unhandled rejection in forms.
+      });
   }, []);
 
   useEffect(() => {
