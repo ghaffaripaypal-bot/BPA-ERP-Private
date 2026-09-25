@@ -19,7 +19,17 @@ Push-Location -LiteralPath $projectRoot
 
 try {
   $releaseCommit = (git rev-parse HEAD).Trim()
-  if ($LASTEXITCODE -ne 0 -or $releaseCommit -ne $ExpectedCommit) { throw "Wrong checkout. Expected commit $ExpectedCommit." }
+  if ($LASTEXITCODE -ne 0) { throw "Cannot read the current git commit." }
+  $expectedCommitResolved = $ExpectedCommit.Trim()
+  if ($expectedCommitResolved -in @('HEAD', 'head', 'CURRENT', 'current', '.')) {
+    $expectedCommitResolved = $releaseCommit
+  } else {
+    $resolvedCandidate = (git rev-parse $expectedCommitResolved 2>$null).Trim()
+    if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($resolvedCandidate)) {
+      $expectedCommitResolved = $resolvedCandidate
+    }
+  }
+  if ($releaseCommit -ne $expectedCommitResolved) { throw "Wrong checkout. Expected commit $ExpectedCommit ($expectedCommitResolved)." }
   git diff --quiet HEAD
   if ($LASTEXITCODE -ne 0) { throw "Tracked files have uncommitted changes. Deployment stopped." }
   $releaseVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
