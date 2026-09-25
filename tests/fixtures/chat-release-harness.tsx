@@ -8,7 +8,10 @@ const me = {id:'SELF',username:'fixture',displayName:'کاربر آزمایشی'
 const users = [me,{...me,id:'A',displayName:'همکار الف'},{...me,id:'B',displayName:'همکار ب'}];
 const conversations = ['A','B'].map(id=>({id,type:'direct',title:'',description:'',currentRole:'member',unreadCount:1,members:[{userId:'SELF',displayName:me.displayName},{userId:id,displayName:id==='A'?'همکار الف':'همکار ب'}]}));
 type Message = {id:string;conversationId:string;senderUserId:string;senderName:string;body:string;attachmentData:string;createdAt:string};
-const messages: Record<string,Message[]> = Object.fromEntries(conversations.map(c=>[c.id,[{id:`MESSAGE-${c.id}`,conversationId:c.id,senderUserId:c.id,senderName:c.members[1].displayName,attachmentData:'',body:`پیام مخصوص ${c.id==='A'?'الف':'ب'}`,createdAt:'2026-09-11 06:00:00'}]]));
+const messages: Record<string,Message[]> = {
+  A: Array.from({length:125},(_,index)=>({id:`M${String(index+1).padStart(3,'0')}`,conversationId:'A',senderUserId:'A',senderName:'همکار الف',attachmentData:'',body:`پیام ${index+1} الف`,createdAt:'2026-09-11 06:00:00'})),
+  B: [{id:'MESSAGE-B',conversationId:'B',senderUserId:'B',senderName:'همکار ب',attachmentData:'',body:'پیام مخصوص ب',createdAt:'2026-09-11 06:00:00'}],
+};
 let report = (_event: string) => {};
 // Isolated browser fixture: all requests terminate here, never at a production API.
 window.fetch = async (input, options) => {
@@ -19,15 +22,20 @@ window.fetch = async (input, options) => {
     if(payload.action==='mark-read') { report(`خوانده‌شدن: ${payload.conversationId}`); return Response.json({ok:true}); }
     if(payload.action==='send') {
       report(`ارسال به ${payload.conversationId}: ${payload.body}`);
-      messages[payload.conversationId].push({id:crypto.randomUUID(),conversationId:payload.conversationId,senderUserId:me.id,senderName:me.displayName,attachmentData:'',body:payload.body,createdAt:'2026-09-11 06:01:00'});
-      return Response.json({messages:messages[payload.conversationId],conversations});
+      messages[payload.conversationId].push({id:`S${String(messages[payload.conversationId].length+1).padStart(3,'0')}`,conversationId:payload.conversationId,senderUserId:me.id,senderName:me.displayName,attachmentData:'',body:payload.body,createdAt:'2026-09-11 06:01:00'});
+      return Response.json({messages:messages[payload.conversationId].slice(-50),conversations});
     }
     return Response.json({error:'Unsupported fixture action'},{status:400});
   }
   const id=url.searchParams.get('conversationId');
   if(!id) return Response.json({conversations,users});
   if(id==='A') await new Promise(resolve=>setTimeout(resolve,1500));
-  return Response.json({messages:messages[id]||[]});
+  const beforeAt=url.searchParams.get('beforeAt');
+  const beforeId=url.searchParams.get('beforeId');
+  const sorted=[...(messages[id]||[])].sort((a,b)=>a.createdAt===b.createdAt?b.id.localeCompare(a.id):b.createdAt.localeCompare(a.createdAt));
+  const matching=beforeAt&&beforeId?sorted.filter(message=>message.createdAt<beforeAt||(message.createdAt===beforeAt&&message.id<beforeId)):sorted;
+  const page=matching.slice(0,50);
+  return Response.json({messages:page.reverse(),nextCursor:matching.length>50?{createdAt:page[0].createdAt,id:page[0].id}:null});
 };
 function Harness() {
   const [events,setEvents]=useState<string[]>([]);

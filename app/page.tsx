@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.41"
+const APP_VERSION = "0.21.42"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -18072,7 +18072,7 @@ function ProfileView({
 }: {
   currentUser: FactoryUser;
   onChanged: (user: FactoryUser) => void;
-  onNavigate: (view: View) => void;
+  onNavigate: (view: View, qcSection?: string) => void;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   const [username, setUsername] = useState(currentUser.username);
@@ -18226,7 +18226,9 @@ function ProfileView({
         <span className="revision-chip">{currentUser.roleTitle}</span>
       </div>
       {isQaOwner(currentUser) && <article className="panel audit-profile-shortcut">
-        <div><h2>دسترسی جامع سامانه</h2><p>همهٔ مسیرهای نقش ممیز، از جمله هشت فرم کنترل کیفیت، در نمای کلی فهرست شده‌اند. برای پیدا کردن فرم، نام آن را جست‌وجو کنید.</p></div>
+        <div><h2>دسترسی جامع سامانه</h2><p>همهٔ مسیرهای نقش ممیز در نمای کلی فهرست شده‌اند. فرم‌های کنترل کیفیت را از همین‌جا نیز مستقیم باز کنید.</p>
+          <div className="audit-profile-qc-links">{qcSections.map(([section, label]) => <button key={section} type="button" className="secondary" onClick={() => onNavigate("qc-inspections", section)}>{label}</button>)}</div>
+        </div>
         <button type="button" className="primary" onClick={() => onNavigate("dashboard")}>دیدن همهٔ فرم‌ها و مسیرها ←</button>
       </article>}
       <article className="panel profile-photo-panel">
@@ -28451,7 +28453,7 @@ export default function Home() {
     ),
     backup: <BackupRestoreView currentUser={currentUser} />,
     profile: (
-      <ProfileView currentUser={currentUser} onChanged={setCurrentUser} onNavigate={navigateTo} />
+      <ProfileView currentUser={currentUser} onChanged={setCurrentUser} onNavigate={(target, section) => { void navigateTo(target, true, section); }} />
     ),
   }[activeView];
   return (

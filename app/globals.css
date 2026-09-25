@@ -460,6 +460,9 @@ textarea:focus {
 .audit-profile-shortcut h2 { margin: 0 0 6px; font-size: 18px; }
 .audit-profile-shortcut p { margin: 0; color: var(--muted); }
 .audit-profile-shortcut button { min-height: 44px; flex: 0 0 auto; }
+.audit-profile-shortcut > div { min-width: 0; }
+.audit-profile-qc-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.audit-profile-qc-links button { min-height: 44px; }
 .audit-route-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .audit-route-groups details { min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: #fbfdff; }
 .audit-route-groups summary { cursor: pointer; padding: 12px 14px; font-weight: 750; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -5433,6 +5436,8 @@ tbody tr:hover {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   background: #f6f9f7;
 }
 .chat-room > header {
@@ -5460,10 +5465,14 @@ tbody tr:hover {
 .chat-messages {
   padding: 18px;
   overflow: auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 11px;
 }
+.chat-history-more { align-self: stretch; display: grid; justify-items: center; gap: 8px; }
+.chat-history-more button { min-height: 44px; max-width: 100%; }
+.chat-history-more [role="alert"] { color: #a62b37; text-align: center; }
 .chat-bubble {
   align-self: flex-start;
   max-width: min(76%, 620px);

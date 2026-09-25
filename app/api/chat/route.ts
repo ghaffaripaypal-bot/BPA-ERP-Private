@@ -93,14 +93,24 @@ export async function GET(request: Request) {
     await requireRolePermission(user, "chat", "view");
     const d1 = await ensureSchema();
     await d1.prepare("UPDATE factory_users SET last_seen_at = CURRENT_TIMESTAMP WHERE id = ?").bind(user.id).run();
-    const conversationId = new URL(request.url).searchParams.get("conversationId") || "";
+    const query = new URL(request.url).searchParams;
+    const conversationId = query.get("conversationId") || "";
     if (!conversationId) return Response.json(await listData(d1, user.id));
     const member = await membership(d1, conversationId, user.id);
     if (!member) return Response.json({ error: "به این گفت‌وگو دسترسی ندارید." }, { status: 403 });
+    const beforeAt = query.get("beforeAt") || "";
+    const beforeId = query.get("beforeId") || "";
+    if (Boolean(beforeAt) !== Boolean(beforeId) || beforeAt.length > 50 || beforeId.length > 100)
+      return Response.json({ error: "درخواست پیام‌های قدیمی معتبر نیست." }, { status: 400 });
+    const cursorFilter = beforeAt ? "AND (created_at < ? OR (created_at = ? AND id < ?))" : "";
     const messages = await d1.prepare(`SELECT id, conversation_id as conversationId, sender_user_id as senderUserId,
       sender_name as senderName, body, attachment_name as attachmentName, attachment_type as attachmentType, attachment_data as attachmentData, edited_at as editedAt, deleted_at as deletedAt, created_at as createdAt
-      FROM conversation_messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 200`).bind(conversationId).all();
-    return Response.json({ messages: messages.results.reverse(), conversation: member });
+      FROM conversation_messages WHERE conversation_id = ? ${cursorFilter} ORDER BY created_at DESC, id DESC LIMIT 51`)
+      .bind(...(beforeAt ? [conversationId, beforeAt, beforeAt, beforeId] : [conversationId])).all<Record<string, unknown>>();
+    const page = messages.results.slice(0, 50);
+    const oldest = page.at(-1);
+    return Response.json({ messages: page.reverse(), conversation: member,
+      nextCursor: messages.results.length > 50 && oldest ? { createdAt: String(oldest.createdAt), id: String(oldest.id) } : null });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     const status = message === "AUTH_REQUIRED" ? 401 : message === "ROLE_PERMISSION_DENIED" ? 403 : 500;
@@ -207,7 +217,7 @@ export async function POST(request: Request) {
     }
     const messages = await d1.prepare(`SELECT id, conversation_id as conversationId, sender_user_id as senderUserId,
       sender_name as senderName, body, attachment_name as attachmentName, attachment_type as attachmentType, attachment_data as attachmentData, edited_at as editedAt, deleted_at as deletedAt, created_at as createdAt
-      FROM conversation_messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 200`).bind(conversationId).all();
+      FROM conversation_messages WHERE conversation_id = ? ORDER BY created_at DESC, id DESC LIMIT 50`).bind(conversationId).all();
     await d1.prepare("UPDATE conversation_members SET last_read_at = CURRENT_TIMESTAMP WHERE conversation_id = ? AND user_id = ?").bind(conversationId, user.id).run();
     return Response.json({ messages: messages.results.reverse(), ...(await listData(d1, user.id)) });
   } catch (error) {
