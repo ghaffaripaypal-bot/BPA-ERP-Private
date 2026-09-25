@@ -624,9 +624,16 @@ textarea:focus {
 .sidebar-brand {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   padding: 2px 6px 27px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+}
+.sidebar-brand .brand-mark {
+  flex: 0 0 48px;
+  width: 48px;
+}
+.sidebar-brand > div:nth-child(2) {
+  min-width: 0;
 }
 .sidebar-brand b {
   display: block;
@@ -640,10 +647,11 @@ textarea:focus {
 }
 .sidebar-collapse-toggle {
   margin-right: auto;
-  width: 28px;
-  height: 28px;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
   border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 8px;
+  border-radius: 10px;
   background: rgba(255, 255, 255, 0.08);
   color: #fff;
   font: 900 23px/1 sans-serif;
@@ -652,7 +660,12 @@ textarea:focus {
   place-items: center;
 }
 .sidebar-collapse-toggle:hover {
-  background: rgba(255, 255, 255, 0.16);
+  background: #2c6585;
+  border-color: #9ed2e7;
+}
+.sidebar-collapse-toggle:focus-visible {
+  outline: 3px solid #f0c454;
+  outline-offset: 2px;
 }
 .sidebar nav {
   align-content: start;
@@ -6549,10 +6562,10 @@ tbody tr:hover {
   }
 
   .sidebar-collapse-toggle {
-    width: 40px;
-    height: 40px;
-    min-width: 40px;
-    min-height: 40px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
   }
   .sidebar nav button,
   .sidebar nav a {
