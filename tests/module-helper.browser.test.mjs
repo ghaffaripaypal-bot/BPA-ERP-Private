@@ -225,8 +225,10 @@ test("module helper controls add, remove, select and submit on desktop and mobil
     await eventually(() => evaluate(client, `document.querySelector('#module-total-count')?.value === '10'`), "draft restored");
     await evaluate(client, clickTextExpression("حذف پیش‌نویس"));
     await eventually(() => evaluate(client, `document.querySelector('.action-dialog [type="submit"]')?.textContent.includes('حذف پیش‌نویس')`), "draft deletion confirmation");
+    assert.equal(await evaluate(client, `document.querySelector('.module-layout').inert`), true, "module form must be inert behind confirmation");
     await evaluate(client, `document.querySelector('.action-dialog [type="submit"]').click()`);
     await eventually(() => evaluate(client, `!document.querySelector('.module-draft-actions')`), "draft actions removed");
+    assert.equal(await evaluate(client, `document.querySelector('.module-layout').inert`), false, "module form must resume after confirmation");
     assert.equal(await evaluate(client, `localStorage.getItem('bpa-module-draft-TEST')`), null);
     await evaluate(client, clickTextExpression("ثبت نهایی فرم"));
     await eventually(() => evaluate(client, `JSON.parse(sessionStorage.getItem('module-regression-records')||'[]').some(row=>row.helpers?.length===1)`), "helper submitted with production");

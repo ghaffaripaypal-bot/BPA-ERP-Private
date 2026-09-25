@@ -2,6 +2,18 @@
 export function containDialogFocus(dialog) {
   if (!dialog) return () => {};
   const previous = document.activeElement;
+  const background = [];
+  // A modal is nested in the page tree, so inert only its siblings at each
+  // ancestor level. The dialog and its ancestors must stay interactive.
+  for (let node = dialog; node?.parentElement; node = node.parentElement) {
+    for (const sibling of node.parentElement.children) {
+      if (sibling !== node && !sibling.inert) {
+        sibling.inert = true;
+        background.push(sibling);
+      }
+    }
+    if (node.parentElement === document.body) break;
+  }
   const focusable = () => [...dialog.querySelectorAll('button, input, select, textarea, a[href], [tabindex]')]
     .filter(el => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length);
   const focusFirst = () => (focusable()[0] || dialog).focus();
@@ -19,6 +31,7 @@ export function containDialogFocus(dialog) {
   return () => {
     document.removeEventListener('keydown', keydown, true);
     document.removeEventListener('focusin', focusin, true);
+    for (const sibling of background) sibling.inert = false;
     if (previous?.isConnected && typeof previous.focus === 'function') previous.focus();
   };
 }

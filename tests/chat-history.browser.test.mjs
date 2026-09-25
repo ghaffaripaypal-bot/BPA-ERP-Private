@@ -45,6 +45,10 @@ async function evaluate(client, expression) {
   if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || "Browser evaluation failed");
   return result.result.value;
 }
+async function pressKey(client, key, modifiers = 0) {
+  await client.send("Input.dispatchKeyEvent", { type: "keyDown", key, code: key, windowsVirtualKeyCode: key === "Tab" ? 9 : 27, modifiers });
+  await client.send("Input.dispatchKeyEvent", { type: "keyUp", key, code: key, windowsVirtualKeyCode: key === "Tab" ? 9 : 27, modifiers });
+}
 
 test("chat reveals older messages without losing them on polls or room changes", async t => {
   let chrome, client, profileDirectory;
@@ -93,6 +97,18 @@ test("chat reveals older messages without losing them on polls or room changes",
     await evaluate(client, `document.querySelector('.chat-compose .primary').click()`);
     await eventually(() => evaluate(client, `document.querySelectorAll('.chat-bubble').length === 126`), "new message without lost history");
     assert.equal(await evaluate(client, `document.querySelector('.chat-messages')?.textContent.includes('پیام 1 الف')`), true);
+    await evaluate(client, `(() => { const button=document.querySelector('.chat-bubble.mine .chat-message-actions button'); button.focus(); button.click(); })()`);
+    await eventually(() => evaluate(client, `document.querySelector('[role="dialog"] textarea') !== null`), "chat edit dialog");
+    await eventually(() => evaluate(client, `document.querySelector('[role="dialog"]')?.contains(document.activeElement)`), "chat dialog initial focus");
+    assert.equal(await evaluate(client, `document.querySelector('.chat-layout').inert`), true, "chat background must be inert while dialog is open");
+    await pressKey(client, "Tab", 8);
+    assert.equal(await evaluate(client, `document.querySelector('[role="dialog"]').contains(document.activeElement)`), true, "Shift+Tab escaped chat dialog");
+    await pressKey(client, "Tab");
+    assert.equal(await evaluate(client, `document.querySelector('[role="dialog"]').contains(document.activeElement)`), true, "Tab escaped chat dialog");
+    await pressKey(client, "Escape");
+    await eventually(() => evaluate(client, `document.querySelector('[role="dialog"]') === null`), "chat dialog close");
+    assert.equal(await evaluate(client, `document.querySelector('.chat-layout').inert`), false, "chat background must resume after dialog close");
+    assert.equal(await evaluate(client, `document.activeElement?.textContent === 'ویرایش'`), true, "chat dialog did not restore trigger focus");
     await evaluate(client, `document.querySelectorAll('.chat-list button')[1].click()`);
     await eventually(() => evaluate(client, `document.querySelectorAll('.chat-bubble').length === 1 && document.querySelector('.chat-messages')?.textContent.includes('پیام مخصوص ب')`), "other room");
     assert.equal(await evaluate(client, `document.querySelector('.chat-messages')?.textContent.includes('پیام 1 الف')`), false);
