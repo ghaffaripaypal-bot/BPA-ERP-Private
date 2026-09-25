@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.59"
+const APP_VERSION = "0.21.60"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -3734,10 +3734,15 @@ const auditPayrollTabs = [
   ["absences", "ثبت غیبت"], ["summary", "گزارش پرسنل و مبنای مرخصی"],
   ["advances", "مساعده"], ["personnel", "فهرست پرسنل"],
 ] as const;
+const auditDailyFormTabs = [
+  ["production", "ثبت تولید روزانه"],
+  ["injection", "ثبت تزریق روزانه"],
+] as const;
 type PayrollTab = (typeof auditPayrollTabs)[number][0];
+type DailyFormTab = (typeof auditDailyFormTabs)[number][0];
 const auditSection = (view: View, section?: string) => {
   if (view === "qc-inspections") return qcSection(section);
-  const tabs = view === "warehouse" ? auditWarehouseTabs : view === "finance" ? auditFinanceTabs : view === "payroll" ? auditPayrollTabs : null;
+  const tabs = view === "warehouse" ? auditWarehouseTabs : view === "finance" ? auditFinanceTabs : view === "payroll" ? auditPayrollTabs : view === "forms" ? auditDailyFormTabs : null;
   return tabs?.find(([id]) => id === section)?.[0] || tabs?.[0]?.[0] || "";
 };
 
@@ -3754,9 +3759,9 @@ export function AuditRouteDirectory({
     routes: navItems.filter(item => item.group === group && allowedViews.has(item.id)).flatMap(item =>
       item.id === "qc-inspections"
         ? qcSections.map(([section, label]) => ({ id: item.id, label, section }))
-        : item.id === "warehouse" || item.id === "finance" || item.id === "payroll"
-          ? (item.id === "warehouse" ? auditWarehouseTabs : item.id === "finance" ? auditFinanceTabs : auditPayrollTabs).map(([section, label]) => ({ id: item.id, label, section }))
-        : [{ id: item.id, label: item.id === "forms" ? "ثبت روزانه تولید و تزریق" : item.label, section: "" }],
+        : item.id === "warehouse" || item.id === "finance" || item.id === "payroll" || item.id === "forms"
+          ? (item.id === "warehouse" ? auditWarehouseTabs : item.id === "finance" ? auditFinanceTabs : item.id === "payroll" ? auditPayrollTabs : auditDailyFormTabs).map(([section, label]) => ({ id: item.id, label, section }))
+        : [{ id: item.id, label: item.label, section: "" }],
     ),
   }));
   const count = groups.reduce((total, group) => total + group.routes.length, 0);
@@ -9490,6 +9495,8 @@ function InjectionMaterialRequestsPanel({
 }
 
 export function FormsView({
+  initialFormType = "production",
+  onFormTypeChange,
   plans,
   productionOrders,
   currentUser,
@@ -9502,6 +9509,8 @@ export function FormsView({
   warehouses,
   onChanged,
 }: {
+  initialFormType?: DailyFormTab;
+  onFormTypeChange?: (formType: DailyFormTab) => void;
   plans: ProductionPlanRecord[];
   productionOrders: ProductionOrder[];
   cleanroomRequests: CleanroomMaterialRequest[];
@@ -9519,7 +9528,7 @@ export function FormsView({
   const { openDialog, dialogNode } = useActionDialog();
   const allowedFormTypes = allowedWorkflowTypes(currentUser);
   const roleDefault: WorkflowRecord["formType"] =
-    allowedFormTypes[0] || "production";
+    allowedFormTypes.includes(initialFormType) ? initialFormType : allowedFormTypes[0] || "production";
   const [formType, setFormType] =
     useState<WorkflowRecord["formType"]>(roleDefault);
   const [selectedPlanId, setSelectedPlanId] = useState(
@@ -9798,6 +9807,10 @@ export function FormsView({
   }, [allowedFormTypes, formType]);
 
   useEffect(() => {
+    if (allowedFormTypes.includes(initialFormType)) setFormType(initialFormType);
+  }, [initialFormType, currentUser.id]);
+
+  useEffect(() => {
     setTotal(0);
     setAccepted(0);
     setRepaired(0);
@@ -10047,7 +10060,10 @@ export function FormsView({
             <Fragment key={tab.id}>
               <button
                 className={formType === tab.id ? "active" : ""}
-                onClick={() => setFormType(tab.id)}
+                onClick={() => {
+                  setFormType(tab.id);
+                  if (tab.id === "production" || tab.id === "injection") onFormTypeChange?.(tab.id);
+                }}
               >
                 <b>{tab.step}</b>
                 <span>{tab.label}</span>
@@ -27213,6 +27229,7 @@ export default function Home() {
   const [warehouseSection, setWarehouseSection] = useState("stock");
   const [financeSection, setFinanceSection] = useState("ledger");
   const [payrollSection, setPayrollSection] = useState<PayrollTab>("reconciliation");
+  const [dailyFormSection, setDailyFormSection] = useState<DailyFormTab>("production");
   const [purchaseSection, setPurchaseSection] = useState("requests");
   const [purchaseFocusId, setPurchaseFocusId] = useState("");
   const [purchaseFocusAttempt, setPurchaseFocusAttempt] = useState(0);
@@ -27308,6 +27325,7 @@ export default function Home() {
       setWarehouseSection(auditSection("warehouse", params.get("section") || undefined));
       setFinanceSection(auditSection("finance", params.get("finance") || undefined));
       setPayrollSection(auditSection("payroll", params.get("payroll") || undefined) as PayrollTab);
+      setDailyFormSection(auditSection("forms", params.get("form") || undefined) as DailyFormTab);
       const requested = params.get(
         "view",
       ) as View | null;
@@ -28043,6 +28061,7 @@ export default function Home() {
       setWarehouseSection("stock");
       setFinanceSection("ledger");
       setPayrollSection("reconciliation");
+      setDailyFormSection("production");
       setPurchaseSection("requests");
       setPurchaseFocusId("");
       setFocusedPurchase(null);
@@ -28064,14 +28083,16 @@ export default function Home() {
     const sectionChanged = target === "qc-inspections" ? auditSection(target, requestedSection) !== qcTab
       : target === "warehouse" ? auditSection(target, requestedSection) !== warehouseSection
       : target === "finance" ? auditSection(target, requestedSection) !== financeSection
-      : target === "payroll" ? auditSection(target, requestedSection) !== payrollSection : false;
+      : target === "payroll" ? auditSection(target, requestedSection) !== payrollSection
+      : target === "forms" ? auditSection(target, requestedSection) !== dailyFormSection : false;
     if ((target !== view || sectionChanged) && !(await confirmDiscardUnsavedChanges())) return false;
-    const nextQuery=`?view=${target}${target==='qc-inspections'?`&qc=${auditSection(target, requestedSection)}`:target==='warehouse'&&requestedSection?`&section=${auditSection(target, requestedSection)}`:target==='finance'&&requestedSection?`&finance=${auditSection(target, requestedSection)}`:target==='payroll'&&requestedSection?`&payroll=${auditSection(target, requestedSection)}`:''}`;
+    const nextQuery=`?view=${target}${target==='qc-inspections'?`&qc=${auditSection(target, requestedSection)}`:target==='warehouse'&&requestedSection?`&section=${auditSection(target, requestedSection)}`:target==='finance'&&requestedSection?`&finance=${auditSection(target, requestedSection)}`:target==='payroll'&&requestedSection?`&payroll=${auditSection(target, requestedSection)}`:target==='forms'&&requestedSection?`&form=${auditSection(target, requestedSection)}`:''}`;
     if (window.location.search !== nextQuery) window.history.pushState({}, "", `/${nextQuery}`);
     if(target==='qc-inspections')setQcTab(auditSection(target, requestedSection));
     if(target==='warehouse')setWarehouseSection(auditSection(target, requestedSection));
     if(target==='finance')setFinanceSection(auditSection(target, requestedSection));
     if(target==='payroll')setPayrollSection(auditSection(target, requestedSection) as PayrollTab);
+    if(target==='forms')setDailyFormSection(auditSection(target, requestedSection) as DailyFormTab);
     if(target!=='purchase'||announce){setPurchaseFocusId("");setFocusedPurchase(null);}
     setView(target);
     setMenuOpen(false);
@@ -28491,6 +28512,11 @@ export default function Home() {
     }} />,
     forms: (
       <FormsView
+        initialFormType={dailyFormSection}
+        onFormTypeChange={section => {
+          setDailyFormSection(section);
+          window.history.pushState({}, "", `/?view=forms&form=${section}`);
+        }}
         plans={plans}
         productionOrders={productionOrders}
         cleanroomRequests={cleanroomRequests}
