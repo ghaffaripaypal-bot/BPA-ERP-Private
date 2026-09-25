@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.38"
+const APP_VERSION = "0.21.39"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -543,7 +543,10 @@ function useUnsavedFormChanges() {
       }),
   );
 
-  const syncDirtyState = () => setHasUnsavedFormChanges(dirtyForms.current.size > 0);
+  const syncDirtyState = () => {
+    for (const form of dirtyForms.current) if (!form.isConnected) dirtyForms.current.delete(form);
+    setHasUnsavedFormChanges(dirtyForms.current.size > 0);
+  };
 
   useEffect(() => {
     const formFor = (event: Event) => {
@@ -571,7 +574,21 @@ function useUnsavedFormChanges() {
         syncDirtyState();
       });
     };
+    const markSaved = (event: Event) => {
+      const form = event.target;
+      if (!(form instanceof HTMLFormElement) || !isTrackedForm(form)) return;
+      baselines.current.set(form, snapshot(form));
+      dirtyForms.current.delete(form);
+      syncDirtyState();
+    };
+    const markUnsaved = (event: Event) => {
+      const form = event.target;
+      if (!(form instanceof HTMLFormElement) || !isTrackedForm(form)) return;
+      dirtyForms.current.add(form);
+      syncDirtyState();
+    };
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      for (const form of dirtyForms.current) if (!form.isConnected) dirtyForms.current.delete(form);
       if (!dirtyForms.current.size) return;
       event.preventDefault();
       event.returnValue = "";
@@ -584,6 +601,8 @@ function useUnsavedFormChanges() {
     document.addEventListener("input", updateDirtyState, true);
     document.addEventListener("change", updateDirtyState, true);
     document.addEventListener("reset", resetForm, true);
+    document.addEventListener("bpa:form-saved", markSaved, true);
+    document.addEventListener("bpa:form-unsaved", markUnsaved, true);
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown, true);
@@ -592,6 +611,8 @@ function useUnsavedFormChanges() {
       document.removeEventListener("input", updateDirtyState, true);
       document.removeEventListener("change", updateDirtyState, true);
       document.removeEventListener("reset", resetForm, true);
+      document.removeEventListener("bpa:form-saved", markSaved, true);
+      document.removeEventListener("bpa:form-unsaved", markUnsaved, true);
       window.removeEventListener("beforeunload", onBeforeUnload);
     };
   }, []);
@@ -4409,7 +4430,24 @@ export function ModuleForm({
     );
     setDraftAvailable(true);
     } catch { setError("ذخیره پیش‌نویس روی این دستگاه ممکن نشد؛ فرم را نبندید."); return; }
+    form.dispatchEvent(new Event("bpa:form-saved", { bubbles: true }));
     setDraftNotice("پیش‌نویس روی همین دستگاه ذخیره شد؛ هنوز به سوابق تولید اضافه نشده است.");
+  };
+
+  const deleteDraft = async () => {
+    const confirmed = await openDialog({
+      title: "حذف پیش‌نویس این دستگاه",
+      description: "نسخهٔ ذخیره‌شدهٔ این فرم حذف می‌شود. اطلاعاتی که اکنون در فرم باز است تا زمان خروج باقی می‌ماند و هنوز ثبت تولید نیست.",
+      confirmLabel: "حذف پیش‌نویس",
+      tone: "danger",
+    });
+    if (!confirmed) return;
+    try {
+      localStorage.removeItem(`bpa-module-draft-${currentUser.id}`);
+      setDraftAvailable(false);
+      draftForm.current?.dispatchEvent(new Event("bpa:form-unsaved", { bubbles: true }));
+      setDraftNotice("پیش‌نویس ذخیره‌شده حذف شد؛ اطلاعات فرم باز را پیش از خروج ثبت یا دوباره ذخیره کنید.");
+    } catch { setError("حذف پیش‌نویس روی این دستگاه ممکن نشد؛ دوباره تلاش کنید."); }
   };
 
   const restoreDraft = () => {
@@ -4435,6 +4473,7 @@ export function ModuleForm({
           Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(field, String(value ?? ""));
           field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new Event("change", { bubbles: true }));
         }
+        draftForm.current?.dispatchEvent(new Event("bpa:form-saved", { bubbles: true }));
       });
       setDraftRevision(value => value + 1);
       setDraftNotice("پیش‌نویس بازیابی شد؛ پرسنل، شیفت و موجودی را پیش از ثبت بررسی کنید.");
@@ -4616,7 +4655,7 @@ export function ModuleForm({
             await onSaved();
           }} />
           {draftNotice && <div className="notice" role="status">{draftNotice}</div>}
-          {draftAvailable && <div className="notice"><span>پیش‌نویس ذخیره‌شده دارید.</span> <button type="button" className="secondary" onClick={restoreDraft}>بازیابی پیش‌نویس</button></div>}
+          {draftAvailable && <div className="notice module-draft-actions"><span>پیش‌نویس ذخیره‌شده دارید.</span> <button type="button" className="secondary" onClick={restoreDraft}>بازیابی پیش‌نویس</button> <button type="button" className="secondary red-text" onClick={() => void deleteDraft()}>حذف پیش‌نویس</button></div>}
           {personnelLoading && <p role="status">در حال دریافت پرسنل و شیفت‌ها…</p>}
           <div className="form-section-head">
             <span>۱</span>

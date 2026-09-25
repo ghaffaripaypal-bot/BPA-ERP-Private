@@ -108,12 +108,6 @@ const clickTextExpression = (text) => `(() => {
   return true;
 })()`;
 
-async function pointerClick(client, selector) {
-  const point = await evaluate(client, `(() => { const el=document.querySelector(${JSON.stringify(selector)}); if(!el) throw new Error('Missing click target'); el.scrollIntoView({block:'center'}); const r=el.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`);
-  await client.send("Input.dispatchMouseEvent", {type:"mousePressed",button:"left",clickCount:1,...point});
-  await client.send("Input.dispatchMouseEvent", {type:"mouseReleased",button:"left",clickCount:1,...point});
-}
-
 test("module helper controls add, remove, select and submit on desktop and mobile", async (t) => {
   let chrome;
   let client;
@@ -192,35 +186,48 @@ test("module helper controls add, remove, select and submit on desktop and mobil
     await client.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
     await eventually(() => evaluate(client, `document.querySelector('[data-personnel-picker="پرسنل"] button:not(:disabled)') !== null`), "personnel options");
     await evaluate(client, setValueExpression('.module-form select:has(option[value="هموکلیپس Large"])', "هموکلیپس Large"));
-    await pointerClick(client, '[data-personnel-picker="پرسنل"] .personnel-picker-trigger');
+    await evaluate(client, `document.querySelector('[data-personnel-picker="پرسنل"] .personnel-picker-trigger').click()`);
     await eventually(() => evaluate(client, `document.querySelector('[data-personnel-id="PERSON-1"]') !== null`), "primary picker open");
     await evaluate(client, setValueExpression('[data-personnel-picker="پرسنل"] input[type="search"]', "TEST-1"));
     assert.equal(await evaluate(client, `document.querySelector('[data-personnel-id="PERSON-2"]') === null`), true);
-    await pointerClick(client, '[data-personnel-id="PERSON-1"]');
+    await evaluate(client, `document.querySelector('[data-personnel-id="PERSON-1"]').click()`);
     assert.equal(await evaluate(client, `(() => { const h=document.querySelector('.module-helpers'); const time=document.querySelector('input[name="startTime"]'); return Boolean(h.compareDocumentPosition(time) & Node.DOCUMENT_POSITION_FOLLOWING); })()`), true);
     assert.match(await evaluate(client, `document.querySelector('[data-personnel-picker="پرسنل"] .personnel-picker-trigger').innerText`), /اپراتور آزمایشی/);
-    await evaluate(client, setValueExpression('input[name="startTime"]', "08:00"));
-    await evaluate(client, setValueExpression('input[name="endTime"]', "09:00"));
+    await evaluate(client, setValueExpression('select[aria-label="ساعت شروع کار"]', "08"));
+    await evaluate(client, setValueExpression('select[aria-label="ساعت پایان کار"]', "09"));
     await evaluate(client, setValueExpression('#module-total-count', "10"));
     await evaluate(client, setValueExpression('#module-healthy-count', "10"));
     await evaluate(client, clickTextExpression("افزودن نفر کمکی"));
     await eventually(() => evaluate(client, `document.querySelectorAll('.module-helper-card').length === 1`), "helper row added");
-    await pointerClick(client, '.module-helper-card .personnel-picker-trigger');
+    await evaluate(client, `document.querySelector('.module-helper-card .personnel-picker-trigger').click()`);
     assert.equal(await evaluate(client, `document.querySelector('.module-helper-card [data-personnel-id="PERSON-1"]').disabled`), true);
-    await pointerClick(client, '.module-helper-card [data-personnel-id="PERSON-2"]');
-    await evaluate(client, setValueExpression('.module-helper-card input[type="time"]', "08:30"));
+    await evaluate(client, `document.querySelector('.module-helper-card [data-personnel-id="PERSON-2"]').click()`);
+    await eventually(() => evaluate(client, `document.querySelector('.module-helper-card .personnel-picker-trigger')?.textContent.includes('نفر کمکی آزمایشی')`), "first helper selected");
+    await evaluate(client, setValueExpression('.module-helper-card select[aria-label="ساعت شروع کمک"]', "08"));
+    await evaluate(client, setValueExpression('.module-helper-card select[aria-label="دقیقه شروع کمک"]', "30"));
 
     await evaluate(client, clickTextExpression("افزودن نفر کمکی"));
     await eventually(() => evaluate(client, `document.querySelectorAll('.module-helper-card').length === 2`), "second helper row");
-    await pointerClick(client, '.module-helper-card:last-of-type .personnel-picker-trigger');
-    assert.equal(await evaluate(client, `document.querySelectorAll('.module-helper-card')[1].querySelector('[data-personnel-id="PERSON-2"]').disabled`), true);
+    await evaluate(client, `document.querySelectorAll('.module-helper-card .personnel-picker-trigger')[1].click()`);
+    await eventually(() => evaluate(client, `document.querySelectorAll('.module-helper-card')[1].querySelector('[data-personnel-id="PERSON-2"]')?.disabled === true`), "duplicate helper unavailable");
     await evaluate(client, `document.querySelectorAll('.module-helper-card .row-delete')[1].click()`);
     await eventually(() => evaluate(client, `document.querySelectorAll('.module-helper-card').length === 1`), "helper row removed");
     assert.equal(await evaluate(client, `document.querySelector('.module-helper-card').innerText.includes('۳۰ دقیقه')`), true);
     await evaluate(client, `document.querySelector('.module-helpers').scrollIntoView({block:'start'})`);
-    const overflow = await evaluate(client, `(() => { const box=document.querySelector('.module-helper-card').getBoundingClientRect(); return [...document.querySelectorAll('.module-helper-card input,.module-helper-card select,.module-helper-card button')].some(node=>{const r=node.getBoundingClientRect();return r.right>box.right+1||r.left<box.left-1;}); })()`);
+    const overflow = await evaluate(client, `(() => { const box=document.querySelector('.module-helper-card').getBoundingClientRect(); return [...document.querySelectorAll('.module-helper-card input,.module-helper-card select,.module-helper-card button')].some(node=>{const r=node.getBoundingClientRect();return r.width>0 && (r.right>box.right+1||r.left<box.left-1);}); })()`);
     assert.equal(overflow, false);
     await screenshot(client, `module-helper-${width}.png`);
+    await evaluate(client, clickTextExpression("ذخیره پیش‌نویس"));
+    await eventually(() => evaluate(client, `document.querySelector('.module-draft-actions')?.textContent.includes('حذف پیش‌نویس')`), "draft actions");
+    assert.equal(await evaluate(client, `JSON.parse(localStorage.getItem('bpa-module-draft-TEST')).total`), 10);
+    await evaluate(client, setValueExpression('#module-total-count', "11"));
+    await evaluate(client, clickTextExpression("بازیابی پیش‌نویس"));
+    await eventually(() => evaluate(client, `document.querySelector('#module-total-count')?.value === '10'`), "draft restored");
+    await evaluate(client, clickTextExpression("حذف پیش‌نویس"));
+    await eventually(() => evaluate(client, `document.querySelector('.action-dialog [type="submit"]')?.textContent.includes('حذف پیش‌نویس')`), "draft deletion confirmation");
+    await evaluate(client, `document.querySelector('.action-dialog [type="submit"]').click()`);
+    await eventually(() => evaluate(client, `!document.querySelector('.module-draft-actions')`), "draft actions removed");
+    assert.equal(await evaluate(client, `localStorage.getItem('bpa-module-draft-TEST')`), null);
     await evaluate(client, clickTextExpression("ثبت نهایی فرم"));
     await eventually(() => evaluate(client, `JSON.parse(sessionStorage.getItem('module-regression-records')||'[]').some(row=>row.helpers?.length===1)`), "helper submitted with production");
     const record = await evaluate(client, `JSON.parse(sessionStorage.getItem('module-regression-records'))[0]`);

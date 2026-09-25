@@ -1382,6 +1382,12 @@ textarea:focus {
 .notice b {
   color: var(--green);
 }
+.module-draft-actions {
+  flex-wrap: wrap;
+}
+.module-draft-actions button {
+  min-height: 44px;
+}
 .pulse {
   width: 8px;
   height: 8px;
