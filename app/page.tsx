@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.63"
+const APP_VERSION = "0.21.64"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -18572,6 +18572,9 @@ function InjectionWeeklyView({
   onTabChange,
   loading,
   loadError,
+  recordsLoading,
+  recordsError,
+  canViewRecords,
 }: {
   currentUser: FactoryUser;
   notices: InjectionWeeklyPlan[];
@@ -18581,6 +18584,9 @@ function InjectionWeeklyView({
   onTabChange: (tab: InjectionTab) => void;
   loading: boolean;
   loadError: string;
+  recordsLoading: boolean;
+  recordsError: string;
+  canViewRecords: boolean;
 }) {
   const { active: activeDefinitions } = useMasterDefinitions();
   const injectionTab = initialTab;
@@ -18837,6 +18843,9 @@ function InjectionWeeklyView({
       />
       {loadError && <div className="form-error" role="alert">{loadError}<button type="button" onClick={() => void onChanged()}>تلاش دوباره</button></div>}
       {loading && <p role="status">در حال دریافت همهٔ برنامه‌های تزریق…</p>}
+      {injectionTab === "report" && recordsLoading && <p role="status">در حال دریافت سوابق فرم‌های تزریق…</p>}
+      {injectionTab === "report" && recordsError && <div className="form-error" role="alert">{recordsError}</div>}
+      {injectionTab === "report" && !canViewRecords && <div className="notice" role="status">برای دیدن آمار فرم‌های روزانهٔ تزریق، مجوز مشاهدهٔ فرم‌های روزانه لازم است.</div>}
       {canAnnounce && injectionTab === "schedule" && (
         <form
           key={editing?.id || "new-injection-plan"}
@@ -27901,7 +27910,10 @@ export default function Home() {
           refreshSterileDispatches(),
         ]);
       }
-      if (view === "injection-plan") void refreshInjectionWeeklyPlans();
+      if (view === "injection-plan") {
+        void refreshInjectionWeeklyPlans();
+        if (injectionSection === "report" && userVisibleViews(currentUser).has("forms")) void refreshWorkflowRecords();
+      }
       if (
         userVisibleViews(currentUser).has("admin") &&
         ["admin", "warehouse", "payroll"].includes(view)
@@ -27923,6 +27935,7 @@ export default function Home() {
     refreshUsers,
     refreshWarehouseTransfers,
     refreshWorkflowRecords,
+    injectionSection,
     view,
   ]);
 
@@ -28395,6 +28408,9 @@ export default function Home() {
         }}
         loading={injectionPlansLoading}
         loadError={injectionPlansError}
+        recordsLoading={workflowRecordsLoading}
+        recordsError={workflowRecordsError}
+        canViewRecords={userVisibleViews(currentUser).has("forms")}
       />
     ),
     "qc-inspections": (
