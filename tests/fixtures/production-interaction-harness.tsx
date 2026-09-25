@@ -225,6 +225,7 @@ function Harness() {
           email: "",
           mobile: "",
           isActive: 1,
+          permissions: [{ roleTitle: "سرپرست تولید", viewId: "forms", canView: 1, canRecord: 1, canEdit: 1, canApprove: 0 }],
         } as FormsViewProps["currentUser"]}
         records={[historicalRecord]}
         products={products as FormsViewProps["products"]}
