@@ -84,6 +84,8 @@ thead th { color: #35586d; background: #edf4f7; font-weight: 700; }
 tbody td { border-bottom-color: #e6edf1; }
 @media (hover: hover) and (pointer: fine) {
   .sidebar nav button:hover { background-color: rgb(255 255 255 / 9%); }
+  .sidebar nav .nav-group-toggle:hover { background: #34768e !important; color: #fff; box-shadow: inset -3px 0 #f8d58c, 0 3px 10px rgb(0 0 0 / 16%); }
+  .sidebar nav .active-group > .nav-group-toggle:hover { color: #f8d58c; }
   .sidebar nav .nav-section-items > a:hover:not(.active) { color: #fff; background: rgb(116 190 211 / 25%); border-color: rgb(190 235 245 / 42%); box-shadow: inset -3px 0 #f8d58c; }
   .sidebar nav .nav-section-items > a:hover:not(.active) > span { color: #fff; background: rgb(255 255 255 / 16%); }
   .purchase-attachment-link:hover { background: #dceff3; border-color: #277b91; }
