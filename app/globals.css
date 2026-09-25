@@ -7704,7 +7704,7 @@ button:disabled, [aria-disabled="true"] { opacity: .55; cursor: not-allowed; box
   transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
 }
 .workspace-subnav { border-color: var(--line); border-radius: 13px; box-shadow: var(--surface-shadow); }
-.workspace-subnav button { min-height: 42px; border: 1px solid transparent; background: #eef4f8; color: #365a72; border-radius: 9px; font-size: 13px; padding: 9px 15px; }
+.workspace-subnav button { min-height: 44px; border: 1px solid transparent; background: #eef4f8; color: #365a72; border-radius: 9px; font-size: 13px; padding: 9px 15px; }
 .workspace-subnav button.active { background: #155b82; border-color: #155b82; color: #fff; box-shadow: 0 4px 12px rgba(21, 91, 130, .18); }
 .section-tabs button.active, .report-workspace-tabs button.active, .workflow-tabs > button.active {
   background: #e8f3f8;

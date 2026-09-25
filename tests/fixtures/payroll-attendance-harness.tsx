@@ -17,4 +17,5 @@ window.fetch=async(input,init)=>{
   if(path==='/api/payroll')return Response.json({personnel:[],shifts:[],payrollEntries:[],attendance,leaves:[],advances:[],importBatches:[],permissions:{canManage:true,canRecord:true,canEditPersonnel:true}});
   throw Error(`Unexpected fixture request: ${path}`);
 };
-createRoot(document.getElementById('root')!).render(<main className="content" style={{padding:16}}><PayrollView initialTab="attendance"/></main>);
+const initialTab=(new URLSearchParams(location.search).get('tab')||'attendance') as Parameters<typeof PayrollView>[0]['initialTab'];
+createRoot(document.getElementById('root')!).render(<main className="content" style={{padding:16}}><PayrollView initialTab={initialTab} onTabChange={tab=>history.replaceState({},'',`?tab=${tab}`)}/></main>);

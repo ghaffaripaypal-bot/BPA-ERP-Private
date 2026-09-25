@@ -32,6 +32,7 @@ test('attendance renders small pages and searches all received rows in desktop a
   assert.equal(await evaluate(client,"document.body.innerText.includes('۱٬۵۱۹ رکورد دریافت‌شده')"),true);
   assert.equal(await evaluate(client,"document.documentElement.scrollWidth<=innerWidth"),true);
   assert.equal(await evaluate(client,"document.documentElement.scrollHeight<50000"),true);
+  assert.equal(await evaluate(client,"[...document.querySelectorAll('.payroll-page [role=tab]')].every(tab=>tab.getBoundingClientRect().height>=44)"),true);
   assert.equal(await evaluate(client,"document.querySelector('.warehouse-stock-pagination button').getBoundingClientRect().height>=44"),true);
   await evaluate(client,"document.querySelector('.warehouse-stock-pagination button').click()");
   await eventually(()=>evaluate(client,`document.querySelectorAll('.payroll-page .responsive-table tbody tr').length===${pageSize*2}`),'second page');
@@ -40,4 +41,10 @@ test('attendance renders small pages and searches all received rows in desktop a
   await evaluate(client,"(()=>{const input=document.querySelector('input[type=search]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'');input.dispatchEvent(new Event('input',{bubbles:true}));})()");
   await eventually(()=>evaluate(client,`document.querySelectorAll('.payroll-page .responsive-table tbody tr').length===${pageSize}`),'search reset');
  }
+ await evaluate(client,"location.href='/tests/fixtures/payroll-attendance.html?tab=leaves'");
+ await eventually(()=>evaluate(client,"document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('مرخصی')"),'direct leave tab');
+ await evaluate(client,"[...document.querySelectorAll('[role=tab]')].find(tab=>tab.textContent.includes('ثبت غیبت')).click()");
+ await eventually(()=>evaluate(client,"location.search==='?tab=absences' && document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('ثبت غیبت')"),'tab URL update');
+ await evaluate(client,'location.reload()');
+ await eventually(()=>evaluate(client,"document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('ثبت غیبت')"),'tab restored after reload');
 });

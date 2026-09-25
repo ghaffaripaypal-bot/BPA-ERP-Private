@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.57"
+const APP_VERSION = "0.21.58"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -3728,9 +3728,16 @@ const auditFinanceTabs = [
   ["expenses", "گزارش هزینه و دریافت"], ["accounts", "تعریف بانک و تنخواه"],
   ["reconciliation", "مغایرت‌گیری"], ["categories", "دسته‌بندی‌های مالی"],
 ] as const;
+const auditPayrollTabs = [
+  ["reconciliation", "ورود و مغایرت‌گیری"], ["payroll", "محاسبات دوره"],
+  ["attendance", "حضور و غیاب"], ["leaves", "مرخصی"],
+  ["absences", "ثبت غیبت"], ["summary", "گزارش پرسنل و مبنای مرخصی"],
+  ["advances", "مساعده"], ["personnel", "فهرست پرسنل"],
+] as const;
+type PayrollTab = (typeof auditPayrollTabs)[number][0];
 const auditSection = (view: View, section?: string) => {
   if (view === "qc-inspections") return qcSection(section);
-  const tabs = view === "warehouse" ? auditWarehouseTabs : view === "finance" ? auditFinanceTabs : null;
+  const tabs = view === "warehouse" ? auditWarehouseTabs : view === "finance" ? auditFinanceTabs : view === "payroll" ? auditPayrollTabs : null;
   return tabs?.find(([id]) => id === section)?.[0] || tabs?.[0]?.[0] || "";
 };
 
@@ -3747,8 +3754,8 @@ export function AuditRouteDirectory({
     routes: navItems.filter(item => item.group === group && allowedViews.has(item.id)).flatMap(item =>
       item.id === "qc-inspections"
         ? qcSections.map(([section, label]) => ({ id: item.id, label, section }))
-        : item.id === "warehouse" || item.id === "finance"
-          ? (item.id === "warehouse" ? auditWarehouseTabs : auditFinanceTabs).map(([section, label]) => ({ id: item.id, label, section }))
+        : item.id === "warehouse" || item.id === "finance" || item.id === "payroll"
+          ? (item.id === "warehouse" ? auditWarehouseTabs : item.id === "finance" ? auditFinanceTabs : auditPayrollTabs).map(([section, label]) => ({ id: item.id, label, section }))
         : [{ id: item.id, label: item.id === "forms" ? "ثبت روزانه تولید و تزریق" : item.label, section: "" }],
     ),
   }));
@@ -24576,8 +24583,10 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
 
 export function PayrollView({
   initialTab = "reconciliation",
+  onTabChange,
 }: {
-  initialTab?: "payroll" | "reconciliation" | "attendance" | "personnel" | "leaves" | "absences" | "summary" | "advances" | "shifts";
+  initialTab?: PayrollTab | "shifts";
+  onTabChange?: (tab: PayrollTab) => void;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   useEffect(() => {
@@ -24593,6 +24602,7 @@ export function PayrollView({
     [activeDefinitions],
   );
   const [tab, setTab] = useState(initialTab);
+  useEffect(() => { setTab(initialTab); }, [initialTab]);
   const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
   const [shifts, setShifts] = useState<WorkShift[]>([]);
   const [entries, setEntries] = useState<PayrollEntry[]>([]);
@@ -25027,16 +25037,7 @@ export function PayrollView({
   const tabs =
     initialTab === "shifts"
       ? [{ id: "shifts", label: "تعریف شیفت" }]
-      : [
-          { id: "reconciliation", label: "ورود و مغایرت‌گیری" },
-          { id: "payroll", label: "محاسبات دوره" },
-          { id: "attendance", label: "حضور و غیاب" },
-          { id: "leaves", label: "مرخصی" },
-          { id: "absences", label: "ثبت غیبت" },
-          { id: "summary", label: "گزارش پرسنل و مبنای مرخصی" },
-          { id: "advances", label: "مساعده" },
-          { id: "personnel", label: "فهرست پرسنل" },
-        ];
+      : auditPayrollTabs.map(([id, label]) => ({ id, label }));
   const normalizeWorkbookText = (value: unknown) =>
     String(value ?? "")
       .trim()
@@ -25422,7 +25423,7 @@ export function PayrollView({
         label="بخش‌های حقوق"
         items={tabs}
         active={tab}
-        onChange={(id) => { if (tabs.some((item) => item.id === id)) setTab(id as typeof tab); }}
+        onChange={(id) => { if (tabs.some((item) => item.id === id)) { setTab(id as typeof tab); if (id !== "shifts") onTabChange?.(id as PayrollTab); } }}
       />
       {(error || message) && (
         <div className={error ? "form-error" : "profile-success"}>
@@ -27212,6 +27213,7 @@ export default function Home() {
   const [view, setView] = useState<View>("dashboard");
   const [warehouseSection, setWarehouseSection] = useState("stock");
   const [financeSection, setFinanceSection] = useState("ledger");
+  const [payrollSection, setPayrollSection] = useState<PayrollTab>("reconciliation");
   const [purchaseSection, setPurchaseSection] = useState("requests");
   const [purchaseFocusId, setPurchaseFocusId] = useState("");
   const [purchaseFocusAttempt, setPurchaseFocusAttempt] = useState(0);
@@ -27306,6 +27308,7 @@ export default function Home() {
       setQcTab(qcSection(params.get('qc')));
       setWarehouseSection(auditSection("warehouse", params.get("section") || undefined));
       setFinanceSection(auditSection("finance", params.get("finance") || undefined));
+      setPayrollSection(auditSection("payroll", params.get("payroll") || undefined) as PayrollTab);
       const requested = params.get(
         "view",
       ) as View | null;
@@ -28040,6 +28043,7 @@ export default function Home() {
       setView("dashboard");
       setWarehouseSection("stock");
       setFinanceSection("ledger");
+      setPayrollSection("reconciliation");
       setPurchaseSection("requests");
       setPurchaseFocusId("");
       setFocusedPurchase(null);
@@ -28060,13 +28064,15 @@ export default function Home() {
     }
     const sectionChanged = target === "qc-inspections" ? auditSection(target, requestedSection) !== qcTab
       : target === "warehouse" ? auditSection(target, requestedSection) !== warehouseSection
-      : target === "finance" ? auditSection(target, requestedSection) !== financeSection : false;
+      : target === "finance" ? auditSection(target, requestedSection) !== financeSection
+      : target === "payroll" ? auditSection(target, requestedSection) !== payrollSection : false;
     if ((target !== view || sectionChanged) && !(await confirmDiscardUnsavedChanges())) return false;
-    const nextQuery=`?view=${target}${target==='qc-inspections'?`&qc=${auditSection(target, requestedSection)}`:target==='warehouse'&&requestedSection?`&section=${auditSection(target, requestedSection)}`:target==='finance'&&requestedSection?`&finance=${auditSection(target, requestedSection)}`:''}`;
+    const nextQuery=`?view=${target}${target==='qc-inspections'?`&qc=${auditSection(target, requestedSection)}`:target==='warehouse'&&requestedSection?`&section=${auditSection(target, requestedSection)}`:target==='finance'&&requestedSection?`&finance=${auditSection(target, requestedSection)}`:target==='payroll'&&requestedSection?`&payroll=${auditSection(target, requestedSection)}`:''}`;
     if (window.location.search !== nextQuery) window.history.pushState({}, "", `/${nextQuery}`);
     if(target==='qc-inspections')setQcTab(auditSection(target, requestedSection));
     if(target==='warehouse')setWarehouseSection(auditSection(target, requestedSection));
     if(target==='finance')setFinanceSection(auditSection(target, requestedSection));
+    if(target==='payroll')setPayrollSection(auditSection(target, requestedSection) as PayrollTab);
     if(target!=='purchase'||announce){setPurchaseFocusId("");setFocusedPurchase(null);}
     setView(target);
     setMenuOpen(false);
@@ -28556,7 +28562,10 @@ export default function Home() {
         onNavigate={navigateTo}
       />
     ),
-    payroll: <PayrollView />,
+    payroll: <PayrollView initialTab={payrollSection} onTabChange={section => {
+      setPayrollSection(section);
+      window.history.pushState({}, "", `/?view=payroll&payroll=${section}`);
+    }} />,
     "shift-definitions": <PayrollView initialTab="shifts" />,
     admin: (
       <UserAdminView
