@@ -135,6 +135,27 @@ test('transfer scope applies before row limit and is preserved in mutation respo
   const response=await post(api,{action:'create',sourceWarehouseId:'TEST-RAW',targetWarehouseId:'TEST-DST',itemId:'TEST-STOCK',quantity:1,movementDate:'1405/06/20'});
   const result=await response.json();assert.equal(response.status,200,JSON.stringify(result));assert.equal(result.transfers.length,2);assert.ok(result.transfers.every(row=>row.sourceWarehouseId==='TEST-RAW'));
 });
+test('transfer history pages all authorized rows before cursor filtering and rejects invalid cursors',async()=>{
+  setup();stock();const api=await route('warehouse-transfers');await api.GET(new Request('http://localhost/api/test'));
+  db.exec("INSERT INTO warehouses(id,code,name,warehouse_type) VALUES('OTHER','OTHER','غیرمجاز','raw');UPDATE warehouses SET keeper_user_id='RELEASE-TEST' WHERE id='TEST-RAW'");
+  const insert=db.prepare(`INSERT INTO warehouse_transfers(id,transfer_no,source_warehouse_id,target_warehouse_id,item_id,item_name,unit,quantity,requested_by_user_id,requested_by_name,requested_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`);
+  for(let i=0;i<205;i++)insert.run(`OTHER-${String(i).padStart(3,'0')}`,`OTHER-${i}`,'OTHER','OTHER','OTHER','غیرمجاز','عدد',1,'OTHER','OTHER','1405/07/03');
+  for(let i=0;i<240;i++)insert.run(`VISIBLE-${String(i).padStart(3,'0')}`,`VISIBLE-${i}`,'TEST-RAW','TEST-DST','TEST-STOCK','آزمایشی','کیلوگرم',1,user.id,user.displayName,i<210?'1405/06/20':'1405/06/19');
+  globalThis.__releaseTest.manager=false;user.roleTitle='انباردار';globalThis.__releaseTest.denied.add('qc-inspections:view');
+  const all=[];let cursor=null;
+  do {
+    const params=new URLSearchParams({pageSize:'100'});if(cursor)params.set('cursor',cursor);
+    const response=await api.GET(new Request(`http://localhost/api/warehouse-transfers?${params}`));
+    assert.equal(response.status,200,await response.clone().text());
+    const page=await response.json();all.push(...page.transfers);cursor=page.nextCursor;
+  }while(cursor);
+  assert.equal(all.length,240);assert.equal(new Set(all.map(row=>row.id)).size,240);
+  assert.ok(all.every(row=>row.sourceWarehouseId==='TEST-RAW'));
+  assert.equal(all.at(-1).id,'VISIBLE-210');
+  assert.equal((await api.GET(new Request('http://localhost/api/warehouse-transfers?cursor=bad'))).status,400);
+  globalThis.__releaseTest.denied.add('transfer:view');
+  assert.equal((await api.GET(new Request('http://localhost/api/warehouse-transfers'))).status,403);
+});
 test('count approval racing with another approval creates a single adjustment', async () => {
   const api = await countFixture(); const payload = { action:'approve',countId:'COUNT-TEST',comment:'مغایرت آزمایشی' };
   beforeBatch = async () => assert.equal((await post(api,payload)).status,201);

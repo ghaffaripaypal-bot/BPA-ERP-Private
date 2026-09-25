@@ -59,12 +59,38 @@ async function visibleTransfers(d1: D1Database, user: AuthUser) {
   return result.results;
 }
 
+async function pagedVisibleTransfers(d1: D1Database, user: AuthUser, cursor: [string,string] | null, pageSize: number) {
+  const allowed = `SELECT w.id FROM warehouses w LEFT JOIN warehouse_user_access a ON a.warehouse_id = w.id AND a.user_id = ? WHERE w.keeper_user_id = ? OR a.can_view = 1`;
+  // Keep the entire access expression grouped before adding the cursor predicate.
+  const scope = `(? = 1 OR t.source_warehouse_id IN (${allowed}) OR t.target_warehouse_id IN (${allowed}))`;
+  const values: (string | number)[] = [Number(isManager(user) || await hasRolePermission(user,"qc-inspections","view")),user.id,user.id,user.id,user.id];
+  const cursorFilter = cursor ? " AND (t.requested_at < ? OR (t.requested_at = ? AND t.id < ?))" : "";
+  if (cursor) values.push(cursor[0],cursor[0],cursor[1]);
+  const result = await d1.prepare(`${transferFields} WHERE ${scope}${cursorFilter} ORDER BY t.requested_at DESC, t.id DESC LIMIT ?`)
+    .bind(...values,pageSize+1).all<{id:string;requestedAt:string}>();
+  const transfers = result.results.slice(0,pageSize);
+  const last = transfers.at(-1);
+  return {transfers,nextCursor:result.results.length > pageSize && last ? JSON.stringify([last.requestedAt,last.id]) : null};
+}
+
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     if (!await hasRolePermission(user, "transfer", "view")) return Response.json({ error: "مجوز مشاهده انتقال انبار برای نقش شما فعال نیست." }, { status: 403 });
+    const url = new URL(request.url);
+    const cursorText = url.searchParams.get("cursor");
+    let cursor: [string,string] | null = null;
+    if (cursorText) {
+      try {
+        const parsed: unknown = JSON.parse(cursorText);
+        if (Array.isArray(parsed) && parsed.length === 2 && parsed.every(value => typeof value === "string" && value.length > 0 && value.length <= 100)) cursor = parsed as [string,string];
+      } catch { /* Return a validation error below. */ }
+      if (!cursor) return Response.json({error:"نشانی صفحهٔ حواله‌ها نامعتبر است."},{status:400});
+    }
+    const requestedSize = Number(url.searchParams.get("pageSize") || 100);
+    const pageSize = Number.isInteger(requestedSize) ? Math.max(20,Math.min(requestedSize,200)) : 100;
     const d1 = await ensureSchema();
-    return Response.json({ transfers: await visibleTransfers(d1, user), permissions: await transferCapabilities(d1, user) });
+    return Response.json({...await pagedVisibleTransfers(d1,user,cursor,pageSize), permissions: await transferCapabilities(d1, user) });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json({ error: "دریافت حواله های انتقال انجام نشد." }, { status: 500 });

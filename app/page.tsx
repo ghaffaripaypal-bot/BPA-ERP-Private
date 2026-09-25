@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.65"
+const APP_VERSION = "0.21.66"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -15861,6 +15861,9 @@ export function TransfersView({
   permissions,
   releases,
   onChanged,
+  loading,
+  loadError,
+  onRetry,
 }: {
   currentUser: FactoryUser;
   warehouses: Warehouse[];
@@ -15869,12 +15872,32 @@ export function TransfersView({
   permissions: TransferPermissions;
   releases: QualityRelease[];
   onChanged: () => Promise<void>;
+  loading?: boolean;
+  loadError?: string;
+  onRetry?: () => Promise<void>;
 }) {
   const [sourceWarehouseId, setSourceWarehouseId] = useState("");
   const [targetWarehouseId, setTargetWarehouseId] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [qcComments, setQcComments] = useState<Record<string, string>>({});
+  const [transferQuery, setTransferQuery] = useState("");
+  const [transferPageSize, setTransferPageSize] = useState(20);
+  const [transferVisibleCount, setTransferVisibleCount] = useState(20);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 760px)");
+    const update = () => setTransferPageSize(media.matches ? 20 : 100);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  useEffect(() => setTransferVisibleCount(transferPageSize), [transferQuery,transferPageSize]);
+  const transferNeedle = normalizeSelectSearch(transferQuery);
+  const filteredTransfers = transfers.filter(row => !transferNeedle || normalizeSelectSearch(
+    [row.transferNo,row.sourceWarehouseName,row.targetWarehouseName,row.itemName,row.lotNumber,
+      row.requestedByName,row.status,row.qcStatus,row.requestedAt].join(" "),
+  ).includes(transferNeedle));
+  const displayedTransfers = filteredTransfers.slice(0,transferVisibleCount);
   const activeWarehouses = warehouses.filter((warehouse) => warehouse.isActive);
   const sourceItems = items.filter(
     (item) =>
@@ -16215,6 +16238,11 @@ export function TransfersView({
         </div>
       </article>
       <article className="panel table-panel transfer-table">
+        {loadError && <div className="form-error" role="alert">{loadError}{onRetry && <button type="button" onClick={() => void onRetry()}>تلاش دوباره</button>}</div>}
+        {loading && <p role="status">در حال دریافت همهٔ حواله‌های مجاز…</p>}
+        <label className="audit-route-search">جست‌وجو در همهٔ حواله‌های مجاز
+          <input type="search" value={transferQuery} onChange={event => setTransferQuery(event.target.value)} placeholder="شماره حواله، کالا، Lot، انبار یا ثبت‌کننده" />
+        </label>
         <div className="panel-head">
           <div>
             <h3>کارپوشه حواله‌های انبار</h3>
@@ -16224,7 +16252,7 @@ export function TransfersView({
             </p>
           </div>
           <span className="badge blue">
-            {formatNumber(transfers.length)} حواله
+            {formatNumber(filteredTransfers.length)} حواله
           </span>
         </div>
         <div className="responsive-table">
@@ -16241,8 +16269,8 @@ export function TransfersView({
               </tr>
             </thead>
             <tbody>
-              {transfers.length ? (
-                transfers.map((transfer) => {
+              {filteredTransfers.length ? (
+                displayedTransfers.map((transfer) => {
                   const source = warehouses.find(
                     (warehouse) => warehouse.id === transfer.sourceWarehouseId,
                   );
@@ -16361,12 +16389,16 @@ export function TransfersView({
               ) : (
                 <tr>
                   <td colSpan={7} className="empty-cell">
-                    هنوز حواله انتقالی ثبت نشده است.
+                    {loading ? "در حال دریافت حواله‌ها…" : loadError ? "دریافت حواله‌ها کامل نشد؛ دوباره تلاش کنید." : transferNeedle ? "حواله‌ای با این عبارت پیدا نشد." : "هنوز حواله انتقالی ثبت نشده است."}
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
+        </div>
+        <div className="warehouse-stock-pagination" role="status">
+          <span>{formatNumber(Math.min(transferVisibleCount,filteredTransfers.length))} از {formatNumber(filteredTransfers.length)} حواله</span>
+          {transferVisibleCount < filteredTransfers.length && <button type="button" className="secondary" onClick={() => setTransferVisibleCount(count => count + transferPageSize)}>نمایش {formatNumber(transferPageSize)} حوالهٔ بعدی</button>}
         </div>
       </article>
     </section>
@@ -27463,6 +27495,9 @@ export default function Home() {
   const [warehouseTransfers, setWarehouseTransfers] = useState<
     WarehouseTransfer[]
   >([]);
+  const [transferLoading, setTransferLoading] = useState(false);
+  const [transferLoadError, setTransferLoadError] = useState("");
+  const transferRefreshGeneration = useRef(0);
   const [qualityReleases, setQualityReleases] = useState<QualityRelease[]>([]);
   const [packagingSources, setPackagingSources] = useState<PackagingSource[]>(
     [],
@@ -27772,12 +27807,35 @@ export default function Home() {
   }, [loggedIn, view, purchaseFocusId, purchaseFocusAttempt]);
 
   const refreshWarehouseTransfers = useCallback(async () => {
-    const response = await fetch("/api/warehouse-transfers", {
-      cache: "no-store",
-    });
-    const data = (await response.json()) as { transfers?: WarehouseTransfer[]; permissions?: TransferPermissions };
-    setTransferPermissions(response.ok && data.permissions ? data.permissions : { recordWarehouseIds: [], approveWarehouseIds: [], canQc: false });
-    if (response.ok) setWarehouseTransfers(data.transfers ?? []);
+    const generation = ++transferRefreshGeneration.current;
+    setTransferLoading(true);
+    setTransferLoadError("");
+    try {
+      const allTransfers: WarehouseTransfer[] = [];
+      const seen = new Set<string>();
+      let cursor: string | null = null;
+      let permissions: TransferPermissions = {recordWarehouseIds:[],approveWarehouseIds:[],canQc:false};
+      do {
+        const params = new URLSearchParams({pageSize:"100"});
+        if (cursor) params.set("cursor",cursor);
+        const response = await fetch(`/api/warehouse-transfers?${params}`, {cache:"no-store"});
+        const data = await response.json() as {transfers?:WarehouseTransfer[];permissions?:TransferPermissions;nextCursor?:string|null;error?:string};
+        if (!response.ok) throw new Error(data.error || "دریافت حواله‌های انتقال انجام نشد.");
+        allTransfers.push(...(data.transfers || []));
+        if (!cursor) permissions = data.permissions || permissions;
+        cursor = data.nextCursor || null;
+        if (cursor && seen.has(cursor)) throw new Error("بارگذاری حواله‌ها کامل نشد؛ دوباره تلاش کنید.");
+        if (cursor) seen.add(cursor);
+      } while (cursor);
+      if (generation === transferRefreshGeneration.current) {
+        setWarehouseTransfers(allTransfers);
+        setTransferPermissions(permissions);
+      }
+    } catch (error) {
+      if (generation === transferRefreshGeneration.current) setTransferLoadError(error instanceof Error ? error.message : "دریافت حواله‌های انتقال انجام نشد.");
+    } finally {
+      if (generation === transferRefreshGeneration.current) setTransferLoading(false);
+    }
   }, []);
 
   const refreshQualityReleases = useCallback(async () => {
@@ -28585,6 +28643,9 @@ export default function Home() {
         transfers={warehouseTransfers}
         permissions={transferPermissions}
         releases={qualityReleases}
+        loading={transferLoading}
+        loadError={transferLoadError}
+        onRetry={refreshWarehouseTransfers}
         onChanged={async () => {
           await Promise.all([
             refreshWarehouseTransfers(),
