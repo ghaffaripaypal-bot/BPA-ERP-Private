@@ -16,6 +16,7 @@ type Template={id:string;name:string;stage:string;catalogItemId:string;productId
 type Result={templateItemId:string;visitNo:number;resultValue:string;status:string;notes:string;criterion?:string};
 type Visit={inspectionDate:string;inspectionTime:string;sampleSize:number};
 type Inspection={id:string;templateId:string;inspectionNo:string;stage:string;productName:string;moduleName:string;lotNumber:string;batchCounter:string;receivedQty:number;sampleSize:number;acceptedQty:number;rejectedQty:number;repairQty:number;repairCorrectedQty:number;scrapDetails:string;sourceMold:string;results:Result[];visits:Visit[]};
+type HistoryCursor={inspectedAt:string;id:string};
 type Data={templates:Template[];personnel:Person[];inspections:Inspection[];moduleSources:Array<{id:string;productId:string;moduleName:string;operatorName:string;workDate:string;totalCount:number}>;permissions:{canInspect:boolean};lookups:{catalog:Array<{id:string;code:string;name:string}>;stock:Stock[];products:Product[];modules:Module[];parts:Part[];definitions:Array<{id:string;category:string;code:string;name:string}>}};
 type ProductReport={id:string;product_id:string;product_name:string;work_date:string;lot_number:string;status:string;overall_result:string;requiredOperations:string[];created_at:string};
 type ReportLink={reportId:string;operationName:string;revision:number;inspectionId:string;inspectionNo:string;result:string};
@@ -34,6 +35,8 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
   const [scrap,setScrap]=useState<Array<{label:string;catalogItemId:string;quantity:number}>>([]);
   const [saving,setSaving]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
   const [reports,setReports]=useState<ProductReport[]>([]),[reportLinks,setReportLinks]=useState<ReportLink[]>([]),[reportId,setReportId]=useState('');
+  const [historyRows,setHistoryRows]=useState<Inspection[]>([]),[historyCursor,setHistoryCursor]=useState<HistoryCursor|null>(null),[historyLoading,setHistoryLoading]=useState(false),[historyError,setHistoryError]=useState('');
+  const historyRequest=useRef(0);
   const [reportDate,setReportDate]=useState(date()),[reportLot,setReportLot]=useState('');
   const createRequestId=useRef(''),inspectionRequestId=useRef('');
   const refreshReports=useCallback(async()=>{
@@ -47,7 +50,23 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
     if(!response.ok)throw new Error(next.error || 'دریافت اطلاعات QC انجام نشد.');setData(next);
     await refreshReports();
   }catch(e){setLoadError(e instanceof Error?e.message:'دریافت اطلاعات انجام نشد.');}finally{setLoading(false);}},[refreshReports]);
+  const loadHistory=useCallback(async(cursor:HistoryCursor|null=null)=>{
+    const request=++historyRequest.current;
+    setHistoryLoading(true);setHistoryError('');
+    try{
+      const query=new URLSearchParams({history:'1',stage:section});
+      if(cursor){query.set('cursorAt',cursor.inspectedAt);query.set('cursorId',cursor.id);}
+      const response=await fetch(`/api/qc-inspections?${query}`,{cache:'no-store'});
+      const page=await response.json() as {inspections?:Inspection[];nextCursor?:HistoryCursor|null;error?:string};
+      if(!response.ok)throw Error(page.error||'دریافت سوابق QC انجام نشد.');
+      if(request!==historyRequest.current)return;
+      setHistoryRows(current=>cursor?[...current,...(page.inspections||[])]:page.inspections||[]);
+      setHistoryCursor(page.nextCursor||null);
+    }catch(e){if(request===historyRequest.current)setHistoryError(e instanceof Error?e.message:'دریافت سوابق QC انجام نشد.');}
+    finally{if(request===historyRequest.current)setHistoryLoading(false);}
+  },[section]);
   useEffect(()=>{void load();},[load]);
+  useEffect(()=>{setHistoryRows([]);setHistoryCursor(null);void loadHistory();return()=>{historyRequest.current++;};},[loadHistory]);
   useEffect(()=>{setIdentity('');setSelectedProduct('');setWorkKind('module');setReportId('');},[section]);
   const partsStage=['incoming','imported','injection'].includes(section);
   const selectedStock=data?.lookups.stock.find(row=>row.id===stockId);
@@ -116,6 +135,7 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
       const response=await fetch('/api/qc-inspections',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
       const next=await response.json();if(!response.ok)throw new Error(next.error || 'ثبت بازرسی انجام نشد.');
       setData(current=>current?{...current,inspections:next.inspections,templates:next.templates}:current);
+      void loadHistory();
       inspectionRequestId.current='';
       setResults({});setVisits([firstVisit()]);setSampleTotal('');setHealthy('');setRejected('0');setMessage('بازرسی و نتایج هر نوبت ذخیره شد.');
       try{await refreshReports();}catch{setMessage('بازرسی ذخیره شد؛ وضعیت فرم به‌روزرسانی نشد. دوباره ثبت نکنید و صفحه را تازه‌سازی کنید.');}
@@ -192,13 +212,17 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
         </fieldset>
       </form>}
       {error && <p role="alert" className="form-error">{error}</p>}{message && <p role="status" className="form-success">{message}</p>}
-      <article className="panel"><h3>سوابق بازرسی</h3><p className="form-hint">از ۳۰۰ بازرسی اخیر؛ سوابق تاریخی بدون تفکیک نوبت با همان ساختار قبلی نمایش داده می‌شوند.</p>
-        {data.inspections.filter(row=>row.stage===(section==='imported'?'incoming':section) && (section!=='imported'||data.templates.some(t=>t.id===row.templateId&&t.sourceType==='imported'))).map(row=><details key={row.id}><summary>{row.inspectionNo} · {row.productName} · {row.moduleName} · Lot {row.lotNumber || 'ثبت نشده'}</summary>
+      <article className="panel"><h3>سوابق بازرسی</h3><p className="form-hint">سوابق این بخش به ترتیب تاریخ نمایش داده می‌شوند. برای دیدن موارد قدیمی‌تر «بارگذاری بیشتر» را بزنید.</p>
+        {historyRows.map(row=><details key={row.id}><summary>{row.inspectionNo} · {row.productName} · {row.moduleName} · Lot {row.lotNumber || 'ثبت نشده'}</summary>
           <p>کل: {n(row.receivedQty)} · نمونه: {n(row.sampleSize)} · سالم: {n(row.acceptedQty || 0)} · مردود: {n(row.rejectedQty || 0)} · تعمیری: {n(row.repairQty || 0)} · تعمیری اصلاحی: {n(row.repairCorrectedQty || 0)} · شمارنده: {row.batchCounter || '—'}</p>
           <p>نوبت‌های بازرسی: {(row.visits || []).map((v,i)=>`${i+1}: ${v.inspectionDate} ${v.inspectionTime} — ${v.sampleSize} نمونه`).join(" | ")}</p>
           <div className="responsive-table"><table><thead><tr><th>نوبت</th><th>مشخصه</th><th>نتیجه</th><th>وضعیت</th></tr></thead><tbody>{row.results.map((result,i)=><tr key={i}><td>{result.visitNo==null?'جمع‌بندی قدیمی':n(result.visitNo+1)}</td><td>{result.criterion||result.templateItemId}</td><td>{result.resultValue || '—'}</td><td>{result.status}</td></tr>)}</tbody></table></div>
           {JSON.parse(row.scrapDetails || '[]').map((s:{catalogItemId:string;partName:string;quantity:number;label:string},i:number)=><p key={i}>{s.label} · {s.partName} · {n(s.quantity)}</p>)}
         </details>)}
+        {historyLoading&&<p role="status">در حال دریافت سوابق…</p>}
+        {historyError&&<p role="alert" className="form-error">{historyError}<button type="button" className="secondary" onClick={()=>void loadHistory(historyCursor)}>تلاش مجدد</button></p>}
+        {!historyLoading&&!historyError&&historyRows.length===0&&<p className="form-hint">بازرسی ثبت‌شده‌ای در این بخش پیدا نشد.</p>}
+        {historyCursor&&<button type="button" className="secondary" disabled={historyLoading} onClick={()=>void loadHistory(historyCursor)}>بارگذاری بیشتر</button>}
       </article>
     </>}
   </section>;

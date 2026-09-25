@@ -12,6 +12,47 @@ function canInspect(user: AuthUser) { return isQcInspector(user); }
 function canManage(user: AuthUser) { return isProductionManager(user) || /سرپرست.*QC/.test(user.roleTitle); }
 function text(payload: Record<string, unknown>, key: string) { return String(payload[key] ?? "").trim(); }
 
+const historyStages = new Set(["incoming", "imported", "injection", "in_process", "final"]);
+async function loadHistoryPage(d1: D1Database, stage: string, cursorAt: string, cursorId: string) {
+  const imported = stage === "imported";
+  const sourceFilter = stage === "incoming" || imported
+    ? `AND ${imported ? "t.source_type = 'imported'" : "COALESCE(t.source_type, '') <> 'imported'"}` : "";
+  const cursorFilter = cursorAt ? "AND (q.inspected_at < ? OR (q.inspected_at = ? AND q.id < ?))" : "";
+  const rows = await d1.prepare(`SELECT q.id, q.inspection_no as inspectionNo, q.template_id as templateId,
+    q.template_name as templateName, q.stage, q.product_name as productName,
+    q.module_name as moduleName, q.lot_number as lotNumber, q.batch_counter as batchCounter,
+    q.received_qty as receivedQty, q.sample_size as sampleSize, q.accepted_qty as acceptedQty,
+    q.rejected_qty as rejectedQty, q.repair_qty as repairQty, q.repair_corrected_qty as repairCorrectedQty,
+    q.scrap_details as scrapDetails, q.inspected_at as inspectedAt
+    FROM qc_inspections q LEFT JOIN qc_templates t ON t.id = q.template_id
+    WHERE q.stage = ? ${sourceFilter} ${cursorFilter}
+    ORDER BY q.inspected_at DESC, q.id DESC LIMIT 51`)
+    .bind(...(cursorAt ? [imported ? "incoming" : stage, cursorAt, cursorAt, cursorId] : [imported ? "incoming" : stage]))
+    .all<Record<string, unknown>>();
+  const hasMore = rows.results.length > 50;
+  const page = rows.results.slice(0, 50);
+  if (!page.length) return { inspections: [], nextCursor: null };
+  const ids = page.map(row => String(row.id));
+  const marks = ids.map(() => "?").join(",");
+  const [results, visits] = await Promise.all([
+    d1.prepare(`SELECT inspection_id as inspectionId, template_item_id as templateItemId, criterion,
+      result_value as resultValue, status, visit_no as visitNo
+      FROM qc_inspection_results WHERE inspection_id IN (${marks})`).bind(...ids).all<Record<string, unknown>>(),
+    d1.prepare(`SELECT inspection_id as inspectionId, inspection_date as inspectionDate,
+      inspection_time as inspectionTime, sample_size as sampleSize
+      FROM qc_inspection_visits WHERE inspection_id IN (${marks}) ORDER BY inspection_id, row_no`).bind(...ids).all<Record<string, unknown>>(),
+  ]);
+  const groupedResults = new Map<string, Record<string, unknown>[]>();
+  for (const row of results.results) groupedResults.set(String(row.inspectionId), [...(groupedResults.get(String(row.inspectionId)) || []), row]);
+  const groupedVisits = new Map<string, Record<string, unknown>[]>();
+  for (const row of visits.results) groupedVisits.set(String(row.inspectionId), [...(groupedVisits.get(String(row.inspectionId)) || []), row]);
+  const last = page.at(-1)!;
+  return {
+    inspections: page.map(row => ({ ...row, results: groupedResults.get(String(row.id)) || [], visits: groupedVisits.get(String(row.id)) || [] })),
+    nextCursor: hasMore ? { inspectedAt: String(last.inspectedAt), id: String(last.id) } : null,
+  };
+}
+
 async function loadData(d1: D1Database) {
   const [templates, items, releases, inspections, results, personnel, visits] = await Promise.all([
     d1.prepare(`SELECT id, name, stage, product_pattern as productPattern, module_pattern as modulePattern, source_type as sourceType,
@@ -46,17 +87,22 @@ async function loadData(d1: D1Database) {
       batch_counter as batchCounter, inspection_time as inspectionTime, received_qty as receivedQty, sample_size as sampleSize,
       accepted_qty as acceptedQty, rejected_qty as rejectedQty, result, finalized_release as finalizedRelease, notes,
       inspected_by_name as inspectedByName, inspected_at as inspectedAt
-      FROM qc_inspections ORDER BY inspected_at DESC LIMIT 300`).all<Record<string, unknown>>(),
+      FROM qc_inspections ORDER BY inspected_at DESC, id DESC LIMIT 300`).all<Record<string, unknown>>(),
     d1.prepare(`SELECT id, inspection_id as inspectionId, template_item_id as templateItemId, criterion,
-      specification, result_value as resultValue, status, notes, visit_no as visitNo FROM qc_inspection_results`).all<Record<string, unknown>>(),
+      specification, result_value as resultValue, status, notes, visit_no as visitNo FROM qc_inspection_results
+      WHERE inspection_id IN (SELECT id FROM qc_inspections ORDER BY inspected_at DESC, id DESC LIMIT 300)`).all<Record<string, unknown>>(),
     d1.prepare(`SELECT id, personnel_no as personnelNo, full_name as fullName, department, job_title as jobTitle
       FROM personnel WHERE is_active = 1 ORDER BY full_name, personnel_no`).all<Record<string, unknown>>(),
-    d1.prepare(`SELECT inspection_id as inspectionId, inspection_date as inspectionDate, inspection_time as inspectionTime, sample_size as sampleSize FROM qc_inspection_visits ORDER BY inspection_id, row_no`).all<Record<string, unknown>>(),
+    d1.prepare(`SELECT inspection_id as inspectionId, inspection_date as inspectionDate, inspection_time as inspectionTime, sample_size as sampleSize FROM qc_inspection_visits
+      WHERE inspection_id IN (SELECT id FROM qc_inspections ORDER BY inspected_at DESC, id DESC LIMIT 300)
+      ORDER BY inspection_id, row_no`).all<Record<string, unknown>>(),
   ]);
   const groupedItems = new Map<string, Record<string, unknown>[]>();
   for (const item of items.results) groupedItems.set(String(item.templateId), [...(groupedItems.get(String(item.templateId)) || []), item]);
   const groupedResults = new Map<string, Record<string, unknown>[]>();
   for (const result of results.results) groupedResults.set(String(result.inspectionId), [...(groupedResults.get(String(result.inspectionId)) || []), result]);
+  const groupedVisits = new Map<string, Record<string, unknown>[]>();
+  for (const visit of visits.results) groupedVisits.set(String(visit.inspectionId), [...(groupedVisits.get(String(visit.inspectionId)) || []), visit]);
   let referenceItems: string[] = [];
   try {
     const references = await d1.prepare(`SELECT name FROM products WHERE is_active = 1
@@ -71,7 +117,7 @@ async function loadData(d1: D1Database) {
       WHERE p.is_active = 1 ORDER BY m.created_at DESC LIMIT 300`).all()).results,
     templates: templates.results.map((row: Record<string, unknown>) => ({ ...row, items: groupedItems.get(String(row.id)) || [] })),
     releases: releases.results,
-    inspections: inspections.results.map((row: Record<string, unknown>) => ({ ...row, visits: visits.results.filter(visit => visit.inspectionId === row.id), results: groupedResults.get(String(row.id)) || [] })),
+    inspections: inspections.results.map((row: Record<string, unknown>) => ({ ...row, visits: groupedVisits.get(String(row.id)) || [], results: groupedResults.get(String(row.id)) || [] })),
     personnel: personnel.results,
     referenceItems,
     incomingItems: templates.results.filter((row: Record<string, unknown>) => row.stage === "incoming" && row.productPattern !== "*")
@@ -98,9 +144,19 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     await requireRolePermission(user, "qc-inspections", "view");
+    const query = new URL(request.url).searchParams;
+    if (query.get("history") === "1") {
+      const stage = query.get("stage") || "";
+      const cursorAt = query.get("cursorAt") || "";
+      const cursorId = query.get("cursorId") || "";
+      if (!historyStages.has(stage) || Boolean(cursorAt) !== Boolean(cursorId)
+        || cursorAt.length > 50 || cursorId.length > 100)
+        return Response.json({ error: "درخواست تاریخچه معتبر نیست." }, { status: 400 });
+      return Response.json(await loadHistoryPage(getRuntimeD1(), stage, cursorAt, cursorId));
+    }
     // Read access follows the same role permission used by navigation. Write gates remain separate.
     const data = await loadData(getRuntimeD1());
-    return Response.json({ ...data, ...(new URL(request.url).searchParams.get("workspace") === "1" ? {lookups:await qcLookups(getRuntimeD1())} : {}), permissions: {
+    return Response.json({ ...data, ...(query.get("workspace") === "1" ? {lookups:await qcLookups(getRuntimeD1())} : {}), permissions: {
       requestScope: user.id,
       canInspect: canInspect(user) && await hasRolePermission(user, "qc-inspections", "record"),
       canManage: canManage(user) && await hasRolePermission(user, "qc-inspections", "edit"),

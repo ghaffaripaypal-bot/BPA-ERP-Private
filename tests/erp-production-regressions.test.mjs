@@ -340,6 +340,48 @@ test("QC GET never writes or recreates seed definitions", async () => {
   } finally { database.close(); }
 });
 
+test("QC history pages each stage independently beyond the global 300 with stable ties and scoped children", async () => {
+  await setup();
+  try {
+    const insert = database.prepare(`INSERT INTO qc_inspections
+      (id, inspection_no, template_id, template_name, stage, product_name, result, inspected_by_user_id, inspected_by_name, inspected_at)
+      VALUES (?, ?, 'T', 'Test', ?, 'Test product', 'pass', 'TEST', 'Test', ?)`);
+    for (let i = 0; i < 305; i++) insert.run(`FINAL-${String(i).padStart(3, '0')}`, `FINAL-${i}`, 'final', '2026-09-25 12:00:00');
+    for (let i = 0; i < 55; i++) insert.run(`INJ-${String(i).padStart(3, '0')}`, `INJ-${i}`, 'injection', '2026-09-24 12:00:00');
+    database.prepare(`INSERT INTO qc_inspection_results (id, inspection_id, template_item_id, criterion, status, visit_no)
+      VALUES ('R-1', 'INJ-000', 'CRIT', 'Criterion', 'pass', 0)`).run();
+    database.prepare(`INSERT INTO qc_inspection_visits (inspection_id, row_no, inspection_date, inspection_time, sample_size)
+      VALUES ('INJ-000', 0, '1405/07/03', '08:00', 1)`).run();
+    const handler = await route('qc-inspections');
+    const endpoint = 'http://test.invalid/api/qc-inspections?history=1&stage=injection';
+    const first = await (await handler.GET(new Request(endpoint))).json();
+    assert.equal(first.inspections.length, 50);
+    assert.ok(first.nextCursor);
+    const secondUrl = `${endpoint}&cursorAt=${encodeURIComponent(first.nextCursor.inspectedAt)}&cursorId=${encodeURIComponent(first.nextCursor.id)}`;
+    const second = await (await handler.GET(new Request(secondUrl))).json();
+    assert.equal(second.inspections.length, 5);
+    assert.equal(second.nextCursor, null);
+    const rows = [...first.inspections, ...second.inspections];
+    assert.equal(new Set(rows.map(row => row.id)).size, 55);
+    assert.deepEqual(rows.map(row => row.id), [...rows.map(row => row.id)].sort().reverse());
+    assert.deepEqual(rows.find(row => row.id === 'INJ-000').results.map(row => row.criterion), ['Criterion']);
+    assert.deepEqual(rows.find(row => row.id === 'INJ-000').visits.map(row => row.inspectionTime), ['08:00']);
+    database.prepare(`INSERT INTO qc_templates (id, name, stage, source_type) VALUES ('IMP-T', 'Imported', 'incoming', 'imported')`).run();
+    database.prepare(`INSERT INTO qc_templates (id, name, stage, source_type) VALUES ('DOM-T', 'Domestic', 'incoming', '')`).run();
+    database.prepare(`INSERT INTO qc_inspections (id, inspection_no, template_id, template_name, stage, product_name, result, inspected_by_user_id, inspected_by_name)
+      VALUES ('IMP-1', 'IMP-1', 'IMP-T', 'Imported', 'incoming', 'Part', 'pass', 'TEST', 'Test')`).run();
+    database.prepare(`INSERT INTO qc_inspections (id, inspection_no, template_id, template_name, stage, product_name, result, inspected_by_user_id, inspected_by_name)
+      VALUES ('DOM-1', 'DOM-1', 'DOM-T', 'Domestic', 'incoming', 'Part', 'pass', 'TEST', 'Test')`).run();
+    const imported = await (await handler.GET(new Request('http://test.invalid/api/qc-inspections?history=1&stage=imported'))).json();
+    const incoming = await (await handler.GET(new Request('http://test.invalid/api/qc-inspections?history=1&stage=incoming'))).json();
+    assert.deepEqual(imported.inspections.map(row => row.id), ['IMP-1']);
+    assert.deepEqual(incoming.inspections.map(row => row.id), ['DOM-1']);
+    assert.equal((await handler.GET(new Request(`${endpoint}&cursorAt=2026`))).status, 400);
+    allowed = false;
+    assert.equal((await handler.GET(new Request(endpoint))).status, 403);
+  } finally { allowed = true; database.close(); }
+});
+
 test("QC definitions replay lost responses, reject key reuse and roll back mutations with their audit", async () => {
   await setup();
   try {
