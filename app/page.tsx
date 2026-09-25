@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.67"
+const APP_VERSION = "0.21.68"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -1468,6 +1468,7 @@ type UserNotification = {
   detail: string;
   targetView: View;
   targetRecordId?: string;
+  targetRecordType?: string;
   isRead: number | boolean;
   readAt: string;
   createdAt: string;
@@ -6484,6 +6485,8 @@ export function CleanroomRequestsView({
   loadError = "",
   loadedAt = "",
   onChanged,
+  focusRequestId,
+  focusToken,
 }: {
   currentUser: FactoryUser;
   products: CatalogProduct[];
@@ -6497,6 +6500,8 @@ export function CleanroomRequestsView({
   loadError?: string;
   loadedAt?: string;
   onChanged: () => Promise<void>;
+  focusRequestId?: string;
+  focusToken?: number;
 }) {
   const [requestRows, setRequestRows] = useState([
     { id: "row-1", inventoryItemId: "" },
@@ -6507,6 +6512,34 @@ export function CleanroomRequestsView({
   >({});
   const [requestSearch, setRequestSearch] = useState("");
   const [requestStatus, setRequestStatus] = useState("open");
+  const [focusedOnlyId, setFocusedOnlyId] = useState("");
+  const [requestPageSize, setRequestPageSize] = useState(20);
+  const [visibleRequestCount, setVisibleRequestCount] = useState(20);
+  const [historySearch, setHistorySearch] = useState("");
+  const [visibleHistoryCount, setVisibleHistoryCount] = useState(20);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 760px)");
+    const update = () => setRequestPageSize(media.matches ? 20 : 100);
+    update();media.addEventListener("change",update);
+    return () => media.removeEventListener("change",update);
+  }, []);
+  useEffect(() => setVisibleRequestCount(requestPageSize), [requestSearch,requestStatus,requestPageSize]);
+  useEffect(() => setVisibleHistoryCount(requestPageSize), [historySearch,requestPageSize]);
+  useEffect(() => {
+    if (!focusRequestId || loading) return;
+    const request = requests.find(row => row.id === focusRequestId);
+    if (!request) return;
+    setFocusedOnlyId(request.id);setRequestStatus("all");setRequestSearch(request.requestNo);
+  }, [focusRequestId,focusToken,loading,requests]);
+  useEffect(() => { if (!focusRequestId) setFocusedOnlyId(""); }, [focusRequestId]);
+  useEffect(() => {
+    if (!focusRequestId || loading) return;
+    const card = document.getElementById(`cleanroom-request-${focusRequestId}`);
+    if (!(card instanceof HTMLDetailsElement)) return;
+    card.open = true;
+    card.scrollIntoView({block:"center",behavior:"smooth"});
+    card.querySelector("summary")?.focus({preventScroll:true});
+  }, [focusRequestId,focusToken,focusedOnlyId,loading,visibleRequestCount,requests]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -6623,7 +6656,14 @@ export function CleanroomRequestsView({
     }
   };
 
-  const filteredRequests = requests.filter(request => (requestStatus === "all" || (["requested","partially_delivered"].includes(request.status) ? requestStatus === "open" : requestStatus === "closed")) && `${request.requestNo} ${request.requestedByName} ${request.productName} ${request.lines.map(row=>row.itemName).join(" ")}`.includes(requestSearch.trim()));
+  const requestNeedle = normalizeSelectSearch(requestSearch);
+  const filteredRequests = requests.filter(request => focusedOnlyId ? request.id === focusedOnlyId :
+    (requestStatus === "all" || (["requested","partially_delivered"].includes(request.status) ? requestStatus === "open" : requestStatus === "closed")) &&
+    (!requestNeedle || normalizeSelectSearch(`${request.requestNo} ${request.requestedByName} ${request.productName} ${request.lines.map(row=>row.itemName).join(" ")}`).includes(requestNeedle)));
+  const historyNeedle = normalizeSelectSearch(historySearch);
+  const filteredHistory = history.filter(entry => !historyNeedle || normalizeSelectSearch(
+    `${entry.createdAt} ${requests.find(request => request.id === entry.requestId)?.requestNo || ""} ${entry.action} ${entry.detail} ${entry.createdByName}`,
+  ).includes(historyNeedle));
   const statusLabel: Record<string, string> = {
     requested: "در انتظار تحویل",
     partially_delivered: "تحویل ناقص",
@@ -6762,16 +6802,18 @@ export function CleanroomRequestsView({
         <p>{printRequest.notes}</p>
       </section>}
       <div className="panel cleanroom-filters">
-        <label>جست‌وجوی درخواست<input type="search" value={requestSearch} onChange={event=>setRequestSearch(event.target.value)} placeholder="شماره، درخواست‌کننده یا قطعه…" /></label>
-        <label>وضعیت<select value={requestStatus} onChange={event=>setRequestStatus(event.target.value)}><option value="open">در انتظار / تحویل ناقص</option><option value="closed">تکمیل‌شده / لغوشده</option><option value="all">همه درخواست‌ها</option></select></label>
+        <label>جست‌وجوی درخواست<input type="search" value={requestSearch} onChange={event=>{setFocusedOnlyId("");setRequestSearch(event.target.value);}} placeholder="شماره، درخواست‌کننده یا قطعه…" /></label>
+        <label>وضعیت<select value={requestStatus} onChange={event=>{setFocusedOnlyId("");setRequestStatus(event.target.value);}}><option value="open">در انتظار / تحویل ناقص</option><option value="closed">تکمیل‌شده / لغوشده</option><option value="all">همه درخواست‌ها</option></select></label>
         <p>درخواست‌های باز: {formatNumber(requests.filter(row=>["requested","partially_delivered"].includes(row.status)).length)} · برای مشاهده اقلام، روی درخواست بزنید.</p>
+        {focusedOnlyId && <p className="form-hint" role="status">درخواست مرتبط با اعلان باز شد. برای دیدن فهرست کامل، جست‌وجو را پاک کنید.</p>}
         {loadedAt && <p className="form-hint">آخرین دریافت موفق: {loadedAt}{loadError ? " · اطلاعات ممکن است قدیمی باشد" : loading ? " · در حال تازه‌سازی…" : ""}</p>}
       </div>
+      {focusRequestId && !loading && !loadError && !requests.some(row=>row.id===focusRequestId) && <p className="panel notice" role="status">درخواست مرتبط با اعلان در فهرست مجاز پیدا نشد؛ ممکن است حذف شده یا دسترسی آن تغییر کرده باشد.</p>}
       {!filteredRequests.length && <p role="status" className="panel">{loading && !loadedAt ? "در حال دریافت درخواست‌های کلین‌روم…" : loadError ? "دریافت درخواست‌ها ناموفق بود؛ فهرست فعلی قابل اتکا نیست. از «تلاش دوباره» استفاده کنید." : "درخواستی با این وضعیت و جست‌وجو پیدا نشد."}</p>}
       <div className="request-board">
-        {filteredRequests.map((request) => (
-          <details className="panel table-panel cleanroom-request-card" key={request.id}>
-            <summary className="panel-head">
+        {filteredRequests.slice(0,visibleRequestCount).map((request) => (
+          <details className={`panel table-panel cleanroom-request-card${request.id===focusRequestId?" notification-target-row":""}`} key={request.id} id={`cleanroom-request-${request.id}`}>
+            <summary className="panel-head" tabIndex={0}>
               <div>
                 <h3>
                   {request.requestNo} · {request.productName}
@@ -6921,6 +6963,9 @@ export function CleanroomRequestsView({
           </details>
         ))}
       </div>
+      <div className="warehouse-stock-pagination" role="status"><span>{formatNumber(Math.min(visibleRequestCount,filteredRequests.length))} از {formatNumber(filteredRequests.length)} درخواست</span>
+        {visibleRequestCount<filteredRequests.length && <button type="button" className="secondary" onClick={()=>setVisibleRequestCount(count=>count+requestPageSize)}>نمایش {formatNumber(requestPageSize)} درخواست بعدی</button>}
+      </div>
       <article className="panel table-panel">
         <div className="panel-head">
           <div>
@@ -6928,9 +6973,12 @@ export function CleanroomRequestsView({
             <p>هر ثبت و تحویل با کاربر و زمان نگهداری می‌شود.</p>
           </div>
           <span className="badge blue">
-            {formatNumber(history.length)} رویداد
+            {formatNumber(filteredHistory.length)} رویداد
           </span>
         </div>
+        <label className="audit-route-search">جست‌وجوی تاریخچهٔ درخواست و تحویل
+          <input type="search" value={historySearch} onChange={event=>setHistorySearch(event.target.value)} placeholder="شماره درخواست، تاریخ، عملیات یا کاربر" />
+        </label>
         <div className="responsive-table">
           <table>
             <thead>
@@ -6943,8 +6991,8 @@ export function CleanroomRequestsView({
               </tr>
             </thead>
             <tbody>
-              {history.length ? (
-                history.slice(0, 100).map((entry) => (
+              {filteredHistory.length ? (
+                filteredHistory.slice(0, visibleHistoryCount).map((entry) => (
                   <tr key={entry.id}>
                     <td>{normalizeJalaliDate(entry.createdAt)}</td>
                     <td>
@@ -6966,12 +7014,15 @@ export function CleanroomRequestsView({
               ) : (
                 <tr>
                   <td colSpan={5} className="empty-cell">
-                    هنوز رویدادی ثبت نشده است.
+                    {historyNeedle ? "رویدادی با این عبارت پیدا نشد." : "هنوز رویدادی ثبت نشده است."}
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
+        </div>
+        <div className="warehouse-stock-pagination" role="status"><span>{formatNumber(Math.min(visibleHistoryCount,filteredHistory.length))} از {formatNumber(filteredHistory.length)} رویداد</span>
+          {visibleHistoryCount<filteredHistory.length && <button type="button" className="secondary" onClick={()=>setVisibleHistoryCount(count=>count+requestPageSize)}>نمایش {formatNumber(requestPageSize)} رویداد بعدی</button>}
         </div>
       </article>
     </section>
@@ -15866,6 +15917,11 @@ export function TransfersView({
   onRetry,
   focusTransferId,
   focusToken,
+  releaseLoading,
+  releaseLoadError,
+  onRetryReleases,
+  focusReleaseId,
+  releaseFocusToken,
 }: {
   currentUser: FactoryUser;
   warehouses: Warehouse[];
@@ -15879,6 +15935,11 @@ export function TransfersView({
   onRetry?: () => Promise<void>;
   focusTransferId?: string;
   focusToken?: number;
+  releaseLoading?: boolean;
+  releaseLoadError?: string;
+  onRetryReleases?: () => Promise<void>;
+  focusReleaseId?: string;
+  releaseFocusToken?: number;
 }) {
   const [sourceWarehouseId, setSourceWarehouseId] = useState("");
   const [targetWarehouseId, setTargetWarehouseId] = useState("");
@@ -15889,6 +15950,9 @@ export function TransfersView({
   const [focusedOnlyId, setFocusedOnlyId] = useState("");
   const [transferPageSize, setTransferPageSize] = useState(20);
   const [transferVisibleCount, setTransferVisibleCount] = useState(20);
+  const [releaseQuery,setReleaseQuery] = useState("");
+  const [focusedReleaseOnlyId,setFocusedReleaseOnlyId] = useState("");
+  const [releaseVisibleCount,setReleaseVisibleCount] = useState(20);
   useEffect(() => {
     const media = window.matchMedia("(max-width: 760px)");
     const update = () => setTransferPageSize(media.matches ? 20 : 100);
@@ -15897,6 +15961,7 @@ export function TransfersView({
     return () => media.removeEventListener("change", update);
   }, []);
   useEffect(() => setTransferVisibleCount(transferPageSize), [transferQuery,transferPageSize]);
+  useEffect(() => setReleaseVisibleCount(transferPageSize), [releaseQuery,transferPageSize]);
   const transferNeedle = normalizeSelectSearch(transferQuery);
   const filteredTransfers = transfers.filter(row => focusedOnlyId ? row.id === focusedOnlyId : !transferNeedle || normalizeSelectSearch(
     [row.transferNo,row.sourceWarehouseName,row.targetWarehouseName,row.itemName,row.lotNumber,
@@ -15918,6 +15983,23 @@ export function TransfersView({
     row.scrollIntoView({block:"center",behavior:"smooth"});
     row.focus({preventScroll:true});
   }, [focusTransferId, focusToken, focusedOnlyId, loading, transferVisibleCount, transfers]);
+  const releaseNeedle=normalizeSelectSearch(releaseQuery);
+  const filteredReleases=releases.filter(row=>focusedReleaseOnlyId?row.id===focusedReleaseOnlyId:!releaseNeedle||normalizeSelectSearch(
+    `${row.releaseNo} ${row.itemName} ${row.lotNumber} ${row.targetWarehouseName} ${row.status} ${row.createdByName} ${row.createdAt}`,
+  ).includes(releaseNeedle));
+  useEffect(() => {
+    if (!focusReleaseId || releaseLoading) return;
+    const row=releases.find(item=>item.id===focusReleaseId);
+    if (!row) return;
+    setFocusedReleaseOnlyId(row.id);setReleaseQuery(row.releaseNo);
+  }, [focusReleaseId,releaseFocusToken,releaseLoading,releases]);
+  useEffect(() => {if(!focusReleaseId)setFocusedReleaseOnlyId("");},[focusReleaseId]);
+  useEffect(() => {
+    if(!focusReleaseId||releaseLoading)return;
+    const row=document.getElementById(`release-${focusReleaseId}`);
+    if(!row)return;
+    row.scrollIntoView({block:"center",behavior:"smooth"});row.focus({preventScroll:true});
+  },[focusReleaseId,releaseFocusToken,focusedReleaseOnlyId,releaseLoading,releaseVisibleCount,releases]);
   const activeWarehouses = warehouses.filter((warehouse) => warehouse.isActive);
   const sourceItems = items.filter(
     (item) =>
@@ -16148,9 +16230,16 @@ export function TransfersView({
         </div>
       </form>}
       <article className="panel table-panel quality-release-table">
+        {releaseLoadError && <div className="form-error" role="alert">{releaseLoadError}{onRetryReleases&&<button type="button" onClick={()=>void onRetryReleases()}>تلاش دوباره</button>}</div>}
+        {releaseLoading && <p role="status">در حال دریافت بچ‌های مجاز…</p>}
+        {focusReleaseId && !releaseLoading && !releaseLoadError && !releases.some(row=>row.id===focusReleaseId) && <p className="notice" role="status">بچ مرتبط با اعلان در فهرست مجاز پیدا نشد؛ ممکن است وضعیت یا دسترسی آن تغییر کرده باشد.</p>}
+        <label className="audit-route-search">جست‌وجوی بچ‌های خروجی
+          <input type="search" value={releaseQuery} onChange={event=>{setFocusedReleaseOnlyId("");setReleaseQuery(event.target.value);}} placeholder="شماره بچ، کالا، Lot یا انبار" />
+        </label>
+        {focusedReleaseOnlyId && <p className="form-hint" role="status">بچ مرتبط با اعلان نمایش داده شد. برای دیدن همه، جست‌وجو را پاک کنید.</p>}
         <div className="panel-head">
           <div>
-            <h3>بچ‌های خروجی تولید در انتظار QC</h3>
+            <h3>بچ‌های خروجی تولید و QC</h3>
             <p>
               تعیین نتیجه فقط در منوی «کنترل کیفیت تخصصی» انجام می‌شود؛ اینجا
               انبار مقصد فقط بچ تأییدشده را دریافت می‌کند.
@@ -16178,12 +16267,12 @@ export function TransfersView({
               </tr>
             </thead>
             <tbody>
-              {releases.length ? (
-                releases.map((release) => {
+              {filteredReleases.length ? (
+                filteredReleases.slice(0,releaseVisibleCount).map((release) => {
                   const canReceiveRelease =
                     permissions.approveWarehouseIds.includes(release.targetWarehouseId);
                   return (
-                    <tr key={release.id}>
+                    <tr key={release.id} id={`release-${release.id}`} tabIndex={-1} className={release.id===focusReleaseId?"notification-target-row":undefined}>
                       <td>
                         <b>{release.releaseNo}</b>
                         <small className="table-subline">
@@ -16249,12 +16338,15 @@ export function TransfersView({
               ) : (
                 <tr>
                   <td colSpan={7} className="empty-cell">
-                    هنوز خروجی تولیدی برای کنترل و تحویل ثبت نشده است.
+                    {releaseLoading ? "در حال دریافت بچ‌ها…" : releaseLoadError ? "دریافت بچ‌ها کامل نشد؛ دوباره تلاش کنید." : releaseNeedle ? "بچی با این عبارت پیدا نشد." : "هنوز خروجی تولیدی برای کنترل و تحویل ثبت نشده است."}
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
+        </div>
+        <div className="warehouse-stock-pagination" role="status"><span>{formatNumber(Math.min(releaseVisibleCount,filteredReleases.length))} از {formatNumber(filteredReleases.length)} بچ</span>
+          {releaseVisibleCount<filteredReleases.length&&<button type="button" className="secondary" onClick={()=>setReleaseVisibleCount(count=>count+transferPageSize)}>نمایش {formatNumber(transferPageSize)} بچ بعدی</button>}
         </div>
       </article>
       <article className="panel table-panel transfer-table">
@@ -27350,6 +27442,10 @@ export default function Home() {
   const [purchaseFocusAttempt, setPurchaseFocusAttempt] = useState(0);
   const [transferFocusId, setTransferFocusId] = useState("");
   const [transferFocusAttempt, setTransferFocusAttempt] = useState(0);
+  const [releaseFocusId, setReleaseFocusId] = useState("");
+  const [releaseFocusAttempt, setReleaseFocusAttempt] = useState(0);
+  const [cleanroomFocusId, setCleanroomFocusId] = useState("");
+  const [cleanroomFocusAttempt, setCleanroomFocusAttempt] = useState(0);
   const [focusedPurchase, setFocusedPurchase] = useState<{ request: PurchaseRequest; history: PurchaseHistory[] } | null>(null);
   const [reportSection, setReportSection] =
     useState<ManagementReportTab>("production");
@@ -27449,6 +27545,8 @@ export default function Home() {
       ) as View | null;
       setPurchaseFocusId(requested === "purchase" ? new URLSearchParams(window.location.search).get("request") || "" : "");
       setTransferFocusId(requested === "transfer" ? params.get("transfer") || "" : "");
+      setReleaseFocusId(requested === "transfer" ? params.get("release") || "" : "");
+      setCleanroomFocusId(requested === "cleanroom-requests" ? params.get("cleanroom") || "" : "");
       if (requested && navItems.some((item) => item.id === requested))
         setView(requested);
     };
@@ -27488,6 +27586,7 @@ export default function Home() {
   const [cleanroomLoading, setCleanroomLoading] = useState(true);
   const [cleanroomLoadError, setCleanroomLoadError] = useState("");
   const [cleanroomLoadedAt, setCleanroomLoadedAt] = useState("");
+  const cleanroomRefreshGeneration = useRef(0);
   const [cleanroomStock, setCleanroomStock] = useState<CleanroomStockItem[]>([]);
   const [plansLoading, setPlansLoading] = useState(false);
   const [plansLoadError, setPlansLoadError] = useState("");
@@ -27524,6 +27623,9 @@ export default function Home() {
   const [transferLoadError, setTransferLoadError] = useState("");
   const transferRefreshGeneration = useRef(0);
   const [qualityReleases, setQualityReleases] = useState<QualityRelease[]>([]);
+  const [releaseLoading, setReleaseLoading] = useState(true);
+  const [releaseLoadError, setReleaseLoadError] = useState("");
+  const releaseRefreshGeneration = useRef(0);
   const [packagingSources, setPackagingSources] = useState<PackagingSource[]>(
     [],
   );
@@ -27602,6 +27704,8 @@ export default function Home() {
             ).get("view") as View | null;
             setPurchaseFocusId(requestedView === "purchase" ? new URLSearchParams(window.location.search).get("request") || "" : "");
             setTransferFocusId(requestedView === "transfer" ? new URLSearchParams(window.location.search).get("transfer") || "" : "");
+            setReleaseFocusId(requestedView === "transfer" ? new URLSearchParams(window.location.search).get("release") || "" : "");
+            setCleanroomFocusId(requestedView === "cleanroom-requests" ? new URLSearchParams(window.location.search).get("cleanroom") || "" : "");
             setView(
               sessionData.user.mustChangePin
                 ? "profile"
@@ -27685,17 +27789,44 @@ export default function Home() {
   }, []);
 
   const refreshCleanroomRequests = useCallback(async () => {
+    const generation = ++cleanroomRefreshGeneration.current;
     setCleanroomLoading(true);
     setCleanroomLoadError("");
     try {
-      const response = await fetch("/api/cleanroom-material-requests", { cache: "no-store" });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "دریافت درخواست‌های کلین‌روم انجام نشد.");
-      setCleanroomRequests(data.requests ?? []); setCleanroomRequestHistory(data.history ?? []); setCleanroomStock(data.stock ?? []);
-      setCleanroomLoadedAt(new Date().toLocaleString("fa-IR"));
-      setCleanroomLoadError("");
-    } catch (error) { setCleanroomLoadError(error instanceof Error ? error.message : "ارتباط با سرور برقرار نشد؛ فهرست ممکن است قدیمی باشد."); }
-    finally { setCleanroomLoading(false); }
+      const allRequests: CleanroomMaterialRequest[] = [];
+      const allHistory: CleanroomRequestHistory[] = [];
+      const seen = new Set<string>();
+      let cursor: string | null = null;
+      let historyCursor: string | null = null;
+      let stock: CleanroomStockItem[] = [];
+      do {
+        const params = new URLSearchParams({pageSize:"100"});
+        if (cursor) params.set("cursor",cursor);
+        const response = await fetch(`/api/cleanroom-material-requests?${params}`, {cache:"no-store"});
+        const data = await response.json() as {requests?:CleanroomMaterialRequest[];history?:CleanroomRequestHistory[];stock?:CleanroomStockItem[];nextCursor?:string|null;historyNextCursor?:string|null;error?:string};
+        if (!response.ok) throw new Error(data.error || "دریافت درخواست‌های کلین‌روم انجام نشد.");
+        allRequests.push(...(data.requests || []));
+        if (!allHistory.length && !cursor) {allHistory.push(...(data.history || []));historyCursor=data.historyNextCursor || null;stock=data.stock || [];}
+        cursor = data.nextCursor || null;
+        if (cursor && seen.has(`request:${cursor}`)) throw new Error("بارگیری درخواست‌ها کامل نشد؛ دوباره تلاش کنید.");
+        if (cursor) seen.add(`request:${cursor}`);
+      } while (cursor);
+      while (historyCursor) {
+        const params = new URLSearchParams({pageType:"history",pageSize:"100",cursor:historyCursor});
+        const response = await fetch(`/api/cleanroom-material-requests?${params}`, {cache:"no-store"});
+        const data = await response.json() as {history?:CleanroomRequestHistory[];historyNextCursor?:string|null;error?:string};
+        if (!response.ok) throw new Error(data.error || "دریافت تاریخچهٔ کلین‌روم انجام نشد.");
+        allHistory.push(...(data.history || []));
+        historyCursor = data.historyNextCursor || null;
+        if (historyCursor && seen.has(`history:${historyCursor}`)) throw new Error("بارگیری تاریخچه کامل نشد؛ دوباره تلاش کنید.");
+        if (historyCursor) seen.add(`history:${historyCursor}`);
+      }
+      if (generation === cleanroomRefreshGeneration.current) {
+        setCleanroomRequests(allRequests);setCleanroomRequestHistory(allHistory);setCleanroomStock(stock);
+        setCleanroomLoadedAt(new Date().toLocaleString("fa-IR"));setCleanroomLoadError("");
+      }
+    } catch (error) { if (generation === cleanroomRefreshGeneration.current) setCleanroomLoadError(error instanceof Error ? error.message : "ارتباط با سرور برقرار نشد؛ فهرست ممکن است قدیمی باشد."); }
+    finally { if (generation === cleanroomRefreshGeneration.current) setCleanroomLoading(false); }
   }, []);
 
   const refreshWorkflowRecords = useCallback(async () => {
@@ -27865,11 +27996,25 @@ export default function Home() {
   }, []);
 
   const refreshQualityReleases = useCallback(async () => {
-    const response = await fetch("/api/quality-releases", {
-      cache: "no-store",
-    });
-    const data = (await response.json()) as { releases?: QualityRelease[] };
-    if (response.ok) setQualityReleases(data.releases ?? []);
+    const generation = ++releaseRefreshGeneration.current;
+    setReleaseLoading(true);setReleaseLoadError("");
+    try {
+      const all: QualityRelease[] = [];
+      const seen = new Set<string>();
+      let cursor: string | null = null;
+      do {
+        const params = new URLSearchParams({pageSize:"100"});
+        if (cursor) params.set("cursor",cursor);
+        const response = await fetch(`/api/quality-releases?${params}`, {cache:"no-store"});
+        const data = await response.json() as {releases?:QualityRelease[];nextCursor?:string|null;error?:string};
+        if (!response.ok) throw new Error(data.error || "دریافت بچ‌های خروجی انجام نشد.");
+        all.push(...(data.releases || []));cursor=data.nextCursor || null;
+        if (cursor && seen.has(cursor)) throw new Error("بارگیری بچ‌ها کامل نشد؛ دوباره تلاش کنید.");
+        if (cursor) seen.add(cursor);
+      } while (cursor);
+      if (generation===releaseRefreshGeneration.current) setQualityReleases(all);
+    } catch (error) { if (generation===releaseRefreshGeneration.current) setReleaseLoadError(error instanceof Error?error.message:"دریافت بچ‌های خروجی انجام نشد."); }
+    finally { if (generation===releaseRefreshGeneration.current) setReleaseLoading(false); }
   }, []);
 
   const refreshPackaging = useCallback(async () => {
@@ -28262,6 +28407,8 @@ export default function Home() {
       setPurchaseSection("requests");
       setPurchaseFocusId("");
       setTransferFocusId("");
+      setReleaseFocusId("");
+      setCleanroomFocusId("");
       setFocusedPurchase(null);
       setReportSection("production");
       setChatSection("direct");
@@ -28294,7 +28441,8 @@ export default function Home() {
     if(target==='forms')setDailyFormSection(auditSection(target, requestedSection) as DailyFormTab);
     if(target==='injection-plan')setInjectionSection(auditSection(target, requestedSection) as InjectionTab);
     if(target!=='purchase'||announce){setPurchaseFocusId("");setFocusedPurchase(null);}
-    if(target!=='transfer'||announce)setTransferFocusId("");
+    if(target!=='transfer'||announce){setTransferFocusId("");setReleaseFocusId("");}
+    if(target!=='cleanroom-requests'||announce)setCleanroomFocusId("");
     setView(target);
     setMenuOpen(false);
     if (!announce) return true;
@@ -28331,10 +28479,22 @@ export default function Home() {
       if (requestId) window.history.replaceState({}, "", `/?view=purchase&request=${encodeURIComponent(requestId)}`);
     }
     if (notification.targetView === "transfer") {
-      const transferId = notification.targetRecordId?.trim() || "";
-      setTransferFocusId(transferId);
-      setTransferFocusAttempt(attempt => attempt + 1);
-      if (transferId) window.history.replaceState({}, "", `/?view=transfer&transfer=${encodeURIComponent(transferId)}`);
+      const recordId = notification.targetRecordId?.trim() || "";
+      if (notification.targetRecordType === "quality-release") {
+        setTransferFocusId("");setReleaseFocusId(recordId);
+        setReleaseFocusAttempt(attempt => attempt + 1);
+        if (recordId) window.history.replaceState({}, "", `/?view=transfer&release=${encodeURIComponent(recordId)}`);
+      } else {
+        setReleaseFocusId("");setTransferFocusId(recordId);
+        setTransferFocusAttempt(attempt => attempt + 1);
+        if (recordId) window.history.replaceState({}, "", `/?view=transfer&transfer=${encodeURIComponent(recordId)}`);
+      }
+    }
+    if (notification.targetView === "cleanroom-requests") {
+      const requestId = notification.targetRecordId?.trim() || "";
+      setCleanroomFocusId(requestId);
+      setCleanroomFocusAttempt(attempt => attempt + 1);
+      if (requestId) window.history.replaceState({}, "", `/?view=cleanroom-requests&cleanroom=${encodeURIComponent(requestId)}`);
     }
     setNotificationsOpen(false);
     if (!notification.isRead) {
@@ -28631,6 +28791,8 @@ export default function Home() {
         loading={cleanroomLoading}
         loadError={cleanroomLoadError}
         loadedAt={cleanroomLoadedAt}
+        focusRequestId={cleanroomFocusId}
+        focusToken={cleanroomFocusAttempt}
         onChanged={async () => {
           await Promise.all([
             refreshCleanroomRequests(),
@@ -28677,6 +28839,11 @@ export default function Home() {
         transfers={warehouseTransfers}
         permissions={transferPermissions}
         releases={qualityReleases}
+        releaseLoading={releaseLoading}
+        releaseLoadError={releaseLoadError}
+        onRetryReleases={refreshQualityReleases}
+        focusReleaseId={releaseFocusId}
+        releaseFocusToken={releaseFocusAttempt}
         loading={transferLoading}
         loadError={transferLoadError}
         onRetry={refreshWarehouseTransfers}

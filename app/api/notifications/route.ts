@@ -1,7 +1,7 @@
 import { getD1 } from "../../../db";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { isProductionManager, requireSessionUser, hasRolePermission } from "../../../db/auth";
-import { purchaseRecordIdFromNotificationKey, transferRecordIdFromNotificationKey } from "../../lib/notification-target.mjs";
+import { purchaseRecordIdFromNotificationKey, transferRecordIdFromNotificationKey, cleanroomRequestIdFromNotificationKey, qualityReleaseIdFromNotificationKey } from "../../lib/notification-target.mjs";
 
 async function ensureSchema() {
   const d1 = getD1();
@@ -110,21 +110,28 @@ async function pendingCleanroom(d1: D1Database, user: Awaited<ReturnType<typeof 
     WHERE r.status IN ('requested','partially_delivered') AND w.is_active=1
     AND (w.keeper_user_id=? OR ?=1 OR EXISTS (SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id=w.id AND a.user_id=? AND a.can_approve=1))
     ORDER BY r.created_at DESC LIMIT 100`).bind(user.id, user.roleTitle.includes("سرپرست انبارها")?1:0, user.id).all<{id:string;requestNo:string;requestedByName:string;createdAt:string}>();
-  return rows.results.map(row=>({id:`CR-ACTION:${row.id}:${user.id}`, title:"درخواست قطعات منتظر تحویل", detail:`${row.requestNo} · ${row.requestedByName}`, targetView:"cleanroom-requests",isRead:0,readAt:"",createdAt:row.createdAt,requestKey:`cleanroom-request:${row.id}`}));
+  return rows.results.map(row=>({id:`CR-ACTION:${row.id}:${user.id}`, title:"درخواست قطعات منتظر تحویل", detail:`${row.requestNo} · ${row.requestedByName}`, targetView:"cleanroom-requests",targetRecordId:row.id,isRead:0,readAt:"",createdAt:row.createdAt,requestKey:`cleanroom-request:${row.id}`}));
 }
 
 async function notificationList(d1: D1Database, user: Awaited<ReturnType<typeof requireSessionUser>>) {
   const stored = await d1.prepare(`SELECT id, dedupe_key as dedupeKey, title, detail, target_view as targetView, is_read as isRead,
     read_at as readAt, created_at as createdAt FROM user_notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 100`).bind(user.id).all<Record<string,unknown>>();
   const pending = await pendingCleanroom(d1,user);
-  const saved = stored.results.map(row => ({
+  const saved = await Promise.all(stored.results.map(async row => ({
     ...row,
+    targetRecordType: row.targetView === "transfer" && qualityReleaseIdFromNotificationKey(row.dedupeKey,user.id) ? "quality-release" : "",
     targetRecordId: row.targetView === "purchase"
       ? purchaseRecordIdFromNotificationKey(row.dedupeKey, user.id)
       : row.targetView === "transfer"
-        ? transferRecordIdFromNotificationKey(row.dedupeKey, user.id)
-        : "",
-  }));
+        ? transferRecordIdFromNotificationKey(row.dedupeKey, user.id) || qualityReleaseIdFromNotificationKey(row.dedupeKey,user.id)
+        : row.targetView === "cleanroom-requests"
+          ? cleanroomRequestIdFromNotificationKey(row.dedupeKey) || (
+            String(row.dedupeKey || "").startsWith("cleanroom-delivery:")
+              ? (await d1.prepare("SELECT request_id as requestId FROM cleanroom_material_request_history WHERE id = ?")
+                  .bind(String(row.dedupeKey).slice("cleanroom-delivery:".length)).first<{requestId:string}>())?.requestId || ""
+              : "")
+          : "",
+  })));
   return [...pending.filter(row=>!stored.results.some(saved=>saved.id===row.id||saved.dedupeKey===row.requestKey)),...saved];
 }
 

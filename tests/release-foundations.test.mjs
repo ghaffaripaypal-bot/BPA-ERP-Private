@@ -160,6 +160,51 @@ test('transfer history pages all authorized rows before cursor filtering and rej
   globalThis.__releaseTest.denied.add('transfer:view');
   assert.equal((await api.GET(new Request('http://localhost/api/warehouse-transfers'))).status,403);
 });
+test('cleanroom request and event pages preserve old documents and their lines',async()=>{
+  setup();stock();const api=await route('cleanroom-material-requests');await api.GET(new Request('http://localhost/api/cleanroom-material-requests'));
+  const insertRequest=db.prepare(`INSERT INTO cleanroom_material_requests(id,request_no,production_order_id,order_code,product_name,bom_revision_id,bom_revision_no,cleanroom_warehouse_id,needed_date,requested_by_user_id,requested_by_name,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`);
+  const insertLine=db.prepare(`INSERT INTO cleanroom_material_request_lines(id,request_id,bom_line_id,item_name,unit,requested_qty) VALUES(?,?,?,?,?,?)`);
+  const insertEvent=db.prepare(`INSERT INTO cleanroom_material_request_history(id,request_id,action,created_by_user_id,created_by_name,created_at) VALUES(?,?,?,?,?,?)`);
+  for(let i=0;i<320;i++){
+    const id=`CRQ-${String(i).padStart(3,'0')}`;
+    insertRequest.run(id,`CR-${i}`,'','','محصول آزمایشی','',0,'TEST-RAW','1405/07/03',user.id,user.displayName,i<270?'2026-09-25 10:00:00':'2026-09-24 10:00:00');
+    insertLine.run(`LINE-${i}`,id,'',`قطعه ${i}`,'عدد',0);
+  }
+  for(let i=0;i<540;i++)insertEvent.run(`EVENT-${String(i).padStart(3,'0')}`,`CRQ-${String(i%320).padStart(3,'0')}`,'created',user.id,user.displayName,'2026-09-25 10:00:00');
+  const requests=[];const history=[];let cursor=null,historyCursor=null;
+  do{
+    const params=new URLSearchParams({pageSize:'100'});if(cursor)params.set('cursor',cursor);
+    const response=await api.GET(new Request(`http://localhost/api/cleanroom-material-requests?${params}`));assert.equal(response.status,200,await response.clone().text());
+    const page=await response.json();requests.push(...page.requests);if(!cursor){history.push(...page.history);historyCursor=page.historyNextCursor;}cursor=page.nextCursor;
+  }while(cursor);
+  while(historyCursor){const params=new URLSearchParams({pageType:'history',pageSize:'100',cursor:historyCursor});const response=await api.GET(new Request(`http://localhost/api/cleanroom-material-requests?${params}`));assert.equal(response.status,200);const page=await response.json();history.push(...page.history);historyCursor=page.historyNextCursor;}
+  assert.equal(requests.length,320);assert.equal(new Set(requests.map(row=>row.id)).size,320);assert.equal(requests.find(row=>row.id==='CRQ-319')?.lines[0]?.itemName,'قطعه 319');
+  assert.equal(history.length,540);assert.equal(new Set(history.map(row=>row.id)).size,540);
+  const noticeInsert=db.prepare("INSERT INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view) VALUES(?,?,?,?,?,'cleanroom-requests')");
+  noticeInsert.run('NOTICE-CRQ','cleanroom-request:CRQ-319',user.id,'درخواست','CR-319');
+  noticeInsert.run('NOTICE-DELIVERY','cleanroom-delivery:EVENT-539',user.id,'تحویل','CR-219');
+  const notices=(await(await(await route('notifications')).GET(new Request('http://localhost/api/notifications'))).json()).notifications;
+  assert.equal(notices.find(row=>row.id==='NOTICE-CRQ')?.targetRecordId,'CRQ-319');
+  assert.equal(notices.find(row=>row.id==='NOTICE-DELIVERY')?.targetRecordId,'CRQ-219');
+  assert.equal((await api.GET(new Request('http://localhost/api/cleanroom-material-requests?cursor=bad'))).status,400);
+});
+test('quality release pages keep old authorized batches and notification targets',async()=>{
+  setup();stock();const api=await route('quality-releases');await api.GET(new Request('http://localhost/api/quality-releases'));
+  db.exec("INSERT INTO warehouses(id,code,name,warehouse_type) VALUES('OTHER-Q','OTHER-Q','غیرمجاز','general')");
+  const insert=db.prepare(`INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,quantity,created_by_user_id,created_by_name,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`);
+  for(let i=0;i<205;i++)insert.run(`OTHER-Q-${i}`,`OTHER-Q-${i}`,'production','SOURCE','OTHER-Q','نامجاز',1,'OTHER','OTHER','2026-09-26 10:00:00');
+  for(let i=0;i<300;i++)insert.run(`VISIBLE-Q-${String(i).padStart(3,'0')}`,`VISIBLE-Q-${i}`,'production','SOURCE','TEST-RAW','مجاز',1,user.id,user.displayName,'2026-09-25 10:00:00');
+  globalThis.__releaseTest.manager=false;user.roleTitle='انباردار';globalThis.__releaseTest.denied.add('qc-inspections:view');
+  const all=[];let cursor=null;
+  do{const params=new URLSearchParams({pageSize:'100'});if(cursor)params.set('cursor',cursor);const response=await api.GET(new Request(`http://localhost/api/quality-releases?${params}`));assert.equal(response.status,200,await response.clone().text());const page=await response.json();all.push(...page.releases);cursor=page.nextCursor;}while(cursor);
+  assert.equal(all.length,300);assert.equal(new Set(all.map(row=>row.id)).size,300);assert.ok(all.every(row=>row.targetWarehouseId==='TEST-RAW'));
+  db.prepare("INSERT INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view) VALUES(?,?,?,?,?,'transfer')")
+    .run('NOTICE-QUALITY',`quality-review-VISIBLE-Q-299-${user.id}`,user.id,'بچ QC','VISIBLE-Q-299');
+  const notices=(await(await(await route('notifications')).GET(new Request('http://localhost/api/notifications'))).json()).notifications;
+  assert.equal(notices.find(row=>row.id==='NOTICE-QUALITY')?.targetRecordId,'VISIBLE-Q-299');
+  assert.equal(notices.find(row=>row.id==='NOTICE-QUALITY')?.targetRecordType,'quality-release');
+  assert.equal((await api.GET(new Request('http://localhost/api/quality-releases?cursor=bad'))).status,400);
+});
 test('count approval racing with another approval creates a single adjustment', async () => {
   const api = await countFixture(); const payload = { action:'approve',countId:'COUNT-TEST',comment:'مغایرت آزمایشی' };
   beforeBatch = async () => assert.equal((await post(api,payload)).status,201);

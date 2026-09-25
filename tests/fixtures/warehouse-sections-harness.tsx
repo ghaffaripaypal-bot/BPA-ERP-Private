@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { AuditRouteDirectory, FormsView, TransfersView, WarehouseView } from "../../app/page";
+import { AuditRouteDirectory, CleanroomRequestsView, FormsView, TransfersView, WarehouseView } from "../../app/page";
 import "../../app/globals.css";
 import "../../app/release-theme.css";
 
@@ -29,12 +29,22 @@ window.fetch = async input => {
   return Response.json({ requests: [], materials: [], definitions: [] });
 };
 const permissions = { canManage: true, canCreate: true, canImport: true, canMove: true, recordWarehouseIds: ['W-1'] };
-const sections = ['stock', 'history', 'define', 'import', 'access', 'catalog', 'suggestions', 'injection', 'in', 'out', 'return', 'daily-history', 'transfer-history'];
+const sections = ['stock', 'history', 'define', 'import', 'access', 'catalog', 'suggestions', 'injection', 'in', 'out', 'return', 'daily-history', 'transfer-history', 'cleanroom-history'];
 const transfers = Array.from({length:240},(_,index)=>({id:`TR-${index}`,transferNo:`HVL-${index}`,status:'requested' as const,
   sourceWarehouseId:'W-1',targetWarehouseId:'W-1',sourceWarehouseName:'انبار آزمایشی',targetWarehouseName:'انبار آزمایشی',
   itemId:`I-${index}`,itemName:`حواله آزمایشی ${index}`,unit:'عدد',quantity:1,lotNumber:`LOT-${index}`,
   requestedByName:'ممیز آزمایشی',requestedAt:'1405/07/03',qcStatus:'not_required' as const,
   qcByName:'',qcComment:'',qcAt:'',supplier:'',notes:'',dispatchedByName:'',receivedByName:'',dispatchedAt:'',receivedAt:''}));
+const releases = Array.from({length:300},(_,index)=>({id:`REL-${index}`,releaseNo:`BATCH-${index}`,sourceType:'production' as const,
+  sourceRecordId:'SOURCE',targetWarehouseId:'W-1',targetWarehouseName:'انبار آزمایشی',itemName:`بچ آزمایشی ${index}`,
+  unit:'عدد',quantity:1,lotNumber:`LOT-${index}`,status:'pending_qc' as const,qcByName:'',qcComment:'',qcAt:'',
+  receivedByName:'',receivedAt:'',createdByName:user.displayName,createdAt:'2026-09-25'}));
+const cleanroomRequests = Array.from({length:320},(_,index)=>({id:`CRQ-${index}`,requestNo:`CR-${index}`,
+  productName:`محصول ${index}`,orderCode:'',neededDate:'1405/07/03',productionOrderId:'',bomRevisionId:'',bomRevisionNo:0,
+  cleanroomWarehouseId:'W-1',requestedByUserId:user.id,createdAt:'2026-09-25',requestedByName:user.displayName,
+  completedByName:'',completedAt:'',notes:'',status:'requested' as const,
+  lines:[{id:`LINE-${index}`,requestId:`CRQ-${index}`,bomLineId:'',section:'مونتاژ',itemName:`قطعه ${index}`,itemCode:'',unit:'عدد',perProductQty:0,requestedQty:0,deliveredQty:0,consumedQty:0,inventoryItemId:'',lotNumber:'',updatedAt:''}]}));
+const cleanroomHistory = Array.from({length:540},(_,index)=>({id:`EVENT-${index}`,requestId:`CRQ-${index%320}`,action:'created',detail:`رویداد ${index}`,createdByName:user.displayName,createdAt:'2026-09-25'}));
 const dailyRecords = Array.from({length:320},(_,index)=>({id:`FORM-${index}`,formType:'production',workDate:'1405/07/03',workOrderCode:index===319?'ORDER-OLDEST-319':`ORDER-${index}`,
   productName:`قطعه آزمایشی ${index}`,planCode:'PLAN',moduleName:'مونتاژ',createdByName:'ممیز آزمایشی',acceptedCount:1,repairedCount:0,scrapCount:0,rejectedCount:0,totalCount:1,
   bomRevisionNo:1,operationDetails:'',qcStage:''}));
@@ -42,18 +52,25 @@ const dailyRecords = Array.from({length:320},(_,index)=>({id:`FORM-${index}`,for
 function Harness() {
   const [section, setSection] = useState('stock');
   const [focusTransferId,setFocusTransferId] = useState('');
+  const [focusReleaseId,setFocusReleaseId] = useState('');
+  const [focusCleanroomId,setFocusCleanroomId] = useState('');
   return <main dir="rtl" style={{ padding: 12 }}>
     <h1>آزمون محلی انبار؛ دادهٔ ساختگی</h1>
     <AuditRouteDirectory {...({allowedViews:new Set(['dashboard','qc-inspections','warehouse','finance','payroll','forms','injection-plan']),onNavigate:(view:string,subsection:string)=>{
       document.getElementById('audit-target')!.textContent=`${view}:${subsection}`;
     }} as Parameters<typeof AuditRouteDirectory>[0])} />
     <output id="audit-target" />
-    <nav>{sections.map(value => <button key={value} type="button" data-section={value} onClick={() => {setSection(value);setFocusTransferId('');}}>{value}</button>)}</nav>
+    <nav>{sections.map(value => <button key={value} type="button" data-section={value} onClick={() => {setSection(value);setFocusTransferId('');setFocusReleaseId('');setFocusCleanroomId('');}}>{value}</button>)}</nav>
     {section==='daily-history' ? <FormsView {...({currentUser:user,plans:[],productionOrders:[],cleanroomRequests:[],records:dailyRecords,products:[],revisions:[],bomLines:[],
       personnel:[],productionCriteriaTemplates:[],warehouses:[],items:[],onChanged:async()=>{}} as unknown as Parameters<typeof FormsView>[0])} /> : section==='transfer-history' ? <>
       <button type="button" data-focus-transfer onClick={()=>setFocusTransferId('TR-239')}>بازکردن حوالهٔ اعلان</button>
+      <button type="button" data-focus-release onClick={()=>setFocusReleaseId('REL-299')}>بازکردن بچ اعلان</button>
       <TransfersView {...({currentUser:user,warehouses,items,transfers,permissions:{recordWarehouseIds:[],approveWarehouseIds:[],canQc:false},
-        releases:[],focusTransferId,onChanged:async()=>{}} as unknown as Parameters<typeof TransfersView>[0])} />
+        releases,focusTransferId,focusReleaseId,onChanged:async()=>{}} as unknown as Parameters<typeof TransfersView>[0])} />
+    </> : section==='cleanroom-history' ? <>
+      <button type="button" data-focus-cleanroom onClick={()=>setFocusCleanroomId('CRQ-319')}>بازکردن درخواست اعلان</button>
+      <CleanroomRequestsView {...({currentUser:user,products:[],revisions:[],bomLines:[],orders:[],cleanroomStock:[],requests:cleanroomRequests,
+        history:cleanroomHistory,focusRequestId:focusCleanroomId,onChanged:async()=>{}} as unknown as Parameters<typeof CleanroomRequestsView>[0])} />
     </> : <div className={`warehouse-workspace warehouse-mode-${section}`}>
       <WarehouseView key={section} activeSection={section} {...({ currentUser: user, users: [user], warehouses, items, catalogItems,
         movements:movements.slice(0,250), workflowRecords: [], accesses: [], permissions, onChanged: () => {} } as Parameters<typeof WarehouseView>[0])} />

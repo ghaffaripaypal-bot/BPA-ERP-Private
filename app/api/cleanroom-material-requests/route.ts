@@ -110,6 +110,54 @@ async function loadRequests(d1: D1Database) {
   };
 }
 
+type PageCursor = [string, string];
+
+function parsePageCursor(value: string | null): PageCursor | null {
+  if (!value) return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (Array.isArray(parsed) && parsed.length === 2 && parsed.every(part => typeof part === "string" && part.length > 0 && part.length <= 100)) return parsed as PageCursor;
+  } catch { /* Invalid cursor is rejected by GET. */ }
+  throw new Error("INVALID_CURSOR");
+}
+
+async function requestPage(d1: D1Database, cursor: PageCursor | null, pageSize: number) {
+  const filter = cursor ? " WHERE (r.created_at < ? OR (r.created_at = ? AND r.id < ?))" : "";
+  const values = cursor ? [cursor[0], cursor[0], cursor[1]] : [];
+  const result = await d1.prepare(`${requestFields}${filter} ORDER BY r.created_at DESC, r.id DESC LIMIT ?`)
+    .bind(...values, pageSize + 1).all<Record<string, unknown>>();
+  const requests = result.results.slice(0, pageSize);
+  const ids = requests.map(row => String(row.id));
+  const lines = ids.length ? await d1.prepare(`SELECT id, request_id as requestId, bom_line_id as bomLineId, section,
+    item_name as itemName, item_code as itemCode, unit, per_product_qty as perProductQty,
+    requested_qty as requestedQty, delivered_qty as deliveredQty,
+    COALESCE((SELECT SUM(c.quantity) FROM assembly_consumptions c WHERE c.request_line_id = cleanroom_material_request_lines.id), 0) as consumedQty,
+    inventory_item_id as inventoryItemId, lot_number as lotNumber, updated_at as updatedAt
+    FROM cleanroom_material_request_lines WHERE request_id IN (${ids.map(() => "?").join(",")})
+    ORDER BY request_id, section, item_name`).bind(...ids).all<Record<string, unknown>>() : {results: []};
+  const grouped = new Map<string, Record<string, unknown>[]>();
+  for (const line of lines.results) {
+    const requestId = String(line.requestId);
+    grouped.set(requestId, [...(grouped.get(requestId) || []), line]);
+  }
+  const last = requests.at(-1);
+  return {
+    requests: requests.map(row => ({...row, lines: grouped.get(String(row.id)) || []})),
+    nextCursor: result.results.length > pageSize && last ? JSON.stringify([last.createdAt, last.id]) : null,
+  };
+}
+
+async function historyPage(d1: D1Database, cursor: PageCursor | null, pageSize: number) {
+  const filter = cursor ? " WHERE (created_at < ? OR (created_at = ? AND id < ?))" : "";
+  const values = cursor ? [cursor[0], cursor[0], cursor[1]] : [];
+  const result = await d1.prepare(`SELECT id, request_id as requestId, action, detail,
+    created_by_name as createdByName, created_at as createdAt FROM cleanroom_material_request_history
+    ${filter} ORDER BY created_at DESC, id DESC LIMIT ?`).bind(...values, pageSize + 1).all<Record<string, unknown>>();
+  const history = result.results.slice(0, pageSize);
+  const last = history.at(-1);
+  return {history, historyNextCursor: result.results.length > pageSize && last ? JSON.stringify([last.createdAt, last.id]) : null};
+}
+
 async function cleanroomWarehouse(d1: D1Database) {
   return d1.prepare(`SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName
     FROM warehouses WHERE is_active = 1 AND (code = 'WH-CLEAN' OR warehouse_type = 'cleanroom')
@@ -126,16 +174,23 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     if (!canView(user)) return Response.json({ error: "مشاهده درخواست‌های کلین‌روم برای نقش شما فعال نیست." }, { status: 403 });
+    const url = new URL(request.url);
+    const pageType = url.searchParams.get("pageType") || "requests";
+    if (!['requests','history'].includes(pageType)) return Response.json({error:"نوع صفحهٔ درخواست نامعتبر است."},{status:400});
+    const cursor = parsePageCursor(url.searchParams.get("cursor"));
+    const requestedSize = Number(url.searchParams.get("pageSize") || 100);
+    const pageSize = Number.isInteger(requestedSize) ? Math.max(20, Math.min(requestedSize, 200)) : 100;
     const d1 = await ensureSchema();
+    if (pageType === "history") return Response.json(await historyPage(d1, cursor, pageSize));
     const cleanroom = await cleanroomWarehouse(d1);
     const stock = cleanroom
       ? await d1.prepare(`SELECT id, item_name as itemName, unit, lot_number as lotNumber,
           current_qty as currentQty, (SELECT code FROM inventory_catalog WHERE id = inventory_items.catalog_item_id) as catalogCode FROM inventory_items
           WHERE warehouse_id = ? AND current_qty > 0 ORDER BY item_name, lot_number`).bind(cleanroom.id).all()
       : { results: [] };
-    return Response.json({ ...(await loadRequests(d1)), stock: stock.results });
+    return Response.json({ ...(await requestPage(d1,cursor,pageSize)), ...(cursor ? {history:[],historyNextCursor:null} : await historyPage(d1,null,pageSize)), stock: stock.results });
   } catch (error) {
-    const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : error instanceof Error && error.message === "ROLE_PERMISSION_DENIED" ? 403 : 500;
+    const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : error instanceof Error && error.message === "ROLE_PERMISSION_DENIED" ? 403 : error instanceof Error && error.message === "INVALID_CURSOR" ? 400 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت درخواست‌های کلین‌روم انجام نشد." }, { status });
   }
 }

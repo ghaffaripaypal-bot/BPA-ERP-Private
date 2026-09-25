@@ -23,3 +23,18 @@ export function transferRecordIdFromNotificationKey(dedupeKey, userId) {
   const prefix = transferPrefixes.find(candidate => key.startsWith(candidate));
   return prefix ? key.slice(prefix.length, -suffix.length) : "";
 }
+
+export function cleanroomRequestIdFromNotificationKey(dedupeKey) {
+  const key = String(dedupeKey ?? "");
+  return key.startsWith("cleanroom-request:") ? key.slice("cleanroom-request:".length) : "";
+}
+
+const releasePrefixes = ["quality-review-", "quality-receive-", "quality-rejected-"];
+
+export function qualityReleaseIdFromNotificationKey(dedupeKey, userId) {
+  const key = String(dedupeKey ?? "");
+  const suffix = `-${String(userId ?? "")}`;
+  if (!userId || !key.endsWith(suffix)) return "";
+  const prefix = releasePrefixes.find(candidate => key.startsWith(candidate));
+  return prefix ? key.slice(prefix.length, -suffix.length) : "";
+}

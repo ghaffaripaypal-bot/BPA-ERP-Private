@@ -53,12 +53,30 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     if (!(await Promise.all(["transfer", "qc-inspections", "forms", "module"].map(view => hasRolePermission(user, view, "view")))).some(Boolean)) return Response.json({ error: "مجوز مشاهده بچ‌های تولید و کیفیت را ندارید." }, { status: 403 });
+    const url = new URL(request.url);
+    const cursorText = url.searchParams.get("cursor");
+    let cursor: [string,string] | null = null;
+    if (cursorText) {
+      try {
+        const parsed: unknown = JSON.parse(cursorText);
+        if (Array.isArray(parsed) && parsed.length === 2 && parsed.every(part => typeof part === "string" && part.length > 0 && part.length <= 100)) cursor = parsed as [string,string];
+      } catch { /* Reject below. */ }
+      if (!cursor) return Response.json({error:"نشانی صفحهٔ بچ‌ها نامعتبر است."},{status:400});
+    }
+    const requestedSize = Number(url.searchParams.get("pageSize") || 100);
+    const pageSize = Number.isInteger(requestedSize) ? Math.max(20,Math.min(requestedSize,200)) : 100;
     const d1 = await ensureSchema();
     const canSeeAll = isProductionManager(user) || await hasRolePermission(user, "qc-inspections", "view") || user.roleTitle.includes("سرپرست انبارها");
-    const result = await d1.prepare(`${fields} WHERE ? = 1 OR q.created_by_user_id = ? OR w.keeper_user_id = ? OR q.target_warehouse_id IN
-      (SELECT warehouse_id FROM warehouse_user_access WHERE user_id = ? AND can_view = 1)
-      ORDER BY q.created_at DESC LIMIT 250`).bind(Number(canSeeAll), user.id, user.id, user.id).all();
-    return Response.json({ releases: result.results });
+    const scope = `(? = 1 OR q.created_by_user_id = ? OR w.keeper_user_id = ? OR q.target_warehouse_id IN
+      (SELECT warehouse_id FROM warehouse_user_access WHERE user_id = ? AND can_view = 1))`;
+    const filter = cursor ? " AND (q.created_at < ? OR (q.created_at = ? AND q.id < ?))" : "";
+    const values: (string|number)[] = [Number(canSeeAll),user.id,user.id,user.id];
+    if (cursor) values.push(cursor[0],cursor[0],cursor[1]);
+    const result = await d1.prepare(`${fields} WHERE ${scope}${filter} ORDER BY q.created_at DESC, q.id DESC LIMIT ?`)
+      .bind(...values,pageSize+1).all<{id:string;createdAt:string}>();
+    const releases = result.results.slice(0,pageSize);
+    const last = releases.at(-1);
+    return Response.json({releases,nextCursor:result.results.length>pageSize&&last?JSON.stringify([last.createdAt,last.id]):null});
   } catch (error) {
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات کیفیت یا دریافت انبار برای نقش شما فعال نیست." }, { status: 403 });
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
