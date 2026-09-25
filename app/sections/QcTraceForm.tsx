@@ -5,19 +5,32 @@ import {qcTraceTemplateForProduct} from '../lib/qc-trace-forms.mjs';
 type Product={id:string;code:string;name:string};
 type Entry={value:string;detail:string;date:string};
 type TraceRow={id:string;root_id:string;revision:number;product_id:string;product_code:string;product_name:string;lot_number:string;counter:string;source_sheet:string;values_json:string;created_by_name:string;created_at:string};
+type Cursor={createdAt:string;id:string};
 const blank=():Entry=>({value:'',detail:'',date:''});
 
 export function QcTraceForm(){
  const [products,setProducts]=useState<Product[]>([]),[rows,setRows]=useState<TraceRow[]>([]),[productId,setProductId]=useState('');
  const [values,setValues]=useState<Record<string,Entry>>({}),[rootId,setRootId]=useState(''),[revision,setRevision]=useState(0);
  const [canRecord,setCanRecord]=useState(false),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[message,setMessage]=useState('');
+ const [nextCursor,setNextCursor]=useState<Cursor|null>(null),[moreLoading,setMoreLoading]=useState(false),[moreError,setMoreError]=useState('');
  const requestId=useRef<string>('');
- const load=useCallback(async()=>{setLoading(true);setError('');try{
+ const load=useCallback(async()=>{setLoading(true);setError('');setMoreError('');try{
   const response=await fetch('/api/qc-trace-forms',{cache:'no-store'});const data=await response.json();
   if(!response.ok)throw Error(data.error||'دریافت فرم‌های ردیابی انجام نشد.');
-  setProducts(data.products||[]);setRows(data.forms||[]);setCanRecord(Boolean(data.canRecord));
+  setProducts(data.products||[]);setRows(data.forms||[]);setNextCursor(data.nextCursor||null);setCanRecord(Boolean(data.canRecord));
  }catch(e){setError(e instanceof Error?e.message:'دریافت اطلاعات انجام نشد.');}finally{setLoading(false);}},[]);
  useEffect(()=>{void load();},[load]);
+ const loadMore=async()=>{
+  if(!nextCursor||moreLoading)return;
+  setMoreLoading(true);setMoreError('');
+  try{
+   const query=new URLSearchParams({cursorAt:nextCursor.createdAt,cursorId:nextCursor.id});
+   const response=await fetch(`/api/qc-trace-forms?${query}`,{cache:'no-store'});
+   const data=await response.json();if(!response.ok)throw Error(data.error||'دریافت فرم‌های قدیمی‌تر انجام نشد.');
+   setRows(current=>[...current,...(data.forms||[])]);setNextCursor(data.nextCursor||null);
+  }catch(e){setMoreError(e instanceof Error?e.message:'دریافت فرم‌های قدیمی‌تر انجام نشد.');}
+  finally{setMoreLoading(false);}
+ };
  const product=products.find(row=>row.id===productId);
  const template=qcTraceTemplateForProduct(product);
  const groups=template?[...new Set(template.fields.map(field=>field.group))]:[];
@@ -52,6 +65,9 @@ export function QcTraceForm(){
    {template&&!canRecord&&<p className="form-hint">نمایش فرم فعال است؛ ثبت و اصلاح فقط برای نقش QC با مجوز ثبت امکان دارد.</p>}
    <button className="primary" disabled={!template||!canRecord||busy}>{busy?'در حال ذخیره…':revision?'ثبت اصلاحیه ردیابی':'ثبت فرم ردیابی'}</button>
   </form>}
-  <article className="panel"><h2>فرم‌های ثبت‌شده</h2>{!rows.length?<p className="muted">هنوز فرمی ثبت نشده است.</p>:<div className="responsive-table"><table><thead><tr><th>ردیف</th><th>محصول</th><th>Lot</th><th>شمارنده</th><th>نسخه</th><th>ثبت‌کننده</th><th>عملیات</th></tr></thead><tbody>{rows.map((row,index)=><tr key={row.id}><td>{(index+1).toLocaleString('fa-IR')}</td><td>{row.product_name}</td><td>{row.lot_number}</td><td>{row.counter}</td><td>{row.revision.toLocaleString('fa-IR')}</td><td>{row.created_by_name}</td><td><button type="button" className="secondary" disabled={busy} onClick={()=>edit(row)}>{canRecord?'مشاهده و اصلاح':'مشاهده'}</button></td></tr>)}</tbody></table></div>}</article>
+  <article className="panel"><h2>فرم‌های ثبت‌شده</h2>{!rows.length?<p className="muted">هنوز فرمی ثبت نشده است.</p>:<div className="responsive-table"><table><thead><tr><th>ردیف</th><th>محصول</th><th>Lot</th><th>شمارنده</th><th>نسخه</th><th>ثبت‌کننده</th><th>عملیات</th></tr></thead><tbody>{rows.map((row,index)=><tr key={row.id}><td>{(index+1).toLocaleString('fa-IR')}</td><td>{row.product_name}</td><td>{row.lot_number}</td><td>{row.counter}</td><td>{row.revision.toLocaleString('fa-IR')}</td><td>{row.created_by_name}</td><td><button type="button" className="secondary" disabled={busy} onClick={()=>edit(row)}>{canRecord?'مشاهده و اصلاح':'مشاهده'}</button></td></tr>)}</tbody></table></div>}
+   {moreError&&<p role="alert" className="form-error">{moreError}</p>}
+   {nextCursor&&<button type="button" className="secondary" disabled={moreLoading||busy} onClick={()=>void loadMore()}>{moreLoading?'در حال دریافت…':'بارگذاری فرم‌های قدیمی‌تر'}</button>}
+  </article>
  </section>;
 }

@@ -18,21 +18,37 @@ const fail=(error:unknown)=>{
   status===400?message:'دریافت یا ثبت فرم محصول انجام نشد.';
  return Response.json({error:text},{status});
 };
-async function load(db:D1Database){
- const reports=await db.prepare('SELECT * FROM qc_product_reports ORDER BY created_at DESC,id DESC LIMIT 100').all<Report>();
- const links=await db.prepare(`SELECT link.report_id as reportId,link.operation_name as operationName,
+async function load(db:D1Database,filter?:{productId?:string;reportId?:string;cursorAt?:string;cursorId?:string}){
+ const limit=filter?.reportId?1:filter?50:100;
+ const where=filter?.reportId?'WHERE id = ?':filter?.productId?`WHERE product_id = ? ${filter.cursorAt?'AND (created_at < ? OR (created_at = ? AND id < ?))':''}`:'';
+ const statement=db.prepare(`SELECT * FROM qc_product_reports ${where} ORDER BY created_at DESC,id DESC LIMIT ${limit+1}`);
+ const reports=await (filter?.reportId
+  ?statement.bind(filter.reportId)
+  :filter?.productId
+  ?statement.bind(...(filter.cursorAt?[filter.productId,filter.cursorAt,filter.cursorAt,filter.cursorId]:[filter.productId]))
+  :statement).all<Report>();
+ const page=reports.results.slice(0,limit),ids=page.map(row=>row.id);
+ const marks=ids.map(()=>'?').join(',');
+ const links=ids.length?await db.prepare(`SELECT link.report_id as reportId,link.operation_name as operationName,
    link.revision,link.inspection_id as inspectionId,q.inspection_no as inspectionNo,q.result
    FROM qc_product_report_inspections link JOIN qc_inspections q ON q.id=link.inspection_id
-   WHERE link.report_id IN (SELECT id FROM qc_product_reports ORDER BY created_at DESC,id DESC LIMIT 100)
+   WHERE link.report_id IN (${marks})
    AND link.revision=(SELECT MAX(other.revision) FROM qc_product_report_inspections other
-     WHERE other.report_id=link.report_id AND other.operation_name=link.operation_name)`).all<Link>();
- return {reports:reports.results.map(row=>({...row,requiredOperations:JSON.parse(row.required_operations_json)})),links:links.results};
+     WHERE other.report_id=link.report_id AND other.operation_name=link.operation_name)`).bind(...ids).all<Link>():{results:[] as Link[]};
+ const last=page.at(-1);
+ return {reports:page.map(row=>({...row,requiredOperations:JSON.parse(row.required_operations_json)})),links:links.results,
+  nextCursor:reports.results.length>limit&&last?{createdAt:last.created_at,id:last.id}:null};
 }
 export async function GET(request:Request){
  try{
   const user=await requireSessionUser(request);
   await requireRolePermission(user,'qc-inspections','view');
-  return Response.json(await load(getRuntimeD1()));
+  const query=new URL(request.url).searchParams;
+  const productId=query.get('productId')||'',reportId=query.get('reportId')||'',cursorAt=query.get('cursorAt')||'',cursorId=query.get('cursorId')||'';
+  if((cursorAt||cursorId)&&(!productId||!cursorAt||!cursorId)||Boolean(reportId)&&Boolean(productId||cursorAt||cursorId)
+   ||productId.length>100||reportId.length>100||cursorAt.length>50||cursorId.length>100)
+   return Response.json({error:'درخواست تاریخچه معتبر نیست.'},{status:400});
+  return Response.json(await load(getRuntimeD1(),reportId?{reportId}:productId?{productId,cursorAt,cursorId}:undefined));
  }catch(error){return fail(error);}
 }
 export async function POST(request:Request){

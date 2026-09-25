@@ -925,6 +925,37 @@ test('manual QC trace create, retry and correction keep distinct revisions and e
  }finally{Object.assign(user,original);database.close();}
 });
 
+test('manual QC trace history pages all current roots and never returns superseded revisions',async()=>{
+ await setup();
+ try{
+  const insert=database.prepare(`INSERT INTO qc_manual_trace_forms
+   (id,root_id,revision,request_id,payload_hash,source_sheet,source_sha256,product_id,product_code,product_name,
+    lot_number,production_date,plan_no,counter,values_json,created_by_user_id,created_by_name,created_at)
+   VALUES (?,?,?,?,'hash','Test','sha','P-CLIP','TEST-CLIP','Test',?,'1405/07/03','PLAN',?,'{}','TEST','Test',?)`);
+  for(let i=0;i<105;i++){
+   const id=`TRACE-${String(i).padStart(3,'0')}`;
+   insert.run(id,id,1,`REQ-${id}`,`LOT-${id}`,`C-${id}`,'2026-09-25 12:00:00');
+  }
+  insert.run('TRACE-REV','TRACE-000',2,'REQ-REV','LOT-TRACE-000','C-TRACE-000','2026-09-26 12:00:00');
+  const handler=await route('qc-trace-forms');
+  const all=[];let cursor=null;
+  do{
+   const query=cursor?`?cursorAt=${encodeURIComponent(cursor.createdAt)}&cursorId=${cursor.id}`:'';
+   const response=await handler.GET(new Request(`http://test.invalid/api/qc-trace-forms${query}`));
+   assert.equal(response.status,200);
+   const page=await response.json();assert.ok(page.forms.length<=50);
+   all.push(...page.forms);cursor=page.nextCursor;
+  }while(cursor);
+  assert.equal(all.length,105);
+  assert.equal(new Set(all.map(row=>row.root_id)).size,105);
+  assert.equal(all.find(row=>row.root_id==='TRACE-000').revision,2);
+  assert.equal(all.some(row=>row.id==='TRACE-000'),false);
+  assert.equal((await handler.GET(new Request('http://test.invalid/api/qc-trace-forms?cursorAt=x'))).status,400);
+  allowed=false;
+  assert.equal((await handler.GET(new Request('http://test.invalid/api/qc-trace-forms'))).status,403);
+ }finally{allowed=true;database.close();}
+});
+
 test('product QC report saves operations progressively and finalizes only a complete draft',async()=>{
  await setup();
  const original={...user};
@@ -964,4 +995,40 @@ test('product QC report saves operations progressively and finalizes only a comp
   assert.equal(database.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='finalize' AND entity_id=?").get(reportId).n,1);
   assert.throws(()=>database.prepare("UPDATE qc_product_reports SET status='draft' WHERE id=?").run(reportId),/QC_REPORT_FINALIZED/);
  }finally{Object.assign(user,original);database.close();}
+});
+
+test('product QC reports page older forms within the selected product and retain linked inspections',async()=>{
+ await setup();
+ try{
+  const insert=database.prepare(`INSERT INTO qc_product_reports
+   (id,request_id,payload_hash,product_id,product_code,product_name,work_date,required_operations_json,
+    created_by_user_id,created_by_name,created_at)
+   VALUES (?,?, 'hash',?,?, 'Test product','1405/07/03','["Module"]','TEST','Test',?)`);
+  for(let i=0;i<305;i++){
+   const id=`OTHER-${String(i).padStart(3,'0')}`;
+   insert.run(id,`REQ-${id}`,'OTHER','OTHER','2026-09-25 12:00:00');
+  }
+  for(let i=0;i<55;i++){
+   const id=`CLIP-${String(i).padStart(3,'0')}`;
+   insert.run(id,`REQ-${id}`,'P-CLIP','TEST-CLIP','2026-09-24 12:00:00');
+  }
+  database.prepare(`INSERT INTO qc_inspections (id,inspection_no,template_id,template_name,stage,product_name,module_name,result,inspected_by_user_id,inspected_by_name)
+   VALUES ('QC-OLD','QC-OLD','T','T','in_process','Test product','Module','pass','TEST','Test')`).run();
+  database.prepare(`INSERT INTO qc_product_report_inspections
+   (report_id,operation_name,revision,inspection_id,request_id,payload_hash,created_by_user_id)
+   VALUES ('CLIP-000','Module',1,'QC-OLD','REQ-LINK','hash','TEST')`).run();
+  const handler=await route('qc-product-reports');
+  const endpoint='http://test.invalid/api/qc-product-reports?productId=P-CLIP';
+  const first=await (await handler.GET(new Request(endpoint))).json();
+  assert.equal(first.reports.length,50);assert.ok(first.nextCursor);
+  const second=await (await handler.GET(new Request(`${endpoint}&cursorAt=${encodeURIComponent(first.nextCursor.createdAt)}&cursorId=${first.nextCursor.id}`))).json();
+  assert.equal(second.reports.length,5);assert.equal(second.nextCursor,null);
+  assert.equal(new Set([...first.reports,...second.reports].map(row=>row.id)).size,55);
+  assert.deepEqual(second.links.filter(row=>row.reportId==='CLIP-000').map(row=>row.inspectionNo),['QC-OLD']);
+  const exact=await (await handler.GET(new Request('http://test.invalid/api/qc-product-reports?reportId=CLIP-000'))).json();
+  assert.deepEqual(exact.reports.map(row=>row.id),['CLIP-000']);
+  assert.deepEqual(exact.links.map(row=>row.inspectionNo),['QC-OLD']);
+  assert.equal((await handler.GET(new Request(`${endpoint}&cursorAt=x`))).status,400);
+  allowed=false;assert.equal((await handler.GET(new Request(endpoint))).status,403);
+ }finally{allowed=true;database.close();}
 });

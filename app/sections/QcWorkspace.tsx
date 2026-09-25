@@ -20,6 +20,17 @@ type HistoryCursor={inspectedAt:string;id:string};
 type Data={templates:Template[];personnel:Person[];inspections:Inspection[];moduleSources:Array<{id:string;productId:string;moduleName:string;operatorName:string;workDate:string;totalCount:number}>;permissions:{canInspect:boolean};lookups:{catalog:Array<{id:string;code:string;name:string}>;stock:Stock[];products:Product[];modules:Module[];parts:Part[];definitions:Array<{id:string;category:string;code:string;name:string}>}};
 type ProductReport={id:string;product_id:string;product_name:string;work_date:string;lot_number:string;status:string;overall_result:string;requiredOperations:string[];created_at:string};
 type ReportLink={reportId:string;operationName:string;revision:number;inspectionId:string;inspectionNo:string;result:string};
+type ReportCursor={createdAt:string;id:string};
+const mergeReports=(current:ProductReport[],incoming:ProductReport[])=>{
+  const rows=new Map(current.map(row=>[row.id,row]));
+  for(const row of incoming)rows.set(row.id,row);
+  return [...rows.values()].sort((a,b)=>b.created_at.localeCompare(a.created_at)||b.id.localeCompare(a.id));
+};
+const mergeLinks=(current:ReportLink[],incoming:ReportLink[])=>{
+  const rows=new Map(current.map(row=>[`${row.reportId}:${row.operationName}`,row]));
+  for(const row of incoming){const key=`${row.reportId}:${row.operationName}`;if(!rows.has(key)||(rows.get(key)?.revision||0)<=row.revision)rows.set(key,row);}
+  return [...rows.values()];
+};
 const today=()=>new Intl.DateTimeFormat('en-US-u-ca-persian',{year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).filter(p=>['year','month','day'].includes(p.type)).reduce((o,p)=>({...o,[p.type]:p.value}),{} as Record<string,string>);
 const date=()=>{const d=today();return `${d.year}/${d.month}/${d.day}`;};
 const firstVisit=()=>({inspectionDate:date(),inspectionTime:'',sampleSize:0});
@@ -35,6 +46,8 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
   const [scrap,setScrap]=useState<Array<{label:string;catalogItemId:string;quantity:number}>>([]);
   const [saving,setSaving]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
   const [reports,setReports]=useState<ProductReport[]>([]),[reportLinks,setReportLinks]=useState<ReportLink[]>([]),[reportId,setReportId]=useState('');
+  const [reportCursor,setReportCursor]=useState<ReportCursor|null>(null),[reportLoading,setReportLoading]=useState(false),[reportError,setReportError]=useState('');
+  const reportRequest=useRef(0);
   const [historyRows,setHistoryRows]=useState<Inspection[]>([]),[historyCursor,setHistoryCursor]=useState<HistoryCursor|null>(null),[historyLoading,setHistoryLoading]=useState(false),[historyError,setHistoryError]=useState('');
   const historyRequest=useRef(0);
   const [reportDate,setReportDate]=useState(date()),[reportLot,setReportLot]=useState('');
@@ -43,8 +56,33 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
     if(section!=='in_process')return;
     const response=await fetch('/api/qc-product-reports',{cache:'no-store'});const result=await response.json();
     if(!response.ok)throw Error(result.error||'دریافت فرم‌های محصول انجام نشد.');
-    setReports(result.reports||[]);setReportLinks(result.links||[]);
+    setReports(current=>mergeReports(current,result.reports||[]));setReportLinks(current=>mergeLinks(current,result.links||[]));
   },[section]);
+  const refreshReportById=useCallback(async(id:string)=>{
+    if(!id)return;
+    const response=await fetch(`/api/qc-product-reports?reportId=${encodeURIComponent(id)}`,{cache:'no-store'});
+    const result=await response.json();
+    if(!response.ok||!result.reports?.length)throw Error(result.error||'دریافت فرم انتخاب‌شده انجام نشد.');
+    setReports(current=>mergeReports(current,result.reports));
+    setReportLinks(current=>mergeLinks(current,result.links||[]));
+  },[]);
+  const loadProductReports=useCallback(async(productId:string,cursor:ReportCursor|null=null)=>{
+    const request=++reportRequest.current;
+    if(!productId){setReportCursor(null);setReportError('');setReportLoading(false);return;}
+    setReportLoading(true);setReportError('');
+    try{
+      const query=new URLSearchParams({productId});
+      if(cursor){query.set('cursorAt',cursor.createdAt);query.set('cursorId',cursor.id);}
+      const response=await fetch(`/api/qc-product-reports?${query}`,{cache:'no-store'});
+      const page=await response.json() as {reports?:ProductReport[];links?:ReportLink[];nextCursor?:ReportCursor|null;error?:string};
+      if(!response.ok)throw Error(page.error||'دریافت فرم‌های محصول انجام نشد.');
+      if(request!==reportRequest.current)return;
+      setReports(current=>mergeReports(current,page.reports||[]));
+      setReportLinks(current=>mergeLinks(current,page.links||[]));
+      setReportCursor(page.nextCursor||null);
+    }catch(e){if(request===reportRequest.current)setReportError(e instanceof Error?e.message:'دریافت فرم‌های محصول انجام نشد.');}
+    finally{if(request===reportRequest.current)setReportLoading(false);}
+  },[]);
   const load=useCallback(async()=>{setLoading(true);setLoadError('');try{
     const response=await fetch('/api/qc-inspections?workspace=1',{cache:'no-store'});const next=await response.json();
     if(!response.ok)throw new Error(next.error || 'دریافت اطلاعات QC انجام نشد.');setData(next);
@@ -66,6 +104,7 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
     finally{if(request===historyRequest.current)setHistoryLoading(false);}
   },[section]);
   useEffect(()=>{void load();},[load]);
+  useEffect(()=>{setReportCursor(null);void loadProductReports(section==='in_process'?selectedProduct:'');return()=>{reportRequest.current++;};},[section,selectedProduct,loadProductReports]);
   useEffect(()=>{setHistoryRows([]);setHistoryCursor(null);void loadHistory();return()=>{historyRequest.current++;};},[loadHistory]);
   useEffect(()=>{setIdentity('');setSelectedProduct('');setWorkKind('module');setReportId('');},[section]);
   const partsStage=['incoming','imported','injection'].includes(section);
@@ -99,8 +138,10 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
     try{
       const response=await fetch('/api/qc-product-reports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'create',requestId:createRequestId.current,productId:selectedProduct,workDate:reportDate,lotNumber:reportLot})});
       const result=await response.json();if(!response.ok)throw Error(result.error||'ایجاد فرم انجام نشد.');
-      setReports(result.reports||[]);setReportLinks(result.links||[]);setReportId(result.reportId);setProductionDate(reportDate);
+      setReports(current=>mergeReports(current,result.reports||[]));setReportLinks(current=>mergeLinks(current,result.links||[]));setReportId(result.reportId);setProductionDate(reportDate);
       setMessage(result.replayed?'پیش‌نویس قبلاً ساخته شده بود و بازیابی شد.':'پیش‌نویس فرم محصول ساخته شد.');createRequestId.current='';
+      if(!(result.reports||[]).some((row:ProductReport)=>row.id===result.reportId))
+        try{await refreshReportById(result.reportId);}catch{setMessage('پیش‌نویس ذخیره شد، اما فهرست تازه نشد. دوباره ثبت نکنید؛ صفحه را تازه‌سازی کنید.');}
     }catch(e){setError(e instanceof Error?e.message:'ایجاد فرم انجام نشد.');}finally{setSaving(false);}
   };
   const finalizeReport=async()=>{
@@ -108,7 +149,8 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
     try{
       const response=await fetch('/api/qc-product-reports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'finalize',reportId})});
       const result=await response.json();if(!response.ok)throw Error(result.error||'نهایی‌سازی انجام نشد.');
-      setReports(result.reports||[]);setReportLinks(result.links||[]);setMessage('فرم QC محصول نهایی شد.');
+      setReports(current=>mergeReports(current,result.reports||[]).map(row=>row.id===reportId?{...row,status:'final'}:row));setReportLinks(current=>mergeLinks(current,result.links||[]));setMessage('فرم QC محصول نهایی شد.');
+      try{await refreshReportById(reportId);}catch{setMessage('فرم نهایی شد، اما نتیجهٔ تازه در فهرست بارگذاری نشد. دوباره نهایی نکنید؛ صفحه را تازه‌سازی کنید.');}
     }catch(e){setError(e instanceof Error?e.message:'نهایی‌سازی انجام نشد.');}finally{setSaving(false);}
   };
   useEffect(()=>{setResults({});setVisits([firstVisit()]);setSource('');setOperator('');setAllPersonnel(false);setTotal('');setRejected('0');setHealthy('');setSampleTotal('');setStockId('');setError('');setMessage('');inspectionRequestId.current='';},[identity,section,reportId]);
@@ -138,7 +180,7 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
       void loadHistory();
       inspectionRequestId.current='';
       setResults({});setVisits([firstVisit()]);setSampleTotal('');setHealthy('');setRejected('0');setMessage('بازرسی و نتایج هر نوبت ذخیره شد.');
-      try{await refreshReports();}catch{setMessage('بازرسی ذخیره شد؛ وضعیت فرم به‌روزرسانی نشد. دوباره ثبت نکنید و صفحه را تازه‌سازی کنید.');}
+      try{await Promise.all([refreshReports(),refreshReportById(reportId)]);}catch{setMessage('بازرسی ذخیره شد؛ وضعیت فرم به‌روزرسانی نشد. دوباره ثبت نکنید و صفحه را تازه‌سازی کنید.');}
       try{await onChanged();}catch{setMessage('بازرسی ذخیره شد؛ تازه‌سازی اطلاعات سایر بخش‌ها انجام نشد. دوباره ثبت نکنید و صفحه را تازه‌سازی کنید.');}
     }catch(e){setError(e instanceof Error?e.message:'ثبت انجام نشد.');}finally{setSaving(false);}
   };
@@ -157,6 +199,9 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
           <label>Lot فرم جدید<input value={reportLot} onChange={e=>{setReportLot(e.currentTarget.value);createRequestId.current='';}} placeholder="اگر هنوز تعیین نشده، خالی بگذارید"/></label>
           <button type="button" className="secondary" disabled={saving} onClick={()=>void createReport()}>شروع فرم جدید این محصول</button>
         </div>}
+        {reportLoading&&<p role="status">در حال دریافت فرم‌های این محصول…</p>}
+        {reportError&&<p role="alert" className="form-error">{reportError}<button type="button" className="secondary" onClick={()=>void loadProductReports(selectedProduct,reportCursor)}>تلاش مجدد</button></p>}
+        {reportCursor&&<button type="button" className="secondary" disabled={reportLoading||saving} onClick={()=>void loadProductReports(selectedProduct,reportCursor)}>بارگذاری فرم‌های قدیمی‌تر این محصول</button>}
         {selectedReport&&<div className="qc-report-status"><b>وضعیت: {selectedReport.status==='final'?'نهایی':'پیش‌نویس'}</b><span>{n(currentLinks.length)} از {n(selectedReport.requiredOperations.length)} عملیات ثبت شده</span><span>باقی‌مانده: {n(missingOperations.length)}</span>{selectedReport.status==='draft'&&data.permissions.canInspect&&<button type="button" className="primary" disabled={saving||missingOperations.length>0} onClick={()=>void finalizeReport()}>نهایی‌سازی فرم محصول</button>}</div>}
         <div className="qc-activity-grid">{productActivities.filter(row=>!selectedReport||selectedReport.requiredOperations.includes(row.moduleName)).map(row=>{
           const match=resolveQcTemplate(data.templates,{stage:'in_process',productId:row.productId,productFamily:row.productFamily,moduleName:row.moduleName});
@@ -168,7 +213,7 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
       </article>}
       {data.permissions.canInspect && <form key={`${section}:${identity}`} className="panel warehouse-form" onSubmit={submit}>
         <fieldset disabled={saving} className="qc-fieldset"><div className="fields three">
-          {section==='in_process'&&<><label>محصول<select value={selectedProduct} onChange={e=>{setSelectedProduct(e.target.value);setIdentity('');setReportId('');createRequestId.current='';inspectionRequestId.current='';}}><option value="">انتخاب محصول</option>{data.lookups.products.map(p=><option key={p.id} value={p.id}>{p.code} - {p.name}</option>)}</select></label><label>نوع فعالیت<select value={workKind} onChange={e=>{setWorkKind(e.target.value);setIdentity('');}}><option value="module">ماژول‌ها</option><option value="operation">عملیات تولید و کنترل</option></select></label></>}
+          {section==='in_process'&&<><label>محصول<select value={selectedProduct} onChange={e=>{setSelectedProduct(e.target.value);setReportCursor(null);setReportError('');setIdentity('');setReportId('');createRequestId.current='';inspectionRequestId.current='';}}><option value="">انتخاب محصول</option>{data.lookups.products.map(p=><option key={p.id} value={p.id}>{p.code} - {p.name}</option>)}</select></label><label>نوع فعالیت<select value={workKind} onChange={e=>{setWorkKind(e.target.value);setIdentity('');}}><option value="module">ماژول‌ها</option><option value="operation">عملیات تولید و کنترل</option></select></label></>}
           <label>{partsStage?'قطعه':section==='in_process'?(workKind==='module'?'ماژول':'عملیات تولید'):'محصول'}<select required data-searchable-select="true" value={identity} onChange={e=>setIdentity(e.currentTarget.value)}><option value="">انتخاب کنید</option>
             {partsStage?availableParts.map(row=><option key={row.id} value={row.id}>{row.code} - {row.name}</option>):section==='in_process'?data.lookups.modules.filter(r=>r.productId===selectedProduct&&(r.workKind||'module')===workKind).map(row=><option key={`${row.productId}|${row.moduleName}`} value={`${row.productId}|${row.moduleName}`}>{row.moduleName}</option>):data.lookups.products.map(row=><option key={row.id} value={row.id}>{row.code} - {row.name}</option>)}
           </select></label>
