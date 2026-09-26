@@ -63,7 +63,7 @@ export function qcPartChoices(catalog,templates,sources,stage){
  const codes=new Set(sources.filter(s=>s.stage===stage&&s.entityCode).map(s=>s.entityCode));
  const ids=new Set(templates.filter(t=>t.stage===target&&(stage==='imported'?t.sourceType==='imported':t.sourceType!=='imported')).map(t=>t.catalogItemId));
  const rows=catalog.filter(p=>stage==='incoming'||codes.has(p.code)||ids.has(p.id));
- if(stage==='injection'||stage==='imported')for(const source of sources.filter(s=>s.stage===stage&&s.importIssues?.length&&s.key))
+ if(stage==='injection'||stage==='imported')for(const source of sources.filter(s=>s.stage===stage&&s.key&&(s.importIssues?.length||!rows.some(row=>row.code===s.entityCode))))
   rows.push({id:`source:${source.key}`,code:source.entityCode||'بی‌کد',name:`${source.label} · مرجع ${source.key.slice(0,8)}`,sourceKey:source.key,sourceIssues:source.importIssues});
  return rows;
 }

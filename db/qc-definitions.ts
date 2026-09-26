@@ -59,7 +59,9 @@ export async function handleQcDefinition(d1: D1Database, user: User, payload: Ro
   if (action === "import-source-template") {
     const source = sourceTemplates.find(row => row.key === value(payload,"sourceKey"));
     if (!source) throw new QcDefinitionError("فرم مرجع پیدا نشد.");
-    const independent = ["injection","imported"].includes(source.stage) && Boolean(source.importIssues?.length);
+    const catalogByCode=["injection","imported"].includes(source.stage) && source.entityCode
+      ? await d1.prepare("SELECT id FROM inventory_catalog WHERE code=? AND is_active=1 LIMIT 1").bind(source.entityCode).first<{id:string}>() : null;
+    const independent = ["injection","imported"].includes(source.stage) && (Boolean(source.importIssues?.length) || !catalogByCode);
     if (source.importIssues?.length && (!independent || source.importIssues.some(issue=>!issue.includes("کد مشترک")))) throw new QcDefinitionError(source.importIssues.join("؛ "));
     const partStage = ["incoming","imported","injection"].includes(source.stage);
     const selected = !partStage ? await product(value(payload,"productId")) : null;

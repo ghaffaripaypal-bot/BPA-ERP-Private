@@ -11,7 +11,7 @@ export function QcSourceImport({scope,onImported}:{scope:string;onImported:()=>P
   const source=sources.find(row=>row.key===key);
   const part=source && ['injection','incoming','imported'].includes(source.stage);
   const matches=data?.catalog.filter(row=>row.code===source?.entityCode) || [];
-  const independent=Boolean(source&&['injection','imported'].includes(source.stage)&&source.importIssues?.length&&source.importIssues.every(issue=>issue.includes('کد مشترک')));
+  const independent=Boolean(source&&['injection','imported'].includes(source.stage)&&(!matches.length||Boolean(source.importIssues?.length))&&(!source.importIssues?.length||source.importIssues.every(issue=>issue.includes('کد مشترک'))));
   const existing=data?.templates.find(row=>JSON.parse(row.layoutJson||'{}').sourceKey===key);
   const [linkItem,setLinkItem]=useState('');
   return <article className="panel"><h3>ورود قالب از اکسل‌های مرجع</h3><p>فقط تعریف مشخصه‌ها وارد می‌شود؛ نمونه‌های پرشده رکورد عملیاتی نمی‌سازند. قالب جدید پیش‌نویس است و به تأیید رسمی نیاز دارد.</p>

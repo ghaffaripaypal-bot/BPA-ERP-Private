@@ -30,6 +30,8 @@ test('QC part selector works without inventory and isolates inspection stages',(
  const sources=[{stage:'imported',entityCode:'C1'},{stage:'injection',entityCode:'C2'}];
  assert.deepEqual(qcPartChoices(catalog,[],sources,'imported').map(r=>r.id),['A']);
  assert.deepEqual(qcPartChoices(catalog,[{stage:'incoming',sourceType:'imported',catalogItemId:'C'}],sources,'imported').map(r=>r.id),['A','C']);
+ const missing={key:'source-missing',stage:'injection',entityCode:'C9',label:'قطعهٔ مرجع'};
+ assert.deepEqual(qcPartChoices(catalog,[],[missing],'injection').map(r=>r.id),['source:source-missing']);
 });
 test('imported QC highlights assembly criteria while retaining all source criteria',()=>{
  const items=[{id:'A',criterion:'شکل ظاهری',specification:'عدم شکستگی'},{id:'B',criterion:'عملکردی',specification:'نحوه صحیح جاگذاری و مونتاژ با قطعات'}];

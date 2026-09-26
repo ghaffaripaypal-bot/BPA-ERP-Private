@@ -287,6 +287,24 @@ test('ambiguous imported source keeps its own QC identity, then links to catalog
   }finally{database.close();}
 });
 
+test('valid injection source without a warehouse code can create an independent QC candidate',async()=>{
+  await setup();
+  try{
+    const sources=JSON.parse(await readFile(new URL('app/data/qc-source-templates.json',root),'utf8'));
+    const source=sources.find(row=>row.stage==='injection'&&row.entityCode==='ES060'&&!row.importIssues?.length);
+    assert.ok(source);
+    const api=await route('qc-inspections');
+    const created=await post(api,{action:'import-source-template',sourceKey:source.key});
+    assert.equal(created.status,201,await created.clone().text());
+    const templateId=(await created.json()).entityId;
+    const template=database.prepare('SELECT catalog_item_id,layout_json,governance_status FROM qc_templates WHERE id=?').get(templateId);
+    assert.equal(template.catalog_item_id,'');
+    assert.equal(JSON.parse(template.layout_json).sourceKey,source.key);
+    assert.equal(template.governance_status,'Candidate');
+    assert.equal(database.prepare('SELECT COUNT(*) AS n FROM inventory_movements').get().n,0);
+  }finally{database.close();}
+});
+
 test('in-process entity QC persists per-part scrap and repair counts with its real module record',async()=>{
   await setup();
   try{
