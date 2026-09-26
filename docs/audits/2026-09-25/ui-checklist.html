@@ -12,12 +12,12 @@
 <body><main>
 <header><small>سامانه یکپارچه کارخانه · هدف فعال UI/UX</small><h1>چک‌لیست بازبینی رابط</h1><p>وضعیت آمادهٔ GitHub تا نسخهٔ ۰.۲۱.۸۰ · ۴ مهر ۱۴۰۵</p></header>
 <div class="cards"><div class="card"><b>۰.۲۱.۸۰</b><span>نسخهٔ local/GitHub آمادهٔ انتشار</span></div><div class="card"><b>۶۶+</b><span>مقصد و زیرمسیرهای نقش جامع در محدودهٔ ممیزی</span></div><div class="card"><b>۲۹۰</b><span>آزمون واحد موفق در verify:release فعلی</span></div><div class="card"><b>۰</b><span>ثبت عملیاتی واقعی در ممیزی UI</span></div></div>
-<p class="note"><span class="pill pending">منتظر انتشار</span> این گزارش وضعیت کد و GitHub را نشان می‌دهد. نسخهٔ Cloudflare/live تا وقتی <code>./scripts/deploy-cloudflare-current.ps1</code> اجرا و smoke test انجام نشود، تأیید نهایی UI محسوب نمی‌شود.</p>
+<p class="note"><span class="pill done">انتشار public تأیید شد</span> Cloudflare نسخهٔ ۰.۲۱.۸۰ را با Worker Version ID <code>926912f3-48a3-47e3-9c57-d726b23a95f6</code> منتشر کرد. <code>pnpm run smoke:live</code> روی دامنهٔ اصلی و worker سبز شد؛ آزمون لاگین‌شدهٔ نقش‌ها هنوز باقی است.</p>
 <h2>وضعیت نسخه‌ها</h2>
 <div class="panel table-wrap"><table><thead><tr><th>نسخه</th><th>محدوده</th><th>شاهد فعلی</th><th>وضعیت</th></tr></thead><tbody>
 <tr><td>۰.۲۱.۷۸</td><td>هدر موبایل، جداسازی پروفایل/زنگوله/منو، drawer بسته</td><td>کد و CSS آماده؛ تصویر کاربر قبل از انتشار هنوز مشکل را نشان می‌داد</td><td><span class="pill pending">نیازمند مشاهدهٔ live</span></td></tr>
 <tr><td>۰.۲۱.۷۹</td><td>نوار پایین موبایل، breadcrumb و hover/sidebar</td><td>کامیت GitHub، build و تست‌های انتشار</td><td><span class="pill pending">منتظر Cloudflare</span></td></tr>
-<tr><td>۰.۲۱.۸۰</td><td>درخت دسترسی نقش‌ها و جداسازی باز/بسته از انتخاب همه</td><td>verify:release فعلی شامل typecheck، ۲۹۰ آزمون واحد و build؛ تست rendered-html و guard تست اختصاصی</td><td><span class="pill pending">منتظر Cloudflare و تست مدیر</span></td></tr>
+<tr><td>۰.۲۱.۸۰</td><td>درخت دسترسی نقش‌ها و جداسازی باز/بسته از انتخاب همه</td><td>verify:release، deploy Cloudflare و smoke عمومی هر دو دامنه</td><td><span class="pill pending">منتظر تست مدیر لاگین‌شده</span></td></tr>
 </tbody></table></div>
 <h2>اصلاحات آماده در بستهٔ فعلی</h2>
 <div class="panel table-wrap"><table><thead><tr><th>مورد</th><th>دسکتاپ</th><th>موبایل</th><th>معیار پذیرش پس از انتشار</th></tr></thead><tbody>

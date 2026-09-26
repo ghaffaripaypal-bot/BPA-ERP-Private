@@ -51,10 +51,10 @@ async function checkBase(baseUrl) {
     const compactCss = cssText.replace(/\s+/g, "");
     const cssContracts = [
       ["mobile header grid areas", /grid-template-areas:"profiledatenotificationsmenu"/],
-      ["profile grid area", /\.top-actions\{grid-area:profile/],
-      ["notification grid area", /\.topbar>\.notification-center\{grid-area:notifications/],
-      ["mobile nav grid", /\.mobile-nav\{display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/],
-      ["mobile nav label wrapping", /\.mobile-nav[a-zA-Z0-9.#_>:\-\[\]=",()]*mobile-nav-label[a-zA-Z0-9.#_>:\-\[\]=",()]*white-space:normal!important/],
+      ["profile grid area", /\.top-actions\{[^}]*grid-area:profile/],
+      ["notification grid area", /\.topbar>\.notification-center\{[^}]*grid-area:notifications/],
+      ["mobile nav grid", /\.mobile-nav\{[^}]*grid-template-columns:repeat\(4,minmax\(0,1fr\)\)[^}]*display:grid/],
+      ["mobile nav label wrapping", /\.mobile-nav[^{}]*mobile-nav-label\{[^}]*white-space:normal!important/],
     ];
     for (const [label, pattern] of cssContracts) {
       if (!pattern.test(compactCss)) failures.push(`Missing CSS contract: ${label}.`);
