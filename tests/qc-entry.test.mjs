@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {qcCount,resizeQcTotal,qcWorkKind,qcProductionChoices,qcReferences,qcPartChoices,qcUnmatchedPartSources,qcSourceOperationName} from '../app/lib/qc-entry.mjs';
+import {qcCount,resizeQcTotal,qcWorkKind,qcProductionChoices,qcReferences,qcPartChoices,qcUnmatchedPartSources,qcSourceOperationName,qcAssemblyCriteria} from '../app/lib/qc-entry.mjs';
 import sourceTemplates from '../app/data/qc-source-templates.json' with {type:'json'};
 test('editable QC totals accept Persian integers and preserve completed visit counts',()=>{
  assert.equal(qcCount('۱۲'),12);assert.equal(qcCount('-1'),null);assert.equal(qcCount('1.5'),null);
@@ -30,6 +30,11 @@ test('QC part selector works without inventory and isolates inspection stages',(
  const sources=[{stage:'imported',entityCode:'C1'},{stage:'injection',entityCode:'C2'}];
  assert.deepEqual(qcPartChoices(catalog,[],sources,'imported').map(r=>r.id),['A']);
  assert.deepEqual(qcPartChoices(catalog,[{stage:'incoming',sourceType:'imported',catalogItemId:'C'}],sources,'imported').map(r=>r.id),['A','C']);
+});
+test('imported QC highlights assembly criteria while retaining all source criteria',()=>{
+ const items=[{id:'A',criterion:'شکل ظاهری',specification:'عدم شکستگی'},{id:'B',criterion:'عملکردی',specification:'نحوه صحیح جاگذاری و مونتاژ با قطعات'}];
+ assert.deepEqual(qcAssemblyCriteria(items).map(row=>row.id),['B']);
+ assert.equal(items.length,2);
 });
 
 test('source issues stay visible as parts but cannot populate reference preview or an operational template',()=>{

@@ -787,6 +787,14 @@ export const qcTemplateItems = sqliteTable("qc_template_items", {
   index("idx_qc_template_items_template_sort").on(table.templateId, table.sortOrder),
 ]);
 
+export const qcSourceCatalogLinks = sqliteTable("qc_source_catalog_links", {
+  sourceKey: text("source_key").primaryKey(),
+  catalogItemId: text("catalog_item_id").notNull(),
+  linkedByUserId: text("linked_by_user_id").notNull(),
+  linkedByName: text("linked_by_name").notNull(),
+  linkedAt: text("linked_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
 export const qcInspections = sqliteTable("qc_inspections", {
   inventoryItemId: text("inventory_item_id").notNull().default(""),
   sourceMold: text("source_mold").notNull().default(""),
@@ -810,6 +818,7 @@ export const qcInspections = sqliteTable("qc_inspections", {
   sourceOperatorPersonnelId: text("source_operator_personnel_id").notNull().default(""),
   sourceOperator: text("source_operator").notNull().default(""),
   stopFormNo: text("stop_form_no").notNull().default(""),
+  stopEventsJson: text("stop_events_json").notNull().default("[]"),
   productionDate: text("production_date").notNull().default(""),
   batchCounter: text("batch_counter").notNull().default(""),
   inspectionTime: text("inspection_time").notNull().default(""),

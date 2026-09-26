@@ -199,6 +199,7 @@ test('QC Excel import is a candidate; entity inspection persists independent vis
     const criteria=database.prepare('SELECT id FROM qc_template_items WHERE template_id=?').all(templateId);
     const input={action:'inspect-entity',stage:'injection',inventoryItemId:'QC-S',sourceMachine:'M',sourceMold:'D',sourceMaterial:'R',
       sourceOperatorPersonnelId:'QC-P',receivedQty:100,rejectedQty:0,productionDate:'1405/06/20',
+      stopEvents:[{start:'08:10',end:'08:25',reason:'تنظیم قالب'},{start:'09:10',end:'09:20',reason:'رفع گیر'}],
       visits:[{inspectionDate:'1405/06/20',inspectionTime:'08:00',sampleSize:4},{inspectionDate:'1405/06/20',inspectionTime:'09:00',sampleSize:4}],
       results:[0,1].flatMap(visitNo=>criteria.map(row=>({visitNo,templateItemId:row.id,status:'pass'})))};
     assert.equal((await post(api,input)).status,400,'draft not usable');
@@ -208,6 +209,7 @@ test('QC Excel import is a candidate; entity inspection persists independent vis
     const record=database.prepare('SELECT * FROM qc_inspections').get();
     assert.equal(record.lot_number,'TEST-LOT');assert.equal(record.inventory_item_id,'QC-S');assert.equal(record.source_mold,'D');
     assert.equal(record.sample_size,8);assert.equal(record.received_qty,100);assert.equal(record.batch_counter,'');
+    assert.deepEqual(JSON.parse(record.stop_events_json).map(row=>row.duration),[15,10]);
     assert.equal(database.prepare('SELECT COUNT(*) n FROM qc_inspection_results WHERE visit_no IS NOT NULL').get().n,criteria.length*2);
     assert.equal(database.prepare('SELECT current_qty FROM inventory_items WHERE id=?').get('QC-S').current_qty,100);
     const loaded=await(await api.GET(new Request('http://test.invalid?workspace=1'))).json();
@@ -215,6 +217,7 @@ test('QC Excel import is a candidate; entity inspection persists independent vis
     for(const bad of [{receivedQty:-1},{receivedQty:1.2},{rejectedQty:0.5},{sampleSize:9},{acceptedQty:9},{catalogItemId:'OTHER'},{sourceMachine:'missing'},{inventoryItemId:'missing'},{results:input.results.slice(1)}])
       assert.equal((await post(api,{...input,...bad})).status,400,JSON.stringify(bad));
     assert.equal(database.prepare('SELECT COUNT(*) n FROM qc_inspections').get().n,1);
+    assert.equal((await post(api,{...input,stopEvents:[{start:'10:00',end:'09:00',reason:'اشتباه'}]})).status,400);
     const beforeStock=await post(api,{...input,inventoryItemId:'',catalogItemId:'QC-C',lotNumber:'PRE-STOCK',sampleSize:8,acceptedQty:8});
     assert.equal(beforeStock.status,201,await beforeStock.clone().text());
     const pre=database.prepare("SELECT * FROM qc_inspections WHERE lot_number='PRE-STOCK'").get();
@@ -228,6 +231,7 @@ test('imported QC registers without an operator, stock batch or lot and respects
   await setup();
   try {
     database.exec("INSERT INTO inventory_catalog(id,code,name) VALUES('IMPORTED-PART','ET002','تیغ تروکار سایز 10')");
+    database.exec("INSERT INTO warehouses(id,code,name) VALUES('IMP-W','IMP-W','Imported test warehouse'); INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,supplier,current_qty) VALUES('IMP-S','IMP-W','IMPORTED-PART','تیغ تروکار سایز 10','TEST SUPPLIER',1)");
     const sources=JSON.parse(await readFile(new URL('app/data/qc-source-templates.json',root),'utf8'));
     const source=sources.find(row=>row.stage==='imported'&&row.entityCode==='ET002'&&!row.importIssues?.length);
     assert.ok(source);
@@ -237,7 +241,7 @@ test('imported QC registers without an operator, stock batch or lot and respects
     const templateId=(await created.json()).entityId;
     assert.equal((await post(api,{action:'approve-template',templateId,sourceReference:'TEST ONLY source reviewed'})).status,201);
     const criteria=database.prepare('SELECT id FROM qc_template_items WHERE template_id=?').all(templateId);
-    const base={action:'inspect-entity',stage:'imported',catalogItemId:'IMPORTED-PART',receivedQty:100,
+    const base={action:'inspect-entity',stage:'imported',catalogItemId:'IMPORTED-PART',supplierName:'TEST SUPPLIER',receivedQty:100,
       productionDate:'1405/06/20',visits:[{inspectionDate:'1405/06/20',inspectionTime:'08:00',sampleSize:8}],
       results:criteria.map(row=>({visitNo:0,templateItemId:row.id,status:'pass'}))};
     const saved=await post(api,{...base,sampleSize:8,acceptedQty:6,rejectedQty:2});
@@ -248,9 +252,39 @@ test('imported QC registers without an operator, stock batch or lot and respects
     assert.equal(record.lot_number,'');
     assert.equal(record.accepted_qty,6);
     assert.equal(record.rejected_qty,2);
+    assert.equal(record.supplier_name,'TEST SUPPLIER');
     assert.equal(database.prepare('SELECT source_type FROM quality_nonconformities WHERE inspection_id=?').get(record.id).source_type,'imported');
     assert.equal((await post(api,{...base,sampleSize:8,acceptedQty:9,rejectedQty:0})).status,400);
+    assert.equal((await post(api,{...base,supplierName:'FORGED',sampleSize:8,acceptedQty:8,rejectedQty:0})).status,400);
   } finally { database.close(); }
+});
+
+test('ambiguous imported source keeps its own QC identity, then links to catalog without changing history or stock',async()=>{
+  await setup();
+  try{
+    database.exec("INSERT INTO warehouses(id,code,name) VALUES('SRC-W','SRC-W','Source warehouse'); INSERT INTO inventory_catalog(id,code,name) VALUES('SRC-C','ET004','شفت سایز 5'); INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,supplier,current_qty) VALUES('SRC-I','SRC-W','SRC-C','شفت سایز 5','SOURCE SUPPLIER',11)");
+    const sources=JSON.parse(await readFile(new URL('app/data/qc-source-templates.json',root),'utf8'));
+    const source=sources.find(row=>row.stage==='imported'&&row.entityCode==='ET004'&&row.importIssues?.length);
+    const api=await route('qc-inspections');
+    const created=await post(api,{action:'import-source-template',sourceKey:source.key});
+    assert.equal(created.status,201,await created.clone().text());
+    const templateId=(await created.json()).entityId;
+    assert.equal((await post(api,{action:'approve-template',templateId,sourceReference:'TEST ONLY independent source'})).status,201);
+    const items=database.prepare('SELECT id FROM qc_template_items WHERE template_id=?').all(templateId);
+    const payload={action:'inspect-entity',stage:'imported',sourceKey:source.key,supplierName:'SOURCE SUPPLIER',receivedQty:20,productionDate:'1405/06/20',sampleSize:2,acceptedQty:2,rejectedQty:0,visits:[{inspectionDate:'1405/06/20',inspectionTime:'10:00',sampleSize:2}],results:items.map(row=>({visitNo:0,templateItemId:row.id,status:'pass'}))};
+    assert.equal((await post(api,payload)).status,201);
+    const record=database.prepare('SELECT * FROM qc_inspections').get();
+    assert.equal(record.trace_reference,`qc-source:${source.key}`);assert.equal(record.inventory_item_id,'');
+    assert.equal(database.prepare('SELECT current_qty FROM inventory_items WHERE id=?').get('SRC-I').current_qty,11);
+    const linked=await post(api,{action:'link-source-catalog',requestId:crypto.randomUUID(),templateId,catalogItemId:'SRC-C'});
+    assert.equal(linked.status,201,await linked.clone().text());
+    assert.equal(database.prepare('SELECT catalog_item_id FROM qc_source_catalog_links WHERE source_key=?').get(source.key).catalog_item_id,'SRC-C');
+    assert.equal(database.prepare('SELECT trace_reference FROM qc_inspections WHERE id=?').get(record.id).trace_reference,record.trace_reference);
+    database.exec("INSERT INTO inventory_catalog(id,code,name) VALUES('SRC-OTHER','OTHER','قطعه دیگر'); INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,supplier,current_qty) VALUES('SRC-OTHER-I','SRC-W','SRC-OTHER','قطعه دیگر','OTHER SUPPLIER',5)");
+    assert.equal((await post(api,{...payload,supplierName:'OTHER SUPPLIER'})).status,400);
+    assert.equal((await post(api,payload)).status,201);
+    assert.equal(database.prepare('SELECT current_qty FROM inventory_items WHERE id=?').get('SRC-I').current_qty,11);
+  }finally{database.close();}
 });
 
 test('in-process entity QC persists per-part scrap and repair counts with its real module record',async()=>{

@@ -3,21 +3,22 @@ import {useCallback,useEffect,useRef,useState,type ComponentType,type FormEvent}
 import {Time24Picker} from '../components/Time24Picker';
 import {qcOperators,qcResultStatus,qcSections,resolveQcTemplate,validateQcResults,validateQcScrap} from '../lib/qc-workspace.mjs';
 import sources from '../data/qc-source-templates.json';
-import {qcCount,resizeQcTotal,qcReferences,qcPartChoices,qcUnmatchedPartSources} from '../lib/qc-entry.mjs';
+import {qcCount,resizeQcTotal,qcReferences,qcPartChoices,qcUnmatchedPartSources,qcAssemblyCriteria} from '../lib/qc-entry.mjs';
 import {validateQcVisits} from '../lib/qc-visits.mjs';
+import {validateQcStops} from '../lib/qc-stops.mjs';
 
 type Product={id:string;code:string;name:string;family:string};
-type Stock={id:string;catalogItemId:string;code:string;name:string;lotNumber:string;warehouseCode:string};
+type Stock={id:string;catalogItemId:string;code:string;name:string;lotNumber:string;warehouseCode:string;supplier:string};
 type Module={productId:string;productName:string;productFamily:string;moduleName:string;workKind?:string};
 type Part={productId:string;moduleName:string;catalogItemId:string;name:string;code:string};
 type Person={id:string;fullName:string;personnelNo:string;jobTitle:string};
-type Criterion={id:string;criterion:string;specification:string;resultType:string;minValue:number|null;maxValue:number|null;isRequired:number;unit:string};
+type Criterion={id:string;category?:string;criterion:string;specification:string;resultType:string;minValue:number|null;maxValue:number|null;isRequired:number;unit:string};
 type Template={id:string;name:string;stage:string;catalogItemId:string;productId:string;productFamily:string;modulePattern:string;sourceType:string;isActive:number;ready:number;governanceStatus:string;layoutJson:string;items:Criterion[]};
 type Result={templateItemId:string;visitNo:number;resultValue:string;status:string;notes:string;criterion?:string};
 type Visit={inspectionDate:string;inspectionTime:string;sampleSize:number};
-type Inspection={id:string;templateId:string;inspectionNo:string;stage:string;productName:string;moduleName:string;lotNumber:string;batchCounter:string;receivedQty:number;sampleSize:number;acceptedQty:number;rejectedQty:number;repairQty:number;repairCorrectedQty:number;scrapDetails:string;sourceMold:string;results:Result[];visits:Visit[]};
+type Inspection={id:string;templateId:string;inspectionNo:string;stage:string;productName:string;moduleName:string;lotNumber:string;batchCounter:string;supplierName:string;stopEventsJson:string;traceReference:string;receivedQty:number;sampleSize:number;acceptedQty:number;rejectedQty:number;repairQty:number;repairCorrectedQty:number;scrapDetails:string;sourceMold:string;results:Result[];visits:Visit[]};
 type HistoryCursor={inspectedAt:string;id:string};
-type Data={templates:Template[];personnel:Person[];inspections:Inspection[];moduleSources:Array<{id:string;productId:string;moduleName:string;operatorName:string;workDate:string;totalCount:number}>;permissions:{canInspect:boolean};lookups:{catalog:Array<{id:string;code:string;name:string}>;stock:Stock[];products:Product[];modules:Module[];parts:Part[];definitions:Array<{id:string;category:string;code:string;name:string}>}};
+type Data={templates:Template[];personnel:Person[];inspections:Inspection[];moduleSources:Array<{id:string;productId:string;moduleName:string;operatorName:string;workDate:string;totalCount:number}>;permissions:{canInspect:boolean};lookups:{catalog:Array<{id:string;code:string;name:string}>;stock:Stock[];products:Product[];modules:Module[];parts:Part[];definitions:Array<{id:string;category:string;code:string;name:string}>;sourceCatalogLinks?:Array<{sourceKey:string;catalogItemId:string}>}};
 type ProductReport={id:string;product_id:string;product_name:string;work_date:string;lot_number:string;status:string;overall_result:string;requiredOperations:string[];created_at:string};
 type ReportLink={reportId:string;operationName:string;revision:number;inspectionId:string;inspectionNo:string;result:string};
 type ReportCursor={createdAt:string;id:string};
@@ -40,6 +41,7 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
   const [data,setData]=useState<Data|null>(null),[loading,setLoading]=useState(true),[loadError,setLoadError]=useState('');
   const [identity,setIdentity]=useState(''),[operator,setOperator]=useState(''),[allPersonnel,setAllPersonnel]=useState(false);
   const [source,setSource]=useState(''),[visits,setVisits]=useState<Visit[]>([firstVisit()]);
+  const [stops,setStops]=useState<Array<{start:string;end:string;reason:string}>>([]),[supplier,setSupplier]=useState('');
   const [selectedProduct,setSelectedProduct]=useState(''),[workKind,setWorkKind]=useState('module'),[stockId,setStockId]=useState(''),[sampleTotal,setSampleTotal]=useState(''),[healthy,setHealthy]=useState('');
   const [productionDate,setProductionDate]=useState(date());
   const [results,setResults]=useState<Record<string,Result>>({}),[total,setTotal]=useState(''),[rejected,setRejected]=useState('0');
@@ -113,7 +115,9 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
   const product=data?.lookups.products.find(row=>row.id===(section==='in_process'?selectedModule?.productId:identity));
   const catalog=data?.lookups.catalog || data?.lookups.stock.map(r=>({id:r.catalogItemId,code:r.code,name:r.name})) || [];
   const part=catalog.find(r=>r.id===identity);
-  const entity=partsStage?{stage:section,catalogItemId:part?.id}:{stage:section,productId:product?.id,productFamily:product?.family,moduleName:selectedModule?.moduleName};
+  const sourceKey=identity.startsWith('source:')?identity.slice(7):'';
+  const sourcePart=sources.find(row=>row.key===sourceKey&&row.stage===section);
+  const entity=partsStage?{stage:section,catalogItemId:part?.id,sourceKey}:{stage:section,productId:product?.id,productFamily:product?.family,moduleName:selectedModule?.moduleName};
   const resolved=resolveQcTemplate(data?.templates || [],entity);
   const template=resolved.template as Template|null;
   const layout=JSON.parse(template?.layoutJson || '{}') as {scrapFields?:Array<{label:string}>};
@@ -121,12 +125,15 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
   const operators=qcOperators(data?.personnel || [],section,allPersonnel) as Person[];
   const availableParts=qcPartChoices(catalog,data?.templates || [],sources,section) as Array<{id:string;code:string;name:string}>;
   const unmatchedParts=qcUnmatchedPartSources(catalog,sources,section) as Array<{key:string;entityCode:string;label:string}>;
+  const supplierCatalogId=part?.id||data?.lookups.sourceCatalogLinks?.find((row:{sourceKey:string;catalogItemId:string})=>row.sourceKey===sourceKey)?.catalogItemId||'';
+  const suppliers=[...new Set((data?.lookups.stock||[]).filter(row=>section==='imported'&&(!supplierCatalogId||row.catalogItemId===supplierCatalogId)).map(row=>row.supplier?.trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'fa'));
   const availableStock=(data?.lookups.stock || []).filter(r=>r.catalogItemId===identity && (section!=='injection'||r.warehouseCode==='WH-CLEAN'));
-  const references=qcReferences(sources,section,part,product,selectedModule?.moduleName);
+  const references=sourcePart?[sourcePart]:qcReferences(sources,section,part,product,selectedModule?.moduleName);
   const reference=(references.length===1?references[0]:null) as typeof sources[number]|null;
   const sampleSum=visits.reduce((sum,r)=>sum+Number(r.sampleSize||0),0);
   const changeTotal=(value:string)=>{setSampleTotal(value);setVisits(resizeQcTotal(visits,value));};
   const changeVisit=(index:number,value:string)=>{const count=qcCount(value);if(value!==''&&count==null)return;const rows=visits.map((r,i)=>i===index?{...r,sampleSize:count||0}:r);setVisits(rows);setSampleTotal(String(rows.reduce((s,r)=>s+r.sampleSize,0)));};
+  const removeVisit=(index:number)=>{const rows=visits.filter((_,i)=>i!==index);setVisits(rows);setSampleTotal(String(rows.reduce((s,r)=>s+r.sampleSize,0)));setResults(previous=>Object.fromEntries(Object.entries(previous).filter(([,r])=>r.visitNo!==index).map(([,r])=>[`${r.visitNo>index?r.visitNo-1:r.visitNo}:${r.templateItemId}`,{...r,visitNo:r.visitNo>index?r.visitNo-1:r.visitNo}])));};
   const sourceRecord=data?.moduleSources.find(row=>row.id===source);
   const productActivities=(data?.lookups.modules || []).filter(row=>row.productId===selectedProduct);
   const selectedReport=reports.find(row=>row.id===reportId);
@@ -153,7 +160,7 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
       try{await refreshReportById(reportId);}catch{setMessage('فرم نهایی شد، اما نتیجهٔ تازه در فهرست بارگذاری نشد. دوباره نهایی نکنید؛ صفحه را تازه‌سازی کنید.');}
     }catch(e){setError(e instanceof Error?e.message:'نهایی‌سازی انجام نشد.');}finally{setSaving(false);}
   };
-  useEffect(()=>{setResults({});setVisits([firstVisit()]);setSource('');setOperator('');setAllPersonnel(false);setTotal('');setRejected('0');setHealthy('');setSampleTotal('');setStockId('');setError('');setMessage('');inspectionRequestId.current='';},[identity,section,reportId]);
+  useEffect(()=>{setResults({});setVisits([firstVisit()]);setStops([]);setSupplier('');setSource('');setOperator('');setAllPersonnel(false);setTotal('');setRejected('0');setHealthy('');setSampleTotal('');setStockId('');setError('');setMessage('');inspectionRequestId.current='';},[identity,section,reportId]);
   useEffect(()=>{const parsed=JSON.parse(template?.layoutJson || '{}');setScrap((parsed.scrapFields || []).map((f:{label:string})=>({label:f.label,catalogItemId:'',quantity:0})));setProductionDate(selectedReport?.work_date||date());},[identity,template?.id,template?.layoutJson,reportId]);
   const updateResult=(visitNo:number,item:Criterion,patch:Partial<Result>)=>setResults(previous=>{
     const key=`${visitNo}:${item.id}`,row=previous[key] || {visitNo,templateItemId:item.id,resultValue:'',status:'',notes:''};return {...previous,[key]:{...row,...patch}};
@@ -163,13 +170,15 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
     if(section==='in_process'&&(!selectedReport||selectedReport.status!=='draft')){setError('ابتدا فرم پیش‌نویس محصول را انتخاب کنید.');return;}
     const form=new FormData(event.currentTarget);
     inspectionRequestId.current||=crypto.randomUUID();
-    const payload={...Object.fromEntries(form),action:'inspect-entity',stage:section,reportId:section==='in_process'?reportId:'',requestId:section==='in_process'?inspectionRequestId.current:'',inventoryItemId:selectedStock?.id || '',catalogItemId:part?.id || '',sampleSize:qcCount(sampleTotal),acceptedQty:qcCount(healthy),productId:product?.id || '',moduleName:selectedModule?.moduleName || '',
+    const payload={...Object.fromEntries(form),action:'inspect-entity',stage:section,reportId:section==='in_process'?reportId:'',requestId:section==='in_process'?inspectionRequestId.current:'',inventoryItemId:selectedStock?.id || '',catalogItemId:part?.id || '',sourceKey,supplierName:supplier,stopEvents:stops,sampleSize:qcCount(sampleTotal),acceptedQty:qcCount(healthy),productId:product?.id || '',moduleName:selectedModule?.moduleName || '',
       sourceModuleRecordId:source,sourceOperatorPersonnelId:operator,receivedQty:sourceRecord?.totalCount ?? Number(total),rejectedQty:Number(rejected),visits,results:Object.values(results),scrapDetails:scrap};
     try{
       if(section!=='imported'&&!operator)throw new Error('اپراتور را انتخاب کنید.');
       if(qcCount(sampleTotal)!==sampleSum || sampleSum<1)throw new Error('تعداد کل نمونه باید با جمع نمونه نوبت‌ها برابر باشد.');
       if(qcCount(healthy)==null || (qcCount(healthy) ?? -1)+Number(rejected)!==sampleSum)throw new Error('جمع تعداد سالم و مردود باید برابر کل نمونه باشد.');
       validateQcVisits(visits,Number(payload.receivedQty),Number(rejected));
+      if(section==='injection')validateQcStops(stops);
+      if(section==='imported'&&!supplier)throw new Error('تأمین‌کننده را انتخاب کنید.');
       const checked=validateQcResults(template.items,payload.results,visits.length);
       if(checked.some(row=>row.status==='fail') && Number(rejected)<=0)throw new Error('برای نتیجه مردود، تعداد نمونه مردود را وارد کنید.');
       if(section==='in_process')validateQcScrap(layout.scrapFields || [],scrap,relatedParts);
@@ -217,6 +226,7 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
           <label>{partsStage?'قطعه':section==='in_process'?(workKind==='module'?'ماژول':'عملیات تولید'):'محصول'}<select required data-searchable-select="true" value={identity} onChange={e=>setIdentity(e.currentTarget.value)}><option value="">انتخاب کنید</option>
             {partsStage?availableParts.map(row=><option key={row.id} value={row.id}>{row.code} - {row.name}</option>):section==='in_process'?data.lookups.modules.filter(r=>r.productId===selectedProduct&&(r.workKind||'module')===workKind).map(row=><option key={`${row.productId}|${row.moduleName}`} value={`${row.productId}|${row.moduleName}`}>{row.moduleName}</option>):data.lookups.products.map(row=><option key={row.id} value={row.id}>{row.code} - {row.name}</option>)}
           </select></label>
+          {section==='imported'&&<label>تأمین‌کننده<select required value={supplier} onChange={e=>setSupplier(e.currentTarget.value)}><option value="">انتخاب از انبار</option>{suppliers.map(name=><option key={name} value={name}>{name}</option>)}</select></label>}
           {section==='incoming'&&<label>بچ موجودی / Lot<select value={stockId} onChange={e=>setStockId(e.target.value)}><option value="">بازرسی قبل از ثبت موجودی</option>{availableStock.map(r=><option key={r.id} value={r.id}>{r.warehouseCode} · Lot {r.lotNumber || 'ثبت نشده'}</option>)}</select></label>}
           {section==='incoming'&&!stockId&&<label>Lot قطعه<input name="lotNumber"/></label>}
           {section!=='imported'&&<><label>اپراتور<select required value={operator} onChange={e=>setOperator(e.currentTarget.value)}><option value="">انتخاب پرسنل</option>{operators.map(p=><option key={p.id} value={p.id}>{p.fullName} · {p.personnelNo}</option>)}</select></label>
@@ -232,7 +242,9 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
           {section==='final' && <><label>شمارنده محصول<input name="batchCounter" placeholder="شناسه شمارنده طبق سند تولید"/></label><label>Lot محصول<input name="lotNumber"/></label></>}
         </div>
         {partsStage&&unmatchedParts.length>0&&<details className="form-hint"><summary>{n(unmatchedParts.length)} ردیف فایل مرجع هنوز کد متناظر در کاتالوگ انبار ندارند</summary><ul>{unmatchedParts.map(row=><li key={row.key}>{row.entityCode || 'بدون کد'} · {row.label}</li>)}</ul><p>این ردیف‌ها پس از تطبیق کد قطعه با کاتالوگ و تأیید قالب QC قابل انتخاب و ثبت می‌شوند.</p></details>}
+        {sourcePart&&<p className="form-hint">مرجع مستقل QC: {sourcePart.label} · {sourcePart.key.slice(0,8)}. این بازرسی موجودی را تغییر نمی‌دهد.{sourcePart.importIssues?.some(issue=>!issue.includes('کد مشترک'))?' مرحلهٔ مرجع نیازمند بررسی QC است.':''}</p>}
         {identity && !template && <p role="status" className="form-hint">{resolved.message}</p>}
+        {section==='imported'&&template&&<section className="qc-visit-panel"><h3>معیارهای مرتبط با مونتاژ</h3><p className="form-hint">این فهرست از متن معیارهای مرجع جدا شده است؛ نتیجهٔ هر معیار را در جدول نوبت بازرسی ثبت کنید. سایر معیارهای اکسل نیز همچنان الزامی‌اند.</p>{qcAssemblyCriteria(template.items).length?<ul>{qcAssemblyCriteria(template.items).map((item:{id:string;criterion:string;specification?:string})=><li key={item.id}>{item.criterion} · {item.specification}</li>)}</ul>:<p>برای این قطعه، معیار مونتاژیِ مشخص در متن مرجع یافت نشد.</p>}</section>}
         {identity&&!template&&reference&&<section className="form-hint"><h3>پارامترهای مرجع — نیازمند تأیید QC</h3><p>{reference.label} · {reference.source.form} · {reference.source.sheet}</p><ul>{reference.parameters.map((p,i)=><li key={i}>{p.criterion}: {p.specification}</li>)}</ul><p>این مرجع هنوز قالب رسمی قابل ثبت نیست؛ نگاشت و تأیید آن در «تعریف و تأیید قالب‌ها» انجام می‌شود.</p></section>}
         {identity && <>
           <p className="form-hint">مرجع خودکار: {template?.name || 'هنوز تأیید نشده'}</p>
@@ -246,8 +258,9 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
               <td>{item.criterion}</td><td>{item.specification}</td><td>{item.resultType==='number'||item.resultType==='text'?<input aria-label={`${item.criterion} نوبت ${index+1}`} required={Boolean(item.isRequired)} type={item.resultType==='number'?'number':'text'} step="any" value={row?.resultValue || ''} onChange={e=>updateResult(index,item,{resultValue:e.currentTarget.value})}/>:<select aria-label={`${item.criterion} نوبت ${index+1}`} required={Boolean(item.isRequired)} value={row?.status || ''} onChange={e=>updateResult(index,item,{status:e.currentTarget.value})}><option value="">نتیجه</option><option value="pass">OK</option><option value="fail">Not OK</option></select>}</td>
               <td>{item.resultType==='text'||(item.resultType==='number' && item.minValue==null && item.maxValue==null)?<select aria-label={`وضعیت ${item.criterion}`} required={Boolean(item.isRequired)} value={row?.status || ''} onChange={e=>updateResult(index,item,{status:e.currentTarget.value})}><option value="">نتیجه</option><option value="pass">OK</option><option value="fail">Not OK</option></select>:status==='pass'?'OK':status==='fail'?'Not OK':'—'}</td>
               <td><input aria-label={`یادداشت ${item.criterion}`} value={row?.notes || ''} onChange={e=>updateResult(index,item,{notes:e.currentTarget.value})}/></td></tr>;
-          })}</tbody></table></div>:<p className="muted">پس از تأیید قالب، پارامترهای همین انتخاب در هر نوبت نمایش داده می‌شوند.</p>}{index===visits.length-1 && index>0 && <button type="button" onClick={()=>{setVisits(rows=>rows.slice(0,-1));const sum=visits.slice(0,-1).reduce((s,r)=>s+r.sampleSize,0);setSampleTotal(String(sum));setResults(previous=>Object.fromEntries(Object.entries(previous).filter(([,r])=>r.visitNo!==index)));}}>حذف آخرین نوبت</button>}</section>)}
+          })}</tbody></table></div>:<p className="muted">پس از تأیید قالب، پارامترهای همین انتخاب در هر نوبت نمایش داده می‌شوند.</p>}{visits.length>1 && <button type="button" onClick={()=>removeVisit(index)}>حذف نوبت {n(index+1)}</button>}</section>)}
           <button type="button" className="secondary" disabled={visits.length>=100} onClick={()=>setVisits(rows=>[...rows,firstVisit()])}>افزودن نوبت بازرسی</button>
+          {section==='injection'&&<section className="qc-visit-panel"><h3>توقف‌های خط تزریق</h3>{stops.map((row,index)=><div className="fields four" key={index}><div className="time-field">شروع توقف <Time24Picker label={`شروع توقف ${index+1}`} value={row.start} onChange={value=>setStops(rows=>rows.map((r,i)=>i===index?{...r,start:value}:r))}/></div><div className="time-field">پایان توقف <Time24Picker label={`پایان توقف ${index+1}`} value={row.end} onChange={value=>setStops(rows=>rows.map((r,i)=>i===index?{...r,end:value}:r))}/></div><label>علت توقف<input value={row.reason} maxLength={500} onChange={e=>setStops(rows=>rows.map((r,i)=>i===index?{...r,reason:e.currentTarget.value}:r))}/></label><button type="button" onClick={()=>setStops(rows=>rows.filter((_,i)=>i!==index))}>حذف توقف</button></div>)}<button type="button" className="secondary" disabled={stops.length>=30} onClick={()=>setStops(rows=>[...rows,{start:'',end:'',reason:''}])}>افزودن توقف</button>{stops.length>0&&<p>جمع توقف: {stops.reduce((sum,row)=>{try{return sum+validateQcStops([row])[0].duration;}catch{return sum;}},0)} دقیقه</p>}</section>}
           {section==='in_process' && scrap.length>0 && <section><h3>ضایعات به تفکیک قطعه</h3>{scrap.map((row,index)=><div className="fields three" key={row.label}><label>{row.label}<select required={row.quantity>0} data-searchable-select="true" value={row.catalogItemId} onChange={e=>{const value=e.currentTarget.value;setScrap(rows=>rows.map((r,i)=>i===index?{...r,catalogItemId:value}:r));}}><option value="">تطبیق قطعه با BOM</option>{relatedParts.map(part=><option key={part.catalogItemId} value={part.catalogItemId}>{part.code} - {part.name}</option>)}</select></label><label>تعداد<input type="number" required min="0" step="1" value={row.quantity} onChange={e=>{const quantity=Number(e.currentTarget.value);setScrap(rows=>rows.map((r,i)=>i===index?{...r,quantity}:r));}}/></label></div>)}<p>جمع ضایعات قطعات: {n(scrap.reduce((sum,row)=>sum+row.quantity,0))}؛ درصد ضایعات بدون مخرج مصرف واقعی محاسبه نمی‌شود.</p></section>}
         </>}
         <div className="fields three"><label>تعداد نمونه سالم<input type="text" inputMode="numeric" required value={healthy} onChange={e=>setHealthy(e.target.value)}/></label><label>تعداد نمونه مردود<input type="number" required min="0" max={sampleSum} step="1" value={rejected} onChange={e=>setRejected(e.currentTarget.value)}/></label><label>توضیحات<input name="notes"/></label></div>
@@ -259,7 +272,8 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
       {error && <p role="alert" className="form-error">{error}</p>}{message && <p role="status" className="form-success">{message}</p>}
       <article className="panel"><h3>سوابق بازرسی</h3><p className="form-hint">سوابق این بخش به ترتیب تاریخ نمایش داده می‌شوند. برای دیدن موارد قدیمی‌تر «بارگذاری بیشتر» را بزنید.</p>
         {historyRows.map(row=><details key={row.id}><summary>{row.inspectionNo} · {row.productName} · {row.moduleName} · Lot {row.lotNumber || 'ثبت نشده'}</summary>
-          <p>کل: {n(row.receivedQty)} · نمونه: {n(row.sampleSize)} · سالم: {n(row.acceptedQty || 0)} · مردود: {n(row.rejectedQty || 0)} · تعمیری: {n(row.repairQty || 0)} · تعمیری اصلاحی: {n(row.repairCorrectedQty || 0)} · شمارنده: {row.batchCounter || '—'}</p>
+          <p>کل: {n(row.receivedQty)} · نمونه: {n(row.sampleSize)} · سالم: {n(row.acceptedQty || 0)} · مردود: {n(row.rejectedQty || 0)} · تعمیری: {n(row.repairQty || 0)} · تعمیری اصلاحی: {n(row.repairCorrectedQty || 0)} · شمارنده: {row.batchCounter || '—'}{row.supplierName?` · تأمین‌کننده: ${row.supplierName}`:''}{row.traceReference?.startsWith('qc-source:')?` · مرجع مستقل: ${row.traceReference.slice(10,18)}`:''}</p>
+          {row.stopEventsJson && JSON.parse(row.stopEventsJson).map((stop:{start:string;end:string;reason:string;duration:number},i:number)=><p key={i}>توقف {n(i+1)}: {stop.start} تا {stop.end} · {n(stop.duration)} دقیقه · {stop.reason}</p>)}
           <p>نوبت‌های بازرسی: {(row.visits || []).map((v,i)=>`${i+1}: ${v.inspectionDate} ${v.inspectionTime} — ${v.sampleSize} نمونه`).join(" | ")}</p>
           <div className="responsive-table"><table><thead><tr><th>نوبت</th><th>مشخصه</th><th>نتیجه</th><th>وضعیت</th></tr></thead><tbody>{row.results.map((result,i)=><tr key={i}><td>{result.visitNo==null?'جمع‌بندی قدیمی':n(result.visitNo+1)}</td><td>{result.criterion||result.templateItemId}</td><td>{result.resultValue || '—'}</td><td>{result.status}</td></tr>)}</tbody></table></div>
           {JSON.parse(row.scrapDetails || '[]').map((s:{catalogItemId:string;partName:string;quantity:number;label:string},i:number)=><p key={i}>{s.label} · {s.partName} · {n(s.quantity)}</p>)}

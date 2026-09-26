@@ -1,5 +1,6 @@
 import { validateQcVisits } from "../../lib/qc-visits.mjs";
 import { validateQcResults } from "../../lib/qc-workspace.mjs";
+import { validateQcStops } from "../../lib/qc-stops.mjs";
 import { qcLookups, resolveEntityInspection } from "../../lib/qc-workspace-data.mjs";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { handleQcDefinition, QcDefinitionError } from "../../../db/qc-definitions";
@@ -21,6 +22,7 @@ async function loadHistoryPage(d1: D1Database, stage: string, cursorAt: string, 
   const rows = await d1.prepare(`SELECT q.id, q.inspection_no as inspectionNo, q.template_id as templateId,
     q.template_name as templateName, q.stage, q.product_name as productName,
     q.module_name as moduleName, q.lot_number as lotNumber, q.batch_counter as batchCounter,
+    q.supplier_name as supplierName, q.stop_events_json as stopEventsJson, q.trace_reference as traceReference,
     q.received_qty as receivedQty, q.sample_size as sampleSize, q.accepted_qty as acceptedQty,
     q.rejected_qty as rejectedQty, q.repair_qty as repairQty, q.repair_corrected_qty as repairCorrectedQty,
     q.scrap_details as scrapDetails, q.inspected_at as inspectedAt
@@ -83,7 +85,7 @@ async function loadData(d1: D1Database) {
       repair_corrected_qty as repairCorrectedQty, scrap_details as scrapDetails,
       supplier_name as supplierName, module_name as moduleName, part_name as partName, trace_reference as traceReference, source_machine as sourceMachine,
       source_material as sourceMaterial, source_operator_personnel_id as sourceOperatorPersonnelId,
-      source_operator as sourceOperator, stop_form_no as stopFormNo, production_date as productionDate,
+      source_operator as sourceOperator, stop_form_no as stopFormNo, stop_events_json as stopEventsJson, production_date as productionDate,
       batch_counter as batchCounter, inspection_time as inspectionTime, received_qty as receivedQty, sample_size as sampleSize,
       accepted_qty as acceptedQty, rejected_qty as rejectedQty, result, finalized_release as finalizedRelease, notes,
       inspected_by_name as inspectedByName, inspected_at as inspectedAt
@@ -174,7 +176,7 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     let payload = await request.json() as Record<string, unknown>;
     let action = text(payload, "action");
-    const templateActions = ["import-source-template", "create-template", "save-template-mapping", "update-template", "set-template-active", "delete-template", "add-template-item", "update-template-item", "delete-template-item", "clone-template", "approve-template"];
+    const templateActions = ["import-source-template", "link-source-catalog", "create-template", "save-template-mapping", "update-template", "set-template-active", "delete-template", "add-template-item", "update-template-item", "delete-template-item", "clone-template", "approve-template"];
     await requireRolePermission(user, "qc-inspections", action === "approve-template" ? "approve" : templateActions.includes(action) ? "edit" : "record");
     const d1 = getRuntimeD1();
     if (templateActions.includes(action)) {
@@ -186,6 +188,7 @@ export async function POST(request: Request) {
     if (action !== "inspect-release" && action !== "inspect-incoming" && action !== "inspect-independent" && action !== "inspect-entity") return Response.json({ error: "عملیات QC شناخته نشد." }, { status: 400 });
     if (!canInspect(user)) return Response.json({ error: "ثبت نتیجه فقط برای کاربران QC فعال است." }, { status: 403 });
     const entityInspection = action === "inspect-entity";
+    const requestedStage = entityInspection ? text(payload,"stage") : "";
     const reportId = text(payload, "reportId");
     const reportRequestId = text(payload, "requestId");
     let reportPayloadHash = "";
@@ -327,6 +330,22 @@ export async function POST(request: Request) {
       return Response.json({ error: "تعداد نمونه سالم باید برابر تعداد نمونه بازرسی‌شده منهای نمونه مردود باشد؛ این مقدار از کل بچ محاسبه نمی‌شود." }, { status: 400 });
     }
     const overall = normalized.some((row) => row.status === "fail") || rejectedQty > 0 ? "fail" : "pass";
+    const independentStage=requestedStage;
+    let stopEvents: Array<{start:string;end:string;reason:string;duration:number}>=[];
+    try { stopEvents=validateQcStops(independentStage==="injection"?payload.stopEvents??[]:[]); }
+    catch(error){return Response.json({error:error instanceof Error?error.message:"توقف معتبر نیست."},{status:400});}
+    if (independentStage!=="injection" && Array.isArray(payload.stopEvents) && payload.stopEvents.length) return Response.json({error:"توقف فقط برای فرم تزریق است."},{status:400});
+    const supplierName=text(payload,"supplierName");
+    if (independentStage==="imported") {
+      if(!supplierName)return Response.json({error:"تأمین‌کنندهٔ وارداتی را از فهرست انبار انتخاب کنید."},{status:400});
+      const sourceKey=text(payload,"sourceKey");
+      const linked=sourceKey?await d1.prepare('SELECT catalog_item_id as catalogItemId FROM qc_source_catalog_links WHERE source_key=?').bind(sourceKey).first<{catalogItemId:string}>():null;
+      const supplierCatalogId=linked?.catalogItemId||(!sourceKey?text(payload,"catalogItemId"):"");
+      const supplier=await d1.prepare(`SELECT 1 FROM inventory_items i JOIN inventory_catalog c ON c.id=i.catalog_item_id AND c.is_active=1
+        WHERE TRIM(i.supplier)=? AND (?='' OR i.catalog_item_id=?) LIMIT 1`)
+        .bind(supplierName,supplierCatalogId,supplierCatalogId).first();
+      if(!supplier)return Response.json({error:"تأمین‌کننده برای قطعهٔ انتخابی در انبار ثبت نشده است."},{status:400});
+    }
     const finalizeRelease = payload.finalizeRelease === true || text(payload, "finalizeRelease") === "true";
     if (overall === "fail" && rejectedQty <= 0) return Response.json({ error: "برای نتیجه مردود، تعداد ردشده باید بیشتر از صفر باشد." }, { status: 400 });
     const inspectionId = `QIN-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
@@ -334,12 +353,12 @@ export async function POST(request: Request) {
     const notes = text(payload, "notes");
     const statements: D1PreparedStatement[] = [d1.prepare(`INSERT INTO qc_inspections (id, inspection_no,
       template_id, template_name, stage, source_release_id, product_name, lot_number, supplier_name, module_name, part_name, trace_reference,
-      source_machine, source_material, source_operator_personnel_id, source_operator, stop_form_no, production_date, batch_counter, inspection_time,
+      source_machine, source_material, source_operator_personnel_id, source_operator, stop_form_no, stop_events_json, production_date, batch_counter, inspection_time,
       received_qty, sample_size, accepted_qty, rejected_qty, result, finalized_release, notes, inspected_by_user_id, inspected_by_name)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(inspectionId, inspectionNo, templateId, String(template.name), String(template.stage), sourceReleaseId,
-        productName, lotNumber, text(payload, "supplierName"), moduleName, partName, traceReference, text(payload, "sourceMachine"), text(payload, "sourceMaterial"),
-        sourceOperator?.id || "", sourceOperator?.fullName || "", text(payload, "stopFormNo"), productionDate, text(payload, "batchCounter"), visitData.visits[0].inspectionTime,
+        productName, lotNumber, supplierName, moduleName, partName, traceReference, text(payload, "sourceMachine"), text(payload, "sourceMaterial"),
+        sourceOperator?.id || "", sourceOperator?.fullName || "", text(payload, "stopFormNo"), JSON.stringify(stopEvents), productionDate, text(payload, "batchCounter"), visitData.visits[0].inspectionTime,
         receivedQty, visitData.sampleSize,
         acceptedQty, rejectedQty, overall, finalizeRelease ? 1 : 0, notes, user.id, user.displayName)];
     if (entityInspection) statements.push(d1.prepare(`UPDATE qc_inspections SET inventory_item_id=?,source_mold=?,repair_qty=?,repair_corrected_qty=?,scrap_details=? WHERE id=?`)
