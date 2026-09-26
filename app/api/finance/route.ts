@@ -27,7 +27,7 @@ const revision=(row:Row,columns:string[])=>JSON.stringify(columns.map(c=>row[c])
 const financeCategoryKind='finance_expense_category';
 const initialCategories=['مصرفی','ارسال','صبحانه','ناهار پرسنل','اداری','تجهیزات','خدمات','متفرقه','ابزارآلات'];
 const categoryName=(value:unknown)=>String(value??'').replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/\s+/g,' ').trim();
-async function categoryData(d1:D1Database){return (await d1.prepare("SELECT id,name,is_active AS isActive,(SELECT COUNT(*) FROM finance_transactions WHERE category=master_definitions.name) AS usageCount FROM master_definitions WHERE category=? ORDER BY is_active DESC,sort_order,name").bind(financeCategoryKind).all<Row>()).results.map(r=>({...r,revision:JSON.stringify([r.name,r.isActive])}));}
+async function categoryData(d1:D1Database){return (await d1.prepare("SELECT d.id,d.name,d.is_active AS isActive,COALESCE(t.usageCount,0) AS usageCount,COALESCE(t.totalExpense,0) AS totalExpense,COALESCE(t.totalReceipt,0) AS totalReceipt FROM master_definitions d LEFT JOIN (SELECT category,COUNT(*) AS usageCount,SUM(credit) AS totalExpense,SUM(debit) AS totalReceipt FROM finance_transactions GROUP BY category) t ON t.category=d.name WHERE d.category=? ORDER BY d.is_active DESC,d.sort_order,d.name").bind(financeCategoryKind).all<Row>()).results.map(r=>({...r,revision:JSON.stringify([r.name,r.isActive])}));}
 async function saveCategory(d1:D1Database,user:Awaited<ReturnType<typeof requireSessionUser>>,p:Row){
  const id=text(p,'id')||'FINCAT-'+crypto.randomUUID(),name=categoryName(p.name),active=p.isActive===false?0:1;
  if(!name||name.length>80)throw new FinanceError('نام دسته باید بین ۱ تا ۸۰ نویسه باشد.');
@@ -108,13 +108,14 @@ async function expenseReport(d1:D1Database,query:URLSearchParams) {
  if(from>to)throw new FinanceError('تاریخ پایان نباید قبل از تاریخ شروع باشد.');
  const scope=query.get('scope')||'all';
  if(!['all','selected'].includes(scope))throw new FinanceError('محدوده حساب‌ها معتبر نیست.');
+ const categoryFilter=categoryName(query.get('category'));
  const ids=[...new Set(query.getAll('accountId').filter(Boolean))];
  if(scope==='selected'&&!ids.length)throw new FinanceError('حداقل یک حساب یا تنخواه انتخاب کنید.');
  const accounts=(await d1.prepare('SELECT id,name,is_active FROM finance_accounts ORDER BY name,id').all<Row>()).results;
  if(scope==='selected'&&ids.some(id=>!accounts.some(a=>a.id===id)))throw new FinanceError('یکی از حساب‌ها دیگر موجود نیست؛ فهرست را تازه کنید.');
  const selected=scope==='all'?accounts:accounts.filter(a=>ids.includes(String(a.id)));
- const groups=(await d1.prepare(`SELECT COALESCE(NULLIF(TRIM(category),''),'بدون دسته‌بندی') AS category,SUM(credit) AS expense,SUM(debit) AS receipt,COUNT(*) AS count FROM finance_transactions WHERE transaction_date>=? AND transaction_date<=? AND account_id IN (SELECT value FROM json_each(?)) GROUP BY COALESCE(NULLIF(TRIM(category),''),'بدون دسته‌بندی') ORDER BY expense DESC,category`).bind(from,to,JSON.stringify(selected.map(a=>a.id))).all<Row>()).results;
- return Response.json({report:{from,to,accounts:selected.map(a=>({id:a.id,name:a.name})),totalExpense:groups.reduce((n,r)=>n+Number(r.expense),0),totalReceipt:groups.reduce((n,r)=>n+Number(r.receipt),0),transactionCount:groups.reduce((n,r)=>n+Number(r.count),0),categories:groups.filter(r=>Number(r.expense)>0).map(r=>({category:r.category,expense:Number(r.expense)}))}});
+ const groups=(await d1.prepare(`SELECT COALESCE(NULLIF(TRIM(category),''),'بدون دسته‌بندی') AS category,SUM(credit) AS expense,SUM(debit) AS receipt,COUNT(*) AS count FROM finance_transactions WHERE transaction_date>=? AND transaction_date<=? AND account_id IN (SELECT value FROM json_each(?)) AND (?='' OR COALESCE(NULLIF(TRIM(category),''),'بدون دسته‌بندی')=?) GROUP BY COALESCE(NULLIF(TRIM(category),''),'بدون دسته‌بندی') ORDER BY expense DESC,category`).bind(from,to,JSON.stringify(selected.map(a=>a.id)),categoryFilter,categoryFilter).all<Row>()).results;
+ return Response.json({report:{from,to,categoryFilter,accounts:selected.map(a=>({id:a.id,name:a.name})),totalExpense:groups.reduce((n,r)=>n+Number(r.expense),0),totalReceipt:groups.reduce((n,r)=>n+Number(r.receipt),0),transactionCount:groups.reduce((n,r)=>n+Number(r.count),0),categories:groups.map(r=>({category:r.category,expense:Number(r.expense),receipt:Number(r.receipt),transactionCount:Number(r.count)}))}});
 }
 export async function GET(request:Request){try{
  const user=await requireSessionUser(request);await requireRolePermission(user,'finance','view');

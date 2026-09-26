@@ -1,5 +1,6 @@
 "use client";
 import {moneyEdit,normalizeFinanceSearch} from "./lib/money-input.mjs";
+import {financeLedgerWindow} from "./lib/finance-ledger-window.mjs";
 import {PersonnelSummary} from "./sections/PersonnelSummary";
 import {leaveCategoryLabels} from "./lib/personnel-summary.mjs";
 import {purchaseSmsNotice} from "./lib/purchase-sms-result.mjs";
@@ -75,7 +76,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.83"
+const APP_VERSION = "0.21.84"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -24395,16 +24396,19 @@ function ManagementReportsView({
 export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab?: string; onTabChange?: (tab: string) => void } = {}) {
   const [ledgerSearch,setLedgerSearch]=useState("");
   const [ledgerLimit,setLedgerLimit]=useState(10);
+  const [ledgerFrom,setLedgerFrom]=useState("");
+  const [ledgerTo,setLedgerTo]=useState("");
   const {openDialog,dialogNode}=useActionDialog();
   const [deleting,setDeleting]=useState(false);
   const today=toJalaliString(new Date());
   const [reportFrom,setReportFrom]=useState(today.slice(0,7)+"/01");
   const [reportTo,setReportTo]=useState(today);
   const [reportScope,setReportScope]=useState("all");
+  const [reportCategory,setReportCategory]=useState("");
   const [reportIds,setReportIds]=useState<string[]>([]);
   const [reportLoading,setReportLoading]=useState(false);
-  const [expenseReport,setExpenseReport]=useState<{from:string;to:string;accounts:{id:string;name:string}[];totalExpense:number;totalReceipt:number;transactionCount:number;categories:{category:string;expense:number}[]} | null>(null);
-  const [categoryRows,setCategoryRows]=useState<{id:string;name:string;isActive:number;usageCount:number;revision:string}[]>([]);
+  const [expenseReport,setExpenseReport]=useState<{from:string;to:string;categoryFilter:string;accounts:{id:string;name:string}[];totalExpense:number;totalReceipt:number;transactionCount:number;categories:{category:string;expense:number;receipt:number;transactionCount:number}[]} | null>(null);
+  const [categoryRows,setCategoryRows]=useState<{id:string;name:string;isActive:number;usageCount:number;totalExpense:number;totalReceipt:number;revision:string}[]>([]);
   const [editingCategory,setEditingCategory]=useState<(typeof categoryRows)[number] | null>(null);
   const [accounts, setAccounts] = useState<FinanceAccount[]>([]);
   const [transactions, setTransactions] = useState<FinanceTransaction[]>([]);
@@ -24504,6 +24508,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
     setReportLoading(true);
     try{
       const query=new URLSearchParams({report:'expenses',from:reportFrom,to:reportTo,scope:reportScope});
+      if(reportCategory)query.set('category',reportCategory);
       reportIds.forEach(id=>query.append('accountId',id));
       const response=await fetch(`/api/finance?${query}`,{cache:'no-store'});const data=await response.json();
       if(!response.ok)throw new Error(data.error || 'دریافت گزارش انجام نشد.');setExpenseReport(data.report);
@@ -24514,7 +24519,8 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
     if(!expenseReport)return;
     try{
       const xlsx=await loadXlsx(),r=expenseReport;
-      const sheet=xlsx.utils.aoa_to_sheet([['گزارش هزینه و دریافت','ریال'],['از تاریخ',r.from,'تا تاریخ',r.to],['حساب‌ها',r.accounts.map(a=>a.name).join('، ')],['جمع هزینه',r.totalExpense,'جمع دریافت',r.totalReceipt],['ردیف','دسته‌بندی','هزینه (ریال)'],...r.categories.map((c,index)=>[index+1,c.category,c.expense])]);
+      const sheet=xlsx.utils.aoa_to_sheet([['گزارش هزینه و دریافت','ریال'],['از تاریخ',r.from,'تا تاریخ',r.to],['حساب‌ها',r.accounts.map(a=>a.name).join('، '),'دسته',r.categoryFilter||'همه'],['جمع هزینه',r.totalExpense,'جمع دریافت',r.totalReceipt],['ردیف','دسته‌بندی','پرداخت (ریال)','دریافت (ریال)','تعداد تراکنش'],...r.categories.map((c,index)=>[index+1,c.category,c.expense,c.receipt,c.transactionCount])]);
+      for(const address of ['B4','D4',...r.categories.flatMap((_,index)=>[`C${index+6}`,`D${index+6}`])]){const cell=sheet[address];if(cell?.t==='n'){cell.z='#,##0';cell.s={...cell.s,numFmt:'#,##0'};}}
       const book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,sheet,'گزارش هزینه');await writeRtlWorkbook(book,'گزارش-هزینه-و-دریافت.xlsx');
     }catch{setError('خروجی اکسل آماده نشد.');}
   };
@@ -24540,17 +24546,21 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
   };
   const exportLedger = async () => {
     if (!selected || !ready) return;
+    setError("");
     try {
+      const period=financeLedgerWindow(selected,ledger,ledgerFrom,ledgerTo);
       const xlsx=await loadXlsx();
       const sheet=xlsx.utils.aoa_to_sheet([
-        ["دفتر گردش حساب",selected.name,"واحد مبالغ","ریال"],
-        ["مانده آغازین",selected.openingBalance,"مانده فعلی",selected.balance],
+        ["دفتر گردش حساب",selected.name,"واحد مبالغ","ریال","از تاریخ",ledgerFrom||"همه","تا تاریخ",ledgerTo||"همه"],
+        ["مانده ابتدای بازه",period.openingBalance,"مانده پایان بازه",period.closingBalance],
         ["ردیف","تاریخ","طرف حساب","شرح","دسته‌بندی","دریافت","پرداخت","مانده پس از گردش","شماره سند","توضیحات","ثبت‌کننده"],
-        ...[...ledger].reverse().map((r,index)=>[index+1,r.transactionDate,r.counterparty,r.description,r.category,r.debit,r.credit,r.runningBalance,r.referenceNo,r.notes,r.createdByName])
+        ...period.rows.map((r,index)=>[index+1,r.transactionDate,r.counterparty,r.description,r.category,r.debit,r.credit,r.runningBalance,r.referenceNo,r.notes,r.createdByName])
       ]);
+      for(const address of ['B2','D2',...period.rows.flatMap((_,index)=>[`F${index+4}`,`G${index+4}`,`H${index+4}`])]){const cell=sheet[address];if(cell?.t==='n'){cell.z='#,##0';cell.s={...cell.s,numFmt:'#,##0'};}}
       const book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,sheet,"دفتر گردش حساب");
-      await writeRtlWorkbook(book,`گردش-${selected.name.replace(/[\\/:*?"<>|]/g,"-")}.xlsx`);
-    } catch {setError("ساخت خروجی اکسل انجام نشد؛ دوباره تلاش کنید.");}
+      const rangeLabel=ledgerFrom?`-${ledgerFrom.replaceAll('/','-')}-تا-${ledgerTo.replaceAll('/','-')}`:'';
+      await writeRtlWorkbook(book,`گردش-${selected.name.replace(/[\\/:*?"<>|]/g,"-")}${rangeLabel}.xlsx`);
+    } catch(cause) {setError(cause instanceof Error?cause.message:"ساخت خروجی اکسل انجام نشد؛ دوباره تلاش کنید.");}
   };
   const reconcileStatement = async (file?: File) => {
     if (!file || !reconcileAccountId) {
@@ -24661,19 +24671,20 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
           <JalaliDatePicker label="از تاریخ" name="reportFrom" required value={reportFrom} onChange={v=>{setReportFrom(v);setExpenseReport(null);}}/>
           <JalaliDatePicker label="تا تاریخ" name="reportTo" required value={reportTo} onChange={v=>{setReportTo(v);setExpenseReport(null);}}/>
           <label>محدوده حساب‌ها<select value={reportScope} onChange={e=>{setReportScope(e.target.value);setExpenseReport(null);}}><option value="all">همه حساب‌ها و تنخواه‌ها</option><option value="selected">انتخاب چند حساب یا تنخواه</option></select></label>
+          <label>دسته‌بندی<select value={reportCategory} onChange={e=>{setReportCategory(e.target.value);setExpenseReport(null);}}><option value="">همهٔ دسته‌بندی‌ها</option>{categoryRows.map(c=><option key={c.id} value={c.name}>{c.name}{c.isActive?'':' (غیرفعال)'}</option>)}<option value="بدون دسته‌بندی">بدون دسته‌بندی</option></select></label>
         </div>
         {reportScope==='selected'&&<fieldset><legend>حساب‌ها و تنخواه‌های موردنظر</legend><div className="finance-account-options">{accounts.map(account=><label key={account.id}><input type="checkbox" checked={reportIds.includes(account.id)} onChange={e=>{setReportIds(ids=>e.target.checked?[...ids,account.id]:ids.filter(id=>id!==account.id));setExpenseReport(null);}}/>{account.name}{account.isActive?'':' (غیرفعال)'}</label>)}</div></fieldset>}
         <div className="form-actions"><button className="primary" disabled={reportLoading}>{reportLoading?'در حال محاسبه…':'نمایش گزارش'}</button></div>
       </fieldset></form>
       {expenseReport&&<>
-        <article className="panel"><h3>گزارش از {expenseReport.from} تا {expenseReport.to}</h3><p>حساب‌ها: {expenseReport.accounts.map(a=>a.name).join('، ') || 'حسابی تعریف نشده است'}</p><p>{formatNumber(expenseReport.transactionCount)} تراکنش در این بازه</p><button type="button" className="secondary" onClick={()=>void exportExpenseReport()}>دریافت اکسل گزارش</button></article>
+        <article className="panel"><h3>گزارش از {expenseReport.from} تا {expenseReport.to}</h3><p>حساب‌ها: {expenseReport.accounts.map(a=>a.name).join('، ') || 'حسابی تعریف نشده است'} · دسته‌بندی: {expenseReport.categoryFilter||'همه'}</p><p>{formatNumber(expenseReport.transactionCount)} تراکنش در این بازه</p><button type="button" className="secondary" onClick={()=>void exportExpenseReport()}>دریافت اکسل گزارش</button></article>
         <div className="report-kpis"><article className="panel"><span>جمع کل هزینه‌ها / پرداخت‌ها</span><strong>{formatNumber(expenseReport.totalExpense)}</strong><small>ریال</small></article><article className="panel"><span>جمع کل دریافت‌ها</span><strong>{formatNumber(expenseReport.totalReceipt)}</strong><small>ریال</small></article></div>
-        <article className="panel table-panel"><div className="panel-head"><h3>هزینه به تفکیک دسته‌بندی</h3></div><div className="responsive-table"><table><thead><tr><th>ردیف</th><th>دسته‌بندی</th><th>مجموع هزینه (ریال)</th></tr></thead><tbody>{expenseReport.categories.map((c,index)=><tr key={c.category}><td>{formatNumber(index+1)}</td><td>{c.category}</td><td>{formatNumber(c.expense)}</td></tr>)}{!expenseReport.categories.length&&<tr><td colSpan={3} className="empty-cell">در این بازه و حساب‌های انتخابی هزینه‌ای ثبت نشده است.</td></tr>}</tbody><tfoot><tr><th colSpan={2}>جمع هزینه</th><td>{formatNumber(expenseReport.totalExpense)}</td></tr></tfoot></table></div></article>
+        <article className="panel table-panel"><div className="panel-head"><h3>دریافت و پرداخت به تفکیک دسته‌بندی</h3></div><div className="responsive-table"><table><thead><tr><th>ردیف</th><th>دسته‌بندی</th><th>پرداخت (ریال)</th><th>دریافت (ریال)</th><th>تعداد تراکنش</th></tr></thead><tbody>{expenseReport.categories.map((c,index)=><tr key={c.category}><td>{formatNumber(index+1)}</td><td>{c.category}</td><td>{formatNumber(c.expense)}</td><td>{formatNumber(c.receipt)}</td><td>{formatNumber(c.transactionCount)}</td></tr>)}{!expenseReport.categories.length&&<tr><td colSpan={5} className="empty-cell">در این بازه، حساب‌ها و دستهٔ انتخابی تراکنشی ثبت نشده است.</td></tr>}</tbody><tfoot><tr><th colSpan={2}>جمع</th><td>{formatNumber(expenseReport.totalExpense)}</td><td>{formatNumber(expenseReport.totalReceipt)}</td><td>{formatNumber(expenseReport.transactionCount)}</td></tr></tfoot></table></div></article>
       </>}
     </>}
     {tab==="categories"&&<>
       {permissions.canManage&&<form className="panel" key={`category-${editingCategory?.id||'new'}-${formKey}`} onSubmit={saveFinanceCategory}><fieldset disabled={saving || loading}><legend>{editingCategory?'ویرایش دسته‌بندی':'افزودن دسته‌بندی مالی'}</legend><label>نام دسته<input name="name" required maxLength={80} defaultValue={editingCategory?.name}/></label><p className="muted">تغییر نام، عنوان این دسته را در گردش‌های قبلی هم به‌روز می‌کند؛ مبلغ و تاریخ تراکنش تغییر نمی‌کند.</p><div className="form-actions"><button className="primary">ذخیره دسته</button>{editingCategory&&<button type="button" className="secondary" onClick={()=>setEditingCategory(null)}>انصراف از ویرایش دسته</button>}</div></fieldset></form>}
-      <article className="panel table-panel"><div className="panel-head"><h3>دسته‌بندی‌های مالی و تنخواه</h3></div><div className="responsive-table"><table><thead><tr><th>ردیف</th><th>نام دسته</th><th>تراکنش‌های مرتبط</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>{categoryRows.map((c,index)=><tr key={c.id}><td>{formatNumber(index+1)}</td><td>{c.name}</td><td>{formatNumber(c.usageCount)}</td><td>{c.isActive?'فعال':'حذف‌شده از انتخاب‌ها'}</td><td>{permissions.canManage?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش دسته ${c.name}`} onClick={()=>setEditingCategory(c)}>ویرایش</button><button type="button" className="secondary" disabled={saving} aria-label={`${c.isActive?'حذف':'فعال‌سازی'} دسته ${c.name}`} onClick={()=>void toggleFinanceCategory(c)}>{c.isActive?'حذف':'فعال‌سازی مجدد'}</button></div>:'فقط مشاهده'}</td></tr>)}</tbody></table></div></article>
+      <article className="panel table-panel"><div className="panel-head"><h3>دسته‌بندی‌های مالی و تنخواه</h3><p>جمع‌ها از همهٔ تراکنش‌های ثبت‌شده، در تمام حساب‌ها و دوره‌ها محاسبه می‌شوند.</p></div><div className="responsive-table"><table><thead><tr><th>ردیف</th><th>نام دسته</th><th>تراکنش‌های مرتبط</th><th>جمع پرداخت (ریال)</th><th>جمع دریافت (ریال)</th><th>جمع مبالغ (ریال)</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>{categoryRows.map((c,index)=><tr key={c.id}><td>{formatNumber(index+1)}</td><td>{c.name}</td><td>{formatNumber(c.usageCount)}</td><td>{formatNumber(c.totalExpense)}</td><td>{formatNumber(c.totalReceipt)}</td><td>{formatNumber(Number(c.totalExpense)+Number(c.totalReceipt))}</td><td>{c.isActive?'فعال':'حذف‌شده از انتخاب‌ها'}</td><td>{permissions.canManage?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش دسته ${c.name}`} onClick={()=>setEditingCategory(c)}>ویرایش</button><button type="button" className="secondary" disabled={saving} aria-label={`${c.isActive?'حذف':'فعال‌سازی'} دسته ${c.name}`} onClick={()=>void toggleFinanceCategory(c)}>{c.isActive?'حذف':'فعال‌سازی مجدد'}</button></div>:'فقط مشاهده'}</td></tr>)}</tbody></table></div></article>
     </>}
     {tab==="accounts"&&<>
       {permissions.canManage&&<form key={`account-${editingAccount?.id || "new"}-${formKey}`} className="panel finance-account-form" onSubmit={saveAccount}>
@@ -24701,7 +24712,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
     </>}
     {tab==="transaction"&&permissions.canRecord&&<article className="panel">{transactionForm()}</article>}
     {tab==="ledger"&&<>
-      <article className="panel finance-ledger-heading"><label>انتخاب حساب یا تنخواه<select value={selectedId} disabled={saving || !!editingTransaction} onChange={e=>chooseAccount(e.target.value)}><option value="">انتخاب حساب</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}{a.isActive?"":" (غیرفعال)"}</option>)}</select></label><button className="secondary" type="button" disabled={!selected || !ready || saving} onClick={()=>void exportLedger()}>دریافت اکسل دفتر گردش</button></article>
+      <article className="panel finance-ledger-heading"><label>انتخاب حساب یا تنخواه<select value={selectedId} disabled={saving || !!editingTransaction} onChange={e=>chooseAccount(e.target.value)}><option value="">انتخاب حساب</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}{a.isActive?"":" (غیرفعال)"}</option>)}</select></label><JalaliDatePicker label="از تاریخ خروجی" value={ledgerFrom} onChange={setLedgerFrom}/><JalaliDatePicker label="تا تاریخ خروجی" value={ledgerTo} onChange={setLedgerTo}/><button className="secondary" type="button" disabled={!ledgerFrom&&!ledgerTo} onClick={()=>{setLedgerFrom('');setLedgerTo('');}}>کل دوره</button><button className="secondary" type="button" disabled={!selected || !ready || saving} onClick={()=>void exportLedger()}>دریافت اکسل دفتر گردش</button><p className="muted">با انتخاب هر دو تاریخ، فقط گردش همان بازه صادر می‌شود و ماندهٔ ابتدای بازه از گردش‌های قبلی محاسبه می‌شود. با «کل دوره»، همهٔ گردش‌های این حساب صادر می‌شوند.</p></article>
       {selected&&<><h2>گردش و مانده {selected.name}</h2><div className="report-kpis">
         {[["موجودی فعلی",selected.balance],["مانده آغازین",selected.openingBalance],["جمع دریافت",ledger.reduce((n,r)=>n+Number(r.debit),0)],["جمع پرداخت",ledger.reduce((n,r)=>n+Number(r.credit),0)]].map(([label,amount])=><article className="panel" key={String(label)}><span>{label}</span><strong className={ready&&Number(amount)<0?"red-text":undefined}>{ready?formatNumber(Number(amount)):"…"}</strong><small>ریال{ready&&Number(amount)<0?" · مانده منفی":""}</small></article>)}
       </div></>}

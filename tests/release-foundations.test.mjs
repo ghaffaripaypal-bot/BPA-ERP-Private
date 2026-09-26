@@ -1004,15 +1004,18 @@ test('finance Excel exports the complete selected ledger in chronological order 
  const ast=ts.createSourceFile('page.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
  const view=ast.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='FinanceView');
  const declaration=view.body.statements.filter(ts.isVariableStatement).flatMap(s=>[...s.declarationList.declarations]).find(d=>d.name.getText(ast)==='exportLedger');
- const run=new Function('selected','ready','ledger','loadXlsx','writeRtlWorkbook','setError',`return (${declaration.initializer.getText(ast)})();`);
+ const run=new Function('selected','ready','ledger','loadXlsx','writeRtlWorkbook','setError','financeLedgerWindow','ledgerFrom','ledgerTo',`return (${declaration.initializer.getText(ast)})();`);
+ const {financeLedgerWindow}=await import(new URL('app/lib/finance-ledger-window.mjs',root));
  const xlsx=(await import('xlsx-js-style')).default;let captured;
  const entries=[{transactionDate:'1405/06/22',counterparty:'=1+1',description:'دوم',category:'',debit:0,credit:20,runningBalance:90,referenceNo:'B',notes:'',createdByName:'اول'},{transactionDate:'1405/06/21',counterparty:'',description:'اول',category:'',debit:10,credit:0,runningBalance:110,referenceNo:'A',notes:'',createdByName:'اول'}];
- await run({name:'حساب/آزمایشی',openingBalance:100,balance:90},true,entries,async()=>xlsx,async(book,name)=>{captured={book,name};},e=>assert.fail(e));
+ await run({name:'حساب/آزمایشی',openingBalance:100,balance:90},true,entries,async()=>xlsx,async(book,name)=>{captured={book,name};},e=>{if(e)assert.fail(e);},financeLedgerWindow,'','');
  assert.equal(captured.name,'گردش-حساب-آزمایشی.xlsx');
- const restored=xlsx.read(xlsx.write(captured.book,{type:'buffer',bookType:'xlsx'}),{type:'buffer'});
+ const restored=xlsx.read(xlsx.write(captured.book,{type:'buffer',bookType:'xlsx'}),{type:'buffer',cellNF:true});
  const sheet=restored.Sheets['دفتر گردش حساب'];const rows=xlsx.utils.sheet_to_json(sheet,{header:1});
- assert.equal(rows[1][1],100);assert.equal(rows[1][3],90);assert.equal(rows[2][0],'ردیف');assert.equal(rows[3][0],1);assert.equal(rows[4][0],2);assert.equal(rows[3][1],'1405/06/21');assert.equal(rows[4][7],90);assert.equal(sheet.C5.v,'=1+1');assert.equal(sheet.C5.f,undefined);
- captured=null;await run({name:'empty',openingBalance:10,balance:10},true,[],async()=>xlsx,async(book,name)=>{captured={book,name};},e=>assert.fail(e));assert.equal(xlsx.utils.sheet_to_json(captured.book.Sheets['دفتر گردش حساب'],{header:1}).length,3);
+ assert.equal(rows[1][1],100);assert.equal(rows[1][3],90);assert.equal(rows[2][0],'ردیف');assert.equal(rows[3][0],1);assert.equal(rows[4][0],2);assert.equal(rows[3][1],'1405/06/21');assert.equal(rows[4][7],90);assert.equal(sheet.C5.v,'=1+1');assert.equal(sheet.C5.f,undefined);assert.equal(sheet.F4.t,'n');assert.equal(sheet.F4.z,'#,##0');
+ captured=null;await run({name:'empty',openingBalance:10,balance:10},true,[],async()=>xlsx,async(book,name)=>{captured={book,name};},e=>{if(e)assert.fail(e);},financeLedgerWindow,'','');assert.equal(xlsx.utils.sheet_to_json(captured.book.Sheets['دفتر گردش حساب'],{header:1}).length,3);
+ captured=null;await run({name:'حساب',openingBalance:100,balance:90},true,entries,async()=>xlsx,async(book,name)=>{captured={book,name};},e=>{if(e)assert.fail(e);},financeLedgerWindow,'1405/06/22','1405/06/22');
+ assert.match(captured.name,/1405-06-22-تا-1405-06-22/);const periodRows=xlsx.utils.sheet_to_json(captured.book.Sheets['دفتر گردش حساب'],{header:1});assert.equal(periodRows.length,4);assert.equal(periodRows[1][1],110);assert.equal(periodRows[1][3],90);assert.equal(periodRows[3][1],'1405/06/22');
 });
 
 const deletePreview=async(api,id='F-A')=>await(await api.GET(new Request('http://localhost/api/finance?deleteAccountId='+id))).json();
@@ -1054,7 +1057,9 @@ test('finance expense report includes both boundary dates, inactive accounts and
  const add=(accountId,transactionDate,debit,credit,category='')=>post(api,{action:'save-transaction',accountId,transactionDate,debit,credit,category});
  await add('F-A','1405/06/01',30,0);await add('F-A','1405/06/01',0,20,'ارسال');await add('F-A','1405/06/10',0,5,' ');await add('F-A','1405/06/30',0,15,'خدمات');await add('F-B','1405/06/15',40,0);await add('F-B','1405/06/15',0,10,'ارسال');await add('F-A','1405/05/31',999,0);await add('F-A','1405/07/01',0,999);
  db.exec("UPDATE finance_accounts SET is_active=0 WHERE id='F-B'");
- let result=await(await financeReport(api)).json();assert.equal(result.report.totalExpense,50);assert.equal(result.report.totalReceipt,70);assert.equal(result.report.transactionCount,6);assert.deepEqual(result.report.categories,[{category:'ارسال',expense:30},{category:'خدمات',expense:15},{category:'بدون دسته‌بندی',expense:5}]);
+ let result=await(await financeReport(api)).json();assert.equal(result.report.totalExpense,50);assert.equal(result.report.totalReceipt,70);assert.equal(result.report.transactionCount,6);assert.deepEqual(result.report.categories,[{category:'ارسال',expense:30,receipt:0,transactionCount:2},{category:'خدمات',expense:15,receipt:0,transactionCount:1},{category:'بدون دسته‌بندی',expense:5,receipt:70,transactionCount:3}]);
+ result=await(await financeReport(api,'from=1405/06/01&to=1405/06/30&scope=all&category=ارسال')).json();assert.equal(result.report.categoryFilter,'ارسال');assert.equal(result.report.totalExpense,30);assert.equal(result.report.totalReceipt,0);assert.equal(result.report.transactionCount,2);assert.equal(result.report.categories.length,1);
+ result=await(await financeReport(api,'from=1405/06/01&to=1405/06/30&scope=selected&accountId=F-A&category=بدون دسته‌بندی')).json();assert.equal(result.report.totalExpense,5);assert.equal(result.report.totalReceipt,30);assert.equal(result.report.transactionCount,2);
  result=await(await financeReport(api,'from=۱۴۰۵/۰۶/۰۱&to=۱۴۰۵/۰۶/۳۰&scope=selected&accountId=F-A&accountId=F-A')).json();assert.equal(result.report.totalExpense,40);assert.equal(result.report.totalReceipt,30);assert.equal(result.report.accounts.length,1);
  result=await(await financeReport(api,'from=1405/08/01&to=1405/08/30&scope=all')).json();assert.equal(result.report.totalExpense,0);assert.equal(result.report.totalReceipt,0);assert.deepEqual(result.report.categories,[]);
 });
@@ -1075,8 +1080,9 @@ test('finance categories include tools and support audited create rename removal
  assert.equal((await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/20',credit:10,category:category.name})).status,200);
  assert.equal((await post(api,{action:'save-category',id:category.id,expectedRevision:category.revision,name:'ابزار تست اصلاحی'})).status,200);
  data=await financeData(api);category=data.categories.find(c=>c.id===category.id);assert.equal(data.transactions[0].category,'ابزار تست اصلاحی');assert.equal(data.accounts.find(a=>a.id==='F-A').balance,90);
+ assert.equal(category.usageCount,1);assert.equal(category.totalExpense,10);assert.equal(category.totalReceipt,0);
  assert.equal((await post(api,{action:'save-category',id:category.id,expectedRevision:category.revision,name:category.name,isActive:false})).status,200);
- data=await financeData(api);category=data.categories.find(c=>c.id===category.id);assert.equal(category.isActive,0);assert.equal(data.transactions.length,1);assert.equal((await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/20',credit:1,category:category.name})).status,400);
+ data=await financeData(api);category=data.categories.find(c=>c.id===category.id);assert.equal(category.isActive,0);assert.equal(category.totalExpense,10);assert.equal(data.transactions.length,1);assert.equal((await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/20',credit:1,category:category.name})).status,400);
  assert.equal((await post(api,{action:'save-category',id:category.id,expectedRevision:category.revision,name:category.name,isActive:true})).status,200);assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE entity_type='finance_category'").get().n,4);
 });
 test('finance category duplicates stale changes permissions and audit failure are rejected',async()=>{
