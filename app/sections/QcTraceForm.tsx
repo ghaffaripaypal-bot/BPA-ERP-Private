@@ -34,11 +34,14 @@ export function QcTraceForm(){
  const product=products.find(row=>row.id===productId);
  const template=qcTraceTemplateForProduct(product);
  const groups=template?[...new Set(template.fields.map(field=>field.group))]:[];
+ const requiredFields=template?.fields.filter(field=>['A','B','C','D'].includes(field.column))||[];
+ const missingRequired=requiredFields.filter(field=>!values[field.column]?.value?.trim());
  const start=(id:string)=>{if(busy)return;setProductId(id);setRootId('');setRevision(0);setValues({});setError('');setMessage('');requestId.current='';};
  const edit=(row:TraceRow)=>{setProductId(row.product_id);setRootId(row.root_id);setRevision(row.revision);
   try{setValues(JSON.parse(row.values_json));setError('');setMessage('');requestId.current='';window.scrollTo({top:0,behavior:'smooth'});}catch{setError('اطلاعات این نسخه قابل خواندن نیست؛ آن را اصلاح نکنید.');}};
  const change=(column:string,key:keyof Entry,value:string)=>{if(busy)return;setValues(previous=>({...previous,[column]:{...(previous[column]||blank()),[key]:value}}));requestId.current='';setMessage('');};
  const submit=async(event:FormEvent<HTMLFormElement>)=>{event.preventDefault();if(!template||!product||busy)return;
+  if(missingRequired.length){setError(`برای ثبت، این چهار مشخصهٔ اصلی را کامل کنید: ${missingRequired.map(field=>field.label).join('، ')}.`);event.currentTarget.querySelector<HTMLInputElement>(`[data-trace-column="${missingRequired[0].column}"]`)?.focus();return;}
   setBusy(true);setError('');setMessage('');if(!requestId.current)requestId.current=crypto.randomUUID();
   try{
    const response=await fetch('/api/qc-trace-forms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requestId:requestId.current,productId,sourceSheet:template.sheet,rootId,expectedRevision:revision,values})});
@@ -51,14 +54,17 @@ export function QcTraceForm(){
   <div className="welcome-row compact"><div><p className="eyebrow">کنترل کیفیت · FR-QC-04</p><h1>شناسایی ردیابی محصول</h1><p className="muted">برای هر محصول فرم جدا ثبت می‌شود. همهٔ مقدارها را QC دستی وارد می‌کند؛ این فرم از گردش انبار پر نمی‌شود.</p></div></div>
   {loading&&<p role="status">در حال دریافت فرم‌ها…</p>}
   {error&&<p role="alert" className="form-error">{error}</p>}{message&&<p role="status" className="form-success">{message}</p>}
-  {!loading&&<form className="panel warehouse-form" onSubmit={submit}>
+  {!loading&&<form className="panel warehouse-form" onSubmit={submit} noValidate>
    <div className="fields three"><label>محصول<select required disabled={busy||!canRecord} value={productId} onChange={e=>start(e.currentTarget.value)}><option value="">انتخاب محصول</option>{products.map(row=><option key={row.id} value={row.id}>{row.code} · {row.name}</option>)}</select></label>
     {template&&<p className="form-hint">الگوی مرجع: {template.sheet} · {template.formCode}<br/>فایل: {template.source}</p>}
     {revision>0&&<p className="form-hint">اصلاح فرم ثبت‌شده · نسخه {revision.toLocaleString('fa-IR')}</p>}
    </div>
+   {!product&&<p className="form-hint">ابتدا محصول را انتخاب کنید تا فیلدهای فرم مرجع همان محصول نمایش داده شوند.</p>}
+   {product&&!template&&<p role="alert" className="form-error">برای «{product.name}» هنوز الگوی ردیابیِ تأییدشده به این کد محصول متصل نیست. این فرم قابل ثبت نیست؛ نگاشت مرجع باید در تعریف فرم بررسی شود.</p>}
+   {template&&<p className="form-hint" role="status">{missingRequired.length?`برای ثبت، ${missingRequired.length.toLocaleString('fa-IR')} فیلد اصلی باقی مانده است: ${missingRequired.map(field=>field.label).join('، ')}.`:'چهار فیلد اصلی تکمیل شده‌اند؛ پس از مرور سایر اطلاعات، فرم را ثبت کنید.'}</p>}
    {template&&groups.map(group=><fieldset key={group} className="qc-trace-group"><legend>{group}</legend><div className="fields three">
     {template.fields.filter(field=>field.group===group).map(field=>{const entry=values[field.column]||blank();const long=/توضیحات|کدهای/.test(field.label);return <div key={field.column} className="qc-trace-field">
-     <label>{field.label} <small>ستون {field.column}</small>{long?<textarea readOnly={!canRecord} required={['A','B','C','D'].includes(field.column)} value={entry.value} onChange={e=>change(field.column,'value',e.currentTarget.value)}/>:<input readOnly={!canRecord} required={['A','B','C','D'].includes(field.column)} value={entry.value} onChange={e=>change(field.column,'value',e.currentTarget.value)}/>}</label>
+     <label>{field.label} {['A','B','C','D'].includes(field.column)&&<span aria-label="الزامی">*</span>} <small>ستون {field.column}</small>{long?<textarea data-trace-column={field.column} readOnly={!canRecord} required={['A','B','C','D'].includes(field.column)} value={entry.value} onChange={e=>change(field.column,'value',e.currentTarget.value)}/>:<input data-trace-column={field.column} readOnly={!canRecord} required={['A','B','C','D'].includes(field.column)} value={entry.value} onChange={e=>change(field.column,'value',e.currentTarget.value)}/>}</label>
      {field.detailLabel&&<label>{field.detailLabel}<input readOnly={!canRecord} value={entry.detail} onChange={e=>change(field.column,'detail',e.currentTarget.value)}/></label>}
      {field.dateLabel&&<label>{field.dateLabel}<input readOnly={!canRecord} value={entry.date} onChange={e=>change(field.column,'date',e.currentTarget.value)} placeholder="۱۴۰۵/۰۷/۰۱"/></label>}
     </div>})}</div></fieldset>)}

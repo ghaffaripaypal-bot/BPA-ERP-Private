@@ -6,6 +6,7 @@ import sources from '../data/qc-source-templates.json';
 import {qcCount,resizeQcTotal,qcReferences,qcPartChoices,qcUnmatchedPartSources,qcAssemblyCriteria} from '../lib/qc-entry.mjs';
 import {validateQcVisits} from '../lib/qc-visits.mjs';
 import {validateQcStops} from '../lib/qc-stops.mjs';
+import {qcReportOperations} from '../lib/qc-product-report.mjs';
 
 type Product={id:string;code:string;name:string;family:string};
 type Stock={id:string;catalogItemId:string;code:string;name:string;lotNumber:string;warehouseCode:string;supplier:string};
@@ -42,7 +43,7 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
   const [identity,setIdentity]=useState(''),[operator,setOperator]=useState(''),[allPersonnel,setAllPersonnel]=useState(false);
   const [source,setSource]=useState(''),[visits,setVisits]=useState<Visit[]>([firstVisit()]);
   const [stops,setStops]=useState<Array<{start:string;end:string;reason:string}>>([]),[supplier,setSupplier]=useState('');
-  const [selectedProduct,setSelectedProduct]=useState(''),[workKind,setWorkKind]=useState('module'),[stockId,setStockId]=useState(''),[sampleTotal,setSampleTotal]=useState(''),[healthy,setHealthy]=useState('');
+  const [selectedProduct,setSelectedProduct]=useState(''),[workKind,setWorkKind]=useState('all'),[stockId,setStockId]=useState(''),[sampleTotal,setSampleTotal]=useState(''),[healthy,setHealthy]=useState('');
   const [productionDate,setProductionDate]=useState(date());
   const [results,setResults]=useState<Record<string,Result>>({}),[total,setTotal]=useState(''),[rejected,setRejected]=useState('0');
   const [scrap,setScrap]=useState<Array<{label:string;catalogItemId:string;quantity:number}>>([]);
@@ -108,7 +109,7 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
   useEffect(()=>{void load();},[load]);
   useEffect(()=>{setReportCursor(null);void loadProductReports(section==='in_process'?selectedProduct:'');return()=>{reportRequest.current++;};},[section,selectedProduct,loadProductReports]);
   useEffect(()=>{setHistoryRows([]);setHistoryCursor(null);void loadHistory();return()=>{historyRequest.current++;};},[loadHistory]);
-  useEffect(()=>{setIdentity('');setSelectedProduct('');setWorkKind('module');setReportId('');},[section]);
+  useEffect(()=>{setIdentity('');setSelectedProduct('');setWorkKind('all');setReportId('');},[section]);
   const partsStage=['incoming','imported','injection'].includes(section);
   const selectedStock=data?.lookups.stock.find(row=>row.id===stockId);
   const selectedModule=data?.lookups.modules.find(row=>`${row.productId}|${row.moduleName}`===identity);
@@ -136,7 +137,10 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
   const removeVisit=(index:number)=>{const rows=visits.filter((_,i)=>i!==index);setVisits(rows);setSampleTotal(String(rows.reduce((s,r)=>s+r.sampleSize,0)));setResults(previous=>Object.fromEntries(Object.entries(previous).filter(([,r])=>r.visitNo!==index).map(([,r])=>[`${r.visitNo>index?r.visitNo-1:r.visitNo}:${r.templateItemId}`,{...r,visitNo:r.visitNo>index?r.visitNo-1:r.visitNo}])));};
   const sourceRecord=data?.moduleSources.find(row=>row.id===source);
   const productActivities=(data?.lookups.modules || []).filter(row=>row.productId===selectedProduct);
+  const reportProduct=data?.lookups.products.find(row=>row.id===selectedProduct);
+  const requiredActivityNames=reportProduct?qcReportOperations(reportProduct,sources,data?.templates||[]):[];
   const selectedReport=reports.find(row=>row.id===reportId);
+  const visibleReportActivities=selectedReport?.requiredOperations||requiredActivityNames;
   const currentLinks=reportLinks.filter(row=>row.reportId===reportId);
   const missingOperations=(selectedReport?.requiredOperations||[]).filter(name=>!currentLinks.some(link=>link.operationName===name));
   const createReport=async()=>{
@@ -201,7 +205,7 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
       {!data.permissions.canInspect && <p>دسترسی شما به سوابق این بخش محدود است؛ ثبت نتیجه نیازمند مجوز QC است.</p>}
       {section==='in_process' && selectedProduct && <article className="panel qc-product-activities" dir="rtl">
         <h2>فرم کنترل محصول · {data.lookups.products.find(row=>row.id===selectedProduct)?.name}</h2>
-        <p className="form-hint">هر عملیات را در پیش‌نویس همین محصول ذخیره کنید؛ وقتی همهٔ ردیف‌های مرجع ثبت شدند، فرم را نهایی کنید.</p>
+        <p className="form-hint">{n(visibleReportActivities.length)} مرحلهٔ لازم این محصول از فرم‌های مرجع QC مشخص شده است. هر مرحله را در پیش‌نویس همین محصول ذخیره کنید؛ وقتی همه ثبت شدند، فرم را نهایی کنید.</p>
         {data.permissions.canInspect && <div className="fields three">
           <label>ادامهٔ فرم محصول<select value={reportId} onChange={e=>{const id=e.currentTarget.value;setReportId(id);setIdentity('');inspectionRequestId.current='';const row=reports.find(item=>item.id===id);if(row)setProductionDate(row.work_date);}}><option value="">انتخاب پیش‌نویس یا فرم نهایی</option>{reports.filter(row=>row.product_id===selectedProduct).map(row=><option key={row.id} value={row.id}>{row.work_date} · Lot {row.lot_number||'—'} · {row.status==='final'?'نهایی':'پیش‌نویس'} · {row.id.slice(-8)}</option>)}</select></label>
           <DatePicker label="تاریخ فرم جدید" value={reportDate} onChange={value=>{setReportDate(value);createRequestId.current='';}}/>
@@ -212,19 +216,20 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
         {reportError&&<p role="alert" className="form-error">{reportError}<button type="button" className="secondary" onClick={()=>void loadProductReports(selectedProduct,reportCursor)}>تلاش مجدد</button></p>}
         {reportCursor&&<button type="button" className="secondary" disabled={reportLoading||saving} onClick={()=>void loadProductReports(selectedProduct,reportCursor)}>بارگذاری فرم‌های قدیمی‌تر این محصول</button>}
         {selectedReport&&<div className="qc-report-status"><b>وضعیت: {selectedReport.status==='final'?'نهایی':'پیش‌نویس'}</b><span>{n(currentLinks.length)} از {n(selectedReport.requiredOperations.length)} عملیات ثبت شده</span><span>باقی‌مانده: {n(missingOperations.length)}</span>{selectedReport.status==='draft'&&data.permissions.canInspect&&<button type="button" className="primary" disabled={saving||missingOperations.length>0} onClick={()=>void finalizeReport()}>نهایی‌سازی فرم محصول</button>}</div>}
-        <div className="qc-activity-grid">{productActivities.filter(row=>!selectedReport||selectedReport.requiredOperations.includes(row.moduleName)).map(row=>{
+        <div className="qc-activity-grid">{productActivities.filter(row=>visibleReportActivities.includes(row.moduleName)).map(row=>{
           const match=resolveQcTemplate(data.templates,{stage:'in_process',productId:row.productId,productFamily:row.productFamily,moduleName:row.moduleName});
           const saved=currentLinks.find(link=>link.operationName===row.moduleName);
-          return <button key={`${row.productId}|${row.moduleName}`} type="button" className={`secondary qc-activity-card${identity===`${row.productId}|${row.moduleName}`?' selected':''}`} onClick={()=>{setWorkKind(row.workKind||'module');setIdentity(`${row.productId}|${row.moduleName}`);}}>
+          return <button key={`${row.productId}|${row.moduleName}`} type="button" className={`secondary qc-activity-card${identity===`${row.productId}|${row.moduleName}`?' selected':''}`} onClick={()=>setIdentity(`${row.productId}|${row.moduleName}`)}>
             <b>{row.moduleName}</b><small>{row.workKind==='operation'?'عملیات مستقل':'ماژول'} · {match.template?'قالب رسمی':'در انتظار تأیید قالب'} · {saved?`ثبت‌شده، بازنگری ${n(saved.revision)}`:'ثبت‌نشده'}</small>
           </button>;
         })}</div>
+        {productActivities.some(row=>!visibleReportActivities.includes(row.moduleName))&&<details className="form-hint"><summary>سایر ماژول‌ها و عملیات این محصول</summary><p>این مراحل در فهرست تولید ثبت شده‌اند، اما در فرم مرجع QC این محصول مرحلهٔ الزامی ندارند. ثبت QC برای آن‌ها فقط پس از تعریف و تأیید قالب دقیق فعال می‌شود.</p><ul>{productActivities.filter(row=>!visibleReportActivities.includes(row.moduleName)).map(row=><li key={`${row.productId}|${row.moduleName}`}>{row.workKind==='operation'?'عملیات':'ماژول'} · {row.moduleName}</li>)}</ul></details>}
       </article>}
       {data.permissions.canInspect && <form key={`${section}:${identity}`} className="panel warehouse-form" onSubmit={submit}>
         <fieldset disabled={saving} className="qc-fieldset"><div className="fields three">
-          {section==='in_process'&&<><label>محصول<select value={selectedProduct} onChange={e=>{setSelectedProduct(e.target.value);setReportCursor(null);setReportError('');setIdentity('');setReportId('');createRequestId.current='';inspectionRequestId.current='';}}><option value="">انتخاب محصول</option>{data.lookups.products.map(p=><option key={p.id} value={p.id}>{p.code} - {p.name}</option>)}</select></label><label>نوع فعالیت<select value={workKind} onChange={e=>{setWorkKind(e.target.value);setIdentity('');}}><option value="module">ماژول‌ها</option><option value="operation">عملیات تولید و کنترل</option></select></label></>}
-          <label>{partsStage?'قطعه':section==='in_process'?(workKind==='module'?'ماژول':'عملیات تولید'):'محصول'}<select required data-searchable-select="true" value={identity} onChange={e=>setIdentity(e.currentTarget.value)}><option value="">انتخاب کنید</option>
-            {partsStage?availableParts.map(row=><option key={row.id} value={row.id}>{row.code} - {row.name}</option>):section==='in_process'?data.lookups.modules.filter(r=>r.productId===selectedProduct&&(r.workKind||'module')===workKind).map(row=><option key={`${row.productId}|${row.moduleName}`} value={`${row.productId}|${row.moduleName}`}>{row.moduleName}</option>):data.lookups.products.map(row=><option key={row.id} value={row.id}>{row.code} - {row.name}</option>)}
+          {section==='in_process'&&<><label>محصول<select value={selectedProduct} onChange={e=>{setSelectedProduct(e.target.value);setWorkKind('all');setReportCursor(null);setReportError('');setIdentity('');setReportId('');createRequestId.current='';inspectionRequestId.current='';}}><option value="">انتخاب محصول</option>{data.lookups.products.map(p=><option key={p.id} value={p.id}>{p.code} - {p.name}</option>)}</select></label><label>نمایش مراحل<select value={workKind} onChange={e=>{setWorkKind(e.target.value);setIdentity('');}}><option value="all">همهٔ مراحل</option><option value="module">ماژول‌های تولید</option><option value="operation">کنترل QC و عملیات مستقل</option></select></label></>}
+          <label>{partsStage?'قطعه':section==='in_process'?'مرحله / ماژول':'محصول'}<select required data-searchable-select="true" value={identity} onChange={e=>setIdentity(e.currentTarget.value)}><option value="">انتخاب کنید</option>
+            {partsStage?availableParts.map(row=><option key={row.id} value={row.id}>{row.code} - {row.name}</option>):section==='in_process'?data.lookups.modules.filter(r=>r.productId===selectedProduct&&(workKind==='all'||(r.workKind||'module')===workKind)).map(row=><option key={`${row.productId}|${row.moduleName}`} value={`${row.productId}|${row.moduleName}`}>{row.workKind==='operation'?'QC / عملیات · ':'ماژول تولید · '}{row.moduleName}</option>):data.lookups.products.map(row=><option key={row.id} value={row.id}>{row.code} - {row.name}</option>)}
           </select></label>
           {section==='imported'&&<label>تأمین‌کننده<select required value={supplier} onChange={e=>setSupplier(e.currentTarget.value)}><option value="">انتخاب از انبار</option>{suppliers.map(name=><option key={name} value={name}>{name}</option>)}</select></label>}
           {section==='incoming'&&<label>بچ موجودی / Lot<select value={stockId} onChange={e=>setStockId(e.target.value)}><option value="">بازرسی قبل از ثبت موجودی</option>{availableStock.map(r=><option key={r.id} value={r.id}>{r.warehouseCode} · Lot {r.lotNumber || 'ثبت نشده'}</option>)}</select></label>}
@@ -245,7 +250,7 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
         {sourcePart&&<p className="form-hint">مرجع مستقل QC: {sourcePart.label} · {sourcePart.key.slice(0,8)}. این بازرسی موجودی را تغییر نمی‌دهد.{sourcePart.importIssues?.some(issue=>!issue.includes('کد مشترک'))?' مرحلهٔ مرجع نیازمند بررسی QC است.':''}</p>}
         {identity && !template && <p role="status" className="form-hint">{resolved.message}</p>}
         {section==='imported'&&template&&<section className="qc-visit-panel"><h3>معیارهای مرتبط با مونتاژ</h3><p className="form-hint">این فهرست از متن معیارهای مرجع جدا شده است؛ نتیجهٔ هر معیار را در جدول نوبت بازرسی ثبت کنید. سایر معیارهای اکسل نیز همچنان الزامی‌اند.</p>{qcAssemblyCriteria(template.items).length?<ul>{qcAssemblyCriteria(template.items).map((item:{id:string;criterion:string;specification?:string})=><li key={item.id}>{item.criterion} · {item.specification}</li>)}</ul>:<p>برای این قطعه، معیار مونتاژیِ مشخص در متن مرجع یافت نشد.</p>}</section>}
-        {identity&&!template&&reference&&<section className="form-hint"><h3>پارامترهای مرجع — نیازمند تأیید QC</h3><p>{reference.label} · {reference.source.form} · {reference.source.sheet}</p><ul>{reference.parameters.map((p,i)=><li key={i}>{p.criterion}: {p.specification}</li>)}</ul><p>این مرجع هنوز قالب رسمی قابل ثبت نیست؛ نگاشت و تأیید آن در «تعریف و تأیید قالب‌ها» انجام می‌شود.</p></section>}
+        {identity&&!template&&reference&&<section className="form-hint"><h3>پارامترهای مرجع — نیازمند تأیید QC</h3><p>{reference.label} · {reference.source.form} · {reference.source.sheet}</p><ul>{reference.parameters.map((p,i)=><li key={i}>{p.criterion}: {p.specification}</li>)}</ul><p>این مرجع هنوز قالب رسمی قابل ثبت نیست؛ نگاشت و تأیید آن در <a href="/?view=qc-inspections&qc=definitions">تعریف و تأیید قالب‌ها</a> انجام می‌شود.</p></section>}
         {identity && <>
           <p className="form-hint">مرجع خودکار: {template?.name || 'هنوز تأیید نشده'}</p>
           {sampleTotal!==''&&qcCount(sampleTotal)!==sampleSum&&<p role="alert">جمع نمونه نوبت‌ها ({n(sampleSum)}) با کل واردشده برابر نیست. تعداد هر نوبت را اصلاح کنید.</p>}

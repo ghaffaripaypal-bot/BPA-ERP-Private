@@ -75,7 +75,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.82"
+const APP_VERSION = "0.21.83"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -1920,7 +1920,7 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
     icon: "≠",
     group: "گزارش‌ها",
   },
-  { id: "lot-traceability", label: "ردیابی", icon: "⌕", group: "کنترل کیفیت" },
+  { id: "lot-traceability", label: "جست‌وجوی ردیابی Lot", icon: "⌕", group: "کنترل کیفیت" },
   { id: "performance", label: "عملکرد پرسنل", icon: "◷", group: "گزارش‌ها" },
   { id: "system-alerts", label: "نیازمند اقدام", icon: "!", group: "گزارش‌ها" },
   {
@@ -21040,6 +21040,7 @@ export function LotTraceabilityView() {
             Lot محصول را جستجو کنید تا برنامه، تزریق، مونتاژ، QC، بسته‌بندی،
             موجودی نهایی و خروج از کارخانه یکجا نمایش داده شود.
           </p>
+          <p className="form-hint">این صفحه برای جست‌وجوی سوابق Lot است. برای ثبت دستی شناسنامهٔ ردیابی، <a href="/?view=qc-inspections&qc=trace_form">فرم شناسایی ردیابی محصول</a> را باز کنید.</p>
         </div>
         {trace && trace.events.length === 0 && <p className="form-hint">برای این LOT رویداد مرتبط ثبت نشده است؛ این نتیجه به‌معنای تأیید کامل‌بودن مسیر تولید نیست.</p>}
         {trace && trace.events.length > 0 && (

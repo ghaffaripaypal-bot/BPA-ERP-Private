@@ -1,5 +1,6 @@
 # راهنمای پروژه BPA ERP
 
+- بستهٔ ۰.۲۱.۸۳: [تفکیک مراحل حین تولید و دو مسیر ردیابی](releases/0.21.83/qc-stage-and-trace-entry.md). دامنهٔ درخواست جدید برای [طراحی و ویرایش همهٔ فرم‌های ERP، شامل قواعد و محاسبات](plans/erp-form-designer.md)، جداگانه ثبت شده و هنوز اجرا نشده است.
 - وضعیت اجرای جاری: [project-state.md](project-state.md)
 - مرجع ادامه کار و وضعیت تمام شناسه‌ها: [نقشه تعاملی](plans/release-02000/execution.html)، [داده وضعیت](plans/release-02000/execution.json) و [فلوچارت و مایندمپ متنی](plans/release-02000/execution.md)
 - ادامه D01 و نسخه آزمایشی جاری: [۰.۲۰.۲-rc.3](releases/0.20.2-rc.3/progress.md)
