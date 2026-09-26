@@ -53,7 +53,7 @@ async function checkBase(baseUrl) {
       ["mobile header grid areas", /grid-template-areas:"profiledatenotificationsmenu"/],
       ["profile grid area", /\.top-actions\{[^}]*grid-area:profile/],
       ["notification grid area", /\.topbar>\.notification-center\{[^}]*grid-area:notifications/],
-      ["mobile nav grid", /\.mobile-nav\{[^}]*grid-template-columns:repeat\(4,minmax\(0,1fr\)\)[^}]*display:grid/],
+      ["mobile nav grid", /\.mobile-nav\{(?=[^}]*grid-template-columns:repeat\(4,minmax\(0,1fr\)\))(?=[^}]*display:grid)[^}]*\}/],
       ["mobile nav label wrapping", /\.mobile-nav[^{}]*mobile-nav-label\{[^}]*white-space:normal!important/],
     ];
     for (const [label, pattern] of cssContracts) {

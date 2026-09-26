@@ -762,10 +762,10 @@ test("keeps the mobile shell, menus, forms, and tables inside the phone viewport
   assert.match(compactCss, /\.sidebar\{width:min\(88vw,320px\);padding:18px14px;z-index:90;?\}/);
   assert.match(compactCss, /\.calendar-popover\{position:fixed;top:72px/);
   assert.match(compactCss, /grid-template-areas:"profiledatenotificationsmenu"/);
-  assert.match(compactCss, /\.top-actions\{grid-area:profile/);
-  assert.match(compactCss, /\.topbar>\.notification-center\{grid-area:notifications/);
-  assert.match(compactCss, /\.mobile-nav\{display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
-  assert.match(compactCss, /\.mobile-nava\.mobile-nav-label\{[\s\S]*white-space:normal!important/);
+  assert.match(compactCss, /\.top-actions\{[^}]*grid-area:profile/);
+  assert.match(compactCss, /\.topbar>\.notification-center\{[^}]*grid-area:notifications/);
+  assert.match(compactCss, /\.mobile-nav\{(?=[^}]*grid-template-columns:repeat\(4,minmax\(0,1fr\)\))(?=[^}]*display:grid)[^}]*\}/);
+  assert.match(compactCss, /\.mobile-nav[^{}]*mobile-nav-label\{[^}]*white-space:normal!important/);
   assert.match(compactCss, /\.contentbutton,[\s\S]*min-height:44px/);
   assert.match(compactCss, /\.workspace-subnav::-webkit-scrollbar\{display:none;?\}/);
   assert.match(compactCss, /\.kpi-grid,\.plan-kpis,\.report-kpis/);
