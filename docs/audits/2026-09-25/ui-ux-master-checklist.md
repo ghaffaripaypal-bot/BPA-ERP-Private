@@ -110,4 +110,4 @@
 | نسخه | محدوده | شاهد محلی | وضعیت انتشار |
 |---|---|---|---|
 | ۰٫۲۱٫۷۹ | نوار پایین موبایل، breadcrumb و hover منوی راست | `verify:release`، build و کامیت `05af1b3` | روی GitHub، نیازمند انتشار Cloudflare در بستهٔ نهایی |
-| ۰٫۲۱٫۸۰ | درخت دسترسی نقش‌ها و guard تست | `verify:release` کامل، deploy Cloudflare از commit `515c704`، smoke عمومی هر دو دامنه؛ Worker `8abe9606-d4dc-4c4a-a80a-0556d89571a4` | منتشرشده؛ نیازمند تست لاگین‌شدهٔ مدیر و موبایل |
+| ۰٫۲۱٫۸۰ | درخت دسترسی نقش‌ها و guard تست | `verify:release` کامل، deploy Cloudflare از commit `515c704`، smoke عمومی هر دو دامنه؛ Worker `8abe9606-d4dc-4c4a-a80a-0556d89571a4` | منتشرشده؛ تست لاگین‌شدهٔ Codex و Brave برای داشبورد، پروفایل و ثبت آمار ماژول پاس شد |
