@@ -72,12 +72,30 @@ function payrollTotals(payload: Record<string, unknown>) {
   return { grossPay, totalDeductions, netPay };
 }
 
+function jalaliMonthDays(periodLabel: string) {
+  const month = Number(periodLabel.split("/")[1]);
+  return month >= 1 && month <= 6 ? 31 : month <= 11 ? 30 : 29;
+}
+
+function payrollTotalsForPerson(payload: Record<string, unknown>, person: { agreedSalary?: number; serviceRoute?: string }, periodLabel: string) {
+  const daysInMonth = jalaliMonthDays(periodLabel);
+  const workDays = number(payload, "workDays");
+  const agreedSalary = Number(person.agreedSalary || 0);
+  const baseSalary = agreedSalary > 0
+    ? Math.round(agreedSalary * Math.min(workDays, daysInMonth) / daysInMonth)
+    : number(payload, "baseSalary");
+  const serviceCost = person.serviceRoute ? number(payload, "serviceDriverCost") : 0;
+  const grossPay = baseSalary + number(payload, "overtimeAmount") + number(payload, "performanceReward") + number(payload, "otherEarnings") + serviceCost;
+  const totalDeductions = number(payload, "undertimeAmount") + number(payload, "lunchCost") + number(payload, "disciplinaryFine") + number(payload, "performanceFine") + number(payload, "advanceDeduction") + number(payload, "insuranceDeduction") + number(payload, "taxDeduction") + number(payload, "otherDeductions");
+  return { baseSalary, serviceCost, grossPay, totalDeductions, netPay: Math.max(0, grossPay - totalDeductions) };
+}
+
 async function ensureSchema() {
   const d1 = getD1();
   await d1.batch([
     d1.prepare(`CREATE TABLE IF NOT EXISTS personnel (
       id TEXT PRIMARY KEY NOT NULL, personnel_no TEXT NOT NULL UNIQUE, full_name TEXT NOT NULL,
-      department TEXT NOT NULL DEFAULT 'مونتاژ', job_title TEXT NOT NULL DEFAULT 'اپراتور', mobile TEXT NOT NULL DEFAULT '',
+      department TEXT NOT NULL DEFAULT 'مونتاژ', job_title TEXT NOT NULL DEFAULT 'اپراتور', mobile TEXT NOT NULL DEFAULT '', agreed_salary REAL NOT NULL DEFAULT 0,
       default_shift_id TEXT NOT NULL DEFAULT 'SHIFT-1', service_route TEXT NOT NULL DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1,
       created_by_user_id TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
@@ -147,6 +165,7 @@ async function ensureSchema() {
     ["card_no", "ALTER TABLE personnel ADD COLUMN card_no TEXT NOT NULL DEFAULT ''"],
     ["iban", "ALTER TABLE personnel ADD COLUMN iban TEXT NOT NULL DEFAULT ''"],
     ["account_holder_name", "ALTER TABLE personnel ADD COLUMN account_holder_name TEXT NOT NULL DEFAULT ''"],
+    ["agreed_salary", "ALTER TABLE personnel ADD COLUMN agreed_salary REAL NOT NULL DEFAULT 0"],
   ];
   const missingProfileColumns = profileColumns.filter(([name]) => !existingColumns.has(name));
   if (missingProfileColumns.length) await d1.batch(missingProfileColumns.map(([, statement]) => d1.prepare(statement)));
@@ -199,7 +218,9 @@ async function responseData(d1: D1Database, includePayroll: boolean) {
       mobile, employment_start_date as employmentStartDate, marital_status as maritalStatus,
       children_count as childrenCount, children_status as childrenStatus, insurance_history as insuranceHistory,
       bank_name as bankName, card_no as cardNo, iban, account_holder_name as accountHolderName,
-      default_shift_id as defaultShiftId, service_route as serviceRoute, is_active as isActive,
+      default_shift_id as defaultShiftId, service_route as serviceRoute, agreed_salary as agreedSalary, is_active as isActive,
+      COALESCE((SELECT used_days FROM personnel_leave_openings o WHERE o.personnel_id=personnel.id AND o.as_of_date<='1405/06/01'),0)+COALESCE((SELECT COUNT(*) FROM personnel_leaves l,json_each(CASE WHEN json_valid(l.covered_dates) AND json_array_length(l.covered_dates)>0 THEN l.covered_dates ELSE json_array(l.leave_date) END) covered WHERE l.personnel_id=personnel.id AND l.leave_category='annual' AND l.leave_type='daily' AND l.status='registered' AND covered.value<='1405/06/01'),0) AS leaveUsedDaysTo14050601,
+      COALESCE((SELECT used_minutes FROM personnel_leave_openings o WHERE o.personnel_id=personnel.id AND o.as_of_date<='1405/06/01'),0)+COALESCE((SELECT SUM(l.minutes) FROM personnel_leaves l WHERE l.personnel_id=personnel.id AND l.leave_category='annual' AND l.leave_type='hourly' AND l.status='registered' AND l.leave_date<='1405/06/01'),0) AS leaveUsedMinutesTo14050601,
       created_at as createdAt, updated_at as updatedAt FROM personnel ORDER BY is_active DESC, full_name`).all(),
     d1.prepare(`SELECT id, code, name, start_time as startTime, end_time as endTime, break_minutes as breakMinutes,
       is_active as isActive, created_at as createdAt, updated_at as updatedAt FROM work_shifts ORDER BY is_active DESC, code`).all(),
@@ -276,20 +297,20 @@ export async function POST(request: Request) {
       const personnelNo = text(payload, "personnelNo"); const fullName = text(payload, "fullName");
       if (!personnelNo || !fullName) return Response.json({ error: "شماره پرسنلی و نام کامل الزامی است." }, { status: 400 });
       const before = await d1.prepare("SELECT * FROM personnel WHERE id = ?").bind(id).first();
-      await d1.prepare(`INSERT INTO personnel (id, personnel_no, full_name, department, job_title, mobile,
+      await d1.prepare(`INSERT INTO personnel (id, personnel_no, full_name, department, job_title, mobile, agreed_salary,
         employment_start_date, marital_status, children_count, children_status, insurance_history,
         bank_name, card_no, iban, account_holder_name, default_shift_id,
-        service_route, is_active, created_by_user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        service_route, is_active, created_by_user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET personnel_no = excluded.personnel_no, full_name = excluded.full_name,
         department = excluded.department, job_title = excluded.job_title, mobile = excluded.mobile,
         employment_start_date = excluded.employment_start_date, marital_status = excluded.marital_status,
         children_count = excluded.children_count, children_status = excluded.children_status,
         insurance_history = excluded.insurance_history, bank_name = excluded.bank_name, card_no = excluded.card_no,
         iban = excluded.iban, account_holder_name = excluded.account_holder_name,
-        default_shift_id = excluded.default_shift_id, service_route = excluded.service_route,
+        default_shift_id = excluded.default_shift_id, service_route = excluded.service_route, agreed_salary = excluded.agreed_salary,
         is_active = excluded.is_active, updated_at = CURRENT_TIMESTAMP`)
         .bind(id, personnelNo, fullName, text(payload, "department") || "مونتاژ", text(payload, "jobTitle") || "اپراتور",
-          text(payload, "mobile"), text(payload, "employmentStartDate"), text(payload, "maritalStatus"), integer(payload, "childrenCount"),
+          text(payload, "mobile"), number(payload, "agreedSalary"), text(payload, "employmentStartDate"), text(payload, "maritalStatus"), integer(payload, "childrenCount"),
           text(payload, "childrenStatus"), text(payload, "insuranceHistory"), text(payload, "bankName"), text(payload, "cardNo"),
           text(payload, "iban"), text(payload, "accountHolderName"), text(payload, "defaultShiftId") || "SHIFT-1", text(payload, "serviceRoute"),
           payload.isActive === false ? 0 : 1, user.id).run();
@@ -374,7 +395,7 @@ export async function POST(request: Request) {
     } else if (action === "import-attendance") {
       const rows = Array.isArray(payload.rows) ? payload.rows.slice(0, 10000) as Array<Record<string, unknown>> : [];
       if (!rows.length) return Response.json({ error: "ردیف معتبری از فایل حضور‌وغیاب پیدا نشد." }, { status: 400 });
-      const personnel = await d1.prepare("SELECT id, personnel_no as personnelNo, full_name as fullName FROM personnel").all<{ id: string; personnelNo: string; fullName: string }>();
+      const personnel = await d1.prepare("SELECT id, personnel_no as personnelNo, full_name as fullName, agreed_salary as agreedSalary, service_route as serviceRoute FROM personnel").all<{ id: string; personnelNo: string; fullName: string; agreedSalary:number; serviceRoute:string }>();
       const unmatched = new Set<string>(); let matchedRows = 0;
       const statements = rows.filter((row) => String(row.workDate || "").trim()).map((row) => {
         const deviceCode = String(row.deviceCode || row.personnelName || "").trim();
@@ -407,13 +428,14 @@ export async function POST(request: Request) {
       const rows = Array.isArray(payload.rows) ? payload.rows.slice(0, 5000) as Array<Record<string, unknown>> : [];
       const periodLabel = text(payload, "periodLabel");
       if (!rows.length || !/^1[34]\d{2}\/\d{2}$/.test(periodLabel)) return Response.json({ error: "دوره و ردیف‌های معتبر فایل حقوق الزامی است." }, { status: 400 });
-      const personnel = await d1.prepare("SELECT id, personnel_no as personnelNo, full_name as fullName FROM personnel").all<{ id: string; personnelNo: string; fullName: string }>();
+      const personnel = await d1.prepare("SELECT id, personnel_no as personnelNo, full_name as fullName, agreed_salary as agreedSalary, service_route as serviceRoute FROM personnel").all<{ id: string; personnelNo: string; fullName: string; agreedSalary:number; serviceRoute:string }>();
       const statements: D1PreparedStatement[] = []; const unmatched = new Set<string>(); let matchedRows = 0;
       for (const row of rows) {
-        const person = findPersonnelIdentityMatch(personnel.results, row.personnelNo, row.personnelName);
+        const person = findPersonnelIdentityMatch(personnel.results, row.personnelNo, row.personnelName) as typeof personnel.results[number] | undefined;
         if (!person) { unmatched.add(String(row.personnelName || row.personnelNo || "ردیف بدون شناسه")); continue; }
         matchedRows += 1;
-        const { grossPay, totalDeductions, netPay } = payrollTotals(row);
+        const calculated = payrollTotalsForPerson(row, person, periodLabel);
+        const { grossPay, totalDeductions, netPay } = calculated;
         statements.push(d1.prepare(`UPDATE personnel SET
           employment_start_date = COALESCE(NULLIF(?, ''), employment_start_date),
           job_title = COALESCE(NULLIF(?, ''), job_title), marital_status = COALESCE(NULLIF(?, ''), marital_status),
@@ -443,11 +465,11 @@ export async function POST(request: Request) {
           gross_pay=excluded.gross_pay, total_deductions=excluded.total_deductions, net_pay=excluded.net_pay,
           notes=excluded.notes, updated_at=CURRENT_TIMESTAMP`)
           .bind(`PAY-${crypto.randomUUID()}`, periodLabel, person.id, person.fullName, number(row, "workDays"),
-            number(row, "reportedLeaveDays"), integer(row, "reportedLeaveMinutes"), String(row.totalLeaveUsedText || ""), number(row, "baseSalary"),
+            number(row, "reportedLeaveDays"), integer(row, "reportedLeaveMinutes"), String(row.totalLeaveUsedText || ""), calculated.baseSalary,
             integer(row, "overtimeMinutes"), number(row, "overtimeAmount"), integer(row, "undertimeMinutes"), number(row, "undertimeAmount"),
             number(row, "lunchCost"), number(row, "disciplinaryFine"), number(row, "performanceFine"), number(row, "performanceReward"), number(row, "advanceDeduction"),
             integer(row, "advanceSequence"), number(row, "insuranceDeduction"), number(row, "taxDeduction"), number(row, "otherEarnings"),
-            number(row, "otherDeductions"), number(row, "serviceDriverCost"), grossPay, totalDeductions, netPay,
+            number(row, "otherDeductions"), calculated.serviceCost, grossPay, totalDeductions, netPay,
             String(row.notes || `ورود از ${text(payload, "sourceFile")}`), user.id, user.displayName));
       }
       for (let index = 0; index < statements.length; index += 60) await d1.batch(statements.slice(index, index + 60));
@@ -462,10 +484,11 @@ export async function POST(request: Request) {
         after: { sourceFile: text(payload, "sourceFile"), totalRows: rows.length, matchedRows, unmatchedRows } });
     } else if (action === "save-payroll") {
       const periodLabel = text(payload, "periodLabel"); const personnelId = text(payload, "personnelId");
-      const person = await d1.prepare("SELECT id, full_name as fullName FROM personnel WHERE id = ? AND is_active = 1").bind(personnelId).first<{ id: string; fullName: string }>();
+      const person = await d1.prepare("SELECT id, full_name as fullName, agreed_salary as agreedSalary, service_route as serviceRoute FROM personnel WHERE id = ? AND is_active = 1").bind(personnelId).first<{ id: string; fullName: string; agreedSalary:number; serviceRoute:string }>();
       if (!periodLabel || !person) return Response.json({ error: "دوره حقوق و پرسنل فعال را انتخاب کنید." }, { status: 400 });
       const id = text(payload, "id") || `PAY-${crypto.randomUUID().slice(0, 10)}`;
-      const { grossPay, totalDeductions, netPay } = payrollTotals(payload);
+      const calculated = payrollTotalsForPerson(payload, person, periodLabel);
+      const { grossPay, totalDeductions, netPay } = calculated;
       const before = await d1.prepare("SELECT * FROM payroll_entries WHERE period_label = ? AND personnel_id = ?").bind(periodLabel, personnelId).first();
       const existingId = before ? String((before as Record<string, unknown>).id) : id;
       await d1.prepare(`INSERT INTO payroll_entries (id, period_label, personnel_id, personnel_name, work_days,
@@ -487,11 +510,11 @@ export async function POST(request: Request) {
         total_deductions = excluded.total_deductions, net_pay = excluded.net_pay, notes = excluded.notes,
         updated_at = CURRENT_TIMESTAMP`)
         .bind(existingId, periodLabel, personnelId, person.fullName, number(payload, "workDays"),
-          number(payload, "reportedLeaveDays"), integer(payload, "reportedLeaveMinutes"), text(payload, "totalLeaveUsedText"), number(payload, "baseSalary"),
+          number(payload, "reportedLeaveDays"), integer(payload, "reportedLeaveMinutes"), text(payload, "totalLeaveUsedText"), calculated.baseSalary,
           integer(payload, "overtimeMinutes"), number(payload, "overtimeAmount"), integer(payload, "undertimeMinutes"), number(payload, "undertimeAmount"),
           number(payload, "lunchCost"), number(payload, "disciplinaryFine"), number(payload, "performanceFine"), number(payload, "performanceReward"), number(payload, "advanceDeduction"),
           integer(payload, "advanceSequence"), number(payload, "insuranceDeduction"), number(payload, "taxDeduction"), number(payload, "otherEarnings"),
-          number(payload, "otherDeductions"), number(payload, "serviceDriverCost"), grossPay, totalDeductions, netPay,
+          number(payload, "otherDeductions"), calculated.serviceCost, grossPay, totalDeductions, netPay,
           text(payload, "notes"), user.id, user.displayName).run();
       await writeAudit(user, { area: "payroll", action: before ? "update_payroll" : "create_payroll", entityType: "payroll_entry", entityId: existingId, summary: `حقوق ${person.fullName} برای ${periodLabel} ذخیره شد`, before, after: { ...payload, grossPay, totalDeductions, netPay } });
     } else return Response.json({ error: "عملیات حقوق و پرسنل شناخته نشد." }, { status: 400 });

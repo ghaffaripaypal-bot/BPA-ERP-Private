@@ -1099,6 +1099,22 @@ test('finance removed default category stays removed after reload and stale new 
  assert.equal((await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/20',credit:2,category:'خدمات'})).status,409);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_transactions').get().n,0);
 });
 
+test('personnel attendance date search reads the complete selected person period and enforces payroll view',async()=>{
+ setup();
+ const payroll=await route('payroll');await payroll.GET(new Request('http://localhost/api/payroll'));
+ db.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('P-A','11','الف'),('P-B','22','ب')");
+ const insert=db.prepare("INSERT INTO attendance_records(id,personnel_id,personnel_name,device_code,work_date,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,'TEST','آزمایش')");
+ for(let i=0;i<5100;i++)insert.run('OLD-'+i,'P-B','ب','B-'+i,'1405/05/01');
+ insert.run('A1','P-A','الف','11','1405/06/01');insert.run('A2','P-A','الف','11','1405/06/30');insert.run('A3','P-A','الف','11','1405/07/01');
+ const api=await route('payroll-attendance');
+ const url='http://localhost/api/payroll-attendance?personnelId=P-A&from=1405/06/01&to=1405/06/30';
+ const result=await(await api.GET(new Request(url))).json();
+ assert.deepEqual(result.attendance.map(row=>row.id),['A2','A1']);assert.equal(result.person.fullName,'الف');
+ assert.equal((await api.GET(new Request(url.replace('P-A','UNKNOWN')))).status,404);
+ assert.equal((await api.GET(new Request(url.replace('1405/06/01','1405/12/30')))).status,400);
+ globalThis.__releaseTest.denied.add('payroll:view');assert.equal((await api.GET(new Request(url))).status,403);
+});
+
 test('purchase stays committed when SMS transport throws after commit',async()=>{
  const {api,payload}=await purchaseFixture();globalThis.__releaseTest.smsThrows=true;
  const key=crypto.randomUUID();const response=await post(api,payload,key);
@@ -1150,4 +1166,13 @@ test('payroll schema preparation is repeatable without changing saved categories
  db.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PS-TEST','PS-TEST','پرسنل آزمایشی'); INSERT INTO personnel_leave_openings(personnel_id,as_of_date,used_days,updated_by) VALUES('PS-TEST','1405/06/31',7,'TEST')");
  for(let i=0;i<2;i++)db.exec(payrollSchemaSql(db.prepare('PRAGMA table_info(personnel_leaves)').all()));
  assert.equal(db.prepare('SELECT used_days FROM personnel_leave_openings').get().used_days,7);assert.equal(db.prepare('PRAGMA foreign_key_check').all().length,0);
+});
+
+test('payroll prorates agreed monthly salary by the Jalali month and adds service allowance only for routed personnel',async()=>{
+ setup();const api=await route('payroll');await api.GET(new Request('http://localhost/api/payroll'));
+ assert.equal((await post(api,{action:'save-personnel',id:'PS-SERVICE',personnelNo:'PS-SERVICE',fullName:'سرویس‌دار',agreedSalary:31000000,serviceRoute:'مسیر کارخانه'})).status,200);
+ const saved=await post(api,{action:'save-payroll',periodLabel:'1405/07',personnelId:'PS-SERVICE',workDays:15,serviceDriverCost:500000,overtimeAmount:1000000,insuranceDeduction:200000});
+ const savedBody=await saved.json();assert.equal(saved.status,200,JSON.stringify(savedBody));
+ const row=savedBody.payrollEntries.find((entry)=>entry.personnelId==='PS-SERVICE');
+ assert.equal(row.baseSalary,15500000);assert.equal(row.grossPay,17000000);assert.equal(row.totalDeductions,200000);assert.equal(row.netPay,16800000);assert.equal(row.serviceDriverCost,500000);
 });

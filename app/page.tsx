@@ -715,6 +715,9 @@ type PersonnelRecord = {
   department: string;
   jobTitle: string;
   mobile: string;
+  agreedSalary: number;
+  leaveUsedDaysTo14050601: number;
+  leaveUsedMinutesTo14050601: number;
   employmentStartDate: string;
   maritalStatus: string;
   childrenCount: number;
@@ -24874,6 +24877,11 @@ export function PayrollView({
   const [shifts, setShifts] = useState<WorkShift[]>([]);
   const [entries, setEntries] = useState<PayrollEntry[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
+  const [attendanceHistory,setAttendanceHistory]=useState<AttendanceRecord[] | null>(null);
+  const [attendancePersonId,setAttendancePersonId]=useState('');
+  const [attendanceFrom,setAttendanceFrom]=useState('');
+  const [attendanceTo,setAttendanceTo]=useState('');
+  const [attendanceHistoryLoading,setAttendanceHistoryLoading]=useState(false);
   const [attendanceQuery, setAttendanceQuery] = useState("");
   const [attendancePageSize, setAttendancePageSize] = useState(20);
   const [attendanceVisibleCount, setAttendanceVisibleCount] = useState(20);
@@ -24889,7 +24897,8 @@ export function PayrollView({
   const [advances, setAdvances] = useState<PayrollAdvance[]>([]);
   const [importBatches, setImportBatches] = useState<PayrollImportBatch[]>([]);
   const attendanceNeedle = normalizeSelectSearch(attendanceQuery);
-  const filteredAttendance = attendance.filter(row => !attendanceNeedle || normalizeSelectSearch(
+  const attendanceSource=attendanceHistory??attendance;
+  const filteredAttendance = attendanceSource.filter(row => !attendanceNeedle || normalizeSelectSearch(
     `${row.workDate} ${row.personnelName} ${row.deviceCode} ${row.status} ${row.weekday} ${row.firstIn} ${row.lastOut}`,
   ).includes(attendanceNeedle));
   const displayedAttendance = filteredAttendance.slice(0, attendanceVisibleCount);
@@ -25045,6 +25054,7 @@ export function PayrollView({
         department: form.get("department"),
         jobTitle: form.get("jobTitle"),
         mobile: form.get("mobile"),
+        agreedSalary: form.get("agreedSalary"),
         employmentStartDate: form.get("employmentStartDate"),
         maritalStatus: form.get("maritalStatus"),
         childrenCount: form.get("childrenCount"),
@@ -26065,6 +26075,23 @@ export function PayrollView({
       )}
       {tab === "attendance" && (
         <>
+          <form className="panel" onSubmit={async event=>{
+            event.preventDefault();setError('');setAttendanceHistoryLoading(true);
+            try{
+              const query=new URLSearchParams({personnelId:attendancePersonId,from:attendanceFrom,to:attendanceTo});
+              const response=await fetch(`/api/payroll-attendance?${query}`,{cache:'no-store'});
+              const data=await response.json();
+              if(!response.ok)throw new Error(data.error||'دریافت حضور و غیاب انجام نشد.');
+              setAttendanceHistory(data.attendance||[]);setAttendanceVisibleCount(attendancePageSize);
+            }catch(cause){setError(cause instanceof Error?cause.message:'دریافت حضور و غیاب انجام نشد.');}
+            finally{setAttendanceHistoryLoading(false);}
+          }}><fieldset disabled={attendanceHistoryLoading}><legend>جست‌وجوی حضور و غیاب یک نفر در بازهٔ تاریخ</legend>
+            <div className="fields four"><label>پرسنل<select required data-searchable-select="true" value={attendancePersonId} onChange={event=>{setAttendancePersonId(event.target.value);setAttendanceHistory(null);}}><option value="">انتخاب پرسنل</option>{personnel.map(person=><option key={person.id} value={person.id}>{person.fullName} · {person.personnelNo}</option>)}</select></label>
+              <JalaliDatePicker label="از تاریخ حضور" required value={attendanceFrom} onChange={value=>{setAttendanceFrom(value);setAttendanceHistory(null);}}/>
+              <JalaliDatePicker label="تا تاریخ حضور" required value={attendanceTo} onChange={value=>{setAttendanceTo(value);setAttendanceHistory(null);}}/></div>
+            <div className="form-actions"><button className="primary">{attendanceHistoryLoading?'در حال دریافت…':'نمایش همهٔ روزهای بازه'}</button><button type="button" className="secondary" disabled={attendanceHistory===null} onClick={()=>{setAttendanceHistory(null);setAttendanceVisibleCount(attendancePageSize);}}>نمایش فهرست اخیر</button></div>
+            <p className="muted">این جست‌وجو همهٔ رکوردهای همان نفر و بازه را مستقیم از پایگاه داده می‌خواند؛ فهرست عمومی اخیر ممکن است به سقف نمایش برسد.</p>
+          </fieldset></form>
           <article className="panel">
             <div className="panel-head">
               <div>
@@ -26091,7 +26118,7 @@ export function PayrollView({
             <div className="panel-head">
               <div>
                 <h3>ریز حضور و غیاب</h3>
-                <p>{formatNumber(attendance.length)} رکورد دریافت‌شده</p>
+                <p>{attendanceHistory===null?`${formatNumber(attendance.length)} رکورد اخیر دریافت‌شده`:`${formatNumber(attendanceHistory.length)} رکورد در بازهٔ انتخابی`}</p>
               </div>
             </div>
             <label className="table-search">جست‌وجو در ریز حضور و غیاب
@@ -26138,7 +26165,7 @@ export function PayrollView({
                   ) : (
                     <tr>
                       <td colSpan={8} className="empty-cell">
-                        {attendance.length ? "رکوردی مطابق جست‌وجو پیدا نشد." : "هنوز فایل حضور‌وغیاب وارد نشده است."}
+                        {attendanceSource.length ? "رکوردی مطابق جست‌وجو پیدا نشد." : attendanceHistory===null ? "هنوز فایل حضور‌وغیاب وارد نشده است." : "برای این نفر در بازهٔ انتخابی رکوردی ثبت نشده است."}
                       </td>
                     </tr>
                   )}
@@ -26216,6 +26243,10 @@ export function PayrollView({
                 <label>
                   موبایل
                   <input name="mobile" defaultValue={selectedPerson?.mobile} />
+                </label>
+                <label>
+                  حقوق توافق‌شده ماهانه (ریال)
+                  <input name="agreedSalary" type="number" min="0" defaultValue={selectedPerson?.agreedSalary || 0} />
                 </label>
                 <JalaliDatePicker
                   label="تاریخ شروع به کار"
@@ -26358,6 +26389,7 @@ export function PayrollView({
                     <th>نام</th>
                     <th>واحد / سمت</th>
                     <th>شروع / بیمه</th>
+                    <th>مرخصی مصرف‌شده تا ۱۴۰۵/۰۶/۰۱</th>
                     <th>بانک / شبا</th>
                     <th>شیفت</th>
                     <th>وضعیت</th>
@@ -26385,6 +26417,12 @@ export function PayrollView({
                         {person.employmentStartDate || "—"}
                         <small className="table-subline">
                           {person.insuranceHistory || "سابقه بیمه ثبت نشده"}
+                        </small>
+                      </td>
+                      <td>
+                        {formatNumber(person.leaveUsedDaysTo14050601 || 0)} روز
+                        <small className="table-subline">
+                          {formatNumber(person.leaveUsedMinutesTo14050601 || 0)} دقیقه ساعتی
                         </small>
                       </td>
                       <td>
