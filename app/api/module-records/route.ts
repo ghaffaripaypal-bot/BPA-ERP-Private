@@ -387,6 +387,7 @@ export async function POST(request: Request) {
       }
     }
     const needleType = text("needleType");
+    const workInstruction = text("workInstruction");
     if (text("moduleName") === "ربات سوزن" && !["fire", "final"].includes(needleType)) return Response.json({error:"نوع سوزن را انتخاب کنید: فایر یا محصول نهایی."},{status:400});
     if (text("moduleName") !== "ربات سوزن" && needleType) return Response.json({error:"نوع سوزن فقط برای ربات سوزن است."},{status:400});
     const moduleInsert = d1.prepare(`INSERT INTO module_records (
@@ -427,7 +428,7 @@ export async function POST(request: Request) {
       recordId: id, moduleName: text("moduleName"), productName: text("productName"), totalCount, healthyCount,
       workDate: text("workDate") || new Date().toISOString().slice(0, 10), userId: user.id, userName: user.displayName, wasteRows,
     });
-    await operation.commit([...(requestKey ? [d1.prepare("INSERT INTO module_request_keys (request_key,payload_hash,user_id,record_id) VALUES (?,?,?,?)").bind(requestKey,payloadHash,user.id,id)] : []), moduleInsert, d1.prepare("INSERT INTO record_operation_details (record_id,record_type,details_json) VALUES (?,'module',?)").bind(id, JSON.stringify({needleType})), ...helperRows.map(row => d1.prepare(`INSERT INTO module_record_helpers
+    await operation.commit([...(requestKey ? [d1.prepare("INSERT INTO module_request_keys (request_key,payload_hash,user_id,record_id) VALUES (?,?,?,?)").bind(requestKey,payloadHash,user.id,id)] : []), moduleInsert, d1.prepare("INSERT INTO record_operation_details (record_id,record_type,details_json) VALUES (?,'module',?)").bind(id, JSON.stringify({needleType, workInstruction})), ...helperRows.map(row => d1.prepare(`INSERT INTO module_record_helpers
       (id, module_record_id, personnel_id, name_snapshot, start_time, end_time, downtime_minutes, actual_minutes, created_by_user_id)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(crypto.randomUUID(), id, row.personnelId, row.name, row.startTime, row.endTime, row.downtimeMinutes, row.actualMinutes, user.id)), ...inventoryStatements, d1.prepare("DELETE FROM module_inventory_guards")], { id });
 

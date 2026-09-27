@@ -76,7 +76,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.85"
+const APP_VERSION = "0.21.86"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -4285,7 +4285,7 @@ function Dashboard({
 function OperationDetails({ value }: { value?: string }) {
   let details: Record<string, string> = {};
   try { details = JSON.parse(value || "{}"); } catch { return null; }
-  const labels: Record<string,string> = { counter: "شمارنده", productSize: "سایز / مدل", productionConditions: "شرایط تولید", exitDate: "تاریخ خروج", lotNumber: "لات نامبر", needleType: "نوع سوزن" };
+  const labels: Record<string,string> = { counter: "شمارنده", productSize: "سایز / مدل", productionConditions: "شرایط تولید", exitDate: "تاریخ خروج", lotNumber: "لات نامبر", needleType: "نوع سوزن", workInstruction: "دستورالعمل کار" };
   return <>{Object.entries(labels).filter(([key]) => typeof details?.[key] === "string" && details[key]).map(([key,label]) => <small className="table-subline" key={key}>{label}: {key === "needleType" ? details[key] === "fire" ? "فایر" : "محصول نهایی" : details[key]}</small>)}</>;
 }
 
@@ -4343,6 +4343,7 @@ export function ModuleForm({
   const [module, setModule] = useState("");
   const [activityType, setActivityType] = useState<"production" | "support">("production");
   const [activityName, setActivityName] = useState("");
+  const [workInstruction, setWorkInstruction] = useState("");
   const supportActivities = ["نظافت", "پلیسه‌گیری", "تزریق"] as const;
   const isSupportActivity = activityType === "support";
   const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
@@ -4455,7 +4456,7 @@ export function ModuleForm({
   }, []);
   useEffect(() => { void loadModulePersonnel(); }, [loadModulePersonnel]);
 
-  const assemblyOperators = personnel.filter((person) => Boolean(person.isActive));
+  const assemblyOperators = personnel.filter((person) => Boolean(person.isActive) && /مونتاژ/.test(`${person.department} ${person.jobTitle}`));
 
   useEffect(() => {
     if (
@@ -4486,7 +4487,7 @@ export function ModuleForm({
     try { localStorage.setItem(
       `bpa-module-draft-${currentUser.id}`,
       JSON.stringify({
-        version: 2, operatorName, operatorPersonnelId, helpers, startTime, endTime, activityType, activityName,
+        version: 3, operatorName, operatorPersonnelId, helpers, startTime, endTime, activityType, activityName, workInstruction,
         values,
         productName,
         module,
@@ -4537,6 +4538,7 @@ export function ModuleForm({
       setHelpers(Array.isArray(saved.helpers) ? saved.helpers : []);
       setStartTime(String(saved.startTime || "07:00")); setEndTime(String(saved.endTime || "17:00"));
       setActivityType(saved.activityType === "support" ? "support" : "production"); setActivityName(String(saved.activityName || ""));
+      setWorkInstruction(String(saved.workInstruction || ""));
       setReturnRows(Array.isArray(saved.returnRows) ? saved.returnRows : []); setWasteRows(Array.isArray(saved.wasteRows) ? saved.wasteRows : []);
       setInventoryPreview(null);
       window.requestAnimationFrame(() => {
@@ -4635,6 +4637,7 @@ export function ModuleForm({
           performanceMinPerHour: isSupportActivity ? 0 : performanceStandard?.minPerHour || 0,
           performanceMaxPerHour: isSupportActivity ? 0 : performanceStandard?.maxPerHour || 0,
           notes: form.get("notes"),
+          workInstruction,
         }),
       }, currentUser.id);
       const data = (await response.json()) as {
@@ -4747,6 +4750,7 @@ export function ModuleForm({
             <label>
               نوع ثبت
               <select
+                name="activityType"
                 value={activityType}
                 onChange={(event) => {
                   const next = event.target.value as "production" | "support";
@@ -4817,7 +4821,7 @@ export function ModuleForm({
           {!isSupportActivity && <>
             <label className="full-field">
               نام ماژول
-              <select value={module} onChange={(e) => setModule(e.target.value)} required disabled={!productName || !moduleOptions.length}>
+              <select name="moduleName" value={module} onChange={(e) => setModule(e.target.value)} required disabled={!productName || !moduleOptions.length}>
                 <option value="">{productName ? moduleOptions.length ? "انتخاب ماژول" : "برای این محصول هنوز ماژول تعریف نشده" : "ابتدا محصول را انتخاب کنید"}</option>
                 {moduleOptions.map((item) => {
                   const standard = performanceStandards.find((row) => row.moduleName === item);
@@ -5095,6 +5099,16 @@ export function ModuleForm({
               <p>خروجی: {inventoryPreview.output || "تعیین نشده"} · {formatNumber(inventoryPreview.outputQty)} عدد · {inventoryPreview.destination}</p>
             </>}
           </section>}
+          <label className="full-field note-field">
+            دستورالعمل کار / روش انجام
+            <textarea
+              name="workInstruction"
+              value={workInstruction}
+              onChange={(event) => setWorkInstruction(event.target.value)}
+              placeholder="دستورالعمل یا شرح کار را همراه با زمان شروع و پایان ثبت کنید…"
+            />
+            <small className="form-hint">زمان این دستورالعمل از ساعت شروع، پایان و توقف همین فرم ثبت می‌شود.</small>
+          </label>
           <label className="full-field note-field">
             توضیحات اپراتور
             <textarea
@@ -5939,6 +5953,7 @@ function ProductionOrdersView({
   lines,
   orders,
   onChanged,
+  onOpenProduction,
 }: {
   currentUser: FactoryUser;
   users: FactoryUser[];
@@ -5948,6 +5963,7 @@ function ProductionOrdersView({
   lines: BomLine[];
   orders: ProductionOrder[];
   onChanged: () => Promise<void>;
+  onOpenProduction?: (orderId: string) => void;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   const activePlans = plans.filter((plan) => plan.status === "active");
@@ -6262,17 +6278,20 @@ function ProductionOrdersView({
                       <td>{order.responsibleName}</td>
                       <td>
                         {order.status === "released" ? (
-                          canClose ? (
-                            <button
-                              type="button"
-                              className="row-edit"
-                              onClick={() => void closeOrder(order.id)}
-                            >
-                              ✓ ثبت انجام
-                            </button>
-                          ) : (
-                            <span className="status active">در اجرا</span>
-                          )
+                          <div className="row-actions">
+                            {onOpenProduction && <button type="button" className="secondary" onClick={() => onOpenProduction(order.id)}>بازکردن فرم تولید</button>}
+                            {canClose ? (
+                              <button
+                                type="button"
+                                className="row-edit"
+                                onClick={() => void closeOrder(order.id)}
+                              >
+                                ✓ ثبت انجام
+                              </button>
+                            ) : (
+                              <span className="status active">در اجرا</span>
+                            )}
+                          </div>
                         ) : (
                           <span className="status done">
                             انجام: {order.completedDate || "تاریخ ثبت نشده"}
@@ -6557,13 +6576,10 @@ export function CleanroomRequestsView({
   const [productId, setProductId] = useState("");
   const [selectedModule, setSelectedModule] = useState("");
   const [printRequest, setPrintRequest] = useState<CleanroomMaterialRequest | null>(null);
-  const selectedRevision = revisions.filter(row => row.productId === productId && row.status === "active").sort((a, b) => b.revisionNo - a.revisionNo)[0];
-  const productLines = bomLines.filter(row => row.bomRevisionId === selectedRevision?.id);
-  const requestModules = [...new Set(productLines.filter(line=>cleanroomStock.some(item=>cleanroomMatches(line,item))).map(line=>line.section))].filter(Boolean).map(label=>({label}));
-  const selectableBomLines = productLines.filter(row => !selectedModule || matchesBomModule(row.section, selectedModule));
-  const contextualRequest = Boolean(productId);
-  const availableProducts = products.filter(product=>product.isActive && revisions.some(revision=>revision.productId===product.id && revision.status==='active' && bomLines.some(line=>line.bomRevisionId===revision.id && cleanroomStock.some(item=>cleanroomMatches(line,item)))));
-  const selectableStock = contextualRequest ? cleanroomStock.filter(item=>selectableBomLines.some(line=>cleanroomMatches(line,item))) : cleanroomStock;
+  // Cleanroom requests are intentionally inventory-first: the requester chooses
+  // from the complete live Cleanroom stock list. Product/module filtering belongs
+  // to production planning and must not hide valid warehouse items here.
+  const selectableStock = cleanroomStock;
   const changeRequestContext = () => {
     setRequestRows([{ id: "row-1", inventoryItemId: "" }]);
     setNextRowNumber(2);
@@ -6688,7 +6704,7 @@ export function CleanroomRequestsView({
           <p className="eyebrow">اتصال BOM، دستور تولید و موجودی</p>
           <h1>درخواست قطعات از انبار کلین‌روم</h1>
           <p className="muted">
-            محصول و قطعه از ارتباط BOM با موجودی کلین‌روم انتخاب می‌شوند. درخواست‌کننده تعداد وارد نمی‌کند؛ مسئول انبار مقدار واقعی تحویل را ثبت می‌کند.
+            همهٔ اقلام موجود انبار کلین‌روم در فهرست دیده می‌شوند. درخواست‌کننده تعداد وارد نمی‌کند؛ مسئول انبار مقدار واقعی تحویل را ثبت می‌کند.
           </p>
         </div>
         <span className="revision-chip">
@@ -6720,23 +6736,8 @@ export function CleanroomRequestsView({
             name="neededDate"
             defaultValue={toJalaliString(new Date())}
           />
-          <div className="fields three">
-            <label>محصول
-              <select data-searchable-select="true" value={productId} onChange={event => { setProductId(event.currentTarget.value); setSelectedModule(""); changeRequestContext(); }}>
-                <option value="">درخواست عمومی از موجودی</option>
-                {availableProducts.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
-              </select>
-            </label>
-            <label>ماژول
-              <select value={selectedModule} disabled={!contextualRequest} onChange={event => { setSelectedModule(event.currentTarget.value); changeRequestContext(); }}>
-                <option value="">همه قطعات محصول انتخاب‌شده</option>
-                {requestModules.map(row => <option key={row.label} value={row.label}>{row.label}</option>)}
-              </select>
-            </label>
-          </div>
-          {contextualRequest && !selectedRevision && <p className="form-error">برای این انتخاب BOM معتبر در دسترس نیست؛ فهرست محصول دیگری جایگزین نمی‌شود.</p>}
           <p className="form-hint">
-            جست‌وجو با کد، نام قطعه و Lot در دسترس است. این درخواست مستقل است؛ بدون ارتباط واقعی به برنامه، تأمین آن به برنامه‌ای نسبت داده نمی‌شود.
+            جست‌وجو با کد، نام قطعه و Lot در دسترس است؛ فهرست کامل موجودی کلین‌روم نمایش داده می‌شود و درخواست به محصول یا ماژول محدود نمی‌شود.
           </p>
           <div className="cleanroom-request-rows">
             {requestRows.map((row, index) => (
@@ -9564,6 +9565,7 @@ function InjectionMaterialRequestsPanel({
 
 export function FormsView({
   initialFormType = "production",
+  initialOrderId = "",
   onFormTypeChange,
   plans,
   productionOrders,
@@ -9578,6 +9580,7 @@ export function FormsView({
   onChanged,
 }: {
   initialFormType?: DailyFormTab;
+  initialOrderId?: string;
   onFormTypeChange?: (formType: DailyFormTab) => void;
   plans: ProductionPlanRecord[];
   productionOrders: ProductionOrder[];
@@ -9657,6 +9660,12 @@ export function FormsView({
   const [sourceError, setSourceError] = useState("");
   const [outputWarehouses, setOutputWarehouses] = useState<Array<Pick<Warehouse, "id" | "code" | "name">>>([]);
   const [destinationError, setDestinationError] = useState("");
+  useEffect(() => {
+    if (initialOrderId && productionOrders.some((order) => order.id === initialOrderId && order.status === "released")) {
+      setSelectedOrderId(initialOrderId);
+    }
+  }, [initialOrderId, productionOrders]);
+
   useEffect(() => {
     let cancelled = false;
     setOutputWarehouses([]); setDestinationError("");
@@ -27520,6 +27529,7 @@ export default function Home() {
   const [financeSection, setFinanceSection] = useState("ledger");
   const [payrollSection, setPayrollSection] = useState<PayrollTab>("reconciliation");
   const [dailyFormSection, setDailyFormSection] = useState<DailyFormTab>("production");
+  const [productionOrderFocusId, setProductionOrderFocusId] = useState("");
   const [injectionSection, setInjectionSection] = useState<InjectionTab>("schedule");
   const [purchaseSection, setPurchaseSection] = useState("requests");
   const [purchaseFocusId, setPurchaseFocusId] = useState("");
@@ -27618,15 +27628,14 @@ export default function Home() {
   useEffect(() => {
     const applyUrlView = () => {
       const params = new URLSearchParams(window.location.search);
+      const requested = params.get("view") as View | null;
       setQcTab(qcSection(params.get('qc')));
       setWarehouseSection(auditSection("warehouse", params.get("section") || undefined));
       setFinanceSection(auditSection("finance", params.get("finance") || undefined));
       setPayrollSection(auditSection("payroll", params.get("payroll") || undefined) as PayrollTab);
       setDailyFormSection(auditSection("forms", params.get("form") || undefined) as DailyFormTab);
+      setProductionOrderFocusId(requested === "forms" ? params.get("order") || "" : "");
       setInjectionSection(auditSection("injection-plan", params.get("injection") || undefined) as InjectionTab);
-      const requested = params.get(
-        "view",
-      ) as View | null;
       setPurchaseFocusId(requested === "purchase" ? new URLSearchParams(window.location.search).get("request") || "" : "");
       setTransferFocusId(requested === "transfer" ? params.get("transfer") || "" : "");
       setReleaseFocusId(requested === "transfer" ? params.get("release") || "" : "");
@@ -28491,6 +28500,7 @@ export default function Home() {
       setFinanceSection("ledger");
       setPayrollSection("reconciliation");
       setDailyFormSection("production");
+      setProductionOrderFocusId("");
       setInjectionSection("schedule");
       setPurchaseSection("requests");
       setPurchaseFocusId("");
@@ -28542,6 +28552,12 @@ export default function Home() {
       2600,
     );
     return true;
+  };
+  const openProductionFormForOrder = async (orderId: string) => {
+    setProductionOrderFocusId(orderId);
+    setDailyFormSection("production");
+    const opened = await navigateTo("forms", true, "production");
+    if (opened) window.history.replaceState({}, "", `/?view=forms&form=production&order=${encodeURIComponent(orderId)}`);
   };
   const openPurchaseRequest = async () => {
     // Set the destination tab before the async navigation so the newly mounted
@@ -28720,6 +28736,7 @@ export default function Home() {
         lines={bomLines}
         orders={productionOrders}
         onChanged={refreshProductionOrders}
+        onOpenProduction={(orderId) => { void openProductionFormForOrder(orderId); }}
       />
     ),
     "production-dossier": (
@@ -28993,6 +29010,7 @@ export default function Home() {
       {workflowRecordsLoading && <p role="status">در حال دریافت تمام سوابق فرم‌های روزانه…</p>}
       <FormsView
         initialFormType={dailyFormSection}
+        initialOrderId={productionOrderFocusId}
         onFormTypeChange={section => {
           setDailyFormSection(section);
           window.history.pushState({}, "", `/?view=forms&form=${section}`);
