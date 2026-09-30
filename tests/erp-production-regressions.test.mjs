@@ -367,7 +367,7 @@ test("module helpers use active Personnel Master snapshots, validate intervals a
     database.exec("INSERT INTO personnel (id,personnel_no,full_name,is_active) VALUES ('TEST-PRIMARY','T1','Primary',1),('TEST-HELPER','T2','Helper',1),('TEST-INACTIVE','T3','Inactive',0)");
     const handler = await route("module-records");
     const helper = { personnelId: "TEST-HELPER", name: "Forged", startTime: "08:30", endTime: "09:00", actualMinutes: 999, downtimeMinutes: 0 };
-    const body = { ...payload(), operatorPersonnelId: "TEST-PRIMARY", operatorName: "Forged", requestKey: "test-module-helper-request-0001", helpers: [helper] };
+    const body = { ...payload(), operatorPersonnelId: "TEST-PRIMARY", operatorName: "Forged", requestKey: "test-module-helper-request-0001", helpers: [helper], performanceMinPerHour: 10, performanceMaxPerHour: 20 };
     for (const helpers of [[{ ...helper, personnelId: "TEST-PRIMARY" }], [helper, helper], [{ ...helper, personnelId: "TEST-INACTIVE" }], [{ ...helper, startTime: "07:00" }]]) {
       const rejected = await post(handler, { ...body, helpers });
       assert.equal(rejected.status, 400, await rejected.clone().text());
@@ -388,6 +388,9 @@ test("module helpers use active Personnel Master snapshots, validate intervals a
     assert.equal(data.records[0].actualMinutes, 60);
     assert.equal(data.records[0].helpers[0].name, "Helper");
     assert.equal(data.records[0].helpers[0].actualMinutes, 30);
+    assert.equal(data.records[0].performanceMinPerHour, 0);
+    assert.equal(data.records[0].performanceMaxPerHour, 0);
+    assert.equal(data.records[0].performanceState, "not_applicable");
     assert.equal(data.records[0].totalCount, 10);
     assert.equal(database.prepare("SELECT COUNT(*) n FROM module_record_helpers").get().n, 1);
     allowed = false;

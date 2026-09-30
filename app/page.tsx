@@ -49,6 +49,7 @@ import {
 import type { WorkBook } from "xlsx-js-style";
 import {
   authoritativeInjectionMolds,
+  isAssemblyPersonnel,
   modulesForProduct,
 } from "./data/factory-source-data";
 import {
@@ -76,7 +77,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.86"
+const APP_VERSION = "0.21.87"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -4432,7 +4433,9 @@ export function ModuleForm({
     ? performanceStandard.maxPerHour * effectiveHours
     : 0;
   const performanceResult =
-    !performanceStandard
+    helpers.length > 0
+      ? "نیازمند استاندارد تیمی"
+      : !performanceStandard
       ? "استاندارد تعریف نشده"
       : !actualMinutes
       ? "ثبت ساعت مفید لازم است"
@@ -4456,7 +4459,7 @@ export function ModuleForm({
   }, []);
   useEffect(() => { void loadModulePersonnel(); }, [loadModulePersonnel]);
 
-  const assemblyOperators = personnel.filter((person) => Boolean(person.isActive) && /مونتاژ/.test(`${person.department} ${person.jobTitle}`));
+  const assemblyOperators = personnel.filter(isAssemblyPersonnel);
 
   useEffect(() => {
     if (
@@ -4634,8 +4637,8 @@ export function ModuleForm({
           ),
           wasteRows: isSupportActivity ? [] : wasteRows,
           needleType: !isSupportActivity && module === "ربات سوزن" ? form.get("needleType") : "",
-          performanceMinPerHour: isSupportActivity ? 0 : performanceStandard?.minPerHour || 0,
-          performanceMaxPerHour: isSupportActivity ? 0 : performanceStandard?.maxPerHour || 0,
+          performanceMinPerHour: isSupportActivity || helpers.length ? 0 : performanceStandard?.minPerHour || 0,
+          performanceMaxPerHour: isSupportActivity || helpers.length ? 0 : performanceStandard?.maxPerHour || 0,
           notes: form.get("notes"),
           workInstruction,
         }),
@@ -4787,6 +4790,7 @@ export function ModuleForm({
               disabled={saving || personnelLoading || Boolean(personnelLoadError)}
               unavailable={helpers.map(row => row.personnelId)}
               onChange={id => { setOperatorPersonnelId(id); setOperatorName(assemblyOperators.find(person => person.id === id)?.fullName || ""); }} />
+            <small className="form-hint">{formatNumber(assemblyOperators.length)} نفر فعال در مونتاژ، بسته‌بندی و سرپرستی تولید؛ نام و کد پرسنلی قابل جست‌وجو است.</small>
             <label>
               شیفت
               <select name="shift" defaultValue={shifts.find((shift) => Boolean(shift.isActive))?.code || "1"}>
@@ -4960,15 +4964,18 @@ export function ModuleForm({
             </label>
           </div>
           {!isSupportActivity && <div
-            className={`balance-check ${performanceResult === "داخل بازه" ? "ok" : performanceResult === "ثبت ساعت مفید لازم است" ? "" : "bad"}`}
+            className={`balance-check ${performanceResult === "داخل بازه" ? "ok" : ["کمتر از حداقل", "بالاتر از حداکثر"].includes(performanceResult) ? "bad" : ""}`}
           >
             <span>◷</span>
             <div>
               <b>ارزیابی عملکرد با ساعت مفید</b>
               <small>
-                {performanceStandard
-                  ? `خروجی سالم: ${formatNumber(performanceOutput)} · بازه مجاز این زمان: ${formatNumber(Math.round(expectedMinimum))} تا ${formatNumber(Math.round(expectedMaximum))}`
-                  : "برای این ماژول هنوز استاندارد تاریخی تعریف نشده است."}
+                ساعت مفید: {formatNumber(actualMinutes)} دقیقه (شروع تا پایان، منهای توقف).
+                {helpers.length > 0
+                  ? " برای ثبت چندنفره، استاندارد تیمی یا نفرـساعت باید تأیید شود؛ ارزیابی فردی اعمال نمی‌شود. ثبت آمار و زمان نفرات مجاز است."
+                  : performanceStandard
+                    ? ` استاندارد: ${formatNumber(performanceStandard.minPerHour)} تا ${formatNumber(performanceStandard.maxPerHour)} عدد سالم در ساعت · خروجی سالم: ${formatNumber(performanceOutput)} · بازه این زمان: ${formatNumber(Math.round(expectedMinimum))} تا ${formatNumber(Math.round(expectedMaximum))}`
+                    : " برای این ماژول حداقل و حداکثر تعداد سالم در یک ساعت باید تعریف شود؛ برای هر ساعت تعریف جدا لازم نیست. ثبت آمار مجاز است و بدون استاندارد قضاوت عملکرد انجام نمی‌شود."}
               </small>
             </div>
             <strong>{performanceResult}</strong>

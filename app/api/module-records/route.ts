@@ -419,9 +419,9 @@ export async function POST(request: Request) {
       downtimeMinutes,
       text("downtimeReason"),
       isSupportActivity ? "[]" : encodeModuleDetails(previousModuleReturnDetails, wasteRows),
-      isSupportActivity ? 0 : number("performanceMinPerHour"),
-      isSupportActivity ? 0 : number("performanceMaxPerHour"),
-      !isSupportActivity && number("performanceMaxPerHour") > 0 ? "pending_supervisor" : "not_applicable",
+      isSupportActivity || helperRows.length ? 0 : number("performanceMinPerHour"),
+      isSupportActivity || helperRows.length ? 0 : number("performanceMaxPerHour"),
+      !isSupportActivity && !helperRows.length && number("performanceMaxPerHour") > 0 ? "pending_supervisor" : "not_applicable",
       text("notes"),
     );
     const inventoryStatements = isSupportActivity ? [] : await staplerInventoryStatements(d1, {
