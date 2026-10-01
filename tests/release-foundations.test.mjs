@@ -54,7 +54,7 @@ async function route(name) {
 }
 function setup() {
   db?.close(); db = new DatabaseSync(':memory:'); beforeBatch = null; globalThis.__releaseTest.manager = true;
-  user.roleTitle = 'مدیر تولید';
+  user.id = 'RELEASE-TEST'; user.roleTitle = 'مدیر تولید';
   globalThis.__releaseTest.allowedWorkflowTypes=null;
   globalThis.__releaseTest.buyer=false;globalThis.__releaseTest.receiver=false;globalThis.__releaseTest.smsCalls=0;globalThis.__releaseTest.smsThrows=false;
   globalThis.__releaseTest.denied.clear();
@@ -827,7 +827,7 @@ test('cancelled delivery cannot arrive late; recovery cancellation uses approve 
 
 
 async function purchaseFixture(){
- setup();stock();const api=await route('purchase-requests');await api.GET(new Request('http://localhost/api/test'));
+ setup();stock();user.id='usr-milad-zamani';const api=await route('purchase-requests');await api.GET(new Request('http://localhost/api/test'));
  // The historical bootstrap adds this column at runtime; standardization is tracked in D11.
  db.exec("ALTER TABLE factory_users ADD COLUMN mobile TEXT NOT NULL DEFAULT ''; INSERT INTO factory_users(id,username,display_name,role_title) VALUES('TEST-MANAGER','stage.manager','مدیر آزمایشی','مدیر تولید')");
  const payload={action:'create',notes:'آزمایش',items:[{itemName:'آزمایشی',quantity:4,unit:'کیلوگرم',warehouseId:'TEST-RAW',supplierName:'',description:'',attachmentData:'r2:attachments/purchase/fixture',attachmentName:'مشخصات.txt'}]};
@@ -912,7 +912,7 @@ test('buyer starts purchasing once, preserves audit, then completes without rece
  const {api,payload}=await purchaseFixture(),id=(await(await post(api,payload)).json()).documentId;
  await post(api,{action:'approve',id});
  assert.equal((await post(api,{action:'start-purchase',id})).status,403);
- globalThis.__releaseTest.buyer=true;
+ globalThis.__releaseTest.buyer=true;user.id='usr-saghian';
  assert.equal((await post(api,{action:'mark-purchased',id})).status,409);
  const key=crypto.randomUUID(),body={action:'start-purchase',id};
  assert.equal((await post(api,body,key)).status,200);
@@ -927,8 +927,8 @@ test('buyer starts purchasing once, preserves audit, then completes without rece
 
 test('purchase receipt applies quantities once, preserves units and Lot, and replays after status changed',async()=>{
  const {api,payload}=await purchaseFixture(),id=(await(await post(api,payload)).json()).documentId;
- assert.equal((await post(api,{action:'approve',id})).status,200);globalThis.__releaseTest.buyer=true;await post(api,{action:'start-purchase',id});
- assert.equal((await post(api,{action:'mark-purchased',id})).status,200);globalThis.__releaseTest.receiver=true;
+ assert.equal((await post(api,{action:'approve',id})).status,200);globalThis.__releaseTest.buyer=true;user.id='usr-saghian';await post(api,{action:'start-purchase',id});
+ assert.equal((await post(api,{action:'mark-purchased',id})).status,200);globalThis.__releaseTest.receiver=true;user.id='usr-ghavamzadeh';
  const body={action:'mark-received',id,lots:{0:'LOT-TEST'}},key=crypto.randomUUID();
  const results=await Promise.all([post(api,body,key),post(api,body,key)]);for(const response of results)assert.equal(response.status,200,await response.clone().text());
  const item=db.prepare("SELECT current_qty q,unit,lot_number lot FROM inventory_items WHERE lot_number='LOT-TEST'").get();assert.deepEqual({...item},{q:4,unit:'کیلوگرم',lot:'LOT-TEST'});
@@ -939,7 +939,7 @@ test('purchase receipt applies quantities once, preserves units and Lot, and rep
 });
 test('purchase receipt rejects an incompatible unit instead of overwriting warehouse units',async()=>{
  const {api,payload}=await purchaseFixture(),id=(await(await post(api,payload)).json()).documentId;
- await post(api,{action:'approve',id});globalThis.__releaseTest.buyer=true;await post(api,{action:'start-purchase',id});await post(api,{action:'mark-purchased',id});globalThis.__releaseTest.receiver=true;
+ await post(api,{action:'approve',id});globalThis.__releaseTest.buyer=true;user.id='usr-saghian';await post(api,{action:'start-purchase',id});await post(api,{action:'mark-purchased',id});globalThis.__releaseTest.receiver=true;user.id='usr-ghavamzadeh';
  db.exec("UPDATE inventory_items SET lot_number='LOT-TEST',unit='عدد' WHERE id='TEST-STOCK'");
  assert.equal((await post(api,{action:'mark-received',id,lots:{0:'LOT-TEST'}})).status,409);
  assert.deepEqual({...db.prepare("SELECT current_qty q,unit FROM inventory_items WHERE id='TEST-STOCK'").get()},{q:100,unit:'عدد'});
@@ -970,7 +970,7 @@ test('purchase files follow the request scope and preserve Persian download name
  globalThis.__releaseTest.files={get:async()=>({body:new TextEncoder().encode('test attachment'),customMetadata:{kind:'purchase',ownerUserId:'UPLOADER',originalName:'مشخصات خرید.txt'},writeHttpMetadata:headers=>headers.set('Content-Type','text/plain')})};
  const files=await route('files');const get=()=>files.GET(new Request('http://localhost/api/files?'+new URLSearchParams({key})));
  let response=await get();assert.equal(response.status,200);assert.equal(await response.text(),'test attachment');assert.match(response.headers.get('Content-Disposition'),/filename\*=UTF-8/);
- globalThis.__releaseTest.denied.add('purchase:edit');globalThis.__releaseTest.denied.add('purchase:approve');globalThis.__releaseTest.buyer=true;
+ globalThis.__releaseTest.denied.add('purchase:edit');globalThis.__releaseTest.denied.add('purchase:approve');globalThis.__releaseTest.buyer=true;user.id='usr-saghian';
  assert.equal((await get()).status,403);db.prepare("UPDATE purchase_requests SET status='approved' WHERE id=?").run(id);assert.equal((await get()).status,200);
  assert.equal((await post(api,{action:'start-purchase',id})).status,200);assert.equal((await get()).status,200);
  globalThis.__releaseTest.buyer=false;db.prepare("UPDATE purchase_requests SET requested_by_user_id='SOMEONE-ELSE' WHERE id=?").run(id);assert.equal((await get()).status,403);
@@ -1210,4 +1210,23 @@ test('payroll prorates agreed monthly salary by the Jalali month and adds servic
  const savedBody=await saved.json();assert.equal(saved.status,200,JSON.stringify(savedBody));
  const row=savedBody.payrollEntries.find((entry)=>entry.personnelId==='PS-SERVICE');
  assert.equal(row.baseSalary,15500000);assert.equal(row.grossPay,17000000);assert.equal(row.totalDeductions,200000);assert.equal(row.netPay,16800000);assert.equal(row.serviceDriverCost,500000);
+});
+
+
+test('purchase actions enforce fixed accounts despite broad role grants and never write on denial',async()=>{
+ const {api,payload}=await purchaseFixture();
+ const id=(await(await post(api,payload)).json()).documentId;
+ for(const actor of ['usr-abdoli','usr-saghian','usr-ghavamzadeh','usr-milad-zamani']) {
+  user.id=actor;
+  const deniedActions=actor==='usr-milad-zamani'?['start-purchase','mark-purchased','mark-received']:actor==='usr-saghian'?['create','edit-request','approve','reject','mark-received']:actor==='usr-ghavamzadeh'?['create','edit-request','approve','reject','start-purchase','mark-purchased']:['approve','reject','start-purchase','mark-purchased','mark-received'];
+  for(const action of deniedActions){
+   const before=db.prepare('SELECT total_changes() n').get().n;
+   assert.equal((await post(api,{...payload,action,id})).status,403,actor+':'+action);
+   assert.equal(db.prepare('SELECT total_changes() n').get().n,before);
+  }
+ }
+ db.exec('DELETE FROM user_notifications');
+ user.id='usr-abdoli';
+ const notices=await route('notifications');
+ assert.equal((await(await notices.GET(new Request('http://localhost/api/notifications'))).json()).notifications.length,0);
 });

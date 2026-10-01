@@ -566,7 +566,7 @@ test("keeps purchase actions role-controlled and separates buyer and warehouse a
   assert.match(page, /آرشیو تحویل‌های قوام‌زاده/);
   assert.match(page, /request\.status === "approved"/);
   assert.match(page, /request\.status === "purchased"/);
-  assert.match(page, /isWarehouseReceiver\s*&&\s*request\.status === "purchased"/);
+  assert.match(page, /isWarehouseReceiver\s*&&\s*canRecordPurchase\s*&&\s*request\.status === "purchased"/);
 });
 
 test("exports every workbook and printable report in Persian RTL without flashing login", async () => {

@@ -12,6 +12,10 @@ async function handle(request: Request, cancel: boolean) {
     if (!definition || !/^[a-zA-Z0-9-]{16,80}$/.test(key) || !/^[a-f0-9]{64}$/.test(hash)) return Response.json({error:'شناسه درخواست معتبر نیست.'},{status:400});
     await requireRolePermission(user, definition.view, 'view');
     if (cancel) {
+      if (definition.view === 'purchase') {
+        const action = scope.slice('purchase:'.length);
+        if ((['approve','reject'].includes(action) && user.id !== 'usr-milad-zamani') || (['create','edit-request'].includes(action) && ['usr-saghian','usr-ghavamzadeh'].includes(user.id)) || (['start-purchase','mark-purchased'].includes(action) && user.id !== 'usr-saghian') || (action === 'mark-received' && user.id !== 'usr-ghavamzadeh')) throw new Error('ROLE_PERMISSION_DENIED');
+      }
       await requireRolePermission(user, definition.view, definition.permission || 'record');
       if(definition.qc)await requireRolePermission(user,'qc-inspections','approve');
     }

@@ -77,7 +77,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.88"
+const APP_VERSION = "0.21.89"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -16637,13 +16637,14 @@ export function PurchaseView({
   useEffect(() => {
     if (initialShowForm) setShowForm(true);
   }, [initialShowForm]);
-  const canApprovePurchase = userCan(currentUser, "purchase", "approve");
-  const canEditPurchase = userCan(currentUser, "purchase", "edit");
+  const canApprovePurchase = currentUser.id === "usr-milad-zamani" && userCan(currentUser, "purchase", "approve");
+  const canEditPurchase = !["usr-saghian", "usr-ghavamzadeh"].includes(currentUser.id) && userCan(currentUser, "purchase", "edit");
   const isManager = canApprovePurchase || canEditPurchase;
-  const isRequester = userCan(currentUser, "purchase", "record");
+  const canRecordPurchase = userCan(currentUser, "purchase", "record");
+  const isRequester = canRecordPurchase && !["usr-saghian", "usr-ghavamzadeh"].includes(currentUser.id);
   const isAuditOwner = isQaOwner(currentUser);
-  const isBuyer = currentUser.id === "usr-saghian" || isQaOwner(currentUser);
-  const isWarehouseReceiver = currentUser.id === "usr-ghavamzadeh" || isQaOwner(currentUser);
+  const isBuyer = currentUser.id === "usr-saghian";
+  const isWarehouseReceiver = currentUser.id === "usr-ghavamzadeh";
   const activeRequests = isAuditOwner
     ? allRequests.filter((request) =>
         request.status === "pending" || request.status === "approved" || request.status === "purchasing" || request.status === "purchased",
@@ -17353,7 +17354,7 @@ export function PurchaseView({
         <b>{currentActionGuide}</b>
       </div>
       <OperationFeedback error={error} message={message} />
-      {showForm && (
+      {showForm && isRequester && (
         <form
           id="purchase-new-request"
           className={`panel purchase-form${showForm ? " purchase-form-open" : ""}`}
@@ -17686,7 +17687,7 @@ export function PurchaseView({
                           </button>}
                         </>
                       )}
-                      {isBuyer && isRequester && (request.status === "approved" || request.status === "purchasing") && (
+                      {isBuyer && canRecordPurchase && (request.status === "approved" || request.status === "purchasing") && (
                         <button
                           type="button"
                           className="row-edit"
@@ -17698,7 +17699,7 @@ export function PurchaseView({
                           {request.status === "approved" ? "شروع خرید" : "خرید انجام شد"}
                         </button>
                       )}
-                      {isWarehouseReceiver &&
+                      {isWarehouseReceiver && canRecordPurchase &&
                         request.status === "purchased" && (
                           <button
                             type="button"

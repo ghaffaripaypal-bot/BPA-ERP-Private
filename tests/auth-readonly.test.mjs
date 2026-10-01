@@ -109,8 +109,8 @@ test("renaming a login cannot change fixed purchase assignments", async () => {
   assert.equal(auth.isPurchaser({ id: "other-user", username: "saghian" }), false);
   assert.equal(auth.isPurchaseWarehouseReceiver({ id: "usr-ghavamzadeh", username: "warehouse.renamed" }), true);
   assert.equal(auth.isPurchaseWarehouseReceiver({ id: "other-user", username: "ghavamzadeh" }), false);
-  assert.equal(auth.isPurchaser({ id: "usr-milad-zamani", roleTitle: qaRole.QA_ROLE_TITLE }), true);
-  assert.equal(auth.isPurchaseWarehouseReceiver({ id: "usr-milad-zamani", roleTitle: qaRole.QA_ROLE_TITLE }), true);
+  assert.equal(auth.isPurchaser({ id: "usr-milad-zamani", roleTitle: qaRole.QA_ROLE_TITLE }), false);
+  assert.equal(auth.isPurchaseWarehouseReceiver({ id: "usr-milad-zamani", roleTitle: qaRole.QA_ROLE_TITLE }), false);
   assert.equal(auth.isPurchaser({ id: "other-user", roleTitle: qaRole.QA_ROLE_TITLE }), false);
 });
 
@@ -260,4 +260,20 @@ test("new roles persist without users and duplicate creation preserves grants, i
     await assert.rejects(() => auth.createRoleAccess({ id: "DENIED", permissions: [{ viewId: "admin", canView: 1, canEdit: 0 }] }, "No access"), /FORBIDDEN/);
     assert.ok(!(await auth.listRoleAccess(manager)).roles.includes("No access"));
   } finally { db.close(); }
+});
+
+
+test("purchase approval grants cannot override the fixed account policy", async () => {
+ const auth = await loadTypeScriptModule("../db/auth.ts", {
+  "./runtime-schema": { getRuntimeD1: () => { throw new Error("D1 is not needed"); } },
+  "../app/lib/role-policy.mjs": { roleAllowsView }, "../app/lib/qa-role.mjs": qaRole,
+  "../app/lib/injection-workflow-policy.mjs": injectionPolicy, "./audit": { writeAudit: async () => undefined },
+ });
+ const permissions = [{viewId:"purchase",canView:1,canRecord:1,canEdit:1,canApprove:1}];
+ for(const id of ["usr-abdoli","usr-saghian","usr-ghavamzadeh","usr-milad-zamani"]){
+  const user={id,displayName:"Test",roleTitle:"مدیر تولید",permissions};
+  assert.equal(await auth.hasRolePermission(user,"purchase","approve"),id==="usr-milad-zamani");
+  assert.equal(await auth.hasRolePermission(user,"purchase","edit"),!["usr-saghian","usr-ghavamzadeh"].includes(id));
+  assert.equal(auth.canCreatePurchaseRequest(user),!["usr-saghian","usr-ghavamzadeh"].includes(id));
+ }
 });

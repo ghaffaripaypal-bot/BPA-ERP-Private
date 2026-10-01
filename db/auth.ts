@@ -74,7 +74,7 @@ async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'roleTit
   if (user.roleTitle === QA_ROLE_TITLE && !isQaOwner(user))
     return granted.map(row => ({ ...row, canView: 0, canRecord: 0, canEdit: 0, canApprove: 0 }));
   const executorId=normalizedAccountName(user.displayName)==='محمدعارفنیا'?await injectionExecutorUserId(getRuntimeD1()):null;
-  return injectionAccountPermissions(user,granted,executorId);
+  return injectionAccountPermissions(user,granted,executorId).map((row: RolePermission) => row.viewId !== "purchase" ? row : ({ ...row, canApprove: user.id === "usr-milad-zamani" ? row.canApprove : 0, canEdit: ["usr-saghian", "usr-ghavamzadeh"].includes(user.id) ? 0 : row.canEdit }));
 }
 
 export async function requireRolePermission(user: AuthUser, viewId: string, action: PermissionAction = "view") {
@@ -227,15 +227,15 @@ export function roleAllowsWorkflow(user: AuthUser, formType: string) {
 }
 
 export function canCreatePurchaseRequest(user: AuthUser) {
-  return Boolean(user.id);
+  return Boolean(user.id) && !["usr-saghian", "usr-ghavamzadeh"].includes(user.id);
 }
 
 export function isPurchaser(user: AuthUser) {
-  return user.id === "usr-saghian" || isQaOwner(user);
+  return user.id === "usr-saghian";
 }
 
 export function isPurchaseWarehouseReceiver(user: AuthUser) {
-  return user.id === "usr-ghavamzadeh" || isQaOwner(user);
+  return user.id === "usr-ghavamzadeh";
 }
 
 export function isProductionManager(user: AuthUser) {
