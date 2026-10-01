@@ -180,7 +180,7 @@ export async function POST(request: Request) {
       const isBuyerTest = action === "test-buyer-sms";
       const recipient = isBuyerTest
         ? await d1.prepare("SELECT mobile FROM factory_users WHERE id = 'usr-saghian' OR username = 'saghian' ORDER BY CASE WHEN id = 'usr-saghian' THEN 0 ELSE 1 END LIMIT 1").first<{ mobile: string }>()
-        : await d1.prepare("SELECT mobile FROM factory_users WHERE role_title LIKE '%مدیر تولید%' AND is_active = 1 ORDER BY CASE WHEN id = 'usr-milad-zamani' THEN 0 ELSE 1 END LIMIT 1").first<{ mobile: string }>();
+        : await d1.prepare("SELECT mobile FROM factory_users WHERE (id = 'usr-milad-zamani' OR role_title LIKE '%مدیر تولید%') AND is_active = 1 ORDER BY CASE WHEN id = 'usr-milad-zamani' THEN 0 ELSE 1 END LIMIT 1").first<{ mobile: string }>();
       const requestNo = `TEST-${String(Date.now()).slice(-6)}`;
       const message = isBuyerTest
         ? `درخواست خرید ${requestNo} در ${workflowSmsDateTime()} توسط میلاد زمانی تأیید شد و برای اقدام خرید به شما ارجاع شد.`
@@ -234,7 +234,7 @@ export async function POST(request: Request) {
           statements.push(d1.prepare(`INSERT INTO purchase_requests(id,request_no,status,subject,warehouse_id,supplier_name,priority,items,notes,attachment_url,attachment_name,attachment_type,attachment_data,requested_by_user_id,requested_by_name)
             VALUES(?,?,'pending',?,?,?,?,?,?,'',?,?,?,?,?)`).bind(id,requestNo,subject,warehouses.length===1?warehouses[0]:'',suppliers.length===1?suppliers[0]:'',text(payload,'priority')||'normal',JSON.stringify(items),text(payload,'notes'),String(attachment?.name||''),String(attachment?.type||''),stored,user.id,user.displayName));
           history('create','ثبت درخواست خرید');
-          smsTarget=await d1.prepare("SELECT id,mobile FROM factory_users WHERE role_title LIKE '%مدیر تولید%' AND is_active=1 ORDER BY CASE WHEN id='usr-milad-zamani' THEN 0 ELSE 1 END LIMIT 1").first();
+          smsTarget=await d1.prepare("SELECT id,mobile FROM factory_users WHERE (id='usr-milad-zamani' OR role_title LIKE '%مدیر تولید%') AND is_active=1 ORDER BY CASE WHEN id='usr-milad-zamani' THEN 0 ELSE 1 END LIMIT 1").first();
           notification(smsTarget?.id||'',`purchase-approve-${id}-${smsTarget?.id||''}`,'تأیید درخواست خرید',`${requestNo} · ${subject}`);
         }else{
           statements.push(d1.prepare('UPDATE purchase_requests SET subject=?,warehouse_id=?,supplier_name=?,priority=?,items=?,notes=? WHERE id=?').bind(subject,warehouses.length===1?warehouses[0]:'',suppliers.length===1?suppliers[0]:'',text(payload,'priority')||'normal',JSON.stringify(items),text(payload,'notes'),id));

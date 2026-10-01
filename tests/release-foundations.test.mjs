@@ -836,6 +836,7 @@ async function purchaseFixture(){
 test('purchase notification target loads an older authorized request without the list cap',async()=>{
  const {api,payload}=await purchaseFixture();
  const oldId=(await(await post(api,payload)).json()).documentId;
+ db.prepare("UPDATE purchase_requests SET created_at='2020-01-01 00:00:00' WHERE id=?").run(oldId);
  const insert=db.prepare("INSERT INTO purchase_requests(id,request_no,subject,requested_by_user_id,requested_by_name,created_at) VALUES(?,?,?,?,?,?)");
  for(let index=0;index<201;index++)insert.run(`NEW-${index}`,`DRK-NEW-${index}`,'درخواست تازه',user.id,user.displayName,`2026-10-${String(index%28+1).padStart(2,'0')} ${String(index).padStart(4,'0')}:00:00`);
  const list=(await(await api.GET(new Request('http://localhost/api/purchase-requests'))).json()).requests;
@@ -853,6 +854,40 @@ test('purchase notification target loads an older authorized request without the
  const denied=(await(await api.GET(new Request(`http://localhost/api/purchase-requests?requestId=${encodeURIComponent(oldId)}`))).json()).requests;
  assert.equal(denied.length,0);
 });
+test('purchase creation routes to the fixed owner even when the owner has the audit role',async()=>{
+ const {api,payload}=await purchaseFixture();
+ db.prepare("INSERT INTO factory_users(id,username,display_name,role_title) VALUES(?,?,?,?)").run('usr-milad-zamani','owner.test','Owner','ممیز جامع سامانه');
+ const id=(await(await post(api,payload)).json()).documentId;
+ const notice=db.prepare("SELECT user_id FROM user_notifications WHERE dedupe_key=?").get(`purchase-approve-${id}-usr-milad-zamani`);
+ assert.equal(notice.user_id,'usr-milad-zamani');
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM user_notifications WHERE user_id='TEST-MANAGER'").get().n,0);
+});
+
+test('missing purchase notifications recover read-only for authorized approvers and retain read status',async()=>{
+ const {api,payload}=await purchaseFixture();
+ const id=(await(await post(api,payload)).json()).documentId;
+ db.exec('DELETE FROM user_notifications');
+ user.roleTitle='ممیز جامع سامانه';
+ const notices=await route('notifications');
+ const before=db.prepare('SELECT total_changes() n').get().n;
+ let data=await(await notices.GET(new Request('http://localhost/api/notifications'))).json();
+ assert.equal(data.notifications.length,1);assert.equal(data.notifications[0].targetRecordId,id);
+ assert.equal(data.notifications[0].targetView,'purchase');
+ assert.equal(db.prepare('SELECT total_changes() n').get().n,before);
+ const noticeId=data.notifications[0].id;
+ assert.equal((await post(notices,{action:'read',id:noticeId})).status,200);
+ data=await(await notices.GET(new Request('http://localhost/api/notifications'))).json();
+ assert.equal(data.notifications.length,1);assert.equal(data.notifications[0].isRead,1);assert.equal(data.notifications[0].targetRecordId,id);
+ db.exec('DELETE FROM user_notifications');
+ globalThis.__releaseTest.denied.add('purchase:approve');
+ assert.equal((await(await notices.GET(new Request('http://localhost/api/notifications'))).json()).notifications.length,0);
+ globalThis.__releaseTest.denied.clear();
+ assert.equal((await post(notices,{action:'read-all'})).status,200);
+ assert.equal(db.prepare('SELECT is_read FROM user_notifications').get().is_read,1);
+ db.exec('DELETE FROM user_notifications');db.prepare("UPDATE purchase_requests SET status='approved' WHERE id=?").run(id);
+ assert.equal((await(await notices.GET(new Request('http://localhost/api/notifications'))).json()).notifications.length,0);
+});
+
 test('purchase creation replays one request and transaction history, and validates every attachment',async()=>{
  const {api,payload}=await purchaseFixture(),key=crypto.randomUUID();
  const results=await Promise.all([post(api,payload,key),post(api,payload,key)]);for(const response of results)assert.equal(response.status,201,await response.clone().text());

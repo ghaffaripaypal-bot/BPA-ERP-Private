@@ -113,10 +113,22 @@ async function pendingCleanroom(d1: D1Database, user: Awaited<ReturnType<typeof 
   return rows.results.map(row=>({id:`CR-ACTION:${row.id}:${user.id}`, title:"درخواست قطعات منتظر تحویل", detail:`${row.requestNo} · ${row.requestedByName}`, targetView:"cleanroom-requests",targetRecordId:row.id,isRead:0,readAt:"",createdAt:row.createdAt,requestKey:`cleanroom-request:${row.id}`}));
 }
 
+async function pendingPurchases(d1: D1Database, user: Awaited<ReturnType<typeof requireSessionUser>>) {
+  if (!await hasRolePermission(user,"purchase","view") || !await hasRolePermission(user,"purchase","approve")) return [];
+  const rows = await d1.prepare(`SELECT p.id, p.request_no as requestNo, p.subject, p.requested_by_name as requestedByName, p.created_at as createdAt
+    FROM purchase_requests p WHERE p.status='pending'
+    AND NOT EXISTS (SELECT 1 FROM user_notifications n WHERE n.user_id=? AND n.dedupe_key='purchase-approve-'||p.id||'-'||?)
+    ORDER BY p.created_at DESC, p.id DESC LIMIT 100`).bind(user.id,user.id)
+    .all<{id:string;requestNo:string;subject:string;requestedByName:string;createdAt:string}>();
+  return rows.results.map(row=>({id:`PURCHASE-ACTION:${row.id}:${user.id}`,title:"تأیید درخواست خرید",
+    detail:`${row.requestNo} · ${row.subject} · ${row.requestedByName}`,targetView:"purchase",targetRecordId:row.id,
+    isRead:0,readAt:"",createdAt:row.createdAt,requestKey:`purchase-approve-${row.id}-${user.id}`}));
+}
+
 async function notificationList(d1: D1Database, user: Awaited<ReturnType<typeof requireSessionUser>>) {
   const stored = await d1.prepare(`SELECT id, dedupe_key as dedupeKey, title, detail, target_view as targetView, is_read as isRead,
     read_at as readAt, created_at as createdAt FROM user_notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 100`).bind(user.id).all<Record<string,unknown>>();
-  const pending = await pendingCleanroom(d1,user);
+  const pending = [...await pendingCleanroom(d1,user), ...await pendingPurchases(d1,user)];
   const saved = await Promise.all(stored.results.map(async row => ({
     ...row,
     targetRecordType: row.targetView === "transfer" && qualityReleaseIdFromNotificationKey(row.dedupeKey,user.id) ? "quality-release" : "",
@@ -151,11 +163,16 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const d1 = await ensureSchema();
-    if (payload.action === "read-all" || (payload.action === "read" && String(payload.id || "").startsWith("CR-ACTION:"))) {
+    if (payload.action === "read-all" || (payload.action === "read" && /^(CR|PURCHASE)-ACTION:/.test(String(payload.id || "")))) {
       const pending = await pendingCleanroom(d1,user);
       for (const row of pending.filter(row=>payload.action === "read-all" || row.id===payload.id)) {
         await d1.prepare(`INSERT OR IGNORE INTO user_notifications (id,dedupe_key,user_id,title,detail,target_view,is_read,read_at)
           VALUES (?,?,?,?,?,'cleanroom-requests',1,CURRENT_TIMESTAMP)`).bind(row.id,row.id,user.id,row.title,row.detail).run();
+      }
+      const purchases = await pendingPurchases(d1,user);
+      for (const row of purchases.filter(row=>payload.action === "read-all" || row.id===payload.id)) {
+        await d1.prepare(`INSERT OR IGNORE INTO user_notifications (id,dedupe_key,user_id,title,detail,target_view,is_read,read_at)
+          VALUES (?,?,?,?,?,'purchase',1,CURRENT_TIMESTAMP)`).bind(row.id,row.requestKey,user.id,row.title,row.detail).run();
       }
     }
     if (payload.action === "read-all") await d1.prepare("UPDATE user_notifications SET is_read = 1, read_at = CURRENT_TIMESTAMP WHERE user_id = ? AND is_read = 0").bind(user.id).run();
