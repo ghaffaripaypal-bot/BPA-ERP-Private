@@ -405,7 +405,7 @@ test("adds durable personal chat, groups, channels, and controlled backup restor
   assert.match(chatUi, /chat-direct-results/); assert.match(chatUi, /نام یا سمت همکار/);
   assert.doesNotMatch(chatUi, /انتخاب همکار<select/); assert.match(chat, /schemaReady/);
   assert.match(chat, /create-direct/); assert.match(chat, /create-space/); assert.match(chat, /edit-message/); assert.match(chat, /delete-message/);
-  assert.match(chat, /conversation_members/); assert.match(chat, /target_view.*chat/);
+  assert.match(chat, /conversation_members/); assert.match(chat, /target_view[\s\S]*?chat/);
   assert.match(backups, /bpa-backup-v1/); assert.match(backups, /بازیابی BPA/); assert.match(backupEngine, /protectedTables/);
   assert.match(backupEngine, /backups\/daily\//); assert.match(backupEngine, /retainLatestDailyBackups/); assert.match(backupEngine, /slice\(Math\.max\(1, keep\)\)/); assert.match(backupEngine, /d1\.batch/);
   assert.match(page, /در حال به‌روزرسانی/); assert.match(page, /refresh=\$\{Date\.now\(\)\}/);
@@ -818,10 +818,11 @@ test("keeps the notification center available during a fresh local schema startu
   assert.match(notificationsGet, /await notificationList\(d1,user\)/);
   assert.match(notifications, /FROM user_notifications WHERE user_id = \?/);
   assert.doesNotMatch(notificationsGet, /syncActionableNotifications|ensureSchema|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|\.run\(|\.batch\(/);
-  assert.match(notifications, /sqlite_master WHERE type = 'table'/);
-  assert.match(notifications, /hasPurchases/);
-  assert.match(notifications, /hasTransfers/);
-  assert.match(notifications, /return Response\.json\(\{ notifications: await notificationList\(d1,user\) \}\)/);
+  const assignments=await readFile(new URL('../app/lib/assigned-notifications.mjs',import.meta.url),'utf8');
+  assert.match(assignments,/sqlite_master WHERE type='table'/);
+  assert.match(assignments,/tables.has\('warehouse_transfers'\)/);
+  assert.doesNotMatch(assignments,/\.run\(|\.batch\(/);
+  assert.match(notifications, /return Response\.json\(\{ notifications: await notificationList\(d1,user\) \}/);
 });
 
 test("lets several users hold and manage independent access to one warehouse", async () => {

@@ -15,6 +15,7 @@ import {qcSection, qcSections} from './lib/qc-workspace.mjs';
 import {injectionStatusLabels,normalizedAccountName} from './lib/injection-workflow-policy.mjs';
 import {ProductionProgressReport} from './sections/ProductionProgressReport';
 import {NotificationCenter} from "./components/NotificationCenter";
+import {AppearanceProvider,AppearanceSettings} from './components/Appearance';
 import {PurchaseAttachment} from "./components/PurchaseAttachment";
 import { operationFetch } from "./lib/operation-request.mjs";
 import { OperationRecovery } from "./components/OperationRecovery";
@@ -77,7 +78,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.89"
+const APP_VERSION = "0.21.90"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -1468,6 +1469,8 @@ type MonthlyClosingHistory = {
   createdAt: string;
 };
 type UserNotification = {
+  dedupeKey?: string;
+  requestKey?: string;
   id: string;
   title: string;
   detail: string;
@@ -18585,6 +18588,7 @@ function ProfileView({
           />
         </label>
       </article>
+      <AppearanceSettings />
       <div className="profile-layout">
         <form className="panel profile-form" onSubmit={saveProfile}>
           <div className="panel-head">
@@ -27552,6 +27556,7 @@ export default function Home() {
   const [reportSection, setReportSection] =
     useState<ManagementReportTab>("production");
   const [chatSection, setChatSection] = useState<ChatMode>("direct");
+  const [chatNotificationFocus,setChatNotificationFocus]=useState({id:'',token:0});
   const [currentUser, setCurrentUser] = useState<FactoryUser | null>(null);
   const [users, setUsers] = useState<FactoryUser[]>([]);
   const [productionExecutors, setProductionExecutors] = useState<FactoryUser[]>(
@@ -27744,6 +27749,12 @@ export default function Home() {
   const [userNotifications, setUserNotifications] = useState<
     UserNotification[]
   >([]);
+  const [newNotification,setNewNotification]=useState<UserNotification|null>(null);
+  const notificationSeen=useRef<Set<string>|null>(null);
+  const notificationUser=useRef('');
+  notificationUser.current=currentUser?.id||'';
+  useEffect(()=>{notificationSeen.current=null;setUserNotifications([]);setNewNotification(null);},[currentUser?.id]);
+  useEffect(()=>{if(!newNotification)return;const timer=window.setTimeout(()=>setNewNotification(null),8000);return()=>window.clearTimeout(timer);},[newNotification]);
   const [injectionWeeklyPlans, setInjectionWeeklyPlans] = useState<
     InjectionWeeklyPlan[]
   >([]);
@@ -28149,12 +28160,27 @@ export default function Home() {
   }, []);
 
   const refreshNotifications = useCallback(async () => {
+    const owner=notificationUser.current;if(!owner)return;
+    try {
     const response = await fetch("/api/notifications", { cache: "no-store" });
     const data = (await response.json()) as {
       notifications?: UserNotification[];
     };
-    if (response.ok) setUserNotifications(data.notifications ?? []);
+    if (response.ok&&notificationUser.current===owner) {
+      const notices=data.notifications??[];
+      const incoming=notificationSeen.current?notices.find(notice=>!notice.isRead&&!notificationSeen.current!.has(notice.id)):null;
+      if(incoming)setNewNotification(incoming);
+      notificationSeen.current=new Set(notices.map(notice=>notice.id));
+      setUserNotifications(notices);
+    }
+    }catch{/* retain the last successful inbox while offline */}
   }, []);
+  useEffect(()=>{
+    if(!loggedIn||!currentUser||currentUser.mustChangePin)return;
+    const refresh=()=>{if(document.visibilityState==='visible')void refreshNotifications();};
+    const timer=window.setInterval(refresh,10000);window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh);
+    return()=>{window.clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};
+  },[loggedIn,currentUser?.id,currentUser?.mustChangePin,refreshNotifications]);
 
   const refreshInjectionWeeklyPlans = useCallback(async () => {
     const generation = ++injectionRefreshGeneration.current;
@@ -28285,7 +28311,6 @@ export default function Home() {
     if (!loggedIn || !currentUser || currentUser.mustChangePin) return;
     const refreshVisibleData = () => {
       if (document.visibilityState !== "visible") return;
-      void refreshNotifications();
       if (
         [
           "dashboard",
@@ -28581,6 +28606,10 @@ export default function Home() {
   const markNotification = async (notification: UserNotification) => {
     if (notification.targetView === "purchase" && view === "purchase" && hasUnsavedFormChanges && !(await confirmDiscardUnsavedChanges())) return;
     if (!(await navigateTo(notification.targetView, false))) return;
+    setNewNotification(null);
+    if(notification.targetView==='chat'&&notification.targetRecordId)setChatNotificationFocus(current=>({id:notification.targetRecordId!,token:current.token+1}));
+    if(notification.targetView==='injection-plan')setInjectionSection('schedule');
+    if(notification.targetView==='warehouse'&&String(notification.dedupeKey||notification.requestKey||'').includes('injection-material:'))setWarehouseSection('injection');
     if (notification.targetView === "purchase") {
       const requestId = notification.targetRecordId?.trim() || "";
       setPurchaseSection("requests");
@@ -28688,6 +28717,8 @@ export default function Home() {
           currentUser={currentUser}
           users={users}
           initialMode={chatSection}
+          initialConversationId={chatNotificationFocus.id}
+          focusToken={chatNotificationFocus.token}
         />
       </Suspense>
     ),
@@ -29113,7 +29144,7 @@ export default function Home() {
     ),
   }[activeView];
   return (
-    <main
+    <AppearanceProvider key={currentUser.id} userId={currentUser.id}><main
       className={`app-shell ${sidebarCollapsed ? "sidebar-is-collapsed" : ""}`}
       dir="rtl"
     >
@@ -29294,6 +29325,7 @@ export default function Home() {
           <PageContext item={activeNavItem} notice={accessNotice} onNavigate={(view) => { void navigateTo(view, true); }} />
           {content}
         </div>
+        {newNotification&&<aside className="in-app-notification" aria-live="polite"><button type="button" onClick={()=>void markNotification(newNotification)}><b>{newNotification.title}</b><span>{newNotification.detail}</span><small>بازکردن مورد مرتبط</small></button><button type="button" aria-label="بستن اعلان تازه" onClick={()=>setNewNotification(null)}>×</button></aside>}
       </div>
       <nav className="mobile-nav" aria-label="دسترسی سریع موبایل">
         {(!isManager && canUseForms
@@ -29321,6 +29353,6 @@ export default function Home() {
           ))}
         </nav>
         {unsavedChangesDialog}
-      </main>
+      </main></AppearanceProvider>
   );
 }

@@ -193,12 +193,11 @@ export async function POST(request: Request) {
           (id, conversation_id, sender_user_id, sender_name, body, attachment_name, attachment_type, attachment_data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
           .bind(messageId, conversationId, user.id, user.displayName, body, attachmentName, attachmentType, storedAttachment),
         d1.prepare("UPDATE conversations SET updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(conversationId),
+        d1.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view)
+          SELECT 'NTF-'||?||'-'||m.user_id,'chat-room:'||?||':'||?||':'||m.user_id,m.user_id,?,?,'chat'
+          FROM conversation_members m JOIN factory_users u ON u.id=m.user_id AND u.is_active=1
+          WHERE m.conversation_id=? AND m.user_id<>?`).bind(messageId,conversationId,messageId,`پیام جدید از ${user.displayName}`,member.title||'گفت‌وگوی شخصی',conversationId,user.id),
       ]);
-      const recipients = await d1.prepare("SELECT user_id as userId FROM conversation_members WHERE conversation_id = ? AND user_id <> ?")
-        .bind(conversationId, user.id).all<{ userId: string }>();
-      if (recipients.results.length) await d1.batch(recipients.results.map(({ userId }) => d1.prepare(`INSERT OR IGNORE INTO user_notifications
-        (id, dedupe_key, user_id, title, detail, target_view) VALUES (?, ?, ?, ?, ?, 'chat')`)
-        .bind(`NOTIF-${crypto.randomUUID()}`, `chat:${messageId}:${userId}`, userId, `پیام جدید از ${user.displayName}`, member.title || "گفت‌وگوی شخصی")));
     } else if (action === "edit-message" || action === "delete-message") {
       const messageId = String(payload.messageId || "");
       const message = await d1.prepare("SELECT sender_user_id as senderUserId, body FROM conversation_messages WHERE id = ? AND conversation_id = ?")

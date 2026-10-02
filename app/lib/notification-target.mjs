@@ -38,3 +38,14 @@ export function qualityReleaseIdFromNotificationKey(dedupeKey, userId) {
   const prefix = releasePrefixes.find(candidate => key.startsWith(candidate));
   return prefix ? key.slice(prefix.length, -suffix.length) : "";
 }
+
+export function assignmentRecordIdFromNotificationKey(dedupeKey,userId) {
+  const key=String(dedupeKey||''),suffix=`:${String(userId||'')}`;
+  if(!userId||!key.endsWith(suffix))return '';
+  if(key.startsWith('production-order:'))return key.slice('production-order:'.length,-suffix.length);
+  if(key.startsWith('ncr-assigned:'))return key.slice('ncr-assigned:'.length,-suffix.length);
+  if(key.startsWith('chat-room:'))return key.split(':')[1]||'';
+  if(key.startsWith('injection-material:'))return key.split(':')[2]||'';
+  if(key.startsWith('injection:'))return key.split(':')[2]||'';
+  return '';
+}

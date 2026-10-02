@@ -1,0 +1,26 @@
+{
+  "desktop": {
+    "overflow": false,
+    "textarea": "rgb(29, 32, 32)",
+    "theme": "dark"
+  },
+  "mobile": {
+    "width": 390,
+    "overflow": false,
+    "roomTop": 62,
+    "composeBottom": 844,
+    "theme": "dark"
+  },
+  "background": {
+    "imageLoaded": true,
+    "removed": true
+  },
+  "api": {
+    "unitTests": 308,
+    "crossAccountImageDenied": true,
+    "removedImageDenied": true,
+    "notificationGetReadOnly": true,
+    "chatNotificationsAtomic": true
+  },
+  "liveAuthenticated": "pending"
+}

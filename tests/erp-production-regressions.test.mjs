@@ -85,6 +85,7 @@ const post = (handler, payload) => handler.POST(new Request("http://test.invalid
 test('injection approval is account-scoped, ordered, audited and hidden from executors until approved',async()=>{
   await setup();const savedUser={...user};
   try {
+    database.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-vahedi','test-vahedi','واحدی','انبار کلین‌روم'),('usr-yazdan','test-yazdan','یزدان','سرپرست تولید')");
     database.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('AREF','test-aref','محمد عارف نیا','اپراتور تزریق'),('OTHER','test-other','امیرمهدی عارف نیا','اپراتور تزریق')");
     const api=await route('injection-weekly-plans');
     const input={weekLabel:'1405/06/20',productName:'Test part',partName:'Test part',machineCode:'M',moldCode:'D',startDate:'1405/06/20',endDate:'1405/06/21',targetCount:100};
@@ -93,6 +94,7 @@ test('injection approval is account-scoped, ordered, audited and hidden from exe
     const created=await post(api,input);assert.equal(created.status,201,await created.clone().text());
     const id=(await created.json()).plans[0].id;
     assert.equal(database.prepare('SELECT status FROM injection_weekly_plans').get().status,'pending_approval');
+    assert.equal(database.prepare("SELECT user_id FROM user_notifications WHERE dedupe_key LIKE 'injection:submit:%'").get().user_id,'usr-yazdan');
     Object.assign(user,{id:'AREF',displayName:'محمد عارف نیا',roleTitle:'اپراتور تزریق'});
     assert.equal((await(await api.GET(new Request('http://test.invalid'))).json()).plans.length,0);
     assert.equal((await post(api,{id,action:'start'})).status,409);
@@ -100,6 +102,7 @@ test('injection approval is account-scoped, ordered, audited and hidden from exe
     Object.assign(user,{id:'usr-yazdan',displayName:'یزدان',roleTitle:'سرپرست تولید'});
     assert.equal((await(await api.GET(new Request('http://test.invalid'))).json()).plans.length,1);
     assert.equal((await post(api,{id,action:'approve'})).status,200);
+    assert.deepEqual(database.prepare("SELECT user_id FROM user_notifications WHERE dedupe_key LIKE 'injection:approve:%' ORDER BY user_id").all().map(r=>r.user_id),['AREF','usr-vahedi']);
     assert.equal((await post(api,{id,action:'approve'})).status,409);
     Object.assign(user,{id:'usr-vahedi'});
     assert.equal((await post(api,{...input,id,action:'update',editComment:'test'})).status,409);
@@ -935,7 +938,7 @@ test("cleanroom action notifications recover pending work read-only and retain r
     database.exec('DELETE FROM user_notifications');
     const handler=await route('notifications');
     executedSql=[];
-    const first=await (await handler.GET(new Request('http://test.invalid'))).json();
+    const firstResponse=await handler.GET(new Request('http://test.invalid'));assert.equal(firstResponse.status,200,await firstResponse.clone().text());const first=await firstResponse.json();
     assert.equal(first.notifications.length,1);assert.equal(first.notifications[0].targetView,'cleanroom-requests');
     assert.deepEqual(executedSql,[]);
     assert.equal(database.prepare('SELECT COUNT(*) n FROM user_notifications').get().n,0);

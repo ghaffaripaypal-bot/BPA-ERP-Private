@@ -1,0 +1,14 @@
+{
+  "date": "2026-10-02",
+  "layout": "approved",
+  "palette": "soft orange + light gray",
+  "mobile": {
+    "background": "rgb(243, 243, 241)",
+    "mine": "rgb(255, 232, 214)",
+    "overflow": false,
+    "sendHeight": 44,
+    "text": "rgb(80, 55, 34)",
+    "width": 390
+  },
+  "published": false
+}

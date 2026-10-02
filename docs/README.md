@@ -1,5 +1,7 @@
 # راهنمای پروژه BPA ERP
 
+- پروژهٔ بازطراحی مینیمال، شروع از گفت‌وگو: [نقشه و چک‌لیست](plans/minimal-redesign/README.md) و [پیش‌نمایش تصویری](plans/minimal-redesign/index.html). چیدمان چت تأیید شد؛ بستهٔ ۰.۲۱.۹۰ چت، ظاهر شخصی و اعلان را دارد. [شرح نسخه](releases/0.21.90/chat-appearance-notifications.md).
+
 - بستهٔ ۰.۲۱.۸۳: [تفکیک مراحل حین تولید و دو مسیر ردیابی](releases/0.21.83/qc-stage-and-trace-entry.md). دامنهٔ درخواست جدید برای [طراحی و ویرایش همهٔ فرم‌های ERP، شامل قواعد و محاسبات](plans/erp-form-designer.md)، جداگانه ثبت شده و هنوز اجرا نشده است.
 - وضعیت اجرای جاری: [project-state.md](project-state.md)
 - مرجع ادامه کار و وضعیت تمام شناسه‌ها: [نقشه تعاملی](plans/release-02000/execution.html)، [داده وضعیت](plans/release-02000/execution.json) و [فلوچارت و مایندمپ متنی](plans/release-02000/execution.md)

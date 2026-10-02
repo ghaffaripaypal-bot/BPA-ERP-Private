@@ -1,0 +1,100 @@
+{
+  "date": "2026-10-02",
+  "environment": "local mocked APIs only",
+  "checks": [
+    {
+      "name": "mobile layout",
+      "result": {
+        "composerBottom": 844.0000152587891,
+        "listHidden": true,
+        "overflow": false,
+        "sendColumn": "auto"
+      }
+    },
+    {
+      "name": "draft restored A",
+      "value": "پیش‌نویس برای همکار تولید"
+    },
+    {
+      "name": "local send",
+      "sent": true,
+      "draft": ""
+    },
+    {
+      "name": "edit dialog",
+      "focused": true
+    },
+    {
+      "name": "message search",
+      "count": 1
+    },
+    {
+      "name": "group room",
+      "composer": true
+    },
+    {
+      "name": "read-only channel",
+      "noComposer": true
+    },
+    {
+      "name": "contact search",
+      "options": 1
+    },
+    {
+      "name": "create direct opens room",
+      "room": true
+    },
+    {
+      "name": "final mobile layout",
+      "result": {
+        "composerHeight": 68.80000305175781,
+        "font": "BPA-Vazir, sans-serif",
+        "listHidden": true,
+        "overflow": false,
+        "sendHeight": 44
+      }
+    },
+    {
+      "name": "desktop two columns",
+      "result": {
+        "backHidden": true,
+        "columns": "320px 887.2px",
+        "overflow": false,
+        "width": 1280
+      }
+    },
+    {
+      "name": "isolated draft B confirmed",
+      "value": ""
+    },
+    {
+      "name": "desktop draft restored",
+      "value": "پیش‌نویس نمونهٔ الف"
+    },
+    {
+      "name": "desktop Enter send",
+      "sent": true
+    },
+    {
+      "name": "desktop group",
+      "messagesVisible": true,
+      "composerVisible": true
+    },
+    {
+      "name": "desktop read-only channel",
+      "noComposer": true
+    },
+    {
+      "name": "history pagination stabilized",
+      "pages": [
+        50,
+        100,
+        125
+      ]
+    },
+    {
+      "name": "history after 5-second polling",
+      "count": 125
+    }
+  ]
+}

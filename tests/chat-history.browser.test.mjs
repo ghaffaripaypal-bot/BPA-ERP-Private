@@ -78,8 +78,8 @@ test("chat reveals older messages without losing them on polls or room changes",
   for (const width of [1200, 390]) {
     await client.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
     if (width === 390) await evaluate(client, `location.reload()`);
-    await eventually(() => evaluate(client, `document.querySelectorAll('.chat-list button').length === 2`), "conversation list");
-    await evaluate(client, `document.querySelector('.chat-list button').click()`);
+    await eventually(() => evaluate(client, `document.querySelectorAll('.chat-conversations > button').length === 2`), "conversation list");
+    await evaluate(client, `document.querySelector('.chat-conversations > button').click()`);
     await eventually(() => evaluate(client, `document.querySelectorAll('.chat-bubble').length === 50`), "first message page");
     assert.equal(await evaluate(client, `document.querySelector('.chat-history-more button')?.textContent.includes('قدیمی‌تر')`), true);
     await evaluate(client, `document.querySelector('.chat-messages').scrollTop = 0; document.querySelector('.chat-history-more button').click()`);
@@ -97,6 +97,7 @@ test("chat reveals older messages without losing them on polls or room changes",
     await evaluate(client, `document.querySelector('.chat-compose .primary').click()`);
     await eventually(() => evaluate(client, `document.querySelectorAll('.chat-bubble').length === 126`), "new message without lost history");
     assert.equal(await evaluate(client, `document.querySelector('.chat-messages')?.textContent.includes('پیام 1 الف')`), true);
+    await evaluate(client, `document.querySelector('.chat-bubble.mine .chat-actions-menu').open=true`);
     const messageActions = await evaluate(client, `([...document.querySelectorAll('.chat-bubble.mine .chat-message-actions button')].map(button=>({height:button.getBoundingClientRect().height,fontSize:parseFloat(getComputedStyle(button).fontSize)})))`);
     assert.equal(messageActions.length, 2);
     assert.equal(messageActions.every(action => action.height >= 44 && action.fontSize >= 13), true, JSON.stringify(messageActions));
@@ -116,7 +117,7 @@ test("chat reveals older messages without losing them on polls or room changes",
     await eventually(() => evaluate(client, `document.querySelector('[role="dialog"]') === null`), "chat dialog close");
     assert.equal(await evaluate(client, `document.querySelector('.chat-layout').inert`), false, "chat background must resume after dialog close");
     assert.equal(await evaluate(client, `document.activeElement?.textContent === 'ویرایش'`), true, "chat dialog did not restore trigger focus");
-    await evaluate(client, `document.querySelectorAll('.chat-list button')[1].click()`);
+    await evaluate(client, `document.querySelectorAll('.chat-conversations > button')[1].click()`);
     await eventually(() => evaluate(client, `document.querySelectorAll('.chat-bubble').length === 1 && document.querySelector('.chat-messages')?.textContent.includes('پیام مخصوص ب')`), "other room");
     assert.equal(await evaluate(client, `document.querySelector('.chat-messages')?.textContent.includes('پیام 1 الف')`), false);
   }

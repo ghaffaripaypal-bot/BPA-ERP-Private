@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import "./release-theme.css";
+import "./appearance.css";
 
 export const metadata: Metadata = {
   title: "BPA ERP | سامانه یکپارچه کارخانه",

@@ -1,0 +1,3 @@
+export function injectionStageNotices(input:{action:string;id:string;partName:string;executorId?:string|null;creatorId?:string;eventId?:string}):Array<{userId:string;dedupeKey:string;title:string;detail:string;targetView:string}>;
+export function assignmentStatements(d1:D1Database,notices:ReturnType<typeof injectionStageNotices>):D1PreparedStatement[];
+export function pendingAssignments(d1:D1Database,user:{id:string;displayName:string},canView:(view:string,action?:string)=>Promise<boolean>,executorId:string|null,globalWarehouse?:boolean):Promise<Array<{id:string;dedupeKey:string;title:string;detail:string;targetView:string;targetRecordId:string;isRead:number;readAt:string;createdAt:string;requestKey:string}>>;
