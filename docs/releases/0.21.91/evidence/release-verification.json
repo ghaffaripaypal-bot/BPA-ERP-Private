@@ -1,0 +1,22 @@
+{
+  "version": "0.21.91",
+  "codeCommit": "163bf11",
+  "workerVersion": "c1facbba-d1d9-4bb1-9e03-6c889d378a26",
+  "verification": {
+    "typecheck": "passed",
+    "unitTests": 317,
+    "unitFailures": 0,
+    "build": "passed",
+    "wranglerDryRun": "passed",
+    "roleViewports": 14,
+    "liveSourceSelects": 18,
+    "publicSmoke": "passed",
+    "anonymousWorkbench": [
+      401,
+      401
+    ]
+  },
+  "authenticatedLiveAcceptance": "pending login",
+  "databaseMigration": "none",
+  "operationalTestWrites": 0
+}
