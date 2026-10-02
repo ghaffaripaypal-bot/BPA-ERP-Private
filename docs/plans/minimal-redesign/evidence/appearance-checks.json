@@ -22,5 +22,15 @@
     "notificationGetReadOnly": true,
     "chatNotificationsAtomic": true
   },
-  "liveAuthenticated": "pending"
+  "liveAuthenticated": "pending",
+  "deployment": {
+    "version": "0.21.90",
+    "codeCommit": "54eb359",
+    "workerVersion": "bcf4fafc-cb07-4394-ad65-e5dd7253eb2a",
+    "publicSmoke": [
+      "https://kavkanabadi.site",
+      "https://bpa-erp.ghaffaripaypal.workers.dev"
+    ],
+    "publicSmokePassed": true
+  }
 }
