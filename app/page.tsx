@@ -17,6 +17,7 @@ import {formFingerprint,markFormSaved,requestFormContextChange,changeFormSelect,
 import {installAppHistory,pushAppLocation,replaceAppLocation} from "./lib/app-history.mjs";
 import {purchaseItemsReview,purchaseQuantity,purchaseProgress} from "./lib/purchase-form.mjs";
 import {PurchaseProgress} from "./components/PurchaseProgress";
+import {warehouseQuantity,warehouseFormReview,clearDeliveredDraft} from "./lib/warehouse-form.mjs";
 import {qcSection, qcSections} from './lib/qc-workspace.mjs';
 import {injectionStatusLabels,normalizedAccountName} from './lib/injection-workflow-policy.mjs';
 import {ProductionProgressReport} from './sections/ProductionProgressReport';
@@ -30,7 +31,7 @@ import { OperationRecovery } from "./components/OperationRecovery";
 import { isStaplerPilotProduct } from "./lib/stapler-output.mjs";
 import { productionPeriod, periodHasEnded, sameProductionMonth } from "./lib/production-period.mjs";
 import { containDialogFocus } from "./lib/dialog-focus.mjs";
-import { cleanroomMatches, validDelivery } from "./lib/cleanroom-matching.mjs";
+import { cleanroomMatches, validDelivery, deliveryReview } from "./lib/cleanroom-matching.mjs";
 import { PersonnelPicker } from "./sections/PersonnelPicker";
 import { helperMinutes, moduleLaborMinutes, moduleParticipants, laborSummary } from "./lib/module-labor.mjs";
 import { definitionRequest } from "./lib/qc-definition-request.mjs";
@@ -86,7 +87,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.94"
+const APP_VERSION = "0.21.95"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -6127,6 +6128,9 @@ export function CleanroomRequestsView({
     card.scrollIntoView({block:"center",behavior:"smooth"});
     card.querySelector("summary")?.focus({preventScroll:true});
   }, [focusRequestId,focusToken,focusedOnlyId,loading,visibleRequestCount,requests]);
+  const requestFormRef=useRef<HTMLFormElement>(null);
+  const deliveryForms=useRef<Record<string,HTMLFormElement|null>>({});
+  const operationBusy=useRef(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -6144,7 +6148,7 @@ export function CleanroomRequestsView({
   const cleanroomItems = cleanroomStock;
   const hasCompleteRequestRows =
     requestRows.length > 0 &&
-    requestRows.every((row) => row.inventoryItemId) &&
+    requestRows.every((row) => cleanroomStock.some(item=>item.id===row.inventoryItemId)) &&
     new Set(requestRows.map((row) => row.inventoryItemId)).size === requestRows.length;
   const updateRequestRow = (id: string, value: string) =>
     setRequestRows((rows) =>
@@ -6168,6 +6172,9 @@ export function CleanroomRequestsView({
 
   const createRequest = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if(operationBusy.current || !hasCompleteRequestRows)return;
+    operationBusy.current=true;
+    const formElement=event.currentTarget;
     setSaving(true);
     setError("");
     setMessage("");
@@ -6190,7 +6197,9 @@ export function CleanroomRequestsView({
       setMessage("درخواست قطعات کلین‌روم ثبت و برای مسئول انبار ارسال شد.");
       setRequestRows([{ id: "row-1", inventoryItemId: "" }]);
       setNextRowNumber(2);
-      await onChanged();
+      formElement.reset();markFormSaved(formElement);
+      const warning=await refreshCommittedRecord(onChanged);
+      if(warning)setMessage(previous=>`${previous} ${warning}`);
     } catch (requestError) {
       setError(
         requestError instanceof Error
@@ -6198,12 +6207,14 @@ export function CleanroomRequestsView({
           : "ثبت درخواست انجام نشد.",
       );
     } finally {
-      setSaving(false);
+      operationBusy.current=false;setSaving(false);
     }
   };
 
   const deliver = async (request: CleanroomMaterialRequest) => {
+    if(operationBusy.current)return;
     if (!validDelivery(request, cleanroomItems, deliveryDraft)) { setError("قلم موجودی و تعداد مثبت در محدوده موجودی را مشخص کنید."); return; }
+    operationBusy.current=true;
     setSaving(true);
     setError("");
     setMessage("");
@@ -6211,7 +6222,7 @@ export function CleanroomRequestsView({
       const fulfillments = request.lines.map((line) => ({
         lineId: line.id,
         inventoryItemId: deliveryDraft[line.id]?.inventoryItemId || cleanroomItems.find(item => cleanroomMatches(line,item))?.id || "",
-        quantity: deliveryDraft[line.id]?.quantity || "",
+        quantity: deliveryDraft[line.id]?.quantity?.trim() ? warehouseQuantity(deliveryDraft[line.id].quantity) : "",
       }));
       const response = await operationFetch("/api/cleanroom-material-requests", {
         method: "POST",
@@ -6227,8 +6238,11 @@ export function CleanroomRequestsView({
       const data = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(data.error || "ثبت تحویل انجام نشد.");
       setMessage("تحویل ثبت شد؛ از کلین‌روم کسر و به موجودی مونتاژ اضافه شد.");
-      setDeliveryDraft({});
-      await onChanged();
+      setDeliveryDraft(all=>clearDeliveredDraft(all,request.lines) as typeof all);
+      markFormSaved(deliveryForms.current[request.id]);
+      setTimeout(()=>markFormSaved(deliveryForms.current[request.id]),0);
+      const warning=await refreshCommittedRecord(onChanged);
+      if(warning)setMessage(previous=>`${previous} ${warning}`);
     } catch (deliveryError) {
       setError(
         deliveryError instanceof Error
@@ -6236,14 +6250,15 @@ export function CleanroomRequestsView({
           : "ثبت تحویل انجام نشد.",
       );
     } finally {
-      setSaving(false);
+      operationBusy.current=false;setSaving(false);
     }
   };
 
+  const hasDeliveryDraft=(request:CleanroomMaterialRequest)=>request.lines.some(line=>Boolean(deliveryDraft[line.id]?.quantity?.trim()));
   const requestNeedle = normalizeSelectSearch(requestSearch);
-  const filteredRequests = requests.filter(request => focusedOnlyId ? request.id === focusedOnlyId :
+  const filteredRequests = requests.filter(request => hasDeliveryDraft(request) || (focusedOnlyId ? request.id === focusedOnlyId :
     (requestStatus === "all" || (["requested","partially_delivered"].includes(request.status) ? requestStatus === "open" : requestStatus === "closed")) &&
-    (!requestNeedle || normalizeSelectSearch(`${request.requestNo} ${request.requestedByName} ${request.productName} ${request.lines.map(row=>row.itemName).join(" ")}`).includes(requestNeedle)));
+    (!requestNeedle || normalizeSelectSearch(`${request.requestNo} ${request.requestedByName} ${request.productName} ${request.lines.map(row=>row.itemName).join(" ")}`).includes(requestNeedle))));
   const historyNeedle = normalizeSelectSearch(historySearch);
   const filteredHistory = history.filter(entry => !historyNeedle || normalizeSelectSearch(
     `${entry.createdAt} ${requests.find(request => request.id === entry.requestId)?.requestNo || ""} ${entry.action} ${entry.detail} ${entry.createdByName}`,
@@ -6258,7 +6273,7 @@ export function CleanroomRequestsView({
     <section className="cleanroom-requests-view">
       <div className="welcome-row compact">
         <div>
-          <p className="eyebrow">اتصال BOM، دستور تولید و موجودی</p>
+          <p className="eyebrow">درخواست قطعه و تحویل به مونتاژ</p>
           <h1>درخواست قطعات از انبار کلین‌روم</h1>
           <p className="muted">
             همهٔ اقلام موجود انبار کلین‌روم در فهرست دیده می‌شوند. درخواست‌کننده تعداد وارد نمی‌کند؛ مسئول انبار مقدار واقعی تحویل را ثبت می‌کند.
@@ -6273,13 +6288,19 @@ export function CleanroomRequestsView({
         </span>
       </div>
       <OperationRecovery endpoint="/api/cleanroom-material-requests" userId={currentUser.id} canCancel={canCreate} title="نتیجه درخواست قبلی کلین‌روم" onResolved={async(result)=>{
-        setError("");if(result.status==="committed"){setRequestRows([{id:"row-1",inventoryItemId:""}]);setNextRowNumber(2);}await onChanged();
+        setError("");if(result.status==="committed")setMessage("درخواست قبلی ثبت شده است؛ دوباره ثبت نکنید.");
+        const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
       }} />
       <OperationRecovery endpoint="/api/cleanroom-material-requests" userId={currentUser.id} action="deliver" canCancel={canDeliver} title="نتیجه تحویل قبلی کلین‌روم" onResolved={async(result)=>{
-        setError("");if(result.status==="committed")setDeliveryDraft({});await onChanged();
+        setError("");if(result.status==="committed"){
+          const request=requests.find(row=>row.id===result.documentId);
+          if(request){setDeliveryDraft(all=>clearDeliveredDraft(all,request.lines) as typeof all);markFormSaved(deliveryForms.current[request.id]);}
+          setMessage("تحویل قبلی ثبت شده است؛ دوباره ثبت نکنید.");
+        }const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
       }} />
       {canCreate && (
-        <form className="panel production-plan-form" onSubmit={createRequest}>
+        <form ref={requestFormRef} className="panel production-plan-form" onSubmit={createRequest}>
+          <fieldset className="warehouse-field-lock" disabled={saving}>
           <div className="panel-head">
             <div>
               <h3>درخواست جدید مونتاژ</h3>
@@ -6355,10 +6376,11 @@ export function CleanroomRequestsView({
               {saving ? "در حال ثبت…" : "ارسال درخواست به کلین‌روم"}
             </button>
           </div>
+          </fieldset>
         </form>
       )}
-      {error && <div className="form-error">{error}</div>}
-      {message && <div className="profile-success">{message}</div>}
+      {error && <div role="alert" className="form-error">{error}</div>}
+      {message && <div role="status" className="profile-success">{message}</div>}
       {printRequest && <section className="panel cleanroom-request-print" dir="rtl">
         <div className="no-print form-actions"><button type="button" onClick={() => window.print()}>چاپ این درخواست</button><button type="button" onClick={() => setPrintRequest(null)}>بستن پیش‌نمایش</button></div>
         <h2>درخواست قطعات از انبار کلین‌روم</h2>
@@ -6379,8 +6401,9 @@ export function CleanroomRequestsView({
       </div>
       {focusRequestId && !loading && !loadError && !requests.some(row=>row.id===focusRequestId) && <p className="panel notice" role="status">درخواست مرتبط در فهرست مجاز پیدا نشد؛ ممکن است حذف شده یا دسترسی آن تغییر کرده باشد.</p>}
       {!filteredRequests.length && <p role="status" className="panel">{loading && !loadedAt ? "در حال دریافت درخواست‌های کلین‌روم…" : loadError ? "دریافت درخواست‌ها ناموفق بود؛ فهرست فعلی قابل اتکا نیست. از «تلاش دوباره» استفاده کنید." : "درخواستی با این وضعیت و جست‌وجو پیدا نشد."}</p>}
+      {requests.some(hasDeliveryDraft) && <p className="form-hint" role="status">درخواست‌های دارای مقدارِ تحویل ثبت‌نشده هنگام جست‌وجو و تغییر فیلتر هم دیده می‌شوند تا پیش‌نویس از دست نرود.</p>}
       <div className="request-board">
-        {filteredRequests.slice(0,visibleRequestCount).map((request) => (
+        {filteredRequests.filter((request,index)=>index<visibleRequestCount || hasDeliveryDraft(request)).map((request) => (
           <details className={`panel table-panel cleanroom-request-card${request.id===focusRequestId?" notification-target-row":""}`} key={request.id} id={`cleanroom-request-${request.id}`}>
             <summary className="panel-head" tabIndex={0}>
               <div>
@@ -6400,7 +6423,8 @@ export function CleanroomRequestsView({
               </span>
             </summary>
             <button type="button" className="secondary no-print" onClick={() => setPrintRequest(request)}>پیش‌نمایش چاپ درخواست</button>
-            <div className="responsive-table">
+            <form ref={node=>{deliveryForms.current[request.id]=node;}} onSubmit={event=>{event.preventDefault();void deliver(request);}} aria-label={`تحویل ${request.requestNo}`}>
+            <div className="responsive-table" data-review-target="delivery-start">
               <table>
                 <thead>
                   <tr>
@@ -6466,15 +6490,11 @@ export function CleanroomRequestsView({
                                 aria-label={`قلم تحویلی ${line.itemName}`}
                                 disabled={saving || !cleanroomItems.some(item=>cleanroomMatches(line,item))}
                                 value={draft.inventoryItemId}
-                                onChange={(event) =>
-                                  setDeliveryDraft((all) => ({
-                                    ...all,
-                                    [line.id]: {
-                                      ...draft,
-                                      inventoryItemId: event.target.value,
-                                    },
-                                  }))
-                                }
+                                data-searchable-select="true"
+                                onChange={event=>{
+                                  const field=event.currentTarget,next=field.value;field.value=draft.inventoryItemId;
+                                  void requestFormContextChange(field.form,()=>{setDeliveryDraft(all=>({...all,[line.id]:{inventoryItemId:next,quantity:""}}));},false);
+                                }}
                               >
                                 <option value="">انتخاب قلم واقعی</option>
                                 {cleanroomItems.filter(item => cleanroomMatches(line,item)).map((item) => (
@@ -6487,15 +6507,13 @@ export function CleanroomRequestsView({
                               </select>
                               {!cleanroomItems.some(item=>cleanroomMatches(line,item)) && <p className="cleanroom-stock-notice">موجودی قابل تحویل برای این قلم پیدا نشد. مسئول کاتالوگ باید تطبیق نام، کد و واحد کالا با موجودی کلین‌روم را بررسی کند.</p>}
                             </td>
-                            <td data-label="تعداد واقعی تحویل">
+                            <td data-label="تعداد واقعی تحویل" data-review-target={`delivery-${line.id}`}>
                               <input
                                 className="table-input"
-                                type="number"
-                                min="0"
-                                max={line.requestedQty > 0 ? remaining : cleanroomItems.find(item => item.id === draft.inventoryItemId)?.currentQty}
+                                type="text" inputMode="decimal"
+                                name={`quantity-${line.id}`}
                                 disabled={saving || !draft.inventoryItemId || (line.requestedQty === 0 && line.deliveredQty > 0)}
                                 aria-label={`تعداد واقعی تحویل ${line.itemName}`}
-                                step="0.001"
                                 value={draft.quantity}
                                 onChange={(event) =>
                                   setDeliveryDraft((all) => ({
@@ -6508,6 +6526,7 @@ export function CleanroomRequestsView({
                                 }
                                 placeholder="تعداد"
                               />
+                              <small className="table-subline">ماندهٔ این Lot: {formatNumber(cleanroomItems.find(item=>item.id===draft.inventoryItemId)?.currentQty || 0)} {line.unit}</small>
                             </td>
                           </>
                         )}
@@ -6518,21 +6537,24 @@ export function CleanroomRequestsView({
               </table>
             </div>
             {canDeliver && ["requested", "partially_delivered"].includes(request.status) && (
+              <>
+              <FormReview issues={deliveryReview(request,cleanroomItems,deliveryDraft)} formRef={{current:deliveryForms.current[request.id]||null}} busy={saving}/>
               <div className="form-actions">
                 <button
-                  type="button"
+                  type="submit"
                   className="primary"
                   disabled={saving || !validDelivery(request, cleanroomItems, deliveryDraft)}
-                  onClick={() => void deliver(request)}
                 >
-                  ثبت تحویل دستی
+                  {saving ? "در حال ثبت…" : "ثبت تحویل به مونتاژ"}
                 </button>
               </div>
+              </>
             )}
+            </form>
           </details>
         ))}
       </div>
-      <div className="warehouse-stock-pagination" role="status"><span>{formatNumber(Math.min(visibleRequestCount,filteredRequests.length))} از {formatNumber(filteredRequests.length)} درخواست</span>
+      <div className="warehouse-stock-pagination" role="status"><span>{formatNumber(filteredRequests.filter((request,index)=>index<visibleRequestCount || hasDeliveryDraft(request)).length)} از {formatNumber(filteredRequests.length)} درخواست</span>
         {visibleRequestCount<filteredRequests.length && <button type="button" className="secondary" onClick={()=>setVisibleRequestCount(count=>count+requestPageSize)}>نمایش {formatNumber(requestPageSize)} درخواست بعدی</button>}
       </div>
       <article className="panel table-panel">
@@ -11005,6 +11027,10 @@ export function WarehouseView({
   const [movementType, setMovementType] = useState<"in" | "out" | "return">(
     initialMovementType,
   );
+  const movementFormRef=useRef<HTMLFormElement>(null);
+  const movementBusy=useRef(false);
+  const [movementItemId,setMovementItemId]=useState("");
+  const [movementQuantity,setMovementQuantity]=useState("");
   const [selectedWarehouseId, setSelectedWarehouseId] = useState("");
   const [centralItemPickerOpen, setCentralItemPickerOpen] = useState(false);
   const [centralItemPickerQuery, setCentralItemPickerQuery] = useState("");
@@ -11576,8 +11602,15 @@ export function WarehouseView({
     setMessage("حداقل موجودی و سفارش پیشنهادی ذخیره شد.");
   };
 
+  const selectedMovementItem=stockForMovement.find(item=>item.id===movementItemId);
+  const movementIssues=warehouseFormReview({warehouses:recordWarehouses,sourceId:selectedWarehouseId,items:movementType==="out"?stockForMovement:activeCentralItems,itemId:movementType==="out"?movementItemId:selectedCentralItemId,quantity:movementQuantity,stock:movementType==="out"});
+  const clearMovement=()=>{setMovementItemId("");setMovementQuantity("");setSelectedCentralItemId("");setCentralItemPickerOpen(false);setCentralItemPickerQuery("");};
+  const changeMovementType=(value:"in"|"out"|"return")=>{if(value!==movementType)void requestFormContextChange(movementFormRef.current,()=>{clearMovement();setMovementType(value);});};
   const submitMovement = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if(movementBusy.current)return;
+    if(movementIssues.length){focusReviewTarget(movementFormRef.current,movementIssues[0].target);return;}
+    movementBusy.current=true;
     const formElement = event.currentTarget;
     setMovementError("");
     setMessage("");
@@ -11595,7 +11628,7 @@ export function WarehouseView({
           catalogItemId: form.get("catalogItemId"),
           itemName: form.get("itemName"),
           itemCategory: form.get("itemCategory"),
-          quantity: form.get("quantity"),
+          quantity: warehouseQuantity(movementQuantity),
           unit: form.get("unit"),
           supplier: movementType === "out" ? "" : form.get("supplier"),
           lotNumber: form.get("lotNumber"),
@@ -11613,20 +11646,17 @@ export function WarehouseView({
         movements?: InventoryMovement[];
       };
       if (!response.ok) throw new Error(data.error || "ثبت گردش انجام نشد.");
-      applyResponse(data);
-      formElement.reset();
-      setSelectedCentralItemId("");
-      setCentralItemPickerQuery("");
-      setCentralItemPickerOpen(false);
+      formElement.reset();clearMovement();markFormSaved(formElement);
       setMessage(
         `${movementLabel} با نام درخواست‌کننده، تحویل‌دهنده و انباردار ثبت شد.`,
       );
+      const warning=await refreshCommittedRecord(async()=>applyResponse(data));if(warning)setMessage(previous=>`${previous} ${warning}`);
     } catch (error) {
       setMovementError(
         error instanceof Error ? error.message : "ثبت گردش انجام نشد.",
       );
     } finally {
-      setSaving(false);
+      movementBusy.current=false;setSaving(false);
     }
   };
 
@@ -12683,9 +12713,11 @@ export function WarehouseView({
       )}
       {["in", "out", "return"].includes(activeSection) && permissions.canMove && (
         <form
+          ref={movementFormRef}
           className="panel warehouse-form warehouse-movement-form"
           onSubmit={submitMovement}
         >
+          <fieldset className="warehouse-field-lock" disabled={saving}>
           <datalist id="warehouse-people">
             {users.map((person) => (
               <option value={person.displayName} key={person.id} />
@@ -12703,21 +12735,21 @@ export function WarehouseView({
               <button
                 type="button"
                 className={movementType === "in" ? "active" : ""}
-                onClick={() => setMovementType("in")}
+                onClick={() => changeMovementType("in")}
               >
                 ورود
               </button>
               <button
                 type="button"
                 className={movementType === "out" ? "active" : ""}
-                onClick={() => setMovementType("out")}
+                onClick={() => changeMovementType("out")}
               >
                 خروج
               </button>
               <button
                 type="button"
                 className={movementType === "return" ? "active" : ""}
-                onClick={() => setMovementType("return")}
+                onClick={() => changeMovementType("return")}
               >
                 برگشت
               </button>
@@ -12727,11 +12759,12 @@ export function WarehouseView({
             <label>
               انبار
               <select
-                name="warehouseId"
+                name="warehouseId" data-form-context="true" data-review-target="source"
                 value={selectedWarehouseId}
                 required
-                onChange={(event) => setSelectedWarehouseId(event.target.value)}
+                onChange={event=>void changeFormSelect(event,selectedWarehouseId,value=>{clearMovement();setSelectedWarehouseId(value);})}
               >
+                <option value="">انتخاب انبار مجاز</option>
                 {recordWarehouses.map((warehouse) => (
                   <option key={warehouse.id} value={warehouse.id}>
                     {warehouse.name} · {warehouse.code}
@@ -12742,7 +12775,7 @@ export function WarehouseView({
             <label>
               {movementType === "out" ? "کالا / Lot موجود" : "کالای مرکزی"}
               {movementType === "out" ? (
-                <select name="itemId" required>
+                <select name="itemId" required data-review-target="item" data-form-context="true" data-searchable-select="true" value={movementItemId} onChange={event=>void changeFormSelect(event,movementItemId,value=>{setMovementItemId(value);setMovementQuantity("");})}>
                   <option value="">انتخاب کالا</option>
                   {stockForMovement.map((item) => (
                     <option key={item.id} value={item.id}>
@@ -12754,7 +12787,7 @@ export function WarehouseView({
                   ))}
                 </select>
               ) : (
-                <div className="central-item-picker">
+                <div className="central-item-picker" data-review-target="item">
                   <input
                     type="hidden"
                     name="catalogItemId"
@@ -12793,9 +12826,8 @@ export function WarehouseView({
                             aria-selected={item.id === selectedCentralItemId}
                             className={item.id === selectedCentralItemId ? "selected" : ""}
                             onClick={() => {
-                              setSelectedCentralItemId(item.id);
-                              setCentralItemPickerOpen(false);
-                              setCentralItemPickerQuery("");
+                              if(item.id===selectedCentralItemId){setCentralItemPickerOpen(false);return;}
+                              void requestFormContextChange(movementFormRef.current,()=>{clearMovement();setSelectedCentralItemId(item.id);});
                             }}
                           >
                             <b>{item.code} · {item.name}</b>
@@ -12812,9 +12844,8 @@ export function WarehouseView({
               مقدار
               <input
                 name="quantity"
-                type="number"
-                min="0.001"
-                step="0.001"
+                type="text" inputMode="decimal" data-review-target="quantity"
+                value={movementQuantity} onChange={event=>setMovementQuantity(event.target.value)}
                 required
               />
             </label>
@@ -12823,8 +12854,8 @@ export function WarehouseView({
               <input
                 value={
                   movementType === "out"
-                    ? "از موجودی خوانده می‌شود"
-                    : "از شناسنامه کالا خوانده می‌شود"
+                    ? selectedMovementItem?.unit || "ابتدا کالا را انتخاب کنید"
+                    : selectedCentralItem?.baseUnit || "ابتدا کالا را انتخاب کنید"
                 }
                 disabled
               />
@@ -12835,6 +12866,8 @@ export function WarehouseView({
               Lot
               <input
                 name="lotNumber"
+                {...(movementType==="out" ? {value:selectedMovementItem?.lotNumber || "—"} : {})}
+                key={movementType}
                 disabled={movementType === "out"}
                 placeholder={
                   movementType === "out"
@@ -12883,6 +12916,8 @@ export function WarehouseView({
               <textarea name="notes" placeholder="علت، مقصد یا توضیح تکمیلی" />
             </label>
           </div>
+          {movementType==="out" && selectedMovementItem && <p className="context-strip">ماندهٔ این کالا / Lot: {formatNumber(selectedMovementItem.currentQty)} {selectedMovementItem.unit}</p>}
+          <FormReview issues={movementIssues} formRef={movementFormRef} busy={saving}/>
           <p className="form-hint">
             تاریخ ثبت، همان تاریخ واقعی گردش ورود، خروج یا برگشت کالا است.
           </p>
@@ -12897,10 +12932,11 @@ export function WarehouseView({
             </b>
           </div>
           <div className="form-actions">
-            <button className="primary" type="submit" disabled={saving}>
+            <button className="primary" type="submit" disabled={saving || movementIssues.length>0}>
               {saving ? "در حال ثبت…" : `ثبت ${movementLabel}`}
             </button>
           </div>
+          </fieldset>
         </form>
       )}
       <datalist id="warehouse-catalog-options">
@@ -12913,7 +12949,7 @@ export function WarehouseView({
           ))}
       </datalist>
       {(movementError || message) && (
-        <div className={movementError ? "form-error" : "profile-success"}>
+        <div role={movementError ? "alert" : "status"} className={movementError ? "form-error" : "profile-success"}>
           {movementError || message}
         </div>
       )}
@@ -15534,6 +15570,11 @@ export function TransfersView({
   focusReleaseId?: string;
   releaseFocusToken?: number;
 }) {
+  const formRef=useRef<HTMLFormElement>(null);
+  const operationBusy=useRef(false);
+  const [message,setMessage]=useState("");
+  const [itemId,setItemId]=useState("");
+  const [quantity,setQuantity]=useState("");
   const [sourceWarehouseId, setSourceWarehouseId] = useState("");
   const [targetWarehouseId, setTargetWarehouseId] = useState("");
   const [error, setError] = useState("");
@@ -15600,8 +15641,14 @@ export function TransfersView({
   );
   const isQc = permissions.canQc;
   const recordWarehouses = activeWarehouses.filter(w => permissions.recordWarehouseIds.includes(w.id));
+  const selectedItem=sourceItems.find(item=>item.id===itemId);
+  const issues=warehouseFormReview({warehouses:recordWarehouses,targets:activeWarehouses,sourceId:sourceWarehouseId,targetId:targetWarehouseId,items:sourceItems,itemId,quantity,stock:true,transfer:true});
+  const clearForm=()=>{setItemId("");setQuantity("");};
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if(operationBusy.current)return;
+    if(issues.length){focusReviewTarget(formRef.current,issues[0].target);return;}
+    operationBusy.current=true;setMessage("");
     const formElement = event.currentTarget;
     setSaving(true);
     setError("");
@@ -15615,7 +15662,7 @@ export function TransfersView({
           sourceWarehouseId,
           targetWarehouseId,
           itemId: form.get("itemId"),
-          quantity: form.get("quantity"),
+          quantity: warehouseQuantity(quantity),
           movementDate: form.get("movementDate"),
           notes: form.get("notes"),
         }),
@@ -15623,19 +15670,21 @@ export function TransfersView({
       const data = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(data.error || "ثبت حواله انجام نشد.");
       formElement.reset();
-      setTargetWarehouseId("");
-      await onChanged();
+      clearForm();setTargetWarehouseId("");markFormSaved(formElement);
+      setMessage("حواله ثبت شد؛ ارسال مبدا و دریافت مقصد مراحل جداگانه‌اند.");
+      const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "ثبت حواله انجام نشد.");
     } finally {
-      setSaving(false);
+      operationBusy.current=false;setSaving(false);
     }
   };
   const act = async (
     transfer: WarehouseTransfer,
     action: "dispatch" | "receive" | "qc-approve" | "qc-reject",
   ) => {
-    setError("");setSaving(true);
+    if(operationBusy.current)return;operationBusy.current=true;
+    setError("");setMessage("");setSaving(true);
     try {
     const response = await operationFetch("/api/warehouse-transfers", {
       method: "POST",
@@ -15652,12 +15701,15 @@ export function TransfersView({
       setError(data.error || "عملیات حواله انجام نشد.");
       return;
     }
-    await onChanged();
+    setMessage(action==="dispatch"?"ارسال حواله ثبت شد؛ مرحلهٔ دریافت مقصد باقی است.":action==="receive"?"دریافت حواله و ورود مقصد ثبت شد.":"نتیجهٔ بررسی QC حواله ثبت شد.");
+    const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
     } catch(error) {setError(error instanceof Error?error.message:"عملیات حواله انجام نشد.");}
-    finally {setSaving(false);}
+    finally {operationBusy.current=false;setSaving(false);}
   };
   const receiveRelease = async (release: QualityRelease) => {
-    setError("");
+    if(operationBusy.current)return;operationBusy.current=true;
+    setError("");setMessage("");setSaving(true);
+    try {
     const response = await fetch("/api/quality-releases", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -15672,7 +15724,10 @@ export function TransfersView({
       setError(data.error || "ثبت ورود بچ انجام نشد.");
       return;
     }
-    await onChanged();
+    setMessage("دریافت بچ و ورود به انبار ثبت شد.");
+    const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
+    }catch(error){setError(error instanceof Error?error.message:"ثبت ورود بچ انجام نشد.");}
+    finally{operationBusy.current=false;setSaving(false);}
   };
   const statusLabel: Record<WarehouseTransfer["status"], string> = {
     requested: "در انتظار ارسال مبدا",
@@ -15700,6 +15755,7 @@ export function TransfersView({
         <span className="revision-chip">چرخه کنترل‌شده</span>
       </div>
       {error && <div role="alert" className="form-error">{error}</div>}
+      {message && <div role="status" className="profile-success">{message}</div>}
       {([
         ["create","نتیجه ایجاد حواله قبلی",recordWarehouses.length>0],
         ["dispatch","نتیجه ارسال قبلی حواله",permissions.recordWarehouseIds.length>0],
@@ -15707,9 +15763,11 @@ export function TransfersView({
         ["qc-approve","نتیجه تأیید قبلی QC حواله",permissions.canQc],
         ["qc-reject","نتیجه رد قبلی QC حواله",permissions.canQc],
       ] as const).map(([action,title,canCancel])=><OperationRecovery key={action} endpoint="/api/warehouse-transfers" userId={currentUser.id} action={action} title={title} canCancel={canCancel} onResolved={async(result)=>{
-        setError("");if(result.status==="committed"&&action==="create"){setSourceWarehouseId("");setTargetWarehouseId("");}await onChanged();
+        setError("");if(result.status==="committed")setMessage("عملیات قبلی حواله ثبت شده است؛ دوباره ثبت نکنید.");
+        const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
       }} />)}
-      {recordWarehouses.length > 0 && <form className="panel transfer-form" onSubmit={submit}>
+      {recordWarehouses.length > 0 && <form ref={formRef} className="panel transfer-form" onSubmit={submit}>
+        <fieldset className="warehouse-field-lock" disabled={saving}>
         <div className="panel-head">
           <div>
             <h3>ثبت حواله انتقال</h3>
@@ -15721,11 +15779,12 @@ export function TransfersView({
         </div>
         <div className="quick-routes">
           <b>مسیر آماده:</b>
-          {quickRoutes.map(([sourceCode, targetCode, label]) => (
+          {quickRoutes.filter(([source,target])=>recordWarehouses.some(w=>w.code===source)&&activeWarehouses.some(w=>w.code===target)).map(([sourceCode, targetCode, label]) => (
             <button
               type="button"
               key={label}
               onClick={() => {
+                void requestFormContextChange(formRef.current,()=>{clearForm();
                 setSourceWarehouseId(
                   activeWarehouses.find(
                     (warehouse) => warehouse.code === sourceCode,
@@ -15736,6 +15795,7 @@ export function TransfersView({
                     (warehouse) => warehouse.code === targetCode,
                   )?.id || "",
                 );
+                });
               }}
             >
               {label}
@@ -15745,13 +15805,9 @@ export function TransfersView({
         <div className="fields four">
           <label>
             انبار مبدا
-            <select
+            <select data-form-context="true" data-review-target="source"
               value={sourceWarehouseId}
-              onChange={(event) => {
-                setSourceWarehouseId(event.target.value);
-                if (event.target.value === targetWarehouseId)
-                  setTargetWarehouseId("");
-              }}
+              onChange={event=>void changeFormSelect(event,sourceWarehouseId,value=>{clearForm();setSourceWarehouseId(value);if(value===targetWarehouseId)setTargetWarehouseId("");})}
               required
             >
               <option value="">انتخاب مبدا</option>
@@ -15764,9 +15820,9 @@ export function TransfersView({
           </label>
           <label>
             انبار مقصد
-            <select
+            <select data-form-context="true" data-review-target="target"
               value={targetWarehouseId}
-              onChange={(event) => setTargetWarehouseId(event.target.value)}
+              onChange={event=>void changeFormSelect(event,targetWarehouseId,value=>{clearForm();setTargetWarehouseId(value);})}
               required
             >
               <option value="">انتخاب مقصد</option>
@@ -15781,7 +15837,7 @@ export function TransfersView({
           </label>
           <label>
             کالا / Lot مبدا
-            <select name="itemId" required disabled={!sourceWarehouseId}>
+            <select name="itemId" data-review-target="item" data-form-context="true" data-searchable-select="true" value={itemId} onChange={event=>void changeFormSelect(event,itemId,value=>{setItemId(value);setQuantity("");})} required disabled={!sourceWarehouseId}>
               <option value="">انتخاب کالا</option>
               {sourceItems.map((item) => (
                 <option key={item.id} value={item.id}>
@@ -15795,13 +15851,13 @@ export function TransfersView({
             مقدار
             <input
               name="quantity"
-              type="number"
-              min="0.001"
-              step="0.001"
+              type="text" inputMode="decimal" data-review-target="quantity"
+              value={quantity} onChange={event=>setQuantity(event.target.value)}
               required
             />
           </label>
         </div>
+        {selectedItem && <p className="context-strip">ماندهٔ مبدا: {formatNumber(selectedItem.currentQty)} {selectedItem.unit} · Lot: {selectedItem.lotNumber || "—"} · واحد و Lot هنگام انتقال حفظ می‌شوند.</p>}
         <div className="fields two">
           <JalaliDatePicker
             label="تاریخ حواله"
@@ -15816,11 +15872,13 @@ export function TransfersView({
             />
           </label>
         </div>
+        <FormReview issues={issues} formRef={formRef} busy={saving}/>
         <div className="form-actions">
-          <button className="primary" disabled={saving}>
+          <button className="primary" disabled={saving || issues.length>0}>
             {saving ? "در حال ثبت…" : "ثبت حواله"}
           </button>
         </div>
+        </fieldset>
       </form>}
       <article className="panel table-panel quality-release-table">
         {releaseLoadError && <div className="form-error" role="alert">{releaseLoadError}{onRetryReleases&&<button type="button" onClick={()=>void onRetryReleases()}>تلاش دوباره</button>}</div>}
@@ -15918,7 +15976,7 @@ export function TransfersView({
                               <button
                                 type="button"
                                 className="row-edit"
-                                onClick={() => void receiveRelease(release)}
+                                disabled={saving} onClick={() => void receiveRelease(release)}
                               >
                                 ثبت ورود انبار
                               </button>

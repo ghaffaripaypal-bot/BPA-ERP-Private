@@ -8137,3 +8137,6 @@ tbody tr:hover { background: #f1f8fb; }
 .purchase-line-editor .purchase-file-field{background:var(--paper);color:var(--ink);border-color:var(--line);padding:8px;text-align:right}
 .purchase-line-editor .purchase-file-field input{position:static;inline-size:100%;block-size:auto;min-height:44px;opacity:1;pointer-events:auto;font-size:13px}
 .purchase-line-editor .purchase-file-field:focus-within{outline:2px solid var(--green);outline-offset:2px}
+
+/* Keep existing responsive grids while locking inputs during commit. */
+.warehouse-field-lock { display: contents; border: 0; padding: 0; min-width: 0; }
