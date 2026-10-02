@@ -27,5 +27,11 @@
     "app/lib/cleanroom-matching.mjs": "b7f1b60690109087881c689a3c7abb6ae0ed6752d926b1034f478aa6223aaaeb",
     "app/globals.css": "a38a0b45344440d8419d3b98de63801f0c85410c34a96b4159f3de8e571ca2cd",
     "package.json": "a2bf44c819f5258638e12898f8642aa3dfdfade7d4751444431052c9f4e26f52"
-  }
+  },
+  "codeCommit": "4b1df90fb0cb2703f66fbfc905a4fb759e9c04c6",
+  "workerVersionId": "27296c4c-b40c-4bcb-bc1a-8c59d492d86b",
+  "githubBranch": "codex/release-02116",
+  "publicSmoke": "passed on both domains",
+  "reportLocalLinksAndVazirFont": "passed",
+  "reportVisualReview": "not performed"
 }
