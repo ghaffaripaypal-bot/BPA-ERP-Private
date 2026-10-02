@@ -34,4 +34,4 @@
 
 ## شواهد انتشار
 
-۲۳ آزمون مرتبط و ۳۲۵ آزمون کامل موفق؛ TypeScript، build و dry-run موفق. [خلاصهٔ شواهد](evidence/checks.json). کد برای انتشار روی GitHub و Cloudflare آماده است؛ commit و Worker پس از انتشار ثبت می‌شوند.
+۲۳ آزمون مرتبط و ۳۲۵ آزمون کامل موفق؛ TypeScript، build و dry-run موفق. [خلاصهٔ شواهد](evidence/checks.json). کد `6a9848a` به شاخهٔ `codex/release-02116` در GitHub ارسال شد. Worker `ef9939bd-3f80-44d8-9836-b79c107ee6f8` منتشر شد. smoke عمومی هر دو دامنهٔ اصلی و Worker نسخهٔ 0.21.92 و فایل‌های برنامه را بدون failure تأیید کرد؛ [خروجی HTTP](evidence/public-smoke.json). این smoke از HTTP استفاده می‌کند و مرورگر، نشست حساب واقعی یا ثبت عملیاتی نیست. commit بعدی فقط اسناد شواهد انتشار را به‌روز می‌کند.

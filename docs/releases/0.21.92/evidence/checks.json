@@ -17,5 +17,9 @@
   "desktopVisual": "not tested this turn",
   "mobileVisual": "not tested this turn",
   "productionTestWrites": 0,
-  "migration": "none"
+  "migration": "none",
+  "codeCommit": "6a9848a",
+  "workerVersionId": "ef9939bd-3f80-44d8-9836-b79c107ee6f8",
+  "githubBranch": "codex/release-02116",
+  "publicSmoke": "both domains 0.21.92; no failures"
 }
