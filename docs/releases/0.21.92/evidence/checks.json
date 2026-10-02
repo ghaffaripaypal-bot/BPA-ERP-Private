@@ -1,0 +1,21 @@
+{
+  "version": "0.21.92",
+  "date": "2026-10-02",
+  "focusedTests": {
+    "pass": 23,
+    "fail": 0
+  },
+  "fullTests": {
+    "pass": 325,
+    "fail": 0
+  },
+  "typecheck": "passed",
+  "build": "passed",
+  "wranglerDryRun": "passed",
+  "browser": "deferred at user request",
+  "authenticatedAcceptance": "open",
+  "desktopVisual": "not tested this turn",
+  "mobileVisual": "not tested this turn",
+  "productionTestWrites": 0,
+  "migration": "none"
+}

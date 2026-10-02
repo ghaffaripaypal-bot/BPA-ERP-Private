@@ -11,6 +11,8 @@ import {QcSourceImport} from './sections/QcSourceImport';
 import qcSourceTemplates from './data/qc-source-templates.json';
 import {qcProductionChoices} from './lib/qc-entry.mjs';
 import {Time24Picker} from './components/Time24Picker';
+import {FormReview,focusReviewTarget,type FormIssue} from "./components/FormReview";
+import {refreshCommittedRecord} from "./lib/form-review.mjs";
 import {qcSection, qcSections} from './lib/qc-workspace.mjs';
 import {injectionStatusLabels,normalizedAccountName} from './lib/injection-workflow-policy.mjs';
 import {ProductionProgressReport} from './sections/ProductionProgressReport';
@@ -80,7 +82,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.91"
+const APP_VERSION = "0.21.92"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -3923,6 +3925,7 @@ export function ModuleForm({
   ]);
   const [wasteRows, setWasteRows] = useState<Array<{ part: string; count: number; reason: string; detail: string }>>([]);
   const [savedId, setSavedId] = useState("");
+  const [refreshWarning,setRefreshWarning]=useState("");
   const [draftNotice, setDraftNotice] = useState("");
   const [draftRevision, setDraftRevision] = useState(0);
   const draftForm = useRef<HTMLFormElement>(null);
@@ -3998,6 +4001,23 @@ export function ModuleForm({
         : performanceOutput > expectedMaximum
           ? "بالاتر از حداکثر"
           : "داخل بازه";
+
+  const reviewIssues:FormIssue[]=[];
+  if(personnelLoading)reviewIssues.push({target:"module-work",message:"منتظر دریافت فهرست پرسنل و شیفت‌ها بمانید."});
+  if(personnelLoadError)reviewIssues.push({target:"module-work",message:personnelLoadError});
+  if(!operatorName)reviewIssues.push({target:"module-work",message:"پرسنل اصلی را انتخاب کنید."});
+  if(isSupportActivity?!activityName:!productName||!module)reviewIssues.push({target:"module-work",message:isSupportActivity?"فعالیت جانبی را انتخاب کنید.":"محصول و ماژول همان محصول را انتخاب کنید."});
+  if(actualMinutes<=0)reviewIssues.push({target:"module-time",message:"ساعت شروع، پایان و توقف باید کارکرد مفید بیشتر از صفر ایجاد کنند."});
+  for(const [index,row] of helpers.entries()){
+    if(!row.personnelId){reviewIssues.push({target:"module-work",message:`پرسنل نفر کمکی ${index+1} را انتخاب کنید یا ردیف خالی را حذف کنید.`});continue;}
+    try{helperMinutes({...row,startTime:row.startTime||startTime,endTime:row.endTime||endTime,downtimeMinutes:row.downtimeMinutes??downtimeMinutes},{startTime,endTime});}catch(reason){reviewIssues.push({target:"module-work",message:`نفر کمکی ${index+1}: ${reason instanceof Error?reason.message:"بازه کار معتبر نیست."}`});}
+  }
+  if(!isSupportActivity){
+    if(!countsBalanced)reviewIssues.push({target:"module-counts",message:"جمع سالم و تعمیری باید برابر تعداد کل باشد."});
+    if(!correctedCountValid)reviewIssues.push({target:"module-counts",message:"تعمیری اصلاح‌شده زیرمجموعه سالم است و نباید بیشتر از آن باشد."});
+    if(previousModuleReturnDetailTotal!==previousModuleReturn||returnRows.some(row=>row.count>0&&!previousParts.includes(row.part)))reviewIssues.push({target:"module-returns",message:"جمع و قطعات مرجوعی را با تعداد مرجوعی و مرحله قبل تطبیق دهید."});
+    if(wasteRows.some(row=>!ownParts.includes(row.part)||!Number.isSafeInteger(row.count)||row.count<=0))reviewIssues.push({target:"module-waste",message:"هر ردیف ضایعات باید قطعه همین ماژول و تعداد صحیح مثبت داشته باشد."});
+  }
 
   const loadModulePersonnel = useCallback(async () => {
     setPersonnelLoading(true);
@@ -4115,48 +4135,11 @@ export function ModuleForm({
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!isSupportActivity && (!countsBalanced || !correctedCountValid)) return;
-    if (!isSupportActivity && (!productName || !module)) {
-      setError("ابتدا محصول و سپس ماژول همان محصول را انتخاب کنید.");
-      return;
-    }
-    if (isSupportActivity && !activityName) {
-      setError("فعالیت جانبی را انتخاب کنید.");
-      return;
-    }
-    if (helpers.some(row => !row.personnelId)) {
-      setError("پرسنل هر ردیف نفر کمکی را انتخاب کنید یا ردیف خالی را حذف کنید.");
-      return;
-    }
-    if (!operatorName) {
-      setError("نام پرسنل را انتخاب کنید.");
-      return;
-    }
-    if (actualMinutes <= 0) {
-      setError(
-        "ساعت شروع، پایان و توقف باید کارکرد مفید بیشتر از صفر ایجاد کنند.",
-      );
-      return;
-    }
-    if (
-      !isSupportActivity &&
-      previousModuleReturnDetailTotal !== previousModuleReturn
-    ) {
-      setError(
-        "جمع ردیف‌های مرجوعی ماژول قبل باید با تعداد مرجوعی برابر باشد.",
-      );
-      return;
-    }
-    if (!isSupportActivity && returnRows.some(row => row.count > 0 && !previousParts.includes(row.part))) {
-      setError("قطعه مرجوعی باید از ارتباط ثبت‌شده مرحله قبل انتخاب شود؛ در صورت نبود ارتباط، ابتدا مسیر تولید را تأیید کنید.");
-      return;
-    }
-    if (!isSupportActivity && wasteRows.some(row => !ownParts.includes(row.part) || !Number.isSafeInteger(row.count) || row.count <= 0)) {
-      setError("برای هر ردیف ضایعات، قطعه همین ماژول و تعداد صحیح مثبت انتخاب کنید.");
-      return;
-    }
+    if(saving)return;
+    if(reviewIssues.length){setError(reviewIssues[0].message);focusReviewTarget(draftForm.current,reviewIssues[0].target);return;}
     setSaving(true);
     setError("");
+    setSavedId("");setRefreshWarning("");
     const form = new FormData(event.currentTarget);
     try {
       const response = await operationFetch("/api/module-records", {
@@ -4204,8 +4187,7 @@ export function ModuleForm({
       if (!response.ok) throw new Error(data.error || "ثبت فرم انجام نشد.");
       try { localStorage.removeItem(`bpa-module-draft-${currentUser.id}`); setDraftAvailable(false); } catch {}
       setSavedId(data.record?.id || "ثبت جدید");
-      await onSaved();
-      window.setTimeout(() => setSavedId(""), 4500);
+      setRefreshWarning(await refreshCommittedRecord(onSaved));
     } catch (submitError) {
       setError(
         submitError instanceof Error
@@ -4286,12 +4268,17 @@ export function ModuleForm({
               try { localStorage.removeItem(`bpa-module-draft-${currentUser.id}`);setDraftAvailable(false); } catch {}
               setTotal(0);setHealthy(0);setRepairRequired(0);setRepairedCorrected(0);setWashing(0);setPreviousModuleReturn(0);setReturnRows([]);setWasteRows([]);
             }
-            await onSaved();
+            if(result.status==="committed"){setSavedId("ثبت بازیابی‌شده");setRefreshWarning(await refreshCommittedRecord(onSaved));}
+            else await onSaved();
           }} />
+          {savedId&&<div className="module-save-receipt" role="status"><strong>فرم ثبت شد · {savedId}</strong>{refreshWarning&&<p>{refreshWarning}</p>}</div>}
+          {error&&<div className="form-error" role="alert">{error}</div>}
+          <FormReview issues={reviewIssues} formRef={draftForm} busy={saving}/>
+          <fieldset disabled={saving} className="module-fields">
           {draftNotice && <div className="notice" role="status">{draftNotice}</div>}
           {draftAvailable && <div className="notice module-draft-actions"><span>پیش‌نویس ذخیره‌شده دارید.</span> <button type="button" className="secondary" onClick={restoreDraft}>بازیابی پیش‌نویس</button> <button type="button" className="secondary red-text" onClick={() => void deleteDraft()}>حذف پیش‌نویس</button></div>}
           {personnelLoading && <p role="status">در حال دریافت پرسنل و شیفت‌ها…</p>}
-          <div className="form-section-head">
+          <div className="form-section-head" data-review-target="module-work" tabIndex={-1}>
             <span>۱</span>
             <div>
               <h3>مشخصات کار</h3>
@@ -4407,7 +4394,7 @@ export function ModuleForm({
           <div className="fields four numeric-fields">
             <label htmlFor="module-total-count">
               تعداد کل
-              <IntegerInput id="module-total-count" value={total} onValueChange={setTotal} />
+              <IntegerInput id="module-total-count" data-review-target="module-counts" value={total} onValueChange={setTotal} />
             </label>
             <label className="healthy" htmlFor="module-healthy-count">
               تعداد سالم
@@ -4464,7 +4451,7 @@ export function ModuleForm({
           </div>
 
           </>}
-          <div className="form-section-head separated">
+          <div className="form-section-head separated" data-review-target="module-time" tabIndex={-1}>
             <span>{isSupportActivity ? "۲" : "۳"}</span>
             <div>
               <h3>زمان و توقف</h3>
@@ -4537,7 +4524,7 @@ export function ModuleForm({
           {personnelLoadError && <div className="form-error" role="alert">{personnelLoadError} <button type="button" onClick={() => void loadModulePersonnel()}>دریافت دوباره فهرست پرسنل</button></div>}
 
           {!isSupportActivity && <>
-          <div className="form-section-head separated">
+          <div className="form-section-head separated" data-review-target="module-returns" tabIndex={-1}>
             <span>۴</span>
             <div>
               <h3>مرجوعی ماژول قبل به تفکیک قطعه</h3>
@@ -4636,7 +4623,7 @@ export function ModuleForm({
             ＋ افزودن ردیف مرجوعی
           </button>
           </>}
-          {!isSupportActivity && <section aria-label="ضایعات قطعات ماژول">
+          {!isSupportActivity && <section aria-label="ضایعات قطعات ماژول" data-review-target="module-waste" tabIndex={-1}>
             <h3>ضایعات به تفکیک قطعه</h3>
             {STAPLER_STAGES.find(stage => stage.name === module)?.inputs.filter(input => input.kind === "reusable").map(input => <p className="form-hint" key={input.name}>{input.name}: ابزار گردشی خط است؛ مصرف استاندارد صفر و کسر موجودی فقط بابت ضایعات ثبت‌شده انجام می‌شود.</p>)}
             <p className="form-hint">هر ردیف، تعداد قطعه ضایع‌شده همین ماژول است؛ با تعداد ماژول‌های تولیدشده جمع نمی‌شود و مرجوعی مرحله قبل نیست.</p>
@@ -4677,11 +4664,13 @@ export function ModuleForm({
               placeholder="در صورت نیاز توضیح تکمیلی بنویسید…"
             />
           </label>
-          {error && <div className="form-error">{error}</div>}
+          </fieldset>
+          <p className="form-hint">{reviewIssues.length?`${formatNumber(reviewIssues.length)} مورد در راهنمای بالای فرم نیازمند بررسی است.`:"کنترل‌های اولیه کامل است؛ تاریخ و شیفت را بازبینی کنید."}</p>
           <div className="form-actions">
             <button
               type="button"
               className="secondary"
+              disabled={saving}
               onClick={(event) => saveDraft(event.currentTarget.form!)}
             >
               ذخیره پیش‌نویس
