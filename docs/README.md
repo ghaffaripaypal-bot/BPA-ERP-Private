@@ -1,6 +1,6 @@
 # راهنمای پروژه BPA ERP
 
-- بستهٔ ۰.۲۱.۹۴: [فرم خرید و حفاظت تاریخچه](releases/0.21.94/purchase-guidance-and-history.md) و [گزارش راست‌چین دو نما](releases/0.21.94/report.html). پذیرش حساب واقعی باز است.
+- بستهٔ ۰.۲۱.۹۴: [فرم خرید و حفاظت تاریخچه](releases/0.21.94/purchase-guidance-and-history.md) و [گزارش راست‌چین دو نما](releases/0.21.94/report.html). GitHub و Cloudflare منتشرشده؛ HTTP دو دامنه موفق و پذیرش حساب واقعی باز است.
 
 - بستهٔ ۰.۲۱.۹۳: [حفظ اطلاعات فرم و اعلام خروج محصول](releases/0.21.93/form-context-and-exit.md) و [گزارش فارسی با چک‌لیست دو نما](releases/0.21.93/report.html). منتشرشده در GitHub و Cloudflare؛ آزمون‌ها و HTTP دو دامنه موفق، پذیرش نشست واقعی باز است.
 
