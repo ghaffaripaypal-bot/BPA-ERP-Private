@@ -8115,3 +8115,25 @@ tbody tr:hover { background: #f1f8fb; }
     box-shadow: inset -3px 0 rgba(240, 189, 85, 0.55);
   }
 }
+
+/* Purchase guidance: labelled item cards and a read-only lifecycle. */
+.purchase-line-editor{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0;margin:12px 0;background:var(--paper);align-items:start}
+.purchase-line-editor legend{padding:0 8px;font-weight:700;color:var(--ink)}
+.purchase-line-editor>label{display:grid;gap:7px;min-width:0}
+.purchase-line-editor input,.purchase-line-editor select{width:100%;min-width:0}
+.purchase-line-editor .purchase-file-field{display:grid;white-space:normal;overflow-wrap:anywhere}
+.purchase-line-editor .purchase-line-description,.purchase-line-attachment{grid-column:1/-1;min-width:0}
+.purchase-line-attachment{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.purchase-line-editor .row-delete{min-height:44px;width:fit-content;justify-self:end;grid-column:1/-1}
+.purchase-progress{margin-block:16px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--paper)}
+.purchase-progress ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.purchase-progress li{display:grid;gap:5px;align-content:start;padding:10px;border:1px solid var(--line);border-radius:10px;min-width:0;overflow-wrap:anywhere;color:var(--muted)}
+.purchase-progress li>span{font-size:12px}.purchase-progress li>b{font-size:13px}.purchase-progress li>small{font-size:11px}
+.purchase-progress li.current{border:2px solid var(--green);background:var(--mint);color:var(--ink)}
+.purchase-progress li.complete{color:var(--ink)}.purchase-progress p{margin:12px 0 0}
+@media(max-width:640px){.purchase-line-editor{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px}.purchase-progress ol{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:430px){.purchase-line-editor{grid-template-columns:minmax(0,1fr)}.purchase-line-attachment{align-items:stretch;flex-direction:column}}
+
+.purchase-line-editor .purchase-file-field{background:var(--paper);color:var(--ink);border-color:var(--line);padding:8px;text-align:right}
+.purchase-line-editor .purchase-file-field input{position:static;inline-size:100%;block-size:auto;min-height:44px;opacity:1;pointer-events:auto;font-size:13px}
+.purchase-line-editor .purchase-file-field:focus-within{outline:2px solid var(--green);outline-offset:2px}

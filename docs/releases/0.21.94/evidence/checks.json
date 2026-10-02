@@ -1,0 +1,26 @@
+{
+  "version": "0.21.94",
+  "date": "2026-10-02",
+  "focusedTests": {
+    "pass": 29,
+    "fail": 0
+  },
+  "fullTests": {
+    "pass": 349,
+    "fail": 0
+  },
+  "typecheck": "passed",
+  "build": "passed",
+  "wranglerDryRun": "passed",
+  "browser": "deferred at user request",
+  "authenticatedAcceptance": "open",
+  "desktopVisual": "not tested this turn",
+  "mobileVisual": "not tested this turn",
+  "historyAcceptance": "simulated; real browser and phone Back open",
+  "productionTestWrites": 0,
+  "migration": "none",
+  "githubBranch": "codex/release-02116",
+  "codeCommit": null,
+  "workerVersionId": null,
+  "publicSmoke": "pending"
+}

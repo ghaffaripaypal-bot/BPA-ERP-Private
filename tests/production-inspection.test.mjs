@@ -20,7 +20,7 @@ test("A1 removes only the six-digit login hint and A2 starts fresh login on dash
   assert.match(login, /autoComplete="current-password"/);
   assert.match(login, /minLength=\{6\}/);
   assert.match(login, /maxLength=\{12\}/);
-  assert.match(page, /window\.history\.replaceState\(\{\}, "", "\/\?view=dashboard"\)/);
+  assert.match(page, /replaceAppLocation\(\{\}, "", "\/\?view=dashboard"\)/);
   assert.match(page, /requestedView[\s\S]{0,320}setLoggedIn\(true\)/, "authenticated refresh still honors its current view");
 });
 

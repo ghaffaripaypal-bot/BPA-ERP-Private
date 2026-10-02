@@ -14,6 +14,9 @@ import {Time24Picker} from './components/Time24Picker';
 import {FormReview,focusReviewTarget,type FormIssue} from "./components/FormReview";
 import {refreshCommittedRecord,productionExitReview} from "./lib/form-review.mjs";
 import {formFingerprint,markFormSaved,requestFormContextChange,changeFormSelect,requestWorkspaceChange} from "./lib/form-context.mjs";
+import {installAppHistory,pushAppLocation,replaceAppLocation} from "./lib/app-history.mjs";
+import {purchaseItemsReview,purchaseQuantity,purchaseProgress} from "./lib/purchase-form.mjs";
+import {PurchaseProgress} from "./components/PurchaseProgress";
 import {qcSection, qcSections} from './lib/qc-workspace.mjs';
 import {injectionStatusLabels,normalizedAccountName} from './lib/injection-workflow-policy.mjs';
 import {ProductionProgressReport} from './sections/ProductionProgressReport';
@@ -83,7 +86,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.93"
+const APP_VERSION = "0.21.94"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -16137,6 +16140,7 @@ export function PurchaseView({
   onRetry?: () => void;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
+  const workspaceRef=useRef<HTMLElement>(null),createFormRef=useRef<HTMLFormElement>(null),editFormRef=useRef<HTMLFormElement>(null);
   const { active: activeDefinitions } = useMasterDefinitions();
   const purchaseUnits = activeDefinitions("unit").map((row) => row.name);
   type PurchaseItem = {
@@ -16190,6 +16194,7 @@ export function PurchaseView({
     openedFocusToken.current = focusToken;
     setDetailRequest(target);
   }, [allRequests, focusRequestId, focusToken]);
+  useEffect(()=>{if(!loading)setDetailRequest(current=>current?allRequests.find(row=>row.id===current.id)||null:null);},[allRequests,loading]);
   useEffect(() => {
     if (initialShowForm) setShowForm(true);
   }, [initialShowForm]);
@@ -16272,6 +16277,10 @@ export function PurchaseView({
           ? "درخواست جدید ثبت کنید و وضعیت آن را تا تحویل انبار پیگیری کنید."
           : "در این بخش فقط درخواست‌های مجاز برای نقش شما نمایش داده می‌شود.";
   const openNewRequest = () => {
+    if(saving||uploading)return;
+    if(showForm&&!editingRequest){createFormRef.current?.scrollIntoView({behavior:"smooth",block:"start"});return;}
+    void requestWorkspaceChange(workspaceRef.current,()=>{
+    setEditingRequest(null);setRows([{...emptyItem}]);
     setError("");
     setMessage("");
     setDetailRequest(null);
@@ -16281,6 +16290,7 @@ export function PurchaseView({
         .getElementById("purchase-new-request")
         ?.scrollIntoView({ behavior: "smooth", block: "start" }),
     );
+    });
   };
   const uploadLineAttachment = async (
     file: File | undefined,
@@ -16304,6 +16314,8 @@ export function PurchaseView({
             : item,
         ),
       );
+      const form=update===setRows?createFormRef.current:editFormRef.current;
+      form?.dispatchEvent(new Event("bpa:form-unsaved",{bubbles:true}));
     } catch (uploadError) {
       setError(
         uploadError instanceof Error
@@ -16314,13 +16326,15 @@ export function PurchaseView({
   };
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if(saving)return;
     if(uploading){setError("تا پایان بارگذاری پیوست صبر کنید.");return;}
+    const submittedForm=event.currentTarget;
+    const issues=purchaseItemsReview(rows,warehouses);
+    if(issues.length){setError(issues[0].message);focusReviewTarget(submittedForm,issues[0].target);return;}
     setSaving(true);
     setError("");
     const form = new FormData(event.currentTarget);
-    const items = rows.filter(
-      (row) => row.itemName && Number(row.quantity) > 0,
-    );
+    const items=rows.map(row=>({...row,itemName:row.itemName.trim(),quantity:purchaseQuantity(row.quantity)}));
     try {
       const response = await operationFetch("/api/purchase-requests", {
         method: "POST",
@@ -16339,7 +16353,7 @@ export function PurchaseView({
       };
       if (!response.ok) throw new Error(data.error || "ثبت درخواست انجام نشد.");
       setMessage(`درخواست ${data.purchaseRequest?.requestNo || ""} با موفقیت ثبت شد.`);
-      setShowForm(false);
+      markFormSaved(submittedForm);setShowForm(false);
       setRows([{ ...emptyItem }]);
       const smsNotice=await purchaseSmsNotice(data,deliverSignedSmsRelay);
       if(smsNotice)setMessage(`درخواست ${data.purchaseRequest?.requestNo || ""} با موفقیت ثبت شد. ${smsNotice}`);
@@ -16354,7 +16368,8 @@ export function PurchaseView({
     request: PurchaseRequest,
     action: "approve" | "reject" | "start-purchase" | "mark-purchased" | "mark-received",
   ) => {
-    setError("");
+    if(saving||uploading)return;
+    setError("");setMessage("");
     const payload: {
       action: string;
       id: string;
@@ -16364,19 +16379,20 @@ export function PurchaseView({
     if (action === "approve" || action === "reject")
       payload.approvalComment = reviewComments[request.id]?.trim() || "";
     if (action === "mark-received") {
-      let receivedItems: { itemName: string }[] = [];
+      let receivedItems: PurchaseItem[] = [];
       try {
         receivedItems = JSON.parse(request.items);
       } catch {
         // Invalid legacy item payloads are handled as an empty list.
       }
+      if(!Array.isArray(receivedItems)||!receivedItems.length||receivedItems.some(item=>!item||!item.itemName||!Number.isFinite(purchaseQuantity(item.quantity)))){setError("اقلام این درخواست قابل خواندن نیستند؛ پیش از تحویل، مرجع درخواست را بررسی کنید.");return;}
       const values = await openDialog({
         title: "ثبت تحویل خرید به انبار",
-        description: `برای هر قلم درخواست ${request.requestNo} شماره Lot یا پارت دریافتی را ثبت کنید.`,
+        description: `درخواست ${request.requestNo}: تعداد ثبت‌شدهٔ هر قلم به انبار مقصد همان ردیف وارد می‌شود. برای همهٔ اقلام Lot یا پارت دریافتی را ثبت کنید.`,
         confirmLabel: "ثبت تحویل",
         fields: receivedItems.map((item, index) => ({
           name: `lot_${index}`,
-          label: `Lot / پارت «${item.itemName}»`,
+          label: `Lot / پارت «${item.itemName}» · ${formatNumber(purchaseQuantity(item.quantity))} ${item.unit} · ${warehouses.find(row=>row.id===item.warehouseId)?.name||"انبار مقصد درخواست"}`,
           required: true,
         })),
       });
@@ -16417,11 +16433,11 @@ export function PurchaseView({
   };
   const startEdit = (request: PurchaseRequest) => {
     let parsed: PurchaseItem[] = [];
+    if(saving||uploading)return;
     try {
       parsed = JSON.parse(request.items);
-    } catch {
-      // Invalid legacy item payloads are handled as an empty list.
-    }
+      if(!Array.isArray(parsed)||!parsed.length||parsed.some(row=>!row||typeof row!=="object"))throw Error();
+    } catch {setError("اقلام درخواست قابل خواندن نیستند؛ فرم باز شما حفظ شد.");return;}
     const normalized = parsed.map((row) => ({
       ...emptyItem,
       ...row,
@@ -16429,20 +16445,26 @@ export function PurchaseView({
       supplierName: row.supplierName || request.supplierName,
       attachmentUrl: row.attachmentUrl || request.attachmentUrl,
     }));
+    void requestWorkspaceChange(workspaceRef.current,()=>{setShowForm(false);
     setEditingRequest(request);
     setEditRows(normalized.length ? normalized : [{ ...emptyItem }]);
-    setError("");
+    setError("");setMessage("");
+    requestAnimationFrame(()=>editFormRef.current?.scrollIntoView({behavior:"smooth",block:"start"}));
+    });
   };
   const saveEdit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if(uploading){setError("تا پایان بارگذاری پیوست صبر کنید.");return;}
+    if(saving)return;
     if (!editingRequest) return;
+    const submittedForm=event.currentTarget;
+    const issues=purchaseItemsReview(editRows,warehouses);
+    if(issues.length){setError(issues[0].message);focusReviewTarget(submittedForm,issues[0].target);return;}
     setSaving(true);
-    setError("");
+    setError("");setMessage("");
     const form = new FormData(event.currentTarget);
-    const items = editRows.filter(
-      (row) => row.itemName && Number(row.quantity) > 0,
-    );
+    if(!String(form.get("editComment")||"").trim()){setError("علت ویرایش درخواست را وارد کنید.");submittedForm.querySelector<HTMLTextAreaElement>('[name="editComment"]')?.focus();setSaving(false);return;}
+    const items=editRows.map(row=>({...row,itemName:row.itemName.trim(),quantity:purchaseQuantity(row.quantity)}));
     try {
       const response = await operationFetch("/api/purchase-requests", {
         method: "POST",
@@ -16459,8 +16481,10 @@ export function PurchaseView({
       const data = (await response.json()) as { error?: string };
       if (!response.ok)
         throw new Error(data.error || "ویرایش درخواست انجام نشد.");
+      markFormSaved(submittedForm);
+      setMessage(`ویرایش درخواست ${editingRequest.requestNo} ثبت شد.`);
       setEditingRequest(null);
-      await onChanged();
+      try{await onChanged();}catch{setMessage(previous=>previous+" فهرست تازه نشد؛ ویرایش را دوباره ثبت نکنید.");}
     } catch (e) {
       setError(e instanceof Error ? e.message : "ویرایش درخواست انجام نشد.");
     } finally {
@@ -16739,123 +16763,21 @@ export function PurchaseView({
       </article>
     </>
   );
-  const purchaseLineEditor = (
-    row: PurchaseItem,
-    index: number,
-    update: (fn: (all: PurchaseItem[]) => PurchaseItem[]) => void,
-    allRows: PurchaseItem[],
-  ) => (
-    <div className="purchase-item-row purchase-item-row-expanded" key={index}>
-      <input
-        className="purchase-item-name"
-        value={row.itemName}
-        onChange={(e) =>
-          update((all) =>
-            all.map((item, i) =>
-              i === index ? { ...item, itemName: e.target.value } : item,
-            ),
-          )
-        }
-        placeholder="نام کالا"
-        required
-      />
-      <input
-        value={row.quantity}
-        onChange={(e) =>
-          update((all) =>
-            all.map((item, i) =>
-              i === index ? { ...item, quantity: e.target.value } : item,
-            ),
-          )
-        }
-        type="number"
-        min="0.001"
-        step="0.001"
-        aria-label="مقدار کالا"
-        placeholder="مقدار"
-        required
-      />
-      <select
-        aria-label="واحد کالا"
-        value={row.unit}
-        onChange={(e) =>
-          update((all) =>
-            all.map((item, i) =>
-              i === index ? { ...item, unit: e.target.value } : item,
-            ),
-          )
-        }
-      >
-        {(purchaseUnits.length ? purchaseUnits : ["عدد"]).map((unit) => (
-          <option key={unit}>{unit}</option>
-        ))}
-      </select>
-      <select
-        aria-label="انبار مقصد کالا"
-        value={row.warehouseId}
-        onChange={(e) =>
-          update((all) =>
-            all.map((item, i) =>
-              i === index ? { ...item, warehouseId: e.target.value } : item,
-            ),
-          )
-        }
-        required
-      >
-        <option value="">انبار مقصد</option>
-        {warehouses
-          .filter((warehouse) => warehouse.isActive)
-          .map((warehouse) => (
-            <option key={warehouse.id} value={warehouse.id}>
-              {warehouse.name}
-            </option>
-          ))}
-      </select>
-      <input
-        value={row.supplierName}
-        onChange={(e) =>
-          update((all) =>
-            all.map((item, i) =>
-              i === index ? { ...item, supplierName: e.target.value } : item,
-            ),
-          )
-        }
-        placeholder="تأمین‌کننده"
-      />
-      <label className="purchase-file-field">
-        {uploading ? "در حال بارگذاری…" : row.attachmentData
-          ? `📎 ${row.attachmentName || "پیوست انتخاب شده"}`
-          : "📎 بارگذاری فایل"}
-        <input
-          type="file"
-          disabled={saving || uploading > 0}
-          onChange={(event) =>
-            void uploadLineAttachment(event.target.files?.[0], index, update)
-          }
-        />
-      </label>
-      <input
-        value={row.description}
-        onChange={(e) =>
-          update((all) =>
-            all.map((item, i) =>
-              i === index ? { ...item, description: e.target.value } : item,
-            ),
-          )
-        }
-        placeholder="توضیحات کالا"
-      />
-      {allRows.length > 1 && (
-        <button
-          type="button"
-          className="row-delete" disabled={saving || uploading > 0}
-          onClick={() => update((all) => all.filter((_, i) => i !== index))}
-        >
-          ×
-        </button>
-      )}
-    </div>
-  );
+  const purchaseLineEditor=(row:PurchaseItem,index:number,update:(fn:(all:PurchaseItem[])=>PurchaseItem[])=>void,allRows:PurchaseItem[])=>{
+    const setField=(field:keyof PurchaseItem,value:string)=>update(all=>all.map((item,i)=>i===index?{...item,[field]:value}:item));
+    return <fieldset className="purchase-line-editor" data-review-target={`purchase-line-${index}`} tabIndex={-1} disabled={saving||uploading>0} key={index}>
+      <legend>قلم {(index+1).toLocaleString('fa-IR')}</legend>
+      <label>نام کالا<input className="purchase-item-name" value={row.itemName} onChange={event=>setField('itemName',event.currentTarget.value)} placeholder="نام کالا" required/></label>
+      <label>مقدار<input value={row.quantity} onChange={event=>setField('quantity',event.currentTarget.value)} type="text" inputMode="decimal" dir="ltr" aria-label={`مقدار قلم ${index+1}`} placeholder="مثلاً ۱۰۰ یا ۰٫۵" required/></label>
+      <label>واحد<select value={row.unit} onChange={event=>setField('unit',event.currentTarget.value)} required>{[...new Set([...(purchaseUnits.length?purchaseUnits:["عدد"]),row.unit].filter(Boolean))].map(unit=><option key={unit}>{unit}</option>)}</select></label>
+      <label>انبار مقصد<select value={row.warehouseId} onChange={event=>setField('warehouseId',event.currentTarget.value)} required><option value="">انتخاب انبار مقصد</option>{warehouses.filter(warehouse=>warehouse.isActive).map(warehouse=><option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></label>
+      <label>تأمین‌کننده <small>(اختیاری)</small><input value={row.supplierName} onChange={event=>setField('supplierName',event.currentTarget.value)} placeholder="نام تأمین‌کننده"/></label>
+      <label className="purchase-file-field">{uploading?"در حال بارگذاری…":row.attachmentData||row.attachmentUrl?"تغییر پیوست":"بارگذاری پیوست"}<input type="file" disabled={saving||uploading>0} onChange={event=>void uploadLineAttachment(event.currentTarget.files?.[0],index,update)}/></label>
+      {(row.attachmentData||row.attachmentUrl||row.attachmentName)&&<div className="purchase-line-attachment"><PurchaseAttachment data={row.attachmentData} url={row.attachmentUrl} name={row.attachmentName}/><button type="button" className="secondary small-action" onClick={event=>{update(all=>all.map((item,i)=>i===index?{...item,attachmentData:'',attachmentName:'',attachmentType:'',attachmentUrl:''}:item));event.currentTarget.form?.dispatchEvent(new Event('bpa:form-unsaved',{bubbles:true}));}}>برداشتن پیوست این قلم</button></div>}
+      <label className="purchase-line-description">توضیحات کالا <small>(اختیاری)</small><input value={row.description} onChange={event=>setField('description',event.currentTarget.value)} placeholder="مدل، مشخصات یا توضیحات لازم برای خرید"/></label>
+      {allRows.length>1&&<button type="button" className="row-delete" aria-label={`حذف قلم ${index+1}`} onClick={event=>{update(all=>all.filter((_,i)=>i!==index));event.currentTarget.form?.dispatchEvent(new Event('bpa:form-unsaved',{bubbles:true}));}}>حذف قلم</button>}
+    </fieldset>;
+  };
   const detailLines = detailRequest
     ? (() => {
         try {
@@ -16866,7 +16788,7 @@ export function PurchaseView({
       })()
     : [];
   return (
-    <section>
+    <section ref={workspaceRef}>
       <div className="welcome-row compact">
         <div>
           <p className="eyebrow">درخواست، تأیید، خرید و رسید انبار</p>
@@ -16912,7 +16834,7 @@ export function PurchaseView({
       <OperationFeedback error={error} message={message} />
       {showForm && isRequester && (
         <form
-          id="purchase-new-request"
+          ref={createFormRef} noValidate id="purchase-new-request"
           className={`panel purchase-form${showForm ? " purchase-form-open" : ""}`}
           onSubmit={submit}
         >
@@ -16920,13 +16842,15 @@ export function PurchaseView({
             <div>
               <h3>درخواست خرید جدید</h3>
               <p>
-                برای هر ردیف، مقصد، تأمین‌کننده و لینک پیوست را جدا وارد کنید.
+                هر قلم نام، مقدار، واحد و انبار مقصد مستقل دارد؛ تأمین‌کننده و فایل اختیاری‌اند.
               </p>
             </div>
             <span className="badge blue">
               ثبت‌کننده: {currentUser.displayName}
             </span>
           </div>
+          <FormReview issues={purchaseItemsReview(rows,warehouses)} formRef={createFormRef} busy={saving||uploading>0}/>
+          <fieldset disabled={saving||uploading>0} className="module-fields">
           <label>
             فوریت
             <select name="priority" defaultValue="normal">
@@ -16952,6 +16876,7 @@ export function PurchaseView({
             توضیحات کلی درخواست
             <textarea name="notes" />
           </label>
+          </fieldset>
           <div className="form-actions">
             <button
               type="button"
@@ -16968,7 +16893,7 @@ export function PurchaseView({
       )}
       {editingRequest && (
         <form
-          className="panel purchase-form purchase-edit-form"
+          key={editingRequest.id} ref={editFormRef} noValidate className="panel purchase-form purchase-edit-form"
           onSubmit={saveEdit}
         >
           <div className="panel-head">
@@ -16977,6 +16902,8 @@ export function PurchaseView({
               <p>ویرایش ردیف‌ها با سابقه ثبت می‌شود.</p>
             </div>
           </div>
+          <FormReview issues={purchaseItemsReview(editRows,warehouses)} formRef={editFormRef} busy={saving||uploading>0}/>
+          <fieldset disabled={saving||uploading>0} className="module-fields">
           <label>
             فوریت
             <select name="priority" defaultValue={editingRequest.priority}>
@@ -17008,6 +16935,7 @@ export function PurchaseView({
               <textarea name="editComment" required />
             </label>
           </div>
+          </fieldset>
           <div className="form-actions">
             <button
               type="button"
@@ -17038,6 +16966,7 @@ export function PurchaseView({
               </button>
             </div>
           </div>
+          <PurchaseProgress status={detailRequest.status}/>
           <div className="report-kpis">
             <article><span>درخواست‌کننده</span><strong>{detailRequest.requestedByName}</strong></article>
             <article><span>وضعیت</span><strong>{labels[detailRequest.status]}</strong></article>
@@ -17205,7 +17134,7 @@ export function PurchaseView({
                     </button>
                   </td>
                   <td>{request.requestedByName}</td>
-                  <td>{labels[request.status]}</td>
+                  <td><b>{labels[request.status]}</b><small className="table-subline">{purchaseProgress(request.status).next}</small></td>
                   <td>
                     <div className="row-actions">
                       <button
@@ -17219,7 +17148,7 @@ export function PurchaseView({
                         <>
                           {canEditPurchase && <button
                             type="button"
-                            className="secondary small-action"
+                            className="secondary small-action" disabled={saving||uploading>0}
                             onClick={() => startEdit(request)}
                           >
                             ویرایش
@@ -17282,7 +17211,7 @@ export function PurchaseView({
       {['create','edit-request','approve','reject','start-purchase','mark-purchased','mark-received'].map(action=><OperationRecovery key={action} endpoint="/api/purchase-requests" userId={currentUser.id} action={action}
         title={{create:'نتیجه ثبت قبلی خرید','edit-request':'نتیجه ویرایش قبلی خرید',approve:'نتیجه تأیید قبلی خرید',reject:'نتیجه رد قبلی خرید','start-purchase':'نتیجه شروع خرید','mark-purchased':'نتیجه ثبت انجام خرید','mark-received':'نتیجه تحویل قبلی خرید'}[action]}
         canCancel={userCan(currentUser,'purchase',['approve','reject'].includes(action)?'approve':action==='edit-request'?'edit':'record')}
-        onResolved={async(result)=>{setError('');if(result.status==='committed'){if(action==='create'){setShowForm(false);setRows([{...emptyItem}]);}if(action==='edit-request')setEditingRequest(null);await onChanged();}}}/>)}
+        onResolved={async(result)=>{setError('');if(result.status==='committed'){if(action==='create'){markFormSaved(createFormRef.current);setShowForm(false);setRows([{...emptyItem}]);}if(action==='edit-request'){markFormSaved(editFormRef.current);setEditingRequest(null);}setMessage('رسید عملیات خرید تأیید شد؛ دوباره ثبت نکنید.');const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>previous+' '+warning);}}}/>)}
       {dialogNode}
     </section>
   );
@@ -27136,7 +27065,7 @@ export default function Home() {
     dialogNode: unsavedChangesDialog,
   } = useActionDialog();
   const confirmDiscardUnsavedChanges = useCallback(async () => {
-    if (!hasUnsavedFormChanges) return true;
+    if (!hasUnsavedFormChanges && !document.querySelector('.content form[data-bpa-unsaved="true"]')) return true;
     const confirmed = await openUnsavedChangesDialog({
       title: "تغییرات ثبت نشده دارید",
       description:
@@ -27149,6 +27078,10 @@ export default function Home() {
     discardUnsavedFormChanges();
     return true;
   }, [discardUnsavedFormChanges, hasUnsavedFormChanges, openUnsavedChangesDialog]);
+  const historyConfirm=useRef(confirmDiscardUnsavedChanges);
+  historyConfirm.current=confirmDiscardUnsavedChanges;
+  const historyPermission=useRef<(target:View)=>boolean>(()=>true);
+  historyPermission.current=()=>true;
   const contextDialogBusy=useRef(false);
   useEffect(()=>{
     const confirmContext=(event:Event)=>{
@@ -27219,6 +27152,7 @@ export default function Home() {
       const requested = params.get("view") as View | null;
       setWorkbenchFocus(previous=>({view:requested||"",id:params.get("task")||"",token:previous.token+1}));
       setQcTab(qcSection(params.get('qc')));
+      setPurchaseSection(["requests","new","history"].includes(params.get("purchase")||"")?params.get("purchase")!:"requests");
       setWarehouseSection(auditSection("warehouse", params.get("section") || undefined));
       setFinanceSection(auditSection("finance", params.get("finance") || undefined));
       setPayrollSection(auditSection("payroll", params.get("payroll") || undefined) as PayrollTab);
@@ -27229,12 +27163,12 @@ export default function Home() {
       setTransferFocusId(requested === "transfer" ? params.get("transfer") || "" : "");
       setReleaseFocusId(requested === "transfer" ? params.get("release") || "" : "");
       setCleanroomFocusId(requested === "cleanroom-requests" ? params.get("cleanroom") || "" : "");
-      if (requested && navItems.some((item) => item.id === requested))
-        setView(requested);
+      setView(requested&&navItems.some(item=>item.id===requested)?requested:"dashboard");
+      setMenuOpen(false);setNotificationsOpen(false);
     };
+    const dispose=installAppHistory({browser:window,hasChanges:()=>Boolean(document.querySelector('.content form[data-bpa-unsaved="true"]')),confirmLeave:()=>historyConfirm.current(),apply:applyUrlView,canNavigate:(url:string)=>{const target=new URL(url,window.location.origin).searchParams.get("view")||"dashboard";return navItems.some(item=>item.id===target)&&historyPermission.current(target as View);},onDenied:()=>setNavigationNotice("دسترسی لازم برای این مسیر ندارید؛ فرم فعلی حفظ شد.")});
     applyUrlView();
-    window.addEventListener("popstate", applyUrlView);
-    return () => window.removeEventListener("popstate", applyUrlView);
+    return dispose;
   }, []);
   useEffect(() => {
     const closeTransientUi = (event: KeyboardEvent) => {
@@ -28023,7 +27957,7 @@ export default function Home() {
             setCurrentUser(data.user);
             // A fresh login always starts from the overview. The only exception is
             // the mandatory first-login PIN change, which must remain blocking.
-            window.history.replaceState({}, "", "/?view=dashboard");
+            replaceAppLocation({}, "", "/?view=dashboard");
             setView(data.user.mustChangePin ? "profile" : "dashboard");
             setLoggedIn(true);
             return null;
@@ -28093,6 +28027,7 @@ export default function Home() {
     allowedViews.has(target) &&
     (target !== "forms" || canUseForms) &&
     (target !== "performance" || canReviewPerformance);
+  historyPermission.current=canOpenView;
   const activeView: View = currentUser.mustChangePin
     ? "profile"
     : !canOpenView(view)
@@ -28117,7 +28052,7 @@ export default function Home() {
     try {
       await fetch("/api/auth/logout", { method: "POST" });
     } finally {
-      window.history.replaceState({}, "", "/");
+      replaceAppLocation({}, "", "/");
       setView("dashboard");
       setWarehouseSection("stock");
       setFinanceSection("ledger");
@@ -28153,7 +28088,7 @@ export default function Home() {
       : target === "injection-plan" ? auditSection(target, requestedSection) !== injectionSection : false;
     if ((target !== view || sectionChanged) && !(await confirmDiscardUnsavedChanges())) return false;
     const nextQuery=`?view=${target}${target==='qc-inspections'?`&qc=${auditSection(target, requestedSection)}`:target==='warehouse'&&requestedSection?`&section=${auditSection(target, requestedSection)}`:target==='finance'&&requestedSection?`&finance=${auditSection(target, requestedSection)}`:target==='payroll'&&requestedSection?`&payroll=${auditSection(target, requestedSection)}`:target==='forms'&&requestedSection?`&form=${auditSection(target, requestedSection)}`:target==='injection-plan'&&requestedSection?`&injection=${auditSection(target,requestedSection)}`:''}`;
-    if (window.location.search !== nextQuery) window.history.pushState({}, "", `/${nextQuery}`);
+    if (window.location.search !== nextQuery && !pushAppLocation({}, "", `/${nextQuery}`))return false;
     if(target==='qc-inspections')setQcTab(auditSection(target, requestedSection));
     if(target==='warehouse')setWarehouseSection(auditSection(target, requestedSection));
     if(target==='finance')setFinanceSection(auditSection(target, requestedSection));
@@ -28179,7 +28114,7 @@ export default function Home() {
   const openProductionFormForOrder = async (orderId: string) => {
     if(view==="forms"&&!(await confirmDiscardUnsavedChanges()))return;
     const opened = await navigateTo("forms", true, "production");
-    if(opened){setProductionOrderFocusId(orderId);setDailyFormSection("production");window.history.replaceState({}, "", `/?view=forms&form=production&order=${encodeURIComponent(orderId)}`);}
+    if(opened){setProductionOrderFocusId(orderId);setDailyFormSection("production");replaceAppLocation({}, "", `/?view=forms&form=production&order=${encodeURIComponent(orderId)}`);}
   };
   const openPurchaseRequest = async () => {
     if(view==="purchase"&&!(await confirmDiscardUnsavedChanges()))return;
@@ -28199,7 +28134,7 @@ export default function Home() {
       if(task.targetRecordType==="quality-release"){setTransferFocusId("");setReleaseFocusId(id);setReleaseFocusAttempt(attempt=>attempt+1);}
       else{setReleaseFocusId("");setTransferFocusId(id);setTransferFocusAttempt(attempt=>attempt+1);}
     } else setWorkbenchFocus(previous=>({view:task.targetView,id,token:previous.token+1}));
-    window.history.replaceState({},"",workbenchTarget(task));
+    replaceAppLocation({},"",workbenchTarget(task));
     setNotificationsOpen(false);
   };
   const unreadNotifications = userNotifications.filter(
@@ -28219,25 +28154,25 @@ export default function Home() {
       setFocusedPurchase(null);
       setPurchaseFocusAttempt(attempt => attempt + 1);
       if (requestId) setNavigationNotice("در حال باز کردن درخواست مرتبط…");
-      if (requestId) window.history.replaceState({}, "", `/?view=purchase&request=${encodeURIComponent(requestId)}`);
+      if (requestId) replaceAppLocation({}, "", `/?view=purchase&request=${encodeURIComponent(requestId)}`);
     }
     if (notification.targetView === "transfer") {
       const recordId = notification.targetRecordId?.trim() || "";
       if (notification.targetRecordType === "quality-release") {
         setTransferFocusId("");setReleaseFocusId(recordId);
         setReleaseFocusAttempt(attempt => attempt + 1);
-        if (recordId) window.history.replaceState({}, "", `/?view=transfer&release=${encodeURIComponent(recordId)}`);
+        if (recordId) replaceAppLocation({}, "", `/?view=transfer&release=${encodeURIComponent(recordId)}`);
       } else {
         setReleaseFocusId("");setTransferFocusId(recordId);
         setTransferFocusAttempt(attempt => attempt + 1);
-        if (recordId) window.history.replaceState({}, "", `/?view=transfer&transfer=${encodeURIComponent(recordId)}`);
+        if (recordId) replaceAppLocation({}, "", `/?view=transfer&transfer=${encodeURIComponent(recordId)}`);
       }
     }
     if (notification.targetView === "cleanroom-requests") {
       const requestId = notification.targetRecordId?.trim() || "";
       setCleanroomFocusId(requestId);
       setCleanroomFocusAttempt(attempt => attempt + 1);
-      if (requestId) window.history.replaceState({}, "", `/?view=cleanroom-requests&cleanroom=${encodeURIComponent(requestId)}`);
+      if (requestId) replaceAppLocation({}, "", `/?view=cleanroom-requests&cleanroom=${encodeURIComponent(requestId)}`);
     }
     setNotificationsOpen(false);
     if (!notification.isRead) {
@@ -28394,7 +28329,7 @@ export default function Home() {
         initialTab={injectionSection}
         onTabChange={section => {
           setInjectionSection(section);
-          window.history.pushState({}, "", `/?view=injection-plan&injection=${section}`);
+          pushAppLocation({}, "", `/?view=injection-plan&injection=${section}`);
         }}
         loading={injectionPlansLoading}
         loadError={injectionPlansError}
@@ -28472,7 +28407,7 @@ export default function Home() {
           onChange={async section=>{
             if(section===warehouseSection||!(await confirmDiscardUnsavedChanges()))return;
             setWarehouseSection(section);
-            window.history.pushState({}, "", `/?view=warehouse&section=${section}`);
+            pushAppLocation({}, "", `/?view=warehouse&section=${section}`);
           }}
         />
         {(warehouses.length > 0 || (!warehouseLoading && !warehouseLoadError)) && <WarehouseView
@@ -28607,7 +28542,7 @@ export default function Home() {
             setPurchaseSection(section);
             setPurchaseFocusId("");
             setFocusedPurchase(null);
-            if (new URLSearchParams(window.location.search).has("request")) window.history.replaceState({}, "", "/?view=purchase");
+            pushAppLocation({}, "", `/?view=purchase&purchase=${section}`);
           }}
         />
         <PurchaseView
@@ -28635,7 +28570,7 @@ export default function Home() {
     ),
     finance: <FinanceView initialTab={financeSection} onTabChange={section => {
       setFinanceSection(section);
-      window.history.pushState({}, "", `/?view=finance&finance=${section}`);
+      pushAppLocation({}, "", `/?view=finance&finance=${section}`);
     }} />,
     forms: (
       <>
@@ -28646,7 +28581,7 @@ export default function Home() {
         initialOrderId={productionOrderFocusId}
         onFormTypeChange={section => {
           setDailyFormSection(section);
-          window.history.pushState({}, "", `/?view=forms&form=${section}`);
+          pushAppLocation({}, "", `/?view=forms&form=${section}`);
         }}
         plans={plans}
         productionOrders={productionOrders}
@@ -28721,7 +28656,7 @@ export default function Home() {
     ),
     payroll: <PayrollView initialTab={payrollSection} onTabChange={section => {
       setPayrollSection(section);
-      window.history.pushState({}, "", `/?view=payroll&payroll=${section}`);
+      pushAppLocation({}, "", `/?view=payroll&payroll=${section}`);
     }} />,
     "shift-definitions": <PayrollView initialTab="shifts" />,
     admin: (
