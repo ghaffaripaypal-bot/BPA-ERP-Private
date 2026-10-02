@@ -53,9 +53,10 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     if (!isProductionPlanner(user) && !canExecuteOrders(user.roleTitle)) return Response.json({ error: "مشاهده دستورهای تولید برای نقش شما فعال نیست." }, { status: 403 });
     const d1 = getRuntimeD1();
+    const focusId = (new URL(request.url).searchParams.get("focus") || "").slice(0,120);
     const orders = isProductionPlanner(user)
-      ? await d1.prepare(`${fields} ORDER BY work_date DESC, created_at DESC LIMIT 300`).all()
-      : await d1.prepare(`${fields} WHERE responsible_name = ? AND status = 'released' ORDER BY work_date DESC, created_at DESC LIMIT 300`).bind(user.displayName).all();
+      ? await d1.prepare(`${fields} ORDER BY CASE WHEN id=? THEN 0 ELSE 1 END, work_date DESC, created_at DESC LIMIT 300`).bind(focusId).all()
+      : await d1.prepare(`${fields} WHERE responsible_name = ? AND status = 'released' ORDER BY CASE WHEN id=? THEN 0 ELSE 1 END, work_date DESC, created_at DESC LIMIT 300`).bind(user.displayName,focusId).all();
     const executors = isProductionPlanner(user)
       ? await d1.prepare(`SELECT id, display_name as displayName, role_title as roleTitle, is_active as isActive
           FROM factory_users

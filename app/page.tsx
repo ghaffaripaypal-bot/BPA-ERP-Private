@@ -15,6 +15,8 @@ import {qcSection, qcSections} from './lib/qc-workspace.mjs';
 import {injectionStatusLabels,normalizedAccountName} from './lib/injection-workflow-policy.mjs';
 import {ProductionProgressReport} from './sections/ProductionProgressReport';
 import {NotificationCenter} from "./components/NotificationCenter";
+import {RoleWorkbench,type WorkbenchTask} from "./sections/RoleWorkbench";
+import {workbenchTarget} from "./lib/workbench-navigation.mjs";
 import {AppearanceProvider,AppearanceSettings} from './components/Appearance';
 import {PurchaseAttachment} from "./components/PurchaseAttachment";
 import { operationFetch } from "./lib/operation-request.mjs";
@@ -78,7 +80,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.90"
+const APP_VERSION = "0.21.91"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -3822,468 +3824,17 @@ export function AuditRouteDirectory({
   </section>;
 }
 
-function Dashboard({
-  setView,
-  onNavigate,
-  auditOwner,
-  allowedViews,
-  records,
-  plans,
-  inventoryItems,
-  transfers,
-  loading,
-  canRecordModule,
-  canReviewPerformance,
-  canOpenPlan,
-  canOpenExecution,
-}: {
-  setView: (view: View) => void;
-  onNavigate: (view: View, qcSection?: string) => void;
-  auditOwner: boolean;
-  allowedViews: Set<View>;
-  records: ModuleRecord[];
-  plans: ProductionPlanRecord[];
-  inventoryItems: InventoryItem[];
-  transfers: WarehouseTransfer[];
-  loading: boolean;
-  canRecordModule: boolean;
-  canReviewPerformance: boolean;
-  canOpenPlan: boolean;
-  canOpenExecution: boolean;
+function Dashboard({user,allowedViews,onNavigate,onTask,onNotice,notices}: {
+  user: FactoryUser; allowedViews:Set<View>;
+  onNavigate:(view:View,section?:string)=>void;
+  onTask:(task:WorkbenchTask)=>void;
+  onNotice:(notice:UserNotification)=>void;
+  notices:UserNotification[];
 }) {
-  const today = toJalaliString(new Date());
-  const totals = records.reduce(
-    (sum, record) => ({
-      total: sum.total + record.totalCount,
-      healthy: sum.healthy + record.healthyCount,
-      repairRequired: sum.repairRequired + record.repairPendingCount,
-      repairedCorrected: sum.repairedCorrected + record.repairedCount,
-      previousReturns: sum.previousReturns + record.returnedCount,
-      minutes: sum.minutes + moduleLaborMinutes(record),
-    }),
-    {
-      total: 0,
-      healthy: 0,
-      repairRequired: 0,
-      repairedCorrected: 0,
-      previousReturns: 0,
-      minutes: 0,
-    },
-  );
-  const repairRate = totals.total
-    ? Math.round((totals.repairRequired / totals.total) * 1000) / 10
-    : 0;
-  const activePlans = plans.filter((plan) => plan.status === "active");
-  const todayPlans = activePlans.filter(
-    (plan) => plan.startDate <= today && plan.dueDate >= today,
-  );
-  const visiblePlans = todayPlans.length ? todayPlans : activePlans.slice(0, 4);
-  const lowStock = inventoryItems.filter(
-    (item) =>
-      Number(item.minQty) > 0 && Number(item.currentQty) <= Number(item.minQty),
-  );
-  const pendingPerformance = records.filter(
-    (record) => record.performanceState === "pending_supervisor",
-  );
-  const pendingTransfers = transfers.filter(
-    (transfer) => transfer.status !== "received",
-  );
-  const todayRecords = records.filter((record) => record.workDate === today);
-  const latestPlan = activePlans[0] || plans[0];
-  const latestBatchCode =
-    latestPlan?.planBatchCode || latestPlan?.planCode || "";
-  const latestPlanRows = latestPlan
-    ? plans.filter(
-        (plan) => (plan.planBatchCode || plan.planCode) === latestBatchCode,
-      )
-    : [];
-  const latestBatchTarget = latestPlanRows.reduce(
-    (sum, plan) => sum + Number(plan.targetCount),
-    0,
-  );
-  const roleTasks: Array<{
-    label: string;
-    detail: string;
-    view: View;
-    tone: string;
-  }> = [];
-  if (canRecordModule)
-    roleTasks.push({
-      label: "ثبت آمار ماژول امروز",
-      detail: `${formatNumber(todayRecords.length)} ثبت امروز`,
-      view: "module",
-      tone: "blue",
-    });
-  if (canReviewPerformance)
-    roleTasks.push({
-      label: "تأیید عملکرد پرسنل",
-      detail: `${formatNumber(pendingPerformance.length)} مورد منتظر بررسی`,
-      view: "performance",
-      tone: pendingPerformance.length ? "amber" : "green",
-    });
-  if (pendingTransfers.length)
-    roleTasks.push({
-      label: "پیگیری حواله‌های انبار",
-      detail: `${formatNumber(pendingTransfers.length)} حواله باز`,
-      view: "transfer",
-      tone: "amber",
-    });
-  if (lowStock.length)
-    roleTasks.push({
-      label: "رسیدگی به کسری موجودی",
-      detail: `${formatNumber(lowStock.length)} هشدار`,
-      view: "warehouse",
-      tone: "red",
-    });
-  if (!roleTasks.length)
-    roleTasks.push({
-      label: "مشاهده گزارش‌های مدیریتی",
-      detail: "اقدام فوری ثبت نشده است",
-      view: "reports",
-      tone: "green",
-    });
-  const availableTasks = roleTasks.filter(task => allowedViews.has(task.view));
-  if (!canOpenPlan && !canOpenExecution && !canRecordModule) {
-    const shortcuts: Array<{view: View; title: string; description: string}> = [
-      {view: "cleanroom-requests", title: "درخواست قطعات و تحویل", description: "مشاهده درخواست‌ها، ثبت تحویل و پیگیری اقلام"},
-      {view: "purchase", title: "درخواست و پیگیری خرید", description: "درخواست جدید، وضعیت خرید و رسید انبار"},
-      {view: "warehouse", title: "موجودی و گردش انبار", description: "موجودی قابل مشاهده و عملیات مجاز انبار"},
-      {view: "qc-inspections", title: "کنترل کیفیت", description: "بازرسی‌ها و سوابق کنترل کیفیت"},
-      {view: "sterile-dispatch", title: "خروج برای استریل", description: "پیگیری حواله‌های خروج کارخانه"},
-      {view: "payroll", title: "پرسنل و حضور", description: "حضور، مرخصی و کارپوشه پرسنل"},
-      {view: "chat", title: "گفت‌وگوی سازمانی", description: "پیام‌ها و هماهنگی‌های کاری"},
-    ].filter(item => allowedViews.has(item.view as View)) as Array<{view: View; title: string; description: string}>;
-    return <><section className="welcome-row"><div><p className="eyebrow">کارپوشه امروز</p><h1>کارهای من</h1><p>مسیرهای کاری در دسترس شما</p></div></section>
-      <div className="workspace-shortcuts">{shortcuts.map(item => <article className="panel workspace-shortcut" key={item.view}><h3>{item.title}</h3><p>{item.description}</p><button className="secondary" type="button" onClick={() => setView(item.view)}>بازکردن {item.title} ←</button></article>)}</div></>;
-  }
-  return (
-    <>
-      <section className="welcome-row">
-        <div>
-          <p className="eyebrow">نمای کلی امروز</p>
-          <h1>تابلوی تولید کارخانه</h1>
-          <p className="muted">
-            پیگیری برنامه‌های جاری، ماژول‌های تولید و وضعیت کنترل کیفیت
-          </p>
-        </div>
-        <button
-          className="primary"
-          onClick={() => setView(canRecordModule ? "module" : "reports")}
-        >
-          <span>{canRecordModule ? "＋" : "↗"}</span>{" "}
-          {canRecordModule ? "ثبت آمار امروز" : "مشاهده گزارش‌ها"}
-        </button>
-      </section>
-
-      <section className="notice">
-        <div className="pulse" />
-        <b>تابلوی امروز کارخانه</b>
-        <span>
-          {loading
-            ? "در حال دریافت اطلاعات…"
-            : `${formatNumber(todayRecords.length)} ثبت امروز · ${formatNumber(visiblePlans.length)} برنامه در جریان · بدون داده آزمایشی`}
-        </span>
-      </section>
-
-      <section
-        className="panel role-workbench"
-        aria-labelledby="my-tasks-title"
-      >
-        <div className="panel-head">
-          <div>
-            <p className="eyebrow">کارپوشه نقش شما</p>
-            <h2 id="my-tasks-title">{auditOwner ? "کارهای فوری" : "کارهای من"}</h2>
-          </div>
-          <span className="badge blue">
-            {formatNumber(roleTasks.length)} اقدام
-          </span>
-        </div>
-        <div className="role-task-grid">
-          {roleTasks.slice(0, 4).map((task) => (
-            <button
-              type="button"
-              key={`${task.view}-${task.label}`}
-              onClick={() => setView(task.view)}
-            >
-              <span className={`badge ${task.tone}`}>{task.detail}</span>
-              <b>{task.label}</b>
-              <i aria-hidden="true">←</i>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {auditOwner && <AuditRouteDirectory allowedViews={allowedViews} onNavigate={onNavigate} />}
-
-      <section className="kpi-grid">
-        <article className="kpi-card accent-card">
-          <div className="kpi-top">
-            <span>آخرین برنامه ماهانه</span>
-            <b className={`badge ${latestPlan ? "green" : "neutral"}`}>
-              {latestPlan
-                ? `${formatNumber(latestPlanRows.length)} محصول`
-                : "بدون برنامه"}
-            </b>
-          </div>
-          <strong>{latestPlan ? formatNumber(latestBatchTarget) : "—"}</strong>
-          <div className="progress">
-            <i style={{ width: latestPlan ? "8%" : "0%" }} />
-          </div>
-          <small>
-            {latestPlan
-              ? `${latestPlanRows.map((plan) => plan.productName).join("، ")} · ${latestPlan.planMonth}`
-              : "از بخش برنامه تولید، اولین برنامه را ثبت کنید."}
-          </small>
-        </article>
-        <article className="kpi-card">
-          <div className="kpi-top">
-            <span>تولید سالم ثبت‌شده</span>
-            <b className="badge blue">داده واقعی</b>
-          </div>
-          <strong>{formatNumber(totals.healthy)}</strong>
-          <small>از {formatNumber(totals.total)} عدد تولید ناخالص</small>
-        </article>
-        <article className="kpi-card">
-          <div className="kpi-top">
-            <span>نفر–محصول ثبت‌شده</span>
-            <b className="badge neutral">
-              {formatNumber(
-                new Set(records.flatMap(record => moduleParticipants(record).map(person => person.personnelId || person.name))).size,
-              )}{" "}
-              اپراتور
-            </b>
-          </div>
-          <strong>
-            {(totals.minutes / 60).toLocaleString("fa-IR", {
-              maximumFractionDigits: 1,
-            })}
-          </strong>
-          <small>ساعت کارکرد واقعی ثبت‌شده</small>
-        </article>
-        <article className="kpi-card">
-          <div className="kpi-top">
-            <span>نرخ تعمیری ثبت‌شده</span>
-            <b className="badge amber">محاسبه خودکار</b>
-          </div>
-          <strong>{repairRate.toLocaleString("fa-IR")}٪</strong>
-          <small>
-            {formatNumber(totals.repairRequired)} تعمیری · {formatNumber(totals.repairedCorrected)} اصلاح‌شده
-          </small>
-        </article>
-      </section>
-
-      <section className="factory-board">
-        <article className="panel board-card plan-board">
-          <div className="panel-head">
-            <div>
-              <p className="eyebrow">۱. کار امروز</p>
-              <h3>برنامه‌های در جریان</h3>
-            </div>
-            <span className="badge blue">
-              {formatNumber(visiblePlans.length)} برنامه
-            </span>
-          </div>
-          {visiblePlans.length ? (
-            <ul className="board-list">
-              {visiblePlans.slice(0, 3).map((plan) => (
-                <li key={plan.id}>
-                  <span>▦</span>
-                  <div>
-                    <b>{plan.productName}</b>
-                    <small>
-                      {plan.planCode} · هدف {formatNumber(plan.targetCount)} ·
-                      تا {normalizeJalaliDate(plan.dueDate)}
-                    </small>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="board-empty">
-              برای امروز برنامهٔ فعالی ثبت نشده است.
-            </p>
-          )}
-          <button className="wide-link" onClick={() => setView("plan")}>
-            برنامه تولید را باز کن ←
-          </button>
-        </article>
-        <article
-          className={`panel board-card ${lowStock.length ? "alert-board" : "safe-board"}`}
-        >
-          <div className="panel-head">
-            <div>
-              <p className="eyebrow">۲. تامین و انبار</p>
-              <h3>هشدار موجودی</h3>
-            </div>
-            <span className={`badge ${lowStock.length ? "red" : "green"}`}>
-              {lowStock.length
-                ? `${formatNumber(lowStock.length)} هشدار`
-                : "کافی"}
-            </span>
-          </div>
-          {lowStock.length ? (
-            <ul className="board-list">
-              {lowStock.slice(0, 3).map((item) => (
-                <li key={item.id}>
-                  <span>!</span>
-                  <div>
-                    <b>{item.itemName}</b>
-                    <small>
-                      {formatNumber(item.currentQty)} از حداقل{" "}
-                      {formatNumber(item.minQty)} {item.unit} ·{" "}
-                      {item.lotNumber || "بدون Lot"}
-                    </small>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="board-empty">هیچ قلمی در حداقل موجودی نیست.</p>
-          )}
-          <button className="wide-link" onClick={() => setView("warehouse")}>
-            موجودی و هشدارها ←
-          </button>
-        </article>
-        <article
-          className={`panel board-card ${pendingPerformance.length || pendingTransfers.length ? "attention-board" : "safe-board"}`}
-        >
-          <div className="panel-head">
-            <div>
-              <p className="eyebrow">۳. اقدام سرپرست</p>
-              <h3>موارد منتظر تأیید</h3>
-            </div>
-            <span
-              className={`badge ${pendingPerformance.length || pendingTransfers.length ? "amber" : "green"}`}
-            >
-              {formatNumber(
-                pendingPerformance.length + pendingTransfers.length,
-              )}{" "}
-              مورد
-            </span>
-          </div>
-          <ul className="board-list">
-            <li>
-              <span>◷</span>
-              <div>
-                <b>عملکرد پرسنل</b>
-                <small>
-                  {pendingPerformance.length
-                    ? `${formatNumber(pendingPerformance.length)} فرم منتظر تأیید سرپرست`
-                    : "فرم تأییدنشده‌ای وجود ندارد"}
-                </small>
-              </div>
-            </li>
-            <li>
-              <span>⇄</span>
-              <div>
-                <b>حواله‌های انبار</b>
-                <small>
-                  {pendingTransfers.length
-                    ? `${formatNumber(pendingTransfers.length)} حواله منتظر ارسال یا دریافت`
-                    : "حواله بازی وجود ندارد"}
-                </small>
-              </div>
-            </li>
-          </ul>
-          <button
-            className="wide-link"
-            onClick={() =>
-              setView(canReviewPerformance ? "performance" : "transfer")
-            }
-          >
-            {canReviewPerformance
-              ? "کارپوشه تأیید عملکرد ←"
-              : "مشاهده حواله‌ها ←"}
-          </button>
-        </article>
-      </section>
-
-      <section className="dashboard-grid">
-        <article className="panel activity-panel">
-          <div className="panel-head">
-            <div>
-              <h3>آخرین ثبت‌های امروز</h3>
-              <p>ماژول‌های ثبت‌شده در تاریخ {today}</p>
-            </div>
-            <span className="live">
-              <i /> زنده
-            </span>
-          </div>
-          <ul className="activity-list">
-            {todayRecords.length ? (
-              todayRecords.slice(0, 5).map((record) => (
-                <li key={record.id}>
-                  <span className="activity-icon done">✓</span>
-                  <div>
-                    <b>{record.moduleName}</b>
-                    <small>
-                      ثبت توسط {record.operatorName} · تعمیری{" "}
-                      {formatNumber(record.repairPendingCount)} · مرجوعی مرحله قبل{" "}
-                      {formatNumber(record.returnedCount)}
-                    </small>
-                  </div>
-                  <strong>{formatNumber(record.healthyCount)} سالم</strong>
-                </li>
-              ))
-            ) : (
-              <li>
-                <span className="activity-icon wait">…</span>
-                <div>
-                  <b>هنوز ثبت امروز نداریم</b>
-                  <small>{canRecordModule ? "اولین فرم ماژول را ثبت کنید." : "هنوز ثبت قابل مشاهده‌ای برای امروز وجود ندارد."}</small>
-                </div>
-                <strong>باز</strong>
-              </li>
-            )}
-          </ul>
-          <button
-            className="wide-link"
-            onClick={() => setView(canRecordModule ? "module" : "reports")}
-          >
-            {canRecordModule ? "ثبت آمار امروز ←" : "مشاهده گزارش ماژول‌ها ←"}
-          </button>
-        </article>
-      </section>
-
-      {allowedViews.has("plan") && (
-      <section className="panel today-plan">
-        <div className="panel-head">
-          <div>
-            <h3>
-              {latestPlan
-                ? `برنامه فعال ${latestPlan.productName}`
-                : "هنوز برنامه تولیدی ثبت نشده است"}
-            </h3>
-            <p>
-              {latestPlan
-                ? `هدف ${formatNumber(latestPlan.targetCount)} عدد · موعد ${displayDigits(normalizeJalaliDate(latestPlan.dueDate))}`
-                : "اولین برنامه واقعی را ثبت کنید؛ برنامه نمونه حذف شده است."}
-            </p>
-          </div>
-          {canOpenPlan && <button className="ghost" onClick={() => setView("plan")}>
-            {latestPlan ? "مشاهده برنامه" : "ثبت برنامه"}
-          </button>}
-        </div>
-        <div className="empty-plan-flow">
-          <span>{latestPlan ? "مرحله بعد" : "شروع"}</span>
-          <div>
-            <b>
-              {latestPlan
-                ? "پیگیری اجرای برنامه تولید"
-                : "ثبت برنامه ماهانه توسط مدیر تولید"}
-            </b>
-            <small>
-              {latestPlan
-                ? "وضعیت اجرای برنامه و اقدام‌های مرتبط را پیگیری کنید."
-                : "هیچ عدد آزمایشی در این بخش نمایش داده نمی‌شود."}
-            </small>
-            {canOpenExecution && <button type="button" className="text-button" onClick={() => setView("work-orders")}>مشاهده برنامه اجرایی ←</button>}
-          </div>
-        </div>
-      </section>
-      )}
-    </>
-  );
+  return <div className="role-workbench"><RoleWorkbench key={user.id} user={user} allowedViews={allowedViews}
+    notices={notices} onNavigate={(target,section)=>onNavigate(target as View,section)} onTask={onTask}
+    onNotice={notice=>{const original=notices.find(row=>row.id===notice.id);if(original)onNotice(original);}}
+    directory={isQaOwner(user)?<AuditRouteDirectory allowedViews={allowedViews} onNavigate={onNavigate}/>:undefined}/></div>;
 }
 
 function OperationDetails({ value }: { value?: string }) {
@@ -6257,7 +5808,7 @@ function ProductionOrdersView({
                         ? "زودتر از برنامه"
                         : "دیرتر از برنامه";
                   return (
-                    <tr key={order.id}>
+                    <tr key={order.id} data-workbench-record={order.id} tabIndex={-1}>
                       <td>
                         <b>{order.orderCode}</b>
                         <small className="table-subline">
@@ -6827,10 +6378,10 @@ export function CleanroomRequestsView({
         <label>جست‌وجوی درخواست<input type="search" value={requestSearch} onChange={event=>{setFocusedOnlyId("");setRequestSearch(event.target.value);}} placeholder="شماره، درخواست‌کننده یا قطعه…" /></label>
         <label>وضعیت<select value={requestStatus} onChange={event=>{setFocusedOnlyId("");setRequestStatus(event.target.value);}}><option value="open">در انتظار / تحویل ناقص</option><option value="closed">تکمیل‌شده / لغوشده</option><option value="all">همه درخواست‌ها</option></select></label>
         <p>درخواست‌های باز: {formatNumber(requests.filter(row=>["requested","partially_delivered"].includes(row.status)).length)} · برای مشاهده اقلام، روی درخواست بزنید.</p>
-        {focusedOnlyId && <p className="form-hint" role="status">درخواست مرتبط با اعلان باز شد. برای دیدن فهرست کامل، جست‌وجو را پاک کنید.</p>}
+        {focusedOnlyId && <p className="form-hint" role="status">درخواست مرتبط باز شد. برای دیدن فهرست کامل، جست‌وجو را پاک کنید.</p>}
         {loadedAt && <p className="form-hint">آخرین دریافت موفق: {loadedAt}{loadError ? " · اطلاعات ممکن است قدیمی باشد" : loading ? " · در حال تازه‌سازی…" : ""}</p>}
       </div>
-      {focusRequestId && !loading && !loadError && !requests.some(row=>row.id===focusRequestId) && <p className="panel notice" role="status">درخواست مرتبط با اعلان در فهرست مجاز پیدا نشد؛ ممکن است حذف شده یا دسترسی آن تغییر کرده باشد.</p>}
+      {focusRequestId && !loading && !loadError && !requests.some(row=>row.id===focusRequestId) && <p className="panel notice" role="status">درخواست مرتبط در فهرست مجاز پیدا نشد؛ ممکن است حذف شده یا دسترسی آن تغییر کرده باشد.</p>}
       {!filteredRequests.length && <p role="status" className="panel">{loading && !loadedAt ? "در حال دریافت درخواست‌های کلین‌روم…" : loadError ? "دریافت درخواست‌ها ناموفق بود؛ فهرست فعلی قابل اتکا نیست. از «تلاش دوباره» استفاده کنید." : "درخواستی با این وضعیت و جست‌وجو پیدا نشد."}</p>}
       <div className="request-board">
         {filteredRequests.slice(0,visibleRequestCount).map((request) => (
@@ -9487,7 +9038,7 @@ function InjectionMaterialRequestsPanel({
           <tbody>
             {requests.length ? (
               requests.map((row) => (
-                <tr key={row.id}>
+                <tr key={row.id} data-workbench-record={row.id} tabIndex={-1}>
                   <td>
                     <b>{row.requestNo}</b>
                     <small className="table-subline">
@@ -15496,7 +15047,7 @@ function NonconformitiesView({
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
   const load = useCallback(async () => {
-    const response = await fetch("/api/nonconformities", { cache: "no-store" });
+    const response = await fetch(`/api/nonconformities${new URLSearchParams(window.location.search).get("task")?"?focus="+encodeURIComponent(new URLSearchParams(window.location.search).get("task")!):""}`, { cache: "no-store" });
     const data = (await response.json()) as {
       ncrs?: Nonconformity[];
       people?: NcrPerson[];
@@ -15842,7 +15393,7 @@ function NonconformitiesView({
                       "reopened",
                     ].includes(ncr.status);
                   return (
-                    <tr key={ncr.id}>
+                    <tr key={ncr.id} data-workbench-record={ncr.id} tabIndex={-1}>
                       <td>
                         <b>{ncr.ncrNo}</b>
                         <small className="table-subline">
@@ -18775,6 +18326,7 @@ function InjectionWeeklyView({
   onChanged,
   initialTab,
   onTabChange,
+  focusRecordId = "",
   loading,
   loadError,
   recordsLoading,
@@ -18787,6 +18339,7 @@ function InjectionWeeklyView({
   onChanged: () => Promise<void>;
   initialTab: InjectionTab;
   onTabChange: (tab: InjectionTab) => void;
+  focusRecordId?:string;
   loading: boolean;
   loadError: string;
   recordsLoading: boolean;
@@ -18831,7 +18384,7 @@ function InjectionWeeklyView({
   const noticesForTab =
     injectionTab === "archive"
       ? notices.filter((notice) => notice.endDate && notice.endDate < today)
-      : notices.filter((notice) => !notice.endDate || notice.endDate >= today);
+      : notices.filter((notice) => notice.id===focusRecordId || !notice.endDate || notice.endDate >= today);
   const needle = normalizeSelectSearch(search);
   const visibleNotices = needle ? noticesForTab.filter(notice =>
     [notice.weekLabel, notice.partName, notice.productName, notice.machineCode, notice.moldCode,
@@ -19426,9 +18979,9 @@ function InjectionWeeklyView({
               </thead>
               <tbody>
                 {visibleNotices.length ? (
-                  visibleNotices.slice(0, visibleCount).map((notice) => (
+                  [...visibleNotices].sort((a,b)=>Number(b.id===focusRecordId)-Number(a.id===focusRecordId)).slice(0, visibleCount).map((notice) => (
                     <Fragment key={notice.id}>
-                      <tr>
+                      <tr data-workbench-record={notice.id} tabIndex={-1}>
                         <td>
                           <b>{notice.weekLabel}</b>
                           <small className="table-subline">
@@ -20792,7 +20345,7 @@ function PerformanceReviewView({
                 performanceRecords.map((record) => {
                   const evaluation = resultFor(record);
                   return (
-                    <tr key={record.id}>
+                    <tr key={record.id} data-workbench-record={record.id} tabIndex={-1}>
                       <td>{record.workDate}</td>
                       <td>
                         <b>{record.operatorName}</b>
@@ -23532,7 +23085,7 @@ function ManagementReportsView({
       const [injectionResponse, qcResponse, ncrResponse] = await Promise.all([
         fetch("/api/injection-material-requests", { cache: "no-store" }),
         fetch("/api/qc-inspections", { cache: "no-store" }),
-        fetch("/api/nonconformities", { cache: "no-store" }),
+        fetch(`/api/nonconformities${new URLSearchParams(window.location.search).get("task")?"?focus="+encodeURIComponent(new URLSearchParams(window.location.search).get("task")!):""}`, { cache: "no-store" }),
       ]);
       if (injectionResponse.ok)
         setInjectionRequests(
@@ -27537,6 +27090,8 @@ export default function Home() {
   const [loggedIn, setLoggedIn] = useState(false);
   const [sessionResolved, setSessionResolved] = useState(false);
   const [view, setView] = useState<View>("dashboard");
+  const [workbenchFocus,setWorkbenchFocus]=useState({view:"",id:"",token:0});
+  const [workbenchFocusState,setWorkbenchFocusState]=useState<"waiting"|"found"|"missing">("waiting");
   const [warehouseSection, setWarehouseSection] = useState("stock");
   const [financeSection, setFinanceSection] = useState("ledger");
   const [payrollSection, setPayrollSection] = useState<PayrollTab>("reconciliation");
@@ -27642,6 +27197,7 @@ export default function Home() {
     const applyUrlView = () => {
       const params = new URLSearchParams(window.location.search);
       const requested = params.get("view") as View | null;
+      setWorkbenchFocus(previous=>({view:requested||"",id:params.get("task")||"",token:previous.token+1}));
       setQcTab(qcSection(params.get('qc')));
       setWarehouseSection(auditSection("warehouse", params.get("section") || undefined));
       setFinanceSection(auditSection("finance", params.get("finance") || undefined));
@@ -27887,7 +27443,7 @@ export default function Home() {
   }, [currentUser]);
 
   const refreshProductionOrders = useCallback(async () => {
-    const response = await fetch("/api/production-orders", {
+    const response = await fetch(`/api/production-orders${new URLSearchParams(window.location.search).get("task") && new URLSearchParams(window.location.search).get("view")==="work-orders"?"?focus="+encodeURIComponent(new URLSearchParams(window.location.search).get("task")!):""}`, {
       cache: "no-store",
     });
     const data = (await response.json()) as {
@@ -28061,15 +27617,15 @@ export default function Home() {
       try {
         const response = await fetch(`/api/purchase-requests?requestId=${encodeURIComponent(purchaseFocusId)}`, { cache: "no-store", signal: controller.signal });
         const data = await response.json() as { requests?: PurchaseRequest[]; history?: PurchaseHistory[]; error?: string };
-        if (!response.ok) throw new Error(data.error || "دریافت درخواست مرتبط با اعلان انجام نشد.");
+        if (!response.ok) throw new Error(data.error || "دریافت درخواست مرتبط انجام نشد.");
         if (controller.signal.aborted) return;
         const request = data.requests?.[0];
-        if (!request) throw new Error("درخواست مرتبط با اعلان در دسترسی شما پیدا نشد.");
+        if (!request) throw new Error("درخواست مرتبط در دسترسی شما پیدا نشد.");
         setFocusedPurchase({ request, history: data.history ?? [] });
-        setPurchaseSection(["purchased", "received", "rejected"].includes(request.status) ? "history" : "requests");
+        setPurchaseSection(["received", "rejected"].includes(request.status) ? "history" : "requests");
         setNavigationNotice("");
       } catch (error) {
-        if (!controller.signal.aborted) setNavigationNotice(error instanceof Error ? error.message : "دریافت درخواست مرتبط با اعلان انجام نشد.");
+        if (!controller.signal.aborted) setNavigationNotice(error instanceof Error ? error.message : "دریافت درخواست مرتبط انجام نشد.");
       }
     })();
     return () => controller.abort();
@@ -28230,10 +27786,9 @@ export default function Home() {
     if (!loggedIn || !currentUser || currentUser.mustChangePin) return;
     const deferred = window.setTimeout(() => {
       if (view === "qc-inspections") void refreshCatalog();
-      if (["dashboard", "module", "reports", "performance"].includes(view) && userVisibleViews(currentUser).has("module")) void refreshRecords();
+      if (["module", "reports", "performance"].includes(view) && userVisibleViews(currentUser).has("module")) void refreshRecords();
       if (
         [
-          "dashboard",
           "ppc",
           "material-needs",
           "plan",
@@ -28313,7 +27868,6 @@ export default function Home() {
       if (document.visibilityState !== "visible") return;
       if (
         [
-          "dashboard",
           "ppc",
           "material-needs",
           "plan",
@@ -28405,6 +27959,22 @@ export default function Home() {
       observer.disconnect();
     };
   }, [loggedIn, view]);
+
+  useEffect(()=>{
+    if(!loggedIn||!workbenchFocus.id||workbenchFocus.view!==view)return;
+    setWorkbenchFocusState("waiting");
+    let completed=false;
+    const container=document.querySelector(".content");
+    const find=()=>{
+      const row=container?.querySelector<HTMLElement>(`[data-workbench-record="${CSS.escape(workbenchFocus.id)}"]`);
+      if(!row||completed)return;
+      completed=true;row.classList.add("notification-target-row");
+      row.scrollIntoView({block:"center",behavior:"auto"});row.focus({preventScroll:true});setWorkbenchFocusState("found");
+    };
+    const observer=new MutationObserver(find);if(container)observer.observe(container,{childList:true,subtree:true});
+    find();const timer=window.setTimeout(()=>{if(!completed)setWorkbenchFocusState("missing");},12000);
+    return()=>{observer.disconnect();window.clearTimeout(timer);container?.querySelectorAll("[data-workbench-record].notification-target-row").forEach(row=>row.classList.remove("notification-target-row"));};
+  },[loggedIn,view,workbenchFocus.id,workbenchFocus.view,workbenchFocus.token]);
 
   if (!sessionResolved)
     return (
@@ -28574,6 +28144,7 @@ export default function Home() {
     if(target!=='purchase'||announce){setPurchaseFocusId("");setFocusedPurchase(null);}
     if(target!=='transfer'||announce){setTransferFocusId("");setReleaseFocusId("");}
     if(target!=='cleanroom-requests'||announce)setCleanroomFocusId("");
+    setWorkbenchFocus(previous=>({...previous,view:"",id:""}));
     setView(target);
     setMenuOpen(false);
     if (!announce) return true;
@@ -28600,6 +28171,18 @@ export default function Home() {
     setFocusedPurchase(null);
     await navigateTo("purchase");
   };
+  const openWorkbenchTask=async(task:WorkbenchTask)=>{
+    if(!(await navigateTo(task.targetView as View,false,task.section)))return;
+    const id=task.id;
+    if(task.targetView==="purchase") {setPurchaseSection("requests");setPurchaseFocusId(id);setFocusedPurchase(null);setPurchaseFocusAttempt(attempt=>attempt+1);}
+    else if(task.targetView==="cleanroom-requests"){setCleanroomFocusId(id);setCleanroomFocusAttempt(attempt=>attempt+1);}
+    else if(task.targetView==="transfer"){
+      if(task.targetRecordType==="quality-release"){setTransferFocusId("");setReleaseFocusId(id);setReleaseFocusAttempt(attempt=>attempt+1);}
+      else{setReleaseFocusId("");setTransferFocusId(id);setTransferFocusAttempt(attempt=>attempt+1);}
+    } else setWorkbenchFocus(previous=>({view:task.targetView,id,token:previous.token+1}));
+    window.history.replaceState({},"",workbenchTarget(task));
+    setNotificationsOpen(false);
+  };
   const unreadNotifications = userNotifications.filter(
     (notification) => !notification.isRead,
   );
@@ -28616,7 +28199,7 @@ export default function Home() {
       setPurchaseFocusId(requestId);
       setFocusedPurchase(null);
       setPurchaseFocusAttempt(attempt => attempt + 1);
-      if (requestId) setNavigationNotice("در حال باز کردن درخواست مرتبط با اعلان…");
+      if (requestId) setNavigationNotice("در حال باز کردن درخواست مرتبط…");
       if (requestId) window.history.replaceState({}, "", `/?view=purchase&request=${encodeURIComponent(requestId)}`);
     }
     if (notification.targetView === "transfer") {
@@ -28680,21 +28263,10 @@ export default function Home() {
     : purchaseHistory;
   const content = {
     dashboard: (
-      <Dashboard
-        allowedViews={allowedViews}
-        setView={navigateTo}
-        onNavigate={(target, section) => { void navigateTo(target, true, section); }}
-        auditOwner={isQaOwner(currentUser)}
-        records={records}
-        plans={plans}
-        inventoryItems={inventoryItems}
-        transfers={warehouseTransfers}
-        loading={recordsLoading || plansLoading}
-        canRecordModule={canRecordModule}
-        canReviewPerformance={canReviewPerformance}
-        canOpenPlan={allowedViews.has("plan")}
-        canOpenExecution={allowedViews.has("work-orders")}
-      />
+      <Dashboard user={currentUser} allowedViews={allowedViews} notices={userNotifications}
+        onNavigate={(target,section)=>{void navigateTo(target,true,section);}}
+        onTask={task=>{void openWorkbenchTask(task);}}
+        onNotice={notice=>{void markNotification(notice);}} />
     ),
     chat: (
       <Suspense
@@ -28795,6 +28367,7 @@ export default function Home() {
     progress: <ProgressView plans={plans} records={workflowRecords} />,
     "injection-plan": (
       <InjectionWeeklyView
+        focusRecordId={workbenchFocus.view==="injection-plan"?workbenchFocus.id:""}
         currentUser={currentUser}
         notices={injectionWeeklyPlans}
         records={workflowRecords}
@@ -29322,6 +28895,7 @@ export default function Home() {
           </div>
         </header>
         <div className="content">
+          {workbenchFocus.id&&workbenchFocus.view===view&&<div className="workbench-target-context" role="status"><span>{workbenchFocusState==="found"?"سند مرتبط با کارپوشه مشخص شده است.":workbenchFocusState==="missing"?"سند مرتبط در فهرست دریافت‌شده پیدا نشد؛ ممکن است وضعیت یا دسترسی آن تغییر کرده باشد.":"در حال یافتن سند مرتبط با کارپوشه…"}</span><button type="button" className="secondary" onClick={()=>void navigateTo("dashboard")}>بازگشت به کارهای من</button></div>}
           <PageContext item={activeNavItem} notice={accessNotice} onNavigate={(view) => { void navigateTo(view, true); }} />
           {content}
         </div>

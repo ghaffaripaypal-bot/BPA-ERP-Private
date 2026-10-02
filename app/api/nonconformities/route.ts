@@ -42,9 +42,9 @@ async function ensureSchema() {
   return d1;
 }
 
-async function loadData(d1: D1Database, user: AuthUser) {
+async function loadData(d1: D1Database, user: AuthUser, focusId = "") {
   const [ncrs, history, people, warehouses] = await Promise.all([
-    d1.prepare(`${ncrFields} ORDER BY n.created_at DESC LIMIT 300`).all<Record<string, unknown>>(),
+    d1.prepare(`${ncrFields} ORDER BY CASE WHEN n.id=? THEN 0 ELSE 1 END, n.created_at DESC LIMIT 300`).bind(focusId).all<Record<string, unknown>>(),
     d1.prepare(`SELECT id, ncr_id as ncrId, action, detail, created_by_name as createdByName,
       created_at as createdAt FROM quality_nonconformity_history ORDER BY created_at DESC`).all<Record<string, unknown>>(),
     d1.prepare(`SELECT id, display_name as displayName, role_title as roleTitle FROM factory_users
@@ -65,7 +65,7 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     if (!canView(user)) return Response.json({ error: "دسترسی مشاهده عدم انطباق برای شما فعال نیست." }, { status: 403 });
-    return Response.json(await loadData(await ensureSchema(), user));
+    return Response.json(await loadData(await ensureSchema(), user,(new URL(request.url).searchParams.get("focus")||"").slice(0,120)));
   } catch (error) {
     return Response.json({ error: error instanceof Error && error.message === "AUTH_REQUIRED" ? "ابتدا وارد سامانه شوید." : "دریافت عدم انطباق‌ها انجام نشد." }, { status: error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500 });
   }
