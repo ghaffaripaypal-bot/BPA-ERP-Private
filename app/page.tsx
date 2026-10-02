@@ -12,7 +12,8 @@ import qcSourceTemplates from './data/qc-source-templates.json';
 import {qcProductionChoices} from './lib/qc-entry.mjs';
 import {Time24Picker} from './components/Time24Picker';
 import {FormReview,focusReviewTarget,type FormIssue} from "./components/FormReview";
-import {refreshCommittedRecord} from "./lib/form-review.mjs";
+import {refreshCommittedRecord,productionExitReview} from "./lib/form-review.mjs";
+import {formFingerprint,markFormSaved,requestFormContextChange,changeFormSelect,requestWorkspaceChange} from "./lib/form-context.mjs";
 import {qcSection, qcSections} from './lib/qc-workspace.mjs';
 import {injectionStatusLabels,normalizedAccountName} from './lib/injection-workflow-policy.mjs';
 import {ProductionProgressReport} from './sections/ProductionProgressReport';
@@ -82,7 +83,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.92"
+const APP_VERSION = "0.21.93"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -544,11 +545,11 @@ function useUnsavedFormChanges() {
     !form.hasAttribute("data-no-unsaved-guard") &&
     !form.closest(".action-dialog");
 
-  const snapshot = (form: HTMLFormElement) => JSON.stringify(
+  const snapshot = (form: HTMLFormElement) => formFingerprint(
     Array.from(form.elements).filter((element) => element instanceof HTMLInputElement || element instanceof HTMLSelectElement || element instanceof HTMLTextAreaElement)
       .map((element) => {
         const field = element as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
-        return [field.name, field.value, field instanceof HTMLInputElement ? field.checked : null];
+        return {name:field.name,value:field.value,checked:field instanceof HTMLInputElement?field.checked:null,context:field.hasAttribute("data-form-context")};
       }),
   );
 
@@ -572,6 +573,7 @@ function useUnsavedFormChanges() {
       rememberBaseline(form);
       if (snapshot(form) === baselines.current.get(form)) dirtyForms.current.delete(form);
       else dirtyForms.current.add(form);
+      form.dataset.bpaUnsaved=dirtyForms.current.has(form)?"true":"false";
       syncDirtyState();
     };
     const resetForm = (event: Event) => {
@@ -579,7 +581,7 @@ function useUnsavedFormChanges() {
       if (!form || !isTrackedForm(form)) return;
       window.setTimeout(() => {
         baselines.current.set(form, snapshot(form));
-        dirtyForms.current.delete(form);
+        dirtyForms.current.delete(form);form.dataset.bpaUnsaved="false";
         syncDirtyState();
       });
     };
@@ -587,13 +589,13 @@ function useUnsavedFormChanges() {
       const form = event.target;
       if (!(form instanceof HTMLFormElement) || !isTrackedForm(form)) return;
       baselines.current.set(form, snapshot(form));
-      dirtyForms.current.delete(form);
+      dirtyForms.current.delete(form);form.dataset.bpaUnsaved="false";
       syncDirtyState();
     };
     const markUnsaved = (event: Event) => {
       const form = event.target;
       if (!(form instanceof HTMLFormElement) || !isTrackedForm(form)) return;
-      dirtyForms.current.add(form);
+      dirtyForms.current.add(form);form.dataset.bpaUnsaved="true";
       syncDirtyState();
     };
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -627,6 +629,7 @@ function useUnsavedFormChanges() {
   }, []);
 
   const discardUnsavedFormChanges = useCallback(() => {
+    for(const form of dirtyForms.current)form.dataset.bpaUnsaved="false";
     dirtyForms.current.clear();
     setHasUnsavedFormChanges(false);
   }, []);
@@ -4133,6 +4136,7 @@ export function ModuleForm({
     } catch (error) { setError(error instanceof Error ? error.message : "پیش‌نویس خوانده نشد."); }
   };
 
+  const clearModuleEntry=()=>{setTotal(0);setHealthy(0);setRepairRequired(0);setRepairedCorrected(0);setWashing(0);setPreviousModuleReturn(0);setReturnRows([]);setWasteRows([]);setHelpers([]);setWorkInstruction("");setInventoryPreview(null);setSavedId("");setError("");setDraftRevision(value=>value+1);};
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if(saving)return;
@@ -4186,6 +4190,7 @@ export function ModuleForm({
       };
       if (!response.ok) throw new Error(data.error || "ثبت فرم انجام نشد.");
       try { localStorage.removeItem(`bpa-module-draft-${currentUser.id}`); setDraftAvailable(false); } catch {}
+      markFormSaved(draftForm.current);
       setSavedId(data.record?.id || "ثبت جدید");
       setRefreshWarning(await refreshCommittedRecord(onSaved));
     } catch (submitError) {
@@ -4294,12 +4299,11 @@ export function ModuleForm({
             <label>
               نوع ثبت
               <select
-                name="activityType"
+                data-form-context="true" name="activityType"
                 value={activityType}
                 onChange={(event) => {
                   const next = event.target.value as "production" | "support";
-                  setActivityType(next);
-                  if (next === "production") setActivityName("");
+                  void changeFormSelect(event,activityType,()=>{clearModuleEntry();setActivityType(next);if(next==="production")setActivityName("");});
                 }}
               >
                 <option value="production">تولید مستقیم محصول</option>
@@ -4309,7 +4313,7 @@ export function ModuleForm({
             {isSupportActivity ? (
               <label>
                 فعالیت جانبی
-                <select value={activityName} onChange={(event) => setActivityName(event.target.value)} required>
+                <select data-form-context="true" value={activityName} onChange={event=>void changeFormSelect(event,activityName,value=>{clearModuleEntry();setActivityName(value);})} required>
                   <option value="">انتخاب فعالیت</option>
                   {supportActivities.map((item) => <option key={item} value={item}>{item}</option>)}
                 </select>
@@ -4319,7 +4323,7 @@ export function ModuleForm({
                 محصول
                 <select
                   value={productName}
-                  onChange={(event) => { setProductName(event.target.value); setModule(""); }}
+                  data-form-context="true" onChange={event=>void changeFormSelect(event,productName,value=>{clearModuleEntry();setProductName(value);setModule("");})}
                   required
                 >
                   <option value="">انتخاب محصول</option>
@@ -4366,7 +4370,7 @@ export function ModuleForm({
           {!isSupportActivity && <>
             <label className="full-field">
               نام ماژول
-              <select name="moduleName" value={module} onChange={(e) => setModule(e.target.value)} required disabled={!productName || !moduleOptions.length}>
+              <select name="moduleName" value={module} data-form-context="true" onChange={event=>void changeFormSelect(event,module,value=>{clearModuleEntry();setModule(value);})} required disabled={!productName || !moduleOptions.length}>
                 <option value="">{productName ? moduleOptions.length ? "انتخاب ماژول" : "برای این محصول هنوز ماژول تعریف نشده" : "ابتدا محصول را انتخاب کنید"}</option>
                 {moduleOptions.map((item) => {
                   const standard = performanceStandards.find((row) => row.moduleName === item);
@@ -9147,6 +9151,9 @@ export function FormsView({
   onChanged: () => Promise<void>;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
+  const exitForm=useRef<HTMLFormElement>(null);
+  const [contextRevision,setContextRevision]=useState(0);
+  const [refreshWarning,setRefreshWarning]=useState("");
   const allowedFormTypes = allowedWorkflowTypes(currentUser);
   const roleDefault: WorkflowRecord["formType"] =
     allowedFormTypes.includes(initialFormType) ? initialFormType : allowedFormTypes[0] || "production";
@@ -9509,8 +9516,12 @@ export function FormsView({
       : formType === "injection"
         ? accepted + scrap === total
         : accepted + rejected === total;
+  const clearExitEntry=()=>{setTotal(0);setAccepted(0);setRepaired(0);setScrap(0);setRejected(0);setWasteRows([]);setInspectionRows([emptyProductionInspection()]);setSavedId("");setError("");setContextRevision(value=>value+1);};
+  const exitIssues=formType==="production"?productionExitReview({order:selectedOrder,bom:selectedBomRevision,total,shift:shiftCode,destination:packingWarehouse,stapler:staplerOutput,sourceLoading,sourceError,sources:outputSources,sourceId:sourceModuleId}):[];
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if(saving)return;
+    if(exitIssues.length){setError(exitIssues[0].message);focusReviewTarget(exitForm.current,exitIssues[0].target);return;}
     const form = new FormData(event.currentTarget);
     if (
       !allowedFormTypes.includes(formType) ||
@@ -9548,7 +9559,7 @@ export function FormsView({
     }
     if (staplerOutput && (!selectedOutputSource || sourceLoading || total > Number(selectedOutputSource.remainingQty))) { setError("خروجی ماژول را انتخاب کنید و تعداد خروج را تا سقف مانده آن وارد کنید."); return; }
     setSaving(true);
-    setError("");
+    setError("");setRefreshWarning("");setSavedId("");
     try {
       const response = await operationFetch("/api/workflow-records", {
         method: "POST",
@@ -9653,8 +9664,9 @@ export function FormsView({
       setRejected(0);
       setWasteRows([]);
       setInspectionRows([emptyProductionInspection()]);
-      await onChanged();
-      window.setTimeout(() => setSavedId(""), 4000);
+      markFormSaved(exitForm.current);
+      setRefreshWarning(await refreshCommittedRecord(onChanged));
+      window.setTimeout(()=>markFormSaved(exitForm.current),0);
     } catch (submitError) {
       setError(
         submitError instanceof Error
@@ -9702,7 +9714,8 @@ export function FormsView({
         if(result.status==="committed"){
           setSourceRefresh(v=>v+1);setTotal(0);setAccepted(0);setRepaired(0);setScrap(0);setRejected(0);setWasteRows([]);setInspectionRows([emptyProductionInspection()]);
         }
-        await onChanged();
+        if(result.status==="committed"){setSavedId("ثبت بازیابی‌شده");markFormSaved(exitForm.current);setRefreshWarning(await refreshCommittedRecord(onChanged));}
+        else await onChanged();
       }} />
       <div className="workflow-tabs">
         {workflowTabs
@@ -9711,10 +9724,7 @@ export function FormsView({
             <Fragment key={tab.id}>
               <button
                 className={formType === tab.id ? "active" : ""}
-                onClick={() => {
-                  setFormType(tab.id);
-                  if (tab.id === "production" || tab.id === "injection") onFormTypeChange?.(tab.id);
-                }}
+                disabled={saving} onClick={()=>{if(tab.id===formType)return;void requestFormContextChange(exitForm.current,()=>{clearExitEntry();setFormType(tab.id);if(tab.id==="production"||tab.id==="injection")onFormTypeChange?.(tab.id);});}}
               >
                 <b>{tab.step}</b>
                 <span>{tab.label}</span>
@@ -9747,7 +9757,11 @@ export function FormsView({
           <span>بدون برنامه فعال، فرم‌های تولید و QC قابل ثبت نیستند.</span>
         </div>
       ) : (
-        <form key={formType} className="panel workflow-form" onSubmit={submit}>
+        <form ref={exitForm} key={`${formType}:${contextRevision}`} className="panel workflow-form" onSubmit={submit}>
+          {savedId&&<div role="status" className="module-save-receipt"><strong>فرم ثبت شد · {savedId}</strong>{refreshWarning&&<p>{refreshWarning}</p>}</div>}
+          {error&&<div className="form-error" role="alert">{error}</div>}
+          {formType==="production"&&<><p className="form-hint">این فرم اعلام خروج محصول است؛ ثبت موفق یعنی ارسال برای بررسی QC، نه تأیید کیفیت. آمار اپراتور و ضایعات در فرم ماژول، و بازرسی در بخش QC ثبت می‌شوند.</p><FormReview issues={exitIssues} formRef={exitForm} busy={saving}/></>}
+          <fieldset disabled={saving} className="module-fields">
           <div className="panel-head">
             <div>
               <h3>فرم روزانه {labels[formType]}</h3>
@@ -9798,10 +9812,8 @@ export function FormsView({
               <label>
                 محصول از دستور تولید باز
                 <select
-                  value={selectedOrder?.id || ""}
-                  onChange={(event) => {
-                    setSelectedOrderId(event.target.value);
-                  }}
+                  data-form-context="true" data-review-target="exit-order" value={selectedOrder?.id || ""}
+                  onChange={event=>void changeFormSelect(event,selectedOrder?.id||"",value=>{clearExitEntry();setSelectedOrderId(value);})}
                 >
                   {productionOrders
                     .filter((order) => order.status === "released")
@@ -9859,7 +9871,7 @@ export function FormsView({
             <label>
               شیفت کاری
               <select
-                name="shift"
+                data-review-target="exit-shift" name="shift"
                 value={shiftCode}
                 onChange={(event) => setShiftCode(event.target.value)}
                 required
@@ -9896,7 +9908,7 @@ export function FormsView({
                 </p>
               </div>
               {staplerOutput ? <div className="fields two">
-                <label>خروجی بسته‌بندی ماژول<select aria-label="خروجی بسته‌بندی ماژول" value={sourceModuleId} onChange={event=>setSourceModuleId(event.target.value)} required disabled={sourceLoading}>
+                <label>خروجی بسته‌بندی ماژول<select aria-label="خروجی بسته‌بندی ماژول" data-review-target="exit-source" value={sourceModuleId} onChange={event=>setSourceModuleId(event.target.value)} required disabled={sourceLoading}>
                   <option value="">{sourceLoading ? "در حال دریافت…" : "انتخاب منبع خروج"}</option>
                   {outputSources.map(row=><option key={row.id} value={row.id}>{row.workDate} · {row.id} · مانده {formatNumber(row.remainingQty)} عدد</option>)}
                 </select></label>
@@ -10285,7 +10297,7 @@ export function FormsView({
           >
             <label htmlFor="workflow-total-count">
               {formType === "production" ? "تعداد خروجی محصول" : formType === "qc" ? "تعداد نمونه" : "تعداد کل"}
-              <IntegerInput id="workflow-total-count" value={total} onValueChange={setTotal} />
+              <IntegerInput data-review-target="exit-count" id="workflow-total-count" value={total} onValueChange={setTotal} />
             </label>
             {formType !== "production" && (<label className="healthy" htmlFor="workflow-accepted-count">
               {formType === "qc" ? "تعداد قبول" : "تعداد سالم"}
@@ -10345,7 +10357,8 @@ export function FormsView({
               جمع علت‌های رد باید با تعداد رد QC برابر باشد.
             </div>
           )}
-          {error && <div className="form-error">{error}</div>}
+          </fieldset>
+          {formType==="production"&&<p className="form-hint">{exitIssues.length?`${formatNumber(exitIssues.length)} مورد در راهنمای بالای فرم نیازمند بررسی است.`:"مرجع و مقدار خروج آماده‌اند؛ تاریخ، Lot و مشخصات محصول را بازبینی کنید."}</p>}
           <div className="form-actions">
             <button
               className="primary"
@@ -10354,7 +10367,7 @@ export function FormsView({
                 saving || !balanced || total <= 0 || !qcReady || !qcDefectsReady
               }
             >
-              {saving ? "در حال ذخیره…" : `ثبت نهایی فرم ${labels[formType]}`}
+              {saving ? "در حال ذخیره…" : formType==="production"?"ثبت خروج برای بررسی QC":`ثبت نهایی فرم ${labels[formType]}`}
             </button>
           </div>
         </form>
@@ -16943,7 +16956,7 @@ export function PurchaseView({
             <button
               type="button"
               className="secondary"
-              onClick={() => setShowForm(false)}
+              disabled={saving||uploading>0} onClick={event=>void requestFormContextChange(event.currentTarget.form,()=>setShowForm(false))}
             >
               انصراف
             </button>
@@ -16999,7 +17012,7 @@ export function PurchaseView({
             <button
               type="button"
               className="secondary"
-              onClick={() => setEditingRequest(null)}
+              disabled={saving||uploading>0} onClick={event=>void requestFormContextChange(event.currentTarget.form,()=>setEditingRequest(null))}
             >
               انصراف
             </button>
@@ -23976,6 +23989,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
   const [expenseReport,setExpenseReport]=useState<{from:string;to:string;categoryFilter:string;accounts:{id:string;name:string}[];totalExpense:number;totalReceipt:number;transactionCount:number;categories:{category:string;expense:number;receipt:number;transactionCount:number}[]} | null>(null);
   const [categoryRows,setCategoryRows]=useState<{id:string;name:string;isActive:number;usageCount:number;totalExpense:number;totalReceipt:number;revision:string}[]>([]);
   const [editingCategory,setEditingCategory]=useState<(typeof categoryRows)[number] | null>(null);
+  const workspaceRef=useRef<HTMLElement>(null);
   const [accounts, setAccounts] = useState<FinanceAccount[]>([]);
   const [transactions, setTransactions] = useState<FinanceTransaction[]>([]);
   const [selectedId, setSelectedId] = useState("");
@@ -24221,16 +24235,16 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
       </fieldset>
     </form>
   );
-  return (<section className="finance-workspace">
+  return (<section ref={workspaceRef} className="finance-workspace">
     {dialogNode}
     <div inert={deleting || undefined}>
     <div className="welcome-row compact"><div><p className="eyebrow">امور مالی</p><h1>بانک و تنخواه</h1><p className="muted">حساب‌ها، دریافت‌ها و پرداخت‌ها با مانده مستقل و سابقه تغییرات.</p></div></div>
-    <WorkspaceSubnav label="بخش مالی" items={auditFinanceTabs.filter(([id]) => id !== "transaction" || permissions.canRecord).map(([id, label]) => ({ id, label }))} active={tab} onChange={value=>{if(!saving){setTab(value);setEditingTransaction(null);onTabChange?.(value);}}}/>
+    <WorkspaceSubnav label="بخش مالی" items={auditFinanceTabs.filter(([id]) => id !== "transaction" || permissions.canRecord).map(([id, label]) => ({ id, label }))} active={tab} onChange={value=>{if(!saving&&value!==tab)void requestWorkspaceChange(workspaceRef.current,()=>{setTab(value);setEditingTransaction(null);onTabChange?.(value);});}}/>
     {error&&<div className="form-error" role="alert">{error} <button type="button" disabled={saving} onClick={()=>{setEditingAccount(null);setEditingTransaction(null);setRefresh(n=>n+1);}}>دریافت دوباره فهرست</button></div>}
     {message&&<div className="profile-success" role="status">{message}</div>}
     {loading&&<p role="status">در حال دریافت اطلاعات حساب…</p>}
     {tab==="expenses"&&<>
-      <form className="panel" onSubmit={loadExpenseReport}><fieldset disabled={reportLoading || loading}>
+      <form data-no-unsaved-guard="true" className="panel" onSubmit={loadExpenseReport}><fieldset disabled={reportLoading || loading}>
         <legend>گزارش هزینه و دریافت</legend>
         <p className="muted">بر اساس تاریخ تراکنش، از ابتدای روز شروع تا پایان روز پایان. مانده آغازین در دریافت‌ها محاسبه نمی‌شود؛ همه مبالغ به ریال هستند.</p>
         <div className="fields three">
@@ -24434,6 +24448,7 @@ export function PayrollView({
     () => activeDefinitions("job_title").map((row) => row.name),
     [activeDefinitions],
   );
+  const workspaceRef=useRef<HTMLElement>(null);
   const [tab, setTab] = useState(initialTab);
   useEffect(() => { setTab(initialTab); }, [initialTab]);
   const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
@@ -25236,7 +25251,7 @@ export function PayrollView({
   ).length;
   const activeAdvances = advances.filter((advance) => advance.status === "active");
   return (
-    <section className="payroll-page">
+    <section ref={workspaceRef} className="payroll-page">
       <div className="welcome-row compact">
         <div>
           <p className="eyebrow">پرونده پرسنلی، کارکرد و کسورات</p>
@@ -25263,7 +25278,7 @@ export function PayrollView({
         label="بخش‌های حقوق"
         items={tabs}
         active={tab}
-        onChange={(id) => { if (tabs.some((item) => item.id === id)) { setTab(id as typeof tab); if (id !== "shifts") onTabChange?.(id as PayrollTab); } }}
+        onChange={(id)=>{if(!saving&&id!==tab&&tabs.some(item=>item.id===id))void requestWorkspaceChange(workspaceRef.current,()=>{setTab(id as typeof tab);if(id!=="shifts")onTabChange?.(id as PayrollTab);});}}
       />
       {(error || message) && (
         <div className={error ? "form-error" : "profile-success"}>
@@ -27134,6 +27149,22 @@ export default function Home() {
     discardUnsavedFormChanges();
     return true;
   }, [discardUnsavedFormChanges, hasUnsavedFormChanges, openUnsavedChangesDialog]);
+  const contextDialogBusy=useRef(false);
+  useEffect(()=>{
+    const confirmContext=(event:Event)=>{
+      const detail=(event as CustomEvent).detail;
+      if(!detail?.form||typeof detail.complete!=="function")return;
+      detail.handled=true;
+      if(contextDialogBusy.current){detail.complete(false);return;}
+      contextDialogBusy.current=true;
+      void (async()=>{try{
+        const accepted=await openUnsavedChangesDialog({title:"اطلاعات این فرم هنوز ثبت نشده",description:"با تغییر محصول، مرحله یا مرجع فرم، بخشی از اطلاعات واردشده پاک یا جایگزین می‌شود. برای حفظ آن‌ها در فرم بمانید و ابتدا ثبت یا ذخیرهٔ پیش‌نویس را انجام دهید.",confirmLabel:"تغییر انتخاب بدون ذخیره",cancelLabel:"ماندن در فرم",tone:"danger"});
+        detail.complete(Boolean(accepted));
+      }catch{detail.complete(false);}finally{contextDialogBusy.current=false;}})();
+    };
+    window.addEventListener("bpa:confirm-form-context",confirmContext);
+    return()=>window.removeEventListener("bpa:confirm-form-context",confirmContext);
+  },[openUnsavedChangesDialog]);
   const [collapsedGroups, setCollapsedGroups] = useState<
     Record<string, boolean>
   >({});
@@ -28112,7 +28143,6 @@ export default function Home() {
     const targetItem = navItems.find((item) => item.id === target);
     if (!canOpenView(target)) {
       setNavigationNotice("دسترسی لازم برای این بخش به نقش شما داده نشده است.");
-      setView("dashboard");
       return false;
     }
     const sectionChanged = target === "qc-inspections" ? auditSection(target, requestedSection) !== qcTab
@@ -28147,12 +28177,12 @@ export default function Home() {
     return true;
   };
   const openProductionFormForOrder = async (orderId: string) => {
-    setProductionOrderFocusId(orderId);
-    setDailyFormSection("production");
+    if(view==="forms"&&!(await confirmDiscardUnsavedChanges()))return;
     const opened = await navigateTo("forms", true, "production");
-    if (opened) window.history.replaceState({}, "", `/?view=forms&form=production&order=${encodeURIComponent(orderId)}`);
+    if(opened){setProductionOrderFocusId(orderId);setDailyFormSection("production");window.history.replaceState({}, "", `/?view=forms&form=production&order=${encodeURIComponent(orderId)}`);}
   };
   const openPurchaseRequest = async () => {
+    if(view==="purchase"&&!(await confirmDiscardUnsavedChanges()))return;
     // Set the destination tab before the async navigation so the newly mounted
     // PurchaseView cannot lose the user's requested form state during loading.
     setPurchaseSection("new");
@@ -28439,7 +28469,8 @@ export default function Home() {
           label="بخش‌های انبار"
           items={warehouseTabs}
           active={warehouseSection}
-          onChange={section => {
+          onChange={async section=>{
+            if(section===warehouseSection||!(await confirmDiscardUnsavedChanges()))return;
             setWarehouseSection(section);
             window.history.pushState({}, "", `/?view=warehouse&section=${section}`);
           }}
@@ -28571,7 +28602,8 @@ export default function Home() {
           label="بخش‌های خرید و تدارکات"
           items={purchaseTabs}
           active={purchaseSection}
-          onChange={section => {
+          onChange={async section=>{
+            if(section===purchaseSection||!(await confirmDiscardUnsavedChanges()))return;
             setPurchaseSection(section);
             setPurchaseFocusId("");
             setFocusedPurchase(null);
