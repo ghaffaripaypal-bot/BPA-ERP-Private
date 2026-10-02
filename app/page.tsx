@@ -87,7 +87,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.95"
+const APP_VERSION = "0.21.96"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -6113,21 +6113,30 @@ export function CleanroomRequestsView({
   }, []);
   useEffect(() => setVisibleRequestCount(requestPageSize), [requestSearch,requestStatus,requestPageSize]);
   useEffect(() => setVisibleHistoryCount(requestPageSize), [historySearch,requestPageSize]);
+  // Focus a notification target once; polling must not overwrite the user's filters.
+  const appliedRequestFocus=useRef("");
+  const openedRequestFocus=useRef("");
+  const requestFocusKey=focusRequestId?JSON.stringify([focusRequestId,focusToken]):"";
   useEffect(() => {
-    if (!focusRequestId || loading) return;
+    if (!requestFocusKey) {
+      appliedRequestFocus.current="";openedRequestFocus.current="";setFocusedOnlyId("");
+      return;
+    }
+    if (loading || appliedRequestFocus.current===requestFocusKey) return;
     const request = requests.find(row => row.id === focusRequestId);
     if (!request) return;
+    appliedRequestFocus.current=requestFocusKey;
     setFocusedOnlyId(request.id);setRequestStatus("all");setRequestSearch(request.requestNo);
-  }, [focusRequestId,focusToken,loading,requests]);
-  useEffect(() => { if (!focusRequestId) setFocusedOnlyId(""); }, [focusRequestId]);
+  }, [focusRequestId,requestFocusKey,loading,requests]);
   useEffect(() => {
-    if (!focusRequestId || loading) return;
+    if (!requestFocusKey || loading || openedRequestFocus.current===requestFocusKey) return;
     const card = document.getElementById(`cleanroom-request-${focusRequestId}`);
     if (!(card instanceof HTMLDetailsElement)) return;
+    openedRequestFocus.current=requestFocusKey;
     card.open = true;
     card.scrollIntoView({block:"center",behavior:"smooth"});
     card.querySelector("summary")?.focus({preventScroll:true});
-  }, [focusRequestId,focusToken,focusedOnlyId,loading,visibleRequestCount,requests]);
+  }, [focusRequestId,requestFocusKey,focusedOnlyId,loading,visibleRequestCount,requests]);
   const requestFormRef=useRef<HTMLFormElement>(null);
   const deliveryForms=useRef<Record<string,HTMLFormElement|null>>({});
   const operationBusy=useRef(false);
@@ -12731,7 +12740,7 @@ export function WarehouseView({
                 انبار خوانده می‌شود.
               </p>
             </div>
-            <div className="warehouse-switch">
+            {!["in","out","return"].includes(activeSection) && <div className="warehouse-switch">
               <button
                 type="button"
                 className={movementType === "in" ? "active" : ""}
@@ -12753,7 +12762,7 @@ export function WarehouseView({
               >
                 برگشت
               </button>
-            </div>
+            </div>}
           </div>
           <div className="fields four">
             <label>
@@ -12812,6 +12821,7 @@ export function WarehouseView({
                       <input
                         autoComplete="off"
                         aria-label="جست‌وجوی کالای مرکزی انبار"
+                        data-form-context="true"
                         placeholder="جست‌وجوی کد یا نام کالا…"
                         value={centralItemPickerQuery}
                         onChange={(event) => setCentralItemPickerQuery(event.target.value)}
@@ -15736,7 +15746,7 @@ export function TransfersView({
   };
   const quickRoutes = [
     ["WH-CLEAN", "WH-PACK", "کلین‌روم → بسته‌بندی"],
-    ["WH-PACK", "WH-FIN", "بسته‌بندی → محصول نهایی"],
+    ["WH-PACK", "WH-FP", "بسته‌بندی → محصول نهایی"],
     ["WH-RAW", "WH-CLEAN", "مواد اولیه → کلین‌روم"],
     ["WH-CLEAN", "WH-SCRAP", "کلین‌روم → ضایعات"],
     ["WH-SCRAP", "WH-MILL", "ضایعات پلیمری → آسیاب"],
@@ -27149,7 +27159,7 @@ export default function Home() {
       if(contextDialogBusy.current){detail.complete(false);return;}
       contextDialogBusy.current=true;
       void (async()=>{try{
-        const accepted=await openUnsavedChangesDialog({title:"اطلاعات این فرم هنوز ثبت نشده",description:"با تغییر محصول، مرحله یا مرجع فرم، بخشی از اطلاعات واردشده پاک یا جایگزین می‌شود. برای حفظ آن‌ها در فرم بمانید و ابتدا ثبت یا ذخیرهٔ پیش‌نویس را انجام دهید.",confirmLabel:"تغییر انتخاب بدون ذخیره",cancelLabel:"ماندن در فرم",tone:"danger"});
+        const accepted=await openUnsavedChangesDialog({title:"اطلاعات این فرم هنوز ثبت نشده",description:"با تغییر انتخاب یا مرجع فرم، بخشی از اطلاعات واردشده پاک یا جایگزین می‌شود. برای حفظ آن‌ها در فرم بمانید و ابتدا ثبت یا ذخیرهٔ پیش‌نویس را انجام دهید.",confirmLabel:"تغییر انتخاب بدون ذخیره",cancelLabel:"ماندن در فرم",tone:"danger"});
         detail.complete(Boolean(accepted));
       }catch{detail.complete(false);}finally{contextDialogBusy.current=false;}})();
     };
