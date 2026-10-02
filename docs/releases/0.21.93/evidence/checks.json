@@ -19,7 +19,7 @@
   "productionTestWrites": 0,
   "migration": "none",
   "githubBranch": "codex/release-02116",
-  "codeCommit": null,
-  "workerVersionId": null,
-  "publicSmoke": "pending"
+  "codeCommit": "6e63f6c",
+  "workerVersionId": "2a4a4178-091c-490e-909b-195d724b3c4e",
+  "publicSmoke": "both domains 0.21.93; no failures"
 }
