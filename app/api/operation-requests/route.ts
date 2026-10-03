@@ -14,7 +14,7 @@ async function handle(request: Request, cancel: boolean) {
     if (cancel) {
       if (definition.view === 'purchase') {
         const action = scope.slice('purchase:'.length);
-        if ((['approve','reject'].includes(action) && user.id !== 'usr-milad-zamani') || (['create','edit-request'].includes(action) && ['usr-saghian','usr-ghavamzadeh'].includes(user.id)) || (['start-purchase','mark-purchased'].includes(action) && user.id !== 'usr-saghian') || (action === 'mark-received' && user.id !== 'usr-ghavamzadeh')) throw new Error('ROLE_PERMISSION_DENIED');
+        if ((['approve','reject'].includes(action) && user.id !== 'usr-milad-zamani') || (action === 'edit-request' && ['usr-saghian','usr-ghavamzadeh'].includes(user.id)) || (['start-purchase','mark-purchased'].includes(action) && user.id !== 'usr-saghian') || (action === 'mark-received' && user.id !== 'usr-ghavamzadeh')) throw new Error('ROLE_PERMISSION_DENIED');
       }
       await requireRolePermission(user, definition.view, definition.permission || 'record');
       if(definition.qc)await requireRolePermission(user,'qc-inspections','approve');

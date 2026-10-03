@@ -274,6 +274,30 @@ test("purchase approval grants cannot override the fixed account policy", async 
   const user={id,displayName:"Test",roleTitle:"مدیر تولید",permissions};
   assert.equal(await auth.hasRolePermission(user,"purchase","approve"),id==="usr-milad-zamani");
   assert.equal(await auth.hasRolePermission(user,"purchase","edit"),!["usr-saghian","usr-ghavamzadeh"].includes(id));
-  assert.equal(auth.canCreatePurchaseRequest(user),!["usr-saghian","usr-ghavamzadeh"].includes(id));
+  assert.equal(auth.canCreatePurchaseRequest(user),true);
  }
+});
+
+
+test("all accounts can request purchases even without a stored purchase grant, with decisions still fixed", async () => {
+ const auth=await loadTypeScriptModule("../db/auth.ts",{
+  "./runtime-schema":{getRuntimeD1:()=>{throw Error("D1 is not needed");}},
+  "../app/lib/role-policy.mjs":{roleAllowsView},"../app/lib/qa-role.mjs":qaRole,
+  "../app/lib/injection-workflow-policy.mjs":injectionPolicy,"./audit":{writeAudit:async()=>undefined},
+ });
+ for(const id of ["usr-ghavamzadeh","usr-saghian","usr-karimi","usr-yazdan","usr-abdoli","future-account","usr-milad-zamani"]){
+  for(const permissions of [[{viewId:"purchase",canView:0,canRecord:0,canEdit:0,canApprove:0}],[{viewId:"warehouse",canView:1,canRecord:0,canEdit:0,canApprove:0}]]){
+   const user={id,displayName:"Local",roleTitle:"آزمایشی",permissions};
+   assert.equal(auth.canCreatePurchaseRequest(user),true);
+   assert.equal(await auth.hasRolePermission(user,"purchase","view"),true);
+   assert.equal(await auth.hasRolePermission(user,"purchase","record"),true);
+   assert.equal(await auth.hasRolePermission(user,"purchase","approve"),id==="usr-milad-zamani");
+   assert.equal(await auth.hasRolePermission(user,"purchase","edit"),false);
+   assert.equal(await auth.hasRolePermission(user,"warehouse","record"),false);
+  }
+ }
+ const impersonator={id:"other",displayName:"Local",roleTitle:qaRole.QA_ROLE_TITLE,permissions:[{viewId:"purchase",canView:1,canRecord:1,canEdit:1,canApprove:1}]};
+ assert.equal(await auth.hasRolePermission(impersonator,"purchase","record"),false);
+ assert.equal(auth.canCreatePurchaseRequest(impersonator),false);
+ assert.equal(auth.canCreatePurchaseRequest({id:"",roleTitle:"آزمایشی"}),false);
 });

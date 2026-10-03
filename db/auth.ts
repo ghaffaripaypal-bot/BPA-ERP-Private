@@ -74,7 +74,11 @@ async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'roleTit
   if (user.roleTitle === QA_ROLE_TITLE && !isQaOwner(user))
     return granted.map(row => ({ ...row, canView: 0, canRecord: 0, canEdit: 0, canApprove: 0 }));
   const executorId=normalizedAccountName(user.displayName)==='محمدعارفنیا'?await injectionExecutorUserId(getRuntimeD1()):null;
-  return injectionAccountPermissions(user,granted,executorId).map((row: RolePermission) => row.viewId !== "purchase" ? row : ({ ...row, canApprove: user.id === "usr-milad-zamani" ? row.canApprove : 0, canEdit: ["usr-saghian", "usr-ghavamzadeh"].includes(user.id) ? 0 : row.canEdit }));
+  const effective=injectionAccountPermissions(user,granted,executorId);
+  // Every authenticated account can request a purchase. Workflow decisions remain account-bound.
+  const purchase=effective.find((row:RolePermission)=>row.viewId==="purchase") || {roleTitle:user.roleTitle,viewId:"purchase",canView:0,canRecord:0,canEdit:0,canApprove:0};
+  const requestPermission={...purchase,canView:1,canRecord:1,canApprove:user.id==="usr-milad-zamani"?1:0,canEdit:["usr-saghian","usr-ghavamzadeh"].includes(user.id)?0:purchase.canEdit};
+  return [...effective.filter((row:RolePermission)=>row.viewId!=="purchase"),requestPermission];
 }
 
 export async function requireRolePermission(user: AuthUser, viewId: string, action: PermissionAction = "view") {
@@ -120,8 +124,8 @@ export async function saveRoleAccess(manager: AuthUser, roleTitle: string, permi
   await d1.batch(permissionViews.map((viewId) => {
     const permission = (roleAllowsView(normalizedRole, viewId) ? byView.get(viewId) : undefined) ?? { roleTitle: normalizedRole, viewId, canView: 0, canRecord: 0, canEdit: 0, canApprove: 0 };
     const hasActionAccess = Boolean(permission.canRecord || permission.canEdit || permission.canApprove);
-    // The dashboard is the safe application landing page. All other menu and
-    // action permissions, including admin and purchase, are fully role-driven.
+    // Store role grants here; account-level boundaries and universal purchase
+    // request access are applied later by permissionsForUser.
     const canView = viewId === "dashboard" ? 1 : Number(Boolean(permission.canView) || hasActionAccess);
     return d1.prepare(`INSERT INTO role_permissions
       (id, role_title, view_id, can_view, can_record, can_edit, can_approve, updated_by_user_id, updated_at)
@@ -227,7 +231,7 @@ export function roleAllowsWorkflow(user: AuthUser, formType: string) {
 }
 
 export function canCreatePurchaseRequest(user: AuthUser) {
-  return Boolean(user.id) && !["usr-saghian", "usr-ghavamzadeh"].includes(user.id);
+  return Boolean(user.id) && (user.roleTitle !== QA_ROLE_TITLE || isQaOwner(user));
 }
 
 export function isPurchaser(user: AuthUser) {

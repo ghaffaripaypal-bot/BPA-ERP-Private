@@ -30,7 +30,7 @@ export async function POST(request: Request) {
       if (!member) return Response.json({ error: "به این گفت‌وگو دسترسی ندارید." }, { status: 403 });
     } else {
       await requireRolePermission(user, "purchase", "record");
-      if (!canCreatePurchaseRequest(user)) return Response.json({ error: "ثبت پیوست خرید فقط برای سرپرست انبارها فعال است." }, { status: 403 });
+      if (!canCreatePurchaseRequest(user)) return Response.json({ error: "ثبت پیوست خرید برای این حساب مجاز نیست." }, { status: 403 });
     }
     const files = (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES;
     if (!files) return Response.json({ error: "فضای فایل هنوز فعال نیست." }, { status: 503 });

@@ -87,7 +87,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.96"
+const APP_VERSION = "0.21.97"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -16270,7 +16270,7 @@ export function PurchaseView({
   const canEditPurchase = !["usr-saghian", "usr-ghavamzadeh"].includes(currentUser.id) && userCan(currentUser, "purchase", "edit");
   const isManager = canApprovePurchase || canEditPurchase;
   const canRecordPurchase = userCan(currentUser, "purchase", "record");
-  const isRequester = canRecordPurchase && !["usr-saghian", "usr-ghavamzadeh"].includes(currentUser.id);
+  const isRequester = canRecordPurchase;
   const isAuditOwner = isQaOwner(currentUser);
   const isBuyer = currentUser.id === "usr-saghian";
   const isWarehouseReceiver = currentUser.id === "usr-ghavamzadeh";
@@ -16279,9 +16279,9 @@ export function PurchaseView({
         request.status === "pending" || request.status === "approved" || request.status === "purchasing" || request.status === "purchased",
       )
     : isBuyer
-    ? allRequests.filter((request) => request.status === "approved" || request.status === "purchasing")
+    ? allRequests.filter((request) => request.status === "approved" || request.status === "purchasing" || (request.requestedByUserId===currentUser.id && ["pending","purchased"].includes(request.status)))
     : isWarehouseReceiver
-      ? allRequests.filter((request) => request.status === "purchased")
+      ? allRequests.filter((request) => request.status === "purchased" || (request.requestedByUserId===currentUser.id && ["pending","approved","purchasing"].includes(request.status)))
       : isManager
         ? allRequests.filter(
             (request) =>
@@ -16298,10 +16298,10 @@ export function PurchaseView({
     : isBuyer
     ? allRequests.filter(
         (request) =>
-          request.status === "purchased" || request.status === "received",
+          (request.status === "purchased" && request.requestedByUserId!==currentUser.id) || request.status === "received" || (request.status === "rejected" && request.requestedByUserId===currentUser.id),
       )
     : isWarehouseReceiver
-      ? allRequests.filter((request) => request.status === "received")
+      ? allRequests.filter((request) => request.status === "received" || (request.status === "rejected" && request.requestedByUserId===currentUser.id))
       : allRequests.filter(
           (request) =>
             request.status === "purchased" ||
@@ -16336,11 +16336,13 @@ export function PurchaseView({
   const currentActionGuide = isAuditOwner
     ? "درخواست‌های باز، از تأیید تا تحویل انبار، در کارپوشه‌اند؛ موارد تحویل‌شده و ردشده در آرشیو قرار می‌گیرند."
     : isBuyer
-    ? "درخواست را بررسی و «شروع خرید» را بزنید؛ پس از انجام خرید، «خرید انجام شد» را ثبت کنید."
+    ? "درخواست جدید خودتان را هم می‌توانید ثبت کنید؛ خرید دیگر درخواست‌ها فقط پس از تأیید زمانی با «شروع خرید» و سپس «خرید انجام شد» ادامه می‌یابد."
     : isWarehouseReceiver
-      ? "فقط خریدهای ثبت‌شده را می‌بینید؛ هنگام تحویل، Lot هر قلم را ثبت کنید."
-      : isManager
+      ? "درخواست‌های خودتان و خریدهای منتظر تحویل را می‌بینید؛ برای درخواست جدید از دکمهٔ بالا استفاده کنید. هنگام تحویل، Lot هر قلم را ثبت کنید."
+      : canApprovePurchase
         ? "درخواست‌های در انتظار را تأیید یا رد کنید؛ پس از تأیید، مسئول خرید ادامه می‌دهد."
+        : isManager
+          ? "درخواست‌های قابل مشاهده را بررسی کنید؛ تأیید یا رد فقط با زمانی است."
         : isRequester
           ? "درخواست جدید ثبت کنید و وضعیت آن را تا تحویل انبار پیگیری کنید."
           : "در این بخش فقط درخواست‌های مجاز برای نقش شما نمایش داده می‌شود.";

@@ -1218,7 +1218,7 @@ test('purchase actions enforce fixed accounts despite broad role grants and neve
  const id=(await(await post(api,payload)).json()).documentId;
  for(const actor of ['usr-abdoli','usr-saghian','usr-ghavamzadeh','usr-milad-zamani']) {
   user.id=actor;
-  const deniedActions=actor==='usr-milad-zamani'?['start-purchase','mark-purchased','mark-received']:actor==='usr-saghian'?['create','edit-request','approve','reject','mark-received']:actor==='usr-ghavamzadeh'?['create','edit-request','approve','reject','start-purchase','mark-purchased']:['approve','reject','start-purchase','mark-purchased','mark-received'];
+  const deniedActions=actor==='usr-milad-zamani'?['start-purchase','mark-purchased','mark-received']:actor==='usr-saghian'?['edit-request','approve','reject','mark-received']:actor==='usr-ghavamzadeh'?['edit-request','approve','reject','start-purchase','mark-purchased']:['approve','reject','start-purchase','mark-purchased','mark-received'];
   for(const action of deniedActions){
    const before=db.prepare('SELECT total_changes() n').get().n;
    assert.equal((await post(api,{...payload,action,id})).status,403,actor+':'+action);
@@ -1229,4 +1229,69 @@ test('purchase actions enforce fixed accounts despite broad role grants and neve
  user.id='usr-abdoli';
  const notices=await route('notifications');
  assert.equal((await(await notices.GET(new Request('http://localhost/api/notifications'))).json()).notifications.length,0);
+});
+
+
+test('all requesters including buyer and warehouse keeper can create and see their own pending purchase without gaining approvals',async()=>{
+ for(const actor of ['usr-ghavamzadeh','usr-saghian','usr-karimi','usr-yazdan','usr-abdoli','FUTURE-USER']){
+  const {api,payload}=await purchaseFixture();user.id=actor;
+  globalThis.__releaseTest.buyer=actor==='usr-saghian';globalThis.__releaseTest.receiver=actor==='usr-ghavamzadeh';
+  globalThis.__releaseTest.denied.add('purchase:edit');globalThis.__releaseTest.denied.add('purchase:approve');
+  db.prepare("INSERT INTO purchase_requests(id,request_no,subject,status,requested_by_user_id,requested_by_name) VALUES('OTHER-PENDING','OTHER-PENDING','Other pending','pending','OTHER','Other')").run();
+  const key=crypto.randomUUID(),created=await post(api,payload,key),result=await created.json();
+  assert.equal(created.status,201,JSON.stringify(result));const id=result.documentId;
+  assert.equal(db.prepare('SELECT requested_by_user_id FROM purchase_requests WHERE id=?').get(id).requested_by_user_id,actor);
+  const rows=(await(await api.GET(new Request('http://localhost/api/purchase-requests'))).json()).requests;
+  assert.ok(rows.some(row=>row.id===id));assert.ok(!rows.some(row=>row.id==='OTHER-PENDING'));
+  assert.equal((await post(api,payload,key)).headers.get('Idempotency-Status'),'replayed');
+  assert.equal((await post(api,{action:'approve',id})).status,403);
+  assert.equal((await post(api,{action:'reject',id})).status,403);
+  if(actor!=='usr-saghian'){
+   assert.equal((await post(api,{action:'start-purchase',id})).status,403);
+   assert.equal((await post(api,{action:'mark-purchased',id})).status,403);
+  }
+  if(actor!=='usr-ghavamzadeh')assert.equal((await post(api,{action:'mark-received',id,lots:{0:'LOT-LOCAL'}})).status,403);
+  assert.equal(db.prepare('SELECT status FROM purchase_requests WHERE id=?').get(id).status,'pending');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+ }
+});
+
+test('self-request by purchasing and receiving accounts follows only Zamani approval, Saghian purchase and Ghavamzadeh receipt',async()=>{
+ for(const requester of ['usr-ghavamzadeh','usr-saghian']){
+  const {api,payload}=await purchaseFixture();user.id=requester;
+  globalThis.__releaseTest.buyer=requester==='usr-saghian';globalThis.__releaseTest.receiver=requester==='usr-ghavamzadeh';
+  const created=await post(api,payload),id=(await created.json()).documentId;assert.equal(created.status,201);
+  assert.equal((await post(api,{action:'approve',id})).status,403);
+  user.id='usr-milad-zamani';globalThis.__releaseTest.buyer=false;globalThis.__releaseTest.receiver=false;
+  assert.equal((await post(api,{action:'approve',id})).status,200);
+  assert.equal((await post(api,{action:'start-purchase',id})).status,403);
+  user.id='usr-saghian';globalThis.__releaseTest.buyer=true;
+  assert.equal((await post(api,{action:'start-purchase',id})).status,200);
+  assert.equal((await post(api,{action:'mark-purchased',id})).status,200);
+  assert.equal((await post(api,{action:'mark-received',id,lots:{0:'LOT-REQUEST'}})).status,403);
+  user.id='usr-ghavamzadeh';globalThis.__releaseTest.buyer=false;globalThis.__releaseTest.receiver=true;
+  assert.equal((await post(api,{action:'mark-received',id,lots:{0:'LOT-REQUEST'}})).status,200);
+  assert.equal(db.prepare('SELECT status FROM purchase_requests WHERE id=?').get(id).status,'received');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,1);
+ }
+});
+
+
+test('buyer and keeper can recover and cancel their own creation while other workflow actions stay denied',async()=>{
+ for(const actor of ['usr-saghian','usr-ghavamzadeh']){
+  const {api,payload}=await purchaseFixture();user.id=actor;
+  globalThis.__releaseTest.buyer=actor==='usr-saghian';globalThis.__releaseTest.receiver=actor==='usr-ghavamzadeh';
+  const recovery=await route('operation-requests'),identity={scope:'purchase:create',requestKey:crypto.randomUUID(),payloadHash:await payloadHash(payload)};
+  assert.equal((await(await checkReceipt(recovery,identity)).json()).operation.status,'unknown');
+  assert.equal((await(await post(recovery,identity)).json()).operation.status,'cancelled');
+  const late=await post(api,payload,identity.requestKey);assert.equal(late.status,409);assert.equal(late.headers.get('Idempotency-Status'),'cancelled');
+  const committed={...identity,requestKey:crypto.randomUUID()};const created=await post(api,payload,committed.requestKey);assert.equal(created.status,201);const id=(await created.json()).documentId;
+  assert.equal((await(await checkReceipt(recovery,committed)).json()).operation.documentId,id);
+  assert.equal((await(await post(recovery,committed)).json()).operation.status,'committed');
+  for(const scope of ['purchase:approve','purchase:reject','purchase:edit-request',actor==='usr-saghian'?'purchase:mark-received':'purchase:start-purchase']){
+   assert.equal((await post(recovery,{...identity,scope,requestKey:crypto.randomUUID()})).status,403);
+  }
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM purchase_requests').get().n,1);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+ }
 });
