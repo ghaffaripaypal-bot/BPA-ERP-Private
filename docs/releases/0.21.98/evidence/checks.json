@@ -1,0 +1,19 @@
+{
+  "version": "0.21.98",
+  "date": "2026-10-05",
+  "tests": {"total": 367, "passed": 367, "failed": 0, "new_regressions": 7},
+  "commands": ["pnpm run verify:release", "pnpm run typecheck", "pnpm run build", "pnpm exec wrangler deploy --config wrangler.production.jsonc --dry-run"],
+  "local_browser": {
+    "fixture": "tests/fixtures/payroll-leave.html",
+    "component": "PayrollView and PersonnelSummary",
+    "desktop_width": 1440,
+    "mobile_width": 390,
+    "checks": ["numeric personnel order 1,2,10", "edit populates saved times", "edit saves expected revision", "cancel with reason removes from calculations", "cancelled history visible", "baseline zero-period report remains nonzero", "legacy 30 minutes shows 0:30", "Persian 9 hours carries to one day", "no horizontal page overflow", "record-only permission hides edit and cancel", "mobile action buttons are 137x44 without wrapping"]
+  },
+  "authenticated_live_acceptance": false,
+  "authenticated_live_reason": "User reported Zamani login; connected browser tab still displayed login form.",
+  "real_test_mutations": 0,
+  "migration_required": false,
+  "deployment": null,
+  "public_live_smoke": null
+}

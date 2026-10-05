@@ -7650,6 +7650,8 @@ button:disabled {
 .finance-ledger-heading label { flex:1; min-width:220px; }
 .finance-ledger-heading > .muted { flex-basis:100%; }
 .finance-row-actions { display:flex; gap:.5rem; flex-wrap:wrap; }
+.payroll-leave-history .finance-row-actions { width:100%; }
+.payroll-leave-history .finance-row-actions button { min-width:100px; white-space:nowrap; }
 .finance-ledger-more { display:flex; justify-content:center; padding:1rem .25rem .1rem; }
 .finance-ledger-more button { min-height:44px; min-width:min(100%,220px); }
 .finance-edit-row > td { background:#f0f7f6; padding:1.25rem; }

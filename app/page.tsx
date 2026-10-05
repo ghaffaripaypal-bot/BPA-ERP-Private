@@ -3,6 +3,7 @@ import {moneyEdit,normalizeFinanceSearch} from "./lib/money-input.mjs";
 import {financeLedgerWindow} from "./lib/finance-ledger-window.mjs";
 import {PersonnelSummary} from "./sections/PersonnelSummary";
 import {leaveCategoryLabels} from "./lib/personnel-summary.mjs";
+import {sortPersonnel,leaveBalanceLabel,LEAVE_DAY_MINUTES} from "./lib/payroll-leave.mjs";
 import {purchaseSmsNotice} from "./lib/purchase-sms-result.mjs";
 import { reconcileFinanceRows } from "./lib/finance-reconciliation.mjs";
 import {QcWorkspace} from './sections/QcWorkspace';
@@ -87,7 +88,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.97"
+const APP_VERSION = "0.21.98"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -827,6 +828,7 @@ type PersonnelLeave = {
   status: string;
   createdByName: string;
   createdAt: string;
+  revision: string;
   leaveCategory?: "annual" | "sick" | "incentive" | "absence";
 };
 type PayrollAdvance = {
@@ -4033,7 +4035,7 @@ export function ModuleForm({
       const response = await fetch("/api/payroll", { cache: "no-store" });
       const data = await response.json() as { personnel?: PersonnelRecord[]; shifts?: WorkShift[]; error?: string };
       if (!response.ok) throw new Error(data.error || "فهرست پرسنل دریافت نشد.");
-      setPersonnel(data.personnel || []);
+      setPersonnel(sortPersonnel(data.personnel || []));
       setShifts(data.shifts || []);
     } catch (error) { setPersonnelLoadError(error instanceof Error ? error.message : "فهرست پرسنل دریافت نشد."); }
     finally { setPersonnelLoading(false); }
@@ -13538,7 +13540,7 @@ export function QcInspectionsView({
     setInspections(data.inspections || []);
     setIncomingItems(data.incomingItems || []);
     setModuleSources(data.moduleSources || []);
-    setPersonnel(data.personnel || []);
+    setPersonnel(sortPersonnel(data.personnel || []));
     setPermissions(data.permissions || { canInspect: false, canManage: false, canApprove: false, requestScope: "" });
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "دریافت اطلاعات QC انجام نشد.");
@@ -24471,6 +24473,12 @@ export function PayrollView({
   }, []);
   useEffect(() => { setAttendanceVisibleCount(attendancePageSize); }, [attendanceQuery, attendancePageSize]);
   const [leaves, setLeaves] = useState<PersonnelLeave[]>([]);
+  const [selectedLeave,setSelectedLeave]=useState<PersonnelLeave|null>(null);
+  const [leaveQuery,setLeaveQuery]=useState("");
+  const [showCancelledLeaves,setShowCancelledLeaves]=useState(false);
+  const [leaveVisibleCount,setLeaveVisibleCount]=useState(50);
+  useEffect(()=>{setSelectedLeave(null);},[tab]);
+  useEffect(()=>{setLeaveVisibleCount(50);},[tab,leaveQuery,showCancelledLeaves]);
   const [advances, setAdvances] = useState<PayrollAdvance[]>([]);
   const [importBatches, setImportBatches] = useState<PayrollImportBatch[]>([]);
   const attendanceNeedle = normalizeSelectSearch(attendanceQuery);
@@ -24553,7 +24561,7 @@ export function PayrollView({
       };
       if (!response.ok)
         throw new Error(data.error || "دریافت اطلاعات حقوق انجام نشد.");
-      setPersonnel(data.personnel || []);
+      setPersonnel(sortPersonnel(data.personnel || []));
       setShifts(data.shifts || []);
       setEntries(data.payrollEntries || []);
       setAttendance(data.attendance || []);
@@ -24605,7 +24613,7 @@ export function PayrollView({
         error?: string;
       };
       if (!response.ok) throw new Error(data.error || "ذخیره انجام نشد.");
-      setPersonnel(data.personnel || []);
+      setPersonnel(sortPersonnel(data.personnel || []));
       setShifts(data.shifts || []);
       setEntries(data.payrollEntries || []);
       setAttendance(data.attendance || []);
@@ -24714,7 +24722,10 @@ export function PayrollView({
     const form = new FormData(formElement);
     try {
       await mutate({
-        action: "save-leave",
+        action: selectedLeave ? "update-leave" : "save-leave",
+        id: selectedLeave?.id,
+        expectedRevision: selectedLeave?.revision,
+        reason: form.get("reason"),
         personnelId: form.get("personnelId"),
         leaveType,
         leaveCategory:tab==="absences"?"absence":form.get("leaveCategory"),
@@ -24724,7 +24735,9 @@ export function PayrollView({
         endTime: form.get("endTime"),
         notes: form.get("notes"),
       });
+      markFormSaved(formElement);
       formElement.reset();
+      setSelectedLeave(null);
       setLeaveType("daily");
       setLeaveStartDate(todayJalali);
       setLeaveEndDate(todayJalali);
@@ -24733,6 +24746,19 @@ export function PayrollView({
         saveError instanceof Error ? saveError.message : "مرخصی ذخیره نشد.",
       );
     }
+  };
+  const editLeave=(leave:PersonnelLeave)=>{
+    void requestWorkspaceChange(workspaceRef.current,()=>{
+      setSelectedLeave(leave);setLeaveType(leave.leaveType as "daily"|"hourly");
+      setLeaveStartDate(leave.leaveDate);setLeaveEndDate(leave.leaveEndDate);
+      document.getElementById("payroll-leave-form")?.scrollIntoView({behavior:"smooth",block:"start"});
+    });
+  };
+  const cancelLeave=async(leave:PersonnelLeave)=>{
+    const answer=await openDialog({title:"حذف مرخصی",description:`مرخصی «${leave.personnelName}» در ${leave.leaveDate} از محاسبات کنار گذاشته می‌شود؛ رکورد و سابقهٔ ممیزی حفظ می‌شوند.`,tone:"danger",confirmLabel:"حذف از محاسبات",fields:[{name:"reason",label:"دلیل حذف",type:"textarea",required:true}]});
+    if(!answer)return;
+    try{await mutate({action:"cancel-leave",id:leave.id,expectedRevision:leave.revision,reason:answer.reason});setMessage("مرخصی از محاسبات حذف شد؛ سابقه محفوظ است.");if(selectedLeave?.id===leave.id)setSelectedLeave(null);}
+    catch(e){setError(e instanceof Error?e.message:"حذف مرخصی انجام نشد.");}
   };
   const savePayroll = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -25179,7 +25205,7 @@ export function PayrollView({
       current.undertimeMinutes += Number(row.undertimeMinutes || 0);
       current.hourlyLeaveMinutes += Number(row.hourlyLeaveMinutes || 0);
       current.attendanceLeaveMinutes += Number(row.hourlyLeaveMinutes || 0);
-      if (isDailyLeaveStatus(row.status)) current.attendanceLeaveMinutes += 510;
+      if (isDailyLeaveStatus(row.status)) current.attendanceLeaveMinutes += LEAVE_DAY_MINUTES;
       attendanceByPerson.set(key, current);
     }
     const registeredLeaveMinutes = new Map<string, number>();
@@ -25193,7 +25219,7 @@ export function PayrollView({
           covered = [leave.leaveDate];
         }
         if (!covered.length) covered = [leave.leaveDate];
-        minutes = covered.filter((date) => date.startsWith(`${periodLabel}/`)).length * 510;
+        minutes = covered.filter((date) => date.startsWith(`${periodLabel}/`)).length * LEAVE_DAY_MINUTES;
       } else if (!leave.leaveDate.startsWith(`${periodLabel}/`)) {
         minutes = 0;
       }
@@ -25206,7 +25232,7 @@ export function PayrollView({
     return [...keys].map((key) => {
       const payroll = payrollByPerson.get(key);
       const device = attendanceByPerson.get(key);
-      const reportedLeaveMinutes = Number(payroll?.reportedLeaveDays || 0) * 510 + Number(payroll?.reportedLeaveMinutes || 0);
+      const reportedLeaveMinutes = Number(payroll?.reportedLeaveDays || 0) * LEAVE_DAY_MINUTES + Number(payroll?.reportedLeaveMinutes || 0);
       const registeredMinutes = registeredLeaveMinutes.get(key) || 0;
       const differences: string[] = [];
       if (payroll && device) {
@@ -25249,6 +25275,10 @@ export function PayrollView({
     (row) => row.status === "attendance-only",
   ).length;
   const activeAdvances = advances.filter((advance) => advance.status === "active");
+  const filteredLeaves=leaves.filter(leave=>
+    (tab==="absences"?leave.leaveCategory==="absence":leave.leaveCategory!=="absence")&&
+    (showCancelledLeaves||leave.status==="registered")&&
+    normalizeSelectSearch(`${leave.personnelName} ${personnel.find(p=>p.id===leave.personnelId)?.personnelNo||""} ${leave.leaveDate} ${leave.leaveEndDate} ${leaveCategoryLabels[leave.leaveCategory||"annual"]} ${leave.notes}`).includes(normalizeSelectSearch(leaveQuery)));
   return (
     <section ref={workspaceRef} className="payroll-page">
       <div className="welcome-row compact">
@@ -25429,145 +25459,39 @@ export function PayrollView({
           )}
         </>
       )}
-      {tab === "summary" && <PersonnelSummary personnel={personnel} DatePicker={JalaliDatePicker}/>}
+      {tab === "summary" && <PersonnelSummary personnel={personnel} DatePicker={JalaliDatePicker} onChanged={load}/>}
       {(tab === "leaves" || tab === "absences") && (
         <>
-          <form key={tab} className="panel warehouse-form" onSubmit={saveLeave}><fieldset disabled={saving || !permissions.canRecord}><legend>{tab==="absences"?"غیبت":"مرخصی"}</legend>
-            <div className="panel-head">
-              <div>
-                <h3>{tab==="absences"?"ثبت غیبت پرسنل":"ثبت مرخصی پرسنل"}</h3>
-                <p>
-                  مرخصی روزانه می‌تواند یک روز یا یک بازه پیوسته باشد؛ روزهای
-                  هر ماه به‌صورت دقیق در محاسبات همان دوره شمرده می‌شوند.
-                </p>
-              </div>
-            </div>
+          <form id="payroll-leave-form" key={`${tab}-${selectedLeave?.id||"new"}`} className="panel warehouse-form" onSubmit={saveLeave}>
+            <fieldset disabled={saving || (selectedLeave?!permissions.canEditPersonnel:!permissions.canRecord)}><legend>{selectedLeave?"ویرایش سابقه":tab==="absences"?"غیبت":"مرخصی"}</legend>
+            <div className="panel-head"><div><h3>{selectedLeave?"ویرایش مرخصی / غیبت":tab==="absences"?"ثبت غیبت پرسنل":"ثبت مرخصی پرسنل"}</h3><p>مرخصی روزانه یک روز یا یک بازه است؛ مرخصی ساعتی با شروع و پایان ثبت می‌شود. هر ۹ ساعت، یک روز مصرف استحقاقی محسوب می‌شود.</p></div></div>
             <div className="fields four">
-              <label>
-                پرسنل
-                <select name="personnelId" data-searchable-select="true" required>
-                  <option value="">انتخاب پرسنل</option>
-                  {personnel
-                    .filter((person) => Boolean(person.isActive))
-                    .map((person) => (
-                      <option key={person.id} value={person.id}>
-                        {person.fullName} · {person.personnelNo}
-                      </option>
-                    ))}
-                </select>
-              </label>
-              <label>
-                مدت مرخصی / غیبت
-                <select
-                  name="leaveType"
-                  value={leaveType}
-                  onChange={(event) => setLeaveType(event.target.value as "daily" | "hourly")}
-                >
-                  <option value="daily">روزانه</option>
-                  <option value="hourly">ساعتی</option>
-                </select>
-              </label>
-              {tab!=="absences"&&<label>نوع مرخصی<select name="leaveCategory"><option value="annual">استحقاقی — کسر از سهمیه</option><option value="sick">استعلاجی — بدون کسر</option><option value="incentive">تشویقی — بدون کسر</option></select></label>}
-              <JalaliDatePicker
-                label={leaveType === "daily" ? "از تاریخ" : "تاریخ مرخصی"}
-                name="leaveDate"
-                value={leaveStartDate}
-                onChange={(value) => {
-                  setLeaveStartDate(value);
-                  if (leaveType === "hourly" || leaveEndDate < value) setLeaveEndDate(value);
-                }}
-              />
-              {leaveType === "daily" ? (
-                <JalaliDatePicker
-                  label="تا تاریخ"
-                  name="leaveEndDate"
-                  value={leaveEndDate}
-                  onChange={setLeaveEndDate}
-                />
-              ) : (
-                <>
-                  <div className="time-field">
-                    شروع
-                    <Time24Input name="startTime" label="شروع مرخصی" />
-                  </div>
-                  <div className="time-field">
-                    پایان
-                    <Time24Input name="endTime" label="پایان مرخصی" />
-                  </div>
-                </>
-              )}
-              <label>
-                توضیحات
-                <input name="notes" />
-              </label>
+              <label>پرسنل<select name="personnelId" data-searchable-select="true" required defaultValue={selectedLeave?.personnelId||""}><option value="">انتخاب پرسنل</option>{personnel.filter(person=>Boolean(person.isActive)||person.id===selectedLeave?.personnelId).map(person=><option key={person.id} value={person.id}>{person.personnelNo} · {person.fullName}</option>)}</select></label>
+              <label>مدت مرخصی / غیبت<select name="leaveType" value={leaveType} onChange={event=>setLeaveType(event.target.value as "daily"|"hourly")}><option value="daily">روزانه</option><option value="hourly">ساعتی</option></select></label>
+              {tab!=="absences"&&<label>نوع مرخصی<select name="leaveCategory" defaultValue={selectedLeave?.leaveCategory||"annual"}><option value="annual">استحقاقی — کسر از سهمیه</option><option value="sick">استعلاجی — بدون کسر</option><option value="incentive">تشویقی — بدون کسر</option></select></label>}
+              <JalaliDatePicker label={leaveType==="daily"?"از تاریخ":"تاریخ مرخصی"} name="leaveDate" value={leaveStartDate} onChange={value=>{setLeaveStartDate(value);if(leaveType==="hourly"||leaveEndDate<value)setLeaveEndDate(value);}}/>
+              {leaveType==="daily"?<JalaliDatePicker label="تا تاریخ" name="leaveEndDate" value={leaveEndDate} onChange={setLeaveEndDate}/>:<><div className="time-field">شروع<Time24Picker name="startTime" label="شروع مرخصی" required defaultValue={selectedLeave?.startTime||""}/></div><div className="time-field">پایان<Time24Picker name="endTime" label="پایان مرخصی" required defaultValue={selectedLeave?.endTime||""}/></div></>}
+              <label>توضیحات<input name="notes" defaultValue={selectedLeave?.notes||""}/></label>
             </div>
-            {leaveType === "daily" && (
-              <div className={`leave-duration-summary ${jalaliDateRange(leaveStartDate, leaveEndDate).length ? "valid" : "invalid"}`}>
-                {jalaliDateRange(leaveStartDate, leaveEndDate).length
-                  ? `${formatNumber(jalaliDateRange(leaveStartDate, leaveEndDate).length)} روز پیوسته از ${leaveStartDate} تا ${leaveEndDate}`
-                  : "تاریخ پایان باید مساوی یا بعد از تاریخ شروع باشد و بازه حداکثر ۳۶۶ روز است."}
-              </div>
-            )}
-            <div className="form-actions">
-              <button className="primary" disabled={saving}>
-                {tab==="absences"?"ثبت غیبت":"ثبت مرخصی"}
-              </button>
-            </div>
+            {leaveType==="daily"&&<div className={`leave-duration-summary ${jalaliDateRange(leaveStartDate,leaveEndDate).length?"valid":"invalid"}`}>{jalaliDateRange(leaveStartDate,leaveEndDate).length?`${formatNumber(jalaliDateRange(leaveStartDate,leaveEndDate).length)} روز پیوسته از ${leaveStartDate} تا ${leaveEndDate}`:"تاریخ پایان باید مساوی یا بعد از شروع باشد؛ بازه حداکثر ۳۶۶ روز است."}</div>}
+            <div className="form-actions"><button className="primary" disabled={saving}>{selectedLeave?"ذخیره ویرایش":tab==="absences"?"ثبت غیبت":"ثبت مرخصی"}</button>{selectedLeave&&<button type="button" className="secondary" onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>{setSelectedLeave(null);setLeaveType("daily");setLeaveStartDate(todayJalali);setLeaveEndDate(todayJalali);})}>انصراف از ویرایش</button>}</div>
           </fieldset></form>
-          <article className="panel table-panel">
-            <div className="responsive-table">
-              <table>
-                <thead>
-                  <tr>
-                    <th>بازه</th>
-                    <th>پرسنل</th>
-                    <th>نوع</th>
-                    <th>ساعت</th>
-                    <th>مدت</th>
-                    <th>توضیحات</th>
-                    <th>ثبت‌کننده</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {leaves.some(leave=>tab==="absences"?leave.leaveCategory==="absence":leave.leaveCategory!=="absence") ? (
-                    leaves.filter(leave=>tab==="absences"?leave.leaveCategory==="absence":leave.leaveCategory!=="absence").map((leave) => (
-                      <tr key={leave.id}>
-                        <td>
-                          {leave.leaveDate}
-                          {leave.leaveType === "daily" && leave.leaveEndDate !== leave.leaveDate && (
-                            <small className="table-subline">تا {leave.leaveEndDate}</small>
-                          )}
-                        </td>
-                        <td>
-                          <b>{leave.personnelName}</b>
-                        </td>
-                        <td>
-                          {leaveCategoryLabels[leave.leaveCategory||"annual"]} · {leave.leaveType === "hourly" ? "ساعتی" : "روزانه"}
-                        </td>
-                        <td>
-                          {leave.leaveType === "hourly"
-                            ? `${leave.startTime} تا ${leave.endTime}`
-                            : "تمام روز"}
-                        </td>
-                        <td>
-                          {leave.leaveType === "hourly"
-                            ? `${formatNumber(leave.minutes)} دقیقه`
-                            : `${formatNumber(leave.durationDays || 1)} روز`}
-                        </td>
-                        <td>{leave.notes || "—"}</td>
-                        <td>{leave.createdByName}</td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan={7} className="empty-cell">
-                        مرخصی ثبت نشده است.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+          <article className="panel table-panel payroll-leave-history">
+            <div className="panel-head"><div><h3>{tab==="absences"?"سوابق غیبت":"مرخصی‌های ثبت‌شده"}</h3><p>ویرایش و حذف، گزارش مصرف را به‌روز می‌کنند؛ مبالغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شوند.</p></div><span className="badge blue">{formatNumber(filteredLeaves.length)} سابقه</span></div>
+            <div className="fields"><label>جست‌وجوی سوابق مرخصی<input value={leaveQuery} onChange={e=>setLeaveQuery(e.target.value)} placeholder="نام، شماره پرسنلی، تاریخ یا نوع مرخصی"/></label><label><input type="checkbox" checked={showCancelledLeaves} onChange={e=>setShowCancelledLeaves(e.target.checked)}/>نمایش سوابق حذف‌شده</label></div>
+            <div className="responsive-table"><table className="mobile-card-table"><thead><tr><th>ردیف</th><th>بازه</th><th>پرسنل</th><th>نوع</th><th>ساعت</th><th>مدت</th><th>توضیحات</th><th>ثبت‌کننده / وضعیت</th><th>عملیات</th></tr></thead><tbody>
+              {filteredLeaves.slice(0,leaveVisibleCount).map((leave,index)=><tr key={leave.id}>
+                <td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="بازه">{leave.leaveDate}{leave.leaveType==="daily"&&leave.leaveEndDate!==leave.leaveDate&&<small className="table-subline">تا {leave.leaveEndDate}</small>}</td>
+                <td data-label="پرسنل"><b>{leave.personnelName}</b><small className="table-subline">{personnel.find(p=>p.id===leave.personnelId)?.personnelNo||"—"}</small></td>
+                <td data-label="نوع">{leaveCategoryLabels[leave.leaveCategory||"annual"]} · {leave.leaveType==="hourly"?"ساعتی":"روزانه"}</td>
+                <td data-label="ساعت">{leave.leaveType==="hourly"?`${leave.startTime} تا ${leave.endTime}`:"تمام روز"}</td>
+                <td data-label="مدت">{leaveBalanceLabel(leave.leaveType==="daily"?leave.durationDays||1:0,leave.leaveType==="hourly"?leave.minutes:0)}</td>
+                <td data-label="توضیحات">{leave.notes||"—"}</td><td data-label="ثبت‌کننده / وضعیت">{leave.createdByName}<small className="table-subline">{leave.status==="registered"?"ثبت‌شده":"حذف‌شده از محاسبات"}</small></td>
+                <td data-label="عملیات">{permissions.canEditPersonnel&&leave.status==="registered"?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>editLeave(leave)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving} aria-label={`حذف مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>void cancelLeave(leave)}>حذف</button></div>:"فقط مشاهده"}</td>
+              </tr>)}
+              {!filteredLeaves.length&&<tr><td colSpan={9} className="empty-cell">سابقه‌ای با این فیلتر وجود ندارد.</td></tr>}
+            </tbody></table></div>
+            {filteredLeaves.length>leaveVisibleCount&&<button type="button" className="secondary" onClick={()=>setLeaveVisibleCount(n=>n+50)}>نمایش ۵۰ سابقهٔ بیشتر</button>}
           </article>
         </>
       )}
@@ -25997,10 +25921,7 @@ export function PayrollView({
                         </small>
                       </td>
                       <td>
-                        {formatNumber(person.leaveUsedDaysTo14050601 || 0)} روز
-                        <small className="table-subline">
-                          {formatNumber(person.leaveUsedMinutesTo14050601 || 0)} دقیقه ساعتی
-                        </small>
+                        {leaveBalanceLabel(person.leaveUsedDaysTo14050601,person.leaveUsedMinutesTo14050601)}
                       </td>
                       <td>
                         {person.bankName || "—"}
@@ -26449,7 +26370,7 @@ export function PayrollView({
                         <td>
                           {formatNumber(entry.leaveDays || 0)} روز
                           <small className="table-subline">
-                            {formatNumber(entry.leaveMinutes || 0)} دقیقه ساعتی
+                            {leaveBalanceLabel(0,entry.leaveMinutes)}
                           </small>
                         </td>
                         <td>{formatNumber(entry.overtimeMinutes)} دقیقه</td>

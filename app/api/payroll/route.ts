@@ -3,6 +3,7 @@ import { hasRolePermission, requireRolePermission, requireSessionUser } from "..
 import { writeAudit } from "../../../db/audit";
 import { authoritativePersonnel } from "../../data/factory-source-data";
 import { findPersonnelIdentityMatch } from "../../lib/personnel-identity.mjs";
+import { sortPersonnel, leaveBalance, leaveRevision, LEAVE_DAY_MINUTES } from "../../lib/payroll-leave.mjs";
 
 const personnelSeeds = authoritativePersonnel;
 
@@ -219,8 +220,8 @@ async function responseData(d1: D1Database, includePayroll: boolean) {
       children_count as childrenCount, children_status as childrenStatus, insurance_history as insuranceHistory,
       bank_name as bankName, card_no as cardNo, iban, account_holder_name as accountHolderName,
       default_shift_id as defaultShiftId, service_route as serviceRoute, agreed_salary as agreedSalary, is_active as isActive,
-      COALESCE((SELECT used_days FROM personnel_leave_openings o WHERE o.personnel_id=personnel.id AND o.as_of_date<='1405/06/01'),0)+COALESCE((SELECT COUNT(*) FROM personnel_leaves l,json_each(CASE WHEN json_valid(l.covered_dates) AND json_array_length(l.covered_dates)>0 THEN l.covered_dates ELSE json_array(l.leave_date) END) covered WHERE l.personnel_id=personnel.id AND l.leave_category='annual' AND l.leave_type='daily' AND l.status='registered' AND covered.value<='1405/06/01'),0) AS leaveUsedDaysTo14050601,
-      COALESCE((SELECT used_minutes FROM personnel_leave_openings o WHERE o.personnel_id=personnel.id AND o.as_of_date<='1405/06/01'),0)+COALESCE((SELECT SUM(l.minutes) FROM personnel_leaves l WHERE l.personnel_id=personnel.id AND l.leave_category='annual' AND l.leave_type='hourly' AND l.status='registered' AND l.leave_date<='1405/06/01'),0) AS leaveUsedMinutesTo14050601,
+      COALESCE((SELECT used_days FROM personnel_leave_openings o WHERE o.personnel_id=personnel.id AND o.as_of_date<='1405/06/01'),0)+COALESCE((SELECT COUNT(*) FROM personnel_leaves l,json_each(CASE WHEN json_valid(l.covered_dates) AND json_array_length(l.covered_dates)>0 THEN l.covered_dates ELSE json_array(l.leave_date) END) covered WHERE l.personnel_id=personnel.id AND l.leave_category='annual' AND l.leave_type='daily' AND l.status='registered' AND covered.value<='1405/06/01' AND covered.value>COALESCE((SELECT as_of_date FROM personnel_leave_openings o WHERE o.personnel_id=personnel.id AND o.as_of_date<='1405/06/01'),'')),0) AS leaveUsedDaysTo14050601,
+      COALESCE((SELECT used_minutes FROM personnel_leave_openings o WHERE o.personnel_id=personnel.id AND o.as_of_date<='1405/06/01'),0)+COALESCE((SELECT SUM(l.minutes) FROM personnel_leaves l WHERE l.personnel_id=personnel.id AND l.leave_category='annual' AND l.leave_type='hourly' AND l.status='registered' AND l.leave_date<='1405/06/01' AND l.leave_date>COALESCE((SELECT as_of_date FROM personnel_leave_openings o WHERE o.personnel_id=personnel.id AND o.as_of_date<='1405/06/01'),'')),0) AS leaveUsedMinutesTo14050601,
       created_at as createdAt, updated_at as updatedAt FROM personnel ORDER BY is_active DESC, full_name`).all(),
     d1.prepare(`SELECT id, code, name, start_time as startTime, end_time as endTime, break_minutes as breakMinutes,
       is_active as isActive, created_at as createdAt, updated_at as updatedAt FROM work_shifts ORDER BY is_active DESC, code`).all(),
@@ -252,7 +253,7 @@ async function responseData(d1: D1Database, includePayroll: boolean) {
   const leaves = includePayroll ? await d1.prepare(`SELECT id, personnel_id as personnelId, personnel_name as personnelName,
     leave_category as leaveCategory, leave_type as leaveType, leave_date as leaveDate, COALESCE(NULLIF(leave_end_date, ''), leave_date) as leaveEndDate,
     duration_days as durationDays, covered_dates as coveredDates, start_time as startTime, end_time as endTime, minutes, notes, status,
-    created_by_name as createdByName, created_at as createdAt FROM personnel_leaves ORDER BY leave_date DESC, created_at DESC LIMIT 3000`).all() : { results: [] };
+    created_by_name as createdByName, created_at as createdAt FROM personnel_leaves ORDER BY leave_date DESC, created_at DESC, id`).all() : { results: [] };
   const advances = includePayroll ? await d1.prepare(`SELECT id, advance_no as advanceNo, personnel_id as personnelId,
     personnel_name as personnelName, request_date as requestDate, amount, installment_count as installmentCount,
     installment_amount as installmentAmount, first_deduction_period as firstDeductionPeriod, status, notes,
@@ -262,8 +263,16 @@ async function responseData(d1: D1Database, includePayroll: boolean) {
     source_file as sourceFile, total_rows as totalRows, matched_rows as matchedRows, unmatched_rows as unmatchedRows,
     detail_json as detailJson, created_by_name as createdByName, created_at as createdAt
     FROM payroll_import_batches ORDER BY created_at DESC LIMIT 30`).all() : { results: [] };
-  return { personnel: personnel.results, shifts: shifts.results, payrollEntries: payrollEntries.results,
-    attendance: attendance.results, leaves: leaves.results, advances: advances.results, importBatches: importBatches.results };
+  const normalizedPersonnel = sortPersonnel(personnel.results).map((person:any)=>{
+    const balance=leaveBalance(person.leaveUsedDaysTo14050601,person.leaveUsedMinutesTo14050601);
+    return {...person,leaveUsedDaysTo14050601:balance.days,leaveUsedMinutesTo14050601:balance.totalMinutes%LEAVE_DAY_MINUTES};
+  });
+  const normalizedPayroll=payrollEntries.results.map((row:any)=>{
+    const balance=leaveBalance(row.leaveDays,row.leaveMinutes);
+    return {...row,leaveDays:balance.days,leaveMinutes:balance.totalMinutes%LEAVE_DAY_MINUTES};
+  });
+  return { personnel: normalizedPersonnel, shifts: shifts.results, payrollEntries: normalizedPayroll,
+    attendance: attendance.results, leaves: leaves.results.map(row=>({...row,revision:leaveRevision(row)})), advances: advances.results, importBatches: importBatches.results };
 }
 
 export async function GET(request: Request) {
@@ -288,7 +297,7 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = text(payload, "action");
-    await requireRolePermission(user, "payroll", action === "save-personnel" || action === "archive-personnel" || action === "restore-personnel" ? "edit" : "record");
+    await requireRolePermission(user, "payroll", action === "save-personnel" || action === "archive-personnel" || action === "restore-personnel" || action === "update-leave" || action === "cancel-leave" ? "edit" : "record");
     const d1 = await ensureSchema();
     let operationSummary: Record<string, unknown> | undefined;
 
@@ -334,35 +343,54 @@ export async function POST(request: Request) {
         is_active = excluded.is_active, updated_at = CURRENT_TIMESTAMP`)
         .bind(id, code, name, text(payload, "startTime"), text(payload, "endTime"), integer(payload, "breakMinutes"), payload.isActive === false ? 0 : 1, user.id).run();
       await writeAudit(user, { area: "payroll", action: before ? "update_shift" : "create_shift", entityType: "work_shift", entityId: id, summary: `شیفت ${name} ذخیره شد`, before, after: payload });
-    } else if (action === "save-leave") {
-      const personnelId = text(payload, "personnelId");
-      const person = await d1.prepare("SELECT id, full_name as fullName FROM personnel WHERE id = ? AND is_active = 1").bind(personnelId).first<{ id: string; fullName: string }>();
-      const category=text(payload,"leaveCategory")||"annual";
-      if(!["annual","sick","incentive","absence"].includes(category))return Response.json({error:"نوع مرخصی معتبر نیست."},{status:400});
-      const leaveType = text(payload, "leaveType"); const leaveDate = text(payload, "leaveDate");
-      if (!person || !["daily", "hourly"].includes(leaveType) || !leaveDate) return Response.json({ error: "پرسنل، نوع و تاریخ مرخصی معتبر الزامی است." }, { status: 400 });
-      const startTime = text(payload, "startTime"); const endTime = text(payload, "endTime");
-      const toMinutes = (value: string) => { const [hour, minute] = value.split(":").map(Number); return Number.isFinite(hour) && Number.isFinite(minute) ? hour * 60 + minute : 0; };
-      const minutes = leaveType === "hourly" ? Math.max(0, toMinutes(endTime) - toMinutes(startTime)) : 0;
-      if (leaveType === "hourly" && (!/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(endTime) || minutes <= 0)) return Response.json({ error: "برای مرخصی ساعتی، ساعت شروع و پایان معتبر وارد کنید." }, { status: 400 });
-      const leaveEndDate = leaveType === "daily" ? text(payload, "leaveEndDate") || leaveDate : leaveDate;
-      const coveredDates = enumerateJalaliRange(leaveDate, leaveEndDate);
-      if (!coveredDates.length) return Response.json({ error: "بازه تاریخ مرخصی معتبر نیست یا بیشتر از ۳۶۶ روز است." }, { status: 400 });
-      const overlap = await d1.prepare(`SELECT id FROM personnel_leaves WHERE personnel_id = ? AND status = 'registered'
-        AND ((leave_type = 'daily' AND NOT (COALESCE(NULLIF(leave_end_date, ''), leave_date) < ? OR leave_date > ?))
-          OR (leave_type = 'hourly' AND leave_date BETWEEN ? AND ?)) LIMIT 1`)
-        .bind(person.id, leaveDate, leaveEndDate, leaveDate, leaveEndDate).first<{ id: string }>();
-      if (overlap) return Response.json({ error: "برای این پرسنل در تاریخ یا بازه انتخاب‌شده مرخصی یا غیبت دیگری ثبت شده است." }, { status: 409 });
-      const id = `LEV-${crypto.randomUUID()}`;
-      await d1.prepare(`INSERT INTO personnel_leaves (id, personnel_id, personnel_name, leave_type, leave_date, leave_end_date,
-        duration_days, covered_dates, start_time, end_time, minutes, notes, created_by_user_id, created_by_name, leave_category)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .bind(id, person.id, person.fullName, leaveType, leaveDate, leaveEndDate, coveredDates.length, JSON.stringify(coveredDates),
-          startTime, endTime, minutes, text(payload, "notes"), user.id, user.displayName, category).run();
-      operationSummary = { type: "leave", durationDays: coveredDates.length, leaveDate, leaveEndDate };
-      await writeAudit(user, { area: "payroll", action: "save_leave", entityType: "personnel_leave", entityId: id,
-        summary: `مرخصی ${person.fullName} از ${leaveDate} تا ${leaveEndDate} ثبت شد`,
-        after: { personnelId, leaveCategory:category, leaveType, leaveDate, leaveEndDate, durationDays: coveredDates.length, startTime, endTime, minutes } });
+    } else if (["save-leave","update-leave","cancel-leave"].includes(action)) {
+      const id=action==="save-leave"?`LEV-${crypto.randomUUID()}`:text(payload,"id");
+      const before=action==="save-leave"?null:await d1.prepare(`SELECT id,personnel_id as personnelId,personnel_name as personnelName,
+        leave_type as leaveType,leave_category as leaveCategory,leave_date as leaveDate,COALESCE(NULLIF(leave_end_date,''),leave_date) as leaveEndDate,
+        duration_days as durationDays,covered_dates as coveredDates,start_time as startTime,end_time as endTime,minutes,notes,status,
+        created_by_name as createdByName,created_at as createdAt FROM personnel_leaves WHERE id=?`).bind(id).first<any>();
+      if(action!=="save-leave"&&!before)return Response.json({error:"سابقه مرخصی پیدا نشد."},{status:404});
+      if(before&&(before.status!=="registered"||text(payload,"expectedRevision")!==leaveRevision(before)))return Response.json({error:"سابقه تغییر کرده یا حذف شده است؛ فهرست را تازه کنید."},{status:409});
+      const statements: D1PreparedStatement[]=[];
+      if(before)statements.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM personnel_leaves WHERE id=?
+        AND personnel_id=? AND personnel_name=? AND leave_type=? AND leave_category=? AND leave_date=?
+        AND COALESCE(NULLIF(leave_end_date,''),leave_date)=? AND duration_days=? AND covered_dates=?
+        AND start_time=? AND end_time=? AND minutes=? AND notes=? AND status=?) THEN 1 ELSE json('LEAVE_CONFLICT') END`)
+        .bind(id,before.personnelId,before.personnelName,before.leaveType,before.leaveCategory,before.leaveDate,before.leaveEndDate,
+          before.durationDays,before.coveredDates,before.startTime,before.endTime,before.minutes,before.notes,before.status));
+      let after: Record<string,unknown>;
+      if(action==="cancel-leave"){
+        const reason=text(payload,"reason");if(!reason)return Response.json({error:"دلیل حذف مرخصی را وارد کنید."},{status:400});
+        statements.push(d1.prepare("UPDATE personnel_leaves SET status='cancelled' WHERE id=?").bind(id));
+        after={...before,status:"cancelled",reason};
+      }else{
+        const personnelId=text(payload,"personnelId");
+        const person=await d1.prepare("SELECT id,full_name as fullName FROM personnel WHERE id=? AND (is_active=1 OR id=?)").bind(personnelId,before?.personnelId||"").first<{id:string;fullName:string}>();
+        const category=text(payload,"leaveCategory")||"annual",leaveType=text(payload,"leaveType"),leaveDate=text(payload,"leaveDate");
+        if(!["annual","sick","incentive","absence"].includes(category))return Response.json({error:"نوع مرخصی معتبر نیست."},{status:400});
+        if(!person||!["daily","hourly"].includes(leaveType)||!leaveDate)return Response.json({error:"پرسنل، نوع و تاریخ مرخصی معتبر الزامی است."},{status:400});
+        const startTime=leaveType==="hourly"?text(payload,"startTime"):"",endTime=leaveType==="hourly"?text(payload,"endTime"):"";
+        const toMinutes=(value:string)=>{const [h,m]=value.split(":").map(Number);return h*60+m;};
+        const minutes=leaveType==="hourly"?toMinutes(endTime)-toMinutes(startTime):0;
+        if(leaveType==="hourly"&&(!/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(endTime)||minutes<=0))return Response.json({error:"برای مرخصی ساعتی، ساعت شروع و پایان معتبر وارد کنید."},{status:400});
+        const leaveEndDate=leaveType==="daily"?text(payload,"leaveEndDate")||leaveDate:leaveDate,coveredDates=enumerateJalaliRange(leaveDate,leaveEndDate);
+        if(!coveredDates.length)return Response.json({error:"بازه تاریخ مرخصی معتبر نیست یا بیشتر از ۳۶۶ روز است."},{status:400});
+        const overlapCondition=`personnel_id=? AND status='registered' AND id!=? AND
+          ((leave_type='daily' AND NOT (COALESCE(NULLIF(leave_end_date,''),leave_date)<? OR leave_date>?))
+          OR (leave_type='hourly' AND leave_date BETWEEN ? AND ? AND (?='daily' OR (start_time<? AND end_time>?))))`;
+        const overlapArgs=[person.id,id,leaveDate,leaveEndDate,leaveDate,leaveEndDate,leaveType,endTime,startTime];
+        if(await d1.prepare(`SELECT id FROM personnel_leaves WHERE ${overlapCondition} LIMIT 1`).bind(...overlapArgs).first())return Response.json({error:"زمان یا تاریخ این مرخصی با سابقه دیگری تداخل دارد."},{status:409});
+        statements.push(d1.prepare(`SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM personnel_leaves WHERE ${overlapCondition}) THEN 1 ELSE json('LEAVE_CONFLICT') END`).bind(...overlapArgs));
+        after={id,personnelId:person.id,personnelName:person.fullName,leaveCategory:category,leaveType,leaveDate,leaveEndDate,durationDays:coveredDates.length,coveredDates:JSON.stringify(coveredDates),startTime,endTime,minutes,notes:text(payload,"notes"),status:"registered"};
+        if(before)statements.push(d1.prepare(`UPDATE personnel_leaves SET personnel_id=?,personnel_name=?,leave_category=?,leave_type=?,leave_date=?,leave_end_date=?,duration_days=?,covered_dates=?,start_time=?,end_time=?,minutes=?,notes=? WHERE id=?`)
+          .bind(person.id,person.fullName,category,leaveType,leaveDate,leaveEndDate,coveredDates.length,JSON.stringify(coveredDates),startTime,endTime,minutes,text(payload,"notes"),id));
+        else statements.push(d1.prepare(`INSERT INTO personnel_leaves(id,personnel_id,personnel_name,leave_category,leave_type,leave_date,leave_end_date,duration_days,covered_dates,start_time,end_time,minutes,notes,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+          .bind(id,person.id,person.fullName,category,leaveType,leaveDate,leaveEndDate,coveredDates.length,JSON.stringify(coveredDates),startTime,endTime,minutes,text(payload,"notes"),user.id,user.displayName));
+      }
+      statements.push(d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?)`)
+        .bind(`AUD-${crypto.randomUUID()}`,"payroll",action.replaceAll("-","_"),"personnel_leave",id,action==="cancel-leave"?"حذف مرخصی با حفظ سابقه":action==="update-leave"?"ویرایش مرخصی":"ثبت مرخصی",JSON.stringify(before),JSON.stringify(after),user.id,user.displayName));
+      try { await d1.batch(statements); } catch (e) { if (String(e).includes("malformed JSON")) throw new Error("LEAVE_CONFLICT"); throw e; }
+      operationSummary={type:"leave",id,action};
     } else if (action === "save-advance") {
       const personnelId = text(payload, "personnelId");
       const person = await d1.prepare("SELECT id, full_name as fullName FROM personnel WHERE id = ? AND is_active = 1")
@@ -522,7 +550,7 @@ export async function POST(request: Request) {
     return Response.json({ ...(await responseData(d1, true)), permissions: { canManage: await hasRolePermission(user,"payroll","view"), canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel: await hasRolePermission(user,"payroll","edit") }, operationSummary });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
-    const status = message === "AUTH_REQUIRED" ? 401 : message === "ROLE_PERMISSION_DENIED" ? 403 : 500;
-    return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : status === 403 ? "سطح دسترسی لازم برای این عملیات فعال نیست." : message || "ذخیره اطلاعات حقوق انجام نشد." }, { status });
+    const status = message === "AUTH_REQUIRED" ? 401 : message === "ROLE_PERMISSION_DENIED" ? 403 : message.includes("LEAVE_CONFLICT") ? 409 : 500;
+    return Response.json({ error: status === 409 ? "سابقه هم‌زمان تغییر کرده یا با مرخصی دیگری تداخل دارد؛ فهرست را تازه کنید." : status === 401 ? "ابتدا وارد سامانه شوید." : status === 403 ? "سطح دسترسی لازم برای این عملیات فعال نیست." : message || "ذخیره اطلاعات حقوق انجام نشد." }, { status });
   }
 }

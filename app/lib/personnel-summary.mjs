@@ -1,3 +1,4 @@
+import {leaveBalance,LEAVE_DAY_MINUTES} from "./payroll-leave.mjs";
 export const leaveCategoryLabels={annual:'استحقاقی',sick:'استعلاجی',incentive:'تشویقی',absence:'غیبت'};
 export function personnelSummary(leaves,advances,opening,from,to){
  const categories=Object.fromEntries(Object.keys(leaveCategoryLabels).map(k=>[k,{days:0,minutes:0}]));
@@ -17,7 +18,8 @@ export function personnelSummary(leaves,advances,opening,from,to){
   }
  }
  const applicable=opening&&opening.asOfDate<=to;
- return {from,to,categories,opening:opening||null,cumulativeAnnual:opening&&!applicable?null:{days:annualAfterOpening.days+(applicable?Number(opening.usedDays):0),minutes:annualAfterOpening.minutes+(applicable?Number(opening.usedMinutes):0)},advances:advances.filter(a=>a.requestDate>=from&&a.requestDate<=to).reduce((r,a)=>{r[a.status]=(r[a.status]||0)+Number(a.amount);return r;},{})};
+ const cumulative=opening&&!applicable?null:leaveBalance(annualAfterOpening.days+(applicable?Number(opening.usedDays):0),annualAfterOpening.minutes+(applicable?Number(opening.usedMinutes):0));
+ return {from,to,categories,annualBreakdown:{opening:applicable?{days:Number(opening.usedDays),minutes:Number(opening.usedMinutes)}:{days:0,minutes:0},afterOpening:annualAfterOpening},opening:opening||null,cumulativeAnnual:cumulative?{days:cumulative.days,minutes:cumulative.totalMinutes%LEAVE_DAY_MINUTES}:null,advances:advances.filter(a=>a.requestDate>=from&&a.requestDate<=to).reduce((r,a)=>{r[a.status]=(r[a.status]||0)+Number(a.amount);return r;},{})};
 }
 
 export function validSummaryDate(value){
