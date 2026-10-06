@@ -444,7 +444,7 @@ computing gzip size...
 transforming...✓ 181 modules transformed.
 rendering chunks...
 computing gzip size...
-[plugin builtin:vite-reporter] 
+[plugin builtin:vite-reporter]
 (!) Some chunks are larger than 500 kB after minification. Consider:
 - Using dynamic import() to code-split the application
 - Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
@@ -478,57 +478,57 @@ See https://rolldown.rs/options/checks#plugintimings for more details.
   Discovered 1 CDN warmup path(s).
 [0m
   Route (app)
-  ┌ ○ /                               
-  ├ λ /api/admin/backups              
-  ├ λ /api/admin/roles                
-  ├ λ /api/admin/system-maintenance   
-  ├ λ /api/admin/users                
-  ├ λ /api/appearance                 
-  ├ λ /api/audit-log                  
-  ├ λ /api/auth/login                 
-  ├ λ /api/auth/logout                
-  ├ λ /api/auth/me                    
-  ├ λ /api/auth/pin-recovery          
-  ├ λ /api/catalog                    
-  ├ λ /api/chat                       
+  ┌ ○ /
+  ├ λ /api/admin/backups
+  ├ λ /api/admin/roles
+  ├ λ /api/admin/system-maintenance
+  ├ λ /api/admin/users
+  ├ λ /api/appearance
+  ├ λ /api/audit-log
+  ├ λ /api/auth/login
+  ├ λ /api/auth/logout
+  ├ λ /api/auth/me
+  ├ λ /api/auth/pin-recovery
+  ├ λ /api/catalog
+  ├ λ /api/chat
   ├ λ /api/cleanroom-material-requests
-  ├ λ /api/consumption-variance       
-  ├ λ /api/daily-reports              
-  ├ λ /api/files                      
-  ├ λ /api/finance                    
-  ├ λ /api/form-corrections           
+  ├ λ /api/consumption-variance
+  ├ λ /api/daily-reports
+  ├ λ /api/files
+  ├ λ /api/finance
+  ├ λ /api/form-corrections
   ├ λ /api/injection-material-requests
-  ├ λ /api/injection-weekly-plans     
-  ├ λ /api/inventory-counts           
-  ├ λ /api/lot-traceability           
-  ├ λ /api/master-definitions         
-  ├ λ /api/module-records             
-  ├ λ /api/monthly-closing            
-  ├ λ /api/nonconformities            
-  ├ λ /api/notifications              
-  ├ λ /api/operation-requests         
-  ├ λ /api/packaging-batches          
-  ├ λ /api/payroll                    
-  ├ λ /api/payroll-attendance         
-  ├ λ /api/personnel-summary          
-  ├ λ /api/production-orders          
-  ├ λ /api/production-plans           
-  ├ λ /api/production-progress        
-  ├ λ /api/profile                    
-  ├ λ /api/purchase-requests          
-  ├ λ /api/qc-inspections             
-  ├ λ /api/qc-product-reports         
-  ├ λ /api/qc-trace-forms             
-  ├ λ /api/quality-releases           
-  ├ λ /api/sterile-dispatches         
-  ├ λ /api/users                      
-  ├ λ /api/v1/health                  
-  ├ λ /api/v1/production-plans        
-  ├ λ /api/v1/workflow-records        
-  ├ λ /api/warehouse-transfers        
-  ├ λ /api/warehouses                 
-  ├ λ /api/workbench                  
-  └ λ /api/workflow-records           
+  ├ λ /api/injection-weekly-plans
+  ├ λ /api/inventory-counts
+  ├ λ /api/lot-traceability
+  ├ λ /api/master-definitions
+  ├ λ /api/module-records
+  ├ λ /api/monthly-closing
+  ├ λ /api/nonconformities
+  ├ λ /api/notifications
+  ├ λ /api/operation-requests
+  ├ λ /api/packaging-batches
+  ├ λ /api/payroll
+  ├ λ /api/payroll-attendance
+  ├ λ /api/personnel-summary
+  ├ λ /api/production-orders
+  ├ λ /api/production-plans
+  ├ λ /api/production-progress
+  ├ λ /api/profile
+  ├ λ /api/purchase-requests
+  ├ λ /api/qc-inspections
+  ├ λ /api/qc-product-reports
+  ├ λ /api/qc-trace-forms
+  ├ λ /api/quality-releases
+  ├ λ /api/sterile-dispatches
+  ├ λ /api/users
+  ├ λ /api/v1/health
+  ├ λ /api/v1/production-plans
+  ├ λ /api/v1/workflow-records
+  ├ λ /api/warehouse-transfers
+  ├ λ /api/warehouses
+  ├ λ /api/workbench
+  └ λ /api/workflow-records
 
   λ API  ○ Static
 
@@ -536,4 +536,3 @@ See https://rolldown.rs/options/checks#plugintimings for more details.
     succeeded without dynamic API usage).
 
   Build complete. Run `vinext start` to start the production server.
-
