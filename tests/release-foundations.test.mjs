@@ -30,6 +30,8 @@ const adapter = {
 globalThis.__releaseTest = { adapter, user, manager: true, denied: new Set() };
 async function route(name) {
   let source = readFileSync(new URL(`app/api/${name}/route.ts`, root), 'utf8');
+  const daily=moduleUrl(ts.transpileModule(readFileSync(new URL('db/daily-work-reports.ts',root),'utf8').replace("'../app/lib/daily-work-report.mjs'",JSON.stringify(new URL('app/lib/daily-work-report.mjs',root).href)),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText);
+  source=source.replaceAll("'../../../db/daily-work-reports'",JSON.stringify(daily));
   const auth = moduleUrl(`export const requireSessionUser = async () => globalThis.__releaseTest.user;
     export const hasRolePermission = async (user,view,action='view') => !globalThis.__releaseTest.denied.has(view+':'+action) && (view!=='leave'||(['usr-abdoli','usr-karimi','usr-azizi','usr-ghavamzadeh','usr-yazdan'].includes(user.id)&&['view','record'].includes(action)));
     export const requireRolePermission = async (user,view,action='view') => {if(!await hasRolePermission(user,view,action))throw new Error('ROLE_PERMISSION_DENIED');};
@@ -49,7 +51,7 @@ async function route(name) {
     .replaceAll('"../../../db/runtime-schema"', JSON.stringify(moduleUrl('export const getRuntimeD1 = () => globalThis.__releaseTest.adapter;')))
     .replaceAll('"../../../db/auth"', JSON.stringify(auth))
     .replaceAll('"../../../db/audit"', JSON.stringify(moduleUrl('export const writeAudit = async () => {}; export const ensureAuditSchema = async () => globalThis.__releaseTest.adapter;')));
-  source = source.replace(/"(\.\.\/\.\.\/lib\/[^"\n]+\.mjs)"/g, (_, relative) => JSON.stringify(new URL(relative, new URL(`app/api/${name}/route.ts`, root)).href));
+  source = source.replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g, (_, _quote, relative) => JSON.stringify(new URL(relative, new URL(`app/api/${name}/route.ts`, root)).href));
   return import(moduleUrl(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText));
 }
 function setup() {

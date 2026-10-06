@@ -1,0 +1,50 @@
+import {DAILY_REPORT_RECIPIENT} from '../app/lib/daily-work-report.mjs';
+
+export const dailyReportSchema = [
+  `CREATE TABLE IF NOT EXISTS daily_work_reports (
+    id TEXT PRIMARY KEY NOT NULL, user_id TEXT NOT NULL, report_date TEXT NOT NULL,
+    author_name TEXT NOT NULL, author_role TEXT NOT NULL, recipient_user_id TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '', attachments TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','submitted')), submitted_at TEXT NOT NULL DEFAULT '',
+    seen_at TEXT NOT NULL DEFAULT '', revision INTEGER NOT NULL DEFAULT 1,
+    last_request_id TEXT NOT NULL, request_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(user_id, report_date)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_daily_reports_recipient_date ON daily_work_reports(recipient_user_id,report_date,status)`,
+  `CREATE TABLE IF NOT EXISTS daily_report_workdays (
+    user_id TEXT NOT NULL, report_date TEXT NOT NULL, is_required INTEGER NOT NULL CHECK(is_required IN (0,1)),
+    deadline_at TEXT NOT NULL, configured_by TEXT NOT NULL, configured_at TEXT NOT NULL,
+    PRIMARY KEY(user_id,report_date)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_daily_workdays_deadline ON daily_report_workdays(is_required,deadline_at)`,
+  `CREATE TABLE IF NOT EXISTS daily_report_breaches (
+    id TEXT PRIMARY KEY NOT NULL,user_id TEXT NOT NULL,report_date TEXT NOT NULL,deadline_at TEXT NOT NULL,
+    detected_at TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending_rule',UNIQUE(user_id,report_date)
+  )`,
+];
+export async function ensureDailyReportSchema(db:D1Database) {
+  await db.batch(dailyReportSchema.map(sql=>db.prepare(sql)));
+  await db.batch([
+    db.prepare(`CREATE TABLE IF NOT EXISTS user_notifications(id TEXT PRIMARY KEY NOT NULL,dedupe_key TEXT NOT NULL UNIQUE,user_id TEXT NOT NULL,title TEXT NOT NULL,detail TEXT NOT NULL DEFAULT '',target_view TEXT NOT NULL DEFAULT 'dashboard',is_read INTEGER NOT NULL DEFAULT 0,read_at TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS audit_events(id TEXT PRIMARY KEY NOT NULL,area TEXT NOT NULL,action TEXT NOT NULL,entity_type TEXT NOT NULL,entity_id TEXT NOT NULL DEFAULT '',summary TEXT NOT NULL,before_data TEXT NOT NULL DEFAULT '{}',after_data TEXT NOT NULL DEFAULT '{}',created_by_user_id TEXT NOT NULL,created_by_name TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
+  ]);
+}
+// Deadline jobs only record breaches for explicitly configured workdays. No payroll deduction is inferred.
+export async function runDailyReportDeadlines(db:D1Database,now=new Date()) {
+  await ensureDailyReportSchema(db);
+  const stamp=now.toISOString();
+  await db.batch([
+    db.prepare(`INSERT OR IGNORE INTO daily_report_breaches(id,user_id,report_date,deadline_at,detected_at)
+      SELECT 'DRB-'||w.user_id||'-'||w.report_date,w.user_id,w.report_date,w.deadline_at,?
+      FROM daily_report_workdays w JOIN factory_users u ON u.id=w.user_id AND u.is_active=1
+      LEFT JOIN daily_work_reports r ON r.user_id=w.user_id AND r.report_date=w.report_date
+      WHERE w.is_required=1 AND w.deadline_at<? AND (r.submitted_at IS NULL OR r.submitted_at='' OR r.submitted_at>w.deadline_at)`)
+      .bind(stamp,stamp),
+    db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view,created_at)
+      SELECT 'N-'||b.id,'daily-report-breach:'||b.id,b.user_id,'مهلت گزارش روزانه گذشته است',b.report_date||' — گزارش را ارسال کنید؛ تأخیر ثبت شده است.','daily-reports',?
+      FROM daily_report_breaches b JOIN factory_users u ON u.id=b.user_id AND u.is_active=1`).bind(stamp),
+    db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view,created_at)
+      SELECT 'NM-'||b.report_date,'daily-report-breaches:'||b.report_date,?,'گزارش‌های روزانهٔ ثبت‌نشده در مهلت',b.report_date||' — فهرست دیرکردها را بررسی کنید.','daily-reports',?
+      FROM daily_report_breaches b GROUP BY b.report_date`).bind(DAILY_REPORT_RECIPIENT,stamp),
+  ]);
+}

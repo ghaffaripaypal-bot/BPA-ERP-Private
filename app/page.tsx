@@ -2,6 +2,7 @@
 import {moneyEdit,normalizeFinanceSearch} from "./lib/money-input.mjs";
 import {financeLedgerWindow} from "./lib/finance-ledger-window.mjs";
 import {PersonnelSummary} from "./sections/PersonnelSummary";
+import {DailyWorkReports,DailyReportReminder} from './sections/DailyWorkReports';
 import {leaveCategoryLabels} from "./lib/personnel-summary.mjs";
 import {sortPersonnel,leaveBalanceLabel,LEAVE_DAY_MINUTES} from "./lib/payroll-leave.mjs";
 import {purchaseSmsNotice} from "./lib/purchase-sms-result.mjs";
@@ -88,7 +89,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.99"
+const APP_VERSION = "0.22.0"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -160,6 +161,7 @@ async function exportVisibleTablesToExcel(viewLabel: string) {
 
 type View =
   | "dashboard"
+  | "daily-reports"
   | "chat"
   | "ppc"
   | "module"
@@ -1838,6 +1840,7 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
     group: "داشبورد",
   },
   { id: "chat", label: "گفت‌وگوی سازمانی", icon: "◌", group: "گفت‌وگو" },
+  { id: "daily-reports", label: "گزارش کار روزانه", icon: "▤", group: "داشبورد" },
   {
     id: "plan",
     label: "برنامه تولید ماهانه",
@@ -3844,7 +3847,7 @@ function Dashboard({user,allowedViews,onNavigate,onTask,onNotice,notices}: {
   onNotice:(notice:UserNotification)=>void;
   notices:UserNotification[];
 }) {
-  return <div className="role-workbench"><RoleWorkbench key={user.id} user={user} allowedViews={allowedViews}
+  return <div className="role-workbench"><DailyReportReminder userId={user.id} onOpen={()=>onNavigate('daily-reports')}/><RoleWorkbench key={user.id} user={user} allowedViews={allowedViews}
     notices={notices} onNavigate={(target,section)=>onNavigate(target as View,section)} onTask={onTask}
     onNotice={notice=>{const original=notices.find(row=>row.id===notice.id);if(original)onNotice(original);}}
     directory={isQaOwner(user)?<AuditRouteDirectory allowedViews={allowedViews} onNavigate={onNavigate}/>:undefined}/></div>;
@@ -28139,6 +28142,7 @@ export default function Home() {
     if (!(await navigateTo(notification.targetView, false))) return;
     setNewNotification(null);
     if(notification.targetView==='chat'&&notification.targetRecordId)setChatNotificationFocus(current=>({id:notification.targetRecordId!,token:current.token+1}));
+    if(notification.targetView==='daily-reports'&&notification.targetRecordId)setWorkbenchFocus(current=>({view:'daily-reports',id:notification.targetRecordId!,token:current.token+1}));
     if(notification.targetView==='injection-plan')setInjectionSection('schedule');
     if(notification.targetView==='warehouse'&&String(notification.dedupeKey||notification.requestKey||'').includes('injection-material:'))setWarehouseSection('injection');
     if (notification.targetView === "purchase") {
@@ -28653,6 +28657,7 @@ export default function Home() {
       pushAppLocation({}, "", `/?view=payroll&payroll=${section}`);
     }} />,
     leave: <PayrollView initialTab="leaves" leaveOnly />,
+    'daily-reports': <DailyWorkReports user={currentUser} focus={workbenchFocus.view==='daily-reports'?workbenchFocus:undefined} />,
     "shift-definitions": <PayrollView initialTab="shifts" />,
     admin: (
       <UserAdminView

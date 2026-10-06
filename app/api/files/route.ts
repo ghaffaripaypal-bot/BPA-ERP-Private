@@ -3,6 +3,8 @@ import { canCreatePurchaseRequest, hasRolePermission, requireRolePermission, req
 import { purchaseReadScope } from "../../../db/purchase-access";
 import { getD1 } from "../../../db";
 import {ownsBackground} from "../../lib/appearance.mjs";
+import {DAILY_REPORT_RECIPIENT} from '../../lib/daily-work-report.mjs';
+import {ensureDailyReportSchema} from '../../../db/daily-work-reports';
 
 const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
 
@@ -16,7 +18,7 @@ export async function POST(request: Request) {
     const url = new URL(request.url);
     const kind = url.searchParams.get("kind");
     const conversationId = url.searchParams.get("conversationId") || "";
-    if (kind !== "chat" && kind !== "purchase") return Response.json({ error: "نوع پیوست معتبر نیست." }, { status: 400 });
+    if (kind !== "chat" && kind !== "purchase" && kind !== "daily-report") return Response.json({ error: "نوع پیوست معتبر نیست." }, { status: 400 });
     const size = Number(request.headers.get("content-length") || 0);
     if (!Number.isFinite(size) || size <= 0 || size > MAX_ATTACHMENT_BYTES) {
       return Response.json({ error: "حجم پیوست باید حداکثر ۵۰ مگابایت باشد." }, { status: 413 });
@@ -28,6 +30,8 @@ export async function POST(request: Request) {
       await requireRolePermission(user, "chat", "record");
       const member = conversationId ? await getD1().prepare("SELECT id FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1").bind(conversationId, user.id).first() : null;
       if (!member) return Response.json({ error: "به این گفت‌وگو دسترسی ندارید." }, { status: 403 });
+    } else if(kind==='daily-report') {
+      await requireRolePermission(user,'daily-reports','record');
     } else {
       await requireRolePermission(user, "purchase", "record");
       if (!canCreatePurchaseRequest(user)) return Response.json({ error: "ثبت پیوست خرید برای این حساب مجاز نیست." }, { status: 403 });
@@ -67,6 +71,15 @@ export async function GET(request: Request) {
     } else if (metadata.kind === "chat") {
       const member = await getD1().prepare("SELECT id FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1").bind(metadata.conversationId || "", user.id).first();
       if (!member) return Response.json({ error: "به این فایل دسترسی ندارید." }, { status: 403 });
+    } else if(metadata.kind==='daily-report'&&key.startsWith('attachments/daily-report/')) {
+      await requireRolePermission(user,'daily-reports','view');
+      if(metadata.ownerUserId!==user.id){
+        if(user.id!==DAILY_REPORT_RECIPIENT)return Response.json({error:'به این گزارش دسترسی ندارید.'},{status:403});
+        const db=getD1();await ensureDailyReportSchema(db);
+        const linked=await db.prepare(`SELECT r.id FROM daily_work_reports r WHERE r.recipient_user_id=? AND r.status='submitted'
+          AND EXISTS(SELECT 1 FROM json_each(r.attachments) f WHERE json_extract(f.value,'$.data')=?) LIMIT 1`).bind(user.id,`r2:${key}`).first();
+        if(!linked)return Response.json({error:'این پیوست هنوز در گزارش ارسالی قرار ندارد.'},{status:403});
+      }
     } else if (metadata.kind === "purchase" && key.startsWith('attachments/purchase/')) {
       await requireRolePermission(user,'purchase','view');
       const scope=await purchaseReadScope(user,'p');

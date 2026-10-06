@@ -1,0 +1,52 @@
+
+ ⛅️ wrangler 4.92.0 (update available 4.147.0)
+──────────────────────────────────────────────
+Resource location: remote 
+
+▲ [WARNING] ⚠️ This process may take some time, during which your D1 database will be unavailable to serve queries.
+
+
+🌀 Executing on remote database bpa-erp-db (450ab97e-c0c1-4ecb-a6c6-be6a857af3cf):
+🌀 To execute on your local development database, remove the --remote flag from your wrangler command.
+Note: if the execution fails to complete, your DB will return to its original state and you can safely retry.
+├ Checking if file needs uploading
+│
+├ 🌀 Uploading 450ab97e-c0c1-4ecb-a6c6-be6a857af3cf.e73b5124d168970d.sql
+│ 🌀 Uploading complete.
+│
+🌀 Starting import...
+🌀 Processed 5 queries.
+🚣 Executed 5 queries in 9.15ms (7 rows read, 13 rows written)
+   Database is currently at bookmark 00000645-00000006-000050fc-795a51ba79e5d6558963f7a2f82e955b.
+[
+  {
+    "results": [
+      {
+        "Total queries executed": 5,
+        "Rows read": 7,
+        "Rows written": 13,
+        "Database size (MB)": "6.17"
+      }
+    ],
+    "success": true,
+    "finalBookmark": "00000645-00000006-000050fc-795a51ba79e5d6558963f7a2f82e955b",
+    "meta": {
+      "served_by": "v3-prod",
+      "served_by_region": "WEUR",
+      "served_by_colo": "AMS",
+      "served_by_primary": true,
+      "timings": {
+        "sql_duration_ms": 9.1527
+      },
+      "duration": 9.1527,
+      "changes": 1,
+      "last_row_id": 0,
+      "changed_db": true,
+      "size_after": 6172672,
+      "rows_read": 7,
+      "rows_written": 13,
+      "num_tables": 88,
+      "total_attempts": 1
+    }
+  }
+]

@@ -1,0 +1,23 @@
+import {createRoot} from 'react-dom/client';
+import {DailyWorkReports} from '../../app/sections/DailyWorkReports';
+import {tehranDay,reportDeadline,reportDutyStatus} from '../../app/lib/daily-work-report.mjs';
+import '../../app/globals.css';
+import '../../app/release-theme.css';
+if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
+const manager=new URLSearchParams(location.search).has('manager');
+const user={id:manager?'usr-milad-zamani':'test-azizi',displayName:manager?'میلاد زمانی':'خانم عزیزی',roleTitle:manager?'مدیر کارخانه':'کمک‌سرپرست تولید'};
+const date=tehranDay();
+let mine:any={id:`DWR-${user.id}-${date}`,userId:user.id,reportDate:date,authorName:user.displayName,authorRole:user.roleTitle,title:'پیگیری مونتاژ و آماده‌سازی خط',body:'امروز آماده‌سازی خط مونتاژ و هماهنگی تقسیم کار پرسنل انجام شد.\nوضعیت ماژول‌ها بررسی و قطعات موردنیاز از کلین‌روم درخواست شد.\nتأمین قطعهٔ کسری نیاز به پیگیری دارد.',attachments:[],status:'draft',submittedAt:'',seenAt:'',revision:1};
+const staff=['خانم عزیزی','خانم کریمی','خانم قوام‌زاده','آقای یزدان'].map((displayName,i)=>({id:'test-'+i,displayName,roleTitle:i===1?'کنترل کیفیت':'تولید',isRequired:1,dutyStatus:i===3?'due':'on-time',submittedAt:i===3?'':new Date().toISOString()}));
+const reports=staff.slice(0,3).map((u,i)=>({...mine,id:`DWR-${u.id}-${date}`,userId:u.id,authorName:u.displayName,authorRole:u.roleTitle,title:['پیگیری مونتاژ و آماده‌سازی خط','جمع‌بندی بازرسی‌های حین تولید','تحویل قطعات و پیگیری خریدها'][i],status:'submitted',submittedAt:u.submittedAt,seenAt:'',attachments:i===0?[{name:'گزارش مونتاژ.xlsx',type:'application/vnd.ms-excel',data:'r2:attachments/daily-report/local/file',size:240000}]:[]}));
+const data=(selectedDate=date)=>({userId:user.id,isManager:manager,date:selectedDate,today:date,mine,dutyStatus:reportDutyStatus({isRequired:1,deadlineAt:reportDeadline(selectedDate)},mine),reports:manager?reports:[mine],nextOffset:null,users:staff,roster:staff});
+window.fetch=async(input,options={})=>{const url=new URL(String(input),location.origin);
+ if(url.pathname==='/api/files'&&options.method==='POST')return Response.json({attachment:{name:'پیوست محلی.txt',type:'text/plain',size:100,data:'r2:attachments/daily-report/local/'+crypto.randomUUID()}});
+ if(url.pathname==='/api/daily-reports'){
+  if(options.method==='POST'){const payload=JSON.parse(String(options.body));(window as any).lastPayload=payload;
+   if(['draft','submit'].includes(payload.action))mine={...mine,...payload,attachments:payload.attachments,revision:mine.revision+1,status:payload.action==='submit'?'submitted':'draft',submittedAt:payload.action==='submit'?new Date().toISOString():''};
+   return Response.json({ok:true,report:mine});
+  }return Response.json(data(url.searchParams.get('date')||date));
+ }throw Error('Unexpected URL '+url.pathname);
+};
+createRoot(document.getElementById('root')!).render(<main className="content" style={{padding:24}}><DailyWorkReports user={user}/></main>);

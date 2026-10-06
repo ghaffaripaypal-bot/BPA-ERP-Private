@@ -17,6 +17,7 @@ export const hasRolePermission=async(u,view,action='view')=>globalThis.__appeara
 export const requireRolePermission=async(u,view,action='view')=>{if(!await hasRolePermission(u,view,action))throw Error('ROLE_PERMISSION_DENIED');};
 export const isProductionManager=()=>false;export const canCreatePurchaseRequest=()=>false;`);
 async function route(name){let s=readFileSync(new URL(`app/api/${name}/route.ts`,root),'utf8');
+ s=s.replaceAll("'../../../db/daily-work-reports'",JSON.stringify(moduleUrl('export const ensureDailyReportSchema=async()=>{};')));
  for(const [path,source] of [['../../../db','export const getD1=()=>globalThis.__appearanceTest.adapter;'],['../../../db/runtime-schema','export const getRuntimeD1=()=>globalThis.__appearanceTest.adapter;'],['cloudflare:workers','export const env={BPA_FILES:globalThis.__appearanceTest.files};'],['../../../db/files','export const storePrivateAttachment=async()=>"";'],['../../../db/audit','export const writeAudit=async()=>{};'],['../../../db/purchase-access','export const purchaseReadScope=async()=>({sql:"0=1",args:[]});']]){s=s.replaceAll(JSON.stringify(path),JSON.stringify(moduleUrl(source))).replaceAll("'"+path+"'",JSON.stringify(moduleUrl(source)));}
  s=s.replaceAll('"../../../db/auth"',JSON.stringify(auth)).replaceAll("'../../../db/auth'",JSON.stringify(auth));
  s=s.replace(/["'](\.\.\/\.\.\/lib\/[^"'\n]+\.mjs)["']/g,(_,rel)=>JSON.stringify(new URL(rel,new URL(`app/api/${name}/route.ts`,root)).href));

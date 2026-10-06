@@ -1,5 +1,19 @@
 import { sql } from "drizzle-orm";
-import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { check, index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+
+export const dailyWorkReports = sqliteTable('daily_work_reports',{
+  id:text('id').primaryKey().notNull(),userId:text('user_id').notNull(),reportDate:text('report_date').notNull(),
+  authorName:text('author_name').notNull(),authorRole:text('author_role').notNull(),recipientUserId:text('recipient_user_id').notNull(),
+  title:text('title').notNull().default(''),body:text('body').notNull().default(''),attachments:text('attachments').notNull().default('[]'),
+  status:text('status').notNull().default('draft'),submittedAt:text('submitted_at').notNull().default(''),seenAt:text('seen_at').notNull().default(''),
+  revision:integer('revision').notNull().default(1),lastRequestId:text('last_request_id').notNull(),requestHash:text('request_hash').notNull(),createdAt:text('created_at').notNull(),updatedAt:text('updated_at').notNull(),
+},table=>[uniqueIndex('idx_daily_reports_user_date').on(table.userId,table.reportDate),index('idx_daily_reports_recipient_date').on(table.recipientUserId,table.reportDate,table.status),check('daily_report_status',sql`${table.status} IN ('draft','submitted')`)]);
+export const dailyReportWorkdays = sqliteTable('daily_report_workdays',{
+  userId:text('user_id').notNull(),reportDate:text('report_date').notNull(),isRequired:integer('is_required').notNull(),deadlineAt:text('deadline_at').notNull(),configuredBy:text('configured_by').notNull(),configuredAt:text('configured_at').notNull(),
+},table=>[primaryKey({columns:[table.userId,table.reportDate]}),index('idx_daily_workdays_deadline').on(table.isRequired,table.deadlineAt),check('daily_workday_required',sql`${table.isRequired} IN (0,1)`)]);
+export const dailyReportBreaches = sqliteTable('daily_report_breaches',{
+  id:text('id').primaryKey().notNull(),userId:text('user_id').notNull(),reportDate:text('report_date').notNull(),deadlineAt:text('deadline_at').notNull(),detectedAt:text('detected_at').notNull(),status:text('status').notNull().default('pending_rule'),
+},table=>[uniqueIndex('idx_daily_breaches_user_date').on(table.userId,table.reportDate)]);
 
 export const operationRequests = sqliteTable("operation_requests", {
   userId: text("user_id").notNull(),
