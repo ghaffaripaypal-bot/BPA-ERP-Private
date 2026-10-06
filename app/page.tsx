@@ -88,7 +88,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.21.98"
+const APP_VERSION = "0.21.99"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -188,6 +188,7 @@ type View =
   | "lot-traceability"
   | "performance"
   | "payroll"
+  | "leave"
   | "shift-definitions"
   | "system-alerts"
   | "admin"
@@ -1950,6 +1951,7 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
     icon: "◷",
     group: "حقوق و دستمزد",
   },
+  {id:"leave",label:"ثبت مرخصی",icon:"◷",group:"حقوق و دستمزد"},
   {
     id: "shift-definitions",
     label: "تعریف شیفت‌ها",
@@ -24432,14 +24434,16 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
 export function PayrollView({
   initialTab = "reconciliation",
   onTabChange,
+  leaveOnly=false,
 }: {
   initialTab?: PayrollTab | "shifts";
   onTabChange?: (tab: PayrollTab) => void;
+  leaveOnly?:boolean;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   useEffect(() => {
-    void loadXlsx();
-  }, []);
+    if(!leaveOnly)void loadXlsx();
+  }, [leaveOnly]);
   const { active: activeDefinitions } = useMasterDefinitions();
   const personnelDepartments = useMemo(
     () => activeDefinitions("department").map((row) => row.name),
@@ -24450,8 +24454,8 @@ export function PayrollView({
     [activeDefinitions],
   );
   const workspaceRef=useRef<HTMLElement>(null);
-  const [tab, setTab] = useState(initialTab);
-  useEffect(() => { setTab(initialTab); }, [initialTab]);
+  const [tab, setTab] = useState(leaveOnly?"leaves":initialTab);
+  useEffect(() => { setTab(leaveOnly?"leaves":initialTab); }, [initialTab,leaveOnly]);
   const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
   const [shifts, setShifts] = useState<WorkShift[]>([]);
   const [entries, setEntries] = useState<PayrollEntry[]>([]);
@@ -24547,7 +24551,7 @@ export function PayrollView({
   }, [tab, selectedPerson, personnelDepartments, personnelJobTitles]);
   const load = useCallback(async () => {
     try {
-      const response = await fetch("/api/payroll", { cache: "no-store" });
+      const response = await fetch(leaveOnly?"/api/payroll?scope=leaves":"/api/payroll", { cache: "no-store" });
       const data = (await response.json()) as {
         personnel?: PersonnelRecord[];
         shifts?: WorkShift[];
@@ -24578,7 +24582,7 @@ export function PayrollView({
           : "دریافت اطلاعات حقوق انجام نشد.",
       );
     }
-  }, []);
+  }, [leaveOnly]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -24587,7 +24591,7 @@ export function PayrollView({
     setError("");
     setMessage("");
     try {
-      const response = await fetch("/api/payroll", {
+      const response = await fetch(leaveOnly?"/api/payroll?scope=leaves":"/api/payroll", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -24915,7 +24919,7 @@ export function PayrollView({
     );
   };
   const tabs =
-    initialTab === "shifts"
+    leaveOnly ? [{id:"leaves",label:"ثبت مرخصی"}] : initialTab === "shifts"
       ? [{ id: "shifts", label: "تعریف شیفت" }]
       : auditPayrollTabs.map(([id, label]) => ({ id, label }));
   const normalizeWorkbookText = (value: unknown) =>
@@ -25283,14 +25287,13 @@ export function PayrollView({
     <section ref={workspaceRef} className="payroll-page">
       <div className="welcome-row compact">
         <div>
-          <p className="eyebrow">پرونده پرسنلی، کارکرد و کسورات</p>
-          <h1>{tab === "shifts" ? "تعریف شیفت‌ها" : "حقوق و دستمزد"}</h1>
+          <p className="eyebrow">{leaveOnly?"مرخصی پرسنل":"پرونده پرسنلی، کارکرد و کسورات"}</p>
+          <h1>{leaveOnly?"ثبت مرخصی":tab === "shifts" ? "تعریف شیفت‌ها" : "حقوق و دستمزد"}</h1>
           <p className="muted">
-            پرونده ثابت پرسنل یک‌بار تکمیل می‌شود؛ فایل حقوق و حضور‌وغیاب هر ماه
-            وارد و ردیف‌های متفاوت برای بررسی جدا می‌شوند.
+            {leaveOnly?"پرسنل و نوع مرخصی را انتخاب کنید؛ ثبت‌های شما پایین همین صفحه نمایش داده می‌شوند.":"پرونده ثابت پرسنل یک‌بار تکمیل می‌شود؛ فایل حقوق و حضور‌وغیاب هر ماه وارد و ردیف‌های متفاوت برای بررسی جدا می‌شوند."}
           </p>
         </div>
-        <div className="row-actions">
+        {!leaveOnly&&<div className="row-actions">
           <button type="button" className="secondary" onClick={exportPayroll}>
             خروجی Excel
           </button>
@@ -25301,14 +25304,14 @@ export function PayrollView({
           >
             چاپ / PDF
           </button>
-        </div>
+        </div>}
       </div>
-      <WorkspaceSubnav
+      {!leaveOnly&&<WorkspaceSubnav
         label="بخش‌های حقوق"
         items={tabs}
         active={tab}
         onChange={(id)=>{if(!saving&&id!==tab&&tabs.some(item=>item.id===id))void requestWorkspaceChange(workspaceRef.current,()=>{setTab(id as typeof tab);if(id!=="shifts")onTabChange?.(id as PayrollTab);});}}
-      />
+      />}
       {(error || message) && (
         <div className={error ? "form-error" : "profile-success"}>
           {error || message}
@@ -25317,7 +25320,7 @@ export function PayrollView({
       {(tab === "payroll" || tab === "reconciliation") && (
         <PayrollPeriodPicker value={periodLabel} onChange={setPeriodLabel} />
       )}
-      {initialTab !== "shifts" && (
+      {!leaveOnly&&initialTab !== "shifts" && (
         <div className="payroll-kpis">
           <article className="panel">
             <span>ردیف حقوق دوره</span>
@@ -25477,7 +25480,7 @@ export function PayrollView({
             <div className="form-actions"><button className="primary" disabled={saving}>{selectedLeave?"ذخیره ویرایش":tab==="absences"?"ثبت غیبت":"ثبت مرخصی"}</button>{selectedLeave&&<button type="button" className="secondary" onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>{setSelectedLeave(null);setLeaveType("daily");setLeaveStartDate(todayJalali);setLeaveEndDate(todayJalali);})}>انصراف از ویرایش</button>}</div>
           </fieldset></form>
           <article className="panel table-panel payroll-leave-history">
-            <div className="panel-head"><div><h3>{tab==="absences"?"سوابق غیبت":"مرخصی‌های ثبت‌شده"}</h3><p>ویرایش و حذف، گزارش مصرف را به‌روز می‌کنند؛ مبالغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شوند.</p></div><span className="badge blue">{formatNumber(filteredLeaves.length)} سابقه</span></div>
+            <div className="panel-head"><div><h3>{leaveOnly?"مرخصی‌های ثبت‌شده توسط شما":tab==="absences"?"سوابق غیبت":"مرخصی‌های ثبت‌شده"}</h3><p>{leaveOnly?"پس از ثبت، سابقه همین‌جا نمایش داده می‌شود. اصلاح سابقه با مسئول حقوق انجام می‌شود.":"ویرایش و حذف، گزارش مصرف را به‌روز می‌کنند؛ مبالغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شوند."}</p></div><span className="badge blue">{formatNumber(filteredLeaves.length)} سابقه</span></div>
             <div className="fields"><label>جست‌وجوی سوابق مرخصی<input value={leaveQuery} onChange={e=>setLeaveQuery(e.target.value)} placeholder="نام، شماره پرسنلی، تاریخ یا نوع مرخصی"/></label><label><input type="checkbox" checked={showCancelledLeaves} onChange={e=>setShowCancelledLeaves(e.target.checked)}/>نمایش سوابق حذف‌شده</label></div>
             <div className="responsive-table"><table className="mobile-card-table"><thead><tr><th>ردیف</th><th>بازه</th><th>پرسنل</th><th>نوع</th><th>ساعت</th><th>مدت</th><th>توضیحات</th><th>ثبت‌کننده / وضعیت</th><th>عملیات</th></tr></thead><tbody>
               {filteredLeaves.slice(0,leaveVisibleCount).map((leave,index)=><tr key={leave.id}>
@@ -28649,6 +28652,7 @@ export default function Home() {
       setPayrollSection(section);
       pushAppLocation({}, "", `/?view=payroll&payroll=${section}`);
     }} />,
+    leave: <PayrollView initialTab="leaves" leaveOnly />,
     "shift-definitions": <PayrollView initialTab="shifts" />,
     admin: (
       <UserAdminView

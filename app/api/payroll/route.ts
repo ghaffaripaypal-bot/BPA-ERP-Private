@@ -275,9 +275,25 @@ async function responseData(d1: D1Database, includePayroll: boolean) {
     attendance: attendance.results, leaves: leaves.results.map(row=>({...row,revision:leaveRevision(row)})), advances: advances.results, importBatches: importBatches.results };
 }
 
+async function responseLeaveData(d1: D1Database, userId: string) {
+  const personnel=await d1.prepare(`SELECT id,personnel_no as personnelNo,full_name as fullName,is_active as isActive
+    FROM personnel WHERE is_active=1`).all();
+  const leaves=await d1.prepare(`SELECT id,personnel_id as personnelId,personnel_name as personnelName,
+    leave_category as leaveCategory,leave_type as leaveType,leave_date as leaveDate,
+    COALESCE(NULLIF(leave_end_date,''),leave_date) as leaveEndDate,duration_days as durationDays,covered_dates as coveredDates,
+    start_time as startTime,end_time as endTime,minutes,notes,status,created_by_name as createdByName,created_at as createdAt
+    FROM personnel_leaves WHERE created_by_user_id=? ORDER BY leave_date DESC,created_at DESC,id`).bind(userId).all();
+  return {personnel:sortPersonnel(personnel.results),leaves:leaves.results.map(row=>({...row,revision:leaveRevision(row)})),
+    permissions:{canManage:false,canRecord:true,canEditPersonnel:false}};
+}
+
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
+    if(new URL(request.url).searchParams.get("scope")==="leaves"){
+      if(!await hasRolePermission(user,"leave","record")&&!await hasRolePermission(user,"payroll","record"))return Response.json({error:"دسترسی ثبت مرخصی برای این حساب فعال نیست."},{status:403});
+      return Response.json(await responseLeaveData(await ensureSchema(),user.id));
+    }
     const d1 = await ensureSchema();
     const includePayroll = await hasRolePermission(user, "payroll", "view");
     const canUseOperationalDirectory = includePayroll
@@ -297,7 +313,8 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = text(payload, "action");
-    await requireRolePermission(user, "payroll", action === "save-personnel" || action === "archive-personnel" || action === "restore-personnel" || action === "update-leave" || action === "cancel-leave" ? "edit" : "record");
+    const leaveGrant=action==="save-leave"&&text(payload,"leaveCategory")!=="absence"&&await hasRolePermission(user,"leave","record");
+    if(!leaveGrant)await requireRolePermission(user, "payroll", action === "save-personnel" || action === "archive-personnel" || action === "restore-personnel" || action === "update-leave" || action === "cancel-leave" ? "edit" : "record");
     const d1 = await ensureSchema();
     let operationSummary: Record<string, unknown> | undefined;
 
@@ -547,7 +564,9 @@ export async function POST(request: Request) {
       await writeAudit(user, { area: "payroll", action: before ? "update_payroll" : "create_payroll", entityType: "payroll_entry", entityId: existingId, summary: `حقوق ${person.fullName} برای ${periodLabel} ذخیره شد`, before, after: { ...payload, grossPay, totalDeductions, netPay } });
     } else return Response.json({ error: "عملیات حقوق و پرسنل شناخته نشد." }, { status: 400 });
 
-    return Response.json({ ...(await responseData(d1, true)), permissions: { canManage: await hasRolePermission(user,"payroll","view"), canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel: await hasRolePermission(user,"payroll","edit") }, operationSummary });
+    const includePayroll=await hasRolePermission(user,"payroll","view");
+    if(!includePayroll||new URL(request.url).searchParams.get("scope")==="leaves")return Response.json({...await responseLeaveData(d1,user.id),operationSummary});
+    return Response.json({ ...(await responseData(d1, true)), permissions: { canManage: includePayroll, canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel: await hasRolePermission(user,"payroll","edit") }, operationSummary });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     const status = message === "AUTH_REQUIRED" ? 401 : message === "ROLE_PERMISSION_DENIED" ? 403 : message.includes("LEAVE_CONFLICT") ? 409 : 500;

@@ -1,0 +1,11 @@
+✔ the five approved accounts receive a leave-only record grant without payroll expansion (156.9484ms)
+✔ approved leave accounts can record without exposing payroll or other leave records (1868.2612ms)
+✔ unapproved accounts cannot enter the leave-only API by changing the scope (274.9407ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2550.9917

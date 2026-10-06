@@ -1,0 +1,35 @@
+{
+  "version": "0.21.99",
+  "date": "2026-10-06",
+  "tests": {
+    "total": 370,
+    "pass": 370,
+    "fail": 0,
+    "new_regressions": 3
+  },
+  "actors": [
+    "usr-abdoli",
+    "usr-karimi",
+    "usr-azizi",
+    "usr-ghavamzadeh",
+    "usr-yazdan"
+  ],
+  "d1_account_lookup": {
+    "rows_written": 0,
+    "changed_db": false
+  },
+  "local_ui": {
+    "desktop": true,
+    "mobile": true,
+    "daily_save": true,
+    "hourly_save": true,
+    "history_visible": true,
+    "payroll_tabs_hidden": true,
+    "horizontal_overflow": false
+  },
+  "authenticated_live_account_acceptance": false,
+  "real_test_leave_mutations": 0,
+  "migration_required": false,
+  "deployment": null,
+  "public_smoke": null
+}

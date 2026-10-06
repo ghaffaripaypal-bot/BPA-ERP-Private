@@ -27,7 +27,7 @@ export type RolePermission = {
 
 export type PermissionAction = "view" | "record" | "edit" | "approve";
 
-const permissionViews = ["dashboard", "chat", "ppc", "module", "plan", "work-orders", "production-dossier", "progress", "injection-plan", "qc-inspections", "nonconformities", "bom", "master-definitions", "material-needs", "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "purchase", "finance", "forms", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance", "payroll", "shift-definitions", "system-alerts", "admin", "backup"] as const;
+const permissionViews = ["dashboard", "chat", "ppc", "module", "plan", "work-orders", "production-dossier", "progress", "injection-plan", "qc-inspections", "nonconformities", "bom", "master-definitions", "material-needs", "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "purchase", "finance", "forms", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance", "payroll", "leave", "shift-definitions", "system-alerts", "admin", "backup"] as const;
 
 const userFields = `id, username, display_name as displayName, role_title as roleTitle, email, mobile, avatar_key as avatarKey, must_change_pin as mustChangePin`;
 
@@ -78,7 +78,10 @@ async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'roleTit
   // Every authenticated account can request a purchase. Workflow decisions remain account-bound.
   const purchase=effective.find((row:RolePermission)=>row.viewId==="purchase") || {roleTitle:user.roleTitle,viewId:"purchase",canView:0,canRecord:0,canEdit:0,canApprove:0};
   const requestPermission={...purchase,canView:1,canRecord:1,canApprove:user.id==="usr-milad-zamani"?1:0,canEdit:["usr-saghian","usr-ghavamzadeh"].includes(user.id)?0:purchase.canEdit};
-  return [...effective.filter((row:RolePermission)=>row.viewId!=="purchase"),requestPermission];
+  const leaveAccounts=["usr-abdoli","usr-karimi","usr-azizi","usr-ghavamzadeh","usr-yazdan"];
+  const withPurchase=[...effective.filter((row:RolePermission)=>row.viewId!=="purchase"),requestPermission];
+  if(!leaveAccounts.includes(user.id))return withPurchase;
+  return [...withPurchase.filter(row=>row.viewId!=="leave"),{roleTitle:user.roleTitle,viewId:"leave",canView:1,canRecord:1,canEdit:0,canApprove:0}];
 }
 
 export async function requireRolePermission(user: AuthUser, viewId: string, action: PermissionAction = "view") {

@@ -301,3 +301,26 @@ test("all accounts can request purchases even without a stored purchase grant, w
  assert.equal(auth.canCreatePurchaseRequest(impersonator),false);
  assert.equal(auth.canCreatePurchaseRequest({id:"",roleTitle:"آزمایشی"}),false);
 });
+
+
+test("the five approved accounts receive a leave-only record grant without payroll expansion", async () => {
+ const auth=await loadTypeScriptModule("../db/auth.ts",{
+  "./runtime-schema":{getRuntimeD1:()=>{throw Error("D1 is not needed");}},
+  "../app/lib/role-policy.mjs":{roleAllowsView},"../app/lib/qa-role.mjs":qaRole,
+  "../app/lib/injection-workflow-policy.mjs":injectionPolicy,"./audit":{writeAudit:async()=>undefined},
+ });
+ const permissions=[{viewId:"payroll",canView:0,canRecord:0,canEdit:0,canApprove:0},{viewId:"warehouse",canView:1,canRecord:0,canEdit:0,canApprove:0}];
+ for(const id of ["usr-abdoli","usr-karimi","usr-azizi","usr-ghavamzadeh","usr-yazdan"]){
+  const user={id,displayName:"Local",roleTitle:"Approved",permissions};
+  assert.equal(await auth.hasRolePermission(user,"leave","view"),true);
+  assert.equal(await auth.hasRolePermission(user,"leave","record"),true);
+  for(const action of ["edit","approve"])assert.equal(await auth.hasRolePermission(user,"leave",action),false);
+  for(const action of ["view","record","edit","approve"])assert.equal(await auth.hasRolePermission(user,"payroll",action),false);
+  assert.equal(await auth.hasRolePermission(user,"warehouse","record"),false);
+ }
+ for(const id of ["usr-saghian","unknown","", "usr-karimi-copy"]){
+  assert.equal(await auth.hasRolePermission({id,displayName:"خانم کریمی",roleTitle:"Approved",permissions},"leave","record"),false);
+ }
+ assert.equal(await auth.hasRolePermission({id:"usr-karimi",displayName:"Local",roleTitle:qaRole.QA_ROLE_TITLE,permissions},"leave","record"),false);
+ assert.equal(await auth.hasRolePermission({id:"usr-milad-zamani",displayName:"Local",roleTitle:"Manager",permissions:[{viewId:"payroll",canView:1,canRecord:1,canEdit:1,canApprove:0}]},"payroll","edit"),true);
+});

@@ -31,7 +31,7 @@ globalThis.__releaseTest = { adapter, user, manager: true, denied: new Set() };
 async function route(name) {
   let source = readFileSync(new URL(`app/api/${name}/route.ts`, root), 'utf8');
   const auth = moduleUrl(`export const requireSessionUser = async () => globalThis.__releaseTest.user;
-    export const hasRolePermission = async (user,view,action='view') => !globalThis.__releaseTest.denied.has(view+':'+action);
+    export const hasRolePermission = async (user,view,action='view') => !globalThis.__releaseTest.denied.has(view+':'+action) && (view!=='leave'||(['usr-abdoli','usr-karimi','usr-azizi','usr-ghavamzadeh','usr-yazdan'].includes(user.id)&&['view','record'].includes(action)));
     export const requireRolePermission = async (user,view,action='view') => {if(!await hasRolePermission(user,view,action))throw new Error('ROLE_PERMISSION_DENIED');};
     export const isProductionPlanner = () => true; export const canViewProductionData = () => true; export const roleAllowsWorkflow = (_user,type) => !globalThis.__releaseTest.allowedWorkflowTypes || globalThis.__releaseTest.allowedWorkflowTypes.includes(type);
     export const isProductionManager = () => globalThis.__releaseTest.manager;
@@ -1333,4 +1333,36 @@ test('leave creation edits and deletion roll back on audit failure and concurren
  assert.equal((await post(api,edit)).status,500);assert.equal(db.prepare('SELECT leave_date FROM personnel_leaves').get().leave_date,'1405/07/01');
  assert.equal((await post(api,{action:'cancel-leave',id:row.id,expectedRevision:row.revision,reason:'اشتباه'})).status,500);assert.equal(db.prepare('SELECT status FROM personnel_leaves').get().status,'registered');db.exec('DROP TRIGGER fail_leave_audit');
  beforeBatch=()=>db.prepare("UPDATE personnel_leaves SET notes='OTHER UPDATE' WHERE id=?").run(row.id);assert.equal((await post(api,edit)).status,409);assert.equal(db.prepare('SELECT notes FROM personnel_leaves').get().notes,'OTHER UPDATE');assert.equal(db.prepare('SELECT leave_date FROM personnel_leaves').get().leave_date,'1405/07/01');
+});
+
+
+test('approved leave accounts can record without exposing payroll or other leave records',async()=>{
+ for(const actor of ['usr-abdoli','usr-karimi','usr-azizi','usr-ghavamzadeh','usr-yazdan']){
+  setup();user.id=actor;
+  for(const view of ['payroll','module','forms'])for(const action of ['view','record','edit','approve'])globalThis.__releaseTest.denied.add(view+':'+action);
+  const api=await route('payroll'),req=()=>new Request('http://localhost/api/payroll?scope=leaves');
+  assert.equal((await api.GET(req())).status,200);
+  db.exec("INSERT INTO personnel(id,personnel_no,full_name,agreed_salary,bank_name,mobile,is_active) VALUES('PS1','1','Active',1000000,'PRIVATE-BANK','PRIVATE-PHONE',1),('OLD','2','Inactive',1,'','',0); INSERT INTO personnel_leaves(id,personnel_id,personnel_name,leave_type,leave_date,created_by_user_id,created_by_name) VALUES('OTHER-LEAVE','PS1','Active','daily','1405/06/10','OTHER','OTHER')");
+  let response=await api.GET(req());assert.equal(response.status,200);let body=await response.json();
+  assert.deepEqual(Object.keys(body.personnel[0]).sort(),['fullName','id','isActive','personnelNo']);assert.equal(body.personnel.length,1);assert.deepEqual(body.leaves,[]);assert.deepEqual(body.permissions,{canManage:false,canRecord:true,canEditPersonnel:false});
+  assert.equal((await api.GET(new Request('http://localhost/api/payroll'))).status,403);
+  const payload={action:'save-leave',personnelId:'PS1',leaveCategory:'annual',leaveType:'daily',leaveDate:'1405/07/01'};
+  response=await post(api,payload);assert.equal(response.status,200);body=await response.json();const row=body.leaves[0];assert.equal(body.leaves.length,1);assert.equal(body.operationSummary.id,row.id);
+  for(const field of ['payrollEntries','attendance','advances','importBatches','shifts'])assert.equal(field in body,false);
+  response=await api.GET(req());assert.equal((await response.json()).leaves[0].id,row.id);
+  for(const payload of [{action:'update-leave',id:row.id,expectedRevision:row.revision},{action:'cancel-leave',id:row.id,expectedRevision:row.revision,reason:'Test'},{action:'save-personnel'},{action:'save-payroll'},{action:'save-advance'},{action:'import-payroll'}])assert.equal((await post(api,payload)).status,403);
+  assert.equal((await post(api,{...payload,leaveCategory:'absence',leaveDate:'1405/07/02'})).status,403);
+  assert.equal((await post(api,{...payload,personnelId:'OLD',leaveDate:'1405/07/02'})).status,400);
+  assert.equal((await post(api,{...payload,leaveCategory:'sick',leaveType:'hourly',leaveDate:'1405/07/02',startTime:'09:00',endTime:'10:00'})).status,200);
+  assert.equal((await post(api,{...payload,leaveCategory:'incentive',leaveDate:'1405/07/03'})).status,200);
+  assert.equal((await(await route('personnel-summary')).GET(new Request('http://localhost/api/personnel-summary?personnelId=PS1&from=1405/07/01&to=1405/07/30'))).status,403);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM payroll_entries').get().n,0);assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='save_leave'").get().n,3);
+ }
+});
+
+test('unapproved accounts cannot enter the leave-only API by changing the scope',async()=>{
+ setup();user.id='usr-saghian';globalThis.__releaseTest.denied.add('payroll:record');globalThis.__releaseTest.denied.add('payroll:view');
+ const api=await route('payroll');assert.equal((await api.GET(new Request('http://localhost/api/payroll?scope=leaves'))).status,403);
+ assert.equal((await post(api,{action:'save-leave',personnelId:'OTHER',leaveType:'daily',leaveDate:'1405/07/01'})).status,403);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM personnel_leaves').get().n,0);
 });
