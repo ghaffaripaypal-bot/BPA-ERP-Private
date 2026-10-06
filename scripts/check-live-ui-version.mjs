@@ -35,7 +35,7 @@ async function checkBase(baseUrl) {
   for (const path of jsAssets) {
     const url = assetUrl(baseUrl, path);
     const text = await fetchText(url);
-    for (const match of text.matchAll(/0\.21\.[0-9]+/g)) versionHits.push({ version: match[0], url });
+    for (const match of text.matchAll(/0\.[0-9]+\.[0-9]+/g)) versionHits.push({ version: match[0], url });
   }
   for (const path of cssAssets) {
     cssText += `\n/* ${path} */\n` + await fetchText(assetUrl(baseUrl, path));

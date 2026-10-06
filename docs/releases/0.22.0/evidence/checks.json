@@ -14,5 +14,11 @@
   "live_authenticated": "not_available",
   "penalty_rule": "pending",
   "workday_source": "manager_explicit_selection",
-  "hierarchy": "deferred"
+  "hierarchy": "deferred",
+  "github": "published",
+  "workerVersionId": "6263f634-7141-4de2-b3a2-00d168c48457",
+  "public_smoke": "both domains passed",
+  "api_unauthenticated": "GET and POST 401 both domains",
+  "live_operational_rows": "reports/workdays/breaches all zero",
+  "live_read_only_rows_written": 0
 }
