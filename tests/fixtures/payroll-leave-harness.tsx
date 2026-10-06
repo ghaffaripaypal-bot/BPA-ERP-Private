@@ -1,6 +1,7 @@
 import {createRoot} from 'react-dom/client';
 import {PayrollView} from '../../app/page';
 import {personnelSummary} from '../../app/lib/personnel-summary.mjs';
+import {advanceRevision} from '../../app/lib/payroll-advance.mjs';
 import {hoursToMinutes,leaveRevision} from '../../app/lib/payroll-leave.mjs';
 import '../../app/globals.css';
 import '../../app/release-theme.css';
@@ -8,10 +9,11 @@ if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fix
 const leaveOnly=new URLSearchParams(location.search).has('leaveOnly');
 const canEdit=!new URLSearchParams(location.search).has('readonly');
 const personnel=[{id:'P10',personnelNo:'10',fullName:'نفر ده',isActive:1},{id:'P2',personnelNo:'2',fullName:'نفر دو',isActive:1},{id:'P1',personnelNo:'1',fullName:'نفر یک',isActive:1}].map(p=>({...p,department:'مونتاژ',jobTitle:'اپراتور',defaultShiftId:'SHIFT-1'}));
-let leaves:any[]=[{id:'L1',personnelId:'P1',personnelName:'نفر یک',leaveCategory:'annual',leaveType:'hourly',leaveDate:'1405/07/01',leaveEndDate:'1405/07/01',durationDays:1,coveredDates:'["1405/07/01"]',startTime:'08:00',endTime:'17:00',minutes:540,notes:'ثبت آزمایشی',status:'registered',createdByName:'آزمون محلی',createdAt:'2026-10-05'}];
+let leaves:any[]=[{id:'L1',personnelId:'P1',personnelName:'نفر یک',leaveCategory:'annual',leaveType:'hourly',leaveDate:'1405/07/01',leaveEndDate:'1405/07/01',durationDays:1,coveredDates:'["1405/07/01"]',startTime:'08:00',endTime:'17:00',minutes:540,notes:'ثبت آزمایشی',status:'registered',createdByName:'ثبت‌کننده دیگر',createdAt:'2026-10-05'}];
+let advances:any[]=[{id:'A1',advanceNo:'MS-14050701-TEST',personnelId:'P1',personnelName:'نفر یک',requestDate:'1405/07/01',amount:1000000,installmentCount:2,installmentAmount:500000,firstDeductionPeriod:'1405/07',status:'active',notes:'مساعده اولیه',createdByName:'آزمون محلی',createdAt:'2026-10-06',updatedAt:'2026-10-06'}];
 let opening:any={asOfDate:'1405/06/01',usedDays:3,usedMinutes:30,notes:'مبنای نمونه'};
 let lastPayload:any=null;
-const data=()=>({personnel,shifts:[],payrollEntries:[],attendance:[],leaves:leaves.map(row=>({...row,revision:leaveRevision(row)})),advances:[],importBatches:[],permissions:{canManage:!leaveOnly,canRecord:true,canEditPersonnel:!leaveOnly&&canEdit,canEditLeaves:canEdit}});
+const data=()=>({personnel,shifts:[],payrollEntries:[],attendance:[],leaves:leaves.map(row=>({...row,revision:leaveRevision(row)})),advances:leaveOnly?[]:advances.map(row=>({...row,revision:advanceRevision(row)})),importBatches:[],permissions:{canManage:!leaveOnly,canRecord:true,canEditPersonnel:!leaveOnly&&canEdit,canEditLeaves:canEdit}});
 window.fetch=async(input,init={})=>{
  const url=new URL(String(input),location.origin),p=init.method==='POST'?JSON.parse(String(init.body)):null;
  if(p){lastPayload=p;document.querySelector('#last-payload')!.textContent=JSON.stringify(lastPayload,null,2);}
@@ -27,8 +29,13 @@ window.fetch=async(input,init={})=>{
     else if(['save-leave','update-leave'].includes(p.action)){
      const person=personnel.find(person=>person.id===p.personnelId)!;
      const mins=(v:string)=>{const [h,m]=v.split(':').map(Number);return h*60+m;};
-     const row={id:p.id||'L2',...p,personnelName:person.fullName,leaveEndDate:p.leaveEndDate||p.leaveDate,durationDays:1,coveredDates:JSON.stringify([p.leaveDate]),minutes:p.leaveType==='hourly'?mins(p.endTime)-mins(p.startTime):0,status:'registered',createdByName:'آزمون محلی',createdAt:'2026-10-05'};
+     const row={id:p.id||'L2',...p,personnelName:person.fullName,leaveEndDate:p.leaveEndDate||p.leaveDate,durationDays:1,coveredDates:JSON.stringify([p.leaveDate]),minutes:p.leaveType==='hourly'?mins(p.endTime)-mins(p.startTime):0,status:'registered',createdByName:leaves.find(old=>old.id===p.id)?.createdByName||'آزمون محلی',createdAt:'2026-10-05'};
      leaves=[...leaves.filter(old=>old.id!==row.id),row];
+    }else if(['save-advance','update-advance'].includes(p.action)){
+      const person=personnel.find(person=>person.id===p.personnelId)!;
+      const before=advances.find(row=>row.id===p.id);
+      const row={...before,...p,id:p.id||'A2',advanceNo:before?.advanceNo||'MS-NEW-TEST',personnelName:person.fullName,amount:Number(p.amount.replace(/,/g,'')),installmentCount:Number(p.installmentCount),installmentAmount:Math.ceil(Number(p.amount.replace(/,/g,''))/Number(p.installmentCount)),status:before?.status||'active',updatedAt:'2026-10-06T12:00:00'};
+      advances=[...advances.filter(old=>old.id!==row.id),row];
     }else throw Error('Unsupported local write');
    }
    return Response.json(data());

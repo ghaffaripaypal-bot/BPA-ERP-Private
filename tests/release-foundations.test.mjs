@@ -1338,7 +1338,7 @@ test('leave creation edits and deletion roll back on audit failure and concurren
 });
 
 
-test('approved leave accounts can record without exposing payroll or other leave records',async()=>{
+test('approved leave accounts share all leave records without exposing payroll',async()=>{
  for(const actor of ['usr-abdoli','usr-karimi','usr-azizi','usr-ghavamzadeh','usr-yazdan']){
   setup();user.id=actor;
   for(const view of ['payroll','module','forms'])for(const action of ['view','record','edit','approve'])globalThis.__releaseTest.denied.add(view+':'+action);
@@ -1346,10 +1346,10 @@ test('approved leave accounts can record without exposing payroll or other leave
   assert.equal((await api.GET(req())).status,200);
   db.exec("INSERT INTO personnel(id,personnel_no,full_name,agreed_salary,bank_name,mobile,is_active) VALUES('PS1','1','Active',1000000,'PRIVATE-BANK','PRIVATE-PHONE',1),('OLD','2','Inactive',1,'','',0); INSERT INTO personnel_leaves(id,personnel_id,personnel_name,leave_type,leave_date,created_by_user_id,created_by_name) VALUES('OTHER-LEAVE','PS1','Active','daily','1405/06/10','OTHER','OTHER')");
   let response=await api.GET(req());assert.equal(response.status,200);let body=await response.json();
-  assert.deepEqual(Object.keys(body.personnel[0]).sort(),['fullName','id','isActive','personnelNo']);assert.equal(body.personnel.length,1);assert.deepEqual(body.leaves,[]);assert.deepEqual(body.permissions,{canManage:false,canRecord:true,canEditPersonnel:false,canEditLeaves:true});
+  assert.deepEqual(Object.keys(body.personnel[0]).sort(),['fullName','id','isActive','personnelNo']);assert.equal(body.personnel.length,1);assert.equal(body.leaves.length,1);assert.equal(body.leaves[0].id,"OTHER-LEAVE");assert.deepEqual(body.permissions,{canManage:false,canRecord:true,canEditPersonnel:false,canEditLeaves:true});
   assert.equal((await api.GET(new Request('http://localhost/api/payroll'))).status,403);
   const payload={action:'save-leave',personnelId:'PS1',leaveCategory:'annual',leaveType:'daily',leaveDate:'1405/07/01'};
-  response=await post(api,payload);assert.equal(response.status,200);body=await response.json();const row=body.leaves[0];assert.equal(body.leaves.length,1);assert.equal(body.operationSummary.id,row.id);
+  response=await post(api,payload);assert.equal(response.status,200);body=await response.json();const row=body.leaves[0];assert.equal(body.leaves.length,2);assert.equal(body.operationSummary.id,row.id);
   for(const field of ['payrollEntries','attendance','advances','importBatches','shifts'])assert.equal(field in body,false);
   response=await api.GET(req());assert.equal((await response.json()).leaves[0].id,row.id);
   for(const payload of [{action:'save-personnel'},{action:'save-payroll'},{action:'save-advance'},{action:'import-payroll'}])assert.equal((await post(api,payload)).status,403);
@@ -1361,7 +1361,10 @@ test('approved leave accounts can record without exposing payroll or other leave
   assert.equal((await post(api,{action:'cancel-leave',id:row.id,expectedRevision:updated.revision,reason:''})).status,400);
   assert.equal((await post(api,{action:'cancel-leave',id:row.id,expectedRevision:updated.revision,reason:'Wrong entry'})).status,200);
   assert.equal(db.prepare('SELECT status FROM personnel_leaves WHERE id=?').get(row.id).status,'cancelled');
-  for(const action of ['update-leave','cancel-leave'])assert.equal((await post(api,{...payload,action,id:'OTHER-LEAVE',expectedRevision:'unknown',reason:'No access'})).status,403);
+  let shared=(await(await api.GET(req())).json()).leaves.find(r=>r.id==='OTHER-LEAVE');
+  let sharedResponse=await post(api,{...payload,action:'update-leave',id:shared.id,expectedRevision:shared.revision,leaveDate:'1405/06/11',notes:'Shared correction'});assert.equal(sharedResponse.status,200);
+  shared=(await sharedResponse.json()).leaves.find(r=>r.id==='OTHER-LEAVE');
+  assert.equal((await post(api,{action:'cancel-leave',id:shared.id,expectedRevision:shared.revision,reason:'Shared cancellation'})).status,200);
   assert.equal((await post(api,{...payload,personnelId:'OLD',leaveDate:'1405/07/02'})).status,400);
   assert.equal((await post(api,{...payload,leaveCategory:'sick',leaveType:'hourly',leaveDate:'1405/07/02',startTime:'09:00',endTime:'10:00'})).status,200);
   assert.equal((await post(api,{...payload,leaveCategory:'incentive',leaveDate:'1405/07/03'})).status,200);
@@ -1392,4 +1395,38 @@ test('payroll record-only accounts can edit and cancel leave without editing per
  assert.equal((await post(api,{action:'save-personnel',id:'PS1',personnelNo:'1',fullName:'Modified'})).status,403);
  assert.equal(db.prepare('SELECT full_name FROM personnel').get().full_name,'Test');
  assert.equal(db.prepare('SELECT status FROM personnel_leaves').get().status,'cancelled');
+});
+
+
+test('advance create and edit accept grouped money, preserve identity and status, and require payroll edit',async()=>{
+ setup();db.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PS1','1','Test'),('PS2','2','Second')");
+ const api=await route('payroll'),payload={action:'save-advance',personnelId:'PS1',requestDate:'1405/07/14',amount:'۱,۲۳۴,۵۶۷',installmentCount:2,firstDeductionPeriod:'1405/07',notes:'Original'};
+ let response=await post(api,payload);assert.equal(response.status,200);let row=(await response.json()).advances[0];assert.equal(row.amount,1234567);assert.equal(row.installmentAmount,617284);
+ const original=db.prepare('SELECT * FROM payroll_advances').get();
+ const edit={...payload,action:'update-advance',id:row.id,expectedRevision:row.revision,personnelId:'PS2',requestDate:'1405/07/15',amount:'2,000,000',installmentCount:4,notes:'Correction'};
+ globalThis.__releaseTest.denied.add('payroll:edit');assert.equal((await post(api,edit)).status,403);globalThis.__releaseTest.denied.clear();
+ for(const amount of [0,-1,'1.5','1,00','1e6',true,'9007199254740992'])assert.equal((await post(api,{...edit,amount})).status,400);
+ for(const installmentCount of [0,37,1.5,true])assert.equal((await post(api,{...edit,installmentCount})).status,400);
+ assert.equal((await post(api,{...edit,firstDeductionPeriod:'1405/13'})).status,400);
+ response=await post(api,edit);assert.equal(response.status,200);row=(await response.json()).advances[0];
+ assert.equal(row.advanceNo,original.advance_no);assert.equal(row.personnelId,'PS2');assert.equal(row.amount,2000000);assert.equal(row.installmentAmount,500000);assert.equal(row.notes,'Correction');
+ const saved=db.prepare('SELECT * FROM payroll_advances').get();assert.equal(saved.created_by_user_id,original.created_by_user_id);assert.equal(saved.created_at,original.created_at);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM payroll_advances').get().n,1);
+ const audit=db.prepare("SELECT * FROM audit_events WHERE action='update_advance'").get();assert.equal(JSON.parse(audit.before_data).amount,1234567);assert.equal(JSON.parse(audit.after_data).amount,2000000);
+ assert.equal((await post(api,edit)).status,409);
+ assert.equal((await post(api,{action:'set-advance-status',id:row.id,status:'settled'})).status,200);
+ row=(await(await api.GET(new Request('http://localhost/api/payroll'))).json()).advances[0];
+ response=await post(api,{...edit,expectedRevision:row.revision,notes:'Settled correction'});assert.equal(response.status,200);assert.equal((await response.json()).advances[0].status,'settled');
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM payroll_entries').get().n,0);
+});
+
+test('advance changes roll back on audit failure and reject concurrent overwrites atomically',async()=>{
+ setup();db.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PS1','1','Test')");
+ const api=await route('payroll'),payload={action:'save-advance',personnelId:'PS1',requestDate:'1405/07/14',amount:'1,000,000',installmentCount:2,firstDeductionPeriod:'1405/07'};
+ const fail=()=>db.exec("CREATE TRIGGER fail_advance_audit BEFORE INSERT ON audit_events WHEN NEW.entity_type='payroll_advance' BEGIN SELECT RAISE(ABORT,'TEST_AUDIT_FAILURE'); END");
+ fail();assert.equal((await post(api,payload)).status,500);assert.equal(db.prepare('SELECT COUNT(*) n FROM payroll_advances').get().n,0);db.exec('DROP TRIGGER fail_advance_audit');
+ const row=(await(await post(api,payload)).json()).advances[0],edit={...payload,action:'update-advance',id:row.id,expectedRevision:row.revision,amount:'2,000,000'};
+ fail();assert.equal((await post(api,edit)).status,500);assert.equal(db.prepare('SELECT amount FROM payroll_advances').get().amount,1000000);db.exec('DROP TRIGGER fail_advance_audit');
+ beforeBatch=()=>db.prepare("UPDATE payroll_advances SET notes='CONCURRENT' WHERE id=?").run(row.id);
+ assert.equal((await post(api,edit)).status,409);assert.equal(db.prepare('SELECT amount FROM payroll_advances').get().amount,1000000);assert.equal(db.prepare('SELECT notes FROM payroll_advances').get().notes,'CONCURRENT');
 });

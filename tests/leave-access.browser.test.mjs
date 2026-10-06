@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
 const base=process.env.BPA_REPORT_PREVIEW||'http://127.0.0.1:63337';
 if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(base))throw Error('Local preview only');
-const output=fileURLToPath(new URL('../docs/releases/0.22.1/evidence/',import.meta.url));
+const output=fileURLToPath(new URL('../docs/releases/0.22.2/evidence/',import.meta.url));
 await mkdir(output,{recursive:true});
 
 test('leave-only accounts can edit, cancel and record absence on desktop and mobile',async()=>{

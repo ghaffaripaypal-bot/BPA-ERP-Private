@@ -5,6 +5,9 @@ import { authoritativePersonnel } from "../../data/factory-source-data";
 import { findPersonnelIdentityMatch } from "../../lib/personnel-identity.mjs";
 import { sortPersonnel, leaveBalance, leaveRevision, LEAVE_DAY_MINUTES } from "../../lib/payroll-leave.mjs";
 
+import { advanceRevision } from "../../lib/payroll-advance.mjs";
+import { parseIntegerInput } from "../../lib/integer-input.mjs";
+
 const personnelSeeds = authoritativePersonnel;
 
 function number(payload: Record<string, unknown>, key: string) {
@@ -258,7 +261,7 @@ async function responseData(d1: D1Database, includePayroll: boolean) {
     personnel_name as personnelName, request_date as requestDate, amount, installment_count as installmentCount,
     installment_amount as installmentAmount, first_deduction_period as firstDeductionPeriod, status, notes,
     created_by_name as createdByName, created_at as createdAt, updated_at as updatedAt
-    FROM payroll_advances ORDER BY request_date DESC, created_at DESC LIMIT 3000`).all() : { results: [] };
+    FROM payroll_advances ORDER BY request_date DESC, created_at DESC, id`).all() : { results: [] };
   const importBatches = includePayroll ? await d1.prepare(`SELECT id, import_type as importType, period_label as periodLabel,
     source_file as sourceFile, total_rows as totalRows, matched_rows as matchedRows, unmatched_rows as unmatchedRows,
     detail_json as detailJson, created_by_name as createdByName, created_at as createdAt
@@ -272,17 +275,17 @@ async function responseData(d1: D1Database, includePayroll: boolean) {
     return {...row,leaveDays:balance.days,leaveMinutes:balance.totalMinutes%LEAVE_DAY_MINUTES};
   });
   return { personnel: normalizedPersonnel, shifts: shifts.results, payrollEntries: normalizedPayroll,
-    attendance: attendance.results, leaves: leaves.results.map(row=>({...row,revision:leaveRevision(row)})), advances: advances.results, importBatches: importBatches.results };
+    attendance: attendance.results, leaves: leaves.results.map(row=>({...row,revision:leaveRevision(row)})), advances: advances.results.map(row=>({...row,revision:advanceRevision(row)})), importBatches: importBatches.results };
 }
 
-async function responseLeaveData(d1: D1Database, userId: string) {
+async function responseLeaveData(d1: D1Database) {
   const personnel=await d1.prepare(`SELECT id,personnel_no as personnelNo,full_name as fullName,is_active as isActive
     FROM personnel WHERE is_active=1`).all();
   const leaves=await d1.prepare(`SELECT id,personnel_id as personnelId,personnel_name as personnelName,
     leave_category as leaveCategory,leave_type as leaveType,leave_date as leaveDate,
     COALESCE(NULLIF(leave_end_date,''),leave_date) as leaveEndDate,duration_days as durationDays,covered_dates as coveredDates,
     start_time as startTime,end_time as endTime,minutes,notes,status,created_by_name as createdByName,created_at as createdAt
-    FROM personnel_leaves WHERE created_by_user_id=? ORDER BY leave_date DESC,created_at DESC,id`).bind(userId).all();
+    FROM personnel_leaves ORDER BY leave_date DESC,created_at DESC,id`).all();
   return {personnel:sortPersonnel(personnel.results),leaves:leaves.results.map(row=>({...row,revision:leaveRevision(row)})),
     permissions:{canManage:false,canRecord:true,canEditPersonnel:false,canEditLeaves:true}};
 }
@@ -292,7 +295,7 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     if(new URL(request.url).searchParams.get("scope")==="leaves"){
       if(!await hasRolePermission(user,"leave","record")&&!await hasRolePermission(user,"payroll","record"))return Response.json({error:"دسترسی ثبت مرخصی برای این حساب فعال نیست."},{status:403});
-      return Response.json(await responseLeaveData(await ensureSchema(),user.id));
+      return Response.json(await responseLeaveData(await ensureSchema()));
     }
     const d1 = await ensureSchema();
     const includePayroll = await hasRolePermission(user, "payroll", "view");
@@ -316,7 +319,7 @@ export async function POST(request: Request) {
     const leaveAction=["save-leave","update-leave","cancel-leave"].includes(action);
     const payrollLeaveAccess=await hasRolePermission(user,"payroll","record")||await hasRolePermission(user,"payroll","edit");
     const leaveGrant=leaveAction&&((action==="save-leave"?await hasRolePermission(user,"payroll","record"):payrollLeaveAccess)||await hasRolePermission(user,"leave","record"));
-    if(!leaveGrant)await requireRolePermission(user, "payroll", action === "save-personnel" || action === "archive-personnel" || action === "restore-personnel" || action === "update-leave" || action === "cancel-leave" ? "edit" : "record");
+    if(!leaveGrant)await requireRolePermission(user, "payroll", action === "update-advance" || action === "save-personnel" || action === "archive-personnel" || action === "restore-personnel" || action === "update-leave" || action === "cancel-leave" ? "edit" : "record");
     const d1 = await ensureSchema();
     let operationSummary: Record<string, unknown> | undefined;
 
@@ -369,7 +372,6 @@ export async function POST(request: Request) {
         duration_days as durationDays,covered_dates as coveredDates,start_time as startTime,end_time as endTime,minutes,notes,status,
         created_by_name as createdByName,created_at as createdAt,created_by_user_id as createdByUserId FROM personnel_leaves WHERE id=?`).bind(id).first<any>();
       if(action!=="save-leave"&&!before)return Response.json({error:"سابقه مرخصی پیدا نشد."},{status:404});
-      if(before&&!payrollLeaveAccess&&before.createdByUserId!==user.id)return Response.json({error:"دسترسی ویرایش یا حذف این سابقه برای شما فعال نیست."},{status:403});
       if(before&&(before.status!=="registered"||text(payload,"expectedRevision")!==leaveRevision(before)))return Response.json({error:"سابقه تغییر کرده یا حذف شده است؛ فهرست را تازه کنید."},{status:409});
       const statements: D1PreparedStatement[]=[];
       if(before)statements.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM personnel_leaves WHERE id=?
@@ -411,26 +413,38 @@ export async function POST(request: Request) {
         .bind(`AUD-${crypto.randomUUID()}`,"payroll",action.replaceAll("-","_"),"personnel_leave",id,action==="cancel-leave"?"حذف مرخصی با حفظ سابقه":action==="update-leave"?"ویرایش مرخصی":"ثبت مرخصی",JSON.stringify(before),JSON.stringify(after),user.id,user.displayName));
       try { await d1.batch(statements); } catch (e) { if (String(e).includes("malformed JSON")) throw new Error("LEAVE_CONFLICT"); throw e; }
       operationSummary={type:"leave",id,action};
-    } else if (action === "save-advance") {
-      const personnelId = text(payload, "personnelId");
-      const person = await d1.prepare("SELECT id, full_name as fullName FROM personnel WHERE id = ? AND is_active = 1")
-        .bind(personnelId).first<{ id: string; fullName: string }>();
-      const amount = number(payload, "amount"); const installmentCount = Math.max(1, integer(payload, "installmentCount"));
-      const requestDate = text(payload, "requestDate"); const firstDeductionPeriod = text(payload, "firstDeductionPeriod");
-      if (!person || !requestDate || !findGregorianDate(requestDate) || !/^1[34]\d{2}\/\d{2}$/.test(firstDeductionPeriod) || amount <= 0) {
-        return Response.json({ error: "پرسنل، تاریخ، دوره شروع کسر و مبلغ معتبر برای مساعده الزامی است." }, { status: 400 });
-      }
-      const id = `ADV-${crypto.randomUUID()}`;
-      const advanceNo = `MS-${requestDate.replaceAll("/", "")}-${crypto.randomUUID().slice(0, 5).toUpperCase()}`;
-      const installmentAmount = Math.ceil(amount / installmentCount);
-      await d1.prepare(`INSERT INTO payroll_advances (id, advance_no, personnel_id, personnel_name, request_date, amount,
-        installment_count, installment_amount, first_deduction_period, notes, created_by_user_id, created_by_name)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .bind(id, advanceNo, person.id, person.fullName, requestDate, amount, installmentCount, installmentAmount,
-          firstDeductionPeriod, text(payload, "notes"), user.id, user.displayName).run();
-      operationSummary = { type: "advance", advanceNo, installmentAmount };
-      await writeAudit(user, { area: "payroll", action: "create_advance", entityType: "payroll_advance", entityId: id,
-        summary: `مساعده ${advanceNo} برای ${person.fullName} ثبت شد`, after: { ...payload, installmentAmount } });
+    } else if (["save-advance","update-advance"].includes(action)) {
+      const updating=action==="update-advance",id=updating?text(payload,"id"):`ADV-${crypto.randomUUID()}`;
+      if(!id)return Response.json({error:"شناسه مساعده الزامی است."},{status:400});
+      const before=updating?await d1.prepare(`SELECT id,advance_no as advanceNo,personnel_id as personnelId,personnel_name as personnelName,
+        request_date as requestDate,amount,installment_count as installmentCount,installment_amount as installmentAmount,
+        first_deduction_period as firstDeductionPeriod,status,notes,updated_at as updatedAt FROM payroll_advances WHERE id=?`).bind(id).first<Record<string,unknown>>():null;
+      if(updating&&!before)return Response.json({error:"مساعده موردنظر پیدا نشد."},{status:404});
+      if(before&&text(payload,"expectedRevision")!==advanceRevision(before))return Response.json({error:"مساعده تغییر کرده است؛ فهرست را تازه کنید."},{status:409});
+      const personnelId=text(payload,"personnelId");
+      const person=await d1.prepare("SELECT id,full_name as fullName FROM personnel WHERE id=? AND (is_active=1 OR id=?)")
+        .bind(personnelId,before?.personnelId||"").first<{id:string;fullName:string}>();
+      const amountInput=typeof payload.amount==='number'||typeof payload.amount==='string'?parseIntegerInput(String(payload.amount),1):{valid:false,value:null};
+      const countInput=typeof payload.installmentCount==='number'||typeof payload.installmentCount==='string'?parseIntegerInput(String(payload.installmentCount),1):{valid:false,value:null};
+      const amount=amountInput.value,installmentCount=countInput.value;
+      const requestDate=text(payload,"requestDate"),firstDeductionPeriod=text(payload,"firstDeductionPeriod");
+      if(!person||!findGregorianDate(requestDate)||!/^1[34]\d{2}\/(0[1-9]|1[0-2])$/.test(firstDeductionPeriod)||!amountInput.valid||!countInput.valid||!amount||!installmentCount||installmentCount>36)
+        return Response.json({error:"پرسنل، تاریخ، دوره کسر، مبلغ صحیح مثبت و تعداد اقساط ۱ تا ۳۶ معتبر وارد کنید."},{status:400});
+      const advanceNo=before?String(before.advanceNo):`MS-${requestDate.replaceAll("/", "")}-${crypto.randomUUID().slice(0,5).toUpperCase()}`;
+      const installmentAmount=Math.ceil(amount/installmentCount),notes=text(payload,"notes"),statements:D1PreparedStatement[]=[];
+      if(before){
+        statements.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM payroll_advances WHERE id=? AND personnel_id=? AND personnel_name=?
+          AND request_date=? AND amount=? AND installment_count=? AND installment_amount=? AND first_deduction_period=? AND status=? AND notes=? AND updated_at=?)
+          THEN 1 ELSE json('ADVANCE_CONFLICT') END`).bind(id,before.personnelId,before.personnelName,before.requestDate,before.amount,before.installmentCount,before.installmentAmount,before.firstDeductionPeriod,before.status,before.notes,before.updatedAt));
+        statements.push(d1.prepare(`UPDATE payroll_advances SET personnel_id=?,personnel_name=?,request_date=?,amount=?,installment_count=?,installment_amount=?,first_deduction_period=?,notes=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`)
+          .bind(person.id,person.fullName,requestDate,amount,installmentCount,installmentAmount,firstDeductionPeriod,notes,id));
+      }else statements.push(d1.prepare(`INSERT INTO payroll_advances(id,advance_no,personnel_id,personnel_name,request_date,amount,installment_count,installment_amount,first_deduction_period,notes,created_by_user_id,created_by_name)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id,advanceNo,person.id,person.fullName,requestDate,amount,installmentCount,installmentAmount,firstDeductionPeriod,notes,user.id,user.displayName));
+      const after={id,advanceNo,personnelId:person.id,personnelName:person.fullName,requestDate,amount,installmentCount,installmentAmount,firstDeductionPeriod,notes,status:before?.status||"active"};
+      statements.push(d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?)`)
+        .bind(`AUD-${crypto.randomUUID()}`,"payroll",updating?"update_advance":"create_advance","payroll_advance",id,`مساعده ${advanceNo} ${updating?"ویرایش":"ثبت"} شد`,JSON.stringify(before),JSON.stringify(after),user.id,user.displayName));
+      try{await d1.batch(statements);}catch(error){if(String(error).includes("malformed JSON"))throw new Error("ADVANCE_CONFLICT");throw error;}
+      operationSummary={type:updating?"advance-update":"advance",advanceNo,installmentAmount};
     } else if (action === "set-advance-status") {
       const id = text(payload, "id"); const status = text(payload, "status");
       if (!id || !["active", "settled", "cancelled"].includes(status)) return Response.json({ error: "وضعیت مساعده معتبر نیست." }, { status: 400 });
@@ -568,11 +582,11 @@ export async function POST(request: Request) {
     } else return Response.json({ error: "عملیات حقوق و پرسنل شناخته نشد." }, { status: 400 });
 
     const includePayroll=await hasRolePermission(user,"payroll","view");
-    if(!includePayroll||new URL(request.url).searchParams.get("scope")==="leaves")return Response.json({...await responseLeaveData(d1,user.id),operationSummary});
+    if(!includePayroll||new URL(request.url).searchParams.get("scope")==="leaves")return Response.json({...await responseLeaveData(d1),operationSummary});
     return Response.json({ ...(await responseData(d1, true)), permissions: { canManage: includePayroll, canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel: await hasRolePermission(user,"payroll","edit"), canEditLeaves: payrollLeaveAccess }, operationSummary });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
-    const status = message === "AUTH_REQUIRED" ? 401 : message === "ROLE_PERMISSION_DENIED" ? 403 : message.includes("LEAVE_CONFLICT") ? 409 : 500;
-    return Response.json({ error: status === 409 ? "سابقه هم‌زمان تغییر کرده یا با مرخصی دیگری تداخل دارد؛ فهرست را تازه کنید." : status === 401 ? "ابتدا وارد سامانه شوید." : status === 403 ? "سطح دسترسی لازم برای این عملیات فعال نیست." : message || "ذخیره اطلاعات حقوق انجام نشد." }, { status });
+    const status = message === "AUTH_REQUIRED" ? 401 : message === "ROLE_PERMISSION_DENIED" ? 403 : (message.includes("LEAVE_CONFLICT")||message.includes("ADVANCE_CONFLICT")) ? 409 : 500;
+    return Response.json({ error: status === 409 ? message.includes("ADVANCE_CONFLICT")?"مساعده هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.":"سابقه هم‌زمان تغییر کرده یا با مرخصی دیگری تداخل دارد؛ فهرست را تازه کنید." : status === 401 ? "ابتدا وارد سامانه شوید." : status === 403 ? "سطح دسترسی لازم برای این عملیات فعال نیست." : message || "ذخیره اطلاعات حقوق انجام نشد." }, { status });
   }
 }

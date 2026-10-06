@@ -89,7 +89,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.1"
+const APP_VERSION = "0.22.2"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -849,6 +849,7 @@ type PayrollAdvance = {
   createdByName: string;
   createdAt: string;
   updatedAt: string;
+  revision: string;
 };
 type PayrollImportBatch = {
   id: string;
@@ -24487,6 +24488,11 @@ export function PayrollView({
   useEffect(()=>{setSelectedLeave(null);},[tab]);
   useEffect(()=>{setLeaveVisibleCount(50);},[tab,leaveQuery,showCancelledLeaves]);
   const [advances, setAdvances] = useState<PayrollAdvance[]>([]);
+  const [selectedAdvance,setSelectedAdvance]=useState<PayrollAdvance|null>(null);
+  const [advanceQuery,setAdvanceQuery]=useState("");
+  const [advanceVisibleCount,setAdvanceVisibleCount]=useState(50);
+  useEffect(()=>setAdvanceVisibleCount(50),[advanceQuery]);
+  useEffect(()=>setSelectedAdvance(null),[tab]);
   const [importBatches, setImportBatches] = useState<PayrollImportBatch[]>([]);
   const attendanceNeedle = normalizeSelectSearch(attendanceQuery);
   const attendanceSource=attendanceHistory??attendance;
@@ -24814,7 +24820,9 @@ export function PayrollView({
     const form = new FormData(formElement);
     try {
       const summary = await mutate({
-        action: "save-advance",
+        action: selectedAdvance?"update-advance":"save-advance",
+        id: selectedAdvance?.id,
+        expectedRevision: selectedAdvance?.revision,
         personnelId: form.get("personnelId"),
         requestDate: form.get("requestDate"),
         amount: form.get("amount"),
@@ -24822,16 +24830,21 @@ export function PayrollView({
         firstDeductionPeriod: form.get("firstDeductionPeriod"),
         notes: form.get("notes"),
       });
+      markFormSaved(formElement);
       formElement.reset();
+      setSelectedAdvance(null);
       setMessage(
         summary?.advanceNo
-          ? `مساعده ${summary.advanceNo} ثبت شد؛ مبلغ هر قسط ${formatNumber(summary.installmentAmount || 0)} ریال است.`
+          ? `مساعده ${summary.advanceNo} ${selectedAdvance?"ویرایش":"ثبت"} شد؛ مبلغ هر قسط ${formatNumber(summary.installmentAmount || 0)} ریال است.`
           : "مساعده ثبت شد.",
       );
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "مساعده ذخیره نشد.");
     }
   };
+  const editAdvance=(advance:PayrollAdvance)=>void requestWorkspaceChange(workspaceRef.current,()=>{
+    setSelectedAdvance(advance);document.getElementById("payroll-advance-form")?.scrollIntoView({behavior:"smooth",block:"start"});
+  });
   const setAdvanceStatus = async (advance: PayrollAdvance, status: PayrollAdvance["status"]) => {
     if (status !== "active") {
       const confirmed = await openDialog({
@@ -25283,6 +25296,7 @@ export function PayrollView({
     (row) => row.status === "attendance-only",
   ).length;
   const activeAdvances = advances.filter((advance) => advance.status === "active");
+  const filteredAdvances=advances.filter(advance=>normalizeFinanceSearch([advance.advanceNo,advance.personnelName,personnel.find(p=>p.id===advance.personnelId)?.personnelNo,advance.requestDate,advance.amount,advance.firstDeductionPeriod,advance.notes,advance.createdByName,advance.status==="active"?"فعال":advance.status==="settled"?"تسویه‌شده":"لغوشده"].join(" ")).includes(normalizeFinanceSearch(advanceQuery)));
   const filteredLeaves=leaves.filter(leave=>
     (tab==="absences"?leave.leaveCategory==="absence":leave.leaveCategory!=="absence")&&
     (showCancelledLeaves||leave.status==="registered")&&
@@ -25294,7 +25308,7 @@ export function PayrollView({
           <p className="eyebrow">{leaveOnly?"مرخصی پرسنل":"پرونده پرسنلی، کارکرد و کسورات"}</p>
           <h1>{leaveOnly?"مرخصی و غیبت پرسنل":tab === "shifts" ? "تعریف شیفت‌ها" : "حقوق و دستمزد"}</h1>
           <p className="muted">
-            {leaveOnly?"پرسنل و نوع مرخصی را انتخاب کنید؛ ثبت‌های شما پایین همین صفحه نمایش داده می‌شوند.":"پرونده ثابت پرسنل یک‌بار تکمیل می‌شود؛ فایل حقوق و حضور‌وغیاب هر ماه وارد و ردیف‌های متفاوت برای بررسی جدا می‌شوند."}
+            {leaveOnly?"پرسنل و نوع مرخصی یا غیبت را انتخاب کنید؛ سوابق همهٔ پرسنل پایین همین صفحه مشترک نمایش داده می‌شوند.":"پرونده ثابت پرسنل یک‌بار تکمیل می‌شود؛ فایل حقوق و حضور‌وغیاب هر ماه وارد و ردیف‌های متفاوت برای بررسی جدا می‌شوند."}
           </p>
         </div>
         {!leaveOnly&&<div className="row-actions">
@@ -25484,7 +25498,7 @@ export function PayrollView({
             <div className="form-actions"><button className="primary" disabled={saving}>{selectedLeave?"ذخیره ویرایش":tab==="absences"?"ثبت غیبت":"ثبت مرخصی"}</button>{selectedLeave&&<button type="button" className="secondary" onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>{setSelectedLeave(null);setLeaveType("daily");setLeaveStartDate(todayJalali);setLeaveEndDate(todayJalali);})}>انصراف از ویرایش</button>}</div>
           </fieldset></form>
           <article className="panel table-panel payroll-leave-history">
-            <div className="panel-head"><div><h3>{leaveOnly?tab==="absences"?"غیبت‌های ثبت‌شده توسط شما":"مرخصی‌های ثبت‌شده توسط شما":tab==="absences"?"سوابق غیبت":"مرخصی‌های ثبت‌شده"}</h3><p>{leaveOnly?"سوابق ثبت‌شده توسط شما اینجا نمایش داده می‌شوند و قابل ویرایش یا حذف با ثبت علت هستند.":"ویرایش و حذف، گزارش مصرف را به‌روز می‌کنند؛ مبالغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شوند."}</p></div><span className="badge blue">{formatNumber(filteredLeaves.length)} سابقه</span></div>
+            <div className="panel-head"><div><h3>{tab==="absences"?"سوابق غیبت":"مرخصی‌های ثبت‌شده"}</h3><p>{leaveOnly?"سوابق همهٔ پرسنل، با نام ثبت‌کننده، مشترک نمایش داده می‌شوند و قابل ویرایش یا حذف با ثبت علت هستند.":"ویرایش و حذف، گزارش مصرف را به‌روز می‌کنند؛ مبالغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شوند."}</p></div><span className="badge blue">{formatNumber(filteredLeaves.length)} سابقه</span></div>
             <div className="fields"><label>جست‌وجوی سوابق مرخصی<input value={leaveQuery} onChange={e=>setLeaveQuery(e.target.value)} placeholder="نام، شماره پرسنلی، تاریخ یا نوع مرخصی"/></label><label><input type="checkbox" checked={showCancelledLeaves} onChange={e=>setShowCancelledLeaves(e.target.checked)}/>نمایش سوابق حذف‌شده</label></div>
             <div className="responsive-table"><table className="mobile-card-table"><thead><tr><th>ردیف</th><th>بازه</th><th>پرسنل</th><th>نوع</th><th>ساعت</th><th>مدت</th><th>توضیحات</th><th>ثبت‌کننده / وضعیت</th><th>عملیات</th></tr></thead><tbody>
               {filteredLeaves.slice(0,leaveVisibleCount).map((leave,index)=><tr key={leave.id}>
@@ -25504,80 +25518,39 @@ export function PayrollView({
       )}
       {tab === "advances" && (
         <>
-          <form className="panel warehouse-form" onSubmit={saveAdvance}>
-            <div className="panel-head">
-              <div>
-                <h3>ثبت مساعده پرسنل</h3>
-                <p>
-                  مساعده مستقل از ردیف حقوق ثبت می‌شود؛ مبلغ هر قسط از مبلغ کل
-                  و تعداد اقساط محاسبه و سابقه تسویه یا لغو حفظ می‌شود.
-                </p>
-              </div>
-            </div>
+          <form id="payroll-advance-form" key={selectedAdvance?.id||"new"} className="panel warehouse-form" onSubmit={saveAdvance}>
+            <fieldset disabled={saving||(selectedAdvance?!permissions.canEditPersonnel:!permissions.canRecord)}><legend>مساعده پرسنل</legend>
+            <div className="panel-head"><div><h3>{selectedAdvance?"ویرایش مساعده":"ثبت مساعده پرسنل"}</h3><p>مبلغ هر قسط از مبلغ کل و تعداد اقساط محاسبه می‌شود. ویرایش، حقوق‌های قبلاً ثبت‌شده را خودکار تغییر نمی‌دهد.</p>{selectedAdvance&&<small>{selectedAdvance.advanceNo} — شماره و وضعیت مساعده حفظ می‌شود.</small>}</div></div>
             <div className="fields four">
-              <label>
-                پرسنل
-                <select name="personnelId" data-searchable-select="true" required>
-                  <option value="">انتخاب پرسنل</option>
-                  {personnel.filter((person) => Boolean(person.isActive)).map((person) => (
-                    <option value={person.id} key={person.id}>{person.fullName} · {person.personnelNo}</option>
-                  ))}
-                </select>
-              </label>
-              <JalaliDatePicker label="تاریخ مساعده" name="requestDate" defaultValue={todayJalali} />
-              <label>
-                مبلغ مساعده (ریال)
-                <input name="amount" type="number" min="1" required />
-              </label>
-              <label>
-                تعداد اقساط
-                <input name="installmentCount" type="number" min="1" max="36" defaultValue="1" required />
-              </label>
-              <label>
-                اولین دوره کسر
-                <input name="firstDeductionPeriod" defaultValue={periodLabel} pattern="1[34][0-9]{2}/(0[1-9]|1[0-2])" placeholder="۱۴۰۵/۰۵" required />
-              </label>
-              <label className="span-two">
-                توضیحات
-                <input name="notes" placeholder="علت، توافق یا توضیح تکمیلی" />
-              </label>
+              <label>پرسنل<select name="personnelId" data-searchable-select="true" required defaultValue={selectedAdvance?.personnelId||""}><option value="">انتخاب پرسنل</option>{personnel.filter(person=>Boolean(person.isActive)||person.id===selectedAdvance?.personnelId).map(person=><option value={person.id} key={person.id}>{person.fullName} · {person.personnelNo}</option>)}</select></label>
+              <JalaliDatePicker label="تاریخ مساعده" name="requestDate" defaultValue={selectedAdvance?.requestDate||todayJalali}/>
+              <label>مبلغ مساعده (ریال)<input name="amount" type="text" inputMode="numeric" dir="ltr" required defaultValue={selectedAdvance?moneyEdit(String(selectedAdvance.amount)).text:""} onChange={event=>{const input=event.currentTarget,formatted=moneyEdit(input.value,input.selectionStart??input.value.length);input.setCustomValidity(formatted.valid?"":"مبلغ صحیح غیرمنفی وارد کنید.");if(formatted.valid){input.value=formatted.text;input.setSelectionRange(formatted.caret,formatted.caret);}}}/></label>
+              <label>تعداد اقساط<input name="installmentCount" type="number" min="1" max="36" defaultValue={selectedAdvance?.installmentCount||1} required/></label>
+              <label>اولین دوره کسر<input name="firstDeductionPeriod" defaultValue={selectedAdvance?.firstDeductionPeriod||periodLabel} pattern="1[34][0-9]{2}/(0[1-9]|1[0-2])" placeholder="۱۴۰۵/۰۵" required/></label>
+              <label className="span-two">توضیحات<input name="notes" defaultValue={selectedAdvance?.notes||""} placeholder="علت، توافق یا توضیح تکمیلی"/></label>
             </div>
-            <div className="form-actions"><button className="primary" disabled={saving}>ثبت مساعده</button></div>
-          </form>
-          <article className="panel table-panel">
-            <div className="panel-head">
-              <div><h3>دفتر مساعده‌ها</h3><p>{formatNumber(activeAdvances.length)} مساعده فعال از {formatNumber(advances.length)} سابقه</p></div>
-            </div>
-            <div className="responsive-table">
-              <table>
-                <thead><tr><th>شماره / تاریخ</th><th>پرسنل</th><th>مبلغ</th><th>اقساط</th><th>شروع کسر</th><th>وضعیت</th><th>توضیحات</th><th>عملیات</th></tr></thead>
-                <tbody>
-                  {advances.length ? advances.map((advance) => (
-                    <tr key={advance.id}>
-                      <td><b>{advance.advanceNo}</b><small className="table-subline">{advance.requestDate}</small></td>
-                      <td>{advance.personnelName}</td>
-                      <td>{formatNumber(advance.amount)} ریال</td>
-                      <td>{formatNumber(advance.installmentCount)} × {formatNumber(advance.installmentAmount)}</td>
-                      <td>{advance.firstDeductionPeriod}</td>
-                      <td><span className={`status ${advance.status === "active" ? "pending" : advance.status === "settled" ? "done" : "rejected"}`}>{advance.status === "active" ? "فعال" : advance.status === "settled" ? "تسویه‌شده" : "لغوشده"}</span></td>
-                      <td>{advance.notes || "—"}</td>
-                      <td>
-                        <div className="row-actions">
-                          {advance.status === "active" ? (
-                            <>
-                              <button type="button" className="row-edit" onClick={() => void setAdvanceStatus(advance, "settled")}>تسویه</button>
-                              <button type="button" className="row-delete" onClick={() => void setAdvanceStatus(advance, "cancelled")}>لغو</button>
-                            </>
-                          ) : (
-                            <button type="button" className="secondary" onClick={() => void setAdvanceStatus(advance, "active")}>بازفعال‌سازی</button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  )) : <tr><td colSpan={8} className="empty-cell">هنوز مساعده‌ای ثبت نشده است.</td></tr>}
-                </tbody>
-              </table>
-            </div>
+            <div className="form-actions"><button className="primary" disabled={saving}>{selectedAdvance?"ذخیره ویرایش مساعده":"ثبت مساعده"}</button>{selectedAdvance&&<button type="button" className="secondary" onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>setSelectedAdvance(null))}>انصراف از ویرایش</button>}</div>
+          </fieldset></form>
+          <article className="panel table-panel payroll-advance-history">
+            <div className="panel-head"><div><h3>دفتر مساعده‌ها</h3><p>{formatNumber(activeAdvances.length)} مساعده فعال از {formatNumber(advances.length)} سابقه · {formatNumber(filteredAdvances.length)} نتیجه</p></div></div>
+            <label className="table-search">جست‌وجو در دفتر مساعده‌ها<input type="search" value={advanceQuery} onChange={event=>setAdvanceQuery(event.target.value)} placeholder="نام، شماره پرسنلی، شماره مساعده، تاریخ، مبلغ یا توضیحات"/></label>
+            <div className="responsive-table"><table className="mobile-card-table">
+              <thead><tr><th>ردیف</th><th>شماره / تاریخ</th><th>پرسنل</th><th>مبلغ</th><th>اقساط</th><th>شروع کسر</th><th>وضعیت</th><th>توضیحات</th><th>عملیات</th></tr></thead>
+              <tbody>{filteredAdvances.length?filteredAdvances.slice(0,advanceVisibleCount).map((advance,index)=>(
+                <tr key={advance.id}>
+                  <td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="شماره / تاریخ"><b>{advance.advanceNo}</b><small className="table-subline">{advance.requestDate}</small></td>
+                  <td data-label="پرسنل">{advance.personnelName}<small className="table-subline">{personnel.find(p=>p.id===advance.personnelId)?.personnelNo||"—"}</small></td>
+                  <td data-label="مبلغ">{formatNumber(advance.amount)} ریال</td><td data-label="اقساط">{formatNumber(advance.installmentCount)} × {formatNumber(advance.installmentAmount)}</td><td data-label="شروع کسر">{advance.firstDeductionPeriod}</td>
+                  <td data-label="وضعیت"><span className={`status ${advance.status === "active" ? "pending" : advance.status === "settled" ? "done" : "rejected"}`}>{advance.status === "active" ? "فعال" : advance.status === "settled" ? "تسویه‌شده" : "لغوشده"}</span></td>
+                  <td data-label="توضیحات">{advance.notes||"—"}</td>
+                  <td data-label="عملیات"><div className="row-actions">{permissions.canEditPersonnel&&<button type="button" className="row-edit" disabled={saving} aria-label={`ویرایش مساعده ${advance.advanceNo}`} onClick={()=>editAdvance(advance)}>ویرایش</button>}
+                    {permissions.canRecord&&(advance.status==="active"?<><button type="button" className="row-edit" disabled={saving} onClick={()=>void setAdvanceStatus(advance,"settled")}>تسویه</button><button type="button" className="row-delete" disabled={saving} onClick={()=>void setAdvanceStatus(advance,"cancelled")}>لغو</button></>:<button type="button" className="secondary" disabled={saving} onClick={()=>void setAdvanceStatus(advance,"active")}>بازفعال‌سازی</button>)}
+                    {!permissions.canRecord&&!permissions.canEditPersonnel&&"فقط مشاهده"}
+                  </div></td>
+                </tr>
+              )):<tr><td colSpan={9} className="empty-cell">{advances.length?"مساعده‌ای با این جست‌وجو پیدا نشد.":"هنوز مساعده‌ای ثبت نشده است."}</td></tr>}</tbody>
+            </table></div>
+            {filteredAdvances.length>advanceVisibleCount&&<button type="button" className="secondary" onClick={()=>setAdvanceVisibleCount(count=>count+50)}>نمایش ۵۰ مساعدهٔ بیشتر</button>}
           </article>
         </>
       )}
