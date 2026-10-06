@@ -284,7 +284,7 @@ async function responseLeaveData(d1: D1Database, userId: string) {
     start_time as startTime,end_time as endTime,minutes,notes,status,created_by_name as createdByName,created_at as createdAt
     FROM personnel_leaves WHERE created_by_user_id=? ORDER BY leave_date DESC,created_at DESC,id`).bind(userId).all();
   return {personnel:sortPersonnel(personnel.results),leaves:leaves.results.map(row=>({...row,revision:leaveRevision(row)})),
-    permissions:{canManage:false,canRecord:true,canEditPersonnel:false}};
+    permissions:{canManage:false,canRecord:true,canEditPersonnel:false,canEditLeaves:true}};
 }
 
 export async function GET(request: Request) {
@@ -301,7 +301,7 @@ export async function GET(request: Request) {
       || await hasRolePermission(user, "forms", "view");
     if (!canUseOperationalDirectory) return Response.json({ error: "دسترسی مشاهده فهرست عملیاتی پرسنل برای این نقش فعال نیست." }, { status: 403 });
     const canEditPersonnel = await hasRolePermission(user, "payroll", "edit");
-    return Response.json({ ...(await responseData(d1, includePayroll)), permissions: { canManage: includePayroll, canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel } });
+    return Response.json({ ...(await responseData(d1, includePayroll)), permissions: { canManage: includePayroll, canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel, canEditLeaves: canEditPersonnel || await hasRolePermission(user,"payroll","record") } });
   } catch (error) {
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت اطلاعات پرسنل و حقوق انجام نشد." }, { status });
@@ -313,7 +313,9 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = text(payload, "action");
-    const leaveGrant=action==="save-leave"&&text(payload,"leaveCategory")!=="absence"&&await hasRolePermission(user,"leave","record");
+    const leaveAction=["save-leave","update-leave","cancel-leave"].includes(action);
+    const payrollLeaveAccess=await hasRolePermission(user,"payroll","record")||await hasRolePermission(user,"payroll","edit");
+    const leaveGrant=leaveAction&&((action==="save-leave"?await hasRolePermission(user,"payroll","record"):payrollLeaveAccess)||await hasRolePermission(user,"leave","record"));
     if(!leaveGrant)await requireRolePermission(user, "payroll", action === "save-personnel" || action === "archive-personnel" || action === "restore-personnel" || action === "update-leave" || action === "cancel-leave" ? "edit" : "record");
     const d1 = await ensureSchema();
     let operationSummary: Record<string, unknown> | undefined;
@@ -365,8 +367,9 @@ export async function POST(request: Request) {
       const before=action==="save-leave"?null:await d1.prepare(`SELECT id,personnel_id as personnelId,personnel_name as personnelName,
         leave_type as leaveType,leave_category as leaveCategory,leave_date as leaveDate,COALESCE(NULLIF(leave_end_date,''),leave_date) as leaveEndDate,
         duration_days as durationDays,covered_dates as coveredDates,start_time as startTime,end_time as endTime,minutes,notes,status,
-        created_by_name as createdByName,created_at as createdAt FROM personnel_leaves WHERE id=?`).bind(id).first<any>();
+        created_by_name as createdByName,created_at as createdAt,created_by_user_id as createdByUserId FROM personnel_leaves WHERE id=?`).bind(id).first<any>();
       if(action!=="save-leave"&&!before)return Response.json({error:"سابقه مرخصی پیدا نشد."},{status:404});
+      if(before&&!payrollLeaveAccess&&before.createdByUserId!==user.id)return Response.json({error:"دسترسی ویرایش یا حذف این سابقه برای شما فعال نیست."},{status:403});
       if(before&&(before.status!=="registered"||text(payload,"expectedRevision")!==leaveRevision(before)))return Response.json({error:"سابقه تغییر کرده یا حذف شده است؛ فهرست را تازه کنید."},{status:409});
       const statements: D1PreparedStatement[]=[];
       if(before)statements.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM personnel_leaves WHERE id=?
@@ -566,7 +569,7 @@ export async function POST(request: Request) {
 
     const includePayroll=await hasRolePermission(user,"payroll","view");
     if(!includePayroll||new URL(request.url).searchParams.get("scope")==="leaves")return Response.json({...await responseLeaveData(d1,user.id),operationSummary});
-    return Response.json({ ...(await responseData(d1, true)), permissions: { canManage: includePayroll, canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel: await hasRolePermission(user,"payroll","edit") }, operationSummary });
+    return Response.json({ ...(await responseData(d1, true)), permissions: { canManage: includePayroll, canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel: await hasRolePermission(user,"payroll","edit"), canEditLeaves: payrollLeaveAccess }, operationSummary });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     const status = message === "AUTH_REQUIRED" ? 401 : message === "ROLE_PERMISSION_DENIED" ? 403 : message.includes("LEAVE_CONFLICT") ? 409 : 500;

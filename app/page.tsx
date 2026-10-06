@@ -89,7 +89,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.0"
+const APP_VERSION = "0.22.1"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -1954,7 +1954,7 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
     icon: "◷",
     group: "حقوق و دستمزد",
   },
-  {id:"leave",label:"ثبت مرخصی",icon:"◷",group:"حقوق و دستمزد"},
+  {id:"leave",label:"مرخصی و غیبت پرسنل",icon:"◷",group:"حقوق و دستمزد"},
   {
     id: "shift-definitions",
     label: "تعریف شیفت‌ها",
@@ -24497,6 +24497,7 @@ export function PayrollView({
   const [permissions, setPermissions] = useState({
     canManage: false, canRecord:false,
     canEditPersonnel: false,
+    canEditLeaves: false,
   });
   const [selectedPerson, setSelectedPerson] = useState<PersonnelRecord | null>(
     null,
@@ -24563,7 +24564,7 @@ export function PayrollView({
         leaves?: PersonnelLeave[];
         advances?: PayrollAdvance[];
         importBatches?: PayrollImportBatch[];
-        permissions?: { canManage: boolean; canRecord:boolean; canEditPersonnel: boolean };
+        permissions?: { canManage: boolean; canRecord:boolean; canEditPersonnel: boolean; canEditLeaves: boolean };
         error?: string;
       };
       if (!response.ok)
@@ -24576,7 +24577,7 @@ export function PayrollView({
       setAdvances(data.advances || []);
       setImportBatches(data.importBatches || []);
       setPermissions(
-        data.permissions || { canManage: false, canRecord:false, canEditPersonnel: false },
+        data.permissions || { canManage: false, canRecord:false, canEditPersonnel: false, canEditLeaves: false },
       );
     } catch (loadError) {
       setError(
@@ -24922,7 +24923,7 @@ export function PayrollView({
     );
   };
   const tabs =
-    leaveOnly ? [{id:"leaves",label:"ثبت مرخصی"}] : initialTab === "shifts"
+    leaveOnly ? [{id:"leaves",label:"ثبت مرخصی"},{id:"absences",label:"ثبت غیبت"}] : initialTab === "shifts"
       ? [{ id: "shifts", label: "تعریف شیفت" }]
       : auditPayrollTabs.map(([id, label]) => ({ id, label }));
   const normalizeWorkbookText = (value: unknown) =>
@@ -25291,7 +25292,7 @@ export function PayrollView({
       <div className="welcome-row compact">
         <div>
           <p className="eyebrow">{leaveOnly?"مرخصی پرسنل":"پرونده پرسنلی، کارکرد و کسورات"}</p>
-          <h1>{leaveOnly?"ثبت مرخصی":tab === "shifts" ? "تعریف شیفت‌ها" : "حقوق و دستمزد"}</h1>
+          <h1>{leaveOnly?"مرخصی و غیبت پرسنل":tab === "shifts" ? "تعریف شیفت‌ها" : "حقوق و دستمزد"}</h1>
           <p className="muted">
             {leaveOnly?"پرسنل و نوع مرخصی را انتخاب کنید؛ ثبت‌های شما پایین همین صفحه نمایش داده می‌شوند.":"پرونده ثابت پرسنل یک‌بار تکمیل می‌شود؛ فایل حقوق و حضور‌وغیاب هر ماه وارد و ردیف‌های متفاوت برای بررسی جدا می‌شوند."}
           </p>
@@ -25309,8 +25310,8 @@ export function PayrollView({
           </button>
         </div>}
       </div>
-      {!leaveOnly&&<WorkspaceSubnav
-        label="بخش‌های حقوق"
+      {<WorkspaceSubnav
+        label={leaveOnly?"مرخصی و غیبت":"بخش‌های حقوق"}
         items={tabs}
         active={tab}
         onChange={(id)=>{if(!saving&&id!==tab&&tabs.some(item=>item.id===id))void requestWorkspaceChange(workspaceRef.current,()=>{setTab(id as typeof tab);if(id!=="shifts")onTabChange?.(id as PayrollTab);});}}
@@ -25469,7 +25470,7 @@ export function PayrollView({
       {(tab === "leaves" || tab === "absences") && (
         <>
           <form id="payroll-leave-form" key={`${tab}-${selectedLeave?.id||"new"}`} className="panel warehouse-form" onSubmit={saveLeave}>
-            <fieldset disabled={saving || (selectedLeave?!permissions.canEditPersonnel:!permissions.canRecord)}><legend>{selectedLeave?"ویرایش سابقه":tab==="absences"?"غیبت":"مرخصی"}</legend>
+            <fieldset disabled={saving || (selectedLeave?!permissions.canEditLeaves:!permissions.canRecord)}><legend>{selectedLeave?"ویرایش سابقه":tab==="absences"?"غیبت":"مرخصی"}</legend>
             <div className="panel-head"><div><h3>{selectedLeave?"ویرایش مرخصی / غیبت":tab==="absences"?"ثبت غیبت پرسنل":"ثبت مرخصی پرسنل"}</h3><p>مرخصی روزانه یک روز یا یک بازه است؛ مرخصی ساعتی با شروع و پایان ثبت می‌شود. هر ۹ ساعت، یک روز مصرف استحقاقی محسوب می‌شود.</p></div></div>
             <div className="fields four">
               <label>پرسنل<select name="personnelId" data-searchable-select="true" required defaultValue={selectedLeave?.personnelId||""}><option value="">انتخاب پرسنل</option>{personnel.filter(person=>Boolean(person.isActive)||person.id===selectedLeave?.personnelId).map(person=><option key={person.id} value={person.id}>{person.personnelNo} · {person.fullName}</option>)}</select></label>
@@ -25483,7 +25484,7 @@ export function PayrollView({
             <div className="form-actions"><button className="primary" disabled={saving}>{selectedLeave?"ذخیره ویرایش":tab==="absences"?"ثبت غیبت":"ثبت مرخصی"}</button>{selectedLeave&&<button type="button" className="secondary" onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>{setSelectedLeave(null);setLeaveType("daily");setLeaveStartDate(todayJalali);setLeaveEndDate(todayJalali);})}>انصراف از ویرایش</button>}</div>
           </fieldset></form>
           <article className="panel table-panel payroll-leave-history">
-            <div className="panel-head"><div><h3>{leaveOnly?"مرخصی‌های ثبت‌شده توسط شما":tab==="absences"?"سوابق غیبت":"مرخصی‌های ثبت‌شده"}</h3><p>{leaveOnly?"پس از ثبت، سابقه همین‌جا نمایش داده می‌شود. اصلاح سابقه با مسئول حقوق انجام می‌شود.":"ویرایش و حذف، گزارش مصرف را به‌روز می‌کنند؛ مبالغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شوند."}</p></div><span className="badge blue">{formatNumber(filteredLeaves.length)} سابقه</span></div>
+            <div className="panel-head"><div><h3>{leaveOnly?tab==="absences"?"غیبت‌های ثبت‌شده توسط شما":"مرخصی‌های ثبت‌شده توسط شما":tab==="absences"?"سوابق غیبت":"مرخصی‌های ثبت‌شده"}</h3><p>{leaveOnly?"سوابق ثبت‌شده توسط شما اینجا نمایش داده می‌شوند و قابل ویرایش یا حذف با ثبت علت هستند.":"ویرایش و حذف، گزارش مصرف را به‌روز می‌کنند؛ مبالغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شوند."}</p></div><span className="badge blue">{formatNumber(filteredLeaves.length)} سابقه</span></div>
             <div className="fields"><label>جست‌وجوی سوابق مرخصی<input value={leaveQuery} onChange={e=>setLeaveQuery(e.target.value)} placeholder="نام، شماره پرسنلی، تاریخ یا نوع مرخصی"/></label><label><input type="checkbox" checked={showCancelledLeaves} onChange={e=>setShowCancelledLeaves(e.target.checked)}/>نمایش سوابق حذف‌شده</label></div>
             <div className="responsive-table"><table className="mobile-card-table"><thead><tr><th>ردیف</th><th>بازه</th><th>پرسنل</th><th>نوع</th><th>ساعت</th><th>مدت</th><th>توضیحات</th><th>ثبت‌کننده / وضعیت</th><th>عملیات</th></tr></thead><tbody>
               {filteredLeaves.slice(0,leaveVisibleCount).map((leave,index)=><tr key={leave.id}>
@@ -25493,7 +25494,7 @@ export function PayrollView({
                 <td data-label="ساعت">{leave.leaveType==="hourly"?`${leave.startTime} تا ${leave.endTime}`:"تمام روز"}</td>
                 <td data-label="مدت">{leaveBalanceLabel(leave.leaveType==="daily"?leave.durationDays||1:0,leave.leaveType==="hourly"?leave.minutes:0)}</td>
                 <td data-label="توضیحات">{leave.notes||"—"}</td><td data-label="ثبت‌کننده / وضعیت">{leave.createdByName}<small className="table-subline">{leave.status==="registered"?"ثبت‌شده":"حذف‌شده از محاسبات"}</small></td>
-                <td data-label="عملیات">{permissions.canEditPersonnel&&leave.status==="registered"?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>editLeave(leave)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving} aria-label={`حذف مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>void cancelLeave(leave)}>حذف</button></div>:"فقط مشاهده"}</td>
+                <td data-label="عملیات">{permissions.canEditLeaves&&leave.status==="registered"?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>editLeave(leave)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving} aria-label={`حذف مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>void cancelLeave(leave)}>حذف</button></div>:"فقط مشاهده"}</td>
               </tr>)}
               {!filteredLeaves.length&&<tr><td colSpan={9} className="empty-cell">سابقه‌ای با این فیلتر وجود ندارد.</td></tr>}
             </tbody></table></div>

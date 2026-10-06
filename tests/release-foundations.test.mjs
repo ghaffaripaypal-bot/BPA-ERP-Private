@@ -33,7 +33,7 @@ async function route(name) {
   const daily=moduleUrl(ts.transpileModule(readFileSync(new URL('db/daily-work-reports.ts',root),'utf8').replace("'../app/lib/daily-work-report.mjs'",JSON.stringify(new URL('app/lib/daily-work-report.mjs',root).href)),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText);
   source=source.replaceAll("'../../../db/daily-work-reports'",JSON.stringify(daily));
   const auth = moduleUrl(`export const requireSessionUser = async () => globalThis.__releaseTest.user;
-    export const hasRolePermission = async (user,view,action='view') => !globalThis.__releaseTest.denied.has(view+':'+action) && (view!=='leave'||(['usr-abdoli','usr-karimi','usr-azizi','usr-ghavamzadeh','usr-yazdan'].includes(user.id)&&['view','record'].includes(action)));
+    export const hasRolePermission = async (user,view,action='view') => !globalThis.__releaseTest.denied.has(view+':'+action) && (view!=='leave'||(['usr-abdoli','usr-karimi','usr-azizi','usr-ghavamzadeh','usr-yazdan'].includes(user.id)&&['view','record','edit'].includes(action)));
     export const requireRolePermission = async (user,view,action='view') => {if(!await hasRolePermission(user,view,action))throw new Error('ROLE_PERMISSION_DENIED');};
     export const isProductionPlanner = () => true; export const canViewProductionData = () => true; export const roleAllowsWorkflow = (_user,type) => !globalThis.__releaseTest.allowedWorkflowTypes || globalThis.__releaseTest.allowedWorkflowTypes.includes(type);
     export const isProductionManager = () => globalThis.__releaseTest.manager;
@@ -1312,12 +1312,12 @@ test('baseline accepts hours, preserves old minute clients and reports annual co
  for(const invalid of ['',true,'1:60','0.001',-1])assert.equal((await post(api,{...payload,usedHours:invalid,expectedRevision:body.openingRevision})).status,400);
  assert.equal((await post(api,{personnelId:'PS1',asOfDate:'1405/06/01',usedDays:2,usedMinutes:60,expectedRevision:body.openingRevision})).status,200);body=await(await api.GET(req())).json();assert.deepEqual(body.cumulativeAnnual,{days:2,minutes:60});
 });
-test('leave edits and removals update reports, keep audit and deny record-only users and stale changes',async()=>{
+test('leave edits and removals update reports, keep audit and deny view-only users and stale changes',async()=>{
  setup();db.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PS1','1','آزمایشی')");const api=await route('payroll'),summary=await route('personnel-summary'),req=()=>new Request('http://localhost/api/personnel-summary?personnelId=PS1&from=1405/07/01&to=1405/07/30');
  const payload={action:'save-leave',personnelId:'PS1',leaveCategory:'annual',leaveType:'hourly',leaveDate:'1405/07/01',startTime:'08:00',endTime:'17:00'};
  let response=await post(api,payload);assert.equal(response.status,200);let row=(await response.json()).leaves[0];assert.equal((await(await summary.GET(req())).json()).cumulativeAnnual.days,1);
  const edit={...payload,action:'update-leave',id:row.id,expectedRevision:row.revision,endTime:'10:00'};
- globalThis.__releaseTest.denied.add('payroll:edit');assert.equal((await post(api,edit)).status,403);assert.equal((await post(api,{action:'cancel-leave',id:row.id,expectedRevision:row.revision,reason:'آزمایش'})).status,403);globalThis.__releaseTest.denied.clear();
+ globalThis.__releaseTest.denied.add('payroll:edit');globalThis.__releaseTest.denied.add('payroll:record');assert.equal((await post(api,edit)).status,403);assert.equal((await post(api,{action:'cancel-leave',id:row.id,expectedRevision:row.revision,reason:'آزمایش'})).status,403);globalThis.__releaseTest.denied.clear();
  response=await post(api,edit);assert.equal(response.status,200);row=(await response.json()).leaves[0];assert.equal(row.minutes,120);assert.equal((await post(api,edit)).status,409);
  response=await post(api,{...payload,startTime:'10:00',endTime:'11:00'});assert.equal(response.status,200);assert.equal((await post(api,{...payload,startTime:'09:30',endTime:'10:30'})).status,409);
  assert.equal((await post(api,{action:'cancel-leave',id:row.id,expectedRevision:row.revision,reason:''})).status,400);
@@ -1346,19 +1346,27 @@ test('approved leave accounts can record without exposing payroll or other leave
   assert.equal((await api.GET(req())).status,200);
   db.exec("INSERT INTO personnel(id,personnel_no,full_name,agreed_salary,bank_name,mobile,is_active) VALUES('PS1','1','Active',1000000,'PRIVATE-BANK','PRIVATE-PHONE',1),('OLD','2','Inactive',1,'','',0); INSERT INTO personnel_leaves(id,personnel_id,personnel_name,leave_type,leave_date,created_by_user_id,created_by_name) VALUES('OTHER-LEAVE','PS1','Active','daily','1405/06/10','OTHER','OTHER')");
   let response=await api.GET(req());assert.equal(response.status,200);let body=await response.json();
-  assert.deepEqual(Object.keys(body.personnel[0]).sort(),['fullName','id','isActive','personnelNo']);assert.equal(body.personnel.length,1);assert.deepEqual(body.leaves,[]);assert.deepEqual(body.permissions,{canManage:false,canRecord:true,canEditPersonnel:false});
+  assert.deepEqual(Object.keys(body.personnel[0]).sort(),['fullName','id','isActive','personnelNo']);assert.equal(body.personnel.length,1);assert.deepEqual(body.leaves,[]);assert.deepEqual(body.permissions,{canManage:false,canRecord:true,canEditPersonnel:false,canEditLeaves:true});
   assert.equal((await api.GET(new Request('http://localhost/api/payroll'))).status,403);
   const payload={action:'save-leave',personnelId:'PS1',leaveCategory:'annual',leaveType:'daily',leaveDate:'1405/07/01'};
   response=await post(api,payload);assert.equal(response.status,200);body=await response.json();const row=body.leaves[0];assert.equal(body.leaves.length,1);assert.equal(body.operationSummary.id,row.id);
   for(const field of ['payrollEntries','attendance','advances','importBatches','shifts'])assert.equal(field in body,false);
   response=await api.GET(req());assert.equal((await response.json()).leaves[0].id,row.id);
-  for(const payload of [{action:'update-leave',id:row.id,expectedRevision:row.revision},{action:'cancel-leave',id:row.id,expectedRevision:row.revision,reason:'Test'},{action:'save-personnel'},{action:'save-payroll'},{action:'save-advance'},{action:'import-payroll'}])assert.equal((await post(api,payload)).status,403);
-  assert.equal((await post(api,{...payload,leaveCategory:'absence',leaveDate:'1405/07/02'})).status,403);
+  for(const payload of [{action:'save-personnel'},{action:'save-payroll'},{action:'save-advance'},{action:'import-payroll'}])assert.equal((await post(api,payload)).status,403);
+  assert.equal((await post(api,{...payload,leaveCategory:'absence',leaveDate:'1405/07/04'})).status,200);
+  assert.equal((await post(api,{...payload,action:'update-leave',id:row.id,expectedRevision:row.revision,notes:'Corrected'})).status,200);
+  let updated=(await(await api.GET(req())).json()).leaves.find(r=>r.id===row.id);
+  assert.equal(updated.notes,'Corrected');
+  assert.equal((await post(api,{action:'cancel-leave',id:row.id,expectedRevision:row.revision,reason:'Old revision'})).status,409);
+  assert.equal((await post(api,{action:'cancel-leave',id:row.id,expectedRevision:updated.revision,reason:''})).status,400);
+  assert.equal((await post(api,{action:'cancel-leave',id:row.id,expectedRevision:updated.revision,reason:'Wrong entry'})).status,200);
+  assert.equal(db.prepare('SELECT status FROM personnel_leaves WHERE id=?').get(row.id).status,'cancelled');
+  for(const action of ['update-leave','cancel-leave'])assert.equal((await post(api,{...payload,action,id:'OTHER-LEAVE',expectedRevision:'unknown',reason:'No access'})).status,403);
   assert.equal((await post(api,{...payload,personnelId:'OLD',leaveDate:'1405/07/02'})).status,400);
   assert.equal((await post(api,{...payload,leaveCategory:'sick',leaveType:'hourly',leaveDate:'1405/07/02',startTime:'09:00',endTime:'10:00'})).status,200);
   assert.equal((await post(api,{...payload,leaveCategory:'incentive',leaveDate:'1405/07/03'})).status,200);
   assert.equal((await(await route('personnel-summary')).GET(new Request('http://localhost/api/personnel-summary?personnelId=PS1&from=1405/07/01&to=1405/07/30'))).status,403);
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM payroll_entries').get().n,0);assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='save_leave'").get().n,3);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM payroll_entries').get().n,0);assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='save_leave'").get().n,4);
  }
 });
 
@@ -1367,4 +1375,21 @@ test('unapproved accounts cannot enter the leave-only API by changing the scope'
  const api=await route('payroll');assert.equal((await api.GET(new Request('http://localhost/api/payroll?scope=leaves'))).status,403);
  assert.equal((await post(api,{action:'save-leave',personnelId:'OTHER',leaveType:'daily',leaveDate:'1405/07/01'})).status,403);
  assert.equal(db.prepare('SELECT COUNT(*) n FROM personnel_leaves').get().n,0);
+});
+
+
+test('payroll record-only accounts can edit and cancel leave without editing personnel or salary',async()=>{
+ setup();user.id='PAYROLL-RECORDER';globalThis.__releaseTest.denied.add('payroll:edit');
+ db.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PS1','1','Test')");
+ const api=await route('payroll');const payload={action:'save-leave',personnelId:'PS1',leaveCategory:'absence',leaveType:'daily',leaveDate:'1405/07/01'};
+ let response=await post(api,payload),body=await response.json();assert.equal(response.status,200);
+ assert.equal(body.permissions.canEditLeaves,true);assert.equal(body.permissions.canEditPersonnel,false);
+ let row=body.leaves[0];
+ db.prepare("UPDATE personnel_leaves SET created_by_user_id='ANOTHER' WHERE id=?").run(row.id);
+ response=await post(api,{...payload,action:'update-leave',id:row.id,expectedRevision:row.revision,notes:'Correct absence'});
+ assert.equal(response.status,200);row=(await response.json()).leaves[0];
+ assert.equal((await post(api,{action:'cancel-leave',id:row.id,expectedRevision:row.revision,reason:'Correction'})).status,200);
+ assert.equal((await post(api,{action:'save-personnel',id:'PS1',personnelNo:'1',fullName:'Modified'})).status,403);
+ assert.equal(db.prepare('SELECT full_name FROM personnel').get().full_name,'Test');
+ assert.equal(db.prepare('SELECT status FROM personnel_leaves').get().status,'cancelled');
 });

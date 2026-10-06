@@ -314,7 +314,8 @@ test("the five approved accounts receive a leave-only record grant without payro
   const user={id,displayName:"Local",roleTitle:"Approved",permissions};
   assert.equal(await auth.hasRolePermission(user,"leave","view"),true);
   assert.equal(await auth.hasRolePermission(user,"leave","record"),true);
-  for(const action of ["edit","approve"])assert.equal(await auth.hasRolePermission(user,"leave",action),false);
+  assert.equal(await auth.hasRolePermission(user,"leave","edit"),true);
+  assert.equal(await auth.hasRolePermission(user,"leave","approve"),false);
   for(const action of ["view","record","edit","approve"])assert.equal(await auth.hasRolePermission(user,"payroll",action),false);
   assert.equal(await auth.hasRolePermission(user,"warehouse","record"),false);
  }
@@ -322,6 +323,9 @@ test("the five approved accounts receive a leave-only record grant without payro
   assert.equal(await auth.hasRolePermission({id,displayName:"خانم کریمی",roleTitle:"Approved",permissions},"leave","record"),false);
  }
  assert.equal(await auth.hasRolePermission({id:"usr-karimi",displayName:"Local",roleTitle:qaRole.QA_ROLE_TITLE,permissions},"leave","record"),false);
+ const future={id:'future-leave-account',displayName:'Local',roleTitle:'Leave recorder',permissions:[{viewId:'leave',canView:1,canRecord:1,canEdit:0,canApprove:0}]};
+ assert.equal(await auth.hasRolePermission(future,'leave','edit'),true);
+ assert.equal(await auth.hasRolePermission(future,'payroll','edit'),false);
  assert.equal(await auth.hasRolePermission({id:"usr-milad-zamani",displayName:"Local",roleTitle:"Manager",permissions:[{viewId:"payroll",canView:1,canRecord:1,canEdit:1,canApprove:0}]},"payroll","edit"),true);
 });
 

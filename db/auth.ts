@@ -81,8 +81,8 @@ async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'roleTit
   const leaveAccounts=["usr-abdoli","usr-karimi","usr-azizi","usr-ghavamzadeh","usr-yazdan"];
   const withPurchase=[...effective.filter((row:RolePermission)=>!['purchase','daily-reports'].includes(row.viewId)),requestPermission,
     {roleTitle:user.roleTitle,viewId:'daily-reports',canView:1,canRecord:1,canEdit:0,canApprove:0}];
-  if(!leaveAccounts.includes(user.id))return withPurchase;
-  return [...withPurchase.filter(row=>row.viewId!=="leave"),{roleTitle:user.roleTitle,viewId:"leave",canView:1,canRecord:1,canEdit:0,canApprove:0}];
+  if(!leaveAccounts.includes(user.id))return withPurchase.map(row=>row.viewId==="leave"&&row.canView&&row.canRecord?{...row,canEdit:1}:row);
+  return [...withPurchase.filter(row=>row.viewId!=="leave"),{roleTitle:user.roleTitle,viewId:"leave",canView:1,canRecord:1,canEdit:1,canApprove:0}];
 }
 
 export async function requireRolePermission(user: AuthUser, viewId: string, action: PermissionAction = "view") {
