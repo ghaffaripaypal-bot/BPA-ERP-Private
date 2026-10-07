@@ -1,0 +1,32 @@
+✔ month closes only after its final day ends, including leap Esfand and Tehran midnight (18.7345ms)
+✔ finance rejects negative, nonfinite, unknown and inactive account entries (1494.2355ms)
+✔ finance edits preserve identity and creator, recompute both accounts, and audit before/after (1115.9717ms)
+✔ finance selected ledger is complete beyond 1000 rows and excludes other accounts (1175.5637ms)
+✔ finance mutation permissions are independent and require view access (1048.4525ms)
+✔ finance stale edits and a concurrent update cannot overwrite or add misleading audit entries (988.1676ms)
+✔ finance audit failure rolls back both new transactions and edits (974.9922ms)
+✔ finance validates Jalali dates and integer amounts while allowing corrections on inactive accounts (958.5689ms)
+✔ finance Excel exports the complete selected ledger in chronological order with balances (1647.1475ms)
+✔ finance deleting one entry recalculates balance and preserves audit and unrelated entries (906.3237ms)
+✔ finance account deletion removes its complete ledger only and preserves the deleted snapshot (1941.6869ms)
+✔ finance deletion requires edit, explicit confirmation, reason and exact account name (1080.9582ms)
+✔ finance account deletion detects ledger changes even if count and balance stay equal (1148.9555ms)
+✔ finance failed cascade or audit rolls back the full deletion (1043.7443ms)
+✔ finance expense report includes both boundary dates, inactive accounts and uncategorized costs but no opening balances (925.7286ms)
+✔ finance expense report rejects empty subset, invalid dates, unknown accounts and unauthorized reads (913.9717ms)
+✔ finance expense report aggregates the entire ledger beyond the 1000-row display limit (917.4743ms)
+✔ finance categories include tools and support audited create rename removal and restore (908.4674ms)
+✔ finance category duplicates stale changes permissions and audit failure are rejected (875.3492ms)
+✔ finance removed default category stays removed after reload and stale new entries cannot use it (896.1042ms)
+✔ Tehran payments are independent, payment-only, audited and included in official invoices once (916.6517ms)
+✔ Tehran payment validation and finance grants fail closed; audit failures roll back (895.759ms)
+✔ official marks span all accounts and Tehran without affecting balances, default legacy rows remain unmarked (1222.207ms)
+✔ official invoice Excel exports complete filtered rows as numeric RTL-ready cells, with grouped amounts (477.8591ms)
+ℹ tests 24
+ℹ suites 0
+ℹ pass 24
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 26774.5158

@@ -1430,3 +1430,38 @@ test('advance changes roll back on audit failure and reject concurrent overwrite
  beforeBatch=()=>db.prepare("UPDATE payroll_advances SET notes='CONCURRENT' WHERE id=?").run(row.id);
  assert.equal((await post(api,edit)).status,409);assert.equal(db.prepare('SELECT amount FROM payroll_advances').get().amount,1000000);assert.equal(db.prepare('SELECT notes FROM payroll_advances').get().notes,'CONCURRENT');
 });
+const tehranPayload=(changes={})=>({action:'save-tehran-payment',transactionDate:'1405/07/15',counterparty:'فروشنده آزمایشی',description:'خرید تهران',credit:'۱٬۲۳۴',isOfficialInvoice:true,...changes});
+test('Tehran payments are independent, payment-only, audited and included in official invoices once',async()=>{
+ const api=await financeFixture();const response=await post(api,tehranPayload());assert.equal(response.status,200,await response.clone().text());
+ let data=await financeData(api);assert.equal(data.tehranTotal,1234);assert.equal(data.transactions.length,0);assert.equal(data.tehranPayments.length,1);assert.equal(data.officialInvoices.length,1);assert.deepEqual(data.accounts.map(a=>a.balance).sort((a,b)=>a-b),[50,100]);
+ const row=data.tehranPayments[0];assert.equal(row.accountId,'');assert.equal(row.entrySource,'tehran');assert.equal(row.debit,0);assert.equal(row.transactionType,'payment');assert.equal(row.isOfficialInvoice,true);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_transactions').get().n,1);assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE area='finance'").get().n,1);
+ const edit={...row,action:'update-tehran-payment',expectedRevision:row.revision,credit:2500,isOfficialInvoice:false};assert.equal((await post(api,edit)).status,200);
+ data=await financeData(api);assert.equal(data.tehranTotal,2500);assert.equal(data.officialInvoices.length,0);assert.equal(data.tehranPayments[0].id,row.id);assert.equal(data.tehranPayments[0].createdAt,row.createdAt);
+ assert.equal((await post(api,edit)).status,409);assert.equal((await post(api,financePayload(data.tehranPayments[0],{accountId:'F-A'}))).status,400);
+ const current=data.tehranPayments[0];assert.equal((await post(api,{action:'delete-transaction',id:current.id,expectedRevision:current.revision,confirmed:true,reason:'اصلاح آزمایشی'})).status,200);data=await financeData(api);assert.equal(data.tehranTotal,0);assert.equal(data.accounts.find(a=>a.id==='F-A').balance,100);
+});
+test('Tehran payment validation and finance grants fail closed; audit failures roll back',async()=>{
+ const api=await financeFixture();for(const change of [{debit:1},{accountId:'F-A'},{credit:0},{credit:-1},{counterparty:''},{description:''},{transactionDate:'1405/07/31'},{isOfficialInvoice:'true'}])assert.equal((await post(api,tehranPayload(change))).status,400,JSON.stringify(change));
+ globalThis.__releaseTest.denied.add('finance:record');assert.equal((await post(api,tehranPayload())).status,403);globalThis.__releaseTest.denied.clear();assert.equal((await post(api,tehranPayload())).status,200);
+ const row=(await financeData(api)).tehranPayments[0];globalThis.__releaseTest.denied.add('finance:edit');assert.equal((await post(api,{...row,action:'update-tehran-payment',expectedRevision:row.revision})).status,403);globalThis.__releaseTest.denied.clear();
+ db.exec("CREATE TRIGGER reject_tehran_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'test'); END");assert.equal((await post(api,tehranPayload({isOfficialInvoice:false}))).status,500);assert.equal((await post(api,{...row,action:'update-tehran-payment',expectedRevision:row.revision,credit:900})).status,500);assert.equal((await financeData(api)).tehranTotal,1234);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_transactions').get().n,1);
+});
+test('official marks span all accounts and Tehran without affecting balances, default legacy rows remain unmarked',async()=>{
+ const api=await financeFixture();db.exec("INSERT INTO finance_transactions(id,account_id,transaction_date,transaction_type,debit,created_by_user_id,created_by_name) VALUES('LEGACY','F-A','1405/06/01','receipt',5,'OLD','قبلی')");
+ const old=(await financeData(api)).transactions[0];assert.equal(old.entrySource,'account');assert.equal(old.isOfficialInvoice,false);
+ await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/07/10',credit:20,isOfficialInvoice:true});await post(api,{action:'save-transaction',accountId:'F-B',transactionDate:'1405/07/11',debit:30,isOfficialInvoice:true});await post(api,tehranPayload());
+ let data=await financeData(api);assert.equal(data.officialInvoices.length,3);assert.equal(data.accounts.find(a=>a.id==='F-A').balance,85);assert.equal(data.accounts.find(a=>a.id==='F-B').balance,80);const row=data.transactions.find(t=>t.isOfficialInvoice);
+ assert.equal((await post(api,financePayload(row,{isOfficialInvoice:false}))).status,200);data=await financeData(api);assert.equal(data.officialInvoices.length,2);assert.equal(data.accounts.find(a=>a.id==='F-A').balance,85);
+ const ins=db.prepare("INSERT INTO finance_transactions(id,account_id,transaction_date,transaction_type,credit,is_official_invoice,created_by_user_id,created_by_name) VALUES(?,'F-B','1405/07/01','payment',1,1,'OLD','اول')");for(let i=0;i<1005;i++)ins.run('INV-'+i);
+ data=await financeData(api);assert.equal(data.officialInvoices.length,1007);assert.equal((await(await api.GET(new Request('http://localhost/api/finance'))).json()).transactions.length,1000);
+ const preview=(await deletePreview(api)).preview;assert.equal((await post(api,deleteAccountPayload(preview))).status,200);assert.equal((await financeData(api,'F-B')).tehranTotal,1234);
+});
+test('official invoice Excel exports complete filtered rows as numeric RTL-ready cells, with grouped amounts',async()=>{
+ const source=readFileSync(new URL('app/page.tsx',root),'utf8'),ast=ts.createSourceFile('page.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+ const view=ast.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='FinanceView'),decl=view.body.statements.filter(ts.isVariableStatement).flatMap(s=>[...s.declarationList.declarations]).find(d=>d.name.getText(ast)==='exportOfficialInvoices');
+ const run=new Function('invoiceSelection','loadXlsx','writeRtlWorkbook','setError','invoiceFrom','invoiceTo',`return (${decl.initializer.getText(ast)})();`),xlsx=(await import('xlsx-js-style')).default;let capture;
+ const rows=Array.from({length:55},(_,i)=>({transactionDate:'1405/07/15',accountName:i%2?'تنخواه':'پرداخت از تهران',counterparty:'=1+1',description:'آزمایشی',debit:0,credit:1234567,referenceNo:'',notes:'',createdByName:'آزمایشی'}));
+ await run({rows,error:''},async()=>xlsx,async(book,name)=>capture={book,name},e=>assert.fail(e),'1405/07/01','1405/07/30');assert.equal(capture.name,'فاکتور-رسمی.xlsx');
+ const restored=xlsx.read(xlsx.write(capture.book,{type:'buffer',bookType:'xlsx'}),{type:'buffer',cellNF:true}),sheet=restored.Sheets['فاکتور رسمی'];assert.equal(xlsx.utils.sheet_to_json(sheet,{header:1}).length,58);assert.equal(sheet.B2.v,55*1234567);assert.equal(sheet.G58.t,'n');assert.equal(sheet.G58.z,'#,##0');assert.equal(sheet.D4.f,undefined);assert.equal(sheet.D4.v,'=1+1');
+});

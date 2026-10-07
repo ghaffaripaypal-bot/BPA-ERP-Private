@@ -8144,3 +8144,8 @@ tbody tr:hover { background: #f1f8fb; }
 
 /* Keep existing responsive grids while locking inputs during commit. */
 .warehouse-field-lock { display: contents; border: 0; padding: 0; min-width: 0; }
+
+.finance-invoice-option { display:flex !important; align-items:center; gap:.65rem; min-height:44px; padding:.65rem; border:1px solid var(--border); border-radius:12px; cursor:pointer; }
+.finance-invoice-option input { width:20px; height:20px; flex:0 0 20px; accent-color:var(--primary); }
+.finance-document-table .finance-row-actions { width:100%; }
+.finance-document-table .finance-row-actions button { min-width:80px; min-height:44px; white-space:nowrap; }
