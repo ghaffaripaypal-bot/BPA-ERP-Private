@@ -11,6 +11,11 @@ const canEdit=!new URLSearchParams(location.search).has('readonly');
 const personnel=[{id:'P10',personnelNo:'10',fullName:'نفر ده',isActive:1},{id:'P2',personnelNo:'2',fullName:'نفر دو',isActive:1},{id:'P1',personnelNo:'1',fullName:'نفر یک',isActive:1}].map(p=>({...p,department:'مونتاژ',jobTitle:'اپراتور',defaultShiftId:'SHIFT-1'}));
 let leaves:any[]=[{id:'L1',personnelId:'P1',personnelName:'نفر یک',leaveCategory:'annual',leaveType:'hourly',leaveDate:'1405/07/01',leaveEndDate:'1405/07/01',durationDays:1,coveredDates:'["1405/07/01"]',startTime:'08:00',endTime:'17:00',minutes:540,notes:'ثبت آزمایشی',status:'registered',createdByName:'ثبت‌کننده دیگر',createdAt:'2026-10-05'}];
 let advances:any[]=[{id:'A1',advanceNo:'MS-14050701-TEST',personnelId:'P1',personnelName:'نفر یک',requestDate:'1405/07/01',amount:1000000,installmentCount:2,installmentAmount:500000,firstDeductionPeriod:'1405/07',status:'active',notes:'مساعده اولیه',createdByName:'آزمون محلی',createdAt:'2026-10-06',updatedAt:'2026-10-06'}];
+if(new URLSearchParams(location.search).has('searchCases')){
+ personnel.push({...personnel[0],id:'P-SEARCH',personnelNo:'۱۲۳',fullName:'علی  قوام زاده جدید'});
+ advances.push(...Array.from({length:55},(_,i)=>({...advances[0],id:`EXTRA-${i}`,advanceNo:`MS-EXTRA-${i}`,personnelId:'P2',personnelName:'نفر دو',amount:400,notes:'ردیف دیگر'})));
+ advances.push({...advances[0],id:'OLD-SEARCH',advanceNo:'MS-14050701-TARGET',personnelId:'P-SEARCH',personnelName:'علی قوام‌زاده',amount:2345678,installmentAmount:1172839,status:'settled',notes:'هزینه ناهار'});
+}
 let opening:any={asOfDate:'1405/06/01',usedDays:3,usedMinutes:30,notes:'مبنای نمونه'};
 let lastPayload:any=null;
 const data=()=>({personnel,shifts:[],payrollEntries:[],attendance:[],leaves:leaves.map(row=>({...row,revision:leaveRevision(row)})),advances:leaveOnly?[]:advances.map(row=>({...row,revision:advanceRevision(row)})),importBatches:[],permissions:{canManage:!leaveOnly,canRecord:true,canEditPersonnel:!leaveOnly&&canEdit,canEditLeaves:canEdit}});

@@ -1,4 +1,5 @@
 "use client";
+import {advanceMatchesSearch} from "./lib/payroll-advance.mjs";
 import {moneyEdit,normalizeFinanceSearch} from "./lib/money-input.mjs";
 import {financeLedgerWindow} from "./lib/finance-ledger-window.mjs";
 import {PersonnelSummary} from "./sections/PersonnelSummary";
@@ -89,7 +90,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.3"
+const APP_VERSION = "0.22.4"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -25330,7 +25331,8 @@ export function PayrollView({
     (row) => row.status === "attendance-only",
   ).length;
   const activeAdvances = advances.filter((advance) => advance.status === "active");
-  const filteredAdvances=advances.filter(advance=>normalizeFinanceSearch([advance.advanceNo,advance.personnelName,personnel.find(p=>p.id===advance.personnelId)?.personnelNo,advance.requestDate,advance.amount,advance.firstDeductionPeriod,advance.notes,advance.createdByName,advance.status==="active"?"فعال":advance.status==="settled"?"تسویه‌شده":"لغوشده"].join(" ")).includes(normalizeFinanceSearch(advanceQuery)));
+  const advancePeople = new Map(personnel.map(person => [person.id,person]));
+  const filteredAdvances=advances.filter(advance=>advanceMatchesSearch(advance,advancePeople.get(advance.personnelId),advanceQuery));
   const filteredLeaves=leaves.filter(leave=>
     (tab==="absences"?leave.leaveCategory==="absence":leave.leaveCategory!=="absence")&&
     (showCancelledLeaves||leave.status==="registered")&&
