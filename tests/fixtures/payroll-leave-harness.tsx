@@ -16,6 +16,10 @@ if(new URLSearchParams(location.search).has('searchCases')){
  advances.push(...Array.from({length:55},(_,i)=>({...advances[0],id:`EXTRA-${i}`,advanceNo:`MS-EXTRA-${i}`,personnelId:'P2',personnelName:'نفر دو',amount:400,notes:'ردیف دیگر'})));
  advances.push({...advances[0],id:'OLD-SEARCH',advanceNo:'MS-14050701-TARGET',personnelId:'P-SEARCH',personnelName:'علی قوام‌زاده',amount:2345678,installmentAmount:1172839,status:'settled',notes:'هزینه ناهار'});
 }
+if(new URLSearchParams(location.search).has('recorderCases')){
+ personnel.push({...personnel[0],id:'P-RECIPIENT',personnelNo:'۱۲۳',fullName:'فاطمه رستمی'});
+ advances=Array.from({length:22},(_,i)=>({...advances[0],id:`RECORDER-${i}`,advanceNo:`MS-RECORDER-${i}`,personnelId:i<2?'P-RECIPIENT':'P2',personnelName:i<2?'فاطمه رستمی':'نفر دو',notes:'دادهٔ ساختگی برای آزمون جست‌وجو',createdByName:'فاطمه رستمی'}));
+}
 let opening:any={asOfDate:'1405/06/01',usedDays:3,usedMinutes:30,notes:'مبنای نمونه'};
 let lastPayload:any=null;
 const data=()=>({personnel,shifts:[],payrollEntries:[],attendance:[],leaves:leaves.map(row=>({...row,revision:leaveRevision(row)})),advances:leaveOnly?[]:advances.map(row=>({...row,revision:advanceRevision(row)})),importBatches:[],permissions:{canManage:!leaveOnly,canRecord:true,canEditPersonnel:!leaveOnly&&canEdit,canEditLeaves:canEdit}});

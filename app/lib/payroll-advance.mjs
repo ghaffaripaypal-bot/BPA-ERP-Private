@@ -12,10 +12,13 @@ function searchText(value) {
   .replace(/[\/\-\u2010-\u2015]/g,'')
   .replace(/\s+/g,' ').trim();
 }
-export function advanceMatchesSearch(advance,person,query) {
+export function advanceMatchesSearch(advance,person,query,scope='record') {
  const tokens=searchText(query).split(' ').filter(Boolean);
  if(!tokens.length)return true;
  const status=advance.status==='active'?'فعال':advance.status==='settled'?'تسویه‌شده':'لغوشده';
- const fields=[advance.advanceNo,advance.personnelName,person?.fullName,person?.personnelNo,advance.requestDate,advance.amount,advance.installmentCount,advance.installmentAmount,advance.firstDeductionPeriod,advance.notes,advance.createdByName,status].map(value=>searchText(value).replace(/\s/g,''));
+ // A recorder can enter advances for many recipients. Never mix the two identities.
+ const recipient=[advance.personnelName,person?.fullName,person?.personnelNo];
+ const values=scope==='recorder'?[advance.createdByName]:scope==='personnel'?recipient:[...recipient,advance.advanceNo,advance.requestDate,advance.amount,advance.installmentCount,advance.installmentAmount,advance.firstDeductionPeriod,advance.notes,status];
+ const fields=values.map(value=>searchText(value).replace(/\s/g,''));
  return tokens.every(token=>fields.some(field=>field.includes(token)));
 }

@@ -90,7 +90,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.4"
+const APP_VERSION = "0.22.5"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -24525,8 +24525,9 @@ export function PayrollView({
   const [advances, setAdvances] = useState<PayrollAdvance[]>([]);
   const [selectedAdvance,setSelectedAdvance]=useState<PayrollAdvance|null>(null);
   const [advanceQuery,setAdvanceQuery]=useState("");
+  const [advanceSearchScope,setAdvanceSearchScope]=useState<"record"|"personnel"|"recorder">("record");
   const [advanceVisibleCount,setAdvanceVisibleCount]=useState(50);
-  useEffect(()=>setAdvanceVisibleCount(50),[advanceQuery]);
+  useEffect(()=>setAdvanceVisibleCount(50),[advanceQuery,advanceSearchScope]);
   useEffect(()=>setSelectedAdvance(null),[tab]);
   const [importBatches, setImportBatches] = useState<PayrollImportBatch[]>([]);
   const attendanceNeedle = normalizeSelectSearch(attendanceQuery);
@@ -25332,7 +25333,7 @@ export function PayrollView({
   ).length;
   const activeAdvances = advances.filter((advance) => advance.status === "active");
   const advancePeople = new Map(personnel.map(person => [person.id,person]));
-  const filteredAdvances=advances.filter(advance=>advanceMatchesSearch(advance,advancePeople.get(advance.personnelId),advanceQuery));
+  const filteredAdvances=advances.filter(advance=>advanceMatchesSearch(advance,advancePeople.get(advance.personnelId),advanceQuery,advanceSearchScope));
   const filteredLeaves=leaves.filter(leave=>
     (tab==="absences"?leave.leaveCategory==="absence":leave.leaveCategory!=="absence")&&
     (showCancelledLeaves||leave.status==="registered")&&
@@ -25569,7 +25570,11 @@ export function PayrollView({
           </fieldset></form>
           <article className="panel table-panel payroll-advance-history">
             <div className="panel-head"><div><h3>دفتر مساعده‌ها</h3><p>{formatNumber(activeAdvances.length)} مساعده فعال از {formatNumber(advances.length)} سابقه · {formatNumber(filteredAdvances.length)} نتیجه</p></div></div>
-            <label className="table-search">جست‌وجو در دفتر مساعده‌ها<input type="search" value={advanceQuery} onChange={event=>setAdvanceQuery(event.target.value)} placeholder="نام، شماره پرسنلی، شماره مساعده، تاریخ، مبلغ یا توضیحات"/></label>
+            <div className="fields two">
+              <label>جست‌وجو در دفتر مساعده‌ها<input type="search" value={advanceQuery} onChange={event=>setAdvanceQuery(event.target.value)} placeholder={advanceSearchScope==="recorder"?"نام ثبت‌کننده":advanceSearchScope==="personnel"?"نام یا شماره پرسنلی دریافت‌کننده":"نام دریافت‌کننده، شماره مساعده، تاریخ، مبلغ یا توضیحات"}/></label>
+              <label>جست‌وجو بر اساس<select value={advanceSearchScope} onChange={event=>setAdvanceSearchScope(event.target.value as "record"|"personnel"|"recorder")}><option value="record">پرسنل و مشخصات مساعده</option><option value="personnel">فقط دریافت‌کنندهٔ مساعده</option><option value="recorder">فقط ثبت‌کننده</option></select></label>
+            </div>
+            <p className="muted">نام دریافت‌کننده با نام ثبت‌کننده متفاوت است؛ برای یافتن ثبت‌های یک کاربر، «فقط ثبت‌کننده» را انتخاب کنید.</p>
             <div className="responsive-table"><table className="mobile-card-table">
               <thead><tr><th>ردیف</th><th>شماره / تاریخ</th><th>پرسنل</th><th>مبلغ</th><th>اقساط</th><th>شروع کسر</th><th>وضعیت</th><th>توضیحات</th><th>عملیات</th></tr></thead>
               <tbody>{filteredAdvances.length?filteredAdvances.slice(0,advanceVisibleCount).map((advance,index)=>(
@@ -25578,7 +25583,7 @@ export function PayrollView({
                   <td data-label="پرسنل">{advance.personnelName}<small className="table-subline">{personnel.find(p=>p.id===advance.personnelId)?.personnelNo||"—"}</small></td>
                   <td data-label="مبلغ">{formatNumber(advance.amount)} ریال</td><td data-label="اقساط">{formatNumber(advance.installmentCount)} × {formatNumber(advance.installmentAmount)}</td><td data-label="شروع کسر">{advance.firstDeductionPeriod}</td>
                   <td data-label="وضعیت"><span className={`status ${advance.status === "active" ? "pending" : advance.status === "settled" ? "done" : "rejected"}`}>{advance.status === "active" ? "فعال" : advance.status === "settled" ? "تسویه‌شده" : "لغوشده"}</span></td>
-                  <td data-label="توضیحات">{advance.notes||"—"}</td>
+                  <td data-label="توضیحات">{advance.notes||"—"}<small className="table-subline">ثبت‌کننده: {advance.createdByName||"—"}</small></td>
                   <td data-label="عملیات"><div className="row-actions">{permissions.canEditPersonnel&&<button type="button" className="row-edit" disabled={saving} aria-label={`ویرایش مساعده ${advance.advanceNo}`} onClick={()=>editAdvance(advance)}>ویرایش</button>}
                     {permissions.canRecord&&(advance.status==="active"?<><button type="button" className="row-edit" disabled={saving} onClick={()=>void setAdvanceStatus(advance,"settled")}>تسویه</button><button type="button" className="row-delete" disabled={saving} onClick={()=>void setAdvanceStatus(advance,"cancelled")}>لغو</button></>:<button type="button" className="secondary" disabled={saving} onClick={()=>void setAdvanceStatus(advance,"active")}>بازفعال‌سازی</button>)}
                     {!permissions.canRecord&&!permissions.canEditPersonnel&&"فقط مشاهده"}

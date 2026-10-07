@@ -3,6 +3,20 @@ import assert from 'node:assert/strict';
 import {advanceMatchesSearch} from '../app/lib/payroll-advance.mjs';
 const row={advanceNo:'MS-14050701-X',personnelName:'علی قوام‌زاده',requestDate:'1405/07/01',amount:2345678,installmentCount:2,installmentAmount:1172839,firstDeductionPeriod:'1405/07',notes:'هزینه ناهار',createdByName:'ثبت‌کننده آزمایشی',status:'settled'};
 const person={fullName:'علی  قوام زاده جدید',personnelNo:'۱۲۳'};
+
+test('recipient and recorder searches are independent when one recorder enters advances for many people',()=>{
+ const rows=Array.from({length:22},(_,i)=>({...row,personnelName:i<2?'فاطمه رستمی':'نفر دیگر',createdByName:'فاطمه رستمی',notes:'آزمون'}));
+ for(const query of ['فاطمه رستمی','فاطمه','رستمی','رستمی فاطمه','فاطمه‌رستمي']){
+  assert.equal(rows.filter(r=>advanceMatchesSearch(r,undefined,query)).length,2,query);
+  assert.equal(rows.filter(r=>advanceMatchesSearch(r,undefined,query,'personnel')).length,2,query);
+  assert.equal(rows.filter(r=>advanceMatchesSearch(r,undefined,query,'recorder')).length,22,query);
+ }
+ assert.equal(advanceMatchesSearch(row,person,'ثبت کننده آزمایشی'),false);
+ assert.equal(advanceMatchesSearch(row,person,'ثبت کننده آزمایشی','recorder'),true);
+ assert.equal(advanceMatchesSearch(row,person,'۱۲۳','personnel'),true);
+ for(const query of ['هزینه ناهار','2345678','تسویه شده'])assert.equal(advanceMatchesSearch(row,person,query,'personnel'),false);
+ assert.equal(advanceMatchesSearch(row,person,'قوام زاده','recorder'),false);
+});
 test('advance search normalizes Persian names, whitespace, word order and current or recorded identity',()=>{
  for(const query of ['قوام زاده','قوامزاده','قوام‌زاده','علي قوام زاده','قوام زاده علی','  علی   قوام زاده  ','عَلِي','جدید','۱۲۳','123','تسویه شده','هزینه‌ناهار'])assert.equal(advanceMatchesSearch(row,person,query),true,query);
  for(const query of ['رستمی','۱۲۴','قوام زاده ناشناس'])assert.equal(advanceMatchesSearch(row,person,query),false,query);
