@@ -1,7 +1,7 @@
 // @ts-nocheck -- isolated synthetic records; no production API is called.
 import {useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {LotTraceabilityView,NonconformitiesView,SterileDispatchView,QcInspectionsView,PurchaseView,useUnsavedFormChanges,JalaliDatePicker} from '../../app/page';
+import {LotTraceabilityView,NonconformitiesView,SterileDispatchView,QcInspectionsView,PurchaseView,useUnsavedFormChanges,JalaliDatePicker,PpcView} from '../../app/page';
 import {CollectionTable} from '../../app/components/CollectionTable';
 import {FinanceAmounts} from '../../app/components/FinanceAmounts';
 import {installPersianValidation} from '../../app/lib/ui-feedback.mjs';
@@ -17,6 +17,7 @@ const purchase={id:'PR-LOCAL',requestNo:'DRK-LOCAL',subject:'خرید آزمای
 window.fetch=async(input,init={})=>{
   const url=String(input);if(!url.startsWith('/api/'))throw Error('External requests forbidden');
   if(init.method==='POST'){posts++;document.body.dataset.posts=String(posts);return new Response(JSON.stringify({error:'Tests never commit records'}),{status:409});}
+  if(url.startsWith('/api/production-progress')){await new Promise(resolve=>setTimeout(resolve,650));return scenario==='ppc-error'?Response.json({error:'آمار تولید دریافت نشد.'},{status:503}):Response.json({planTotals:[{planId:'PPC-LOCAL',completed:150,scrap:0,todayCompleted:150}]});}
   if(url.startsWith('/api/lot-traceability')){
     const lot=new URL(url,location.origin).searchParams.get('lot')||'';calls++;await new Promise(resolve=>setTimeout(resolve,lot==='OLD'?550:lot==='NEW'?30:450));
     return Response.json({recentLots:[{lot:'OLD',lastDate:'1405/07/20'},{lot:'NEW',lastDate:'1405/07/21'}],trace:lot?trace(lot):null});
@@ -34,6 +35,7 @@ function Harness(){
   return <main className="content" style={{maxWidth:1160,margin:'auto',padding:16}}>
     <header><p className="eyebrow">آزمون محلی با دادهٔ ساختگی</p><h1>بازآزمایی گزارش رابط</h1></header>
     {scenario==='lot'&&<LotTraceabilityView/>}
+    {scenario.startsWith('ppc')&&<PpcView plans={[{id:'PPC-LOCAL',planCode:'AP-LOCAL',planMonth:'مهر 1405',productName:'تروکار آزمایشی',targetCount:144,startDate:'1405/07/01',dueDate:'1405/07/25',status:'active'}]} orders={[]} injectionPlans={[]} records={[]} products={[]} revisions={[]} lines={[]} items={[]} catalogItems={[]} onNavigate={()=>{}}/>}
     {scenario==='input'&&<form><label>ورودی کنترل‌شده<input aria-label="ورودی کنترل‌شده" value={value} onChange={e=>setValue(e.currentTarget.value)}/></label></form>}
     {scenario==='ncr'&&<NonconformitiesView onChanged={async()=>{}}/>}
     {scenario==='sterile-draft'&&<><button id="refresh-stock" type="button" onClick={()=>{setStockLoading(true);setTimeout(()=>setStockLoading(false),250);}}>تازه‌سازی موجودی محلی</button><SterileDispatchView currentUser={user} items={[{id:'ITEM-LOCAL',itemName:'محصول آزمایشی',currentQty:10,unit:'عدد',lotNumber:'LOT-LOCAL'}]} dispatches={[]} canCreate={true} loading={stockLoading} onChanged={async()=>{}}/></>}

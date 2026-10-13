@@ -65,6 +65,10 @@ test('PDF findings: real typing, loading, denied access, long collections, QC an
   for(const [name,width,height] of [['desktop',1280,900],['mobile',390,844]]){
     await client.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<600});
     await navigate('input');await type('[aria-label="ورودی کنترل‌شده"]','TD050507001');assert.equal(await evaluate(client,"document.querySelector('input').value"),'TD050507001',`${name}: guarded inputs retain first character`);
+    await navigate('ppc');assert.equal(await evaluate(client,"document.querySelector('.ppc-page tbody')===null"),true,'PPC never renders fake zero rows while loading');
+    await eventually(()=>evaluate(client,"document.querySelector('.ppc-page tbody')!==null"),'complete plan totals');
+    assert.match(await evaluate(client,"document.querySelector('.ppc-page tbody').textContent"),/۱۰۴٫۲٪.*مازاد ۶/,'PPC shows exact overproduction in Persian');
+    await navigate('ppc-error');await eventually(()=>evaluate(client,"document.querySelector('[role=alert]')!==null"),'PPC failed totals');assert.equal(await evaluate(client,"document.querySelector('.ppc-page tbody')===null"),true,'PPC failures do not become zero production');
     await navigate('lot');await eventually(()=>evaluate(client,"document.querySelector('[aria-label=\"شماره Lot\"]') !== null"),'Lot input');await type('[aria-label="شماره Lot"]','TD050507001');assert.equal(await evaluate(client,"document.querySelector('[aria-label=\"شماره Lot\"]').value"),'TD050507001');
     await eventually(()=>evaluate(client,"[...document.querySelectorAll('.lot-recent button')].length===2"),'recent Lots');
     await click('.lot-recent button:nth-of-type(1)');await click('.lot-recent button:nth-of-type(2)');

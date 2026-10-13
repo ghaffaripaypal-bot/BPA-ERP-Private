@@ -1,13 +1,13 @@
 {
   "version": "0.22.7",
-  "status": "اجرا و آزمون محلی کامل؛ آمادهٔ انتشار",
+  "status": "منتشرشده؛ تکمیل نمایش PPC در 0.22.8",
   "checks": [
     {
       "priority": "P0",
       "item": "ماه AP0506-3",
       "change": "اصلاح با سابقه؛ AP0506-2 شهریور باقی می‌ماند",
       "evidence": "API و هم‌زمانی گذشت؛ اصلاح واقعی پس از انتشار",
-      "desktopLive": "در انتظار بازآزمایی",
+      "desktopLive": "اصلاح ۹ ردیف مهر و حفظ ۵ ردیف شهریور تأیید شد",
       "mobileLive": "در انتظار بازآزمایی"
     },
     {
@@ -39,7 +39,7 @@
       "item": "موجودی نهایی بدون Lot",
       "change": "فقط هشدار؛ انتخاب و خروج طبق تصمیم مالک باقی است",
       "evidence": "آزمون API انتخاب و ثبت گذشت؛ ثبت واقعی آزمایشی ممنوع",
-      "desktopLive": "در انتظار بازآزمایی",
+      "desktopLive": "هشدار ۸ ردیف و بدون خطا؛ هیچ خروج واقعی ثبت نشد",
       "mobileLive": "در انتظار بازآزمایی"
     },
     {
@@ -55,7 +55,7 @@
       "item": "پشتیبان خودکار",
       "change": "نمایش نتیجه و زمان تهران، پایش ساعتی و اعلان به زمانی در شکست یا تأخیر",
       "evidence": "اجرای واقعی ۲۱:۰۰:۴۱ UTC برابر ۰۰:۳۰:۴۱ تهران بود؛ بازیابی واقعی آزموده نشده",
-      "desktopLive": "در انتظار بازآزمایی",
+      "desktopLive": "سلامت پشتیبان و آخرین موفق ۱۴۰۵/۰۷/۲۱ ساعت ۰۰:۳۰:۴۱ تأیید شد",
       "mobileLive": "در انتظار بازآزمایی"
     },
     {
@@ -79,7 +79,7 @@
       "item": "قالب‌های QC",
       "change": "صفحهٔ تعاریف مستقیماً قالب‌ها را باز می‌کند؛ سابقهٔ بازرسی در این مسیر نشان داده نمی‌شود",
       "evidence": "آزمون ۱۱۰ قالب، ۲۵ قالب در صفحه و معیارهای دیرهنگام گذشت",
-      "desktopLive": "در انتظار بازآزمایی",
+      "desktopLive": "۲۵ قالب، بخش مدیریت باز و نبود جدول سابقه بازرسی تأیید شد",
       "mobileLive": "در انتظار بازآزمایی"
     },
     {
@@ -271,9 +271,23 @@
     "dryRun": "passed"
   },
   "publication": {
-    "github": "pending",
-    "cloudflare": "pending",
-    "authenticatedLive": "pending"
+    "github": "b4cd846",
+    "cloudflare": "796ddb63-7e66-49a5-985c-b64a06f487eb",
+    "authenticatedLive": "نسخه رندرشده 0.22.7؛ برنامه، PPC، قالب QC و پشتیبان",
+    "publicContracts": "passed"
   },
-  "productionMutations": []
+  "productionMutations": [
+    {
+      "batch": "AP0506-3",
+      "from": "شهریور ۱۴۰۵",
+      "to": "مهر ۱۴۰۵",
+      "rows": 9,
+      "targetUnchanged": 19432,
+      "auditEvents": 1,
+      "untouchedBatch": "AP0506-2",
+      "untouchedRows": 5,
+      "untouchedMonth": "شهریور ۱۴۰۵",
+      "verification": "SELECT command rows_written=0 changed_db=false"
+    }
+  ]
 }

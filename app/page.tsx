@@ -97,7 +97,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.7"
+const APP_VERSION = "0.22.8"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -5327,14 +5327,14 @@ function ProductionPlan({
           </strong>
           <small>
             {latestPlan
-              ? `شروع ${normalizeJalaliDate(latestPlan.startDate)}`
+              ? `شروع ${displayDigits(normalizeJalaliDate(latestPlan.startDate))}`
               : "—"}
           </small>
         </article>
         <article className="kpi-card">
           <span>مهلت پایان</span>
           <strong className="plan-text-value">
-            {latestPlan ? normalizeJalaliDate(latestPlan.dueDate) : "—"}
+            {latestPlan ? displayDigits(normalizeJalaliDate(latestPlan.dueDate)) : "—"}
           </strong>
           <small>{latestPlan ? "در انتظار ساخت دستور تولید" : "—"}</small>
         </article>
@@ -19218,7 +19218,7 @@ function InjectionWeeklyView({
   );
 }
 
-function PpcView({
+export function PpcView({
   plans,
   orders,
   injectionPlans,
@@ -19381,7 +19381,7 @@ function PpcView({
           <strong>{formatNumber(totalProduced)}</strong>
           <small>
             {totalTarget
-              ? `${Math.round((totalProduced / totalTarget) * 100)}٪ تحقق`
+              ? `${formatNumber(Math.round((totalProduced / totalTarget) * 100))}٪ تحقق`
               : "—"}
           </small>
         </article>
@@ -19417,7 +19417,7 @@ function PpcView({
           </button>
         </article>
       )}
-      {tab === "overview" && (
+      {tab === "overview" && !progress.loading && !progress.error && (
         <article className="panel table-panel">
           <div className="panel-head">
             <div>
@@ -19441,10 +19441,7 @@ function PpcView({
                   activePlans.map((plan) => {
                     const produced = producedFor(plan);
                     const ratio = plan.targetCount
-                      ? Math.min(
-                          100,
-                          Math.round((produced / plan.targetCount) * 100),
-                        )
+                      ? Math.round((produced / plan.targetCount) * 1000)/10
                       : 0;
                     return (
                       <tr key={plan.id}>
@@ -19462,7 +19459,7 @@ function PpcView({
                           )}
                         </td>
                         <td>
-                          <span className="status active">{ratio}٪</span>
+                          <span className="status active">{formatNumber(ratio)}٪{produced>plan.targetCount?` · مازاد ${formatNumber(produced-plan.targetCount)}`:""}</span>
                         </td>
                       </tr>
                     );
@@ -19561,7 +19558,7 @@ function PpcView({
           </article>
         </section>
       )}
-      {tab === "capacity" && (
+      {tab === "capacity" && !progress.loading && !progress.error && (
         <article className="panel table-panel">
           <div className="panel-head">
             <div>
@@ -19583,22 +19580,22 @@ function PpcView({
             {activePlans.map((plan) => {
               const done = producedFor(plan);
               const ratio = plan.targetCount
-                ? Math.min(100, Math.round((done / plan.targetCount) * 100))
+                ? Math.round((done / plan.targetCount) * 1000)/10
                 : 0;
               return (
                 <div className="progress-row" key={plan.id}>
                   <span>{plan.productName}</span>
                   <div className="progress-track">
-                    <i style={{ width: `${ratio}%` }} />
+                    <i style={{ width: `${Math.min(100,ratio)}%` }} />
                   </div>
-                  <b>{ratio}٪</b>
+                  <b>{formatNumber(ratio)}٪{done>plan.targetCount?` · مازاد ${formatNumber(done-plan.targetCount)}`:""}</b>
                 </div>
               );
             })}
           </div>
         </article>
       )}
-      {tab === "mrp" && (
+      {tab === "mrp" && !progress.loading && !progress.error && (
         <article className="panel table-panel">
           <div className="panel-head">
             <div>
