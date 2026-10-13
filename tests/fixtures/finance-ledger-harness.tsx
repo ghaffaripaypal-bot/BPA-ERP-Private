@@ -9,11 +9,16 @@ const accounts=[
  {id:'A',accountType:'petty_cash',name:'تنخواه آزمایشی',bankName:'',accountNo:'',cardNo:'',iban:'',openingBalance:100000,isActive:1,balance:25000,revision:'a'},
  {id:'B',accountType:'bank',name:'بانک آزمایشی',bankName:'',accountNo:'',cardNo:'',iban:'',openingBalance:50000,isActive:1,balance:50000,revision:'b'},
 ];
-const transactions=Array.from({length:75},(_,index)=>({id:`TX-${index+1}`,accountId:'A',accountName:'تنخواه آزمایشی',transactionDate:'1405/07/03',transactionType:'payment',counterparty:`طرف حساب ${index+1}`,description:index===74?'ردیف قدیمی قابل جست‌وجو':`پرداخت آزمایشی ${index+1}`,category:'آزمایشی',debit:0,credit:1000,referenceNo:`REF-${index+1}`,notes:'',createdByName:'کاربر آزمایشی',createdAt:'2026-09-25',runningBalance:25000+index*1000,revision:`r-${index+1}`}));
+let transactions=Array.from({length:75},(_,index)=>({id:`TX-${index+1}`,accountId:'A',accountName:'تنخواه آزمایشی',transactionDate:'1405/07/03',transactionType:'payment',counterparty:`طرف حساب ${index+1}`,description:index===74?'ردیف قدیمی قابل جست‌وجو':`پرداخت آزمایشی ${index+1}`,category:'آزمایشی',debit:0,credit:1000,referenceNo:`REF-${index+1}`,notes:'',createdByName:'کاربر آزمایشی',createdAt:'2026-09-25',runningBalance:25000+index*1000,invoiceReceived:false,revision:`r-${index+1}`}));
 window.fetch=async(input,init)=>{
- if(init?.method==='POST')throw Error('Fixture must not save financial data');
+ if(init?.method==='POST'){
+  const p=JSON.parse(String(init.body));if(p.action!=="set-invoice-received")throw Error('Fixture must not save financial amounts');
+  if(new URLSearchParams(location.search).has('readonly'))return Response.json({error:'مجوز ندارید'},{status:403});
+  if(new URLSearchParams(location.search).has('fail'))return Response.json({error:'خطای آزمایشی؛ فاکتور تغییر نکرد.'},{status:409});
+  transactions=transactions.map(row=>row.id===p.id?{...row,invoiceReceived:p.invoiceReceived,revision:row.revision+'-next'}:row);
+ }
  const accountId=new URL(String(input),location.origin).searchParams.get('accountId');
- return Response.json({categories:[],accounts,transactions:accountId?transactions.filter(row=>row.accountId===accountId):transactions,permissions:{canManage:true,canRecord:true}});
+ return Response.json({categories:[],accounts,transactions:accountId?transactions.filter(row=>row.accountId===accountId):transactions,permissions:{canManage:!new URLSearchParams(location.search).has('readonly'),canRecord:true}});
 };
 function DelayedTable(){
  const [ready,setReady]=useState(false);

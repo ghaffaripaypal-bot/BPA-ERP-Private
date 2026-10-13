@@ -99,7 +99,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.9"
+const APP_VERSION = "0.22.10"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -894,6 +894,7 @@ type FinanceAccount = {
 };
 type FinanceTransaction = {
   isOfficialInvoice?: boolean;
+  invoiceReceived?: boolean;
   entrySource?: "account" | "tehran";
   revision: string;
   runningBalance: number;
@@ -24138,7 +24139,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
         if(payload.id===selectedId){setLoadedId("");setSelectedId(data.accounts?.[0]?.id || "");}
       }
       if(payload.action==='delete-transaction')setEditingTransaction(null);
-      setMessage(payload.action==='save-tehran-payment'||payload.action==='update-tehran-payment'?"پرداخت تهران ذخیره و سابقهٔ تغییر ثبت شد.":"تغییرات ذخیره شد؛ مانده حساب به‌روز و سابقه تغییر ثبت شد.");
+      setMessage(payload.action==='set-invoice-received'?(payload.invoiceReceived?"دریافت فاکتور ثبت شد؛ مبلغ و مانده تغییری نکرد.":"فاکتور بدون تیک شد؛ برای پیگیری تحویل باقی می‌ماند."):payload.action==='save-tehran-payment'||payload.action==='update-tehran-payment'?"پرداخت تهران ذخیره و سابقهٔ تغییر ثبت شد.":"تغییرات ذخیره شد؛ مانده حساب به‌روز و سابقه تغییر ثبت شد.");
       return true;
     } catch(cause) {setError(cause instanceof Error?cause.message:"ذخیره انجام نشد؛ پیش از تکرار، فهرست را تازه کنید.");return false;}
     finally {setSaving(false);}
@@ -24214,8 +24215,8 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
       const sheet=xlsx.utils.aoa_to_sheet([
         ["دفتر گردش حساب",selected.name,"واحد مبالغ","ریال","از تاریخ",ledgerFrom||"همه","تا تاریخ",ledgerTo||"همه"],
         ["مانده ابتدای بازه",period.openingBalance,"مانده پایان بازه",period.closingBalance],
-        ["ردیف","تاریخ","طرف حساب","شرح","دسته‌بندی","دریافت","پرداخت","مانده پس از گردش","شماره سند","توضیحات","ثبت‌کننده"],
-        ...period.rows.map((r,index)=>[index+1,r.transactionDate,r.counterparty,r.description,r.category,r.debit,r.credit,r.runningBalance,r.referenceNo,r.notes,r.createdByName])
+        ["ردیف","تاریخ","طرف حساب","شرح","دسته‌بندی","دریافت","پرداخت","مانده پس از گردش","شماره سند","توضیحات","ثبت‌کننده","وضعیت تحویل فاکتور"],
+        ...period.rows.map((r,index)=>[index+1,r.transactionDate,r.counterparty,r.description,r.category,r.debit,r.credit,r.runningBalance,r.referenceNo,r.notes,r.createdByName,r.invoiceReceived?"فاکتور دریافت شد":"(بدون فاکتور)"])
       ]);
       for(const address of ['B2','D2',...period.rows.flatMap((_,index)=>[`F${index+4}`,`G${index+4}`,`H${index+4}`])]){const cell=sheet[address];if(cell?.t==='n'){cell.z='#,##0';cell.s={...cell.s,numFmt:'#,##0'};}}
       const book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,sheet,"دفتر گردش حساب");
@@ -24402,9 +24403,9 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
       </div></>}
       <label>جست‌وجو در گردش حساب<input type="search" value={ledgerSearch} onChange={e=>{setLedgerSearch(e.target.value);setLedgerLimit(10);setEditingTransaction(null);}} placeholder="شرح، طرف حساب، دسته، تاریخ یا شماره سند"/></label><p className="muted">{ready ? <>نمایش {formatNumber(displayedLedger.length)} ردیف از {formatNumber(visibleLedger.length)} نتیجهٔ جست‌وجو و {formatNumber(ledger.length)} گردش این حساب؛ مانده و خروجی اکسل مربوط به کل حساب هستند.</> : "در حال دریافت گردش این حساب…"}</p>
       <article className="panel table-panel"><div className="panel-head"><div><h3>دفتر گردش حساب{selected?` ${selected.name}`:""}</h3><p>جدیدترین گردش در بالا است؛ مانده هر ردیف پس از همان گردش محاسبه شده است. همه مبالغ به ریال.</p></div></div><div className="responsive-table"><table className="mobile-card-table finance-ledger-table">
-        <thead><tr><th>ردیف</th><th>تاریخ</th><th>طرف حساب</th><th>شرح / دسته</th><th>دریافت</th><th>پرداخت</th><th>مانده</th><th>سند / ثبت‌کننده</th><th>عملیات</th></tr></thead>
-        <tbody>{displayedLedger.map((row,index)=><Fragment key={row.id}><tr><td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="تاریخ">{displayDigits(row.transactionDate)}</td><td data-label="طرف حساب">{row.counterparty || "—"}</td><td data-label="شرح / دسته"><b>{row.description}</b>{row.isOfficialInvoice&&<small className="badge blue">فاکتور رسمی</small>}<small className="table-subline">{row.category}</small>{row.notes&&<small className="table-subline">{row.notes}</small>}</td><td data-label="دریافت" className="green-text">{formatNumber(row.debit)}</td><td data-label="پرداخت" className="red-text">{formatNumber(row.credit)}</td><td data-label="مانده" className={Number(row.runningBalance)<0?"red-text":undefined}>{formatNumber(row.runningBalance)}</td><td data-label="سند / ثبت‌کننده">{row.referenceNo || "—"}<small className="table-subline">{row.createdByName}</small></td><td data-label="عملیات">{permissions.canManage?<div className="finance-row-actions"><button className="secondary" type="button" aria-label={`ویرایش گردش ${row.description}`} disabled={saving} onClick={()=>setEditingTransaction(row)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving || deleting} aria-label={`حذف گردش ${row.description}`} onClick={()=>void deleteRecord(row,false)}>حذف</button></div>:"فقط مشاهده"}</td></tr>{editingTransaction?.id===row.id&&<tr className="finance-edit-row"><td colSpan={9}>{transactionForm(editingTransaction)}</td></tr>}</Fragment>)}
-        {!visibleLedger.length&&<tr><td colSpan={9} className="empty-cell">{loading?"در حال دریافت گردش…":!ready?"اطلاعات حساب دریافت نشد.":selected?(ledger.length?"گردشی مطابق جست‌وجو پیدا نشد.":"برای این حساب هنوز گردشی ثبت نشده است."):"حساب یا تنخواه را انتخاب کنید."}</td></tr>}</tbody>
+        <thead><tr><th>ردیف</th><th>تاریخ</th><th>طرف حساب</th><th>شرح / دسته</th><th>دریافت</th><th>پرداخت</th><th>مانده</th><th>سند / ثبت‌کننده</th><th>تحویل فاکتور</th><th>عملیات</th></tr></thead>
+        <tbody>{displayedLedger.map((row,index)=><Fragment key={row.id}><tr><td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="تاریخ">{displayDigits(row.transactionDate)}</td><td data-label="طرف حساب">{row.counterparty || "—"}</td><td data-label="شرح / دسته"><b>{row.description}</b>{row.isOfficialInvoice&&<small className="badge blue">فاکتور رسمی</small>}<small className="table-subline">{row.category}</small>{row.notes&&<small className="table-subline">{row.notes}</small>}</td><td data-label="دریافت" className="green-text">{formatNumber(row.debit)}</td><td data-label="پرداخت" className="red-text">{formatNumber(row.credit)}</td><td data-label="مانده" className={Number(row.runningBalance)<0?"red-text":undefined}>{formatNumber(row.runningBalance)}</td><td data-label="سند / ثبت‌کننده">{row.referenceNo || "—"}<small className="table-subline">{row.createdByName}</small></td><td data-label="تحویل فاکتور"><label className="finance-invoice-received"><input type="checkbox" checked={Boolean(row.invoiceReceived)} disabled={!permissions.canManage || saving || deleting || !!editingTransaction} aria-label={`فاکتور دریافت شد؛ ${row.description}؛ ${row.referenceNo || row.id}`} onChange={e=>void mutate({action:"set-invoice-received",id:row.id,expectedRevision:row.revision,invoiceReceived:e.target.checked})}/><span>فاکتور دریافت شد</span></label>{!row.invoiceReceived&&<small className="table-subline">بدون فاکتور</small>}</td><td data-label="عملیات">{permissions.canManage?<div className="finance-row-actions"><button className="secondary" type="button" aria-label={`ویرایش گردش ${row.description}`} disabled={saving} onClick={()=>setEditingTransaction(row)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving || deleting} aria-label={`حذف گردش ${row.description}`} onClick={()=>void deleteRecord(row,false)}>حذف</button></div>:"فقط مشاهده"}</td></tr>{editingTransaction?.id===row.id&&<tr className="finance-edit-row"><td colSpan={10}>{transactionForm(editingTransaction)}</td></tr>}</Fragment>)}
+        {!visibleLedger.length&&<tr><td colSpan={10} className="empty-cell">{loading?"در حال دریافت گردش…":!ready?"اطلاعات حساب دریافت نشد.":selected?(ledger.length?"گردشی مطابق جست‌وجو پیدا نشد.":"برای این حساب هنوز گردشی ثبت نشده است."):"حساب یا تنخواه را انتخاب کنید."}</td></tr>}</tbody>
       </table></div>{displayedLedger.length<visibleLedger.length&&<div className="finance-ledger-more"><button className="secondary" type="button" onClick={()=>setLedgerLimit(limit=>limit+10)}>نمایش ۱۰ گردش دیگر</button></div>}</article>
     </>}
       {tab==="reconciliation"&&<article className="panel">

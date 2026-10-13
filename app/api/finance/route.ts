@@ -21,10 +21,11 @@ function date(v:unknown) {
  return `${m[1]}/${m[2].padStart(2,'0')}/${m[3].padStart(2,'0')}`;
 }
 const accountColumns=['account_type','name','bank_name','account_no','card_no','iban','opening_balance','is_active'];
-const transactionColumns=['account_id','transaction_date','transaction_type','counterparty','description','category','debit','credit','reference_no','notes','is_official_invoice','entry_source'];
+const transactionColumns=['account_id','transaction_date','transaction_type','counterparty','description','category','debit','credit','reference_no','notes','is_official_invoice','entry_source','invoice_received'];
 type Row=Record<string,unknown>;
 function invoiceFlag(value:unknown,fallback:unknown=0){if(value===undefined)return Number(fallback)||0;if(typeof value!=="boolean")throw new FinanceError("گزینه فاکتور رسمی معتبر نیست.");return value?1:0;}
-function transactionData(r:Row){return {id:r.id,accountId:r.account_id,accountName:r.entry_source==='tehran'?'پرداخت از تهران':r.account_name,transactionDate:r.transaction_date,transactionType:r.transaction_type,counterparty:r.counterparty,description:r.description,category:r.category,debit:r.debit,credit:r.credit,referenceNo:r.reference_no,notes:r.notes,createdByName:r.created_by_name,createdAt:r.created_at,runningBalance:r.running_balance||0,isOfficialInvoice:Boolean(r.is_official_invoice),entrySource:r.entry_source,revision:revision(r,transactionColumns)};}
+function receivedFlag(value:unknown,fallback:unknown=0){if(value===undefined)return Number(fallback)||0;if(typeof value!=="boolean")throw new FinanceError('گزینه فاکتور دریافت شد معتبر نیست.');return value?1:0;}
+function transactionData(r:Row){return {id:r.id,accountId:r.account_id,accountName:r.entry_source==='tehran'?'پرداخت از تهران':r.account_name,transactionDate:r.transaction_date,transactionType:r.transaction_type,counterparty:r.counterparty,description:r.description,category:r.category,debit:r.debit,credit:r.credit,referenceNo:r.reference_no,notes:r.notes,createdByName:r.created_by_name,createdAt:r.created_at,runningBalance:r.running_balance||0,isOfficialInvoice:Boolean(r.is_official_invoice),invoiceReceived:Boolean(r.invoice_received),entrySource:r.entry_source,revision:revision(r,transactionColumns)};}
 const revision=(row:Row,columns:string[])=>JSON.stringify(columns.map(c=>row[c]));
 const financeCategoryKind='finance_expense_category';
 const initialCategories=['مصرفی','ارسال','صبحانه','ناهار پرسنل','اداری','تجهیزات','خدمات','متفرقه','ابزارآلات'];
@@ -55,7 +56,7 @@ async function ensureSchema(){
  d1.prepare(`CREATE TABLE IF NOT EXISTS finance_transactions (id TEXT PRIMARY KEY NOT NULL,account_id TEXT NOT NULL,transaction_date TEXT NOT NULL,transaction_type TEXT NOT NULL,counterparty TEXT NOT NULL DEFAULT '',description TEXT NOT NULL DEFAULT '',category TEXT NOT NULL DEFAULT '',debit REAL NOT NULL DEFAULT 0,credit REAL NOT NULL DEFAULT 0,reference_no TEXT NOT NULL DEFAULT '',notes TEXT NOT NULL DEFAULT '',created_by_user_id TEXT NOT NULL,created_by_name TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
  d1.prepare('CREATE INDEX IF NOT EXISTS idx_finance_transactions_account_date ON finance_transactions(account_id,transaction_date DESC,created_at DESC)')]);
  const columns=(await d1.prepare('PRAGMA table_info(finance_transactions)').all<Row>()).results;
- for(const [name,definition] of [['is_official_invoice','INTEGER NOT NULL DEFAULT 0 CHECK(is_official_invoice IN (0,1))'],['entry_source',"TEXT NOT NULL DEFAULT 'account' CHECK(entry_source IN ('account','tehran'))"]]){
+ for(const [name,definition] of [['is_official_invoice','INTEGER NOT NULL DEFAULT 0 CHECK(is_official_invoice IN (0,1))'],['entry_source',"TEXT NOT NULL DEFAULT 'account' CHECK(entry_source IN ('account','tehran'))"],['invoice_received','INTEGER NOT NULL DEFAULT 0 CHECK(invoice_received IN (0,1))']]){
   if(!columns.some(column=>column.name===name))try{await d1.prepare(`ALTER TABLE finance_transactions ADD COLUMN ${name} ${definition}`).run();}catch(error){const current=(await d1.prepare('PRAGMA table_info(finance_transactions)').all<Row>()).results;if(!current.some(column=>column.name===name))throw error;}
  }
  await d1.prepare('CREATE INDEX IF NOT EXISTS idx_finance_source_invoice_date ON finance_transactions(entry_source,is_official_invoice,transaction_date)').run();
@@ -135,11 +136,27 @@ export async function GET(request:Request){try{
  if(deleteId){const snapshot=await accountDeletionSnapshot(d1,deleteId);return Response.json({preview:{id:deleteId,name:snapshot.account.name,transactionCount:snapshot.transactions.length,balance:Number(snapshot.account.opening_balance)+snapshot.transactions.reduce((sum,t)=>sum+Number(t.debit)-Number(t.credit),0),revision:snapshot.token}});}
  return Response.json({...await listData(d1,query.get('accountId')||''),permissions:{canManage:await hasRolePermission(user,'finance','edit'),canRecord:await hasRolePermission(user,'finance','record')}});
 }catch(e){return failure(e);}}
+async function setInvoiceReceived(d1:D1Database,user:Awaited<ReturnType<typeof requireSessionUser>>,p:Row){
+ const id=text(p,'id'),before=await d1.prepare('SELECT * FROM finance_transactions WHERE id=?').bind(id).first<Row>();
+ if(!before)throw new FinanceError('گردش پیدا نشد؛ فهرست را تازه کنید.',404);
+ if(before.entry_source!=='account')throw new FinanceError('این گزینه مربوط به دفتر گردش حساب است.');
+ if(text(p,'expectedRevision')!==revision(before,transactionColumns))throw new FinanceError('گردش تغییر کرده است؛ فهرست را تازه و دوباره تلاش کنید.',409);
+ if(p.invoiceReceived===undefined)throw new FinanceError('وضعیت دریافت فاکتور را مشخص کنید.');
+ const flag=receivedFlag(p.invoiceReceived),auditId='AUD-'+crypto.randomUUID();
+ const where=['id=?',...transactionColumns.map(c=>`${c} IS ?`)].join(' AND '),expected=[id,...transactionColumns.map(c=>before[c])];
+ const results=await d1.batch([
+  d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name) SELECT ?,'finance','set_invoice_received','finance_transaction',?,?,?,?,?,? FROM finance_transactions WHERE ${where}`).bind(auditId,id,'تغییر وضعیت تحویل فاکتور',JSON.stringify(before),JSON.stringify({...before,invoice_received:flag}),user.id,user.displayName,...expected),
+  d1.prepare(`UPDATE finance_transactions SET invoice_received=? WHERE ${where} AND EXISTS(SELECT 1 FROM audit_events WHERE id=?)`).bind(flag,...expected,auditId)
+ ]);
+ if(!results[1].meta.changes)throw new FinanceError('گردش هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.',409);
+ return Response.json({...await listData(d1,text(p,'ledgerAccountId')),documentId:id});
+}
 export async function POST(request:Request){try{
  const user=await requireSessionUser(request),p=await request.json() as Row,action=text(p,'action'),editing=Boolean(text(p,'id'));
- if(!['save-account','save-transaction','update-transaction','delete-account','delete-transaction','save-category','save-tehran-payment','update-tehran-payment'].includes(action))throw new FinanceError('عملیات مالی معتبر نیست.');
+ if(!['save-account','save-transaction','update-transaction','delete-account','delete-transaction','save-category','save-tehran-payment','update-tehran-payment','set-invoice-received'].includes(action))throw new FinanceError('عملیات مالی معتبر نیست.');
  await requireRolePermission(user,'finance','view');await requireRolePermission(user,'finance',['save-transaction','save-tehran-payment'].includes(action)?'record':'edit');
  const d1=await ensureSchema();await ensureAuditSchema();
+ if(action==='set-invoice-received')return await setInvoiceReceived(d1,user,p);
  if(action==='save-category')return await saveCategory(d1,user,p);
  if(action==='delete-account'||action==='delete-transaction')return await deleteFinance(d1,user,p);
  const tehranAction=['save-tehran-payment','update-tehran-payment'].includes(action);
@@ -155,6 +172,7 @@ export async function POST(request:Request){try{
  if(accountAction){const kind=text(p,'accountType')||'petty_cash',name=text(p,'name');if(!name||!['bank','petty_cash','cash'].includes(kind))throw new FinanceError('نوع و نام حساب معتبر وارد کنید.');values=[kind,name,text(p,'bankName'),digits(text(p,'accountNo')),digits(text(p,'cardNo')),text(p,'iban'),money(p.openingBalance),p.isActive===false||p.isActive===0?0:1];}
  else if(tehranAction){if(text(p,'accountId')||money(p.debit))throw new FinanceError('پرداخت تهران مستقل است و دریافت یا حساب تنخواه نمی‌پذیرد.');const credit=money(p.credit);if(!credit||!text(p,'counterparty')||!text(p,'description'))throw new FinanceError('طرف حساب، شرح و مبلغ پرداخت مثبت الزامی است.');values=['',date(p.transactionDate),'payment',text(p,'counterparty'),text(p,'description'),'',0,credit,text(p,'referenceNo'),text(p,'notes'),invoiceFlag(p.isOfficialInvoice,before?.is_official_invoice),'tehran'];}
  else{if(p.entrySource&&p.entrySource!=='account')throw new FinanceError('مسیر ثبت گردش معتبر نیست.');const accountId=text(p,'accountId'),debit=money(p.debit),credit=money(p.credit);if(!accountId||(!debit&&!credit)||(debit&&credit))throw new FinanceError('حساب و فقط یکی از دریافت یا پرداخت را وارد کنید.');const account=await d1.prepare('SELECT id,is_active FROM finance_accounts WHERE id=?').bind(accountId).first<Row>();if(!account||(!account.is_active&&before?.account_id!==accountId))throw new FinanceError('حساب فعال و معتبر انتخاب کنید.');const category=categoryName(p.category);if(category&&before?.category!==category&&!await d1.prepare('SELECT id FROM master_definitions WHERE category=? AND name=? AND is_active=1').bind(financeCategoryKind,category).first())throw new FinanceError('دسته فعال و معتبر انتخاب کنید؛ فهرست را تازه کنید.');values=[accountId,date(p.transactionDate),debit?'receipt':'payment',text(p,'counterparty'),text(p,'description'),category,debit,credit,text(p,'referenceNo'),text(p,'notes'),invoiceFlag(p.isOfficialInvoice,before?.is_official_invoice),'account'];}
+ if(!accountAction)values.push(receivedFlag(p.invoiceReceived,before?.invoice_received));
  const after=Object.fromEntries(columns.map((c,i)=>[c,values[i]])),auditId='AUD-'+crypto.randomUUID();
  const auditArgs=[auditId,'finance',accountAction?(update?'update_account':'create_account'):(update?'update_transaction':'create_transaction'),accountAction?'finance_account':'finance_transaction',id,accountAction?'ذخیره تعریف حساب مالی':'ذخیره گردش مالی',JSON.stringify(before||{}),JSON.stringify(after),user.id,user.displayName];
  const auditInsert='INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)';

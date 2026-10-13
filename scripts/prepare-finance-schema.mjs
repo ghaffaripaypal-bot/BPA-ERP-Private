@@ -8,13 +8,13 @@ const query=sql=>{const result=JSON.parse(wr([...base,'--command',sql]));if(resu
 const columns=query('PRAGMA table_info(finance_transactions)')[0].results;
 const summary=()=>query('SELECT COUNT(*) AS rows,SUM(debit) AS debit,SUM(credit) AS credit FROM finance_transactions')[0].results[0];
 const before=columns.length?summary():null;
-const sql=readFileSync('drizzle/0064_finance_official_tehran.sql','utf8');
+const sql=['0064_finance_official_tehran.sql','0066_finance_invoice_received.sql'].map(file=>readFileSync('drizzle/'+file,'utf8')).join('\n');
 const missing=sql.split('\n').filter(line=>!line.startsWith('--')&&line.trim()).filter(line=>{const m=/ADD COLUMN (\w+)/.exec(line);return !m||!columns.some(c=>c.name===m[1]);});
-if(!columns.some(c=>c.name==='is_official_invoice')||!columns.some(c=>c.name==='entry_source')){
+if(!['is_official_invoice','entry_source','invoice_received'].every(name=>columns.some(c=>c.name===name))){
  mkdirSync('output/finance-schema',{recursive:true});wr(['d1','export','bpa-erp-db','--remote','--config','wrangler.production.jsonc','--output','output/finance-schema/backup-'+Date.now()+'.sql']);
  query(missing.join('\n'));
 }
 const current=query('PRAGMA table_info(finance_transactions)')[0].results;
-if(!['entry_source','is_official_invoice'].every(name=>current.some(c=>c.name===name)))throw Error('Finance schema verification failed');
+if(!['entry_source','is_official_invoice','invoice_received'].every(name=>current.some(c=>c.name===name)))throw Error('Finance schema verification failed');
 if(before&&JSON.stringify(before)!==JSON.stringify(summary()))throw Error('Financial row count or totals changed; stop release');
-console.log('Finance schema 0064 ready. Existing transaction count and debit/credit totals preserved; backup remains private.');
+console.log('Finance schema 0064/0066 ready. Existing transaction count and debit/credit totals preserved; backup remains private.');
