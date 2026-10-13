@@ -1,4 +1,5 @@
 "use client";
+import {readableError} from "../lib/ui-feedback.mjs";
 import {useCallback,useEffect,useRef,useState,type ComponentType,type FormEvent} from 'react';
 import {Time24Picker} from '../components/Time24Picker';
 import {FormReview,focusReviewTarget} from '../components/FormReview';
@@ -210,7 +211,7 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
   return <section className="qc-inspection-page qc-entity-workspace">
     <div className="welcome-row compact"><div><p className="eyebrow">کنترل کیفیت</p><h1>{qcSections.find(([key])=>key===section)?.[1]}</h1><p className="muted">انتخاب از داده مرجع؛ نتایج مستقل برای هر نوبت بازرسی.</p></div></div>
     {loading && <p role="status">در حال دریافت اقلام، پرسنل و پارامترهای QC…</p>}
-    {loadError && <p role="alert" className="form-error">{loadError}<button type="button" onClick={()=>void load()}>تلاش مجدد</button></p>}
+    {loadError && <p role="alert" className="form-error">{readableError(loadError)}<button type="button" onClick={()=>void load()}>تلاش مجدد</button></p>}
     {data && !loading && !loadError && <>
       {!data.permissions.canInspect && <p>دسترسی شما به سوابق این بخش محدود است؛ ثبت نتیجه نیازمند مجوز QC است.</p>}
       {section==='in_process' && selectedProduct && <article className="panel qc-product-activities" dir="rtl">
@@ -223,7 +224,7 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
           <button type="button" className="secondary" disabled={saving} onClick={()=>void requestFormContextChange(formRef.current,()=>void createReport(),false)}>شروع فرم جدید این محصول</button>
         </div>}
         {reportLoading&&<p role="status">در حال دریافت فرم‌های این محصول…</p>}
-        {reportError&&<p role="alert" className="form-error">{reportError}<button type="button" className="secondary" onClick={()=>void loadProductReports(selectedProduct,reportCursor)}>تلاش مجدد</button></p>}
+        {reportError&&<p role="alert" className="form-error">{readableError(reportError)}<button type="button" className="secondary" onClick={()=>void loadProductReports(selectedProduct,reportCursor)}>تلاش مجدد</button></p>}
         {reportCursor&&<button type="button" className="secondary" disabled={reportLoading||saving} onClick={()=>void loadProductReports(selectedProduct,reportCursor)}>بارگذاری فرم‌های قدیمی‌تر این محصول</button>}
         {selectedReport&&<div className="qc-report-status"><b>وضعیت: {selectedReport.status==='final'?'نهایی':'پیش‌نویس'}</b><span>{n(currentLinks.length)} از {n(selectedReport.requiredOperations.length)} عملیات ثبت شده</span><span>باقی‌مانده: {n(missingOperations.length)}</span>{selectedReport.status==='draft'&&data.permissions.canInspect&&<button type="button" className="primary" disabled={saving||missingOperations.length>0} onClick={()=>void requestFormContextChange(formRef.current,()=>void finalizeReport(),false)}>نهایی‌سازی فرم محصول</button>}</div>}
         <div className="qc-activity-grid">{productActivities.filter(row=>visibleReportActivities.includes(row.moduleName)).map(row=>{
@@ -236,7 +237,7 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
         {productActivities.some(row=>!visibleReportActivities.includes(row.moduleName))&&<details className="form-hint"><summary>سایر ماژول‌ها و عملیات این محصول</summary><p>این مراحل در فهرست تولید ثبت شده‌اند، اما در فرم مرجع QC این محصول مرحلهٔ الزامی ندارند. ثبت QC برای آن‌ها فقط پس از تعریف و تأیید قالب دقیق فعال می‌شود.</p><ul>{productActivities.filter(row=>!visibleReportActivities.includes(row.moduleName)).map(row=><li key={`${row.productId}|${row.moduleName}`}>{row.workKind==='operation'?'عملیات':'ماژول'} · {row.moduleName}</li>)}</ul></details>}
       </article>}
       {data.permissions.canInspect && <form ref={formRef} key={`${section}:${identity}`} className="panel warehouse-form" onSubmit={submit}>
-        {error&&<p role="alert" className="form-error">{error}</p>}{message&&<p role="status" className="form-success">{message}</p>}
+        {error&&<p role="alert" className="form-error">{readableError(error)}</p>}{message&&<p role="status" className="form-success">{message}</p>}
         <FormReview issues={reviewIssues} formRef={formRef} busy={saving}/>
         <fieldset disabled={saving} className="qc-fieldset"><div className="fields three" data-review-target="qc-identity" tabIndex={-1}>
           {section==='in_process'&&<><label>محصول<select data-form-context="true" value={selectedProduct} onChange={e=>void changeFormSelect(e,selectedProduct,value=>{setMessage('');setSelectedProduct(value);setWorkKind('all');setReportCursor(null);setReportError('');setIdentity('');setReportId('');createRequestId.current='';inspectionRequestId.current='';})}><option value="">انتخاب محصول</option>{data.lookups.products.map(p=><option key={p.id} value={p.id}>{p.code} - {p.name}</option>)}</select></label><label>نمایش مراحل<select data-form-context="true" value={workKind} onChange={e=>void changeFormSelect(e,workKind,value=>{setMessage('');setWorkKind(value);setIdentity('');})}><option value="all">همهٔ مراحل</option><option value="module">ماژول‌های تولید</option><option value="operation">کنترل QC و عملیات مستقل</option></select></label></>}
@@ -286,7 +287,7 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
         <div className="qc-form-actions"><p>{reviewIssues.length?`${n(reviewIssues.length)} مورد در راهنمای بالای فرم نیازمند بررسی است.`:"کنترل‌های اولیه کامل است؛ مشخصات را بازبینی و ثبت کنید."}</p><button className="primary" disabled={!template || !identity || saving || section==='in_process'&&selectedReport?.status!=='draft'}>{saving?'در حال ذخیره…':section==='in_process'?'ذخیرهٔ این عملیات در پیش‌نویس':'ثبت بازرسی'}</button></div>
         </fieldset>
       </form>}
-      {!data.permissions.canInspect&&<>{error&&<p role="alert" className="form-error">{error}</p>}{message&&<p role="status" className="form-success">{message}</p>}</>}
+      {!data.permissions.canInspect&&<>{error&&<p role="alert" className="form-error">{readableError(error)}</p>}{message&&<p role="status" className="form-success">{message}</p>}</>}
       <article className="panel"><h3>سوابق بازرسی</h3><p className="form-hint">سوابق این بخش به ترتیب تاریخ نمایش داده می‌شوند. برای دیدن موارد قدیمی‌تر «بارگذاری بیشتر» را بزنید.</p>
         {historyRows.map(row=><details key={row.id}><summary>{row.inspectionNo} · {row.productName} · {row.moduleName} · Lot {row.lotNumber || 'ثبت نشده'}</summary>
           <p>کل: {n(row.receivedQty)} · نمونه: {n(row.sampleSize)} · سالم: {n(row.acceptedQty || 0)} · مردود: {n(row.rejectedQty || 0)} · تعمیری: {n(row.repairQty || 0)} · تعمیری اصلاحی: {n(row.repairCorrectedQty || 0)} · شمارنده: {row.batchCounter || '—'}{row.supplierName?` · تأمین‌کننده: ${row.supplierName}`:''}{row.traceReference?.startsWith('qc-source:')?` · مرجع مستقل: ${row.traceReference.slice(10,18)}`:''}</p>
@@ -296,7 +297,7 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
           {JSON.parse(row.scrapDetails || '[]').map((s:{catalogItemId:string;partName:string;quantity:number;label:string},i:number)=><p key={i}>{s.label} · {s.partName} · {n(s.quantity)}</p>)}
         </details>)}
         {historyLoading&&<p role="status">در حال دریافت سوابق…</p>}
-        {historyError&&<p role="alert" className="form-error">{historyError}<button type="button" className="secondary" onClick={()=>void loadHistory(historyCursor)}>تلاش مجدد</button></p>}
+        {historyError&&<p role="alert" className="form-error">{readableError(historyError)}<button type="button" className="secondary" onClick={()=>void loadHistory(historyCursor)}>تلاش مجدد</button></p>}
         {!historyLoading&&!historyError&&historyRows.length===0&&<p className="form-hint">بازرسی ثبت‌شده‌ای در این بخش پیدا نشد.</p>}
         {historyCursor&&<button type="button" className="secondary" disabled={historyLoading} onClick={()=>void loadHistory(historyCursor)}>بارگذاری بیشتر</button>}
       </article>

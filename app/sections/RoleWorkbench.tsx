@@ -1,4 +1,5 @@
 "use client";
+import {readableError} from "../lib/ui-feedback.mjs";
 import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
 import {workbenchShortcuts,workbenchStatusLabels,workbenchDisplayDate} from '../lib/workbench-navigation.mjs';
 import '../workbench.css';
@@ -65,7 +66,7 @@ export function RoleWorkbench({user,allowedViews,notices,onNavigate,onTask,onNot
   const primary=shortcuts[0];
   return <div className="role-home" dir="rtl">
     <section className="role-home-intro"><div><p className="eyebrow">کارپوشهٔ {user.displayName}</p><h1>کارهای من</h1><p className="muted">کارهای باز، ابلاغ‌ها و مسیرهای کاری شما در یک نگاه</p></div><div className="role-home-controls"><button type="button" className="secondary" onClick={()=>void refresh()} disabled={loading} aria-label="به‌روزرسانی کارپوشه">{loading?'در حال دریافت…':'به‌روزرسانی'}</button>{primary&&<button type="button" className="primary" onClick={()=>onNavigate(primary.view,primary.section)}>{primary.label}<span aria-hidden="true">←</span></button>}</div></section>
-    {error&&<div className="role-home-error" role="alert"><b>{error}</b><span>{current?'اعداد و کارها از آخرین دریافت موفق‌اند؛ ممکن است تغییر کرده باشند.':'اطلاعات دریافت نشده است؛ نبود داده به معنی صفر کار نیست.'}</span><button type="button" className="secondary" onClick={()=>void refresh()} disabled={loading}>تلاش دوباره</button></div>}
+    {error&&<div className="role-home-error" role="alert"><b>{readableError(error)}</b><span>{current?'اعداد و کارها از آخرین دریافت موفق‌اند؛ ممکن است تغییر کرده باشند.':'اطلاعات دریافت نشده است؛ نبود داده به معنی صفر کار نیست.'}</span><button type="button" className="secondary" onClick={()=>void refresh()} disabled={loading}>تلاش دوباره</button></div>}
     <div className="role-home-grid">
       <section className="panel role-home-tasks" aria-labelledby="workbench-tasks-title" aria-busy={loading}>
         <div className="role-home-panel-head"><div><p className="eyebrow">منتظر اقدام شما</p><h2 id="workbench-tasks-title">کارهای باز <span className="role-home-count">{pending===null?'—':number(pending)}</span></h2></div><small>خواندن اعلان، کار را نمی‌بندد.</small></div>

@@ -1,0 +1,79 @@
+"use client";
+import { Children, cloneElement, isValidElement, useEffect, useId, useState, type ReactElement, type ReactNode } from 'react';
+import {flushSync} from 'react-dom';
+import {tableWindow,spreadsheetCell} from '../lib/ui-feedback.mjs';
+
+function text(node: ReactNode): string {
+  if (node == null || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (isValidElement<{children?: ReactNode}>(node)) return text(node.props.children);
+  return Children.toArray(node).map(text).join(' ');
+}
+type Element = ReactElement<{children?: ReactNode; colSpan?: number; className?: string}>;
+
+/** Read-only collections only: never paginate a form whose rows are submitted together. */
+export function CollectionTable({children, label = 'فهرست', onExport,initialQuery='',loading=false,error=''}: {children: ReactNode; label?: string; onExport?: () => void;initialQuery?:string;loading?:boolean;error?:string}) {
+  const id = useId();
+  const [query, setQuery] = useState(initialQuery);
+  const [page, setPage] = useState(1);
+  const [sort, setSort] = useState<{column: number; direction: number} | null>(null);
+  const [printing, setPrinting] = useState(false);
+  const [exportError, setExportError] = useState('');
+  useEffect(() => {
+    const before = () => flushSync(() => setPrinting(true));
+    const after = () => setPrinting(false);
+    window.addEventListener('beforeprint',before); window.addEventListener('afterprint',after);
+    return () => {window.removeEventListener('beforeprint',before);window.removeEventListener('afterprint',after);};
+  },[]);
+  const sections = Children.toArray(children).filter(isValidElement) as Element[];
+  const head = sections.find(node => node.type === 'thead');
+  const body = sections.find(node => node.type === 'tbody');
+  const headingRow = Children.toArray(head?.props.children).find(isValidElement) as Element | undefined;
+  const headings = Children.toArray(headingRow?.props.children).filter(isValidElement) as Element[];
+  const rows = Children.toArray(body?.props.children).filter(isValidElement) as Element[];
+  const dataRows = rows.filter(row => !Children.toArray(row.props.children).some(cell => isValidElement<{colSpan?: number}>(cell) && (cell.props.colSpan || 0) > 1));
+  const model = dataRows.map(node => ({node, text: text(node), cells: Children.toArray(node.props.children).map(text)}));
+  const cardRow = (node:Element) => cloneElement(node,{children:Children.toArray(node.props.children).map((cell,column) => isValidElement(cell) ? cloneElement(cell as Element,{...{'data-label':text(headings[column])},key:column}) : cell)});
+  const windowed = tableWindow(model, query, sort, page) as {matched: typeof model; visible: typeof model; page: number; pageCount: number};
+  const exportRows = async () => {
+    setExportError('');
+    try {
+      const XLSX = await import('xlsx-js-style');
+      const captions=headings.map(text);
+      const sheet = XLSX.utils.aoa_to_sheet([captions, ...windowed.matched.map(row => row.cells.map((value,column)=>spreadsheetCell(captions[column],value)))]);
+      sheet['!cols'] = headings.map(() => ({wch: 24}));
+      for (const key of Object.keys(sheet).filter(key => !key.startsWith('!'))) {
+        sheet[key].s = {font: {name:'Vazir',sz:11},alignment:{horizontal:'right',vertical:'center',wrapText:true}};
+        if(sheet[key].t==='n'){sheet[key].z='#,##0.###';sheet[key].s.numFmt='#,##0.###';}
+        if(typeof sheet[key].v === 'string' && /^[=+@-]/.test(sheet[key].v)) sheet[key].t = 's';
+      }
+      const book = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(book,sheet,'فهرست');
+      book.Workbook = {Views: [{RTL:true}]};
+      XLSX.writeFile(book,`${label.replace(/[\\/:*?"<>|]/g,'-')}.xlsx`);
+    } catch {setExportError('دریافت اکسل انجام نشد؛ دوباره تلاش کنید.');}
+  };
+  if(loading||error)return null;
+  return <div className="collection-table">
+    <div className="collection-tools no-print">
+      <label htmlFor={id}>جست‌وجو در {label}<input id={id} type="search" value={query} placeholder="نام، شماره یا شرح…" onChange={event => {setQuery(event.target.value);setPage(1);}}/></label>
+      <span role="status">{windowed.matched.length.toLocaleString('fa-IR')} از {dataRows.length.toLocaleString('fa-IR')} ردیف</span>
+      <button type="button" className="secondary" disabled={!windowed.matched.length} onClick={() => void exportRows()}>اکسل نتایج جست‌وجو</button>
+      {onExport && <button type="button" className="secondary" onClick={onExport}>اکسل کامل فهرست</button>}
+    </div>
+    {exportError && <p className="form-error" role="alert">{exportError}</p>}
+    <table className="mobile-card-table" aria-label={label}>
+      {head && <thead><tr>{headings.map((cell, column) => {
+        const name = text(cell);
+        const sortable = name && !/عملیات|اقدام|تاریخچه|پیوست/.test(name);
+        return cloneElement(cell, {key: column, ...{'aria-sort': sort?.column === column ? sort.direction === 1 ? 'ascending' : 'descending' : undefined}, children: sortable ? <button className="table-sort" type="button" onClick={() => {setSort({column, direction: sort?.column === column ? -sort.direction : 1});setPage(1);}}>{cell.props.children}<span aria-hidden="true">{sort?.column === column ? sort.direction === 1 ? ' ↑' : ' ↓' : ' ↕'}</span></button> : cell.props.children});
+      })}</tr></thead>}
+      <tbody>{dataRows.length ? windowed.visible.length ? windowed.visible.map(row => cardRow(row.node)) : <tr><td colSpan={headings.length || 1} className="empty-cell">ردیفی با این جست‌وجو پیدا نشد.</td></tr> : rows}</tbody>
+    </table>
+    {windowed.pageCount > 1 && <nav className="collection-pages no-print" aria-label={`صفحه‌های ${label}`}>
+      <button type="button" className="secondary" disabled={windowed.page <= 1} onClick={() => setPage(windowed.page - 1)}>صفحه قبل</button>
+      <span>صفحه {windowed.page.toLocaleString('fa-IR')} از {windowed.pageCount.toLocaleString('fa-IR')}</span>
+      <button type="button" className="secondary" disabled={windowed.page >= windowed.pageCount} onClick={() => setPage(windowed.page + 1)}>صفحه بعد</button>
+    </nav>}
+    {printing && <table className="collection-print-table" aria-hidden="true"><thead>{headingRow}</thead><tbody>{windowed.matched.map(row => row.node)}</tbody></table>}
+  </div>;
+}

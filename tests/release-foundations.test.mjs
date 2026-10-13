@@ -365,6 +365,35 @@ test('mismatched receipt hashes and unknown operation scopes are rejected withou
  assert.equal(db.prepare('SELECT COUNT(*) n FROM operation_cancellations').get().n,0);
 });
 
+test('sterile uses the uniquely defined active final warehouse without reviving the retired code',async()=>{
+  setup();stock(10);
+  db.exec("UPDATE warehouses SET code='WH-FP',warehouse_type='finished' WHERE id='TEST-RAW'; UPDATE inventory_items SET unit='عدد' WHERE id='TEST-STOCK';");
+  const api=await route('sterile-dispatches');
+  const response=await api.GET(new Request('http://localhost/api/sterile-dispatches'));
+  assert.equal(response.status,200);assert.equal((await response.json()).items[0].warehouseId,'TEST-RAW');
+  const result=await post(api,{inventoryItemId:'TEST-STOCK',quantity:2,dispatchDate:'1405/07/21',destinationName:'آزمایشی',recipientName:'آزمایشی'});
+  assert.equal(result.status,201,await result.clone().text());
+  assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='TEST-STOCK'").get().q,8);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM warehouses WHERE code='WH-FIN'").get().n,0);
+});
+
+test('missing or ambiguous final warehouses are configuration errors; fallback never widens role or warehouse access',async()=>{
+  setup();stock(10);const api=await route('sterile-dispatches');
+  assert.equal((await api.GET(new Request('http://localhost/api/sterile-dispatches'))).status,409);
+  globalThis.__releaseTest.denied.add('sterile-dispatch:view');
+  assert.equal((await api.GET(new Request('http://localhost/api/sterile-dispatches'))).status,403);
+  globalThis.__releaseTest.denied.clear();
+  db.exec("UPDATE warehouses SET code='WH-FP',warehouse_type='finished' WHERE id='TEST-RAW';");
+  globalThis.__releaseTest.manager=false;
+  assert.equal((await api.GET(new Request('http://localhost/api/sterile-dispatches'))).status,403);
+  globalThis.__releaseTest.manager=true;
+  db.exec("INSERT INTO warehouses(id,code,name,warehouse_type,is_active) VALUES('OTHER-FIN','WH-FP2','آزمایشی دوم','finished',1);");
+  assert.equal((await api.GET(new Request('http://localhost/api/sterile-dispatches'))).status,409);
+  assert.equal((await post(api,{inventoryItemId:'TEST-STOCK',quantity:2,dispatchDate:'1405/07/21',destinationName:'آزمایشی',recipientName:'آزمایشی'})).status,409);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM sterile_dispatches').get().n,0);
+  assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='TEST-STOCK'").get().q,10);
+});
+
 test('sterile retry returns the committed dispatch even when the first call exhausted stock',async()=>{
   setup();stock(10);db.exec("UPDATE warehouses SET code='WH-FIN' WHERE id='TEST-RAW'; UPDATE inventory_items SET unit='عدد' WHERE id='TEST-STOCK'");
   const api=await route('sterile-dispatches'),key='sterile-exhausted-retry-0001';

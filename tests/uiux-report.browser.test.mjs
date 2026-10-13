@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+import XLSX from "xlsx-js-style";
+import { spawn } from "node:child_process";
+import { mkdtemp, rm, mkdir, writeFile, readFile } from "node:fs/promises";
+import { createServer as createNetServer } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { createServer as createViteServer } from "vite";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const chromePath = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
+async function reservePort() {
+  const server = createNetServer();
+  await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
+  const port = server.address().port;
+  await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  return port;
+}
+async function eventually(read, description) {
+  const deadline = Date.now() + 12000;
+  while (Date.now() < deadline) {
+    if (await read()) return;
+    await new Promise(resolve => setTimeout(resolve, 40));
+  }
+  throw Error(`Timed out waiting for ${description}`);
+}
+function connect(url) {
+  const socket = new WebSocket(url);
+  const pending = new Map(); let sequence = 0;
+  socket.addEventListener("message", event => {
+    const data = JSON.parse(event.data);
+    const callback = pending.get(data.id); if (!callback) return;
+    pending.delete(data.id);
+    data.error ? callback.reject(new Error(data.error.message)) : callback.resolve(data.result);
+  });
+  return {
+    ready: new Promise((resolve, reject) => { socket.addEventListener("open", resolve, { once: true }); socket.addEventListener("error", reject, { once: true }); }),
+    send(method, params = {}) { const id = ++sequence; return new Promise((resolve, reject) => { pending.set(id, { resolve, reject }); socket.send(JSON.stringify({ id, method, params })); }); },
+    close() { socket.close(); },
+  };
+}
+async function evaluate(client, expression) {
+  const result = await client.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+  if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description || "Browser evaluation failed");
+  return result.result.value;
+}
+
+test('PDF findings: real typing, loading, denied access, long collections, QC and purchase in both widths',async t=>{
+  let chrome,client,profileDirectory;
+  const vite=await createViteServer({root,configFile:path.join(root,'tests/fixtures/operation-vite.config.mjs'),server:{host:'127.0.0.1',port:0}});
+  t.after(async()=>{client?.close();if(chrome?.exitCode===null){const exited=new Promise(resolve=>chrome.once('exit',resolve));chrome.kill();await exited;}if(profileDirectory){const resolved=path.resolve(profileDirectory);if(path.dirname(resolved)!==path.resolve(tmpdir())||!path.basename(resolved).startsWith('bpa-uiux-report-'))throw Error('Unsafe profile cleanup path');await rm(resolved,{recursive:true,force:true});}await vite.close();});
+  await vite.listen();const port=vite.httpServer.address().port;
+  profileDirectory=await mkdtemp(path.join(tmpdir(),'bpa-uiux-report-'));const chromePort=await reservePort();
+  chrome=spawn(chromePath,['--headless=new',`--remote-debugging-port=${chromePort}`,`--user-data-dir=${profileDirectory}`,'--no-first-run','--no-default-browser-check','--disable-extensions','about:blank'],{stdio:'ignore',windowsHide:true});
+  let target;await eventually(async()=>{try{target=(await(await fetch(`http://127.0.0.1:${chromePort}/json/list`)).json()).find(row=>row.type==='page');return Boolean(target);}catch{return false;}},'Chrome target');
+  client=connect(target.webSocketDebuggerUrl);await client.ready;await client.send('Runtime.enable');await client.send('Page.enable');
+  const downloads=path.join(profileDirectory,'test-downloads');await mkdir(downloads,{recursive:true});await client.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads});
+  const navigate=async(scenario,extra='')=>{await evaluate(client,"document.querySelectorAll('form').forEach(form=>form.dispatchEvent(new Event('bpa:form-saved',{bubbles:true})))");await client.send('Page.navigate',{url:`http://127.0.0.1:${port}/tests/fixtures/uiux-report.html?scenario=${scenario}${extra}`});await eventually(()=>evaluate(client,"document.querySelector('.content') !== null"),'fixture root');};
+  const type=async(selector,value)=>{await evaluate(client,`document.querySelector(${JSON.stringify(selector)}).focus()`);for(const char of value)await client.send('Input.insertText',{text:char});};
+  const click=selector=>evaluate(client,`document.querySelector(${JSON.stringify(selector)}).click()`);
+  const screenshot=async(label)=>{const dir=path.join(root,'docs/releases/0.22.6/evidence');await mkdir(dir,{recursive:true});const shot=await client.send('Page.captureScreenshot',{format:'png'});await writeFile(path.join(dir,label+'.png'),Buffer.from(shot.data,'base64'));};
+  for(const [name,width,height] of [['desktop',1280,900],['mobile',390,844]]){
+    await client.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<600});
+    await navigate('input');await type('[aria-label="ورودی کنترل‌شده"]','TD050507001');assert.equal(await evaluate(client,"document.querySelector('input').value"),'TD050507001',`${name}: guarded inputs retain first character`);
+    await navigate('lot');await eventually(()=>evaluate(client,"document.querySelector('[aria-label=\"شماره Lot\"]') !== null"),'Lot input');await type('[aria-label="شماره Lot"]','TD050507001');assert.equal(await evaluate(client,"document.querySelector('[aria-label=\"شماره Lot\"]').value"),'TD050507001');
+    await eventually(()=>evaluate(client,"[...document.querySelectorAll('.lot-recent button')].length===2"),'recent Lots');
+    await click('.lot-recent button:nth-of-type(1)');await click('.lot-recent button:nth-of-type(2)');
+    await eventually(()=>evaluate(client,"document.body.innerText.includes('دستور آزمایشی')"),'newer Lot response');await new Promise(resolve=>setTimeout(resolve,650));
+    assert.equal(await evaluate(client,"document.querySelector('[aria-label=\"شماره Lot\"]').value"),'NEW');assert.equal(await evaluate(client,"document.querySelector('.lot-empty')===null"),true,'old response cannot replace a new trace');
+    await screenshot(`lot-${name}`);
+    await navigate('lot','&lot=OLD');await type('[aria-label="شماره Lot"]','X');await eventually(()=>evaluate(client,"document.querySelector('.lot-empty')!==null"),'initial Lot response');assert.equal(await evaluate(client,"document.querySelector('[aria-label=\"شماره Lot\"]').value"),'OLDX','late initial response preserves edits');
+    await navigate('ncr');assert.equal(await evaluate(client,"document.body.innerText.includes('عدم انطباقی ثبت نشده')"),false);assert.equal(await evaluate(client,"document.querySelector('.warehouse-kpis')===null"),true);await eventually(()=>evaluate(client,"document.body.innerText.includes('NCR-LOCAL')"),'NCR response');assert.equal(await evaluate(client,"document.querySelector('.warehouse-kpis')!==null"),true);
+    await navigate('sterile');await eventually(()=>evaluate(client,"document.querySelector('[role=alert]')!==null"),'denial');assert.equal(await evaluate(client,"document.body.innerText.includes('هنوز خروجی برای استریل ثبت نشده')"),false);assert.match(await evaluate(client,"document.querySelector('[role=alert]').textContent"),/مجوز مشاهده/);
+    await navigate('sterile-draft');await eventually(()=>evaluate(client,"document.querySelector('[name=destinationName]')!==null"),'dispatch draft');await type('[name=destinationName]','مقصد آزمایشی');await click('#refresh-stock');assert.equal(await evaluate(client,"document.querySelector('[name=destinationName]').value"),'مقصد آزمایشی');assert.equal(await evaluate(client,"document.querySelector('fieldset').disabled"),true);await eventually(()=>evaluate(client,"!document.querySelector('fieldset').disabled"),'stock refresh');assert.equal(await evaluate(client,"document.querySelector('[name=destinationName]').value"),'مقصد آزمایشی','background refresh retains entered form fields');
+    await navigate('table');await eventually(()=>evaluate(client,"document.querySelectorAll('tbody tr').length===25"),'paged rows');
+    const exported=path.join(downloads,'قطعات آزمایشی.xlsx');await rm(exported,{force:true});await click('.collection-tools button');await eventually(async()=>{try{return (await readFile(exported)).length>100;}catch{return false;}},'all-row workbook');const book=XLSX.read(await readFile(exported),{type:'buffer'});assert.equal(book.Sheets[book.SheetNames[0]]['!ref'],'A1:C90','Excel contains all 89 rows, not the 25-row page');assert.match(book.Sheets[book.SheetNames[0]].B90.v,/خاص کریمی/);assert.equal(book.Sheets[book.SheetNames[0]].C90.t,'n');assert.equal(book.Sheets[book.SheetNames[0]].C90.v,89);
+    await type('input[type=search]','کریمی ۸۹');assert.equal(await evaluate(client,"document.querySelectorAll('tbody tr').length"),1);assert.match(await evaluate(client,"document.querySelector('tbody').textContent"),/خاص کریمی/);
+    await screenshot(`table-${name}`);
+    assert.equal(await evaluate(client,"document.documentElement.scrollWidth<=innerWidth+1"),true,`${name}: no horizontal page overflow`);
+    await navigate('qc');await eventually(()=>evaluate(client,"document.querySelectorAll('.qc-template-row').length===25"),'paged QC templates');assert.equal(await evaluate(client,"document.querySelectorAll('.qc-template-row tbody tr').length"),0,'closed templates do not construct 1100 rows');
+    await click('.qc-template-admin > summary');await click('.qc-template-row > summary');await eventually(()=>evaluate(client,"document.querySelectorAll('.qc-template-row tbody tr').length===10"),'expanded criteria');await click('.qc-template-row > summary');assert.equal(await evaluate(client,"document.querySelectorAll('.qc-template-row tbody tr').length"),10,'closed draft is retained');
+    await evaluate(client, `document.querySelector('input[placeholder="نام محصول، ماژول یا قالب"]').focus()`);await type('input[placeholder="نام محصول، ماژول یا قالب"]','۱۱۰');await eventually(()=>evaluate(client,"document.querySelectorAll('.qc-template-row').length===1"),'QC search across all pages');assert.match(await evaluate(client,"document.querySelector('.qc-template-row').textContent"),/110/);
+    await navigate('purchase');await eventually(()=>evaluate(client,"document.querySelector('tbody')?.textContent.includes('DRK-LOCAL')"),'purchase row');assert.equal(await evaluate(client,"[...document.querySelectorAll('tbody button')].some(button=>['تأیید','رد'].includes(button.textContent.trim()))"),false,'row has no immediate approval or rejection');
+    await click('tbody .small-action');await eventually(()=>evaluate(client,"document.querySelector('.detail-drawer[role=dialog]')!==null"),'detail drawer');
+    assert.equal(await evaluate(client,"document.querySelector('.detail-drawer').getBoundingClientRect().right<=innerWidth+1"),true);
+    await screenshot(`purchase-${name}`);
+    await click('.purchase-decision-actions .row-delete');await eventually(()=>evaluate(client,"document.querySelector('.action-dialog textarea[required]')!==null"),'rejection reason');assert.equal(await evaluate(client,"Number(document.body.dataset.posts||0)"),0,'opening rejection never commits');
+    await client.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await client.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    await eventually(()=>evaluate(client,"document.querySelector('.action-dialog')===null"),'close nested decision');assert.equal(await evaluate(client,"document.querySelector('.detail-drawer[role=dialog]')!==null"),true,'Escape closes decision before its drawer');
+    await click('.detail-drawer-head button');assert.equal(await evaluate(client,"document.querySelector('.detail-drawer')===null"),true);
+    await navigate('date');await eventually(()=>evaluate(client,"document.querySelector('input[name=date]')!==null"),'date input');assert.equal(await evaluate(client,"document.querySelector('input[name=date]').value"),'۱۴۰۵/۰۷/۲۱');await click('#date-form button[type=submit]');assert.equal(await evaluate(client,"JSON.parse(document.body.dataset.datePayload).date"),'1405/07/21','Persian date is serialized canonically');
+    await navigate('finance');await type('input[name=debit]','1234567');assert.equal(await evaluate(client,"document.querySelector('input[name=debit]').value"),'۱٬۲۳۴٬۵۶۷');
+    await click('input[value=credit]');assert.equal(await evaluate(client,"document.querySelector('input[name=debit]').type"),'hidden');assert.equal(await evaluate(client,"document.querySelector('input[name=debit]').value"),'0');assert.equal(await evaluate(client,"document.querySelector('input[name=credit]').value"),'۱٬۲۳۴٬۵۶۷');
+    assert.equal(await evaluate(client,"document.documentElement.scrollWidth<=innerWidth+1"),true);
+  }
+});
+

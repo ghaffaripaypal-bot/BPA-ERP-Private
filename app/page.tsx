@@ -1,4 +1,9 @@
 "use client";
+import {FinanceAmounts} from "./components/FinanceAmounts";
+import {DetailDrawer} from "./components/DetailDrawer";
+import {CollectionTable} from "./components/CollectionTable";
+import {LazyDetails} from "./components/LazyDetails";
+import {readableError,statusText,traceText,installPersianValidation,tableSearchText} from "./lib/ui-feedback.mjs";
 import {advanceMatchesSearch} from "./lib/payroll-advance.mjs";
 import {moneyEdit,normalizeFinanceSearch} from "./lib/money-input.mjs";
 import {financeLedgerWindow} from "./lib/finance-ledger-window.mjs";
@@ -90,7 +95,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.5"
+const APP_VERSION = "0.22.6"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -362,7 +367,7 @@ function OperationFeedback({
         <span>!</span>
         <div>
           <b>انجام عملیات ممکن نشد</b>
-          <small>{error}</small>
+          <small>{readableError(error)}</small>
         </div>
       </div>
     );
@@ -533,7 +538,7 @@ function DataFeedback({
       <span>!</span>
       <div>
         <b>دریافت {label} انجام نشد</b>
-        <small>{error}</small>
+        <small>{readableError(error)}</small>
       </div>
       {onRetry && (
         <button type="button" className="secondary" onClick={onRetry}>
@@ -544,7 +549,8 @@ function DataFeedback({
   );
 }
 
-function useUnsavedFormChanges() {
+export function useUnsavedFormChanges() {
+  const stateNotification = useRef<number | null>(null);
   const baselines = useRef(new WeakMap<HTMLFormElement, string>());
   const dirtyForms = useRef(new Set<HTMLFormElement>());
   const [hasUnsavedFormChanges, setHasUnsavedFormChanges] = useState(false);
@@ -564,7 +570,10 @@ function useUnsavedFormChanges() {
 
   const syncDirtyState = () => {
     for (const form of dirtyForms.current) if (!form.isConnected) dirtyForms.current.delete(form);
-    setHasUnsavedFormChanges(dirtyForms.current.size > 0);
+    // Browsers may run microtasks between capture and React bubbling listeners.
+    // Defer the parent commit to the next task so the first typed character survives.
+    if(stateNotification.current)window.clearTimeout(stateNotification.current);
+    stateNotification.current = window.setTimeout(() => {stateNotification.current=null;setHasUnsavedFormChanges(dirtyForms.current.size > 0);}, 0);
   };
 
   useEffect(() => {
@@ -625,6 +634,7 @@ function useUnsavedFormChanges() {
     document.addEventListener("bpa:form-unsaved", markUnsaved, true);
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => {
+      if(stateNotification.current)window.clearTimeout(stateNotification.current);
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("click", onClick, true);
       document.removeEventListener("focusin", updateDirtyState, true);
@@ -640,6 +650,7 @@ function useUnsavedFormChanges() {
   const discardUnsavedFormChanges = useCallback(() => {
     for(const form of dirtyForms.current)form.dataset.bpaUnsaved="false";
     dirtyForms.current.clear();
+    if(stateNotification.current)window.clearTimeout(stateNotification.current);
     setHasUnsavedFormChanges(false);
   }, []);
 
@@ -2653,7 +2664,7 @@ function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUser }) {
             <small>۱۰، ۲۰، ۳۰… فاصله‌گذاری عمدی است؛ مثلاً با ۱۵ می‌توانید گزینه‌ای را بین ۱۰ و ۲۰ قرار دهید.</small>
           </label>
         </div>
-        {error && <div className="form-error">{error}</div>}
+        {error && <div className="form-error">{readableError(error)}</div>}
         {message && <div className="profile-success">{message}</div>}
         <div className="form-actions">
           <button className="primary" disabled={saving}>
@@ -2687,7 +2698,7 @@ function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUser }) {
               {rows.map((row) => (
                 <tr key={row.id}>
                   <td>{formatNumber(row.sortOrder)}</td>
-                  <td dir="ltr">{row.code}</td>
+                  <td dir="ltr">{<bdi dir="ltr">{row.code}</bdi>}</td>
                   <td>
                     <b>{row.name}</b>
                   </td>
@@ -3014,12 +3025,14 @@ function UserAvatar({
   avatarKey?: string;
   large?: boolean;
 }) {
+  const [failedKey,setFailedKey] = useState("");
   return (
     <span className={`user-avatar ${large ? "large" : ""}`}>
-      {avatarKey ? (
+      {avatarKey && avatarKey !== failedKey ? (
         <img
           src={`/api/files?key=${encodeURIComponent(avatarKey)}`}
           alt={`عکس ${name}`}
+          onError={() => setFailedKey(avatarKey)}
         />
       ) : (
         name.slice(0, 1)
@@ -3088,6 +3101,7 @@ function toJalaliString(date: Date) {
 }
 
 function normalizeJalaliDate(value: string) {
+  if(!value)return "";
   if (/^\d{4}-\d{2}-\d{2}/.test(value) && Number(value.slice(0, 4)) > 1500) {
     return toJalaliString(
       new Date(value.length === 10 ? `${value}T00:00:00Z` : value),
@@ -3098,6 +3112,7 @@ function normalizeJalaliDate(value: string) {
 
 function formatJalaliDateTime(value: string) {
   if (!value) return "—";
+  if (/^(?:13|14)\d{2}[/-]\d{2}[/-]\d{2}/.test(value))return displayDigits(value.replaceAll("-", "/"));
   const source =
     /^\d{4}-\d{2}-\d{2}(?:\s|T)/.test(value) &&
     !/[zZ]|[+-]\d\d:?\d\d$/.test(value)
@@ -3152,7 +3167,7 @@ function Time24Input({ name, label }: { name: string; label: string }) {
   return <Time24Picker name={name} label={label} required/>;
 }
 
-function JalaliDatePicker({
+export function JalaliDatePicker({
   label,
   required = false,
   name = "",
@@ -3167,6 +3182,13 @@ function JalaliDatePicker({
   value?: string;
   onChange?: (value: string) => void;
 }) {
+  const dateInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const field=dateInput.current,form=field?.form;
+    if(!form || !name)return;
+    const canonicalize=(event:FormDataEvent)=>{if(event.formData.has(name))event.formData.set(name,String(field?.value || "").replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))));};
+    form.addEventListener("formdata",canonicalize);return ()=>form.removeEventListener("formdata",canonicalize);
+  },[name]);
   const normalizedDefault = normalizeJalaliDate(
     controlledValue ?? defaultValue,
   );
@@ -3230,17 +3252,18 @@ function JalaliDatePicker({
 
   return (
     <label className="jalali-field">
-      <span>{label}</span>
+      <span>{label}{required&&<span className="field-required" aria-hidden="true"> *</span>}</span>
       <div className="jalali-picker">
         <input
+          ref={dateInput}
           name={name}
-          value={value}
+          value={displayDigits(value)}
           required={required}
           aria-required={required}
           readOnly={!required}
           onChange={(event) => { if (required) setValue(event.target.value.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))); }}
-          pattern={required ? "[0-9]{4}/(0[1-9]|1[0-2])/(0[1-9]|[12][0-9]|3[01])" : undefined}
-          placeholder="۱۴۰۵/۰۶/۰۱"
+          pattern={required ? "[0-9۰-۹]{4}/(0[1-9]|1[0-2]|۰[۱-۹]|۱[۰-۲])/(0[1-9]|[12][0-9]|3[01]|۰[۱-۹]|[۱۲][۰-۹]|۳[۰۱])" : undefined}
+          placeholder={displayDigits(todayValue)}
           onClick={() => setOpen(!open)}
           aria-label={`${label} شمسی`}
         />
@@ -3569,7 +3592,7 @@ export function Login({
                 required
               />
             </label>
-            {error && <div className="form-error">{error}</div>}
+            {error && <div className="form-error">{readableError(error)}</div>}
             <button
               className="primary login-button"
               type="submit"
@@ -4265,7 +4288,7 @@ export function ModuleForm({
       <OperationRecovery endpoint="/api/module-records" userId={currentUser.id} canCancel={false} onResolved={onSaved} />
       <div className="welcome-row compact"><div><p className="eyebrow">ثبت آمار ماژول · فقط مشاهده</p><h1>گزارش آمار ماژول</h1><p className="muted">نقش شما اجازهٔ مشاهده دارد؛ برای ثبت یا اصلاح، سطح «ثبت» یا «ویرایش» این بخش را در مدیریت نقش‌ها فعال کنید.</p></div><span className="draft-chip">● فقط مشاهده</span></div>
       <div className="notice"><div className="pulse" /><span>فرم ثبت برای این نقش بسته است و هیچ درخواست ثبتی از این صفحه ارسال نمی‌شود.</span></div>
-      <article className="panel table-panel"><div className="panel-head"><div><h3>آخرین ثبت‌های ماژول</h3><p>تاریخچهٔ قابل مشاهده برای این نقش</p></div><span className="badge blue">{historyLoading ? "در حال دریافت…" : historyError ? "دریافت ناموفق" : `${formatNumber(records.length)} ردیف`}</span></div><div className="table-wrap module-readonly-table"><table className="mobile-card-table"><thead><tr><th>تاریخ</th><th>محصول / ماژول</th><th>اپراتور</th><th>تعداد کل</th><th>سالم</th><th>شیفت</th><th>مرجوعی / ضایعات قطعات</th></tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td data-label="تاریخ">{record.workDate}</td><td data-label="محصول / ماژول">{record.productName} · {record.moduleName}<OperationDetails value={record.operationDetails} /></td><td data-label="اپراتور">{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {helper.startTime} تا {helper.endTime} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td><td data-label="تعداد کل">{formatNumber(record.totalCount)}</td><td data-label="سالم">{formatNumber(record.healthyCount)}</td><td data-label="شیفت">{record.shift}</td><td data-label="مرجوعی / ضایعات قطعات"><details><summary>مشاهده جزئیات</summary>{parseReturnDetails(record.previousModuleReturnDetails).map((row, i) => <p key={`return-${i}`}>مرجوعی: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}{(record.wasteRows || []).map((row, i) => <p key={`waste-${i}`}>ضایعات: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}</details></td></tr>) : <tr><td colSpan={7} className="empty-cell">{historyLoading ? "در حال دریافت سوابق…" : historyError ? "دریافت سوابق ناموفق بود؛ از دکمه تلاش دوباره استفاده کنید." : "هنوز رکوردی برای نمایش وجود ندارد."}</td></tr>}</tbody></table></div></article>
+      <article className="panel table-panel"><div className="panel-head"><div><h3>آخرین ثبت‌های ماژول</h3><p>تاریخچهٔ قابل مشاهده برای این نقش</p></div><span className="badge blue">{historyLoading ? "در حال دریافت…" : historyError ? "دریافت ناموفق" : `${formatNumber(records.length)} ردیف`}</span></div><div className="table-wrap module-readonly-table"><table className="mobile-card-table"><thead><tr><th>تاریخ</th><th>محصول / ماژول</th><th>اپراتور</th><th>تعداد کل</th><th>سالم</th><th>شیفت</th><th>مرجوعی / ضایعات قطعات</th></tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td data-label="تاریخ">{displayDigits(record.workDate)}</td><td data-label="محصول / ماژول">{record.productName} · {record.moduleName}<OperationDetails value={record.operationDetails} /></td><td data-label="اپراتور">{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {helper.startTime} تا {helper.endTime} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td><td data-label="تعداد کل">{formatNumber(record.totalCount)}</td><td data-label="سالم">{formatNumber(record.healthyCount)}</td><td data-label="شیفت">{record.shift}</td><td data-label="مرجوعی / ضایعات قطعات"><details><summary>مشاهده جزئیات</summary>{parseReturnDetails(record.previousModuleReturnDetails).map((row, i) => <p key={`return-${i}`}>مرجوعی: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}{(record.wasteRows || []).map((row, i) => <p key={`waste-${i}`}>ضایعات: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}</details></td></tr>) : <tr><td colSpan={7} className="empty-cell">{historyLoading ? "در حال دریافت سوابق…" : historyError ? "دریافت سوابق ناموفق بود؛ از دکمه تلاش دوباره استفاده کنید." : "هنوز رکوردی برای نمایش وجود ندارد."}</td></tr>}</tbody></table></div></article>
       {dialogNode}
     </section>
   );
@@ -4293,7 +4316,7 @@ export function ModuleForm({
             else await onSaved();
           }} />
           {savedId&&<div className="module-save-receipt" role="status"><strong>فرم ثبت شد · {savedId}</strong>{refreshWarning&&<p>{refreshWarning}</p>}</div>}
-          {error&&<div className="form-error" role="alert">{error}</div>}
+          {error&&<div className="form-error" role="alert">{readableError(error)}</div>}
           <FormReview issues={reviewIssues} formRef={draftForm} busy={saving}/>
           <fieldset disabled={saving} className="module-fields">
           {draftNotice && <div className="notice" role="status">{draftNotice}</div>}
@@ -4541,7 +4564,7 @@ export function ModuleForm({
             </div>
             <strong>{performanceResult}</strong>
           </div>}
-          {personnelLoadError && <div className="form-error" role="alert">{personnelLoadError} <button type="button" onClick={() => void loadModulePersonnel()}>دریافت دوباره فهرست پرسنل</button></div>}
+          {personnelLoadError && <div className="form-error" role="alert">{readableError(personnelLoadError)} <button type="button" onClick={() => void loadModulePersonnel()}>دریافت دوباره فهرست پرسنل</button></div>}
 
           {!isSupportActivity && <>
           <div className="form-section-head separated" data-review-target="module-returns" tabIndex={-1}>
@@ -4689,7 +4712,7 @@ export function ModuleForm({
           <div className="form-actions">
             <button
               type="button"
-              className="secondary"
+              className="secondary module-draft-save"
               disabled={saving}
               onClick={(event) => saveDraft(event.currentTarget.form!)}
             >
@@ -4783,7 +4806,7 @@ export function ModuleForm({
               {records.length ? (
                 records.slice(0, 10).map((record) => (
                   <tr key={record.id}>
-                    <td>{record.workDate}</td>
+                    <td>{displayDigits(record.workDate)}</td>
                     <td>
                       <b>{record.moduleName}</b><OperationDetails value={record.operationDetails} />
                     </td>
@@ -5260,7 +5283,7 @@ function ProductionPlan({
               placeholder="توضیح، اولویت مشتری یا نکته مدیریتی…"
             />
           </label>
-          {error && <div className="form-error">{error}</div>}
+          {error && <div className="form-error">{readableError(error)}</div>}
           <div className="form-actions">
             <button
               type="button"
@@ -5279,7 +5302,7 @@ function ProductionPlan({
       <section className="kpi-grid plan-kpis">
         <article className="kpi-card">
           <span>تعداد برنامه‌های ثبت‌شده</span>
-          <strong>{formatNumber(plans.length)}</strong>
+          <strong>{loading ? "در حال دریافت…" : loadError ? "نامشخص" : formatNumber(plans.length)}</strong>
           <small>بدون داده نمایشی</small>
         </article>
         <article className="kpi-card">
@@ -5318,7 +5341,7 @@ function ProductionPlan({
           </span>
         </div>
         <div className="responsive-table">
-          <table>
+          <CollectionTable label="برنامه‌های تولید" loading={loading} error={loadError}>
             <thead>
               <tr>
                 <th>کد برنامه / ردیف</th>
@@ -5347,14 +5370,14 @@ function ProductionPlan({
                       <td>
                         <b>{plan.productName}</b>
                         <small className="table-subline">
-                          {plan.planMonth}
+                          {displayDigits(plan.planMonth)}
                         </small>
                       </td>
                       <td>{formatNumber(plan.targetCount)}</td>
                       <td>
-                        {normalizeJalaliDate(plan.startDate)}
+                        {displayDigits(normalizeJalaliDate(plan.startDate))}
                         <small className="table-subline">
-                          تا {normalizeJalaliDate(plan.dueDate)}
+                          تا {displayDigits(normalizeJalaliDate(plan.dueDate))}
                         </small>
                       </td>
                       <td>{plan.createdByName}</td>
@@ -5367,7 +5390,7 @@ function ProductionPlan({
                       </td>
                       {canEditPlan && (
                         <td>
-                          <div className="page-actions">
+                          <details className="row-menu"><summary>اقدامات برنامه</summary><div className="page-actions">
                             <button
                               type="button"
                               className="row-edit"
@@ -5382,7 +5405,7 @@ function ProductionPlan({
                             >
                               بستن برنامه
                             </button>
-                          </div>
+                          </div></details>
                         </td>
                       )}
                     </tr>
@@ -5396,7 +5419,7 @@ function ProductionPlan({
                 </tr>
               )}
             </tbody>
-          </table>
+          </CollectionTable>
         </div>
       </article>
       <article className="panel table-panel archive-panel">
@@ -5420,7 +5443,7 @@ function ProductionPlan({
         </div>
         {showArchive && (
           <div className="responsive-table">
-            <table>
+            <CollectionTable label="برنامه‌های تولید" loading={loading} error={loadError}>
               <thead>
                 <tr>
                   <th>کد برنامه / ردیف</th>
@@ -5446,14 +5469,14 @@ function ProductionPlan({
                       <td>
                         <b>{plan.productName}</b>
                         <small className="table-subline">
-                          {plan.planMonth}
+                          {displayDigits(plan.planMonth)}
                         </small>
                       </td>
                       <td>{formatNumber(plan.targetCount)}</td>
                       <td>
-                        {normalizeJalaliDate(plan.startDate)}
+                        {displayDigits(normalizeJalaliDate(plan.startDate))}
                         <small className="table-subline">
-                          تا {normalizeJalaliDate(plan.dueDate)}
+                          تا {displayDigits(normalizeJalaliDate(plan.dueDate))}
                         </small>
                       </td>
                       <td>{plan.createdByName}</td>
@@ -5470,7 +5493,7 @@ function ProductionPlan({
                   </tr>
                 )}
               </tbody>
-            </table>
+            </CollectionTable>
           </div>
         )}
       </article>
@@ -5692,7 +5715,7 @@ function ProductionOrdersView({
                 <option value="">انتخاب برنامه</option>
                 {activePlans.map((plan) => (
                   <option value={plan.id} key={plan.id}>
-                    {plan.productName} · {plan.planMonth} · هدف{" "}
+                    {plan.productName} · {displayDigits(plan.planMonth)} · هدف{" "}
                     {formatNumber(plan.targetCount)}
                   </option>
                 ))}
@@ -5819,12 +5842,12 @@ function ProductionOrdersView({
                   return (
                     <tr key={order.id} data-workbench-record={order.id} tabIndex={-1}>
                       <td>
-                        <b>{order.orderCode}</b>
+                        <b>{<bdi dir="ltr">{order.orderCode}</bdi>}</b>
                         <small className="table-subline">
                           {order.planCode}
                         </small>
                       </td>
-                      <td>{order.workDate}</td>
+                      <td>{displayDigits(order.workDate)}</td>
                       <td>{order.productName}</td>
                       <td>
                         <details>
@@ -6400,12 +6423,12 @@ export function CleanroomRequestsView({
           </fieldset>
         </form>
       )}
-      {error && <div role="alert" className="form-error">{error}</div>}
+      {error && <div role="alert" className="form-error">{readableError(error)}</div>}
       {message && <div role="status" className="profile-success">{message}</div>}
       {printRequest && <section className="panel cleanroom-request-print" dir="rtl">
         <div className="no-print form-actions"><button type="button" onClick={() => window.print()}>چاپ این درخواست</button><button type="button" onClick={() => setPrintRequest(null)}>بستن پیش‌نمایش</button></div>
         <h2>درخواست قطعات از انبار کلین‌روم</h2>
-        <p>{printRequest.requestNo} · {printRequest.productName} · {printRequest.orderCode}</p>
+        <p>{<bdi dir="ltr">{printRequest.requestNo}</bdi>} · {printRequest.productName} · {<bdi dir="ltr">{printRequest.orderCode}</bdi>}</p>
         <p>تاریخ نیاز: {printRequest.neededDate} · درخواست‌کننده: {printRequest.requestedByName}</p>
         <table><thead><tr><th>قطعه</th><th>درخواستی</th><th>تحویل‌شده</th><th>واحد</th></tr></thead><tbody>
           {printRequest.lines.map(line => <tr key={line.id}><td>{line.itemName}</td><td>{line.requestedQty > 0 ? formatNumber(line.requestedQty) : "تعیین تعداد هنگام تحویل"}</td><td>{formatNumber(line.deliveredQty)}</td><td>{line.unit}</td></tr>)}
@@ -6429,11 +6452,11 @@ export function CleanroomRequestsView({
             <summary className="panel-head" tabIndex={0}>
               <div>
                 <h3>
-                  {request.requestNo} · {request.productName}
+                  {<bdi dir="ltr">{request.requestNo}</bdi>} · {request.productName}
                 </h3>
                 <span className="form-hint">{formatNumber(request.lines.length)} قلم · مشاهده جزئیات و تحویل ▾</span>
                 <p>
-                  {request.orderCode} · نیاز: {request.neededDate} ·
+                  {<bdi dir="ltr">{request.orderCode}</bdi>} · نیاز: {request.neededDate} ·
                   درخواست‌کننده: {request.requestedByName}
                 </p>
               </div>
@@ -6606,7 +6629,7 @@ export function CleanroomRequestsView({
               {filteredHistory.length ? (
                 filteredHistory.slice(0, visibleHistoryCount).map((entry) => (
                   <tr key={entry.id}>
-                    <td>{normalizeJalaliDate(entry.createdAt)}</td>
+                    <td>{displayDigits(normalizeJalaliDate(entry.createdAt))}</td>
                     <td>
                       {requests.find(
                         (request) => request.id === entry.requestId,
@@ -7021,7 +7044,7 @@ function PackagingView({
               placeholder="مغایرت چاپ، لیبل، جعبه یا توضیحات بچ"
             />
           </label>
-          {error && <div className="form-error">{error}</div>}
+          {error && <div className="form-error">{readableError(error)}</div>}
           <div className="form-actions">
             <button
               className="primary"
@@ -7037,7 +7060,7 @@ function PackagingView({
           </div>
         </form>
       )}
-      {error && !canCreate && <div className="form-error">{error}</div>}
+      {error && !canCreate && <div className="form-error">{readableError(error)}</div>}
       {message && <div className="profile-success">{message}</div>}
       <article className="panel authenticity-action no-print">
         <div className="panel-head">
@@ -7098,7 +7121,7 @@ function PackagingView({
             </div>
             <div>
               <dt>تاریخ بسته‌بندی</dt>
-              <dd>{authenticityBatch.packagingDate}</dd>
+              <dd>{displayDigits(authenticityBatch.packagingDate)}</dd>
             </div>
             <div>
               <dt>درخواست‌کننده</dt>
@@ -7140,7 +7163,7 @@ function PackagingView({
                     <td>
                       <b>{batch.batchNo}</b>
                       <small className="table-subline">
-                        {batch.packagingDate}
+                        {displayDigits(batch.packagingDate)}
                       </small>
                     </td>
                     <td>
@@ -7191,17 +7214,23 @@ function PackagingView({
   );
 }
 
-function SterileDispatchView({
+export function SterileDispatchView({
   currentUser,
   items,
   dispatches,
   canCreate,
+  loading = false,
+  loadError = "",
+  onRetry,
   onChanged,
 }: {
   currentUser: FactoryUser;
   items: InventoryItem[];
   dispatches: SterileDispatch[];
   canCreate: boolean;
+  loading?: boolean;
+  loadError?: string;
+  onRetry?: () => Promise<void>;
   onChanged: () => Promise<void>;
 }) {
   const [itemId, setItemId] = useState("");
@@ -7270,6 +7299,7 @@ function SterileDispatchView({
       }} />
       {canCreate && (
         <form className="panel production-plan-form" onSubmit={submit}>
+          <fieldset className="module-fields" disabled={saving || loading || Boolean(loadError)}>
           <div className="panel-head">
             <div>
               <h3>حواله خروج جدید</h3>
@@ -7354,17 +7384,19 @@ function SterileDispatchView({
               placeholder="شرایط تحویل، تعداد کارتن یا توضیح تکمیلی"
             />
           </label>
-          {error && <div className="form-error">{error}</div>}
+          {error && <div className="form-error">{readableError(error)}</div>}
           <div className="form-actions">
             <button className="primary" disabled={saving || !selectedItem}>
               {saving ? "در حال ثبت…" : "ثبت خروج و کسر موجودی"}
             </button>
           </div>
+          </fieldset>
         </form>
       )}
-      {error && !canCreate && <div className="form-error">{error}</div>}
+      {error && !canCreate && <div className="form-error">{readableError(error)}</div>}
       {message && <div className="profile-success">{message}</div>}
-      <article className="panel table-panel">
+      <DataFeedback loading={loading} error={loadError} label="حواله‌های خروج استریل" onRetry={onRetry} />
+      {!loading && !loadError && <article className="panel table-panel">
         <div className="panel-head">
           <div>
             <h3>دفتر حواله‌های خروج برای استریل</h3>
@@ -7374,11 +7406,11 @@ function SterileDispatchView({
             </p>
           </div>
           <span className="badge blue">
-            {formatNumber(dispatches.length)} حواله
+            {loading ? "در حال دریافت…" : loadError ? "نامشخص" : `${formatNumber(dispatches.length)} حواله`}
           </span>
         </div>
         <div className="responsive-table">
-          <table>
+          <CollectionTable label="حواله‌های استریل">
             <thead>
               <tr>
                 <th>حواله</th>
@@ -7404,7 +7436,7 @@ function SterileDispatchView({
                       </small>
                     </td>
                     <td>
-                      {dispatch.dispatchDate}
+                      {displayDigits(dispatch.dispatchDate)}
                       <small className="table-subline">
                         {dispatch.dispatchTime || "ساعت ثبت نشده"}
                       </small>
@@ -7446,9 +7478,9 @@ function SterileDispatchView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </CollectionTable>
         </div>
-      </article>
+      </article>}
     </section>
   );
 }
@@ -7502,7 +7534,7 @@ function LegacyBomView({
     for (const revision of productRevisions) {
       const option = document.createElement("option");
       option.value = revision.id;
-      option.textContent = `${revision.bomName || "BOM"} · نسخه {revision.revisionNo} · نسخه ${revision.revisionNo}${revision.status === "active" ? " (فعال)" : ""}`;
+      option.textContent = `${revision.bomName || "BOM"} · نسخه ${formatNumber(revision.revisionNo)}${revision.status === "active" ? " (فعال)" : ""}`;
       option.selected = revision.id === activeRevision?.id;
       selector.append(option);
     }
@@ -7721,7 +7753,7 @@ function LegacyBomView({
                 <span>{product.bomStatus === "ready" ? "✓" : "!"}</span>
                 <b>{product.name}</b>
                 <small>
-                  {product.code} · {product.variant} ·{" "}
+                  {<bdi dir="ltr">{product.code}</bdi>} · {product.variant} ·{" "}
                   {product.bomStatus === "ready" ? "BOM آماده" : "کاردکس لازم"}
                 </small>
               </button>
@@ -8370,7 +8402,7 @@ function BomView({
                   onClick={() => selectBomProduct(product.id)}
                 >
                   <b>{product.name}</b>
-                  <small>{product.code} · {product.variant}</small>
+                  <small>{<bdi dir="ltr">{product.code}</bdi>} · {product.variant}</small>
                 </button>
               )) : <p>محصولی با این عبارت پیدا نشد.</p>}
             </div>
@@ -8396,7 +8428,7 @@ function BomView({
                 <span>{product.bomStatus === "ready" ? "✓" : "!"}</span>
                 <b>{product.name}</b>
                 <small>
-                  {product.code} · {product.variant} ·{" "}
+                  {<bdi dir="ltr">{product.code}</bdi>} · {product.variant} ·{" "}
                   {product.bomStatus === "ready" ? "BOM آماده" : "نیازمند BOM"}
                 </small>
               </button>
@@ -8566,7 +8598,7 @@ function BomView({
                                             void updateCatalogLink(row, item.id);
                                           }}
                                         >
-                                          <b>{item.code} — {item.name}</b>
+                                          <b>{<bdi dir="ltr">{item.code}</bdi>} — {item.name}</b>
                                           <small>{item.baseUnit}{item.category ? ` · ${item.category}` : ""}</small>
                                         </button>
                                       ))}
@@ -8576,7 +8608,7 @@ function BomView({
                             </div>
                           ) : linked ? (
                             <>
-                              <b>{linked.code}</b>
+                              <b>{<bdi dir="ltr">{linked.code}</bdi>}</b>
                               <small className="table-subline">
                                 {linked.name}
                               </small>
@@ -9059,7 +9091,7 @@ function InjectionMaterialRequestsPanel({
           </div>
         </form>
       )}
-      {error && <div className="form-error">{error}</div>}
+      {error && <div className="form-error">{readableError(error)}</div>}
       <div className="responsive-table">
         <table>
           <thead>
@@ -9079,9 +9111,9 @@ function InjectionMaterialRequestsPanel({
               requests.map((row) => (
                 <tr key={row.id} data-workbench-record={row.id} tabIndex={-1}>
                   <td>
-                    <b>{row.requestNo}</b>
+                    <b>{<bdi dir="ltr">{row.requestNo}</bdi>}</b>
                     <small className="table-subline">
-                      {normalizeJalaliDate(row.requestDate)}
+                      {displayDigits(normalizeJalaliDate(row.requestDate))}
                     </small>
                   </td>
                   <td>
@@ -9805,7 +9837,7 @@ export function FormsView({
       ) : (
         <form ref={exitForm} key={`${formType}:${contextRevision}`} className="panel workflow-form" onSubmit={submit}>
           {savedId&&<div role="status" className="module-save-receipt"><strong>فرم ثبت شد · {savedId}</strong>{refreshWarning&&<p>{refreshWarning}</p>}</div>}
-          {error&&<div className="form-error" role="alert">{error}</div>}
+          {error&&<div className="form-error" role="alert">{readableError(error)}</div>}
           {formType==="production"&&<><p className="form-hint">این فرم اعلام خروج محصول است؛ ثبت موفق یعنی ارسال برای بررسی QC، نه تأیید کیفیت. آمار اپراتور و ضایعات در فرم ماژول، و بازرسی در بخش QC ثبت می‌شوند.</p><FormReview issues={exitIssues} formRef={exitForm} busy={saving}/></>}
           <fieldset disabled={saving} className="module-fields">
           <div className="panel-head">
@@ -9901,7 +9933,7 @@ export function FormsView({
                     .map((plan) => (
                       <option value={plan.id} key={plan.id}>
                         {plan.productName} · هدف:{" "}
-                        {formatNumber(plan.targetCount)} · {plan.planMonth}
+                        {formatNumber(plan.targetCount)} · {displayDigits(plan.planMonth)}
                       </option>
                     ))}
                 </select>
@@ -9956,10 +9988,10 @@ export function FormsView({
               {staplerOutput ? <div className="fields two">
                 <label>خروجی بسته‌بندی ماژول<select aria-label="خروجی بسته‌بندی ماژول" data-review-target="exit-source" value={sourceModuleId} onChange={event=>setSourceModuleId(event.target.value)} required disabled={sourceLoading}>
                   <option value="">{sourceLoading ? "در حال دریافت…" : "انتخاب منبع خروج"}</option>
-                  {outputSources.map(row=><option key={row.id} value={row.id}>{row.workDate} · {row.id} · مانده {formatNumber(row.remainingQty)} عدد</option>)}
+                  {outputSources.map(row=><option key={row.id} value={row.id}>{displayDigits(row.workDate)} · {row.id} · مانده {formatNumber(row.remainingQty)} عدد</option>)}
                 </select></label>
                 <p className="form-hint">قطعات در ثبت ماژول مصرف شده‌اند. این فرم فقط مانده همان خروجی را به QC نهایی می‌فرستد.</p>
-                {sourceError && <p role="alert">{sourceError}</p>}
+                {sourceError && <p role="alert">{readableError(sourceError)}</p>}
                 {!sourceLoading && !sourceError && !outputSources.length && <p className="notice">خروجی بسته‌بندیِ دارای مانده پیدا نشد. ابتدا آمار ماژول بسته‌بندی را ثبت کنید؛ خروجی‌های قدیمیِ دارای بچ QC دوباره قابل خروج نیستند.</p>}
                 <button type="button" className="secondary" disabled={sourceLoading} onClick={()=>setSourceRefresh(v=>v+1)}>تازه‌سازی منابع خروج</button>
               </div> : null}
@@ -10458,7 +10490,7 @@ export function FormsView({
                         {labels[record.formType]}
                       </span>
                     </td>
-                    <td>{normalizeJalaliDate(record.workDate)}</td>
+                    <td>{displayDigits(normalizeJalaliDate(record.workDate))}</td>
                     <td>
                       <b>{record.workOrderCode}</b>
                     </td>
@@ -10542,6 +10574,8 @@ export function FormsView({
 
 function MaterialNeedsView({
   plans,
+  loading = false,
+  loadError = "",
   products,
   revisions,
   lines,
@@ -10551,6 +10585,8 @@ function MaterialNeedsView({
   canCreatePurchase,
 }: {
   plans: ProductionPlanRecord[];
+  loading?: boolean;
+  loadError?: string;
   products: CatalogProduct[];
   revisions: BomRevision[];
   lines: BomLine[];
@@ -10647,7 +10683,8 @@ function MaterialNeedsView({
           </div>
         </div>
       </article>
-      <div className="report-kpis">
+      <DataFeedback loading={loading} error={loadError} label="اطلاعات گزارش تولید و موجودی"/>
+      {!loading && !loadError && <div className="report-kpis">
         <article className="panel">
           <span>برنامه در محاسبه</span>
           <strong>{formatNumber(filteredPlans.length)}</strong>
@@ -10676,7 +10713,7 @@ function MaterialNeedsView({
           <strong>{shortageCount ? "نیازمند اقدام" : "کافی"}</strong>
           <small>موجودی همه انبارها تجمیع شده است</small>
         </article>
-      </div>
+      </div>}
       <article className="panel table-panel">
         <div className="panel-head">
           <div>
@@ -10688,7 +10725,7 @@ function MaterialNeedsView({
           </span>
         </div>
         <div className="responsive-table">
-          <table>
+          <CollectionTable label="نیاز مواد" loading={loading} error={loadError}>
             <thead>
               <tr>
                 <th>قلم</th>
@@ -10728,7 +10765,7 @@ function MaterialNeedsView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </CollectionTable>
         </div>
       </article>
     </section>
@@ -12152,7 +12189,7 @@ export function WarehouseView({
                         }
                       >
                         <td>
-                          <b>{warehouse.code}</b>
+                          <b>{<bdi dir="ltr">{warehouse.code}</bdi>}</b>
                         </td>
                         <td>
                           {warehouse.name}
@@ -12160,7 +12197,7 @@ export function WarehouseView({
                             {warehouse.isActive ? "فعال" : "بایگانی‌شده"}
                           </small>
                         </td>
-                        <td>{warehouse.warehouseType || "عمومی"}</td>
+                        <td>{statusText(warehouse.warehouseType) || "عمومی"}</td>
                         <td>{warehouse.keeperName || "—"}</td>
                         <td
                           className={nonZeroItems ? "amber-text" : "green-text"}
@@ -12556,7 +12593,7 @@ export function WarehouseView({
                             {accessLevelLabel(access)}
                           </span>
                         </td>
-                        <td>{formatJalaliDateTime(access.updatedAt || "")}</td>
+                        <td>{displayDigits(formatJalaliDateTime(access.updatedAt || ""))}</td>
                         <td>
                           <div className="row-actions">
                             <button
@@ -12608,7 +12645,7 @@ export function WarehouseView({
           <label className="table-search">جست‌وجو در شناسنامهٔ همهٔ کالاها
             <input type="search" value={catalogQuery} onChange={event => setCatalogQuery(event.target.value)} placeholder="نام، کد، گروه، واحد یا بارکد" />
           </label>
-          {permissions.canCreate && <form className="fields four" onSubmit={saveCatalogItem}>
+          {permissions.canCreate && <details className="catalog-create"><summary>＋ تعریف کالای جدید در شناسنامه</summary><form className="fields four" onSubmit={saveCatalogItem}>
             <label>
               کد یکتا
               <input name="code" placeholder="مثلاً PART-UPPER-10" required />
@@ -12642,7 +12679,7 @@ export function WarehouseView({
             <div className="form-actions">
               <button className="primary">افزودن کالا</button>
             </div>
-          </form>}
+          </form></details>}
           <div className="responsive-table">
             <table>
               <thead>
@@ -12663,7 +12700,7 @@ export function WarehouseView({
                     <tr key={item.id}>
                       <td>
                         <b>{item.name}</b>
-                        <small className="table-subline">{item.code}</small>
+                        <small className="table-subline">{<bdi dir="ltr">{item.code}</bdi>}</small>
                       </td>
                       <td>{item.category || "—"}</td>
                       <td>{formatNumber(item.onHandQty)}</td>
@@ -12852,7 +12889,7 @@ export function WarehouseView({
                               void requestFormContextChange(movementFormRef.current,()=>{clearMovement();setSelectedCentralItemId(item.id);});
                             }}
                           >
-                            <b>{item.code} · {item.name}</b>
+                            <b>{<bdi dir="ltr">{item.code}</bdi>} · {item.name}</b>
                             <small>{item.baseUnit}{item.category ? ` · ${item.category}` : ""}</small>
                           </button>
                         )) : <p>کالایی با این عبارت پیدا نشد.</p>}
@@ -12972,7 +13009,7 @@ export function WarehouseView({
       </datalist>
       {(movementError || message) && (
         <div role={movementError ? "alert" : "status"} className={movementError ? "form-error" : "profile-success"}>
-          {movementError || message}
+          {movementError ? readableError(movementError) : message}
         </div>
       )}
       {activeSection === "stock" && reorderAlerts.length > 0 && (
@@ -13104,7 +13141,7 @@ export function WarehouseView({
               {warehouseSuggestions.length ? (
                 warehouseSuggestions.map((suggestion) => (
                   <tr key={suggestion.id}>
-                    <td>{normalizeJalaliDate(suggestion.workDate)}</td>
+                    <td>{displayDigits(normalizeJalaliDate(suggestion.workDate))}</td>
                     <td>
                       <b>{suggestion.itemName}</b>
                     </td>
@@ -13275,7 +13312,7 @@ export function WarehouseView({
             <div>
               <p className="eyebrow">کاردکس تعدادی</p>
               <h3>
-                {cardex.catalogItem.name} · {cardex.catalogItem.code}
+                {cardex.catalogItem.name} · {<bdi dir="ltr">{cardex.catalogItem.code}</bdi>}
               </h3>
               <p>
                 {warehouses.find(
@@ -13348,7 +13385,7 @@ export function WarehouseView({
                   cardex.entries.map((row) => (
                     <tr key={row.id}>
                       <td>
-                        <b>{normalizeJalaliDate(row.movementDate)}</b>
+                        <b>{displayDigits(normalizeJalaliDate(row.movementDate))}</b>
                         <small className="table-subline">
                           {row.referenceNo || "بدون شماره سند"}
                         </small>
@@ -13402,7 +13439,7 @@ export function WarehouseView({
             {formatNumber(historyTotal)} گردش
           </span>
         </div>
-        {historyError && <p className="form-error" role="alert">{historyError} <button type="button" className="secondary" onClick={() => setHistoryRetry(value => value + 1)}>تلاش دوباره</button></p>}
+        {historyError && <p className="form-error" role="alert">{readableError(historyError)} <button type="button" className="secondary" onClick={() => setHistoryRetry(value => value + 1)}>تلاش دوباره</button></p>}
         {historyLoading && <p role="status">در حال دریافت گردش‌های انبار…</p>}
         <div className="responsive-table">
           <table>
@@ -13430,7 +13467,7 @@ export function WarehouseView({
                         {movementLabels[movement.movementType]}
                       </span>
                     </td>
-                    <td>{normalizeJalaliDate(movement.movementDate)}</td>
+                    <td>{displayDigits(normalizeJalaliDate(movement.movementDate))}</td>
                     <td>{movement.warehouseName}</td>
                     <td>
                       <b>{movement.itemName}</b>
@@ -13519,6 +13556,8 @@ export function QcInspectionsView({
   const [releaseId, setReleaseId] = useState("");
   const [templateId, setTemplateId] = useState("");
   const [templateQuery, setTemplateQuery] = useState("");
+  const [templatePage,setTemplatePage] = useState(1);
+  const templateLibrary = useRef<HTMLDivElement>(null);
   const [sourceOperationsOnly, setSourceOperationsOnly] = useState(false);
   const [results, setResults] = useState<
     Record<string, { resultValue: string; status: string; notes: string }>
@@ -13553,7 +13592,7 @@ export function QcInspectionsView({
     setPersonnel(sortPersonnel(data.personnel || []));
     setPermissions(data.permissions || { canInspect: false, canManage: false, canApprove: false, requestScope: "" });
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "دریافت اطلاعات QC انجام نشد.");
+      setLoadError(readableError(error,"دریافت اطلاعات QC انجام نشد."));
     } finally { setLoading(false); }
   }, []);
   useEffect(() => {
@@ -14001,17 +14040,12 @@ export function QcInspectionsView({
       "مشخصه بدون سابقه حذف شد.",
     );
   };
-  const visibleAdminTemplates = templates.filter(
-    (template) =>
-      (!sourceOperationsOnly || template.id.startsWith("QCT-SRC-")) &&
-      (!templateQuery.trim() ||
-      [template.name, template.productPattern, template.modulePattern].some(
-        (value) =>
-          value
-            .toLocaleLowerCase("fa-IR")
-            .includes(templateQuery.trim().toLocaleLowerCase("fa-IR")),
-      )),
-  );
+  const templateTokens=tableSearchText(templateQuery).split(" ").filter(Boolean);
+  const visibleAdminTemplates = templates.filter(template => (!sourceOperationsOnly || template.id.startsWith("QCT-SRC-")) && templateTokens.every(token => tableSearchText([template.id,template.name,template.productPattern,template.modulePattern,statusText(template.stage)].join(" ")).includes(token)));
+  const templatePages=Math.max(1,Math.ceil(visibleAdminTemplates.length / 25));
+  const currentTemplatePage=Math.min(templatePage,templatePages);
+  const pagedTemplates=visibleAdminTemplates.slice((currentTemplatePage-1)*25,currentTemplatePage*25);
+  const changeTemplatePage=(page:number)=>void requestWorkspaceChange(templateLibrary.current,()=>setTemplatePage(page));
   const exportQc = async () => {
     const XLSX = await loadXlsx();
     const rows = inspections.map((inspection) => ({
@@ -14055,11 +14089,8 @@ export function QcInspectionsView({
       <div className="welcome-row compact">
         <div>
           <p className="eyebrow">کنترل محصول‌محور و متصل به Lot</p>
-          <h1>کنترل کیفیت تخصصی</h1>
-          <p className="muted">
-            تأیید یا رد بچ فقط از روی چک‌لیست مرحله و محصول انجام می‌شود؛ پس از
-            قبولی، انبار مقصد اجازه دریافت دارد.
-          </p>
+          <h1>{workspaceMode === "definitions" ? "تعریف قالب‌ها و معیارهای کنترل کیفیت" : "کنترل کیفیت و ترخیص بچ"}</h1>
+          <p className="muted">{workspaceMode === "definitions" ? "نگاشت محصول، مشخصه‌ها و تأیید قالب‌های رسمی؛ تغییر پیش‌نویس به معنی تأیید معیار نیست." : "تأیید یا رد بچ از روی چک‌لیست مرحله و محصول؛ پس از قبولی، انبار مقصد اجازه دریافت دارد."}</p>
         </div>
         <div className="row-actions no-print">
           <a
@@ -14080,7 +14111,7 @@ export function QcInspectionsView({
           </button>
         </div>
       </div>
-      <div className="warehouse-kpis">
+      {!loading && !loadError && workspaceMode !== "definitions" && <div className="warehouse-kpis">
         <article className="panel">
           <span>در انتظار QC</span>
           <strong>{loading ? "…" : formatNumber(releases.length)}</strong>
@@ -14100,9 +14131,13 @@ export function QcInspectionsView({
           </strong>
           <small>نیازمند اقدام اصلاحی یا ضایعات</small>
         </article>
-      </div>
-      {(loading || catalogLoading) && <p role="status">در حال دریافت اطلاعات QC، پرسنل و کاتالوگ…</p>}
-      {(loadError || catalogError) && <div className="form-error" role="alert">{loadError || catalogError}<button type="button" onClick={() => { void load(); void onRetryCatalog?.(); }}>تلاش مجدد</button></div>}
+      </div>}
+      {!loading && !loadError && workspaceMode === "definitions" && <div className="warehouse-kpis">
+        <article className="panel"><span>قالب‌های دریافت‌شده</span><strong>{formatNumber(templates.length)}</strong><small>قالب‌های رسمی و پیش‌نویس</small></article>
+        <article className="panel"><span>آمادهٔ ثبت بازرسی</span><strong>{formatNumber(templates.filter(isOperationalQcTemplate).length)}</strong><small>طبق محدوده و تأیید فعلی</small></article>
+        <article className="panel"><span>نیازمند بررسی قالب</span><strong>{formatNumber(templates.filter(row=>!isOperationalQcTemplate(row)).length)}</strong><small>پیش‌نویس، غیرفعال یا نگاشت ناقص</small></article>
+      </div>}
+      <DataFeedback loading={loading || catalogLoading} error={loadError || catalogError} label="اطلاعات QC، پرسنل و کاتالوگ" onRetry={() => {void load();void onRetryCatalog?.();}}/>
       {workspaceMode === 'release' && permissions.canInspect && !loading && !loadError && releases.length === 0 &&
         <div className="panel empty-state" role="status">در حال حاضر بچی منتظر تعیین تکلیف QC نیست. بازرسی‌های ثبت‌شده را در سوابق همین صفحه ببینید.</div>}
       {workspaceMode !== 'definitions' && permissions.canInspect && !loading && !loadError && !(workspaceMode === 'release' && releases.length === 0) && (
@@ -14278,7 +14313,7 @@ export function QcInspectionsView({
                   <input name="sourceMaterial" />
                 </label>
                 <label>
-                  جست‌وجوی اپراتور در Personnel Master
+                  جست‌وجوی اپراتور در فهرست پرسنل
                   <input
                     type="search"
                     value={sourceOperatorSearch}
@@ -14443,7 +14478,7 @@ export function QcInspectionsView({
                     setSourceOperatorPersonnelId(matches.length === 1 ? matches[0].id : "");
                   }}>
                     <option value="">کنترل مستقل بدون اتصال به رکورد ماژول</option>
-                    {moduleSources.filter(row => row.productId === qcProductId && row.moduleName === qcModule).map(row => <option key={row.id} value={row.id}>{row.id} · {row.workDate} · {row.operatorName} · {formatNumber(row.totalCount)}</option>)}
+                    {moduleSources.filter(row => row.productId === qcProductId && row.moduleName === qcModule).map(row => <option key={row.id} value={row.id}>{row.id} · {displayDigits(row.workDate)} · {row.operatorName} · {formatNumber(row.totalCount)}</option>)}
                   </select>
                   <small>{selectedModuleSource && `اپراتور: ${selectedModuleSource.operatorName} · کل: ${formatNumber(selectedModuleSource.totalCount)} · سالم: ${formatNumber(selectedModuleSource.healthyCount)} · تعمیری: ${formatNumber(selectedModuleSource.repairPendingCount)} · اصلاح‌شده: ${formatNumber(selectedModuleSource.repairedCount)} — `}شناسه رکورد همراه نتیجه QC ذخیره می‌شود؛ این ثبت جایگزین آزادسازی بچ نیست.</small>
                 </label>}
@@ -14706,7 +14741,7 @@ export function QcInspectionsView({
           data-scope="warehouse-transfer"
           className={error ? "form-error" : "profile-success"}
         >
-          {error || message}
+          {error ? readableError(error) : message}
         </div>
       )}
       {permissions.canManage && workspaceMode === 'definitions' && <QcSourceImport scope={permissions.requestScope} onImported={load}/>}
@@ -14818,27 +14853,27 @@ export function QcInspectionsView({
               <button className="secondary" disabled={saving}>{saving ? "در حال ذخیره…" : "افزودن مشخصه"}</button>
             </form>
           </div>
-          <div className="qc-template-library">
+          <div className="qc-template-library" ref={templateLibrary}>
             <div className="qc-source-strip">
               <span>عملیات مستقل از اکسل‌های حین تولید: {formatNumber(templates.filter(row => row.id.startsWith('QCT-SRC-')).length)} قالب محصولی</span>
               <span>تأییدشده: {formatNumber(templates.filter(row => row.id.startsWith('QCT-SRC-') && isOperationalQcTemplate(row)).length)}</span>
-              <button type="button" className="secondary" onClick={() => setSourceOperationsOnly(value => !value)}>{sourceOperationsOnly ? 'نمایش همه قالب‌ها' : 'نمایش عملیات جدید'}</button>
+              <button type="button" className="secondary" onClick={() => void requestWorkspaceChange(templateLibrary.current,()=>{setSourceOperationsOnly(value=>!value);setTemplatePage(1);})}>{sourceOperationsOnly ? 'نمایش همه قالب‌ها' : 'نمایش عملیات جدید'}</button>
             </div>
             <label className="table-search">
               جست‌وجوی قالب
               <input
                 value={templateQuery}
-                onChange={(event) => setTemplateQuery(event.target.value)}
+                onChange={(event) => {const value=event.currentTarget.value;void requestWorkspaceChange(templateLibrary.current,()=>{setTemplateQuery(value);setTemplatePage(1);});}}
                 placeholder="نام محصول، ماژول یا قالب"
               />
             </label>
-            {visibleAdminTemplates.map((template) => (
-              <details key={template.id} className="qc-template-row">
-                <summary>
+            <p className="form-hint">{formatNumber(visibleAdminTemplates.length)} قالب مطابق جست‌وجو · صفحه {formatNumber(currentTemplatePage)} از {formatNumber(templatePages)}</p>
+            {pagedTemplates.map((template) => (
+              <LazyDetails key={template.id} className="qc-template-row" summary={<summary>
                   <span>
                     <b>{template.name}</b>
                     <small>
-                      {template.stage} · {template.productPattern} ·{" "}
+                      {statusText(template.stage)} · {template.productPattern} ·{" "}
                       {formatNumber(template.items.length)} مشخصه
                     </small>
                   </span>
@@ -14847,7 +14882,7 @@ export function QcInspectionsView({
                   >
                     {template.isActive ? "فعال" : "غیرفعال"}
                   </span>
-                </summary>
+                </summary>}>
                 <p className="form-hint">{template.governanceStatus === "Official Controlled Current" ? "قالب رسمی" : "پیش‌نویس / نیازمند تأیید رسمی"} · {template.catalogItemId ? `قطعه: ${template.productPattern}` : `محصول: ${products.find(product => product.id === template.productId)?.name || "نگاشت دقیق تعیین نشده"}`} · {isOperationalQcTemplate(template) && template.items.length ? "آماده استفاده طبق محدوده تعریف‌شده" : "هنوز آماده ثبت عملیاتی نیست"}</p>
                 {!template.isLocked && !template.catalogItemId && <form onSubmit={event => {
                   event.preventDefault();
@@ -14944,8 +14979,10 @@ export function QcInspectionsView({
                     </tbody>
                   </table>
                 </div>
-              </details>
+              </LazyDetails>
             ))}
+            {!visibleAdminTemplates.length && <p role="status">قالبی با این جست‌وجو پیدا نشد.</p>}
+            {templatePages>1 && <nav className="collection-pages" aria-label="صفحه‌های قالب QC"><button type="button" className="secondary" disabled={currentTemplatePage===1} onClick={()=>changeTemplatePage(currentTemplatePage-1)}>قالب‌های قبلی</button><span>صفحه {formatNumber(currentTemplatePage)} از {formatNumber(templatePages)}</span><button type="button" className="secondary" disabled={currentTemplatePage===templatePages} onClick={()=>changeTemplatePage(currentTemplatePage+1)}>قالب‌های بعدی</button></nav>}
           </div>
         </details>
       )}
@@ -14956,11 +14993,11 @@ export function QcInspectionsView({
             <p>نتیجه، بازرس، Lot و جزئیات هر مشخصه نگهداری می‌شود.</p>
           </div>
           <span className="badge blue">
-            {formatNumber(inspections.length)} رکورد
+            {loading ? "در حال دریافت…" : loadError ? "نامشخص" : `${formatNumber(inspections.length)} رکورد`}
           </span>
         </div>
         <div className="responsive-table">
-          <table>
+          <CollectionTable loading={loading} error={loadError} label="سوابق کنترل کیفیت" initialQuery={typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("lot") || ""}>
             <thead>
               <tr>
                 <th>شماره / تاریخ</th>
@@ -14981,7 +15018,7 @@ export function QcInspectionsView({
                     <td>
                       <b>{inspection.inspectionNo}</b>
                       <small className="table-subline">
-                        {normalizeJalaliDate(inspection.inspectedAt)} ·{" "}
+                        {displayDigits(normalizeJalaliDate(inspection.inspectedAt))} ·{" "}
                         {inspection.inspectionTime || "—"}
                       </small>
                     </td>
@@ -15056,7 +15093,7 @@ export function QcInspectionsView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </CollectionTable>
         </div>
       </article>
       {inspections.some((inspection) => inspection.lotNumber) && (
@@ -15091,12 +15128,14 @@ export function QcInspectionsView({
   );
 }
 
-function NonconformitiesView({
+export function NonconformitiesView({
   onChanged,
 }: {
   onChanged: () => Promise<void>;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
+  const [loading,setLoading] = useState(true);
+  const [loadError,setLoadError] = useState("");
   const [ncrs, setNcrs] = useState<Nonconformity[]>([]);
   const [people, setPeople] = useState<NcrPerson[]>([]);
   const [permissions, setPermissions] = useState({
@@ -15110,6 +15149,8 @@ function NonconformitiesView({
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
   const load = useCallback(async () => {
+    setLoading(true);setLoadError("");
+    try {
     const response = await fetch(`/api/nonconformities${new URLSearchParams(window.location.search).get("task")?"?focus="+encodeURIComponent(new URLSearchParams(window.location.search).get("task")!):""}`, { cache: "no-store" });
     const data = (await response.json()) as {
       ncrs?: Nonconformity[];
@@ -15122,8 +15163,7 @@ function NonconformitiesView({
       error?: string;
     };
     if (!response.ok) {
-      setError(data.error || "دریافت عدم انطباق‌ها انجام نشد.");
-      return;
+      throw new Error(data.error || "دریافت عدم انطباق‌ها انجام نشد.");
     }
     setNcrs(data.ncrs || []);
     setPeople(data.people || []);
@@ -15134,6 +15174,8 @@ function NonconformitiesView({
         canCompleteAny: false,
       },
     );
+    } catch(error){setLoadError(readableError(error));}
+    finally {setLoading(false);}
   }, []);
   useEffect(() => {
     void load();
@@ -15156,11 +15198,13 @@ function NonconformitiesView({
   };
   const submitDisposition = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!selected) return;
+    if (!selected || saving) return;
+    const form = new FormData(event.currentTarget);
+    const confirmation = await openDialog({title:"تأیید تعیین تکلیف عدم‌انطباق",description:`پرونده ${selected.ncrNo} · ${dispositionLabels[disposition] || disposition} · ${form.get("reason") || ""}`,tone:["scrap","mill"].includes(disposition)?"danger":"default",confirmLabel:"ثبت تصمیم و ارسال به مسئول بعدی"});
+    if(!confirmation)return;
     setSaving(true);
     setError("");
     setMessage("");
-    const form = new FormData(event.currentTarget);
     try {
       const response = await fetch("/api/nonconformities", {
         method: "POST",
@@ -15305,7 +15349,8 @@ function NonconformitiesView({
           </button>
         </div>
       </div>
-      <div className="warehouse-kpis">
+      <DataFeedback loading={loading} error={loadError} label="عدم‌انطباق‌ها" onRetry={load} />
+      {!loading && !loadError && <div className="warehouse-kpis">
         <article className="panel">
           <span>پرونده باز</span>
           <strong>{formatNumber(openCount)}</strong>
@@ -15329,12 +15374,12 @@ function NonconformitiesView({
           </strong>
           <small>قبول مجدد یا تحویل انبار مقصد</small>
         </article>
-      </div>
+      </div>}
       {permissions.canDisposition && selected && (
         <form className="panel ncr-action-form" onSubmit={submitDisposition}>
           <div className="panel-head">
             <div>
-              <h3>تعیین تکلیف {selected.ncrNo}</h3>
+              <h3>تعیین تکلیف {<bdi dir="ltr">{selected.ncrNo}</bdi>}</h3>
               <p>
                 {selected.productName} · Lot {selected.lotNumber || "—"} ·{" "}
                 {formatNumber(selected.rejectedQty)} {selected.unit}
@@ -15414,10 +15459,10 @@ function NonconformitiesView({
           data-scope="purchase"
           className={error ? "form-error" : "profile-success"}
         >
-          {error || message}
+          {error ? readableError(error) : message}
         </div>
       )}
-      <article className="panel table-panel">
+      {!loading && !loadError && <article className="panel table-panel">
         <div className="panel-head">
           <div>
             <h3>کارپوشه عدم انطباق‌ها</h3>
@@ -15428,7 +15473,7 @@ function NonconformitiesView({
           </span>
         </div>
         <div className="responsive-table">
-          <table>
+          <CollectionTable label="عدم‌انطباق‌ها">
             <thead>
               <tr>
                 <th>پرونده / تاریخ</th>
@@ -15458,9 +15503,9 @@ function NonconformitiesView({
                   return (
                     <tr key={ncr.id} data-workbench-record={ncr.id} tabIndex={-1}>
                       <td>
-                        <b>{ncr.ncrNo}</b>
+                        <b>{<bdi dir="ltr">{ncr.ncrNo}</bdi>}</b>
                         <small className="table-subline">
-                          {normalizeJalaliDate(ncr.createdAt)}
+                          {displayDigits(normalizeJalaliDate(ncr.createdAt))}
                         </small>
                       </td>
                       <td>
@@ -15527,7 +15572,7 @@ function NonconformitiesView({
                             {ncr.history.map((row) => (
                               <li key={row.id}>
                                 <b>
-                                  {normalizeJalaliDate(row.createdAt)} ·{" "}
+                                  {displayDigits(normalizeJalaliDate(row.createdAt))} ·{" "}
                                   {row.createdByName}
                                 </b>
                                 <span>{row.detail}</span>
@@ -15547,9 +15592,9 @@ function NonconformitiesView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </CollectionTable>
         </div>
-      </article>
+      </article>}
       {dialogNode}
     </section>
   );
@@ -15776,7 +15821,7 @@ export function TransfersView({
         </div>
         <span className="revision-chip">چرخه کنترل‌شده</span>
       </div>
-      {error && <div role="alert" className="form-error">{error}</div>}
+      {error && <div role="alert" className="form-error">{readableError(error)}</div>}
       {message && <div role="status" className="profile-success">{message}</div>}
       {([
         ["create","نتیجه ایجاد حواله قبلی",recordWarehouses.length>0],
@@ -15903,7 +15948,7 @@ export function TransfersView({
         </fieldset>
       </form>}
       <article className="panel table-panel quality-release-table">
-        {releaseLoadError && <div className="form-error" role="alert">{releaseLoadError}{onRetryReleases&&<button type="button" onClick={()=>void onRetryReleases()}>تلاش دوباره</button>}</div>}
+        {releaseLoadError && <div className="form-error" role="alert">{readableError(releaseLoadError)}{onRetryReleases&&<button type="button" onClick={()=>void onRetryReleases()}>تلاش دوباره</button>}</div>}
         {releaseLoading && <p role="status">در حال دریافت بچ‌های مجاز…</p>}
         {focusReleaseId && !releaseLoading && !releaseLoadError && !releases.some(row=>row.id===focusReleaseId) && <p className="notice" role="status">بچ مرتبط با اعلان در فهرست مجاز پیدا نشد؛ ممکن است وضعیت یا دسترسی آن تغییر کرده باشد.</p>}
         <label className="audit-route-search">جست‌وجوی بچ‌های خروجی
@@ -15949,7 +15994,7 @@ export function TransfersView({
                       <td>
                         <b>{release.releaseNo}</b>
                         <small className="table-subline">
-                          {normalizeJalaliDate(release.createdAt)}
+                          {displayDigits(normalizeJalaliDate(release.createdAt))}
                         </small>
                       </td>
                       <td>
@@ -16024,7 +16069,7 @@ export function TransfersView({
       </article>
       <article className="panel table-panel transfer-table">
         {focusTransferId && !loading && !loadError && !transfers.some(row => row.id === focusTransferId) && <p className="notice" role="status">حوالهٔ مرتبط با اعلان در فهرست مجاز شما پیدا نشد؛ ممکن است حذف شده یا دسترسی‌اش تغییر کرده باشد.</p>}
-        {loadError && <div className="form-error" role="alert">{loadError}{onRetry && <button type="button" onClick={() => void onRetry()}>تلاش دوباره</button>}</div>}
+        {loadError && <div className="form-error" role="alert">{readableError(loadError)}{onRetry && <button type="button" onClick={() => void onRetry()}>تلاش دوباره</button>}</div>}
         {loading && <p role="status">در حال دریافت همهٔ حواله‌های مجاز…</p>}
         <label className="audit-route-search">جست‌وجو در همهٔ حواله‌های مجاز
           <input type="search" value={transferQuery} onChange={event => {setFocusedOnlyId("");setTransferQuery(event.target.value);}} placeholder="شماره حواله، کالا، Lot، انبار یا ثبت‌کننده" />
@@ -16074,7 +16119,7 @@ export function TransfersView({
                       <td>
                         <b>{transfer.transferNo}</b>
                         <small className="table-subline">
-                          {normalizeJalaliDate(transfer.requestedAt)}
+                          {displayDigits(normalizeJalaliDate(transfer.requestedAt))}
                         </small>
                       </td>
                       <td>
@@ -16458,8 +16503,15 @@ export function PurchaseView({
       lots?: Record<string, string>;
       approvalComment?: string;
     } = { action, id: request.id };
-    if (action === "approve" || action === "reject")
-      payload.approvalComment = reviewComments[request.id]?.trim() || "";
+    if (action === "approve" || action === "reject") {
+      const decision = await openDialog({title: action === "reject" ? "رد درخواست خرید" : "تأیید درخواست خرید",
+        description: `درخواست ${request.requestNo} · ${request.subject}`,tone: action === "reject" ? "danger" : "default",
+        confirmLabel: action === "reject" ? "ثبت رد درخواست" : "تأیید و ارسال به خرید",
+        fields: [{name:"reason",label:action === "reject" ? "علت رد درخواست" : "توضیح تأیید (اختیاری)",type:"textarea",required:action === "reject"}]
+      });
+      if(!decision)return;
+      payload.approvalComment=decision.reason?.trim() || reviewComments[request.id]?.trim() || "";
+    }
     if (action === "mark-received") {
       let receivedItems: PurchaseItem[] = [];
       try {
@@ -16725,7 +16777,7 @@ export function PurchaseView({
           </span>
         </div>
         <div className="responsive-table">
-          <table>
+          <CollectionTable label="سوابق خرید">
             <thead>
               <tr>
                 <th>شماره</th>
@@ -16740,9 +16792,9 @@ export function PurchaseView({
                 visibleArchivedRequests.map((request) => (
                   <tr key={request.id}>
                     <td>
-                      <b>{request.requestNo}</b>
+                      <b>{<bdi dir="ltr">{request.requestNo}</bdi>}</b>
                       <small className="table-subline">
-                        {normalizeJalaliDate(request.createdAt)}
+                        {displayDigits(normalizeJalaliDate(request.createdAt))}
                       </small>
                     </td>
                     <td>{request.subject}</td>
@@ -16771,7 +16823,7 @@ export function PurchaseView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </CollectionTable>
         </div>
       </article>
       <article className="panel table-panel purchase-history">
@@ -16788,7 +16840,7 @@ export function PurchaseView({
           </span>
         </div>
         <div className="responsive-table">
-          <table>
+          <CollectionTable label="سوابق خرید">
             <thead>
               <tr>
                 <th>زمان</th>
@@ -16812,7 +16864,7 @@ export function PurchaseView({
                     );
                     return (
                       <tr key={entry.id}>
-                        <td>{formatJalaliDateTime(entry.createdAt)}</td>
+                        <td>{displayDigits(formatJalaliDateTime(entry.createdAt))}</td>
                         <td>
                           {request ? (
                             <button
@@ -16820,10 +16872,10 @@ export function PurchaseView({
                               className="text-button"
                               onClick={() => setDetailRequest(request)}
                             >
-                              {entry.requestNo}
+                              {<bdi dir="ltr">{entry.requestNo}</bdi>}
                             </button>
                           ) : (
-                            <b>{entry.requestNo}</b>
+                            <b>{<bdi dir="ltr">{entry.requestNo}</bdi>}</b>
                           )}
                         </td>
                         <td>{readableHistory(entry)}</td>
@@ -16840,7 +16892,7 @@ export function PurchaseView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </CollectionTable>
         </div>
       </article>
     </>
@@ -16849,10 +16901,10 @@ export function PurchaseView({
     const setField=(field:keyof PurchaseItem,value:string)=>update(all=>all.map((item,i)=>i===index?{...item,[field]:value}:item));
     return <fieldset className="purchase-line-editor" data-review-target={`purchase-line-${index}`} tabIndex={-1} disabled={saving||uploading>0} key={index}>
       <legend>قلم {(index+1).toLocaleString('fa-IR')}</legend>
-      <label>نام کالا<input className="purchase-item-name" value={row.itemName} onChange={event=>setField('itemName',event.currentTarget.value)} placeholder="نام کالا" required/></label>
-      <label>مقدار<input value={row.quantity} onChange={event=>setField('quantity',event.currentTarget.value)} type="text" inputMode="decimal" dir="ltr" aria-label={`مقدار قلم ${index+1}`} placeholder="مثلاً ۱۰۰ یا ۰٫۵" required/></label>
-      <label>واحد<select value={row.unit} onChange={event=>setField('unit',event.currentTarget.value)} required>{[...new Set([...(purchaseUnits.length?purchaseUnits:["عدد"]),row.unit].filter(Boolean))].map(unit=><option key={unit}>{unit}</option>)}</select></label>
-      <label>انبار مقصد<select value={row.warehouseId} onChange={event=>setField('warehouseId',event.currentTarget.value)} required><option value="">انتخاب انبار مقصد</option>{warehouses.filter(warehouse=>warehouse.isActive).map(warehouse=><option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></label>
+      <label><span>نام کالا <span className="field-required" aria-hidden="true">*</span></span><input className="purchase-item-name" value={row.itemName} onChange={event=>setField('itemName',event.currentTarget.value)} placeholder="نام کالا" required/></label>
+      <label><span>مقدار <span className="field-required" aria-hidden="true">*</span></span><input value={row.quantity} onChange={event=>setField('quantity',event.currentTarget.value)} type="text" inputMode="decimal" dir="ltr" aria-label={`مقدار قلم ${index+1}`} placeholder="مثلاً ۱۰۰ یا ۰٫۵" required/></label>
+      <label><span>واحد <span className="field-required" aria-hidden="true">*</span></span><select value={row.unit} onChange={event=>setField('unit',event.currentTarget.value)} required>{[...new Set([...(purchaseUnits.length?purchaseUnits:["عدد"]),row.unit].filter(Boolean))].map(unit=><option key={unit}>{unit}</option>)}</select></label>
+      <label><span>انبار مقصد <span className="field-required" aria-hidden="true">*</span></span><select value={row.warehouseId} onChange={event=>setField('warehouseId',event.currentTarget.value)} required><option value="">انتخاب انبار مقصد</option>{warehouses.filter(warehouse=>warehouse.isActive).map(warehouse=><option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></label>
       <label>تأمین‌کننده <small>(اختیاری)</small><input value={row.supplierName} onChange={event=>setField('supplierName',event.currentTarget.value)} placeholder="نام تأمین‌کننده"/></label>
       <label className="purchase-file-field">{uploading?"در حال بارگذاری…":row.attachmentData||row.attachmentUrl?"تغییر پیوست":"بارگذاری پیوست"}<input type="file" disabled={saving||uploading>0} onChange={event=>void uploadLineAttachment(event.currentTarget.files?.[0],index,update)}/></label>
       {(row.attachmentData||row.attachmentUrl||row.attachmentName)&&<div className="purchase-line-attachment"><PurchaseAttachment data={row.attachmentData} url={row.attachmentUrl} name={row.attachmentName}/><button type="button" className="secondary small-action" onClick={event=>{update(all=>all.map((item,i)=>i===index?{...item,attachmentData:'',attachmentName:'',attachmentType:'',attachmentUrl:''}:item));event.currentTarget.form?.dispatchEvent(new Event('bpa:form-unsaved',{bubbles:true}));}}>برداشتن پیوست این قلم</button></div>}
@@ -16980,7 +17032,7 @@ export function PurchaseView({
         >
           <div className="panel-head">
             <div>
-              <h3>ویرایش درخواست {editingRequest.requestNo}</h3>
+              <h3>ویرایش درخواست {<bdi dir="ltr">{editingRequest.requestNo}</bdi>}</h3>
               <p>ویرایش ردیف‌ها با سابقه ثبت می‌شود.</p>
             </div>
           </div>
@@ -17033,11 +17085,11 @@ export function PurchaseView({
         </form>
       )}
       {detailRequest && (
-        <article className="panel purchase-detail">
+        <DetailDrawer title={`درخواست خرید ${detailRequest.requestNo}`} busy={saving || uploading > 0} onClose={() => setDetailRequest(null)}><article className="panel purchase-detail">
           <div className="panel-head">
             <div>
-              <h3>جزئیات {detailRequest.requestNo}</h3>
-              <p>ثبت: {formatJalaliDateTime(detailRequest.createdAt)}</p>
+              <h3>جزئیات {<bdi dir="ltr">{detailRequest.requestNo}</bdi>}</h3>
+              <p>ثبت: {displayDigits(formatJalaliDateTime(detailRequest.createdAt))}</p>
             </div>
             <div className="row-actions no-print">
               <button type="button" className="primary" onClick={() => window.print()}>
@@ -17048,6 +17100,37 @@ export function PurchaseView({
               </button>
             </div>
           </div>
+          <div className="purchase-decision-actions no-print" aria-label="تصمیم دربارهٔ این درخواست">
+                      {(canApprovePurchase || canEditPurchase) && detailRequest.status === "pending" && (
+                        <>
+                          {canEditPurchase && <button
+                            type="button"
+                            className="secondary small-action" disabled={saving||uploading>0}
+                            onClick={() => {setDetailRequest(null);startEdit(detailRequest);}}
+                          >
+                            ویرایش
+                          </button>}
+                          {canApprovePurchase && <button
+                            type="button"
+                            className="row-edit"
+                            disabled={saving || uploading > 0}
+                            onClick={() =>
+                              void changeStatus(detailRequest, "approve")
+                            }
+                          >
+                            تأیید
+                          </button>}
+                          {canApprovePurchase && <button
+                            type="button"
+                            className="row-delete" disabled={saving || uploading > 0}
+                            onClick={() => void changeStatus(detailRequest, "reject")}
+                          >
+                            رد
+                          </button>}
+                        </>
+                      )}
+          </div>
+          <OperationFeedback error={error} message={message}/>
           <PurchaseProgress status={detailRequest.status}/>
           <div className="report-kpis">
             <article><span>درخواست‌کننده</span><strong>{detailRequest.requestedByName}</strong></article>
@@ -17103,7 +17186,7 @@ export function PurchaseView({
             </table>
           </div>
           <div className="purchase-print-table" aria-hidden="true">
-            <table>
+            <CollectionTable label="درخواست‌های خرید">
               <colgroup>
                 <col className="purchase-print-item-column" />
                 <col className="purchase-print-quantity-column" />
@@ -17146,7 +17229,7 @@ export function PurchaseView({
                   );
                 })}
               </tbody>
-            </table>
+            </CollectionTable>
           </div>
           <div className="purchase-history-list">
             <h4>تاریخچه کامل درخواست</h4>
@@ -17156,11 +17239,11 @@ export function PurchaseView({
                 <div key={entry.id}>
                   <b>{entry.createdByName}</b>
                   <span>{readableHistory(entry)}</span>
-                  <time>{formatJalaliDateTime(entry.createdAt)}</time>
+                  <time>{displayDigits(formatJalaliDateTime(entry.createdAt))}</time>
                 </div>
               ))}
           </div>
-        </article>
+        </article>{dialogNode}</DetailDrawer>
       )}
       <DataFeedback loading={loading} error={loadError} label="درخواست‌های خرید" onRetry={onRetry} />
       {!loading && !loadError && (section === "requests" || section === "history") && (
@@ -17187,7 +17270,7 @@ export function PurchaseView({
           </div>
         </div>
         <div className="responsive-table">
-          <table>
+          <CollectionTable label="درخواست‌های خرید">
             <thead>
               <tr>
                 <th>شماره</th>
@@ -17201,9 +17284,9 @@ export function PurchaseView({
               {visibleRequests.map((request) => (
                 <tr key={request.id}>
                   <td>
-                    {request.requestNo}
+                    {<bdi dir="ltr">{request.requestNo}</bdi>}
                     <small className="table-subline">
-                      {normalizeJalaliDate(request.createdAt)}
+                      {displayDigits(normalizeJalaliDate(request.createdAt))}
                     </small>
                   </td>
                   <td>
@@ -17226,34 +17309,6 @@ export function PurchaseView({
                       >
                         جزئیات
                       </button>
-                      {(canApprovePurchase || canEditPurchase) && request.status === "pending" && (
-                        <>
-                          {canEditPurchase && <button
-                            type="button"
-                            className="secondary small-action" disabled={saving||uploading>0}
-                            onClick={() => startEdit(request)}
-                          >
-                            ویرایش
-                          </button>}
-                          {canApprovePurchase && <button
-                            type="button"
-                            className="row-edit"
-                            disabled={saving || uploading > 0}
-                            onClick={() =>
-                              void changeStatus(request, "approve")
-                            }
-                          >
-                            تأیید
-                          </button>}
-                          {canApprovePurchase && <button
-                            type="button"
-                            className="row-delete" disabled={saving || uploading > 0}
-                            onClick={() => void changeStatus(request, "reject")}
-                          >
-                            رد
-                          </button>}
-                        </>
-                      )}
                       {isBuyer && canRecordPurchase && (request.status === "approved" || request.status === "purchasing") && (
                         <button
                           type="button"
@@ -17285,7 +17340,7 @@ export function PurchaseView({
               ))}
               {!visibleRequests.length && <tr><td colSpan={5} className="empty-cell">{requests.length ? "درخواستی با این فیلتر پیدا نشد." : "درخواست فعالی وجود ندارد."}</td></tr>}
             </tbody>
-          </table>
+          </CollectionTable>
         </div>
       </article>
       }
@@ -17294,7 +17349,7 @@ export function PurchaseView({
         title={{create:'نتیجه ثبت قبلی خرید','edit-request':'نتیجه ویرایش قبلی خرید',approve:'نتیجه تأیید قبلی خرید',reject:'نتیجه رد قبلی خرید','start-purchase':'نتیجه شروع خرید','mark-purchased':'نتیجه ثبت انجام خرید','mark-received':'نتیجه تحویل قبلی خرید'}[action]}
         canCancel={userCan(currentUser,'purchase',['approve','reject'].includes(action)?'approve':action==='edit-request'?'edit':'record')}
         onResolved={async(result)=>{setError('');if(result.status==='committed'){if(action==='create'){markFormSaved(createFormRef.current);setShowForm(false);setRows([{...emptyItem}]);}if(action==='edit-request'){markFormSaved(editFormRef.current);setEditingRequest(null);}setMessage('رسید عملیات خرید تأیید شد؛ دوباره ثبت نکنید.');const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>previous+' '+warning);}}}/>)}
-      {dialogNode}
+      {!detailRequest && dialogNode}
     </section>
   );
 }
@@ -17622,7 +17677,7 @@ function UserAdminView({
           <small>{formatNumber(users.length)} کاربر</small>
         </button>
       </div>
-      {error && <div className="form-error">{error}</div>}
+      {error && <div className="form-error">{readableError(error)}</div>}
       {message && (
         <div className="notice">
           <div className="pulse" />
@@ -17672,7 +17727,7 @@ function UserAdminView({
             </div>
           </div>
           {rolesLoading && <p role="status">در حال دریافت فهرست نقش‌ها…</p>}
-          {rolesLoadError && <p className="form-error" role="alert">{rolesLoadError}</p>}
+          {rolesLoadError && <p className="form-error" role="alert">{readableError(rolesLoadError)}</p>}
           <button type="button" className="secondary" disabled={saving || rolesLoading} onClick={() => void refreshRoleAccess()}>تازه‌سازی فهرست نقش‌ها</button>
           <div className="permission-legend">
             <span>منو / زیرمنو</span>
@@ -18236,7 +18291,7 @@ function ProfileView({
               />
             </label>
           </div>
-          {error && <div className="form-error">{error}</div>}
+          {error && <div className="form-error">{readableError(error)}</div>}
           {message && <div className="profile-success">{message}</div>}
           <div className="form-actions">
             <button className="primary" type="submit" disabled={saving}>
@@ -18612,13 +18667,13 @@ function InjectionWeeklyView({
         active={injectionTab}
         onChange={(id) => onTabChange(id as InjectionTab)}
       />
-      {loadError && <div className="form-error" role="alert">{loadError}<button type="button" onClick={() => void onChanged()}>تلاش دوباره</button></div>}
+      {loadError && <div className="form-error" role="alert">{readableError(loadError)}<button type="button" onClick={() => void onChanged()}>تلاش دوباره</button></div>}
       {loading && <p role="status">در حال دریافت همهٔ برنامه‌های تزریق…</p>}
       {injectionTab === "report" && recordsLoading && <p role="status">در حال دریافت سوابق فرم‌های تزریق…</p>}
-      {injectionTab === "report" && recordsError && <div className="form-error" role="alert">{recordsError}</div>}
+      {injectionTab === "report" && recordsError && <div className="form-error" role="alert">{readableError(recordsError)}</div>}
       {injectionTab === "report" && !canViewRecords && <div className="notice" role="status">برای دیدن آمار فرم‌های روزانهٔ تزریق، مجوز مشاهدهٔ فرم‌های روزانه لازم است.</div>}
       {canAnnounce && injectionTab === "schedule" && (
-        <form
+        <details className="injection-create panel" open={Boolean(editing)}><summary>{editing ? "ویرایش برنامهٔ تزریق" : "＋ برنامهٔ جدید تزریق"}</summary><form
           key={editing?.id || "new-injection-plan"}
           className="panel production-plan-form injection-plan-form"
           onSubmit={submit}
@@ -18817,18 +18872,18 @@ function InjectionWeeklyView({
               />
             </label>
           )}
-          {error && <div className="form-error">{error}</div>}
+          {error && <div className="form-error">{readableError(error)}</div>}
           <div className="form-actions">
             <button className="primary" disabled={saving || !moldCode}>
               {saving
                 ? "در حال ذخیره…"
                 : editing
                   ? "ذخیره ویرایش با سابقه"
-                  : "ثبت و ارسال برای تأیید یزدان"}
+                  : "ثبت و ارسال برای تأیید سرپرست تولید (یزدان)"}
             </button>
             {!editing && <label><input type="checkbox" name="saveDraft"/>ذخیره به صورت پیش‌نویس</label>}
           </div>
-        </form>
+        </form></details>
       )}
       {injectionTab === "report" && (
         <>
@@ -18882,7 +18937,7 @@ function InjectionWeeklyView({
                       const detail = injectionDetail(record);
                       return (
                         <tr key={record.id}>
-                          <td>{normalizeJalaliDate(record.workDate)}</td>
+                          <td>{displayDigits(normalizeJalaliDate(record.workDate))}</td>
                           <td>
                             <b>{record.machineCode || "—"}</b>
                           </td>
@@ -18959,7 +19014,7 @@ function InjectionWeeklyView({
       )}
       {injectionTab !== "report" && (
         <article className="panel table-panel">
-          {error && <p role="alert" className="form-error">{error}</p>}
+          {error && <p role="alert" className="form-error">{readableError(error)}</p>}
           <label className="audit-route-search">جست‌وجو در همهٔ برنامه‌های {injectionTab === "archive" ? "آرشیوی" : "جاری"}
             <input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="قطعه، قالب، دستگاه، هفته یا ثبت‌کننده" />
           </label>
@@ -19424,7 +19479,7 @@ function PpcView({
                     <div>
                       <b>{order.productName}</b>
                       <small>
-                        {order.workDate} · {formatNumber(order.targetCount)} عدد
+                        {displayDigits(order.workDate)} · {formatNumber(order.targetCount)} عدد
                         · BOM {order.bomRevisionNo}
                       </small>
                     </div>
@@ -19613,9 +19668,13 @@ function PpcView({
 
 function ProgressView({
   plans,
+  loading = false,
+  loadError = "",
   records,
 }: {
   plans: ProductionPlanRecord[];
+  loading?: boolean;
+  loadError?: string;
   records: WorkflowRecord[];
 }) {
   const today = toJalaliString(new Date());
@@ -19671,10 +19730,11 @@ function ProgressView({
           </p>
         </div>
         <span className="revision-chip">
-          تا امروز: {normalizeJalaliDate(today)}
+          تا امروز: {displayDigits(normalizeJalaliDate(today))}
         </span>
       </div>
-      <div className="warehouse-kpis">
+      <DataFeedback loading={loading} error={loadError} label="اطلاعات گزارش تولید"/>
+      {!loading && !loadError && <div className="warehouse-kpis">
         <article className="panel">
           <span>هدف برنامه‌ها</span>
           <strong>{formatNumber(totalTarget)}</strong>
@@ -19696,7 +19756,7 @@ function ProgressView({
           </strong>
           <small>براساس ثبت‌های روزانه سرپرست تولید</small>
         </article>
-      </div>
+      </div>}
       <article className="panel table-panel">
         <div className="panel-head">
           <div>
@@ -19707,7 +19767,7 @@ function ProgressView({
           </div>
         </div>
         <div className="responsive-table">
-          <table>
+          <CollectionTable label="پیشرفت تولید" loading={loading} error={loadError}>
             <thead>
               <tr>
                 <th>برنامه / محصول</th>
@@ -19734,7 +19794,7 @@ function ProgressView({
                       <td>
                         <b>{plan.productName}</b>
                         <small className="table-subline">
-                          {plan.planCode} · {plan.planMonth}
+                          {plan.planCode} · {displayDigits(plan.planMonth)}
                         </small>
                       </td>
                       <td>{formatNumber(plan.targetCount)}</td>
@@ -19762,7 +19822,7 @@ function ProgressView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </CollectionTable>
         </div>
       </article>
     </section>
@@ -19912,7 +19972,7 @@ function ProductionDossierView({
       label: "BOM",
       done: Boolean(revision),
       detail: revision
-        ? `${revision.bomName || "BOM"} · نسخه {revision.revisionNo} · نسخه ${revision.revisionNo}`
+        ? `${revision.bomName || "BOM"} · نسخه ${formatNumber(revision.revisionNo)}`
         : "BOM متصل نیست",
       target: "bom" as View,
       action: "مشاهده BOM",
@@ -20018,7 +20078,7 @@ function ProductionDossierView({
           <p className="eyebrow">یک شناسه از برنامه تا پایان گردش کارخانه</p>
           <h1>
             {showArchive ? "آرشیو پرونده تولید" : "پرونده تولید"}{" "}
-            {order.orderCode}
+            {<bdi dir="ltr">{order.orderCode}</bdi>}
           </h1>
           <p className="muted">
             تمام ثبت‌های مرتبط با این دستور بدون ورود دوباره اطلاعات در یک نمای
@@ -20067,9 +20127,9 @@ function ProductionDossierView({
               onClick={() => setSelectedOrderId(item.id)}
             >
               <b>{item.productName}</b>
-              <span>{item.orderCode}</span>
+              <span>{<bdi dir="ltr">{item.orderCode}</bdi>}</span>
               <small>
-                {item.workDate} · {item.responsibleName}
+                {displayDigits(item.workDate)} · {item.responsibleName}
               </small>
             </button>
           ))}
@@ -20113,7 +20173,7 @@ function ProductionDossierView({
             <div>
               <span>مسئول تولید</span>
               <b>{order.responsibleName || "—"}</b>
-              <small>{order.workDate}</small>
+              <small>{order.workDate > toJalaliString(new Date()) ? "برنامه‌ریزی‌شده: " : "تاریخ برنامه: "}{displayDigits(order.workDate)}</small>
             </div>
             <div>
               <span>وضعیت دستور</span>
@@ -20144,7 +20204,7 @@ function ProductionDossierView({
                   key={stage.label}
                   onClick={() => onNavigate(stage.target)}
                 >
-                  <i>{stage.done ? "✓" : index + 1}</i>
+                  <i>{stage.done ? "✓" : formatNumber(index + 1)}</i>
                   <b>{stage.label}</b>
                   <small>{stage.detail}</small>
                   <span className="row-edit">{stage.action} ←</span>
@@ -20176,7 +20236,7 @@ function ProductionDossierView({
                   {latestEvents.length ? (
                     latestEvents.slice(0, 40).map((event, index) => (
                       <tr key={`${event.date}-${index}`}>
-                        <td>{normalizeJalaliDate(event.date)}</td>
+                        <td>{displayDigits(normalizeJalaliDate(event.date))}</td>
                         <td>
                           <b>{event.title}</b>
                         </td>
@@ -20338,7 +20398,7 @@ function PerformanceReviewView({
             </p>
           </div>
         </div>
-        {error && <div className="form-error">{error}</div>}
+        {error && <div className="form-error">{readableError(error)}</div>}
         <div className="responsive-table">
           <table>
             <thead>
@@ -20359,7 +20419,7 @@ function PerformanceReviewView({
                   const evaluation = resultFor(record);
                   return (
                     <tr key={record.id} data-workbench-record={record.id} tabIndex={-1}>
-                      <td>{record.workDate}</td>
+                      <td>{displayDigits(record.workDate)}</td>
                       <td>
                         <b>{record.operatorName}</b>
                         <small className="table-subline">
@@ -20518,7 +20578,10 @@ export function LotTraceabilityView() {
   const [trace, setTrace] = useState<LotTrace | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [chronological,setChronological] = useState(true);
+  const requestGeneration = useRef(0);
   const load = useCallback(async (lot = "") => {
+    const generation = ++requestGeneration.current;
     setLoading(true);
     setError("");
     setTrace(null);
@@ -20532,28 +20595,34 @@ export function LotTraceabilityView() {
         trace?: LotTrace | null;
         error?: string;
       };
+      if(generation !== requestGeneration.current)return;
       if (!response.ok) throw new Error(data.error || "گزارش Lot دریافت نشد.");
       setRecentLots(data.recentLots ?? []);
       setTrace(data.trace ?? null);
     } catch (loadError) {
-      setError(
-        loadError instanceof Error
-          ? loadError.message
-          : "گزارش Lot دریافت نشد.",
-      );
+      if(generation === requestGeneration.current)setError(readableError(loadError,"گزارش Lot دریافت نشد."));
     } finally {
-      setLoading(false);
+      if(generation === requestGeneration.current)setLoading(false);
     }
   }, []);
   useEffect(() => {
     const lot = new URLSearchParams(window.location.search).get("lot") || "";
-    if (lot) setQuery(lot);
     void load(lot);
   }, [load]);
   const search = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (query.trim()) await load(query.trim());
+    if (!query.trim()){setError("شماره Lot را وارد کنید.");return;}
+    await load(query.trim());
   };
+  const events = useMemo(() => {
+    if(!trace)return [];
+    if(!chronological)return trace.events;
+    return trace.events.map((event,index)=>{
+      const formatted=tableSearchText(formatJalaliDateTime(event.date));
+      const key=`${formatted.match(/\d{4}\/\d{2}\/\d{2}/)?.[0] || "9999/99/99"} ${formatted.match(/\d{2}:\d{2}(?::\d{2})?/)?.[0] || "00:00:00"}`;
+      return {event,index,key};
+    }).sort((a,b)=>a.key.localeCompare(b.key)||a.index-b.index).map(row=>row.event);
+  },[trace,chronological]);
   const exportExcel = async () => {
     if (!trace) return;
     const XLSX = await loadXlsx();
@@ -20561,11 +20630,11 @@ export function LotTraceabilityView() {
     XLSX.utils.book_append_sheet(
       workbook,
       XLSX.utils.json_to_sheet(
-        trace.events.map((event) => ({
+        events.map((event) => ({
           مرحله: event.stage,
           تاریخ: event.date,
           شرح: event.title,
-          جزئیات: event.detail,
+          جزئیات: traceText(event.detail),
           کاربر: event.user,
           تعداد: event.quantity,
           واحد: event.unit,
@@ -20633,17 +20702,18 @@ export function LotTraceabilityView() {
           </p>
           <p className="form-hint">این صفحه برای جست‌وجوی سوابق Lot است. برای ثبت دستی شناسنامهٔ ردیابی، <a href="/?view=qc-inspections&qc=trace_form">فرم شناسایی ردیابی محصول</a> را باز کنید.</p>
         </div>
-        {trace && trace.events.length === 0 && <p className="form-hint">برای این LOT رویداد مرتبط ثبت نشده است؛ این نتیجه به‌معنای تأیید کامل‌بودن مسیر تولید نیست.</p>}
+
         {trace && trace.events.length > 0 && (
           <button type="button" className="secondary" onClick={exportExcel}>
             خروجی Excel
           </button>
         )}
       </div>
-      <form className="panel report-product-filter" onSubmit={search}>
+      <form data-no-unsaved-guard="true" className="panel report-product-filter lot-search-form" noValidate onSubmit={search}>
         <label>
           شماره Lot
           <input
+            dir="ltr" aria-label="شماره Lot"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             list="recent-lots"
@@ -20659,15 +20729,14 @@ export function LotTraceabilityView() {
         <button className="primary" disabled={loading}>
           {loading ? "در حال ردیابی…" : "جستجوی Lot"}
         </button>
-        <small>
-          آخرین Lotها:{" "}
-          {recentLots
-            .slice(0, 6)
-            .map((row) => row.lot)
-            .join("، ") || (loading ? "در حال دریافت…" : error ? "دریافت فهرست Lot ناموفق بود." : "هنوز Lot ثبت نشده است.")}
-        </small>
+        <div className="lot-recent" aria-label="Lotهای اخیر">
+          <b>Lotهای اخیر</b>
+          {recentLots.slice(0,6).map(row => <button key={row.lot} type="button" className="secondary" dir="ltr" onClick={() => {setQuery(row.lot);void load(row.lot);}}>{row.lot}</button>)}
+          {!recentLots.length && !loading && !error && <span>هنوز Lot ثبت نشده است.</span>}
+        </div>
+        <DataFeedback loading={loading} error={error} label="مسیر Lot" onRetry={() => load(query.trim())} />
+        {!loading && !error && trace && trace.events.length === 0 && <p className="lot-empty" role="status">برای Lot «{trace.requestedLot}» رویدادی پیدا نشد. این نتیجه به معنی کامل‌بودن مسیر تولید نیست.</p>}
       </form>
-      {error && <div className="form-error">{error}</div>}
       {trace && trace.events.length > 0 && (
         <>
           {Boolean(trace.evidenceGaps?.length) && <article className="panel" aria-label="کاستی‌های اسناد ردیابی">
@@ -20704,55 +20773,25 @@ export function LotTraceabilityView() {
             <div className="panel-head">
               <div>
                 <h3>مسیر گردش Lot</h3>
-                <p>رویدادها بر اساس مرحله واقعی کارخانه مرتب شده‌اند.</p>
+                <p>{chronological ? "رویدادها بر اساس تاریخ سند مرتب‌اند؛ ساعت فقط در اسناد دارای ساعت وجود دارد." : "رویدادها بر اساس مراحل کارخانه مرتب شده‌اند."}</p>
               </div>
               <span className="badge blue">
                 {formatNumber(trace.events.length)} رویداد
               </span>
             </div>
-            <div className="responsive-table">
-              <table>
-                <thead>
-                  <tr>
-                    <th>مرحله</th>
-                    <th>تاریخ</th>
-                    <th>سند / شرح</th>
-                    <th>تعداد</th>
-                    <th>Lot</th>
-                    <th>کاربر</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {trace.events.length ? (
-                    trace.events.map((event) => (
-                      <tr key={event.id}>
-                        <td>
-                          <span className="status active">{event.stage}</span>
-                        </td>
-                        <td>{normalizeJalaliDate(event.date)}</td>
-                        <td>
-                          <b>{event.title}</b>
-                          <small className="table-subline">
-                            {event.detail}
-                          </small>
-                        </td>
-                        <td>
-                          {formatNumber(event.quantity)} {event.unit}
-                        </td>
-                        <td>{event.lot || "—"}</td>
-                        <td>{event.user || "—"}</td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan={6} className="empty-cell">
-                        برای این Lot رویداد متصلی پیدا نشد.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+            <label className="inline-check no-print"><input type="checkbox" checked={chronological} onChange={event=>setChronological(event.target.checked)}/>مرتب‌سازی بر اساس تاریخ (به‌جای مراحل کارخانه)</label>
+            <ol className="lot-timeline" aria-label="رویدادهای گردش Lot">
+              {events.map((event,index)=><li key={event.id}>
+                <span className="lot-event-index">{formatNumber(index+1)}</span>
+                <div><span className="status active">{statusText(event.stage)}</span><time>{displayDigits(normalizeJalaliDate(event.date))}</time>
+                <h4>{traceText(event.title)}</h4><p>{traceText(event.detail)}</p>
+                <p className="muted">{formatNumber(event.quantity)} {event.unit} · Lot: <b dir="ltr">{event.lot||"—"}</b> · {event.user||"نامشخص"}</p>
+                {event.id.startsWith("qc-")&&<a className="text-button" href={`/?view=transfer&release=${encodeURIComponent(event.id.slice(3))}`}>بازکردن بچ مرتبط ←</a>}
+                {event.id.startsWith("order-")&&<a className="text-button" href={`/?view=production-orders&task=${encodeURIComponent(event.id.slice(6))}`}>بازکردن برنامهٔ اجرایی مرتبط ←</a>}
+                {event.id.startsWith("inspection-")&&<a className="text-button" href={`/?view=qc-inspections&qc=release&lot=${encodeURIComponent(event.lot)}`}>سوابق QC این Lot ←</a>}
+                </div>
+              </li>)}
+            </ol>
           </article>
           <article className="panel table-panel">
             <div className="panel-head">
@@ -21508,7 +21547,7 @@ export function InventoryCountsView({
                     .filter((row) => row.countId === selected.id)
                     .map((row) => (
                       <tr key={row.id}>
-                        <td>{normalizeJalaliDate(row.createdAt)}</td>
+                        <td>{displayDigits(normalizeJalaliDate(row.createdAt))}</td>
                         <td>{row.action}</td>
                         <td>{row.createdByName}</td>
                         <td>{row.detail}</td>
@@ -21522,7 +21561,7 @@ export function InventoryCountsView({
       )}
       {(error || message) && (
         <div className={error ? "form-error" : "profile-success"}>
-          {error || message}
+          {error ? readableError(error) : message}
         </div>
       )}
       {['create','save','submit','refresh','approve','return'].map(action=><OperationRecovery key={action} endpoint="/api/inventory-counts" userId={currentUser.id} action={action}
@@ -21682,7 +21721,7 @@ function ConsumptionVarianceView() {
             {orders.map((order) => (
               <option key={order.id} value={order.id}>
                 {order.orderCode} · {order.productName} · BOM{" "}
-                {order.bomRevisionNo} · {order.workDate}
+                {order.bomRevisionNo} · {displayDigits(order.workDate)}
               </option>
             ))}
           </select>
@@ -21725,14 +21764,14 @@ function ConsumptionVarianceView() {
       {loading && (
         <div className="panel">در حال محاسبه مصرف استاندارد و واقعی…</div>
       )}
-      {error && <div className="form-error">{error}</div>}
+      {error && <div className="form-error">{readableError(error)}</div>}
       {report && (
         <>
           <article className="panel variance-order">
             <div>
               <span>دستور / محصول</span>
               <b>
-                {report.order.orderCode} · {report.order.productName}
+                {<bdi dir="ltr">{report.order.orderCode}</bdi>} · {report.order.productName}
               </b>
               <small>
                 {report.order.planMonth || "—"} · مسئول:{" "}
@@ -22350,7 +22389,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
                 <h3>ماه بسته است</h3>
                 <p>
                   {currentClosing.closedByName} ·{" "}
-                  {normalizeJalaliDate(currentClosing.closedAt)}
+                  {displayDigits(normalizeJalaliDate(currentClosing.closedAt))}
                   {currentClosing.varianceNotes
                     ? ` · ${currentClosing.varianceNotes}`
                     : ""}
@@ -22415,7 +22454,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
       )}
       {(error || message) && (
         <div className={error ? "form-error" : "profile-success"}>
-          {error || message}
+          {error ? readableError(error) : message}
         </div>
       )}
       {currentClosing && (
@@ -22441,7 +22480,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
                   .filter((row) => row.closingId === currentClosing.id)
                   .map((row) => (
                     <tr key={row.id}>
-                      <td>{normalizeJalaliDate(row.createdAt)}</td>
+                      <td>{displayDigits(normalizeJalaliDate(row.createdAt))}</td>
                       <td>
                         {row.action === "closed" ? "بستن ماه" : "بازگشایی"}
                       </td>
@@ -22781,7 +22820,7 @@ function ReportsView({
                       <td>
                         <b>{plan.productName}</b>
                         <small className="table-subline">
-                          {plan.planCode} · {plan.planMonth}
+                          {plan.planCode} · {displayDigits(plan.planMonth)}
                         </small>
                       </td>
                       <td>{formatNumber(plan.targetCount)}</td>
@@ -23001,7 +23040,7 @@ function ReportsView({
               {corrections.length ? (
                 corrections.map((correction) => (
                   <tr key={correction.id}>
-                    <td>{normalizeJalaliDate(correction.createdAt)}</td>
+                    <td>{displayDigits(normalizeJalaliDate(correction.createdAt))}</td>
                     <td>
                       {correction.sourceType === "module"
                         ? "آمار ماژول"
@@ -23517,7 +23556,7 @@ function ManagementReportsView({
                       <td>
                         <b>{row.plan.productName}</b>
                         <small className="table-subline">
-                          {row.plan.planCode} · {row.plan.planMonth}
+                          {row.plan.planCode} · {displayDigits(row.plan.planMonth)}
                         </small>
                       </td>
                       <td>{formatNumber(row.plan.targetCount)}</td>
@@ -23604,7 +23643,7 @@ function ManagementReportsView({
                 <tbody>
                   {injectionRows.map((row) => (
                     <tr key={row.id}>
-                      <td>{normalizeJalaliDate(row.workDate)}</td>
+                      <td>{displayDigits(normalizeJalaliDate(row.workDate))}</td>
                       <td>
                         <b>{row.machineCode || "—"}</b>
                         <small className="table-subline">
@@ -23652,7 +23691,7 @@ function ManagementReportsView({
                   {materialRows.map((row) => (
                     <tr key={row.id}>
                       <td>
-                        <b>{row.requestNo}</b>
+                        <b>{<bdi dir="ltr">{row.requestNo}</bdi>}</b>
                         <small className="table-subline">
                           {row.requestDate}
                         </small>
@@ -23733,7 +23772,7 @@ function ManagementReportsView({
                       <td>
                         <b>{row.inspectionNo}</b>
                         <small className="table-subline">
-                          {row.productionDate}
+                          {displayDigits(row.productionDate)}
                         </small>
                       </td>
                       <td>
@@ -23886,7 +23925,7 @@ function ManagementReportsView({
                   {performanceRows.map(
                     ({ row, hours, output, minimum, maximum, result }) => (
                       <tr key={row.id}>
-                        <td>{row.workDate}</td>
+                        <td>{displayDigits(row.workDate)}</td>
                         <td>
                           <b>{row.operatorName}</b>
                           <small className="table-subline">
@@ -23964,7 +24003,7 @@ function ManagementReportsView({
                   .filter((event) => inRange(event.createdAt))
                   .map((event) => (
                     <tr key={event.id}>
-                      <td>{normalizeJalaliDate(event.createdAt)}</td>
+                      <td>{displayDigits(normalizeJalaliDate(event.createdAt))}</td>
                       <td>{event.area}</td>
                       <td>{event.action}</td>
                       <td>
@@ -24248,17 +24287,17 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
         <legend>{tehran?(record?"ویرایش پرداخت تهران":"پرداخت از تهران"):record?"اصلاح رکورد گردش":"ثبت دریافت / پرداخت"}</legend>
         <p className="muted">{tehran?"پرداخت‌های تهران در دفتر مستقل ثبت می‌شوند و از ماندهٔ تنخواه‌ها کم نمی‌شوند. مبالغ به ریال است.":"مبالغ به ریال است. فقط یکی از دریافت یا پرداخت را وارد کنید."}</p>
         <div className="fields four">
-          {!tehran&&<label>حساب<select name="accountId" required defaultValue={record?.accountId || selectedId}>
+          {!tehran&&<label>حساب <span className="field-required" aria-hidden="true">*</span><select name="accountId" required defaultValue={record?.accountId || selectedId}>
             <option value="">انتخاب حساب</option>{accounts.filter(a=>a.isActive || a.id===record?.accountId).map(a=><option key={a.id} value={a.id}>{a.name}{a.isActive?"":" (غیرفعال)"}</option>)}
           </select></label>}
           <JalaliDatePicker label="تاریخ" name="transactionDate" required defaultValue={record?.transactionDate||(tehran?today:undefined)}/>
           <label>طرف حساب<input name="counterparty" required={tehran} defaultValue={record?.counterparty}/></label>
           {!tehran&&<label>دسته‌بندی<select name="category" defaultValue={record?.category || ""}><option value="">انتخاب</option>{[...new Set([...categories,...(record?.category?[record.category]:[])])].map(c=><option key={c}>{c}</option>)}</select></label>}
         </div>
+        <p className="form-hint">فیلدهای دارای * الزامی‌اند؛ در هر ردیف فقط دریافت یا پرداخت را وارد کنید. واحد مبالغ ریال است.</p>
         <div className="fields four">
-          <label>شرح ردیف<input name="description" required defaultValue={record?.description}/></label>
-          {!tehran&&<label htmlFor="finance-debit">دریافت (ریال)<input type="text" inputMode="numeric" onChange={e=>{const input=e.currentTarget,formatted=moneyEdit(input.value,input.selectionStart??input.value.length);input.setCustomValidity(formatted.valid?"":"عدد صحیح غیرمنفی وارد کنید.");if(formatted.valid){input.value=formatted.text;input.setSelectionRange(formatted.caret,formatted.caret);}}} id="finance-debit" name="debit" defaultValue={record?.debit || ""}/></label>}
-          <label htmlFor="finance-credit">پرداخت (ریال)<input type="text" inputMode="numeric" onChange={e=>{const input=e.currentTarget,formatted=moneyEdit(input.value,input.selectionStart??input.value.length);input.setCustomValidity(formatted.valid?"":"عدد صحیح غیرمنفی وارد کنید.");if(formatted.valid){input.value=formatted.text;input.setSelectionRange(formatted.caret,formatted.caret);}}} id="finance-credit" name="credit" required={tehran} defaultValue={record?.credit || ""}/></label>
+          <label>شرح ردیف <span className="field-required" aria-hidden="true">*</span><input name="description" required defaultValue={record?.description}/></label>
+          <FinanceAmounts debit={record?.debit} credit={record?.credit} paymentOnly={tehran}/>
           <label>شماره سند<input name="referenceNo" defaultValue={record?.referenceNo}/></label>
         </div>
         <label className="finance-invoice-option"><input type="checkbox" name="isOfficialInvoice" defaultChecked={Boolean(record?.isOfficialInvoice)}/>فاکتور رسمی</label>
@@ -24272,18 +24311,18 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
     <div inert={deleting || undefined}>
     <div className="welcome-row compact"><div><p className="eyebrow">امور مالی</p><h1>بانک و تنخواه</h1><p className="muted">حساب‌ها، دریافت‌ها و پرداخت‌ها با مانده مستقل و سابقه تغییرات.</p></div></div>
     <WorkspaceSubnav label="بخش مالی" items={auditFinanceTabs.filter(([id]) => id !== "transaction" || permissions.canRecord).map(([id, label]) => ({ id, label }))} active={tab} onChange={value=>{if(!saving&&value!==tab)void requestWorkspaceChange(workspaceRef.current,()=>{setTab(value);setEditingTransaction(null);onTabChange?.(value);});}}/>
-    {error&&<div className="form-error" role="alert">{error} <button type="button" disabled={saving} onClick={()=>{setEditingAccount(null);setEditingTransaction(null);setRefresh(n=>n+1);}}>دریافت دوباره فهرست</button></div>}
+    {error&&<div className="form-error" role="alert">{readableError(error)} <button type="button" disabled={saving} onClick={()=>{setEditingAccount(null);setEditingTransaction(null);setRefresh(n=>n+1);}}>دریافت دوباره فهرست</button></div>}
     {message&&<div className="profile-success" role="status">{message}</div>}
     {loading&&<p role="status">در حال دریافت اطلاعات حساب…</p>}
     {tab==="tehran"&&<>
       <article className="panel"><div className="panel-head"><div><h3>پرداخت از تهران</h3><p>دفتر مستقل پرداخت‌های تهران، بدون دریافت و بدون تغییر ماندهٔ تنخواه‌ها.</p></div></div>{(editingTransaction?permissions.canManage:permissions.canRecord)?transactionForm(editingTransaction||undefined,true):<p>ثبت یا ویرایش برای این حساب فعال نیست؛ فهرست قابل مشاهده است.</p>}</article>
       <div className="report-kpis"><article className="panel"><span>جمع کل پرداخت‌های تهران</span><strong>{formatNumber(tehranPayments.reduce((sum,row)=>sum+row.credit,0))}</strong><small>ریال</small></article><article className="panel"><span>جمع پرداخت در نتایج جست‌وجو</span><strong>{formatNumber(visibleTehran.reduce((sum,row)=>sum+row.credit,0))}</strong><small>{formatNumber(visibleTehran.length)} ردیف</small></article></div>
-      <article className="panel table-panel"><h3>دفتر پرداخت‌های تهران</h3><label className="table-search">جست‌وجوی پرداخت تهران<input type="search" value={tehranQuery} onChange={event=>setTehranQuery(event.target.value)} placeholder="طرف حساب، تاریخ، شرح یا مبلغ"/></label><div className="responsive-table"><table className="mobile-card-table finance-document-table"><thead><tr><th>ردیف</th><th>طرف حساب</th><th>تاریخ</th><th>شرح ردیف</th><th>پرداخت (ریال)</th><th>فاکتور رسمی</th><th>عملیات</th></tr></thead><tbody>{visibleTehran.slice(0,documentLimit).map((row,index)=><tr key={row.id}><td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="طرف حساب">{row.counterparty}</td><td data-label="تاریخ">{row.transactionDate}</td><td data-label="شرح ردیف">{row.description}<small className="table-subline">{row.createdByName}</small></td><td data-label="پرداخت (ریال)">{formatNumber(row.credit)}</td><td data-label="فاکتور رسمی">{row.isOfficialInvoice?"بله":"خیر"}</td><td data-label="عملیات">{permissions.canManage?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش پرداخت تهران ${row.description}`} onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>setEditingTransaction(row))}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving||deleting} onClick={()=>void deleteRecord(row,false)}>حذف</button></div>:"فقط مشاهده"}</td></tr>)}{!visibleTehran.length&&<tr><td colSpan={7} className="empty-cell">پرداختی مطابق این جست‌وجو ثبت نشده است.</td></tr>}</tbody></table></div>{visibleTehran.length>documentLimit&&<button type="button" className="secondary" onClick={()=>setDocumentLimit(n=>n+50)}>نمایش ۵۰ ردیف بیشتر</button>}</article>
+      <article className="panel table-panel"><h3>دفتر پرداخت‌های تهران</h3><label className="table-search">جست‌وجوی پرداخت تهران<input type="search" value={tehranQuery} onChange={event=>setTehranQuery(event.target.value)} placeholder="طرف حساب، تاریخ، شرح یا مبلغ"/></label><div className="responsive-table"><table className="mobile-card-table finance-document-table"><thead><tr><th>ردیف</th><th>طرف حساب</th><th>تاریخ</th><th>شرح ردیف</th><th>پرداخت (ریال)</th><th>فاکتور رسمی</th><th>عملیات</th></tr></thead><tbody>{visibleTehran.slice(0,documentLimit).map((row,index)=><tr key={row.id}><td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="طرف حساب">{row.counterparty}</td><td data-label="تاریخ">{displayDigits(row.transactionDate)}</td><td data-label="شرح ردیف">{row.description}<small className="table-subline">{row.createdByName}</small></td><td data-label="پرداخت (ریال)">{formatNumber(row.credit)}</td><td data-label="فاکتور رسمی">{row.isOfficialInvoice?"بله":"خیر"}</td><td data-label="عملیات">{permissions.canManage?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش پرداخت تهران ${row.description}`} onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>setEditingTransaction(row))}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving||deleting} onClick={()=>void deleteRecord(row,false)}>حذف</button></div>:"فقط مشاهده"}</td></tr>)}{!visibleTehran.length&&<tr><td colSpan={7} className="empty-cell">پرداختی مطابق این جست‌وجو ثبت نشده است.</td></tr>}</tbody></table></div>{visibleTehran.length>documentLimit&&<button type="button" className="secondary" onClick={()=>setDocumentLimit(n=>n+50)}>نمایش ۵۰ ردیف بیشتر</button>}</article>
     </>}
     {tab==="official-invoices"&&<>
       <article className="panel"><h3>فاکتور رسمی</h3><p>تراکنش‌های علامت‌خورده در ثبت دریافت / پرداخت و پرداخت از تهران. این فهرست ثبت مالی جدید ایجاد نمی‌کند.</p><div className="fields three"><JalaliDatePicker label="از تاریخ فاکتور" value={invoiceFrom} onChange={setInvoiceFrom}/><JalaliDatePicker label="تا تاریخ فاکتور" value={invoiceTo} onChange={setInvoiceTo}/><label>جست‌وجوی فاکتور رسمی<input type="search" value={invoiceQuery} onChange={event=>setInvoiceQuery(event.target.value)} placeholder="طرف حساب، حساب، شرح یا شماره سند"/></label></div><div className="form-actions"><button type="button" className="secondary" disabled={loading||!!invoiceSelection.error||!invoiceSelection.rows.length} onClick={()=>void exportOfficialInvoices()}>دریافت اکسل فاکتور رسمی</button><button type="button" className="secondary" onClick={()=>{setInvoiceFrom("");setInvoiceTo("");setInvoiceQuery("");}}>نمایش همهٔ فاکتورها</button></div>{invoiceSelection.error&&<p className="form-error" role="alert">{invoiceSelection.error}</p>}</article>
       <div className="report-kpis"><article className="panel"><span>جمع پرداخت فاکتورهای رسمی</span><strong>{formatNumber(invoiceSelection.rows.reduce((sum,row)=>sum+row.credit,0))}</strong><small>ریال</small></article><article className="panel"><span>جمع دریافت فاکتورهای رسمی</span><strong>{formatNumber(invoiceSelection.rows.reduce((sum,row)=>sum+row.debit,0))}</strong><small>{formatNumber(invoiceSelection.rows.length)} ردیف</small></article></div>
-      <article className="panel table-panel"><div className="responsive-table"><table className="mobile-card-table finance-document-table"><thead><tr><th>ردیف</th><th>تاریخ</th><th>محل ثبت / حساب</th><th>طرف حساب</th><th>شرح ردیف</th><th>دریافت (ریال)</th><th>پرداخت (ریال)</th><th>شماره سند</th></tr></thead><tbody>{invoiceSelection.rows.slice(0,documentLimit).map((row,index)=><tr key={row.id}><td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="تاریخ">{row.transactionDate}</td><td data-label="محل ثبت / حساب">{row.accountName}</td><td data-label="طرف حساب">{row.counterparty||"—"}</td><td data-label="شرح ردیف">{row.description}<small className="table-subline">{row.createdByName}</small></td><td data-label="دریافت (ریال)">{formatNumber(row.debit)}</td><td data-label="پرداخت (ریال)">{formatNumber(row.credit)}</td><td data-label="شماره سند">{row.referenceNo||"—"}</td></tr>)}{!invoiceSelection.rows.length&&<tr><td colSpan={8} className="empty-cell">فاکتور رسمی مطابق این فیلتر ثبت نشده است.</td></tr>}</tbody></table></div>{invoiceSelection.rows.length>documentLimit&&<button type="button" className="secondary" onClick={()=>setDocumentLimit(n=>n+50)}>نمایش ۵۰ فاکتور بیشتر</button>}</article>
+      <article className="panel table-panel"><div className="responsive-table"><table className="mobile-card-table finance-document-table"><thead><tr><th>ردیف</th><th>تاریخ</th><th>محل ثبت / حساب</th><th>طرف حساب</th><th>شرح ردیف</th><th>دریافت (ریال)</th><th>پرداخت (ریال)</th><th>شماره سند</th></tr></thead><tbody>{invoiceSelection.rows.slice(0,documentLimit).map((row,index)=><tr key={row.id}><td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="تاریخ">{displayDigits(row.transactionDate)}</td><td data-label="محل ثبت / حساب">{row.accountName}</td><td data-label="طرف حساب">{row.counterparty||"—"}</td><td data-label="شرح ردیف">{row.description}<small className="table-subline">{row.createdByName}</small></td><td data-label="دریافت (ریال)">{formatNumber(row.debit)}</td><td data-label="پرداخت (ریال)">{formatNumber(row.credit)}</td><td data-label="شماره سند">{row.referenceNo||"—"}</td></tr>)}{!invoiceSelection.rows.length&&<tr><td colSpan={8} className="empty-cell">فاکتور رسمی مطابق این فیلتر ثبت نشده است.</td></tr>}</tbody></table></div>{invoiceSelection.rows.length>documentLimit&&<button type="button" className="secondary" onClick={()=>setDocumentLimit(n=>n+50)}>نمایش ۵۰ فاکتور بیشتر</button>}</article>
     </>}
     {tab==="expenses"&&<>
       <form data-no-unsaved-guard="true" className="panel" onSubmit={loadExpenseReport}><fieldset disabled={reportLoading || loading}>
@@ -24338,10 +24377,10 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
       {selected&&<><h2>گردش و مانده {selected.name}</h2><div className="report-kpis">
         {[["موجودی فعلی",selected.balance],["مانده آغازین",selected.openingBalance],["جمع دریافت",ledger.reduce((n,r)=>n+Number(r.debit),0)],["جمع پرداخت",ledger.reduce((n,r)=>n+Number(r.credit),0)]].map(([label,amount])=><article className="panel" key={String(label)}><span>{label}</span><strong className={ready&&Number(amount)<0?"red-text":undefined}>{ready?formatNumber(Number(amount)):"…"}</strong><small>ریال{ready&&Number(amount)<0?" · مانده منفی":""}</small></article>)}
       </div></>}
-      <label>جست‌وجو در گردش حساب<input type="search" value={ledgerSearch} onChange={e=>{setLedgerSearch(e.target.value);setLedgerLimit(10);setEditingTransaction(null);}} placeholder="شرح، طرف حساب، دسته، تاریخ یا شماره سند"/></label><p className="muted">نمایش {formatNumber(displayedLedger.length)} ردیف از {formatNumber(visibleLedger.length)} نتیجهٔ جست‌وجو و {formatNumber(ledger.length)} گردش این حساب؛ مانده و خروجی اکسل مربوط به کل حساب هستند.</p>
+      <label>جست‌وجو در گردش حساب<input type="search" value={ledgerSearch} onChange={e=>{setLedgerSearch(e.target.value);setLedgerLimit(10);setEditingTransaction(null);}} placeholder="شرح، طرف حساب، دسته، تاریخ یا شماره سند"/></label><p className="muted">{ready ? <>نمایش {formatNumber(displayedLedger.length)} ردیف از {formatNumber(visibleLedger.length)} نتیجهٔ جست‌وجو و {formatNumber(ledger.length)} گردش این حساب؛ مانده و خروجی اکسل مربوط به کل حساب هستند.</> : "در حال دریافت گردش این حساب…"}</p>
       <article className="panel table-panel"><div className="panel-head"><div><h3>دفتر گردش حساب{selected?` ${selected.name}`:""}</h3><p>جدیدترین گردش در بالا است؛ مانده هر ردیف پس از همان گردش محاسبه شده است. همه مبالغ به ریال.</p></div></div><div className="responsive-table"><table className="mobile-card-table finance-ledger-table">
         <thead><tr><th>ردیف</th><th>تاریخ</th><th>طرف حساب</th><th>شرح / دسته</th><th>دریافت</th><th>پرداخت</th><th>مانده</th><th>سند / ثبت‌کننده</th><th>عملیات</th></tr></thead>
-        <tbody>{displayedLedger.map((row,index)=><Fragment key={row.id}><tr><td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="تاریخ">{row.transactionDate}</td><td data-label="طرف حساب">{row.counterparty || "—"}</td><td data-label="شرح / دسته"><b>{row.description}</b>{row.isOfficialInvoice&&<small className="badge blue">فاکتور رسمی</small>}<small className="table-subline">{row.category}</small>{row.notes&&<small className="table-subline">{row.notes}</small>}</td><td data-label="دریافت" className="green-text">{formatNumber(row.debit)}</td><td data-label="پرداخت" className="red-text">{formatNumber(row.credit)}</td><td data-label="مانده" className={Number(row.runningBalance)<0?"red-text":undefined}>{formatNumber(row.runningBalance)}</td><td data-label="سند / ثبت‌کننده">{row.referenceNo || "—"}<small className="table-subline">{row.createdByName}</small></td><td data-label="عملیات">{permissions.canManage?<div className="finance-row-actions"><button className="secondary" type="button" aria-label={`ویرایش گردش ${row.description}`} disabled={saving} onClick={()=>setEditingTransaction(row)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving || deleting} aria-label={`حذف گردش ${row.description}`} onClick={()=>void deleteRecord(row,false)}>حذف</button></div>:"فقط مشاهده"}</td></tr>{editingTransaction?.id===row.id&&<tr className="finance-edit-row"><td colSpan={9}>{transactionForm(editingTransaction)}</td></tr>}</Fragment>)}
+        <tbody>{displayedLedger.map((row,index)=><Fragment key={row.id}><tr><td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="تاریخ">{displayDigits(row.transactionDate)}</td><td data-label="طرف حساب">{row.counterparty || "—"}</td><td data-label="شرح / دسته"><b>{row.description}</b>{row.isOfficialInvoice&&<small className="badge blue">فاکتور رسمی</small>}<small className="table-subline">{row.category}</small>{row.notes&&<small className="table-subline">{row.notes}</small>}</td><td data-label="دریافت" className="green-text">{formatNumber(row.debit)}</td><td data-label="پرداخت" className="red-text">{formatNumber(row.credit)}</td><td data-label="مانده" className={Number(row.runningBalance)<0?"red-text":undefined}>{formatNumber(row.runningBalance)}</td><td data-label="سند / ثبت‌کننده">{row.referenceNo || "—"}<small className="table-subline">{row.createdByName}</small></td><td data-label="عملیات">{permissions.canManage?<div className="finance-row-actions"><button className="secondary" type="button" aria-label={`ویرایش گردش ${row.description}`} disabled={saving} onClick={()=>setEditingTransaction(row)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving || deleting} aria-label={`حذف گردش ${row.description}`} onClick={()=>void deleteRecord(row,false)}>حذف</button></div>:"فقط مشاهده"}</td></tr>{editingTransaction?.id===row.id&&<tr className="finance-edit-row"><td colSpan={9}>{transactionForm(editingTransaction)}</td></tr>}</Fragment>)}
         {!visibleLedger.length&&<tr><td colSpan={9} className="empty-cell">{loading?"در حال دریافت گردش…":!ready?"اطلاعات حساب دریافت نشد.":selected?(ledger.length?"گردشی مطابق جست‌وجو پیدا نشد.":"برای این حساب هنوز گردشی ثبت نشده است."):"حساب یا تنخواه را انتخاب کنید."}</td></tr>}</tbody>
       </table></div>{displayedLedger.length<visibleLedger.length&&<div className="finance-ledger-more"><button className="secondary" type="button" onClick={()=>setLedgerLimit(limit=>limit+10)}>نمایش ۱۰ گردش دیگر</button></div>}</article>
     </>}
@@ -24445,7 +24484,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
                     <tr key={row.id}>
                       <td>{formatNumber(reconciliation.unmatchedBank.length+index+1)}</td>
                       <td>ثبت سیستم</td>
-                      <td>{row.transactionDate}</td>
+                      <td>{displayDigits(row.transactionDate)}</td>
                       <td>
                         {formatNumber(Number(row.debit) - Number(row.credit))}
                       </td>
@@ -25369,7 +25408,7 @@ export function PayrollView({
       />}
       {(error || message) && (
         <div className={error ? "form-error" : "profile-success"}>
-          {error || message}
+          {error ? readableError(error) : message}
         </div>
       )}
       {(tab === "payroll" || tab === "reconciliation") && (
@@ -25508,7 +25547,7 @@ export function PayrollView({
                       <td>{formatNumber(batch.totalRows)}</td>
                       <td>{formatNumber(batch.matchedRows)}</td>
                       <td>{formatNumber(batch.unmatchedRows)}</td>
-                      <td>{batch.createdByName}<small className="table-subline">{formatJalaliDateTime(batch.createdAt)}</small></td>
+                      <td>{batch.createdByName}<small className="table-subline">{displayDigits(formatJalaliDateTime(batch.createdAt))}</small></td>
                     </tr>
                   ))}</tbody>
                 </table>
@@ -25522,7 +25561,7 @@ export function PayrollView({
         <>
           <form id="payroll-leave-form" key={`${tab}-${selectedLeave?.id||"new"}`} className="panel warehouse-form" onSubmit={saveLeave}>
             <fieldset disabled={saving || (selectedLeave?!permissions.canEditLeaves:!permissions.canRecord)}><legend>{selectedLeave?"ویرایش سابقه":tab==="absences"?"غیبت":"مرخصی"}</legend>
-            <div className="panel-head"><div><h3>{selectedLeave?"ویرایش مرخصی / غیبت":tab==="absences"?"ثبت غیبت پرسنل":"ثبت مرخصی پرسنل"}</h3><p>مرخصی روزانه یک روز یا یک بازه است؛ مرخصی ساعتی با شروع و پایان ثبت می‌شود. هر ۹ ساعت، یک روز مصرف استحقاقی محسوب می‌شود.</p></div></div>
+            <div className="panel-head"><div><h3>{selectedLeave?"ویرایش مرخصی / غیبت":tab==="absences"?"ثبت غیبت پرسنل":"ثبت مرخصی پرسنل"}</h3><p>{tab === "absences" ? "غیبت روزانه یا ساعتی در کارکرد ثبت می‌شود؛ از سهمیهٔ مرخصی استحقاقی کم نمی‌شود. مبلغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شود." : "مرخصی روزانه یک روز یا یک بازه است؛ مرخصی ساعتی با شروع و پایان ثبت می‌شود. هر ۹ ساعت، یک روز مصرف استحقاقی محسوب می‌شود."}</p></div></div>
             <div className="fields four">
               <label>پرسنل<select name="personnelId" data-searchable-select="true" required defaultValue={selectedLeave?.personnelId||""}><option value="">انتخاب پرسنل</option>{personnel.filter(person=>Boolean(person.isActive)||person.id===selectedLeave?.personnelId).map(person=><option key={person.id} value={person.id}>{person.personnelNo} · {person.fullName}</option>)}</select></label>
               <label>مدت مرخصی / غیبت<select name="leaveType" value={leaveType} onChange={event=>setLeaveType(event.target.value as "daily"|"hourly")}><option value="daily">روزانه</option><option value="hourly">ساعتی</option></select></label>
@@ -25665,7 +25704,7 @@ export function PayrollView({
                     displayedAttendance.map((row) => (
                       <tr key={row.id}>
                         <td>
-                          {row.workDate}
+                          {displayDigits(row.workDate)}
                           <small className="table-subline">{row.weekday}</small>
                         </td>
                         <td>
@@ -26077,7 +26116,7 @@ export function PayrollView({
                 <tbody>
                   {shifts.map((shift) => (
                     <tr key={shift.id}>
-                      <td>{shift.code}</td>
+                      <td>{<bdi dir="ltr">{shift.code}</bdi>}</td>
                       <td>{shift.name}</td>
                       <td>{shift.startTime}</td>
                       <td>{shift.endTime}</td>
@@ -26451,7 +26490,7 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
   const [cleanupCounts, setCleanupCounts] = useState<MaintenanceCount[]>([]);
   const [cleanupToken, setCleanupToken] = useState("");
   const [saving, setSaving] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
+  const [refreshing, setRefreshing] = useState(true);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const canCreateBackup = userCan(currentUser, "backup", "record");
@@ -26795,7 +26834,7 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
       {(error || message) && (
         <div className={error ? "form-error" : "notice"}>
           {!error && <div className="pulse" />}
-          <span>{error || message}</span>
+          <span>{error ? readableError(error) : message}</span>
         </div>
       )}
       <div className="notice">
@@ -26824,6 +26863,8 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
             </button>
           </div>
         </article>
+      </div>
+      <details className="backup-risk-area"><summary>بازیابی نسخهٔ پشتیبان — جایگزینی اطلاعات فعلی</summary><p>ابتدا نسخهٔ ایمنی بگیرید. بازیابی، اطلاعات فعلی را با فایل انتخابی جایگزین می‌کند و دو تأیید لازم دارد.</p><div className="backup-actions">
         <article className="panel">
           <span>۲</span>
           <div>
@@ -26857,11 +26898,12 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
             </button>
           </div>
         </article>
-      </div>
+      </div></details>
       <article className="panel table-panel">
         <div className="panel-head">
           <div>
-            <h3>۷ نسخه پشتیبان نگهداری‌شده</h3>
+            <h3>نسخه‌های پشتیبان نگهداری‌شده</h3>
+            <span className="badge blue">{refreshing ? "در حال دریافت…" : error ? "نامشخص" : `${formatNumber(history.length)} نسخه`}</span>
             <p>
               این فهرست مستقیماً از فایل‌های موجود در فضای خصوصی ساخته می‌شود؛
               تعداد جدول و رکورد واقعی هر نسخه نیز نمایش داده می‌شود.
@@ -26876,8 +26918,9 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
             {refreshing ? "در حال به‌روزرسانی…" : "↻ به‌روزرسانی"}
           </button>
         </div>
+        <DataFeedback loading={refreshing} error={error} label="فهرست پشتیبان‌ها" onRetry={() => void load(true)}/>
         <div className="responsive-table">
-          <table>
+          <CollectionTable label="نسخه‌های پشتیبان" loading={refreshing} error={error}>
             <thead>
               <tr>
                 <th>زمان</th>
@@ -26894,7 +26937,7 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
               {history.length ? (
                 history.map((row) => (
                   <tr key={row.id}>
-                    <td>{normalizeJalaliDate(row.createdAt)}</td>
+                    <td>{displayDigits(normalizeJalaliDate(row.createdAt))}</td>
                     <td>
                       <span
                         className={`status ${row.action === "restore" ? "pending" : "done"}`}
@@ -26936,10 +26979,10 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
                 </tr>
               )}
             </tbody>
-          </table>
+          </CollectionTable>
         </div>
       </article>
-      <article className="panel danger-zone">
+      <details className="backup-risk-area"><summary>منطقهٔ خطر — پاک‌سازی اطلاعات عملیاتی</summary><article className="panel danger-zone">
         <div className="panel-head">
           <div>
             <p className="eyebrow">آماده‌سازی بهره‌برداری واقعی</p>
@@ -27025,13 +27068,14 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
             پاک‌سازی، دانلود نسخه ایمنی و تأیید متنی مدیر الزامی است.
           </b>
         </div>
-      </article>
+      </article></details>
       {dialogNode}
     </section>
   );
 }
 
 export default function Home() {
+  useEffect(() => installPersianValidation(document), []);
   const [loggedIn, setLoggedIn] = useState(false);
   const [sessionResolved, setSessionResolved] = useState(false);
   const [view, setView] = useState<View>("dashboard");
@@ -27216,10 +27260,10 @@ export default function Home() {
   const [cleanroomLoadedAt, setCleanroomLoadedAt] = useState("");
   const cleanroomRefreshGeneration = useRef(0);
   const [cleanroomStock, setCleanroomStock] = useState<CleanroomStockItem[]>([]);
-  const [plansLoading, setPlansLoading] = useState(false);
+  const [plansLoading, setPlansLoading] = useState(true);
   const [plansLoadError, setPlansLoadError] = useState("");
   const [workflowRecords, setWorkflowRecords] = useState<WorkflowRecord[]>([]);
-  const [workflowRecordsLoading, setWorkflowRecordsLoading] = useState(false);
+  const [workflowRecordsLoading, setWorkflowRecordsLoading] = useState(true);
   const [workflowRecordsError, setWorkflowRecordsError] = useState("");
   const workflowRefreshGeneration = useRef(0);
   const [workflowPersonnel, setWorkflowPersonnel] = useState<ProductionPersonnel[]>([]);
@@ -27266,6 +27310,10 @@ export default function Home() {
   const [sterileDispatches, setSterileDispatches] = useState<SterileDispatch[]>(
     [],
   );
+  const [sterileLoading, setSterileLoading] = useState(true);
+  const [sterileError, setSterileError] = useState("");
+  const sterileRequest = useRef(0);
+  const sterileDeniedAccount = useRef("");
   const [canCreateSterileDispatch, setCanCreateSterileDispatch] =
     useState(false);
   const [userNotifications, setUserNotifications] = useState<
@@ -27291,7 +27339,7 @@ export default function Home() {
   const [catalogProducts, setCatalogProducts] = useState<CatalogProduct[]>([]);
   const [bomRevisions, setBomRevisions] = useState<BomRevision[]>([]);
   const [bomLines, setBomLines] = useState<BomLine[]>([]);
-  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogLoadError, setCatalogLoadError] = useState("");
   const [clock, setClock] = useState(() => new Date());
   const today = useMemo(() => {
@@ -27665,21 +27713,22 @@ export default function Home() {
     }
   }, []);
 
-  const refreshSterileDispatches = useCallback(async () => {
-    const response = await fetch("/api/sterile-dispatches", {
-      cache: "no-store",
-    });
-    const data = (await response.json()) as {
-      items?: InventoryItem[];
-      dispatches?: SterileDispatch[];
-      permissions?: { canCreate?: boolean };
-    };
-    if (response.ok) {
-      setSterileDispatchItems(data.items ?? []);
-      setSterileDispatches(data.dispatches ?? []);
+  const refreshSterileDispatches = useCallback(async (force = false) => {
+    if(!currentUser || (!force && sterileDeniedAccount.current === currentUser.id))return;
+    const request = ++sterileRequest.current;
+    setSterileLoading(true);setSterileError("");
+    try {
+      const response = await fetch("/api/sterile-dispatches", {cache: "no-store"});
+      const data = await response.json() as {items?: InventoryItem[];dispatches?: SterileDispatch[];permissions?: {canCreate?: boolean};error?: string};
+      if(request !== sterileRequest.current)return;
+      if(response.status === 403){sterileDeniedAccount.current = currentUser.id;setCanCreateSterileDispatch(false);}
+      if(!response.ok)throw new Error(data.error || (response.status === 403 ? "مجوز مشاهدهٔ خروج استریل برای این حساب فعال نیست." : "دریافت حواله‌های خروج استریل انجام نشد."));
+      setSterileDispatchItems(data.items ?? []);setSterileDispatches(data.dispatches ?? []);
       setCanCreateSterileDispatch(Boolean(data.permissions?.canCreate));
-    }
-  }, []);
+    } catch(error) {
+      if(request === sterileRequest.current){setSterileError(readableError(error));}
+    } finally {if(request === sterileRequest.current)setSterileLoading(false);}
+  }, [currentUser?.id]);
 
   const refreshNotifications = useCallback(async () => {
     const owner=notificationUser.current;if(!owner)return;
@@ -28114,7 +28163,7 @@ export default function Home() {
     setView(target);
     setMenuOpen(false);
     if (!announce) return true;
-    setNavigationNotice(`بخش «${targetItem?.label || "سامانه"}» باز شد.`);
+    setNavigationNotice("");
     if (navigationNoticeTimer.current)
       window.clearTimeout(navigationNoticeTimer.current);
     navigationNoticeTimer.current = window.setTimeout(
@@ -28277,7 +28326,7 @@ export default function Home() {
     ),
     module: (
       <>
-      {recordsLoadError && <div className="form-error" role="alert">{recordsLoadError}<button type="button" onClick={() => void refreshRecords()}>تلاش دوباره</button></div>}
+      {recordsLoadError && <div className="form-error" role="alert">{readableError(recordsLoadError)}<button type="button" onClick={() => void refreshRecords()}>تلاش دوباره</button></div>}
       {recordsLoading && <p role="status">در حال دریافت سوابق ماژول…</p>}
       <ModuleForm
         onSaved={refreshRecords}
@@ -28331,7 +28380,7 @@ export default function Home() {
         onNavigate={navigateTo}
       />
     ),
-    progress: <ProgressView plans={plans} records={workflowRecords} />,
+    progress: <ProgressView plans={plans} records={workflowRecords} loading={plansLoading || workflowRecordsLoading} loadError={plansLoadError || workflowRecordsError}/>,
     "injection-plan": (
       <InjectionWeeklyView
         focusRecordId={workbenchFocus.view==="injection-plan"?workbenchFocus.id:""}
@@ -28398,6 +28447,8 @@ export default function Home() {
     "master-definitions": <MasterDefinitionsView currentUser={currentUser} />,
     "material-needs": (
       <MaterialNeedsView
+        loading={plansLoading || catalogLoading || warehouseLoading}
+        loadError={plansLoadError || catalogLoadError || warehouseLoadError}
         plans={plans}
         products={catalogProducts}
         revisions={bomRevisions}
@@ -28509,6 +28560,9 @@ export default function Home() {
       <SterileDispatchView
         currentUser={currentUser}
         items={sterileDispatchItems}
+        loading={sterileLoading}
+        loadError={sterileError}
+        onRetry={() => refreshSterileDispatches(true)}
         dispatches={sterileDispatches}
         canCreate={canCreateSterileDispatch}
         onChanged={async () => {
@@ -28587,7 +28641,7 @@ export default function Home() {
     }} />,
     forms: (
       <>
-      {workflowRecordsError && <div className="form-error" role="alert">{workflowRecordsError}<button type="button" onClick={() => void refreshWorkflowRecords()}>تلاش دوباره</button></div>}
+      {workflowRecordsError && <div className="form-error" role="alert">{readableError(workflowRecordsError)}<button type="button" onClick={() => void refreshWorkflowRecords()}>تلاش دوباره</button></div>}
       {workflowRecordsLoading && <p role="status">در حال دریافت تمام سوابق فرم‌های روزانه…</p>}
       <FormsView
         initialFormType={dailyFormSection}
@@ -28725,7 +28779,8 @@ export default function Home() {
         <nav aria-label="منوی اصلی سامانه">
           {sidebarGroups.map((group) => {
             const flat = group.title === "داشبورد" || group.title === "گفت‌وگو";
-            const collapsed = flat ? false : isGroupCollapsed(group.title);
+            const compactDesktop = sidebarCollapsed && !window.matchMedia("(max-width: 760px)").matches;
+            const collapsed = compactDesktop || flat ? false : isGroupCollapsed(group.title);
             const groupIsActive = group.items.some(
               (item) => item.id === activeView,
             );
@@ -28734,7 +28789,7 @@ export default function Home() {
                 className={`nav-group ${flat ? "flat" : ""} ${collapsed ? "collapsed" : ""} ${groupIsActive ? "active-group" : ""}`}
                 key={group.title}
               >
-                {!flat && (
+                {!flat && !compactDesktop && (
                   <button
                     type="button"
                     className="nav-group-toggle"
@@ -28752,6 +28807,8 @@ export default function Home() {
                       <a
                         href={`/?view=${item.id}${item.qcSection?`&qc=${item.qcSection}`:''}`}
                         key={`${item.id}:${item.qcSection}`}
+                        aria-label={item.label}
+                        title={sidebarCollapsed ? item.label : undefined}
                         className={activeView === item.id && (!item.qcSection || item.qcSection===qcTab) ? "active" : ""}
                         aria-current={
                           activeView === item.id && (!item.qcSection || item.qcSection===qcTab) ? "page" : undefined
@@ -28769,8 +28826,8 @@ export default function Home() {
                           );
                         }}
                       >
-                        <span>{item.icon}</span>
-                        {item.label}
+                        <span aria-hidden="true">{item.icon}</span>
+                        {!compactDesktop && item.label}
                         {item.id === "forms" && !isManager && <i>فرم من</i>}
                       </a>
                     ))}
@@ -28867,6 +28924,7 @@ export default function Home() {
         </header>
         <div className="content">
           {workbenchFocus.id&&workbenchFocus.view===view&&<div className="workbench-target-context" role="status"><span>{workbenchFocusState==="found"?"سند مرتبط با کارپوشه مشخص شده است.":workbenchFocusState==="missing"?"سند مرتبط در فهرست دریافت‌شده پیدا نشد؛ ممکن است وضعیت یا دسترسی آن تغییر کرده باشد.":"در حال یافتن سند مرتبط با کارپوشه…"}</span><button type="button" className="secondary" onClick={()=>void navigateTo("dashboard")}>بازگشت به کارهای من</button></div>}
+          <span className="navigation-announcer" role="status" aria-live="polite">{activeNavItem?.label}</span>
           <PageContext item={activeNavItem} notice={accessNotice} onNavigate={(view) => { void navigateTo(view, true); }} />
           {content}
         </div>

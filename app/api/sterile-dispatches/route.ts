@@ -30,10 +30,16 @@ async function ensureSchema() {
 async function finalWarehouseAccess(d1: D1Database, user: AuthUser) {
   const roleView = await hasRolePermission(user, "sterile-dispatch", "view");
   const roleRecord = await hasRolePermission(user, "sterile-dispatch", "record");
-  if (!roleView) return { warehouse: null, canView: false, canCreate: false };
-  const warehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE code = 'WH-FIN' AND is_active = 1 LIMIT 1")
+  if (!roleView) return { warehouse: null, canView: false, canCreate: false, configurationError: "" };
+  let warehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE code = 'WH-FIN' AND is_active = 1 LIMIT 1")
     .first<{ id: string; keeperUserId: string; keeperName: string }>();
-  if (!warehouse) return { warehouse: null, canView: false, canCreate: false };
+  if (!warehouse) {
+    // Use the factory's existing master data; never create or reactivate a guessed warehouse.
+    const candidates = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE warehouse_type = 'finished' AND is_active = 1 ORDER BY code LIMIT 2")
+      .all<{id:string;keeperUserId:string;keeperName:string}>();
+    if(candidates.results.length!==1)return {warehouse:null,canView:false,canCreate:false,configurationError:candidates.results.length>1?"بیش از یک انبار محصول نهایی فعال است؛ انبار مرجع خروج باید به‌صورت مشخص تعیین شود.":"انبار فعال محصول نهایی تعریف نشده است؛ تنظیمات انبارها را بررسی کنید."};
+    warehouse=candidates.results[0];
+  }
   if (isWarehouseManager(user)) return { warehouse, canView: true, canCreate: roleRecord };
   const access = await d1.prepare("SELECT can_view as canView, can_record as canRecord, can_edit as canEdit FROM warehouse_user_access WHERE warehouse_id = ? AND user_id = ? LIMIT 1")
     .bind(warehouse.id, user.id).first<{ canView: number; canRecord: number; canEdit: number }>();
@@ -63,6 +69,7 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     const d1 = await ensureSchema();
     const access = await finalWarehouseAccess(d1, user);
+    if(access.configurationError)return Response.json({error:access.configurationError,code:"FINAL_WAREHOUSE_CONFIGURATION"},{status:409});
     if (!access.warehouse || !access.canView) return Response.json({ error: "دسترسی مشاهده خروج محصول نهایی برای شما فعال نیست." }, { status: 403 });
     return Response.json({ ...(await loadData(d1, access.warehouse.id)), permissions: { canCreate: access.canCreate } });
   } catch (error) {
@@ -78,6 +85,7 @@ export async function POST(request: Request) {
     const payload = await request.json() as Record<string, unknown>;
     const d1 = await ensureSchema();
     const access = await finalWarehouseAccess(d1, user);
+    if(access.configurationError)return Response.json({error:access.configurationError,code:"FINAL_WAREHOUSE_CONFIGURATION"},{status:409});
     if (!access.warehouse || !access.canCreate) return Response.json({ error: "دسترسی ثبت خروج از انبار محصول نهایی برای شما فعال نیست." }, { status: 403 });
     const inventoryItemId = String(payload.inventoryItemId || "").trim();
     const quantity = Math.round((Number(payload.quantity) || 0) * 1000) / 1000;

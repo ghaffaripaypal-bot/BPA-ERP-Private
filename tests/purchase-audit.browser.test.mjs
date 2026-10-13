@@ -46,9 +46,9 @@ async function evaluate(client, expression) {
   return result.result.value;
 }
 
-test("owner audit role keeps purchased requests actionable until warehouse receipt", async t => {
+test("owner sees purchases pending warehouse receipt; only receiver opens the receipt dialog", async t => {
   let chrome, client, profileDirectory;
-  const vite = await createViteServer({ root, configFile: false, appType: "spa", logLevel: "error", server: { host: "127.0.0.1", port: 0 } });
+  const vite = await createViteServer({ root, configFile: path.join(root,"tests/fixtures/operation-vite.config.mjs"), appType: "spa", logLevel: "error", server: { host: "127.0.0.1", port: 0 } });
   t.after(async () => {
     client?.close();
     if (chrome?.exitCode === null) { const exited = new Promise(resolve => chrome.once("exit", resolve)); chrome.kill(); await exited; }
@@ -73,21 +73,30 @@ test("owner audit role keeps purchased requests actionable until warehouse recei
 
   for (const width of [1280, 390]) {
     await client.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
-    if (width === 390) await evaluate(client, "location.reload()");
-    await eventually(() => evaluate(client, `document.body.innerText.includes('DRK-PURCHASED')`), "purchased request");
-    assert.equal(await evaluate(client, `(() => { const row=[...document.querySelectorAll('tr')].find(row=>row.textContent.includes('DRK-PURCHASED')); return Boolean(row && [...row.querySelectorAll('button')].some(button=>button.textContent.includes('تحویل انبار'))); })()`), true);
-    await evaluate(client, `(() => { const row=[...document.querySelectorAll('tr')].find(row=>row.textContent.includes('DRK-PURCHASED')); const button=[...row.querySelectorAll('button')].find(button=>button.textContent.includes('تحویل انبار')); button.focus(); button.click(); })()`);
-    await eventually(() => evaluate(client, `document.querySelector('[role="dialog"] input[name="lot_0"]') !== null`), "receipt Lot dialog");
-    await eventually(() => evaluate(client, `document.querySelector('[role="dialog"]')?.contains(document.activeElement)`), "receipt dialog initial focus");
-    assert.equal(await evaluate(client, `document.querySelector('#fixture-posts').textContent`), "0", "opening receipt must not submit anything");
-    await client.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-    await client.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-    await eventually(() => evaluate(client, `document.querySelector('[role="dialog"]') === null`), "receipt dialog close");
-    assert.equal(await evaluate(client, `document.activeElement?.textContent.includes('تحویل انبار')`), true);
+    await client.send("Page.navigate", {url:`http://127.0.0.1:${vitePort}/tests/fixtures/purchase-operations.html?scenario=audit-role`});
+    await eventually(() => evaluate(client, `document.querySelector("tbody")?.textContent.includes("DRK-PURCHASED")`), "purchased request");
+    await evaluate(client, `([...document.querySelectorAll("tr")].find(row=>row.textContent.includes("DRK-PURCHASED"))).scrollIntoView({block:"center"})`);
+    assert.equal(await evaluate(client, `(() => { const row=[...document.querySelectorAll('tr')].find(row=>row.textContent.includes('DRK-PURCHASED')); return Boolean(row && [...row.querySelectorAll('button')].some(button=>button.textContent.includes('تحویل انبار'))); })()`), false, "audit owner does not acquire warehouse receipt permission");
+    await evaluate(client, `(() => { const row=[...document.querySelectorAll('tr')].find(row=>row.textContent.includes('DRK-PURCHASED')); row.querySelector('button.small-action').click(); })()`);
+    await eventually(() => evaluate(client, `document.querySelector('.detail-drawer') !== null`), "read-only purchase detail");
     assert.equal(await evaluate(client, `document.querySelector('#fixture-posts').textContent`), "0");
+    await evaluate(client, `document.querySelector('.detail-drawer-head button').click()`);
+    await eventually(() => evaluate(client, `document.querySelector('.detail-drawer') === null`), "detail close");
     await evaluate(client, `([...document.querySelectorAll('.workspace-subnav button')].find(button=>button.textContent.includes('تاریخچه و آرشیو'))).click()`);
     await eventually(() => evaluate(client, `document.querySelector('.purchase-archive') !== null`), "purchase archive");
     assert.equal(await evaluate(client, `document.querySelector('.purchase-archive').textContent.includes('DRK-PURCHASED')`), false, "unreceived purchase must stay out of owner archive");
     assert.equal(await evaluate(client, `document.querySelector('.purchase-archive').textContent.includes('DRK-REJECTED')`), true);
+    await client.send("Page.navigate", {url: `http://127.0.0.1:${vitePort}/tests/fixtures/purchase-operations.html?scenario=receiver-role`});
+    await eventually(() => evaluate(client, `document.querySelector('tbody')?.textContent.includes('DRK-PURCHASED')`), "receiver purchase");
+    await evaluate(client, `(() => { const row=[...document.querySelectorAll('tr')].find(row=>row.textContent.includes('DRK-PURCHASED')); const button=[...row.querySelectorAll('button')].find(button=>button.textContent.includes('تحویل انبار')); button.focus(); button.click(); })()`);
+    await eventually(() => evaluate(client, `document.querySelector('[role="dialog"] input[name="lot_0"]') !== null`), "receiver receipt dialog");
+    await eventually(() => evaluate(client, `document.querySelector('[role="dialog"]')?.contains(document.activeElement)`), "receipt focus");
+    assert.equal(await evaluate(client, `document.querySelector('#fixture-posts').textContent`), "0");
+    await client.send("Input.dispatchKeyEvent", {type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+    await client.send("Input.dispatchKeyEvent", {type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+    await eventually(() => evaluate(client, `document.querySelector('[role="dialog"]') === null`), "receipt close");
+    assert.equal(await evaluate(client, `document.activeElement?.textContent.includes('تحویل انبار')`), true);
+    // Return to the owner fixture for the next width, preserving role distinctions.
+
   }
 });

@@ -17,15 +17,17 @@ export function containDialogFocus(dialog) {
   const focusable = () => [...dialog.querySelectorAll('button, input, select, textarea, a[href], [tabindex]')]
     .filter(el => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length);
   const focusFirst = () => (focusable()[0] || dialog).focus();
+  // Nested decisions own focus until closed; a parent drawer must not pull it back.
+  const inactive = () => dialog.closest('[inert]') || [...dialog.querySelectorAll('[aria-modal="true"]')].some(node => !node.closest('[inert]'));
   const keydown = event => {
-    if (event.key !== 'Tab') return;
+    if (event.key !== 'Tab' || inactive()) return;
     const elements = focusable();
     if (!elements.length) { event.preventDefault(); dialog.focus(); return; }
     const first = elements[0], last = elements[elements.length - 1];
     if (event.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) { event.preventDefault(); last.focus(); }
     else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) { event.preventDefault(); first.focus(); }
   };
-  const focusin = event => { if (!dialog.contains(event.target)) focusFirst(); };
+  const focusin = event => { if (!inactive() && !dialog.contains(event.target)) focusFirst(); };
   document.addEventListener('keydown', keydown, true);
   document.addEventListener('focusin', focusin, true);
   return () => {
