@@ -96,4 +96,3 @@ test('PDF findings: real typing, loading, denied access, long collections, QC an
     assert.equal(await evaluate(client,"document.documentElement.scrollWidth<=innerWidth+1"),true);
   }
 });
-
