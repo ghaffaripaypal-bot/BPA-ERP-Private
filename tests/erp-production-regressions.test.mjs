@@ -114,7 +114,7 @@ test('injection approval is account-scoped, ordered, audited and hidden from exe
     assert.equal((await post(api,{id,action:'start'})).status,200);
     assert.equal((await post(api,{id,action:'complete'})).status,200);
     assert.equal(database.prepare('SELECT status FROM injection_weekly_plans').get().status,'completed');
-    assert.equal(database.prepare("SELECT COUNT(*) n FROM audit_events WHERE entity_id=?").get(id).n,3);
+    assert.deepEqual(database.prepare("SELECT action FROM audit_events WHERE entity_id=?").all(id).map(r=>r.action).sort(),["create","approve","start","complete"].sort());
     allowed=false;assert.equal((await api.GET(new Request('http://test.invalid'))).status,403);
   } finally {Object.assign(user,savedUser);allowed=true;database.close();}
 });

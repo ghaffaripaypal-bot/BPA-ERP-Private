@@ -1,0 +1,91 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync,readdirSync} from 'node:fs';
+import ts from 'typescript';
+import {normalizeInjectionInput,injectionPlanDate,injectionCapacity} from '../app/lib/injection-plan-input.mjs';
+import {deadlineFetch} from '../app/lib/injection-plan-client.mjs';
+import {createOperationClient} from '../app/lib/operation-request.mjs';
+import {pendingAssignments} from '../app/lib/assigned-notifications.mjs';
+const root=new URL('../',import.meta.url),mod=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
+let db,user,denied,beforeBatch;
+const adapter={prepare(sql){let args=[];return{sql,bind(...a){args=a;return this;},async all(){return{results:db.prepare(sql).all(...args)};},async first(){return db.prepare(sql).get(...args)||null;},run(){return /^(SELECT|PRAGMA)/.test(sql.trim())?{results:db.prepare(sql).all(...args),meta:{changes:0}}:{meta:{changes:db.prepare(sql).run(...args).changes}};}};},async batch(statements){if(beforeBatch){const fn=beforeBatch;beforeBatch=null;fn();}db.exec('BEGIN');try{const r=statements.map(s=>s.run());db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}}};
+globalThis.__inj={adapter,get user(){return user;},deny(){if(denied)throw Error('ROLE_PERMISSION_DENIED');}};
+function setup(){db?.close();db=new DatabaseSync(':memory:');denied=false;beforeBatch=null;user={id:'usr-vahedi',displayName:'واحدی',roleTitle:'انبار کلین‌روم'};
+ for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)).sort())db.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));
+ db.exec(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-vahedi','inj-test-vahedi','واحدی','انبار کلین‌روم'),('usr-yazdan','inj-test-yazdan','یزدان','سرپرست تولید'),('EXEC','inj-test-exec','محمد عارف نیا','اپراتور تزریق');
+ INSERT INTO master_definitions(id,category,code,name) VALUES('TEST-MACHINE','machine','TEST-M','TEST-M'),('TEST-MOLD-A','mold','TEST-A','قطعه آزمون الف'),('TEST-MOLD-B','mold','TEST-B','قطعه آزمون ب'),('TEST-MATERIAL','material','TEST-ABS','ABS'),('TEST-COLOR','color','TEST-BLUE','آبی')`);
+}
+async function api(){let s=readFileSync(new URL('app/api/injection-weekly-plans/route.ts',root),'utf8');const auth=mod(`export const requireSessionUser=async()=>globalThis.__inj.user;export const requireRolePermission=async()=>globalThis.__inj.deny();export const isProductionManager=u=>u.id==='usr-milad-zamani';`);
+ s=s.replaceAll('"../../../db"',JSON.stringify(mod('export const getD1=()=>globalThis.__inj.adapter;'))).replaceAll('"../../../db/runtime-schema"',JSON.stringify(mod('export const getRuntimeD1=()=>globalThis.__inj.adapter;'))).replaceAll('"../../../db/auth"',JSON.stringify(auth));
+ s=s.replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,r)=>JSON.stringify(new URL(r,new URL('app/api/injection-weekly-plans/route.ts',root)).href));
+ return import(mod(ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));}
+const body=()=>({action:'create-batch',weekLabel:'هفته آزمون',machineCode:'TEST-M',startDate:'۱۴۰۵/۰۷/۲۱',endDate:'۱۴۰۵/۰۷/۲۷',availableHours:'۸',lines:[{moldCode:'TEST-A',targetCount:'۱۰۰',materialName:'ABS',colorName:'آبی',estimatedHours:'۵'},{moldCode:'TEST-B',targetCount:'۲۰۰',materialName:'ABS',estimatedHours:'۴'}]});
+const post=(api,payload,key=crypto.randomUUID())=>api.POST(new Request('http://test.invalid/api/injection-weekly-plans',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(payload)}));
+
+test('injection dates and numeric targets normalize Persian/Arabic inputs and reject invalid calendars',()=>{
+ assert.equal(injectionPlanDate('۱۴۰۵/۰۷/۲۱'),'1405/07/21');assert.equal(injectionPlanDate('1405/12/30'),'');assert.equal(injectionPlanDate('2026/02/30'),'');
+ const p=normalizeInjectionInput({...body(),moldCode:'TEST-A',partName:'A',productName:'A',targetCount:'١٬٠٠٠'});assert.equal(p.targetCount,1000);
+ assert.throws(()=>normalizeInjectionInput({...p,endDate:'1405/07/20'}),/بازه/);
+ assert.throws(()=>normalizeInjectionInput({...p,targetCount:'1.5'}),/صحیح/);
+ assert.deepEqual(injectionCapacity([{estimatedMinutes:300},{estimatedMinutes:240}],[],480),{plannedMinutes:540,availableMinutes:480,unknown:0,complete:true,exceeded:true});
+ assert.equal(injectionCapacity([{estimatedMinutes:0}],[],480).complete,false);
+});
+test('multi-part program, one Yazdan assignment and audit commit once and replays the same IDs',async()=>{
+ setup();const handler=await api(),key=crypto.randomUUID();const first=await post(handler,body(),key);assert.equal(first.status,201,await first.clone().text());const data=await first.json();assert.equal(data.plans.length,2);assert.equal(data.capacity.exceeded,true);assert.equal(data.plans[0].startDate,'1405/07/21');assert.equal(data.plans[0].targetCount,100);assert.equal(data.plans[1].materialName,'ABS');
+ assert.equal(db.prepare('SELECT COUNT(DISTINCT batch_id) n FROM injection_weekly_plans').get().n,1);assert.equal(db.prepare('SELECT COUNT(*) n FROM user_notifications').get().n,1);assert.equal(db.prepare('SELECT COUNT(*) n FROM audit_events').get().n,1);
+ const replay=await post(handler,body(),key);assert.equal(replay.status,200);assert.equal(replay.headers.get('Idempotency-Status'),'replayed');assert.deepEqual((await replay.json()).plans.map(r=>r.id),data.plans.map(r=>r.id));
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM injection_weekly_plans').get().n,2);
+ assert.equal((await post(handler,{...body(),weekLabel:'different'},key)).status,409);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+});
+test('invalid or inactive choices and unauthorized actors cannot create even a partial batch',async()=>{
+ setup();const handler=await api();denied=true;assert.equal((await post(handler,body())).status,403);denied=false;
+ for(const patch of [{machineCode:'FORGED'},{endDate:'۱۴۰۵/۰۷/۲۰'},{lines:[...body().lines,{moldCode:'FORGED',targetCount:1,materialName:'ABS'}]},{lines:[{...body().lines[0],materialName:'FORGED'}]}])assert.equal((await post(handler,{...body(),...patch})).status,400);
+ db.exec("UPDATE master_definitions SET is_active=0 WHERE code='TEST-A'");assert.equal((await post(handler,body())).status,400);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM injection_weekly_plans').get().n,0);assert.equal(db.prepare('SELECT COUNT(*) n FROM user_notifications').get().n,0);
+});
+test('notification failure rolls back the program, audit and receipt, so a guarded retry can succeed',async()=>{
+ setup();const handler=await api(),key=crypto.randomUUID();db.exec("CREATE TRIGGER block_test_notice BEFORE INSERT ON user_notifications BEGIN SELECT RAISE(ABORT,'TEST_NOTICE_FAILURE');END");
+ assert.equal((await post(handler,body(),key)).status,500);for(const table of ['injection_weekly_plans','operation_requests','audit_events'])assert.equal(db.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n,0);
+ db.exec('DROP TRIGGER block_test_notice');assert.equal((await post(handler,body(),key)).status,201);
+});
+test('batch draft sends nothing; submit and whole-batch approval are atomic, actor-scoped and replayable',async()=>{
+ setup();const handler=await api();let response=await post(handler,{...body(),saveDraft:true});const data=await response.json(),id=data.plans[0].id;
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM user_notifications').get().n,0);
+ assert.equal((await post(handler,{id,action:'submit'})).status,409);
+ assert.equal((await post(handler,{id,action:'submit-batch'})).status,200);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM user_notifications').get().n,1);
+ assert.equal((await post(handler,{id,action:'approve-batch'})).status,403);
+ user={id:'usr-yazdan',displayName:'یزدان',roleTitle:'سرپرست تولید'};const key=crypto.randomUUID();
+ assert.equal((await post(handler,{id,action:'approve-batch'},key)).status,200);assert.equal((await post(handler,{id,action:'approve-batch'},key)).status,200);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM injection_weekly_plans WHERE status='approved'").get().n,2);assert.equal(db.prepare("SELECT COUNT(*) n FROM user_notifications WHERE user_id='EXEC'").get().n,1);
+ const recovered=await pendingAssignments(adapter,user,async()=>true,'EXEC');assert.equal(recovered.filter(r=>r.targetView==='injection-plan').length,0);
+});
+test('late request cancellation fences batch creation, and competing status changes prevent partial approval',async()=>{
+ setup();const handler=await api(),key=crypto.randomUUID(),payload=body();const {payloadHash}=await import('../app/lib/operation-payload.mjs');
+ db.prepare("INSERT INTO operation_cancellations(user_id,scope,request_key,payload_hash) VALUES(?,'injection-plan:create-batch',?,?)").run(user.id,key,await payloadHash(payload));
+ assert.equal((await post(handler,payload,key)).status,409);assert.equal(db.prepare('SELECT COUNT(*) n FROM injection_weekly_plans').get().n,0);
+ const data=await(await post(handler,payload)).json();user={id:'usr-yazdan',displayName:'یزدان',roleTitle:'سرپرست تولید'};
+ beforeBatch=()=>db.prepare("UPDATE injection_weekly_plans SET status='approved' WHERE id=?").run(data.plans[1].id);
+ assert.equal((await post(handler,{id:data.plans[0].id,action:'approve-batch'})).status,409);assert.equal(db.prepare("SELECT status FROM injection_weekly_plans WHERE id=?").get(data.plans[0].id).status,'pending_approval');
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM user_notifications WHERE user_id='EXEC'").get().n,0);
+});
+test('20-second policy also bounds an unfinished response body; timeout retains the operation key for safe retry',async()=>{
+ const storage=new Map(),store={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},client=createOperationClient(),keys=[];
+ const init={method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'create-batch',lines:[{targetCount:1}]})};
+ const hanging=deadlineFetch(async(_url,req)=>{keys.push(req.headers.get('Idempotency-Key'));return new Response(new ReadableStream({start(){}}));},15);
+ await assert.rejects(client('/api/injection-weekly-plans',init,'TEST',hanging,store),/۲۰ ثانیه/);assert.ok(await client.getPending('/api/injection-weekly-plans','TEST',store,'create-batch'));
+ const done=async(_url,req)=>{keys.push(req.headers.get('Idempotency-Key'));return Response.json({ok:true,documentId:'SAFE'},{headers:{'Idempotency-Key':keys.at(-1),'Idempotency-Status':'replayed'}});};
+ assert.equal((await client('/api/injection-weekly-plans',init,'TEST',done,store)).status,200);assert.equal(keys[0],keys[1]);assert.equal(await client.getPending('/api/injection-weekly-plans','TEST',store,'create-batch'),null);
+});
+
+
+test('recipient deactivation during commit cannot leave an unsent program, and GET has no schema writes',async()=>{
+ setup();const handler=await api();beforeBatch=()=>db.exec("UPDATE factory_users SET is_active=0 WHERE id='usr-yazdan'");
+ const response=await post(handler,body());assert.equal(response.status,409);assert.equal(response.headers.get('Idempotency-Status'),'rejected');
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM injection_weekly_plans').get().n,0);
+ db.exec("UPDATE factory_users SET is_active=1 WHERE id='usr-yazdan'");assert.equal((await post(handler,body())).status,201);
+ const changes=db.prepare('SELECT total_changes() n').get().n;const read=await handler.GET(new Request('http://test.invalid/api/injection-weekly-plans'));assert.equal(read.status,200);assert.equal(db.prepare('SELECT total_changes() n').get().n,changes);
+ const notices=await pendingAssignments(adapter,{id:'usr-yazdan',displayName:'یزدان',roleTitle:'سرپرست تولید'},async()=>true,'EXEC');assert.equal(notices.filter(n=>n.targetView==='injection-plan').length,0,'one existing assignment covers the complete batch, no extra recovery notices for sibling rows');
+});

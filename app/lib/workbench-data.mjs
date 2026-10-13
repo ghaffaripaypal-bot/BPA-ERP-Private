@@ -42,7 +42,7 @@ export async function loadWorkbench(d1, user, can, {executorId=null,globalWareho
   }
   if(tables.has('injection_weekly_plans')&&can('injection-plan')) {
     const fields=`p.id,p.part_name AS label,p.machine_code||' · '||p.product_name AS detail,p.status,p.created_at AS createdAt,p.end_date AS dueDate`;
-    if(user.id==='usr-yazdan'&&can('injection-plan','approve'))add('injection-approve','تأیید برنامهٔ تزریق','injection-plan','schedule','','injection_weekly_plans p',"p.status IN ('pending_approval','announced')",[],fields);
+    if(user.id==='usr-yazdan'&&can('injection-plan','approve'))add('injection-approve','تأیید برنامهٔ تزریق','injection-plan','schedule','','injection_weekly_plans p',"p.status IN ('pending_approval','announced') AND (p.batch_id='' OR p.batch_row_no=1)",[],fields);
     if(executorId&&user.id===executorId&&can('injection-plan','record'))add('injection-execute','اجرای برنامهٔ تزریق','injection-plan','schedule','','injection_weekly_plans p',"p.status IN ('approved','in_progress')",[],fields);
   }
   if(tables.has('module_records')&&can('module')&&can('performance')&&can('performance','approve')) {

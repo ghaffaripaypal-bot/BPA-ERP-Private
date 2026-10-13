@@ -1,4 +1,5 @@
 export const operationScopes = Object.freeze({
+  '/api/injection-weekly-plans':{scope:'injection-plan:create',view:'injection-plan'},
   '/api/module-records': {scope:'module:create',view:'module'},
   '/api/workflow-records': {scope:'workflow:create',view:'forms'},
   '/api/packaging-batches': {scope:'packaging:create',view:'packaging'},
@@ -10,6 +11,16 @@ export const operationScopes = Object.freeze({
 });
 
 const operationActions = {
+  '/api/injection-weekly-plans': {
+    'create-batch':{scope:'injection-plan:create-batch',view:'injection-plan'},
+    update:{scope:'injection-plan:update',view:'injection-plan',permission:'edit'},
+    submit:{scope:'injection-plan:submit',view:'injection-plan'},
+    'submit-batch':{scope:'injection-plan:submit-batch',view:'injection-plan'},
+    approve:{scope:'injection-plan:approve',view:'injection-plan',permission:'approve'},
+    'approve-batch':{scope:'injection-plan:approve-batch',view:'injection-plan',permission:'approve'},
+    start:{scope:'injection-plan:start',view:'injection-plan'},
+    complete:{scope:'injection-plan:complete',view:'injection-plan'},
+  },
   '/api/purchase-requests': {
     'edit-request':{scope:'purchase:edit-request',view:'purchase',permission:'edit'},
     approve:{scope:'purchase:approve',view:'purchase',permission:'approve'},

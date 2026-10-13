@@ -250,3 +250,12 @@ tbody td { border-bottom-color: #e6edf1; }
   .detail-drawer-content { padding: 0; }
   .detail-drawer-backdrop { position: static; background: transparent; }
 }
+
+/* Multi-part injection program: one device/date context, independent part cards. */
+.injection-batch-fields{border:0;margin:0;padding:0;min-width:0}
+.injection-batch-lines{display:grid;gap:18px;margin:20px 0}
+.injection-batch-line{padding:18px;border:1px solid var(--line,#dce5e7);border-radius:14px;background:var(--paper,#fff);min-width:0}
+.injection-batch-line h4{margin:0}
+.injection-batch-form>.form-actions{flex-wrap:wrap;align-items:center}
+.injection-batch-form label{min-width:0}
+@media(max-width:760px){.injection-batch-line{padding:12px}.injection-batch-form .form-actions>.primary{width:100%}}

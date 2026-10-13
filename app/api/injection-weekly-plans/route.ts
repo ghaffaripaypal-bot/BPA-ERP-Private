@@ -1,7 +1,9 @@
 import { getD1 } from "../../../db";
 import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { isQaOwner } from "../../lib/qa-role.mjs";
-import { writeAudit } from "../../../db/audit";
+import { getRuntimeD1 } from "../../../db/runtime-schema";
+import {beginOperation,operationErrorResponse} from '../../lib/operation-guard.mjs';
+import {normalizeInjectionInput,injectionCapacity} from '../../lib/injection-plan-input.mjs';
 import {injectionExecutorUserId} from "../../lib/injection-workflow-policy.mjs";
 import {assignmentStatements,injectionStageNotices} from "../../lib/assigned-notifications.mjs";
 
@@ -10,45 +12,10 @@ const selectFields = `SELECT id, week_label as weekLabel, plan_id as planId, pro
   start_date as startDate, end_date as endDate, material_name as materialName, color_name as colorName,
   protocol_notes as protocolNotes, status, notes, announced_by_user_id as announcedByUserId,
   announced_by_name as announcedByName, created_at as createdAt,
+  batch_id as batchId,batch_row_no as batchRowNo,estimated_minutes as estimatedMinutes,available_minutes as availableMinutes,
   updated_by_name as updatedByName, updated_at as updatedAt FROM injection_weekly_plans`;
 
-async function ensureSchema() {
-  const d1 = getD1();
-  await d1.batch([
-    d1.prepare(`CREATE TABLE IF NOT EXISTS injection_weekly_plans (
-      id TEXT PRIMARY KEY NOT NULL, week_label TEXT NOT NULL, plan_id TEXT NOT NULL DEFAULT '',
-      product_name TEXT NOT NULL, target_count INTEGER NOT NULL,
-      machine_code TEXT NOT NULL DEFAULT '', replacement_mold_code TEXT NOT NULL DEFAULT '', replacement_target_count INTEGER NOT NULL DEFAULT 0, replacement_material_name TEXT NOT NULL DEFAULT '', replacement_color_name TEXT NOT NULL DEFAULT '', mold_code TEXT NOT NULL DEFAULT '', part_name TEXT NOT NULL DEFAULT '',
-      start_date TEXT NOT NULL DEFAULT '', end_date TEXT NOT NULL DEFAULT '', material_name TEXT NOT NULL DEFAULT '', color_name TEXT NOT NULL DEFAULT '', protocol_notes TEXT NOT NULL DEFAULT '',
-      status TEXT NOT NULL DEFAULT 'announced',
-      notes TEXT NOT NULL DEFAULT '', announced_by_user_id TEXT NOT NULL, announced_by_name TEXT NOT NULL,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_by_name TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT ''
-    )`),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_injection_weekly_plans_week ON injection_weekly_plans(week_label, created_at DESC)"),
-  ]);
-  const columns = await d1.prepare("PRAGMA table_info(injection_weekly_plans)").all<{ name: string }>();
-  const existing = new Set(columns.results.map((column) => column.name));
-  const additions = [
-    ["machine_code", "ALTER TABLE injection_weekly_plans ADD COLUMN machine_code TEXT NOT NULL DEFAULT ''"],
-    ["replacement_mold_code", "ALTER TABLE injection_weekly_plans ADD COLUMN replacement_mold_code TEXT NOT NULL DEFAULT ''"],
-    ["replacement_target_count", "ALTER TABLE injection_weekly_plans ADD COLUMN replacement_target_count INTEGER NOT NULL DEFAULT 0"],
-    ["replacement_material_name", "ALTER TABLE injection_weekly_plans ADD COLUMN replacement_material_name TEXT NOT NULL DEFAULT ''"],
-    ["replacement_color_name", "ALTER TABLE injection_weekly_plans ADD COLUMN replacement_color_name TEXT NOT NULL DEFAULT ''"],
-    ["mold_code", "ALTER TABLE injection_weekly_plans ADD COLUMN mold_code TEXT NOT NULL DEFAULT ''"],
-    ["part_name", "ALTER TABLE injection_weekly_plans ADD COLUMN part_name TEXT NOT NULL DEFAULT ''"],
-    ["start_date", "ALTER TABLE injection_weekly_plans ADD COLUMN start_date TEXT NOT NULL DEFAULT ''"],
-    ["end_date", "ALTER TABLE injection_weekly_plans ADD COLUMN end_date TEXT NOT NULL DEFAULT ''"],
-    ["material_name", "ALTER TABLE injection_weekly_plans ADD COLUMN material_name TEXT NOT NULL DEFAULT ''"],
-    ["color_name", "ALTER TABLE injection_weekly_plans ADD COLUMN color_name TEXT NOT NULL DEFAULT ''"],
-    ["protocol_notes", "ALTER TABLE injection_weekly_plans ADD COLUMN protocol_notes TEXT NOT NULL DEFAULT ''"],
-    ["updated_by_name", "ALTER TABLE injection_weekly_plans ADD COLUMN updated_by_name TEXT NOT NULL DEFAULT ''"],
-    ["updated_at", "ALTER TABLE injection_weekly_plans ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''"],
-  ] as const;
-  const missing = additions.filter(([name]) => !existing.has(name));
-  if (missing.length) await d1.batch(missing.map(([, statement]) => d1.prepare(statement)));
-  return d1;
-}
+const ensureSchema = () => getRuntimeD1();
 
 const canAnnounce = (user: Awaited<ReturnType<typeof requireSessionUser>>) => isProductionManager(user) || user.id === "usr-vahedi";
 
@@ -80,66 +47,114 @@ export async function GET(request: Request) {
     const nextCursor = plans.results.length > pageSize && last ? JSON.stringify([last.createdAt,last.id]) : null;
     return Response.json({plans:visible,nextCursor});
   }
-  catch (error) { return Response.json({ error: error instanceof Error ? error.message : "دریافت برنامه تزریق انجام نشد." }, { status: error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : error instanceof Error && error.message==='ROLE_PERMISSION_DENIED'?403:500 }); }
+  catch (error) {
+    const status=error instanceof Error&&error.message==='AUTH_REQUIRED'?401:error instanceof Error&&error.message==='ROLE_PERMISSION_DENIED'?403:500;
+    console.error('INJECTION_PLAN_READ_FAILED',{status,kind:error instanceof Error?error.name:'unknown'});
+    return Response.json({error:status===401?'ابتدا وارد حساب خود شوید.':status===403?'مجوز مشاهدهٔ برنامه تزریق ندارید.':'دریافت برنامه‌های تزریق انجام نشد؛ دوباره تلاش کنید.'},{status});
+  }
 }
 
+// Saving returns the committed rows only; refreshing the history is a separate read.
 export async function POST(request: Request) {
+  const traceId=crypto.randomUUID(),started=Date.now();let phase='authenticate',action='';
   try {
-    const user = await requireSessionUser(request);
-    const payload = await request.json() as Record<string, unknown>;
-    const text = (key: string) => String(payload[key] ?? "").trim();
-    const action = text("action") || "create";
-    if(!['create','update','submit','approve','start','complete'].includes(action))return Response.json({error:"عملیات نامعتبر است."},{status:400});
-    if(['submit','approve','start','complete'].includes(action)) {
-      await requireRolePermission(user,"injection-plan",action==='approve'?'approve':'record');
-      const d1=await ensureSchema();
-      if(!isQaOwner(user) && (action==='approve' ? user.id!=='usr-yazdan' : action==='submit' ? !canAnnounce(user) : user.id!==await injectionExecutorUserId(d1)))return Response.json({error:"این مرحله برای حساب شما مجاز نیست؛ حساب فعال و یکتای محمد عارف‌نیا برای اجرا لازم است."},{status:403});
-      const before=await d1.prepare(`${selectFields} WHERE id=?`).bind(text('id')).first<Record<string,unknown>>();
-      if(!before)return Response.json({error:"برنامه پیدا نشد."},{status:404});
-      if(action==='submit' && !isProductionManager(user) && before.announcedByUserId!==user.id)return Response.json({error:"فقط ثبت‌کننده می‌تواند برنامه را ارسال کند."},{status:403});
-      const transitions:Record<string,{from:string[];to:string}>={submit:{from:['draft'],to:'pending_approval'},approve:{from:['pending_approval','announced'],to:'approved'},start:{from:['approved'],to:'in_progress'},complete:{from:['in_progress'],to:'completed'}};
-      const step=transitions[action];
-      if(!step.from.includes(String(before.status)))return Response.json({error:"وضعیت برنامه برای این عملیات معتبر نیست؛ صفحه را تازه کنید."},{status:409});
-      const notices=injectionStageNotices({action,id:text('id'),partName:String(before.partName||''),creatorId:String(before.announcedByUserId||''),executorId:action==='approve'?await injectionExecutorUserId(d1):null});
-      await d1.batch([
-        d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_weekly_plans WHERE id=? AND status=?) THEN 1 ELSE json('INJECTION_PLAN_CONFLICT') END").bind(text('id'),before.status),
-        d1.prepare('UPDATE injection_weekly_plans SET status=?,updated_by_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(step.to,user.displayName,text('id')),
-        d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)
-          VALUES(?,'injection',?,'injection_weekly_plan',?,?,?,?,?,?)`).bind(`AUD-${crypto.randomUUID()}`,action,text('id'),`وضعیت برنامه: ${before.status} → ${step.to}`,JSON.stringify({status:before.status}),JSON.stringify({status:step.to}),user.id,user.displayName),
-        ...assignmentStatements(d1,notices),
-      ]);
-      return GET(request);
-    }
-    await requireRolePermission(user,"injection-plan",action==='update'?'edit':'record');
-    if(!canAnnounce(user))return Response.json({error:"ثبت برنامه فقط برای واحدی و مدیر تولید فعال است."},{status:403});
-    const targetCount = Number(payload.targetCount);
-    const replacementTargetCount = Number(payload.replacementTargetCount || 0);
-    if(!Number.isSafeInteger(targetCount)||targetCount<=0||!Number.isSafeInteger(replacementTargetCount)||replacementTargetCount<0)return Response.json({error:"تعداد هدف باید عدد صحیح معتبر باشد."},{status:400});
-    if (!text("weekLabel") || !text("productName") || !text("partName") || !text("machineCode") || !text("moldCode") || !text("startDate") || !text("endDate") || targetCount <= 0) return Response.json({ error: "هفته، دستگاه، قالب، قطعه، بازه تاریخ و تعداد هدف الزامی است." }, { status: 400 });
-    const d1 = await ensureSchema();
-    if (text("replacementMoldCode") && text("replacementMoldCode") === text("moldCode")) return Response.json({ error: "قالب جایگزین باید با قالب اصلی متفاوت باشد." }, { status: 400 });
-    if (text("replacementMoldCode") && replacementTargetCount <= 0) return Response.json({ error: "برای قالب جایگزین، تعداد هدف جداگانه وارد کنید." }, { status: 400 });
-    if (text("replacementMoldCode") && !text("replacementMaterialName")) return Response.json({ error: "برای قالب جایگزین، ماده اولیه را مشخص کنید." }, { status: 400 });
-    if (action === "update") {
-      await requireRolePermission(user, "injection-plan", "edit");
-      const id = text("id");
-      const before = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first<Record<string, unknown>>();
-      if (!before) return Response.json({ error: "ردیف برنامه تزریق پیدا نشد." }, { status: 404 });
-      if(!['draft','pending_approval','announced'].includes(String(before.status)))return Response.json({error:"برنامه تأییدشده یا در حال اجرا قابل ویرایش نیست؛ برنامه جدید ثبت کنید."},{status:409});
-      if (!isProductionManager(user) && String(before.announcedByUserId) !== user.id) return Response.json({ error: "فقط ثبت‌کننده یا مدیر تولید می‌تواند این ردیف را اصلاح کند." }, { status: 403 });
-      if (!text("editComment")) return Response.json({ error: "علت ویرایش برای ثبت در سابقه الزامی است." }, { status: 400 });
-      await d1.prepare(`UPDATE injection_weekly_plans SET week_label = ?, product_name = ?, target_count = ?, machine_code = ?, replacement_mold_code = ?, replacement_target_count = ?, replacement_material_name = ?, replacement_color_name = ?, mold_code = ?, part_name = ?, start_date = ?, end_date = ?, material_name = ?, color_name = ?, protocol_notes = ?, notes = ?, updated_by_name = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('draft','pending_approval','announced')`)
-        .bind(text("weekLabel"), text("productName"), targetCount, text("machineCode"), text("replacementMoldCode"), replacementTargetCount, text("replacementMaterialName"), text("replacementColorName"), text("moldCode"), text("partName"), text("startDate"), text("endDate"), text("materialName"), text("colorName"), text("protocolNotes"), text("notes"), user.displayName, id).run();
-      const after = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first<Record<string, unknown>>();
-      await writeAudit(user, { area: "injection", action: "update_weekly_plan", entityType: "injection_weekly_plan", entityId: id, summary: `برنامه تزریق ${text("partName")} اصلاح شد: ${text("editComment")}`, before, after });
-      const plans = await d1.prepare(`${selectFields} ORDER BY created_at DESC LIMIT 150`).all();
-      return Response.json({ plans: plans.results });
-    }
-    const planId=`IWP-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`;
-    await d1.batch([d1.prepare(`INSERT INTO injection_weekly_plans (id, week_label, plan_id, product_name, target_count, machine_code, replacement_mold_code, replacement_target_count, replacement_material_name, replacement_color_name, mold_code, part_name, start_date, end_date, material_name, color_name, protocol_notes, status, notes, announced_by_user_id, announced_by_name)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(planId, text("weekLabel"), text("planId"), text("productName"), targetCount, text("machineCode"), text("replacementMoldCode"), replacementTargetCount, text("replacementMaterialName"), text("replacementColorName"), text("moldCode"), text("partName"), text("startDate"), text("endDate"), text("materialName"), text("colorName"), text("protocolNotes"),payload.saveDraft===true?'draft':'pending_approval', text("notes"), user.id, user.displayName),
-      ...assignmentStatements(d1,payload.saveDraft===true?[]:injectionStageNotices({action:'submit',id:planId,partName:text('partName')}))]);
-    const plans = await d1.prepare(`${selectFields} ORDER BY created_at DESC LIMIT 150`).all();
-    return Response.json({ plans: plans.results }, { status: 201 });
-  } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "اعلام برنامه تزریق انجام نشد." }, { status: error instanceof Error && error.message==='AUTH_REQUIRED'?401:error instanceof Error && error.message==='ROLE_PERMISSION_DENIED'?403:error instanceof Error && error.message.includes('INJECTION_PLAN_CONFLICT')?409:500 }); }
+    const user=await requireSessionUser(request),payload=await request.json() as Record<string,unknown>;
+    const text=(key:string)=>String(payload[key]??'').trim();action=text('action')||'create';
+    const creation=['create','create-batch'].includes(action),batchAction=['submit-batch','approve-batch'].includes(action);
+    const transition=['submit','approve','start','complete'].includes(action)||batchAction;
+    if(!creation&&!transition&&action!=='update')return Response.json({error:'عملیات نامعتبر است.'},{status:400});
+    await requireRolePermission(user,'injection-plan',action.startsWith('approve')?'approve':action==='update'?'edit':'record');
+    const d1=await ensureSchema(),executor=action==='start'||action==='complete'||action.startsWith('approve')?await injectionExecutorUserId(d1):null;
+    if(creation||action==='update'||action.startsWith('submit')){
+      if(!canAnnounce(user))return Response.json({error:'ثبت برنامه فقط برای واحدی و مدیر تولید فعال است.'},{status:403});
+    }else if(!isQaOwner(user)&&(action.startsWith('approve')?user.id!=='usr-yazdan':user.id!==executor))return Response.json({error:'این مرحله برای حساب شما مجاز نیست.'},{status:403});
+    const operation=await beginOperation(d1,request,user.id,`injection-plan:${action}`,payload);
+    const reply=async(id:string,status=200)=>{
+      const first=await d1.prepare(`${selectFields} WHERE id=?`).bind(id).first<Record<string,unknown>>();
+      const rows=first?.batchId?(await d1.prepare(`${selectFields} WHERE batch_id=? ORDER BY batch_row_no,id`).bind(first.batchId).all<Record<string,unknown>>()).results:first?[first]:[];
+      return Response.json({ok:true,plans:rows,batchId:first?.batchId||'',documentId:id,status:first?.status,
+        capacity:injectionCapacity([],rows,Number(first?.availableMinutes)||0)}, {status});
+    };
+    return await operation.run(async()=>{
+      phase='validate';
+      try {
+      const audit=(id:string,before:unknown,after:unknown,summary:string)=>d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)
+        VALUES(?,'injection',?,'injection_weekly_plan',?,?,?,?,?,?)`).bind(`AUD-${crypto.randomUUID()}`,action,id,summary,JSON.stringify(before),JSON.stringify(after),user.id,user.displayName);
+      if(transition){
+        const before=await d1.prepare(`${selectFields} WHERE id=?`).bind(text('id')).first<Record<string,unknown>>();
+        if(!before)return Response.json({error:'برنامه پیدا نشد.'},{status:404});
+        const baseAction=action.replace('-batch','');
+        if(before.batchId&&['approve','submit'].includes(action))return Response.json({error:'این ردیف عضو برنامهٔ چندقطعه‌ای است؛ کل برنامه را یکجا ارسال یا تأیید کنید.'},{status:409});
+        if(batchAction&&!before.batchId)return Response.json({error:'برنامهٔ چندقطعه‌ای پیدا نشد.'},{status:400});
+        const rows=batchAction?(await d1.prepare(`${selectFields} WHERE batch_id=? ORDER BY batch_row_no,id`).bind(before.batchId).all<Record<string,unknown>>()).results:[before];
+        if(baseAction==='submit'&&!isProductionManager(user)&&rows.some(r=>r.announcedByUserId!==user.id))return Response.json({error:'فقط ثبت‌کننده می‌تواند برنامه را ارسال کند.'},{status:403});
+        const steps:Record<string,{from:string[];to:string}>={submit:{from:['draft'],to:'pending_approval'},approve:{from:['pending_approval','announced'],to:'approved'},start:{from:['approved'],to:'in_progress'},complete:{from:['in_progress'],to:'completed'}};
+        const step=steps[baseAction];
+        if(!rows.length||rows.some(r=>!step.from.includes(String(r.status))))return Response.json({error:'وضعیت برنامه تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});
+        if(baseAction==='approve'&&!executor)return Response.json({error:'حساب فعال و یکتای محمد عارف‌نیا برای دریافت برنامه تعریف نشده است.'},{status:409});
+        if(baseAction==='submit'&&!await d1.prepare("SELECT id FROM factory_users WHERE id='usr-yazdan' AND is_active=1").first())return Response.json({error:'حساب فعال یزدان برای دریافت برنامه پیدا نشد.'},{status:409});
+        const statements=rows.flatMap(r=>[
+          d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_weekly_plans WHERE id=? AND status=? AND updated_at=?) THEN 1 ELSE json('INJECTION_PLAN_CONFLICT') END").bind(r.id,r.status,r.updatedAt),
+          d1.prepare('UPDATE injection_weekly_plans SET status=?,updated_by_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(step.to,user.displayName,r.id),
+          audit(String(r.id),{status:r.status},{status:step.to,batchId:r.batchId},`وضعیت برنامه: ${r.status} → ${step.to}`),
+        ]);
+        const first=rows[0],partName=rows.map(r=>String(r.partName)).join('، ');
+        statements.push(...assignmentStatements(d1,injectionStageNotices({action:baseAction,id:String(first.id),partName,creatorId:String(first.announcedByUserId),executorId:executor})));
+        if(baseAction==='submit'||baseAction==='approve')statements.unshift(d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM factory_users WHERE id=? AND is_active=1) THEN 1 ELSE json('INJECTION_PLAN_CONFLICT') END").bind(baseAction==='submit'?'usr-yazdan':executor));
+        phase='commit-program-and-notification';await operation.commit(statements,{id:String(first.id)});
+        console.info('INJECTION_PLAN_SAVED',{traceId,action,rows:rows.length,elapsedMs:Date.now()-started});
+        return reply(String(first.id));
+      }
+      const common={weekLabel:text('weekLabel'),machineCode:text('machineCode'),startDate:text('startDate'),endDate:text('endDate'),availableHours:payload.availableHours};
+      let input:Record<string,unknown>[];
+      try{
+        if(action==='create-batch'){
+          if(!Array.isArray(payload.lines)||!payload.lines.length||payload.lines.length>50)throw Error('از یک تا پنجاه ردیف قطعه ثبت کنید.');
+          const masters=(await d1.prepare("SELECT category,code,name FROM master_definitions WHERE is_active=1 AND category IN ('machine','mold','material','color')").all<{category:string;code:string;name:string}>()).results;
+          if(!masters.some(m=>m.category==='machine'&&m.name===common.machineCode))throw Error('دستگاه فعال را از فهرست انتخاب کنید.');
+          input=payload.lines.map((raw:unknown)=>{
+            const line=raw as Record<string,unknown>,mold=masters.find(m=>m.category==='mold'&&m.code===line.moldCode);
+            if(!mold)throw Error('قالب فعال هر قطعه را از فهرست انتخاب کنید.');
+            if(!masters.some(m=>m.category==='material'&&m.name===line.materialName))throw Error('مادهٔ معتبر هر قطعه را انتخاب کنید.');
+            if(line.colorName&&!masters.some(m=>m.category==='color'&&m.name===line.colorName))throw Error('رنگ معتبر هر قطعه را انتخاب کنید.');
+            return normalizeInjectionInput({...line,...common,productName:mold.name,partName:mold.name});
+          });
+        }else input=[normalizeInjectionInput(payload)];
+      }catch(e){return Response.json({error:e instanceof Error?e.message:'اطلاعات برنامه معتبر نیست.'},{status:400});}
+      if(action==='update'){
+        const id=text('id'),before=await d1.prepare(`${selectFields} WHERE id=?`).bind(id).first<Record<string,unknown>>();
+        if(!before)return Response.json({error:'ردیف برنامه پیدا نشد.'},{status:404});
+        if(!['draft','pending_approval','announced'].includes(String(before.status)))return Response.json({error:'برنامه تأییدشده یا در حال اجرا قابل ویرایش نیست.'},{status:409});
+        if(!isProductionManager(user)&&before.announcedByUserId!==user.id)return Response.json({error:'فقط ثبت‌کننده می‌تواند این ردیف را اصلاح کند.'},{status:403});
+        if(!text('editComment'))return Response.json({error:'علت ویرایش الزامی است.'},{status:400});
+        const p=input[0];
+        if(before.batchId&&(p.machineCode!==before.machineCode||p.startDate!==before.startDate||p.endDate!==before.endDate))return Response.json({error:'دستگاه و بازهٔ مشترک بسته از ویرایش یک ردیف تغییر نمی‌کند؛ برنامهٔ جدید ثبت کنید.'},{status:409});
+        const statements=[d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_weekly_plans WHERE id=? AND status=? AND updated_at=?) THEN 1 ELSE json('INJECTION_PLAN_CONFLICT') END").bind(id,before.status,before.updatedAt),
+          d1.prepare(`UPDATE injection_weekly_plans SET week_label=?,product_name=?,target_count=?,machine_code=?,replacement_mold_code=?,replacement_target_count=?,replacement_material_name=?,replacement_color_name=?,mold_code=?,part_name=?,start_date=?,end_date=?,material_name=?,color_name=?,protocol_notes=?,notes=?,updated_by_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`)
+            .bind(p.weekLabel,p.productName,p.targetCount,p.machineCode,p.replacementMoldCode||'',p.replacementTargetCount||0,p.replacementMaterialName||'',p.replacementColorName||'',p.moldCode,p.partName,p.startDate,p.endDate,p.materialName||'',p.colorName||'',p.protocolNotes||'',p.notes||'',user.displayName,id),
+          audit(id,before,p,`اصلاح برنامه: ${text('editComment')}`)];
+        phase='commit-update';await operation.commit(statements,{id});return reply(id);
+      }
+      const saveDraft=payload.saveDraft===true;
+      if(!saveDraft&&!await d1.prepare("SELECT id FROM factory_users WHERE id='usr-yazdan' AND is_active=1").first())return Response.json({error:'حساب فعال یزدان برای ارسال برنامه پیدا نشد.'},{status:409});
+      const batchId=action==='create-batch'?`IWB-${crypto.randomUUID()}`:'',ids=input.map((_,i)=>`IWP-${crypto.randomUUID()}-${String(i+1).padStart(3,'0')}`);
+      const existing=(await d1.prepare(`${selectFields} WHERE machine_code=? AND start_date=? AND end_date=? AND status<>'draft'`).bind(input[0].machineCode,input[0].startDate,input[0].endDate).all<Record<string,unknown>>()).results;
+      const capacity=injectionCapacity(input,existing,Number(input[0].availableMinutes));
+      const statements=input.map((p,i)=>d1.prepare(`INSERT INTO injection_weekly_plans (id,week_label,plan_id,product_name,target_count,machine_code,replacement_mold_code,replacement_target_count,replacement_material_name,replacement_color_name,mold_code,part_name,start_date,end_date,material_name,color_name,protocol_notes,status,notes,announced_by_user_id,announced_by_name,batch_id,batch_row_no,estimated_minutes,available_minutes)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(ids[i],p.weekLabel,p.planId||'',p.productName,p.targetCount,p.machineCode,p.replacementMoldCode||'',p.replacementTargetCount||0,p.replacementMaterialName||'',p.replacementColorName||'',p.moldCode,p.partName,p.startDate,p.endDate,p.materialName||'',p.colorName||'',p.protocolNotes||'',saveDraft?'draft':'pending_approval',p.notes||'',user.id,user.displayName,batchId,i+1,p.estimatedMinutes||0,p.availableMinutes||0));
+      statements.push(audit(ids[0],null,{batchId,ids,capacity},saveDraft?'ثبت پیش‌نویس برنامهٔ تزریق':'ثبت برنامهٔ تزریق و ارسال برای یزدان'));
+      statements.push(...assignmentStatements(d1,saveDraft?[]:injectionStageNotices({action:'submit',id:ids[0],partName:input.map(p=>String(p.partName)).join('، ')})));
+      if(!saveDraft)statements.unshift(d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM factory_users WHERE id='usr-yazdan' AND is_active=1) THEN 1 ELSE json('INJECTION_PLAN_CONFLICT') END"));
+      phase='commit-program-and-notification';await operation.commit(statements,{id:ids[0]});
+      console.info('INJECTION_PLAN_SAVED',{traceId,action,rows:input.length,elapsedMs:Date.now()-started});
+      const response=await reply(ids[0],201),data=await response.json();return Response.json({...data,capacity},{status:201});
+      } catch(e) {if(e instanceof Error&&/INJECTION_PLAN_CONFLICT|malformed JSON/.test(e.message))return Response.json({error:'برنامه یا دریافت‌کننده هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});throw e;}
+    },result=>reply(result.id));
+  } catch(error) {
+    const known=operationErrorResponse(error);if(known)return known;
+    console.error('INJECTION_PLAN_FAILED',{traceId,action,phase,elapsedMs:Date.now()-started,kind:error instanceof Error?error.name:'unknown',category:error instanceof Error&&/no such table|no such column/.test(error.message)?'SCHEMA_NOT_READY':error instanceof Error&&/constraint|SQLITE|D1_ERROR/i.test(error.message)?'DATABASE_ERROR':'REQUEST_ERROR'});
+    const message=error instanceof Error?error.message:'';
+    const status=message==='AUTH_REQUIRED'?401:message==='ROLE_PERMISSION_DENIED'?403:/INJECTION_PLAN_CONFLICT|malformed JSON/.test(message)?409:500;
+    return Response.json({error:status===401?'ابتدا وارد حساب خود شوید.':status===403?'مجوز این مرحله را ندارید.':status===409?'برنامه هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.':`ثبت برنامه تزریق کامل نشد؛ نتیجهٔ ثبت قبلی را بررسی کنید. شناسه پیگیری: ${traceId}`},{status});
+  }
 }

@@ -92,6 +92,9 @@ try {
   node scripts/prepare-finance-schema.mjs
   if ($LASTEXITCODE -ne 0) { throw "Finance schema preparation failed. Worker deployment was NOT started." }
 
+  node scripts/prepare-injection-plan-schema.mjs --apply
+  if ($LASTEXITCODE -ne 0) { throw "Injection program schema preparation failed. Worker deployment was NOT started." }
+
   pnpm exec wrangler deploy --config wrangler.production.jsonc
   if ($LASTEXITCODE -ne 0) { throw "Deployment failed (exit code $LASTEXITCODE)." }
 

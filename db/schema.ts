@@ -1163,6 +1163,10 @@ export const maintenanceBackupHistory = sqliteTable("maintenance_backup_history"
 
 export const injectionWeeklyPlans = sqliteTable("injection_weekly_plans", {
   id: text("id").primaryKey(),
+  batchId: text('batch_id').notNull().default(''),
+  batchRowNo: integer('batch_row_no').notNull().default(0),
+  estimatedMinutes: real('estimated_minutes').notNull().default(0),
+  availableMinutes: real('available_minutes').notNull().default(0),
   weekLabel: text("week_label").notNull(),
   planId: text("plan_id").notNull().default(""),
   productName: text("product_name").notNull(),

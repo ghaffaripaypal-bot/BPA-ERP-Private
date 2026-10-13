@@ -1,4 +1,6 @@
 "use client";
+import {InjectionBatchForm} from './components/InjectionBatchForm';
+import {injectionOperationFetch,deadlineFetch} from './lib/injection-plan-client.mjs';
 import {FinanceAmounts} from "./components/FinanceAmounts";
 import {DetailDrawer} from "./components/DetailDrawer";
 import {CollectionTable} from "./components/CollectionTable";
@@ -97,7 +99,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.8"
+const APP_VERSION = "0.22.9"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -1520,6 +1522,7 @@ type UserNotification = {
 };
 type InjectionWeeklyPlan = {
   id: string;
+  batchId?:string;batchRowNo?:number;estimatedMinutes?:number;availableMinutes?:number;
   weekLabel: string;
   planId: string;
   productName: string;
@@ -18416,9 +18419,9 @@ function ProfileView({
   );
 }
 
-function InjectionWeeklyView({
+export function InjectionWeeklyView({
   currentUser,
-  notices,
+  notices: suppliedNotices,
   records,
   onChanged,
   initialTab,
@@ -18443,6 +18446,9 @@ function InjectionWeeklyView({
   recordsError: string;
   canViewRecords: boolean;
 }) {
+  const [committedPlans,setCommittedPlans]=useState<InjectionWeeklyPlan[]>([]);
+  useEffect(()=>setCommittedPlans([]),[suppliedNotices]);
+  const notices=[...new Map([...suppliedNotices,...committedPlans].map(p=>[p.id,p])).values()];
   const { active: activeDefinitions } = useMasterDefinitions();
   const injectionTab = initialTab;
   const [search, setSearch] = useState("");
@@ -18453,6 +18459,7 @@ function InjectionWeeklyView({
   const [editing, setEditing] = useState<InjectionWeeklyPlan | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [success,setSuccess]=useState("");
   const canAnnounce =
     userCan(currentUser,'injection-plan','record') && (currentUser.id === "usr-vahedi" ||
     currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser));
@@ -18460,8 +18467,8 @@ function InjectionWeeklyView({
   const canExecute = (normalizedAccountName(currentUser.displayName)==='محمدعارفنیا' || isQaOwner(currentUser)) && userCan(currentUser,'injection-plan','record');
   const transition = async (id:string,action:string) => {
     if(saving)return;setSaving(true);setError('');
-    try { const response=await fetch('/api/injection-weekly-plans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,action})});
-      const data=await response.json();if(!response.ok)throw Error(data.error || 'تغییر وضعیت انجام نشد.');await onChanged();
+    try { const response=await injectionOperationFetch('/api/injection-weekly-plans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,action})},currentUser.id);
+      const data=await response.json();if(!response.ok)throw Error(data.error || 'تغییر وضعیت انجام نشد.');if(Array.isArray(data.plans))setCommittedPlans(rows=>[...new Map([...rows,...data.plans].map(r=>[r.id,r])).values()]);setSuccess(action.startsWith('submit')?'برنامه ثبت و برای آقای یزدان ارسال شد.':'وضعیت برنامه ثبت شد.');void onChanged().catch(()=>setError('وضعیت ثبت شده است؛ دریافت دوبارهٔ فهرست انجام نشد.'));
     } catch(e){setError(e instanceof Error?e.message:'ثبت وضعیت انجام نشد.');} finally{setSaving(false);}
   };
   const machines = activeDefinitions("machine").map((row) => row.name).length
@@ -18478,15 +18485,19 @@ function InjectionWeeklyView({
     ? activeDefinitions("color").map((row) => row.name)
     : colorOptions;
   const today = toJalaliString(new Date());
+  const focusedBatch=notices.find(n=>n.id===focusRecordId)?.batchId;
   const noticesForTab =
     injectionTab === "archive"
       ? notices.filter((notice) => notice.endDate && notice.endDate < today)
-      : notices.filter((notice) => notice.id===focusRecordId || !notice.endDate || notice.endDate >= today);
+      : notices.filter((notice) => notice.id===focusRecordId || (focusedBatch&&notice.batchId===focusedBatch) || !notice.endDate || notice.endDate >= today);
   const needle = normalizeSelectSearch(search);
-  const visibleNotices = needle ? noticesForTab.filter(notice =>
+  const searchedNotices = needle ? noticesForTab.filter(notice =>
     [notice.weekLabel, notice.partName, notice.productName, notice.machineCode, notice.moldCode,
       notice.replacementMoldCode, notice.materialName, notice.announcedByName, notice.status]
       .some(value => normalizeSelectSearch(String(value || "")).includes(needle))) : noticesForTab;
+  const batchGroups=new Map<string,InjectionWeeklyPlan[]>();
+  for(const row of searchedNotices){const key=row.batchId||row.id;batchGroups.set(key,[...(batchGroups.get(key)||[]),row]);}
+  const visibleNotices=[...batchGroups.values()].flatMap(group=>group.sort((a,b)=>(a.batchRowNo||0)-(b.batchRowNo||0)));
   const injectionRecords = records.filter(
     (record) => record.formType === "injection",
   );
@@ -18546,7 +18557,7 @@ function InjectionWeeklyView({
     setSaving(true);
     setError("");
     try {
-      const response = await fetch("/api/injection-weekly-plans", {
+      const response = await injectionOperationFetch("/api/injection-weekly-plans", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -18572,11 +18583,13 @@ function InjectionWeeklyView({
           notes: form.get("notes"),
           editComment: form.get("editComment"),
         }),
-      });
-      const data = (await response.json()) as { error?: string };
+      },currentUser.id);
+      const data = (await response.json()) as { error?: string;plans?:InjectionWeeklyPlan[] };
       if (!response.ok)
         throw new Error(data.error || "ثبت برنامه تزریق انجام نشد.");
-      await onChanged();
+      if(data.plans)setCommittedPlans(rows=>[...new Map([...rows,...data.plans!].map(r=>[r.id,r])).values()]);
+      markFormSaved(formElement);setSuccess('ویرایش برنامه با سابقه ثبت شد.');
+      void onChanged().catch(()=>setError('ویرایش ثبت شده است؛ دریافت دوبارهٔ فهرست انجام نشد.'));
       formElement.reset();
       setEditing(null);
       setMoldCode("");
@@ -18690,6 +18703,7 @@ function InjectionWeeklyView({
           </span>
         </div>
       </div>
+      {['update','submit','submit-batch','approve','approve-batch','start','complete'].map(action=><OperationRecovery key={action} client={injectionOperationFetch} endpoint="/api/injection-weekly-plans" userId={currentUser.id} action={action} title="نتیجهٔ اقدام قبلی برنامهٔ تزریق" onResolved={()=>{void onChanged().catch(()=>setError('نتیجهٔ اقدام مشخص شد؛ فهرست دوباره دریافت نشد.'));}}/>)}
       <WorkspaceSubnav
         label="کارپوشه تزریق"
         items={injectionTabs}
@@ -18701,7 +18715,10 @@ function InjectionWeeklyView({
       {injectionTab === "report" && recordsLoading && <p role="status">در حال دریافت سوابق فرم‌های تزریق…</p>}
       {injectionTab === "report" && recordsError && <div className="form-error" role="alert">{readableError(recordsError)}</div>}
       {injectionTab === "report" && !canViewRecords && <div className="notice" role="status">برای دیدن آمار فرم‌های روزانهٔ تزریق، مجوز مشاهدهٔ فرم‌های روزانه لازم است.</div>}
-      {canAnnounce && injectionTab === "schedule" && (
+      {success&&<p className="notice" role="status">{success}</p>}
+      {error&&!editing&&<div className="form-error" role="alert">{readableError(error)}</div>}
+      {canAnnounce && injectionTab==='schedule' && !editing && <InjectionBatchForm userId={currentUser.id} machines={machines} molds={activeMolds} materials={activeMaterials} colors={activeColors} busy={saving} setBusy={setSaving} onChanged={onChanged} onSaved={plans=>setCommittedPlans(rows=>[...rows,...plans as InjectionWeeklyPlan[]])} dates={<><JalaliDatePicker label="تاریخ شروع" name="startDate" defaultValue={today}/><JalaliDatePicker label="تاریخ پایان" name="endDate" defaultValue={today}/></>}/>}
+      {canAnnounce && injectionTab === "schedule" && editing && (
         <details className="injection-create panel" open={Boolean(editing)}><summary>{editing ? "ویرایش برنامهٔ تزریق" : "＋ برنامهٔ جدید تزریق"}</summary><form
           key={editing?.id || "new-injection-plan"}
           className="panel production-plan-form injection-plan-form"
@@ -19118,9 +19135,9 @@ function InjectionWeeklyView({
                               </button>
                             )}
                         </td>
-                        <td>{injectionStatusLabels[notice.status as keyof typeof injectionStatusLabels] || notice.status}
-                          {canAnnounce && notice.status==='draft' && <button disabled={saving} onClick={()=>void transition(notice.id,'submit')}>ارسال برای تأیید</button>}
-                          {canApprove && ['pending_approval','announced'].includes(notice.status) && <button disabled={saving} onClick={()=>void transition(notice.id,'approve')}>تأیید برنامه</button>}
+                        <td>{notice.batchId&&<small className="table-subline">برنامهٔ {formatNumber(notices.filter(n=>n.batchId===notice.batchId).length)} قطعه‌ای · ردیف {formatNumber(notice.batchRowNo||0)}</small>}{injectionStatusLabels[notice.status as keyof typeof injectionStatusLabels] || notice.status}
+                          {canAnnounce && notice.status==='draft' && (!notice.batchId||notice.batchRowNo===1) && <button disabled={saving} onClick={()=>void transition(notice.id,notice.batchId?'submit-batch':'submit')}>ارسال برای تأیید</button>}
+                          {canApprove && ['pending_approval','announced'].includes(notice.status) && (!notice.batchId||notice.batchRowNo===1) && <button disabled={saving} onClick={()=>void transition(notice.id,notice.batchId?'approve-batch':'approve')}>{notice.batchId?`تأیید کل برنامه (${formatNumber(notices.filter(n=>n.batchId===notice.batchId).length)} قطعه)`:'تأیید برنامه'}</button>}
                           {canExecute && notice.status==='approved' && <button disabled={saving} onClick={()=>void transition(notice.id,'start')}>شروع اجرا</button>}
                           {canExecute && notice.status==='in_progress' && <button disabled={saving} onClick={()=>void transition(notice.id,'complete')}>اتمام اجرا</button>}
                         </td>
@@ -27780,7 +27797,7 @@ export default function Home() {
       do {
         const params = new URLSearchParams({pageSize:"100"});
         if (cursor) params.set("cursor",cursor);
-        const response = await fetch(`/api/injection-weekly-plans?${params}`, {cache:"no-store"});
+        const response = await deadlineFetch(fetch,20000,"دریافت برنامه‌های تزریق در ۲۰ ثانیه کامل نشد؛ دوباره تلاش کنید.")(`/api/injection-weekly-plans?${params}`, {cache:"no-store"});
         const data = await response.json() as {plans?:InjectionWeeklyPlan[];nextCursor?:string|null;error?:string};
         if (!response.ok) throw new Error(data.error || "دریافت برنامه‌های تزریق انجام نشد.");
         allPlans.push(...(data.plans || []));

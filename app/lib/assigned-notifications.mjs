@@ -24,7 +24,7 @@ export async function pendingAssignments(d1,user,canView,executorId,globalWareho
     const states=user.id==='usr-yazdan'?['pending_approval','announced']:user.id===executorId?['approved']:[];
     if(states.length) {
       const action=states.includes('approved')?'approve':'submit';
-      const rows=await d1.prepare(`SELECT id,part_name as partName,status,created_at as createdAt FROM injection_weekly_plans WHERE status IN (${states.map(()=>'?').join(',')})
+      const rows=await d1.prepare(`SELECT id,part_name as partName,status,created_at as createdAt FROM injection_weekly_plans WHERE status IN (${states.map(()=>'?').join(',')}) AND (batch_id='' OR batch_row_no=1)
         AND NOT EXISTS(SELECT 1 FROM user_notifications WHERE user_id=? AND dedupe_key='injection:'||?||':'||injection_weekly_plans.id||':'||injection_weekly_plans.id||':'||?)
         ORDER BY created_at DESC LIMIT 100`).bind(...states,user.id,action,user.id).all();
       for(const row of rows.results){const action=states.includes('approved')?'approve':'submit',key=`injection:${action}:${row.id}:${row.id}:${user.id}`;

@@ -1,0 +1,74 @@
+{
+  "version": "0.22.9",
+  "status": "ready to publish",
+  "unit": 419,
+  "specificApiTests": 8,
+  "localViewports": [
+    1280,
+    390
+  ],
+  "checks": [
+    {
+      "item": "سه قطعه با یک ذخیره",
+      "local": "passed",
+      "desktopLive": "pending",
+      "mobileLive": "pending"
+    },
+    {
+      "item": "هدف/ماده/رنگ مستقل",
+      "local": "passed",
+      "desktopLive": "pending",
+      "mobileLive": "pending"
+    },
+    {
+      "item": "دستگاه و تاریخ مشترک و حفظ پس از ثبت",
+      "local": "passed",
+      "desktopLive": "pending",
+      "mobileLive": "pending"
+    },
+    {
+      "item": "مهلت ۲۰ ثانیه و حفظ رسید",
+      "local": "passed",
+      "desktopLive": "pending",
+      "mobileLive": "pending"
+    },
+    {
+      "item": "خطای فارسی و حفظ فرم",
+      "local": "passed",
+      "desktopLive": "pending",
+      "mobileLive": "pending"
+    },
+    {
+      "item": "عدم انتظار برای تازه‌سازی فهرست",
+      "local": "passed",
+      "desktopLive": "pending",
+      "mobileLive": "pending"
+    },
+    {
+      "item": "یک اعلان و تأیید کل گروه",
+      "local": "passed",
+      "desktopLive": "pending",
+      "mobileLive": "pending"
+    },
+    {
+      "item": "حفظ برنامه‌های قبلی",
+      "local": "passed",
+      "desktopLive": "pending",
+      "mobileLive": "pending"
+    },
+    {
+      "item": "هشدار ظرفیت بدون حدس",
+      "local": "passed",
+      "desktopLive": "pending",
+      "mobileLive": "pending"
+    },
+    {
+      "item": "نقش و جلوگیری از ثبت تکراری",
+      "local": "passed",
+      "desktopLive": "pending",
+      "mobileLive": "pending"
+    }
+  ],
+  "realTestProgramsCreated": 0,
+  "capacityAutomaticStandards": "not available; manual optional inputs"
+}
