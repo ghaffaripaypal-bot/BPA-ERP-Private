@@ -1,0 +1,24 @@
+{
+  "version": "0.22.10",
+  "executableCommit": "9db4a79",
+  "workerVersionId": "ea3e64de-2192-476f-9da7-a63e7fb6d88f",
+  "status": "published",
+  "unitTests": 422,
+  "apiTests": 3,
+  "localBrowserWidths": [
+    1280,
+    390
+  ],
+  "excelRows": 75,
+  "excelReceived": 1,
+  "excelMissing": 74,
+  "typecheck": "passed",
+  "build": "passed",
+  "dryRun": "passed",
+  "schema": "prepared; transaction count and debit/credit aggregates unchanged; repeat preparation passed",
+  "publicChecks": "company domain and Worker passed",
+  "liveAuthenticated": "Zamani audit role; ten controls rendered; no alerts; mobile card rows and no page overflow",
+  "liveFinancialWrites": 0,
+  "realInvoiceFlagSave": "not exercised; API and synthetic UI passed",
+  "realFinancialScreenshotsPublishedToGitHub": false
+}
