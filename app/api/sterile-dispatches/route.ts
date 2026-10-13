@@ -61,7 +61,8 @@ async function loadData(d1: D1Database, warehouseId: string) {
     driver_name as driverName, vehicle_plate as vehiclePlate, notes, status,
     created_by_name as createdByName, created_at as createdAt
     FROM sterile_dispatches ORDER BY created_at DESC LIMIT 250`).all();
-  return { items: items.results, dispatches: dispatches.results };
+  const excluded=await d1.prepare("SELECT COUNT(*) AS total FROM inventory_items WHERE warehouse_id=? AND current_qty>0 AND trim(lot_number) IN ('','—','-','بدون','نامشخص')").bind(warehouseId).first<{total:number}>();
+  return { items: items.results, dispatches: dispatches.results,untraceableCount:excluded?.total||0 };
 }
 
 export async function GET(request: Request) {

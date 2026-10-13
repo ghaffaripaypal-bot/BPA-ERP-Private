@@ -8,7 +8,7 @@ import { prepareBackupRestore, BackupValidationError } from '../app/lib/backup-r
 const root = new URL('../', import.meta.url);
 const moduleUrl = source => 'data:text/javascript;base64,' + Buffer.from(source).toString('base64');
 const compile = source => ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const engineUrl = moduleUrl(compile(readFileSync(new URL('db/backups.ts',root),'utf8')));
+const engineUrl = moduleUrl(compile(readFileSync(new URL('db/backups.ts',root),'utf8').replace("'../app/lib/factory-integrity.mjs'",JSON.stringify(new URL('app/lib/factory-integrity.mjs',root).href))));
 const engine = await import(engineUrl);
 let database, beforeBatch, batches, r2Deletes;
 function adapter() {

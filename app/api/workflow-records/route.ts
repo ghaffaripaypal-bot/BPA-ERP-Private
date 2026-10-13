@@ -1,3 +1,4 @@
+import {actualDateError} from '../../lib/factory-integrity.mjs';
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
 import { isStaplerPilotProduct, staplerOutputSources, allocateStaplerOutput } from "../../lib/stapler-output.mjs";
 import { getD1 } from "../../../db";
@@ -406,6 +407,7 @@ export async function POST(request: Request) {
     if (!roleAllowsWorkflow(user, formType)) return Response.json({ error: "دسترسی شما به این فرم مجاز نیست." }, { status: 403 });
     const operation = await beginOperation(d1, request, user.id, "workflow:create", payload);
     return await operation.run(async () => {
+    const actualError=actualDateError(text("workDate"));if(actualError)return Response.json({error:actualError},{status:400});
     const bomRevisionId = text("bomRevisionId");
     const bomRevisionNo = Math.max(0, Math.trunc(Number(payload.bomRevisionNo) || 0));
     let actualWorkOrderCode = text("workOrderCode");
@@ -420,12 +422,13 @@ export async function POST(request: Request) {
       productionOrderId = text("productionOrderId");
       if (!productionOrderId) return Response.json({ error: "فرم تولید باید از یک دستور تولید روزانه باز ثبت شود." }, { status: 400 });
       const order = await d1.prepare(`SELECT order_code as orderCode, plan_id as planId, product_name as productName,
-        bom_revision_id as bomRevisionId, bom_revision_no as bomRevisionNo, target_count as targetCount
+        bom_revision_id as bomRevisionId, bom_revision_no as bomRevisionNo, target_count as targetCount, work_date as workDate
         FROM production_orders WHERE id = ? AND status = 'released' LIMIT 1`).bind(productionOrderId)
-        .first<{ orderCode: string; planId: string; productName: string; bomRevisionId: string; bomRevisionNo: number; targetCount: number }>();
+        .first<{ orderCode: string; planId: string; productName: string; bomRevisionId: string; bomRevisionNo: number; targetCount: number;workDate:string }>();
       if (!order || order.planId !== text("planId") || order.productName !== text("productName") || order.bomRevisionId !== bomRevisionId || Number(order.bomRevisionNo) !== bomRevisionNo) {
         return Response.json({ error: "دستور تولید، برنامه، محصول و BOM با یکدیگر تطابق ندارند." }, { status: 400 });
       }
+      const dateError=actualDateError(text("workDate"),order.workDate);if(dateError)return Response.json({error:dateError},{status:400});
       actualWorkOrderCode = order.orderCode;
       productionOrderTarget = Number(order.targetCount);
     }

@@ -1,3 +1,4 @@
+import {ledgerSignedSql,todayInTehran} from '../../lib/factory-integrity.mjs';
 import { getD1 } from "../../../db";
 import { stockTransactionGuard, isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
@@ -253,7 +254,11 @@ export async function GET(request: Request) {
         return { ...row, incomingQty: outgoing ? 0 : quantity, outgoingQty: outgoing ? quantity : 0, runningBalance };
       }).reverse();
       const balance = await d1.prepare("SELECT COALESCE(SUM(current_qty), 0) as balance FROM inventory_items WHERE catalog_item_id = ? AND (? = '' OR warehouse_id = ?)").bind(catalogItemId, warehouseId, warehouseId).first<{ balance: number }>();
-      return Response.json({ cardex: { catalogItem, warehouseId, totalIn, totalOut, balance: Number(balance?.balance || 0), entries } });
+      const reconciliation=await d1.prepare(`SELECT i.id,i.item_name AS itemName,i.lot_number AS lotNumber,i.unit,i.current_qty AS currentQty,
+        COALESCE(SUM(${ledgerSignedSql('m.')}),0) AS ledgerBalance FROM inventory_items i LEFT JOIN inventory_movements m ON m.item_id=i.id
+        WHERE i.catalog_item_id=? AND (?='' OR i.warehouse_id=?) GROUP BY i.id`).bind(catalogItemId,warehouseId,warehouseId).all<Record<string,unknown>>();
+      return Response.json({ cardex: { catalogItem, warehouseId, totalIn, totalOut, balance: Number(balance?.balance || 0), ledgerBalance:runningBalance, reconciliationDifference:Math.round((Number(balance?.balance||0)-runningBalance)*1000)/1000,
+        reconciliation:reconciliation.results.map(r=>({...r,difference:Math.round((Number(r.currentQty)-Number(r.ledgerBalance))*1000)/1000})).filter(r=>r.difference!==0),entries } });
     }
     const data = await readData(d1, user);
     const ownAccess = await accessFor(d1, user);
@@ -276,6 +281,31 @@ export async function POST(request: Request) {
     const action = text(payload, "action");
     await requireRolePermission(user, "warehouse", ["record-movement", "import-initial", "create-catalog-item", "create-warehouse"].includes(action) ? "record" : "edit");
     const d1 = await ensureSchema();
+
+    if(action==='record-ledger-baseline'){
+      await requireRolePermission(user,'warehouse','approve');
+      if(!isWarehouseManager(user))return Response.json({error:'ثبت سند مبنای کاردکس فقط برای مسئول مجاز انبار فعال است.'},{status:403});
+      const itemId=text(payload,'itemId'),reason=text(payload,'reason');
+      const expectedQty=Number(payload.expectedQty),expectedLedger=Number(payload.expectedLedger);
+      if(!itemId||!reason||!Number.isFinite(expectedQty)||!Number.isFinite(expectedLedger))return Response.json({error:'قلم، مانده‌های بررسی‌شده و علت اصلاح الزامی است.'},{status:400});
+      const item=await d1.prepare(`${selectItems} WHERE id=?`).bind(itemId).first<{id:string;warehouseId:string;itemName:string;unit:string;lotNumber:string;currentQty:number}>();
+      if(!item)return Response.json({error:'قلم موجودی پیدا نشد.'},{status:404});
+      const ledger=await d1.prepare(`SELECT ROUND(COALESCE(SUM(${ledgerSignedSql()}),0),3) AS balance FROM inventory_movements WHERE item_id=?`).bind(itemId).first<{balance:number}>();
+      if(Number(item.currentQty)!==expectedQty||Number(ledger?.balance||0)!==expectedLedger)return Response.json({error:'ماندهٔ کالا یا دفتر تغییر کرده است؛ کاردکس را تازه کنید.'},{status:409});
+      const delta=Math.round((expectedQty-expectedLedger)*1000)/1000;
+      if(!delta)return Response.json({error:'ماندهٔ کاردکس و موجودی برابر است؛ سند اضافی ساخته نشد.'},{status:409});
+      const id=`MOV-${crypto.randomUUID()}`,referenceNo=`BASELINE-${crypto.randomUUID().slice(0,10).toUpperCase()}`,date=todayInTehran();
+      await d1.batch([
+        d1.prepare(`SELECT CASE WHEN (SELECT current_qty FROM inventory_items WHERE id=?)=?
+          AND (SELECT ROUND(COALESCE(SUM(${ledgerSignedSql()}),0),3) FROM inventory_movements WHERE item_id=?)=?
+          THEN 1 ELSE json('LEDGER_BASELINE_CONFLICT') END`).bind(itemId,expectedQty,itemId,expectedLedger),
+        d1.prepare(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,created_by_user_id,created_by_name)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id,delta>0?'ledger_baseline_in':'ledger_baseline_out',item.warehouseId,itemId,item.itemName,item.unit,delta,item.lotNumber,date,referenceNo,`سند مبنای کاردکس با حفظ موجودی فیزیکی؛ علت: ${reason}`,user.id,user.displayName),
+        d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)
+          VALUES (?,'inventory','ledger_baseline','inventory_item',?,?,?,?,?,?)`).bind(`AUD-${crypto.randomUUID()}`,itemId,'ثبت سند مبنای کاردکس؛ بدون تغییر موجودی',JSON.stringify({currentQty:expectedQty,ledgerBalance:expectedLedger}),JSON.stringify({currentQty:expectedQty,delta,referenceNo,reason}),user.id,user.displayName),
+      ]);
+      return Response.json({...await readData(d1,user),ok:true,referenceNo,delta,currentQty:expectedQty});
+    }
 
     if (["create-catalog-item", "update-catalog-item", "set-catalog-item-active"].includes(action)) {
       if (!isWarehouseManager(user)) return Response.json({ error: "مدیریت شناسنامه کالا فقط برای مدیر تولید و سرپرست انبارها فعال است." }, { status: 403 });
@@ -394,6 +424,8 @@ export async function POST(request: Request) {
       }
       const warehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE id = ? AND is_active = 1").bind(warehouseId).first<{ id: string; keeperUserId: string; keeperName: string }>();
       if (!warehouse) return Response.json({ error: "انبار فعال پیدا نشد." }, { status: 404 });
+      const warehouseType=await d1.prepare("SELECT warehouse_type AS type FROM warehouses WHERE id=?").bind(warehouseId).first<{type:string}>();
+      if(warehouseType?.type==='finished' && movementType!=='out')return Response.json({error:"ورود محصول نهایی از مسیر دریافت بچ تأییدشدهٔ QC انجام می‌شود؛ ورود عمومی مجاز نیست."},{status:400});
       const ownAccess = await accessFor(d1, user);
       const access = ownAccess.find((item) => item.warehouseId === warehouseId);
       if (!isWarehouseManager(user) && warehouse.keeperUserId !== user.id && !(Number(access?.canView) && Number(access?.canRecord))) return Response.json({ error: "برای ثبت گردش در این انبار دسترسی ندارید." }, { status: 403 });
@@ -504,6 +536,7 @@ export async function POST(request: Request) {
 
     return Response.json({ error: "عملیات انبار شناخته نشد." }, { status: 400 });
   } catch (error) {
+    if(error instanceof Error&&/LEDGER_BASELINE_CONFLICT|malformed JSON/.test(error.message))return Response.json({error:"ماندهٔ کاردکس هم‌زمان تغییر کرده است؛ دوباره بررسی کنید."},{status:409});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات انبار برای نقش شما فعال نیست." }, { status: 403 });
     if (isStockTransactionConflict(error)) return Response.json({ error: "موجودی آزاد یا رزرو انبار هم‌زمان تغییر کرده است؛ اطلاعات را تازه کنید." }, { status: 409 });

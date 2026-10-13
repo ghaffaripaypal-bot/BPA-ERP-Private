@@ -377,6 +377,46 @@ test('sterile uses the uniquely defined active final warehouse without reviving 
   assert.equal(db.prepare("SELECT COUNT(*) n FROM warehouses WHERE code='WH-FIN'").get().n,0);
 });
 
+test('legacy final stock without Lot remains selectable with an explicit warning by owner policy',async()=>{
+  setup();stock(10);db.exec("UPDATE warehouses SET warehouse_type='finished',code='WH-FP' WHERE id='TEST-RAW';UPDATE inventory_items SET lot_number='' WHERE id='TEST-STOCK'");
+  const api=await route('sterile-dispatches');const before=await(await api.GET(new Request('http://localhost/api/test'))).json();
+  assert.equal(before.items.length,1);assert.equal(before.untraceableCount,1);
+  const response=await post(api,{inventoryItemId:'TEST-STOCK',quantity:1,dispatchDate:'1405/07/21',destinationName:'آزمایشی',recipientName:'آزمایشی'});
+  assert.equal(response.status,201,await response.clone().text());assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='TEST-STOCK'").get().q,9);
+});
+
+test('correcting a plan batch month preserves identifiers and targets and commits one audit; stale requests write nothing',async()=>{
+  setup();
+  db.exec(`INSERT INTO production_plans(id,plan_code,plan_batch_code,plan_month,product_name,target_count,start_date,due_date,created_by_user_id,created_by_name)
+    VALUES ('MONTH-A','AP0506-3-01','AP0506-3','شهریور ۱۴۰۵','تروکار',100,'1405/07/01','1405/07/25','RELEASE-TEST','آزمایشی'),
+    ('MONTH-B','AP0506-3-02','AP0506-3','شهریور ۱۴۰۵','کلیپس',50,'1405/07/01','1405/07/25','RELEASE-TEST','آزمایشی')`);
+  const api=await route('production-plans'),payload={action:'correct-batch-month',batchCode:'AP0506-3',planMonth:'مهر ۱۴۰۵',expectedMonth:'شهریور ۱۴۰۵',reason:'تصحیح ماه اشتباه با تأیید مالک'};
+  globalThis.__releaseTest.denied.add('plan:edit');assert.equal((await post(api,payload)).status,403);globalThis.__releaseTest.denied.clear();
+  const close=()=>db.exec(`INSERT INTO monthly_closings(id,close_no,plan_month,status,snapshot_json,closed_by_user_id,closed_by_name) VALUES('RACE-M','RACE-M','مهر 1405','closed','{}','RELEASE-TEST','آزمایشی')`);
+  close();assert.equal((await post(api,payload)).status,409);db.exec("DELETE FROM monthly_closings WHERE id='RACE-M'");
+  beforeBatch=close;assert.equal((await post(api,payload)).status,409);assert.equal(db.prepare("SELECT plan_month FROM production_plans WHERE id='MONTH-A'").get().plan_month,'شهریور ۱۴۰۵');
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='correct_plan_month'").get().n,0);db.exec("DELETE FROM monthly_closings WHERE id='RACE-M'");
+  const response=await post(api,payload);assert.equal(response.status,200,await response.clone().text());
+  assert.equal(db.prepare("SELECT SUM(target_count) n FROM production_plans WHERE plan_month='مهر ۱۴۰۵'").get().n,150);
+  assert.equal(db.prepare("SELECT plan_code FROM production_plans WHERE id='MONTH-A'").get().plan_code,'AP0506-3-01');
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='correct_plan_month'").get().n,1);
+  assert.equal((await post(api,payload)).status,409);assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='correct_plan_month'").get().n,1);
+});
+
+test('a reviewed ledger baseline closes the documentary gap without changing stock or forging a historic receipt',async()=>{
+  setup();stock(10);db.exec("UPDATE inventory_items SET catalog_item_id='CAT-STOCK' WHERE id='TEST-STOCK';INSERT INTO inventory_catalog(id,code,name,base_unit,created_by_user_id,created_by_name) VALUES('CAT-STOCK','KNOWN-STOCK','آزمایشی','کیلوگرم','RELEASE-TEST','آزمایشی');INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,movement_date,created_by_user_id,created_by_name) VALUES('PREVIOUS-OUT','out','TEST-RAW','TEST-STOCK','آزمایشی','کیلوگرم',2,'1405/06/01','RELEASE-TEST','آزمایشی')");
+  const api=await route('warehouses'),url=new Request('http://localhost/api/warehouses?catalogItemId=CAT-STOCK&warehouseId=TEST-RAW');
+  const before=await(await api.GET(url)).json();assert.equal(before.cardex.reconciliationDifference,12);assert.equal(before.cardex.reconciliation[0].ledgerBalance,-2);
+  const payload={action:'record-ledger-baseline',itemId:'TEST-STOCK',expectedQty:10,expectedLedger:-2,reason:'تأیید مبنای موجودی از اسناد و شمارش مسئول انبار'};
+  globalThis.__releaseTest.denied.add('warehouse:approve');assert.equal((await post(api,payload)).status,403);globalThis.__releaseTest.denied.clear();
+  const response=await post(api,payload);assert.equal(response.status,200,await response.clone().text());
+  assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='TEST-STOCK'").get().q,10);
+  assert.equal(db.prepare("SELECT quantity q FROM inventory_movements WHERE movement_type='ledger_baseline_in'").get().q,12);
+  const after=await(await api.GET(url)).json();assert.equal(after.cardex.reconciliationDifference,0);assert.equal(after.cardex.reconciliation.length,0);
+  assert.equal((await post(api,payload)).status,409);assert.equal(db.prepare("SELECT COUNT(*) n FROM inventory_movements WHERE movement_type LIKE 'ledger_baseline_%'").get().n,1);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='ledger_baseline'").get().n,1);
+});
+
 test('missing or ambiguous final warehouses are configuration errors; fallback never widens role or warehouse access',async()=>{
   setup();stock(10);const api=await route('sterile-dispatches');
   assert.equal((await api.GET(new Request('http://localhost/api/sterile-dispatches'))).status,409);
@@ -447,7 +487,7 @@ test('production retry replays the same source allocation and rejects changed co
 function stock(qty = 100) {
   db.exec(`INSERT INTO warehouses(id,code,name,warehouse_type) VALUES ('TEST-RAW','WH-RAW','آزمایشی','raw');
     INSERT INTO warehouses(id,code,name,warehouse_type) VALUES ('TEST-DST','TEST-DST','مقصد آزمایشی','raw');`);
-  db.prepare("INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty) VALUES ('TEST-STOCK','TEST-RAW','آزمایشی','کیلوگرم',?)").run(qty);
+  db.prepare("INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty,lot_number) VALUES ('TEST-STOCK','TEST-RAW','آزمایشی','کیلوگرم',?,'TEST-LOT')").run(qty);
 }
 async function injection() {
   setup(); stock(); const api = await route('injection-material-requests'); await api.GET(new Request('http://localhost/api/test'));
@@ -1493,4 +1533,35 @@ test('official invoice Excel exports complete filtered rows as numeric RTL-ready
  const rows=Array.from({length:55},(_,i)=>({transactionDate:'1405/07/15',accountName:i%2?'تنخواه':'پرداخت از تهران',counterparty:'=1+1',description:'آزمایشی',debit:0,credit:1234567,referenceNo:'',notes:'',createdByName:'آزمایشی'}));
  await run({rows,error:''},async()=>xlsx,async(book,name)=>capture={book,name},e=>assert.fail(e),'1405/07/01','1405/07/30');assert.equal(capture.name,'فاکتور-رسمی.xlsx');
  const restored=xlsx.read(xlsx.write(capture.book,{type:'buffer',bookType:'xlsx'}),{type:'buffer',cellNF:true}),sheet=restored.Sheets['فاکتور رسمی'];assert.equal(xlsx.utils.sheet_to_json(sheet,{header:1}).length,58);assert.equal(sheet.B2.v,55*1234567);assert.equal(sheet.G58.t,'n');assert.equal(sheet.G58.z,'#,##0');assert.equal(sheet.D4.f,undefined);assert.equal(sheet.D4.v,'=1+1');
+});
+
+
+test('order closing requires linked real production and resolved supply, audits atomically and catches a competing supply request',async()=>{
+ setup();stock();db.exec(`INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name)
+ VALUES('CLOSE-O','CLOSE-O','','','آزمایشی','B-TEST',1,'1405/06/01',100,'آزمایشی','RELEASE-TEST','آزمایشی')`);
+ const api=await route('production-orders'),payload={action:'close',id:'CLOSE-O',completedDate:'1405/06/20'};
+ assert.equal((await post(api,{...payload,completedDate:'1499/06/20'})).status,400);
+ assert.equal((await post(api,payload)).status,409);
+ db.exec(`INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,product_name,work_date,created_by_user_id,created_by_name,total_count,accepted_count)
+ VALUES('CLOSE-W','production','','','CLOSE-O','آزمایشی','1405/06/20','RELEASE-TEST','آزمایشی',10,10)`);
+ const insert=()=>db.exec(`INSERT INTO cleanroom_material_requests(id,request_no,cleanroom_warehouse_id,needed_date,status,production_order_id,order_code,product_name,bom_revision_id,bom_revision_no,requested_by_user_id,requested_by_name)
+ VALUES('CLOSE-CR','CLOSE-CR','TEST-RAW','1405/06/20','requested','CLOSE-O','CLOSE-O','آزمایشی','B-TEST',1,'RELEASE-TEST','آزمایشی')`);
+ insert();assert.equal((await post(api,payload)).status,409);db.exec("DELETE FROM cleanroom_material_requests WHERE id='CLOSE-CR'");
+ beforeBatch=insert;assert.equal((await post(api,payload)).status,409);
+ assert.equal(db.prepare("SELECT status FROM production_orders WHERE id='CLOSE-O'").get().status,'released');
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='close_order'").get().n,0);
+ db.exec("UPDATE cleanroom_material_requests SET status='cancelled' WHERE id='CLOSE-CR'");
+ assert.equal((await post(api,payload)).status,200);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='close_order'").get().n,1);
+});
+
+test('plan progress sums the full linked history beyond display limits without borrowing another plan output',async()=>{
+ setup();db.exec(`INSERT INTO production_plans(id,plan_code,plan_month,product_name,target_count,start_date,due_date,created_by_user_id,created_by_name)
+ VALUES('SUM-P','SUM-P','مهر 1405','آزمایشی',144,'1405/07/01','1405/07/25','RELEASE-TEST','آزمایشی')`);
+ const ins=db.prepare(`INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,product_name,work_date,created_by_user_id,created_by_name,accepted_count,repaired_count,scrap_count) VALUES(?,'production',?,'','','آزمایشی','1405/07/01','RELEASE-TEST','آزمایشی',1,1,1)`);
+ for(let n=0;n<320;n++)ins.run('SUM-'+n,'SUM-P');ins.run('UNLINKED','');
+ const api=await route('production-progress'),response=await api.GET(new Request('http://localhost/api/production-progress?summary=plans'));
+ assert.equal(response.status,200);const data=await response.json();assert.equal(data.planTotals[0].completed,640);assert.equal(data.planTotals[0].scrap,320);
+ globalThis.__releaseTest.denied.add('ppc:view');globalThis.__releaseTest.denied.add('reports:view');globalThis.__releaseTest.denied.add('progress:view');
+ assert.equal((await api.GET(new Request('http://localhost/api/production-progress?summary=plans'))).status,403);
 });

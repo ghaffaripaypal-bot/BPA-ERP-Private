@@ -47,6 +47,8 @@ import { displayDigits, reportFilterSummary } from "./lib/display-format.mjs";
 import { STAPLER_STAGES } from "./lib/stapler-pilot.mjs";
 import { roleAllowsView } from "./lib/role-policy.mjs";
 import { isQaOwner, QA_ROLE_TITLE } from "./lib/qa-role.mjs";
+import {planCalendarIssue,productionDateKey,OPEN_PURCHASE_STATES,OPEN_CLEANROOM_STATES} from './lib/factory-integrity.mjs';
+import {usePlanProgress} from './components/usePlanProgress';
 import { bomReadiness } from "./lib/definition-readiness.mjs";
 import { parseIntegerInput } from "./lib/integer-input.mjs";
 import { buildModuleContext, moduleReturnParts, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield, belongsToModule as matchesBomModule } from "./lib/module-context.mjs";
@@ -95,7 +97,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.6"
+const APP_VERSION = "0.22.7"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -1017,6 +1019,8 @@ type InventoryMovement = {
     | "in"
     | "out"
     | "return"
+    | "ledger_baseline_in"
+    | "ledger_baseline_out"
     | "initial_import"
     | "count_adjustment_in"
     | "count_adjustment_out";
@@ -1042,6 +1046,8 @@ type InventoryCardex = {
   warehouseId: string;
   totalIn: number;
   totalOut: number;
+  ledgerBalance?:number;reconciliationDifference?:number;
+  reconciliation?:{id:string;itemName:string;lotNumber:string;unit:string;currentQty:number;ledgerBalance:number;difference:number}[];
   balance: number;
   entries: Array<
     InventoryMovement & {
@@ -1201,7 +1207,7 @@ type CatalogProduct = {
   name: string;
   family: string;
   variant: string;
-  bomStatus: "ready" | "needs_source";
+  bomStatus: "ready" | "needs_source" | "needs_review";
   isActive: number | boolean;
   createdAt: string;
 };
@@ -2578,12 +2584,14 @@ function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUser }) {
   };
   const remove = async (row: MasterDefinition) => {
     const confirmed = await openDialog({
+      fields: [{name:"confirmCode",label:"کد تعریف را برای تأیید حذف وارد کنید",hint:row.code,required:true}],
       title: "حذف کامل تعریف پایه",
       description: `تعریف «${row.name}» حذف می‌شود؛ عنوان ذخیره‌شده در سوابق قدیمی تغییر نمی‌کند.`,
       confirmLabel: "حذف کامل",
       tone: "danger",
     });
     if (!confirmed) return;
+    if(confirmed.confirmCode?.trim()!==row.code){setError("کد تأیید با تعریف انتخاب‌شده مطابقت ندارد؛ حذف انجام نشد.");return;}
     const response = await fetch("/api/master-definitions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -2710,7 +2718,7 @@ function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUser }) {
                     </span>
                   </td>
                   <td>
-                    <div className="row-actions">
+                    <details className="row-action-menu"><summary>اقدامات تعریف</summary><div className="row-actions">
                       {canEdit && <button
                         type="button"
                         className="row-edit"
@@ -2732,7 +2740,7 @@ function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUser }) {
                       >
                         حذف کامل
                       </button>}
-                    </div>
+                    </div></details>
                   </td>
                 </tr>
               ))}
@@ -3104,7 +3112,7 @@ function normalizeJalaliDate(value: string) {
   if(!value)return "";
   if (/^\d{4}-\d{2}-\d{2}/.test(value) && Number(value.slice(0, 4)) > 1500) {
     return toJalaliString(
-      new Date(value.length === 10 ? `${value}T00:00:00Z` : value),
+      new Date(value.length === 10 ? `${value}T00:00:00Z` : !/[zZ]|[+-]\d\d:?\d\d$/.test(value) ? `${value.replace(" ","T")}Z` : value),
     );
   }
   return value.replaceAll("-", "/");
@@ -4961,6 +4969,13 @@ function ProductionPlan({
     }
   };
 
+  const correctBatchMonth=async(plan:ProductionPlanRecord)=>{
+    const batchCode=plan.planBatchCode||plan.planCode;
+    const values=await openDialog({title:`اصلاح ماه برنامه ${batchCode}`,description:'ماه همهٔ ردیف‌های همین برنامه اصلاح می‌شود؛ شناسه‌ها، هدف‌ها و سوابق تولید حفظ می‌شوند. ماه بسته‌شده قابل تغییر مستقیم نیست.',confirmLabel:'ثبت اصلاح ماه با سابقه',fields:[{name:'planMonth',label:'ماه و سال درست، مانند مهر 1405',required:true},{name:'reason',label:'علت اصلاح ماه',type:'textarea',required:true}]});
+    if(!values)return;setSaving(true);setError('');
+    try{const r=await fetch('/api/production-plans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'correct-batch-month',batchCode,expectedMonth:plan.planMonth,...values})});const result=await r.json();if(!r.ok)throw Error(result.error);await onChanged();setSavedCode(`ماه برنامه ${batchCode} اصلاح شد؛ سابقهٔ تغییر ثبت شد.`);}catch(e){setError(readableError(e));}finally{setSaving(false);}
+  };
+
   const editPlan = async (plan: ProductionPlanRecord) => {
     const values = await openDialog({
       title: `اصلاح برنامه ${plan.planCode}`,
@@ -5182,7 +5197,7 @@ function ProductionPlan({
             </div>
             {planLines.map((line, index) => (
               <div className="plan-product-row" key={line.key}>
-                <b>{index + 1}</b>
+                <b>{formatNumber(index + 1)}</b>
                 <label>
                   محصول
                   <select
@@ -5397,7 +5412,7 @@ function ProductionPlan({
                               onClick={() => void editPlan(plan)}
                             >
                               {overdue ? "تمدید / اصلاح" : "ویرایش با سابقه"}
-                            </button>
+                            </button>{planCalendarIssue(plan)&&<button type="button" className="secondary" disabled={saving} onClick={()=>void correctBatchMonth(plan)}>اصلاح ماه برنامه</button>}
                             <button
                               type="button"
                               className="row-delete"
@@ -5733,7 +5748,7 @@ function ProductionOrdersView({
                 </option>
                 {matchingRevisions.map((revision) => (
                   <option value={revision.id} key={revision.id}>
-                    {revision.bomName || "BOM"} · نسخه {revision.revisionNo}
+                    {revision.bomName || "BOM"} · نسخه {formatNumber(revision.revisionNo)}
                   </option>
                 ))}
               </select>
@@ -6429,7 +6444,7 @@ export function CleanroomRequestsView({
         <div className="no-print form-actions"><button type="button" onClick={() => window.print()}>چاپ این درخواست</button><button type="button" onClick={() => setPrintRequest(null)}>بستن پیش‌نمایش</button></div>
         <h2>درخواست قطعات از انبار کلین‌روم</h2>
         <p>{<bdi dir="ltr">{printRequest.requestNo}</bdi>} · {printRequest.productName} · {<bdi dir="ltr">{printRequest.orderCode}</bdi>}</p>
-        <p>تاریخ نیاز: {printRequest.neededDate} · درخواست‌کننده: {printRequest.requestedByName}</p>
+        <p>تاریخ نیاز: {displayDigits(printRequest.neededDate)} · درخواست‌کننده: {printRequest.requestedByName}</p>
         <table><thead><tr><th>قطعه</th><th>درخواستی</th><th>تحویل‌شده</th><th>واحد</th></tr></thead><tbody>
           {printRequest.lines.map(line => <tr key={line.id}><td>{line.itemName}</td><td>{line.requestedQty > 0 ? formatNumber(line.requestedQty) : "تعیین تعداد هنگام تحویل"}</td><td>{formatNumber(line.deliveredQty)}</td><td>{line.unit}</td></tr>)}
         </tbody></table>
@@ -6439,7 +6454,7 @@ export function CleanroomRequestsView({
       <div className="panel cleanroom-filters">
         <label>جست‌وجوی درخواست<input type="search" value={requestSearch} onChange={event=>{setFocusedOnlyId("");setRequestSearch(event.target.value);}} placeholder="شماره، درخواست‌کننده یا قطعه…" /></label>
         <label>وضعیت<select value={requestStatus} onChange={event=>{setFocusedOnlyId("");setRequestStatus(event.target.value);}}><option value="open">در انتظار / تحویل ناقص</option><option value="closed">تکمیل‌شده / لغوشده</option><option value="all">همه درخواست‌ها</option></select></label>
-        <p>درخواست‌های باز: {formatNumber(requests.filter(row=>["requested","partially_delivered"].includes(row.status)).length)} · برای مشاهده اقلام، روی درخواست بزنید.</p>
+        <p>درخواست‌های باز: {formatNumber(requests.filter(row=>OPEN_CLEANROOM_STATES.includes(row.status)).length)} · برای مشاهده اقلام، روی درخواست بزنید.</p>
         {focusedOnlyId && <p className="form-hint" role="status">درخواست مرتبط باز شد. برای دیدن فهرست کامل، جست‌وجو را پاک کنید.</p>}
         {loadedAt && <p className="form-hint">آخرین دریافت موفق: {loadedAt}{loadError ? " · اطلاعات ممکن است قدیمی باشد" : loading ? " · در حال تازه‌سازی…" : ""}</p>}
       </div>
@@ -6456,7 +6471,7 @@ export function CleanroomRequestsView({
                 </h3>
                 <span className="form-hint">{formatNumber(request.lines.length)} قلم · مشاهده جزئیات و تحویل ▾</span>
                 <p>
-                  {<bdi dir="ltr">{request.orderCode}</bdi>} · نیاز: {request.neededDate} ·
+                  {<bdi dir="ltr">{request.orderCode}</bdi>} · نیاز: {displayDigits(request.neededDate)} ·
                   درخواست‌کننده: {request.requestedByName}
                 </p>
               </div>
@@ -7219,6 +7234,7 @@ export function SterileDispatchView({
   items,
   dispatches,
   canCreate,
+  untraceableCount=0,
   loading = false,
   loadError = "",
   onRetry,
@@ -7228,6 +7244,7 @@ export function SterileDispatchView({
   items: InventoryItem[];
   dispatches: SterileDispatch[];
   canCreate: boolean;
+  untraceableCount?:number;
   loading?: boolean;
   loadError?: string;
   onRetry?: () => Promise<void>;
@@ -7395,6 +7412,7 @@ export function SterileDispatchView({
       )}
       {error && !canCreate && <div className="form-error">{readableError(error)}</div>}
       {message && <div className="profile-success">{message}</div>}
+      {!loading&&!loadError&&untraceableCount>0&&<p className="notice" role="status">{formatNumber(untraceableCount)} ردیف موجودی بدون Lot معتبر است؛ طبق تصمیم مدیر فعلاً فقط هشدار داده می‌شود و امکان انتخاب باقی است. تعیین Lot باید با سند مرجع و تأیید مسئول انجام شود.</p>}
       <DataFeedback loading={loading} error={loadError} label="حواله‌های خروج استریل" onRetry={onRetry} />
       {!loading && !loadError && <article className="panel table-panel">
         <div className="panel-head">
@@ -8429,7 +8447,7 @@ function BomView({
                 <b>{product.name}</b>
                 <small>
                   {<bdi dir="ltr">{product.code}</bdi>} · {product.variant} ·{" "}
-                  {product.bomStatus === "ready" ? "BOM آماده" : "نیازمند BOM"}
+                  {product.bomStatus === "ready" ? "BOM آماده" : product.bomStatus === "needs_review" ? "ردیف‌های BOM نیازمند تکمیل" : "نیازمند BOM"}
                 </small>
               </button>
             )) : !loading && !loadError && (
@@ -11272,6 +11290,8 @@ export function WarehouseView({
     out: "خروج",
     return: "برگشت",
     initial_import: "موجودی اولیه",
+    ledger_baseline_in:"سند مبنای افزایشی کاردکس — بدون تغییر موجودی",
+    ledger_baseline_out:"سند مبنای کاهشی کاردکس — بدون تغییر موجودی",
     count_adjustment_in: "اصلاح افزایشی انبارگردانی",
     count_adjustment_out: "اصلاح کاهشی انبارگردانی",
   };
@@ -12015,6 +12035,11 @@ export function WarehouseView({
       setCardexLoading(false);
     }
   };
+  const reconcileCardexItem=async(row:NonNullable<InventoryCardex['reconciliation']>[number])=>{
+    const answer=await openDialog({title:'ثبت سند مبنای کاردکس',description:`${row.itemName} · Lot ${row.lotNumber||'ثبت نشده'}: موجودی ${formatNumber(row.currentQty)}، ماندهٔ اسناد ${formatNumber(row.ledgerBalance)} و اختلاف ${formatNumber(row.difference)} ${row.unit}. سند با تاریخ امروز ساخته می‌شود؛ موجودی فیزیکی تغییر نمی‌کند و ورود تاریخی ساختگی نیست.`,confirmLabel:'ثبت سند مبنا با حفظ موجودی',fields:[{name:'reason',label:'علت و مرجع بررسی مانده',type:'textarea',required:true}]});
+    if(!answer)return;
+    try{const response=await fetch('/api/warehouses',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'record-ledger-baseline',itemId:row.id,expectedQty:row.currentQty,expectedLedger:row.ledgerBalance,reason:answer.reason})});const result=await response.json();if(!response.ok)throw Error(result.error);setCardex(null);setMessage(`سند ${result.referenceNo} ثبت شد؛ موجودی تغییر نکرد. کاردکس را دوباره باز کنید.`);applyResponse(result);}catch(e){setMovementError(readableError(e));}
+  };
   const exportCardex = async () => {
     const XLSX = await loadXlsx();
     if (!cardex) return;
@@ -12115,7 +12140,7 @@ export function WarehouseView({
           </p>
         </div>
         <span className="revision-chip">
-          {formatNumber(items.length)} قلم فعال
+          {formatNumber(items.length)} ردیف موجودی (کالا / Lot / انبار)
         </span>
       </div>
       {activeSection === "injection" && <InjectionMaterialRequestsPanel currentUser={currentUser} />}
@@ -12298,6 +12323,9 @@ export function WarehouseView({
                   <option value="cleanroom">کلین‌روم</option>
                   <option value="packaging">بسته‌بندی</option>
                   <option value="finished">محصول نهایی</option>
+                  <option value="assembly">مونتاژ</option>
+                  <option value="consumable">مصرفی</option>
+                  <option value="label">لیبل</option>
                   <option value="scrap">ضایعات</option>
                 </select>
               </label>
@@ -12642,9 +12670,6 @@ export function WarehouseView({
               {formatNumber(catalogItems.length)} کالا
             </span>
           </div>
-          <label className="table-search">جست‌وجو در شناسنامهٔ همهٔ کالاها
-            <input type="search" value={catalogQuery} onChange={event => setCatalogQuery(event.target.value)} placeholder="نام، کد، گروه، واحد یا بارکد" />
-          </label>
           {permissions.canCreate && <details className="catalog-create"><summary>＋ تعریف کالای جدید در شناسنامه</summary><form className="fields four" onSubmit={saveCatalogItem}>
             <label>
               کد یکتا
@@ -12680,6 +12705,10 @@ export function WarehouseView({
               <button className="primary">افزودن کالا</button>
             </div>
           </form></details>}
+          <label className="table-search">جست‌وجو در شناسنامهٔ همهٔ کالاها
+            <input type="search" value={catalogQuery} onChange={event => setCatalogQuery(event.target.value)} placeholder="نام، کد، گروه، واحد یا بارکد" />
+          </label>
+
           <div className="responsive-table">
             <table>
               <thead>
@@ -13308,6 +13337,9 @@ export function WarehouseView({
       </article>}
       {activeSection === "stock" && cardex && (
         <article className="panel table-panel inventory-cardex-panel">
+          {(cardex.reconciliation||[]).map(row=><div key={row.id} className="notice"><span>Lot {row.lotNumber||'ثبت نشده'} · اختلاف اسناد: {formatNumber(row.difference)} {row.unit}</span>{permissions.canManage&&userCan(currentUser,'warehouse','approve')&&<button type="button" className="secondary" onClick={()=>void reconcileCardexItem(row)}>بررسی و ثبت سند مبنا</button>}</div>)}
+
+          {Boolean(cardex.reconciliationDifference)&&<p className="form-error" role="alert">ماندهٔ اسناد ({formatNumber(cardex.ledgerBalance||0)}) با موجودی فعلی ({formatNumber(cardex.balance)}) برابر نیست؛ اختلاف {formatNumber(cardex.reconciliationDifference||0)} {cardex.catalogItem.baseUnit}. سند موجودی اول دوره یا اصلاحی نیازمند بررسی مسئول است؛ هیچ سند تاریخی حدسی ساخته نشده است.</p>}
           <div className="panel-head">
             <div>
               <p className="eyebrow">کاردکس تعدادی</p>
@@ -14581,8 +14613,8 @@ export function QcInspectionsView({
             <p className="form-hint">برای هر نوبت یک ردیف اضافه کنید. نتیجه مشخصه‌های پایین، جمع‌بندی همین گزارش بازرسی است؛ برای نتیجه متفاوت گزارش جدا ثبت کنید.</p>
             {visits.map((visit, index) => <div className="qc-visit-row" key={visit.id}>
               <JalaliDatePicker label={`تاریخ بازرسی ${index + 1}`} value={visit.inspectionDate} onChange={value => setVisits(rows => rows.map(row => row.id === visit.id ? { ...row, inspectionDate: value } : row))} />
-              <label>ساعت بازرسی {index + 1}<Time24Picker label={`بازرسی ${index+1}`} required value={visit.inspectionTime} onChange={value => setVisits(rows => rows.map(row => row.id === visit.id ? { ...row, inspectionTime: value } : row))} /></label>
-              <label>تعداد نمونه {index + 1}<IntegerInput value={visit.sampleSize} onValueChange={value => setVisits(rows => rows.map(row => row.id === visit.id ? { ...row, sampleSize: value } : row))} /></label>
+              <label>ساعت بازرسی {formatNumber(index + 1)}<Time24Picker label={`بازرسی ${index+1}`} required value={visit.inspectionTime} onChange={value => setVisits(rows => rows.map(row => row.id === visit.id ? { ...row, inspectionTime: value } : row))} /></label>
+              <label>تعداد نمونه {formatNumber(index + 1)}<IntegerInput value={visit.sampleSize} onValueChange={value => setVisits(rows => rows.map(row => row.id === visit.id ? { ...row, sampleSize: value } : row))} /></label>
               <button type="button" disabled={visits.length === 1} aria-label={`حذف ردیف بازرسی ${index + 1}`} onClick={() => setVisits(rows => rows.filter(row => row.id !== visit.id))}>حذف</button>
             </div>)}
             <button type="button" className="add-row" disabled={visits.length >= 100} onClick={() => setVisits(rows => [...rows, { id: crypto.randomUUID(), inspectionDate: toJalaliString(new Date()), inspectionTime: "", sampleSize: 0 }])}>＋ افزودن نوبت بازرسی</button>
@@ -14746,11 +14778,10 @@ export function QcInspectionsView({
       )}
       {permissions.canManage && workspaceMode === 'definitions' && <QcSourceImport scope={permissions.requestScope} onImported={load}/>}
       {permissions.canManage && (
-        <details className="panel qc-template-admin no-print">
-          <summary>
+        <LazyDetails key={workspaceMode} initiallyOpen={workspaceMode==='definitions'} className="panel qc-template-admin no-print" summary={<summary>
             <b>مدیریت قالب‌ها و مشخصه‌های QC</b>
             <span>ساخت، ویرایش، غیرفعال‌سازی و حذف امن</span>
-          </summary>
+          </summary>}>
           <div className="qc-admin-grid">
             <form onSubmit={createTemplate}>
               <h3>پیش‌نویس قالب جدید</h3>
@@ -14984,9 +15015,9 @@ export function QcInspectionsView({
             {!visibleAdminTemplates.length && <p role="status">قالبی با این جست‌وجو پیدا نشد.</p>}
             {templatePages>1 && <nav className="collection-pages" aria-label="صفحه‌های قالب QC"><button type="button" className="secondary" disabled={currentTemplatePage===1} onClick={()=>changeTemplatePage(currentTemplatePage-1)}>قالب‌های قبلی</button><span>صفحه {formatNumber(currentTemplatePage)} از {formatNumber(templatePages)}</span><button type="button" className="secondary" disabled={currentTemplatePage===templatePages} onClick={()=>changeTemplatePage(currentTemplatePage+1)}>قالب‌های بعدی</button></nav>}
           </div>
-        </details>
+        </LazyDetails>
       )}
-      <article className="panel table-panel">
+      {workspaceMode!=='definitions' && <article className="panel table-panel">
         <div className="panel-head">
           <div>
             <h3>سوابق کنترل کیفیت</h3>
@@ -15029,7 +15060,7 @@ export function QcInspectionsView({
                       </small>
                     </td>
                     <td>{inspection.lotNumber || "—"}</td>
-                    <td>{formatNumber(inspection.sampleSize)}{Boolean(inspection.visits?.length) && <details><summary>نوبت‌های بازرسی</summary>{inspection.visits?.map((visit, index) => <p key={index}>{visit.inspectionDate} · {visit.inspectionTime} · {formatNumber(visit.sampleSize)} نمونه</p>)}</details>}</td>
+                    <td>{formatNumber(inspection.sampleSize)}{Boolean(inspection.visits?.length) && <details><summary>نوبت‌های بازرسی</summary>{inspection.visits?.map((visit, index) => <p key={index}>{displayDigits(visit.inspectionDate)} · {displayDigits(visit.inspectionTime)} · {formatNumber(visit.sampleSize)} نمونه</p>)}</details>}</td>
                     <td>
                       <span
                         className={`status ${inspection.finalizedRelease ? "done" : "active"}`}
@@ -15095,8 +15126,8 @@ export function QcInspectionsView({
             </tbody>
           </CollectionTable>
         </div>
-      </article>
-      {inspections.some((inspection) => inspection.lotNumber) && (
+      </article>}
+      {workspaceMode!=='definitions' && inspections.some((inspection) => inspection.lotNumber) && (
         <article className="panel qc-trace-actions">
           <div className="panel-head">
             <div>
@@ -16798,7 +16829,7 @@ export function PurchaseView({
                       </small>
                     </td>
                     <td>{request.subject}</td>
-                    <td>{request.requestedByName}</td>
+                    <td data-sort-value={request.requestedByName}>{request.requestedByName}</td>
                     <td>
                       <span className="status done">
                         {labels[request.status]}
@@ -17095,9 +17126,7 @@ export function PurchaseView({
               <button type="button" className="primary" onClick={() => window.print()}>
                 چاپ درخواست خرید
               </button>
-              <button type="button" className="secondary" onClick={() => setDetailRequest(null)}>
-                بستن
-              </button>
+
             </div>
           </div>
           <div className="purchase-decision-actions no-print" aria-label="تصمیم دربارهٔ این درخواست">
@@ -17283,7 +17312,7 @@ export function PurchaseView({
             <tbody>
               {visibleRequests.map((request) => (
                 <tr key={request.id}>
-                  <td>
+                  <td data-sort-value={request.requestNo}>
                     {<bdi dir="ltr">{request.requestNo}</bdi>}
                     <small className="table-subline">
                       {displayDigits(normalizeJalaliDate(request.createdAt))}
@@ -17298,8 +17327,8 @@ export function PurchaseView({
                       {request.subject}
                     </button>
                   </td>
-                  <td>{request.requestedByName}</td>
-                  <td><b>{labels[request.status]}</b><small className="table-subline">{purchaseProgress(request.status).next}</small></td>
+                  <td data-sort-value={request.requestedByName}>{request.requestedByName}</td>
+                  <td data-sort-value={labels[request.status]}><b>{labels[request.status]}</b><small className="table-subline">{purchaseProgress(request.status).next}</small></td>
                   <td>
                     <div className="row-actions">
                       <button
@@ -19166,7 +19195,7 @@ function InjectionWeeklyView({
                         <div>
                           <b>{notice.partName || notice.productName}</b>
                           <small>
-                            {notice.startDate} تا {notice.endDate} ·{" "}
+                            {displayDigits(notice.startDate)} تا {displayDigits(notice.endDate)} ·{" "}
                             {formatNumber(notice.targetCount)} عدد · قالب:{" "}
                             {notice.moldCode || "—"} · جایگزین:{" "}
                             {notice.replacementMoldCode || "—"}
@@ -19212,6 +19241,7 @@ function PpcView({
   catalogItems: InventoryCatalogItem[];
   onNavigate: (view: View) => void;
 }) {
+  const progress=usePlanProgress(records);
   const [tab, setTab] = useState("overview");
   const [mrpPlanFilter, setMrpPlanFilter] = useState("all");
   const [liveItems, setLiveItems] = useState<InventoryItem[] | null>(null);
@@ -19258,19 +19288,7 @@ function PpcView({
     (sum, plan) => sum + Number(plan.targetCount),
     0,
   );
-  const producedFor = (plan: ProductionPlanRecord) =>
-    records
-      .filter(
-        (record) =>
-          record.formType === "production" && record.planId === plan.id,
-      )
-      .reduce(
-        (sum, record) =>
-          sum +
-          Number(record.acceptedCount || 0) +
-          Number(record.repairedCount || 0),
-        0,
-      );
+  const producedFor=(plan:ProductionPlanRecord)=>Number(progress.totals.get(plan.id)?.completed||0);
   const totalProduced = activePlans.reduce(
     (sum, plan) => sum + producedFor(plan),
     0,
@@ -19316,6 +19334,8 @@ function PpcView({
   ];
   return (
     <section className="ppc-page">
+      {activePlans.some(p=>productionDateKey(p.dueDate)<toJalaliString(new Date()))&&<p className="notice">برنامه‌های فعال سررسیدگذشته در MRP حفظ شده‌اند؛ سررسید گذشته به معنی لغو نیاز مواد نیست. آن‌ها را ببندید یا تاریخ اجرا را با ثبت علت اصلاح کنید.</p>}
+      {activePlans.some(p=>planCalendarIssue(p))&&<p className="notice">ماه بعضی برنامه‌ها با بازهٔ اجرا متفاوت است؛ عنوان ماه بازنویسی نشده و انتقال/اشتباه باید توسط برنامه‌ریزی تعیین تکلیف شود.</p>}
       {tab==='capacity' && <ProductionProgressReport/>}
       <div className="welcome-row compact">
         <div>
@@ -19349,7 +19369,8 @@ function PpcView({
         active={tab}
         onChange={setTab}
       />
-      <section className="kpi-grid plan-kpis">
+      <DataFeedback loading={progress.loading} error={progress.error} label="جمع آمار تولید متصل به برنامه"/>
+      {!progress.loading&&!progress.error&&<section className="kpi-grid plan-kpis">
         <article className="kpi-card">
           <span>هدف فعال</span>
           <strong>{formatNumber(totalTarget)}</strong>
@@ -19374,7 +19395,7 @@ function PpcView({
           <strong>{formatNumber(materialRows.length)}</strong>
           <small>از {formatNumber(allMaterialNeeds.length)} قلم BOM فعال</small>
         </article>
-      </section>
+      </section>}
       {plansWithoutBom.length > 0 && (
         <article className="notice">
           <div className="pulse" />
@@ -19677,6 +19698,8 @@ function ProgressView({
   loadError?: string;
   records: WorkflowRecord[];
 }) {
+  const progress=usePlanProgress(records);
+  const effectiveLoading=loading||progress.loading,effectiveError=loadError||progress.error;
   const today = toJalaliString(new Date());
   const rows = plans
     .filter((plan) => plan.status === "active")
@@ -19685,24 +19708,10 @@ function ProgressView({
         (record) =>
           record.formType === "production" && record.planId === plan.id,
       );
-      const completed = planRecords.reduce(
-        (sum, record) =>
-          sum + Number(record.acceptedCount) + Number(record.repairedCount),
-        0,
-      );
-      const scrap = planRecords.reduce(
-        (sum, record) => sum + Number(record.scrapCount),
-        0,
-      );
-      const todayCompleted = planRecords
-        .filter((record) => record.workDate === today)
-        .reduce(
-          (sum, record) =>
-            sum + Number(record.acceptedCount) + Number(record.repairedCount),
-          0,
-        );
+      const values=progress.totals.get(plan.id);
+      const completed=Number(values?.completed||0),scrap=Number(values?.scrap||0),todayCompleted=Number(values?.todayCompleted||0);
       const percent = plan.targetCount
-        ? Math.min(100, Math.round((completed / plan.targetCount) * 1000) / 10)
+        ? Math.round((completed / plan.targetCount) * 1000) / 10
         : 0;
       return {
         plan,
@@ -19733,8 +19742,8 @@ function ProgressView({
           تا امروز: {displayDigits(normalizeJalaliDate(today))}
         </span>
       </div>
-      <DataFeedback loading={loading} error={loadError} label="اطلاعات گزارش تولید"/>
-      {!loading && !loadError && <div className="warehouse-kpis">
+      <DataFeedback loading={effectiveLoading} error={effectiveError} label="اطلاعات گزارش تولید"/>
+      {!effectiveLoading && !effectiveError && <div className="warehouse-kpis">
         <article className="panel">
           <span>هدف برنامه‌ها</span>
           <strong>{formatNumber(totalTarget)}</strong>
@@ -19745,7 +19754,7 @@ function ProgressView({
           <strong>{formatNumber(totalCompleted)}</strong>
           <small>
             {totalTarget
-              ? `${Math.round((totalCompleted / totalTarget) * 100)}٪ تحقق کل`
+              ? `${formatNumber(Math.round((totalCompleted / totalTarget) * 100))}٪ تحقق کل`
               : "بدون برنامه"}
           </small>
         </article>
@@ -19767,7 +19776,7 @@ function ProgressView({
           </div>
         </div>
         <div className="responsive-table">
-          <CollectionTable label="پیشرفت تولید" loading={loading} error={loadError}>
+          <CollectionTable label="پیشرفت تولید" loading={effectiveLoading} error={effectiveError}>
             <thead>
               <tr>
                 <th>برنامه / محصول</th>
@@ -19806,9 +19815,9 @@ function ProgressView({
                       <td className="red-text">{formatNumber(scrap)}</td>
                       <td>
                         <div className="progress">
-                          <i style={{ width: `${percent}%` }} />
+                          <i style={{ width: `${Math.min(100,percent)}%` }} />
                         </div>
-                        <small>{percent.toLocaleString("fa-IR")}٪</small>
+                        <small>{percent.toLocaleString("fa-IR")}٪{completed>plan.targetCount?` · مازاد ${formatNumber(completed-plan.targetCount)}`:""}</small>
                       </td>
                     </tr>
                   ),
@@ -20086,7 +20095,7 @@ function ProductionDossierView({
           </p>
         </div>
         <span className="revision-chip">
-          {completedStages} از {stages.length} مرحله
+          {formatNumber(completedStages)} از {formatNumber(stages.length)} مرحله
         </span>
       </div>
       <div className="dossier-layout">
@@ -20139,7 +20148,7 @@ function ProductionDossierView({
             <article className="panel">
               <span>هدف دستور</span>
               <strong>{formatNumber(order.targetCount)}</strong>
-              <small>{plan?.planMonth || "ماه نامشخص"}</small>
+              <small>{displayDigits(plan?.planMonth || "ماه نامشخص")}</small>
             </article>
             <article className="panel">
               <span>خروج اعلام‌شده تولید</span>
@@ -22263,7 +22272,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
               className={`panel ${report.blockers.openCleanroom ? "blocked" : "clear"}`}
             >
               <b>{formatNumber(report.blockers.openCleanroom)}</b>
-              <span>درخواست کلین‌روم باز</span>
+              <span>درخواست کلین‌روم باز در همین ماه</span>
             </article>
             <article className="panel warning">
               <b>{formatNumber(report.warnings.lowStock)}</b>
@@ -22271,7 +22280,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
             </article>
             <article className="panel warning">
               <b>{formatNumber(report.warnings.openPurchases)}</b>
-              <span>خرید باز</span>
+              <span>خرید در گردش تا تحویل انبار (همهٔ دوره‌ها)</span>
             </article>
           </div>
           <article className="panel table-panel">
@@ -22329,7 +22338,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
                       <td className={row.remaining ? "red-text" : "green-text"}>
                         {formatNumber(row.remaining)}
                       </td>
-                      <td>{row.achievement.toLocaleString("fa-IR")}٪</td>
+                      <td>{row.target?`${row.achievement.toLocaleString("fa-IR")}٪`:"بدون هدف برنامه در این ماه"}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -22617,7 +22626,7 @@ function ReportsView({
       Number(item.minQty) > 0 && Number(item.currentQty) <= Number(item.minQty),
   ).length;
   const openPurchases = purchaseRequests.filter(
-    (request) => !["received", "rejected"].includes(request.status),
+    (request) => OPEN_PURCHASE_STATES.includes(request.status),
   ).length;
   const planClosures = plans.map((plan) => {
     const planRecords = workflowRecords.filter(
@@ -23255,7 +23264,7 @@ function ManagementReportsView({
       Number(row.minQty) > 0 && Number(row.currentQty) <= Number(row.minQty),
   );
   const openPurchases = purchaseRequests.filter(
-    (row) => !["received", "rejected"].includes(row.status),
+    (row) => OPEN_PURCHASE_STATES.includes(row.status),
   );
   const laborRows = laborSummary(records.filter(row => inRange(row.workDate || row.createdAt)));
   const performanceRows = filteredModules.map((row) => {
@@ -23693,7 +23702,7 @@ function ManagementReportsView({
                       <td>
                         <b>{<bdi dir="ltr">{row.requestNo}</bdi>}</b>
                         <small className="table-subline">
-                          {row.requestDate}
+                          {displayDigits(row.requestDate)}
                         </small>
                       </td>
                       <td>
@@ -24310,10 +24319,10 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
     {dialogNode}
     <div inert={deleting || undefined}>
     <div className="welcome-row compact"><div><p className="eyebrow">امور مالی</p><h1>بانک و تنخواه</h1><p className="muted">حساب‌ها، دریافت‌ها و پرداخت‌ها با مانده مستقل و سابقه تغییرات.</p></div></div>
-    <WorkspaceSubnav label="بخش مالی" items={auditFinanceTabs.filter(([id]) => id !== "transaction" || permissions.canRecord).map(([id, label]) => ({ id, label }))} active={tab} onChange={value=>{if(!saving&&value!==tab)void requestWorkspaceChange(workspaceRef.current,()=>{setTab(value);setEditingTransaction(null);onTabChange?.(value);});}}/>
+    <WorkspaceSubnav label="بخش مالی" items={auditFinanceTabs.filter(([id]) => id !== "transaction" || loading || permissions.canRecord).map(([id, label]) => ({ id, label }))} active={tab} onChange={value=>{if(!saving&&value!==tab)void requestWorkspaceChange(workspaceRef.current,()=>{setTab(value);setEditingTransaction(null);onTabChange?.(value);});}}/>
     {error&&<div className="form-error" role="alert">{readableError(error)} <button type="button" disabled={saving} onClick={()=>{setEditingAccount(null);setEditingTransaction(null);setRefresh(n=>n+1);}}>دریافت دوباره فهرست</button></div>}
     {message&&<div className="profile-success" role="status">{message}</div>}
-    {loading&&<p role="status">در حال دریافت اطلاعات حساب…</p>}
+    {loading&&<div className="loading-skeleton" role="status" aria-label="در حال دریافت اطلاعات حساب"><b>در حال دریافت اطلاعات حساب…</b><span/><span/><span/></div>}
     {tab==="tehran"&&<>
       <article className="panel"><div className="panel-head"><div><h3>پرداخت از تهران</h3><p>دفتر مستقل پرداخت‌های تهران، بدون دریافت و بدون تغییر ماندهٔ تنخواه‌ها.</p></div></div>{(editingTransaction?permissions.canManage:permissions.canRecord)?transactionForm(editingTransaction||undefined,true):<p>ثبت یا ویرایش برای این حساب فعال نیست؛ فهرست قابل مشاهده است.</p>}</article>
       <div className="report-kpis"><article className="panel"><span>جمع کل پرداخت‌های تهران</span><strong>{formatNumber(tehranPayments.reduce((sum,row)=>sum+row.credit,0))}</strong><small>ریال</small></article><article className="panel"><span>جمع پرداخت در نتایج جست‌وجو</span><strong>{formatNumber(visibleTehran.reduce((sum,row)=>sum+row.credit,0))}</strong><small>{formatNumber(visibleTehran.length)} ردیف</small></article></div>
@@ -25371,6 +25380,7 @@ export function PayrollView({
     (row) => row.status === "attendance-only",
   ).length;
   const activeAdvances = advances.filter((advance) => advance.status === "active");
+  const advancesWithoutPayroll=activeAdvances.filter(advance=>advance.firstDeductionPeriod<=periodLabel&&!entries.some(entry=>entry.periodLabel===periodLabel&&entry.personnelId===advance.personnelId));
   const advancePeople = new Map(personnel.map(person => [person.id,person]));
   const filteredAdvances=advances.filter(advance=>advanceMatchesSearch(advance,advancePeople.get(advance.personnelId),advanceQuery,advanceSearchScope));
   const filteredLeaves=leaves.filter(leave=>
@@ -25564,7 +25574,7 @@ export function PayrollView({
             <div className="panel-head"><div><h3>{selectedLeave?"ویرایش مرخصی / غیبت":tab==="absences"?"ثبت غیبت پرسنل":"ثبت مرخصی پرسنل"}</h3><p>{tab === "absences" ? "غیبت روزانه یا ساعتی در کارکرد ثبت می‌شود؛ از سهمیهٔ مرخصی استحقاقی کم نمی‌شود. مبلغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شود." : "مرخصی روزانه یک روز یا یک بازه است؛ مرخصی ساعتی با شروع و پایان ثبت می‌شود. هر ۹ ساعت، یک روز مصرف استحقاقی محسوب می‌شود."}</p></div></div>
             <div className="fields four">
               <label>پرسنل<select name="personnelId" data-searchable-select="true" required defaultValue={selectedLeave?.personnelId||""}><option value="">انتخاب پرسنل</option>{personnel.filter(person=>Boolean(person.isActive)||person.id===selectedLeave?.personnelId).map(person=><option key={person.id} value={person.id}>{person.personnelNo} · {person.fullName}</option>)}</select></label>
-              <label>مدت مرخصی / غیبت<select name="leaveType" value={leaveType} onChange={event=>setLeaveType(event.target.value as "daily"|"hourly")}><option value="daily">روزانه</option><option value="hourly">ساعتی</option></select></label>
+              <label>واحد ثبت مرخصی / غیبت<select name="leaveType" value={leaveType} onChange={event=>setLeaveType(event.target.value as "daily"|"hourly")}><option value="daily">روزانه</option><option value="hourly">ساعتی</option></select></label>
               {tab!=="absences"&&<label>نوع مرخصی<select name="leaveCategory" defaultValue={selectedLeave?.leaveCategory||"annual"}><option value="annual">استحقاقی — کسر از سهمیه</option><option value="sick">استعلاجی — بدون کسر</option><option value="incentive">تشویقی — بدون کسر</option></select></label>}
               <JalaliDatePicker label={leaveType==="daily"?"از تاریخ":"تاریخ مرخصی"} name="leaveDate" value={leaveStartDate} onChange={value=>{setLeaveStartDate(value);if(leaveType==="hourly"||leaveEndDate<value)setLeaveEndDate(value);}}/>
               {leaveType==="daily"?<JalaliDatePicker label="تا تاریخ" name="leaveEndDate" value={leaveEndDate} onChange={setLeaveEndDate}/>:<><div className="time-field">شروع<Time24Picker name="startTime" label="شروع مرخصی" required defaultValue={selectedLeave?.startTime||""}/></div><div className="time-field">پایان<Time24Picker name="endTime" label="پایان مرخصی" required defaultValue={selectedLeave?.endTime||""}/></div></>}
@@ -25592,6 +25602,7 @@ export function PayrollView({
           </article>
         </>
       )}
+      {advancesWithoutPayroll.length>0&&<p className="notice" role="status">{formatNumber(advancesWithoutPayroll.length)} مساعدهٔ سررسیدشده برای دورهٔ {displayDigits(periodLabel)} ردیف حقوق متناظر ندارد؛ ثبت مساعده به معنی کسر آن از حقوق نیست. دورهٔ کسر و محاسبات پرسنل را بررسی کنید.</p>}
       {tab === "advances" && (
         <>
           <form id="payroll-advance-form" key={selectedAdvance?.id||"new"} className="panel warehouse-form" onSubmit={saveAdvance}>
@@ -25618,7 +25629,7 @@ export function PayrollView({
               <thead><tr><th>ردیف</th><th>شماره / تاریخ</th><th>پرسنل</th><th>مبلغ</th><th>اقساط</th><th>شروع کسر</th><th>وضعیت</th><th>توضیحات</th><th>عملیات</th></tr></thead>
               <tbody>{filteredAdvances.length?filteredAdvances.slice(0,advanceVisibleCount).map((advance,index)=>(
                 <tr key={advance.id}>
-                  <td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="شماره / تاریخ"><b>{advance.advanceNo}</b><small className="table-subline">{advance.requestDate}</small></td>
+                  <td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="شماره / تاریخ"><b>{advance.advanceNo}</b><small className="table-subline">{displayDigits(advance.requestDate)}</small></td>
                   <td data-label="پرسنل">{advance.personnelName}<small className="table-subline">{personnel.find(p=>p.id===advance.personnelId)?.personnelNo||"—"}</small></td>
                   <td data-label="مبلغ">{formatNumber(advance.amount)} ریال</td><td data-label="اقساط">{formatNumber(advance.installmentCount)} × {formatNumber(advance.installmentAmount)}</td><td data-label="شروع کسر">{advance.firstDeductionPeriod}</td>
                   <td data-label="وضعیت"><span className={`status ${advance.status === "active" ? "pending" : advance.status === "settled" ? "done" : "rejected"}`}>{advance.status === "active" ? "فعال" : advance.status === "settled" ? "تسویه‌شده" : "لغوشده"}</span></td>
@@ -26481,6 +26492,8 @@ export function PayrollView({
 
 function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
   const { openDialog, dialogNode } = useActionDialog();
+  const [backupHealth,setBackupHealth]=useState<{status:string;lastSuccess:string;lastFailure:string;message:string}|null>(null);
+  const [maintenanceScreen,setMaintenanceScreen]=useState(false);
   const [history, setHistory] = useState<BackupHistory[]>([]);
   const [backupFile, setBackupFile] = useState<{
     name: string;
@@ -26505,12 +26518,13 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
         headers: { Accept: "application/json" },
       });
       const data = (await response.json()) as {
+        health?: {status:string;lastSuccess:string;lastFailure:string;message:string};
         history?: BackupHistory[];
         error?: string;
       };
       if (!response.ok)
         throw new Error(data.error || "دریافت تاریخچه انجام نشد.");
-      setHistory(data.history || []);
+      setHistory(data.history || []);setBackupHealth(data.health||null);
       if (announce)
         setMessage(
           `فهرست به‌روز شد؛ ${formatNumber(data.history?.length || 0)} نسخه پشتیبان نگهداری می‌شود.`,
@@ -26823,7 +26837,7 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
       <div className="welcome-row compact">
         <div>
           <p className="eyebrow">تنظیمات · نگهداری اطلاعات</p>
-          <h1>پشتیبان‌گیری و بازیابی</h1>
+          <h1>{maintenanceScreen?"عملیات مدیریتی پرخطر":"پشتیبان‌گیری و بازیابی"}</h1>
           <p className="muted">
             تعاریف و داده‌های عملیاتی در فایل JSON ذخیره می‌شوند؛ حساب کاربران،
             رمزهای ورود و نشست‌های فعال وارد فایل نمی‌شوند.
@@ -26831,12 +26845,15 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
         </div>
         <span className="revision-chip">بازیابی کنترل‌شده</span>
       </div>
+      <div className="workspace-subnav no-print"><button type="button" aria-pressed={!maintenanceScreen} onClick={()=>setMaintenanceScreen(false)}>پشتیبان و بازیابی</button>{canRestoreBackup&&<button type="button" aria-pressed={maintenanceScreen} onClick={()=>setMaintenanceScreen(true)}>عملیات مدیریتی پرخطر</button>}</div>
       {(error || message) && (
         <div className={error ? "form-error" : "notice"}>
           {!error && <div className="pulse" />}
           <span>{error ? readableError(error) : message}</span>
         </div>
       )}
+      {!maintenanceScreen && <>
+      {backupHealth&&!refreshing&&!error&&<article className={backupHealth.status==='healthy'?"notice":"form-error"} role="status"><b>{backupHealth.message}</b><span>آخرین پشتیبان روزانهٔ موفق: {formatJalaliDateTime(backupHealth.lastSuccess)}</span>{backupHealth.lastFailure&&<span>آخرین شکست: {formatJalaliDateTime(backupHealth.lastFailure)}</span>}</article>}
       <div className="notice">
         <span>✓</span>
         <b>
@@ -26937,7 +26954,7 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
               {history.length ? (
                 history.map((row) => (
                   <tr key={row.id}>
-                    <td>{displayDigits(normalizeJalaliDate(row.createdAt))}</td>
+                    <td>{formatJalaliDateTime(row.createdAt)}</td>
                     <td>
                       <span
                         className={`status ${row.action === "restore" ? "pending" : "done"}`}
@@ -26982,7 +26999,8 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
           </CollectionTable>
         </div>
       </article>
-      <details className="backup-risk-area"><summary>منطقهٔ خطر — پاک‌سازی اطلاعات عملیاتی</summary><article className="panel danger-zone">
+      </>}
+      {maintenanceScreen && canRestoreBackup && <details open className="backup-risk-area"><summary>منطقهٔ خطر — پاک‌سازی اطلاعات عملیاتی</summary><article className="panel danger-zone">
         <div className="panel-head">
           <div>
             <p className="eyebrow">آماده‌سازی بهره‌برداری واقعی</p>
@@ -27068,7 +27086,7 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
             پاک‌سازی، دانلود نسخه ایمنی و تأیید متنی مدیر الزامی است.
           </b>
         </div>
-      </article></details>
+      </article></details>}
       {dialogNode}
     </section>
   );
@@ -27304,6 +27322,7 @@ export default function Home() {
   const [packagingBatches, setPackagingBatches] = useState<PackagingBatch[]>(
     [],
   );
+  const [sterileUntraceableCount,setSterileUntraceableCount]=useState(0);
   const [sterileDispatchItems, setSterileDispatchItems] = useState<
     InventoryItem[]
   >([]);
@@ -27719,11 +27738,11 @@ export default function Home() {
     setSterileLoading(true);setSterileError("");
     try {
       const response = await fetch("/api/sterile-dispatches", {cache: "no-store"});
-      const data = await response.json() as {items?: InventoryItem[];dispatches?: SterileDispatch[];permissions?: {canCreate?: boolean};error?: string};
+      const data = await response.json() as {untraceableCount?:number;items?: InventoryItem[];dispatches?: SterileDispatch[];permissions?: {canCreate?: boolean};error?: string};
       if(request !== sterileRequest.current)return;
       if(response.status === 403){sterileDeniedAccount.current = currentUser.id;setCanCreateSterileDispatch(false);}
       if(!response.ok)throw new Error(data.error || (response.status === 403 ? "مجوز مشاهدهٔ خروج استریل برای این حساب فعال نیست." : "دریافت حواله‌های خروج استریل انجام نشد."));
-      setSterileDispatchItems(data.items ?? []);setSterileDispatches(data.dispatches ?? []);
+      setSterileUntraceableCount(data.untraceableCount||0);setSterileDispatchItems(data.items ?? []);setSterileDispatches(data.dispatches ?? []);
       setCanCreateSterileDispatch(Boolean(data.permissions?.canCreate));
     } catch(error) {
       if(request === sterileRequest.current){setSterileError(readableError(error));}
@@ -28560,6 +28579,7 @@ export default function Home() {
       <SterileDispatchView
         currentUser={currentUser}
         items={sterileDispatchItems}
+        untraceableCount={sterileUntraceableCount}
         loading={sterileLoading}
         loadError={sterileError}
         onRetry={() => refreshSterileDispatches(true)}
@@ -28789,6 +28809,7 @@ export default function Home() {
                 className={`nav-group ${flat ? "flat" : ""} ${collapsed ? "collapsed" : ""} ${groupIsActive ? "active-group" : ""}`}
                 key={group.title}
               >
+                {!flat && compactDesktop && <div className="compact-group-title" title={group.title}>{group.title}</div>}
                 {!flat && !compactDesktop && (
                   <button
                     type="button"
@@ -28866,6 +28887,8 @@ export default function Home() {
         <header className={`topbar ${notificationsOpen ? "notifications-open" : ""}`}>
           <button
             className="menu-button"
+            aria-label="باز و بسته کردن منوی اصلی"
+            aria-expanded={menuOpen}
             onClick={() => {
               setNotificationsOpen(false);
               setMenuOpen((open) => !open);

@@ -1,12 +1,21 @@
 import {getD1} from "../../../db";
 import {hasRolePermission,requireSessionUser} from "../../../db/auth";
+import {todayInTehran} from '../../lib/factory-integrity.mjs';
 
 // Read only. Supply is per BOM component/unit, never summed with finished goods.
 export async function GET(request:Request) {
   try {
     const user=await requireSessionUser(request);
-    if(!await hasRolePermission(user,'ppc','view') && !await hasRolePermission(user,'reports','view'))return Response.json({error:'مجوز گزارش پیشرفت ندارید.'},{status:403});
+    if(!await hasRolePermission(user,'ppc','view') && !await hasRolePermission(user,'reports','view')&&!await hasRolePermission(user,'progress','view'))return Response.json({error:'مجوز گزارش پیشرفت ندارید.'},{status:403});
     const d1=getD1();
+    if(new URL(request.url).searchParams.get('summary')==='plans'){
+      const totals=await d1.prepare(`SELECT p.id AS planId,COALESCE(SUM(w.accepted_count+w.repaired_count),0) AS completed,
+        COALESCE(SUM(w.scrap_count),0) AS scrap,
+        COALESCE(SUM(CASE WHEN w.work_date=? THEN w.accepted_count+w.repaired_count ELSE 0 END),0) AS todayCompleted
+        FROM production_plans p LEFT JOIN workflow_records w ON w.plan_id=p.id AND w.form_type='production'
+        GROUP BY p.id`).bind(todayInTehran()).all();
+      return Response.json({planTotals:totals.results,basis:'ثبت تولید روزانهٔ متصل به شناسهٔ برنامه؛ همهٔ سوابق، مستقل از صفحه‌بندی'});
+    }
     const orders=await d1.prepare(`SELECT o.id,o.order_code as orderCode,o.plan_code as planCode,o.product_name as productName,
       o.target_count as plannedQty,o.status,o.work_date as workDate,o.responsible_name as responsibleName,
       COALESCE((SELECT SUM(w.total_count) FROM workflow_records w WHERE w.form_type='production' AND w.work_order_code=o.order_code),0) as producedQty,

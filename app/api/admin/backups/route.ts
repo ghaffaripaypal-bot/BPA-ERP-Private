@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { getD1 } from "../../../../db";
 import { writeAudit } from "../../../../db/audit";
 import { hasRolePermission, requireSessionUser } from "../../../../db/auth";
-import { backupRecordCount, createBackupSnapshot, listBackupTables, listStoredBackups, retainLatestBackups, storeBackup, type BackupSnapshot } from "../../../../db/backups";
+import { backupRecordCount, createBackupSnapshot, listBackupTables, listStoredBackups, retainLatestBackups, storeBackup, readBackupHealth, type BackupSnapshot } from "../../../../db/backups";
 import { BackupValidationError, prepareBackupRestore } from "../../../lib/backup-restore-plan.mjs";
 
 async function ensureSchema() {
@@ -103,7 +103,8 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     if (!await hasRolePermission(user, "backup", "view")) return Response.json({ error: "دسترسی مشاهده پشتیبان فعال نیست." }, { status: 403 });
     if (new URL(request.url).searchParams.has("action")) return Response.json({ error: "ساخت یا آماده‌سازی پشتیبان باید با عملیات POST انجام شود." }, { status: 405, headers: { Allow: "POST" } });
-    return Response.json({ history: await storedBackupHistory(getD1(), (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES) });
+    const [history,health]=await Promise.all([storedBackupHistory(getD1(), (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES),readBackupHealth(getD1())]);
+    return Response.json({ history,health });
   } catch (error) {
     const unauthorized = error instanceof Error && error.message === "AUTH_REQUIRED";
     return Response.json({ error: unauthorized ? "ابتدا وارد سامانه شوید." : "دریافت فهرست پشتیبان انجام نشد." }, { status: unauthorized ? 401 : 500 });

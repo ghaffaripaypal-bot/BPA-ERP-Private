@@ -1,4 +1,5 @@
 import { productionPeriod, inPeriodSql, periodArgs, normalizeTextSql, latinDigits } from './production-period.mjs';
+import {openStateSql} from './factory-integrity.mjs';
 
 export async function buildMonthlyProductionReport(d1, planMonth) {
   const period=productionPeriod(planMonth),args=periodArgs(period);
@@ -20,10 +21,10 @@ export async function buildMonthlyProductionReport(d1, planMonth) {
       ) WHERE ${inPeriodSql('work_date')} GROUP BY product_name,item_name,unit`,args),
     query(`SELECT b.product_name AS productName,c.item_name AS itemName,c.unit,SUM(c.quantity) AS quantity FROM packaging_consumptions c JOIN packaging_batches b ON b.id=c.packaging_batch_id WHERE ${inPeriodSql('b.packaging_date')} GROUP BY b.product_name,c.item_name,c.unit`,args),
     query(`SELECT COUNT(*) AS total FROM assembly_consumptions a WHERE NOT EXISTS(SELECT 1 FROM assembly_consumption_sources s WHERE s.id=a.id)`),
-    query(`SELECT COUNT(*) AS total FROM cleanroom_material_requests WHERE status NOT IN ('delivered','cancelled') AND ${inPeriodSql('needed_date')}`,args),
+    query(`SELECT COUNT(*) AS total FROM cleanroom_material_requests WHERE ${openStateSql('cleanroom')} AND ${inPeriodSql('needed_date')}`,args),
     query(`SELECT COUNT(*) AS total FROM injection_material_requests WHERE status NOT IN ('consumed','returned','cancelled','rejected') AND ${inPeriodSql('request_date')}`,args),
     query('SELECT COUNT(*) AS total FROM inventory_items WHERE min_qty>0 AND current_qty<=min_qty'),
-    query("SELECT COUNT(*) AS total FROM purchase_requests WHERE status NOT IN ('received','rejected')"),
+    query(`SELECT COUNT(*) AS total FROM purchase_requests WHERE ${openStateSql('purchase')}`),
     query(`SELECT COUNT(*) AS total FROM stapler_output_sources WHERE remaining_quantity>0 AND ${inPeriodSql('work_date')}`,args)
   ]);
   const sum=(rows,key)=>rows.reduce((n,row)=>n+Number(row[key]||0),0);

@@ -1,3 +1,4 @@
+import {openStateSql} from './factory-integrity.mjs';
 import {normalizeDateSql, productionPeriod, productionMonthForDate} from './production-period.mjs';
 
 const tehranCalendar = new Intl.DateTimeFormat('en-US-u-ca-persian', {year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Asia/Tehran'});
@@ -30,7 +31,7 @@ export async function loadWorkbench(d1, user, can, {executorId=null,globalWareho
   }
   if(tables.has('cleanroom_material_requests')&&tables.has('warehouses')&&can('cleanroom-requests')&&can('cleanroom-requests','approve')) {
     add('cleanroom-deliver','تحویل قطعات کلین‌روم','cleanroom-requests','','','cleanroom_material_requests r JOIN warehouses w ON w.id=r.cleanroom_warehouse_id',
-      `r.status IN ('requested','partially_delivered') AND w.is_active=1 AND (w.keeper_user_id=? OR ?=1 OR EXISTS (SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id=w.id AND a.user_id=? AND a.can_approve=1))`,
+      `${openStateSql('cleanroom','r.status')} AND w.is_active=1 AND (w.keeper_user_id=? OR ?=1 OR EXISTS (SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id=w.id AND a.user_id=? AND a.can_approve=1))`,
       [user.id,Number(qaOwner||user.roleTitle.includes('سرپرست انبارها')),user.id],
       `r.id,r.request_no AS label,r.requested_by_name||' · '||w.name AS detail,r.status,r.created_at AS createdAt,r.needed_date AS dueDate`);
   }

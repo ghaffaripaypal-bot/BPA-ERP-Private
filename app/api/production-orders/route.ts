@@ -1,3 +1,4 @@
+import {actualDateError} from '../../lib/factory-integrity.mjs';
 import { getD1 } from "../../../db";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { isProductionPlanner, requireRolePermission, requireSessionUser } from "../../../db/auth";
@@ -82,11 +83,25 @@ export async function POST(request: Request) {
       const id = String(payload.id ?? "").trim();
       const completedDate = String(payload.completedDate ?? "").trim();
       if (!id || !completedDate) return Response.json({ error: "تاریخ انجام واقعی الزامی است." }, { status: 400 });
-      const order = await d1.prepare("SELECT responsible_name as responsibleName FROM production_orders WHERE id = ? AND status = 'released'").bind(id).first<{ responsibleName: string }>();
+      const order = await d1.prepare("SELECT responsible_name as responsibleName,work_date as workDate FROM production_orders WHERE id = ? AND status = 'released'").bind(id).first<{ responsibleName: string;workDate:string }>();
       if (!order) return Response.json({ error: "ابلاغ باز پیدا نشد." }, { status: 404 });
       if (!isProductionPlanner(user) && order.responsibleName !== user.displayName) return Response.json({ error: "فقط مجری همان ابلاغ می‌تواند انجام آن را ثبت کند." }, { status: 403 });
-      await d1.prepare("UPDATE production_orders SET status = 'closed', completed_date = ?, completed_by_name = ?, closed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'released'")
-        .bind(completedDate, user.displayName, id).run();
+      const dateError=actualDateError(completedDate,order.workDate);if(dateError)return Response.json({error:dateError},{status:400});
+      const production=await d1.prepare("SELECT COUNT(*) AS total FROM workflow_records WHERE form_type='production' AND work_order_code=(SELECT order_code FROM production_orders WHERE id=?)").bind(id).first<{total:number}>();
+      if(!production?.total)return Response.json({error:"برای این دستور، آمار تولید روزانهٔ متصل ثبت نشده است؛ بسته‌شدن دستور به معنی تولید هدف نیست."},{status:409});
+      const outstanding=await d1.prepare("SELECT request_no AS requestNo FROM cleanroom_material_requests WHERE production_order_id=? AND status IN ('requested','partially_delivered') LIMIT 8").bind(id).all<{requestNo:string}>();
+      if(outstanding.results.length)return Response.json({error:"درخواست تأمین مرتبط هنوز باز است؛ ابتدا تحویل یا لغو آن را ثبت کنید.",requests:outstanding.results},{status:409});
+      await d1.batch([
+        d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM production_orders WHERE id=? AND status='released' AND work_date=?)
+          AND EXISTS(SELECT 1 FROM workflow_records WHERE form_type='production' AND work_order_code=(SELECT order_code FROM production_orders WHERE id=?))
+          AND NOT EXISTS(SELECT 1 FROM cleanroom_material_requests WHERE production_order_id=? AND status IN ('requested','partially_delivered'))
+          THEN 1 ELSE json('ORDER_CLOSE_CONFLICT') END`).bind(id,order.workDate,id,id),
+        d1.prepare("UPDATE production_orders SET status = 'closed', completed_date = ?, completed_by_name = ?, closed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'released'")
+          .bind(completedDate, user.displayName, id),
+        d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)
+          VALUES (?,'production','close_order','production_order',?,?,?,?,?,?)`)
+          .bind(`AUD-${crypto.randomUUID()}`,id,'بستن دستور پس از ثبت تولید و تعیین تکلیف تأمین',JSON.stringify({status:'released',workDate:order.workDate}),JSON.stringify({status:'closed',completedDate}),user.id,user.displayName),
+      ]);
       return Response.json({ ok: true });
     }
     await requireRolePermission(user, "work-orders", "record");
@@ -126,6 +141,8 @@ export async function POST(request: Request) {
     const order = await d1.prepare(`${fields} WHERE id = ?`).bind(id).first();
     return Response.json({ order }, { status: 201 });
   } catch (error) {
+    if(error instanceof Error && /ORDER_CLOSE_CONFLICT|malformed JSON/.test(error.message))return Response.json({error:'دستور یا درخواست تأمین هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});
+    if(error instanceof Error && /^(?:ROLE_)?PERMISSION_DENIED$/.test(error.message))return Response.json({error:'مجوز ثبت دستور تولید ندارید.'},{status:403});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : error instanceof Error ? error.message : "ثبت دستور تولید انجام نشد." }, { status });

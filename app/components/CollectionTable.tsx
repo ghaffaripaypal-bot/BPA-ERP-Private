@@ -9,6 +9,14 @@ function text(node: ReactNode): string {
   if (isValidElement<{children?: ReactNode}>(node)) return text(node.props.children);
   return Children.toArray(node).map(text).join(' ');
 }
+
+// React component children are not necessarily the rendered cell (e.g. <bdi>).
+// Explicit values also keep status guidance and secondary dates out of sorting.
+function cellText(node: ReactNode): string {
+  if(isValidElement<{'data-sort-value'?:string|number}>(node) && node.props['data-sort-value'] !== undefined)
+    return String(node.props['data-sort-value']);
+  return text(node);
+}
 type Element = ReactElement<{children?: ReactNode; colSpan?: number; className?: string}>;
 
 /** Read-only collections only: never paginate a form whose rows are submitted together. */
@@ -32,7 +40,7 @@ export function CollectionTable({children, label = 'فهرست', onExport,initia
   const headings = Children.toArray(headingRow?.props.children).filter(isValidElement) as Element[];
   const rows = Children.toArray(body?.props.children).filter(isValidElement) as Element[];
   const dataRows = rows.filter(row => !Children.toArray(row.props.children).some(cell => isValidElement<{colSpan?: number}>(cell) && (cell.props.colSpan || 0) > 1));
-  const model = dataRows.map(node => ({node, text: text(node), cells: Children.toArray(node.props.children).map(text)}));
+  const model = dataRows.map(node => ({node, text: text(node), cells: Children.toArray(node.props.children).map(text), sortCells: Children.toArray(node.props.children).map(cellText)}));
   const cardRow = (node:Element) => cloneElement(node,{children:Children.toArray(node.props.children).map((cell,column) => isValidElement(cell) ? cloneElement(cell as Element,{...{'data-label':text(headings[column])},key:column}) : cell)});
   const windowed = tableWindow(model, query, sort, page) as {matched: typeof model; visible: typeof model; page: number; pageCount: number};
   const exportRows = async () => {

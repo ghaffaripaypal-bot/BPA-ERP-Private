@@ -7,7 +7,7 @@ export function FinanceAmounts({debit=0,credit=0,paymentOnly=false}:{debit?:numb
   const [value,setValue]=useState(() => displayDigits(moneyEdit(String(credit||debit||'')).text.replace(/,/g,'٬')));
   return <div className="finance-amounts">
     {!paymentOnly&&<fieldset className="finance-direction"><legend>نوع گردش</legend>{[['debit','دریافت'],['credit','پرداخت']].map(([id,label])=><label key={id}><input type="radio" name="amountDirection" value={id} checked={direction===id} onChange={()=>setDirection(id)}/>{label}</label>)}</fieldset>}
-    <label>{direction==='debit'?'مبلغ دریافت':'مبلغ پرداخت'} (ریال) <span className="field-required" aria-hidden="true">*</span><input type="text" name={direction} inputMode="numeric" dir="ltr" required value={value} aria-label={direction==='debit'?'دریافت (ریال)':'پرداخت (ریال)'} onChange={event=>{
+    <label><span className="field-caption">{direction==='debit'?'مبلغ دریافت':'مبلغ پرداخت'} (ریال) <span className="field-required" aria-hidden="true">*</span></span><input type="text" name={direction} inputMode="numeric" dir="ltr" required value={value} aria-label={direction==='debit'?'دریافت (ریال)':'پرداخت (ریال)'} onChange={event=>{
       const field=event.currentTarget,formatted=moneyEdit(field.value,field.selectionStart??field.value.length);
       field.setCustomValidity(formatted.valid?'':'عدد صحیح غیرمنفی وارد کنید.');
       setValue(formatted.valid?displayDigits(formatted.text.replace(/,/g,'٬')):field.value);

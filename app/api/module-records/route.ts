@@ -1,3 +1,4 @@
+import {actualDateError} from '../../lib/factory-integrity.mjs';
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
 import { helperMinutes } from "../../lib/module-labor.mjs";
 import { getD1 } from "../../../db";
@@ -338,6 +339,7 @@ export async function POST(request: Request) {
     const d1 = await ensureSchema();
     const operation = await beginOperation(d1, request, user.id, "module:create", payload);
     return await operation.run(async () => {
+    const dateError=actualDateError(text("workDate")||new Date().toISOString().slice(0,10));if(dateError)return Response.json({error:dateError},{status:400});
     const requestKey = text("requestKey");
     if (normalizeFa(text("productName")) === normalizeFa(STAPLER_PRODUCT.name) && !requestKey && !request.headers.get("Idempotency-Key")) return Response.json({error:"برای ثبت استپلر صفحه را تازه‌سازی کنید تا شناسه امن درخواست ایجاد شود."}, {status:400});
     if (requestKey && !/^[a-zA-Z0-9-]{16,80}$/.test(requestKey)) return Response.json({error:"شناسه درخواست معتبر نیست."}, {status:400});

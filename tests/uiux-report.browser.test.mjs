@@ -31,6 +31,7 @@ function connect(url) {
   const pending = new Map(); let sequence = 0;
   socket.addEventListener("message", event => {
     const data = JSON.parse(event.data);
+    if(data.method === "Runtime.exceptionThrown") console.error("Fixture exception:",JSON.stringify(data.params.exceptionDetails));
     const callback = pending.get(data.id); if (!callback) return;
     pending.delete(data.id);
     data.error ? callback.reject(new Error(data.error.message)) : callback.resolve(data.result);
@@ -60,7 +61,7 @@ test('PDF findings: real typing, loading, denied access, long collections, QC an
   const navigate=async(scenario,extra='')=>{await evaluate(client,"document.querySelectorAll('form').forEach(form=>form.dispatchEvent(new Event('bpa:form-saved',{bubbles:true})))");await client.send('Page.navigate',{url:`http://127.0.0.1:${port}/tests/fixtures/uiux-report.html?scenario=${scenario}${extra}`});await eventually(()=>evaluate(client,"document.querySelector('.content') !== null"),'fixture root');};
   const type=async(selector,value)=>{await evaluate(client,`document.querySelector(${JSON.stringify(selector)}).focus()`);for(const char of value)await client.send('Input.insertText',{text:char});};
   const click=selector=>evaluate(client,`document.querySelector(${JSON.stringify(selector)}).click()`);
-  const screenshot=async(label)=>{const dir=path.join(root,'docs/releases/0.22.6/evidence');await mkdir(dir,{recursive:true});const shot=await client.send('Page.captureScreenshot',{format:'png'});await writeFile(path.join(dir,label+'.png'),Buffer.from(shot.data,'base64'));};
+  const screenshot=async(label)=>{const dir=path.join(root,'docs/releases/0.22.7/evidence');await mkdir(dir,{recursive:true});const shot=await client.send('Page.captureScreenshot',{format:'png'});await writeFile(path.join(dir,label+'.png'),Buffer.from(shot.data,'base64'));};
   for(const [name,width,height] of [['desktop',1280,900],['mobile',390,844]]){
     await client.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<600});
     await navigate('input');await type('[aria-label="ورودی کنترل‌شده"]','TD050507001');assert.equal(await evaluate(client,"document.querySelector('input').value"),'TD050507001',`${name}: guarded inputs retain first character`);
@@ -80,9 +81,14 @@ test('PDF findings: real typing, loading, denied access, long collections, QC an
     await screenshot(`table-${name}`);
     assert.equal(await evaluate(client,"document.documentElement.scrollWidth<=innerWidth+1"),true,`${name}: no horizontal page overflow`);
     await navigate('qc');await eventually(()=>evaluate(client,"document.querySelectorAll('.qc-template-row').length===25"),'paged QC templates');assert.equal(await evaluate(client,"document.querySelectorAll('.qc-template-row tbody tr').length"),0,'closed templates do not construct 1100 rows');
-    await click('.qc-template-admin > summary');await click('.qc-template-row > summary');await eventually(()=>evaluate(client,"document.querySelectorAll('.qc-template-row tbody tr').length===10"),'expanded criteria');await click('.qc-template-row > summary');assert.equal(await evaluate(client,"document.querySelectorAll('.qc-template-row tbody tr').length"),10,'closed draft is retained');
+    assert.equal(await evaluate(client,"document.querySelector('.qc-template-admin').open"),true,'definitions are visible on their dedicated route');assert.equal(await evaluate(client,"document.body.innerText.includes('سوابق کنترل کیفیت')"),false,'definitions do not show the inspection history');await click('.qc-template-row > summary');await eventually(()=>evaluate(client,"document.querySelectorAll('.qc-template-row tbody tr').length===10"),'expanded criteria');await click('.qc-template-row > summary');assert.equal(await evaluate(client,"document.querySelectorAll('.qc-template-row tbody tr').length"),10,'closed draft is retained');
     await evaluate(client, `document.querySelector('input[placeholder="نام محصول، ماژول یا قالب"]').focus()`);await type('input[placeholder="نام محصول، ماژول یا قالب"]','۱۱۰');await eventually(()=>evaluate(client,"document.querySelectorAll('.qc-template-row').length===1"),'QC search across all pages');assert.match(await evaluate(client,"document.querySelector('.qc-template-row').textContent"),/110/);
     await navigate('purchase');await eventually(()=>evaluate(client,"document.querySelector('tbody')?.textContent.includes('DRK-LOCAL')"),'purchase row');assert.equal(await evaluate(client,"[...document.querySelectorAll('tbody button')].some(button=>['تأیید','رد'].includes(button.textContent.trim()))"),false,'row has no immediate approval or rejection');
+    await evaluate(client, `[...document.querySelectorAll('thead th')].find(th=>th.textContent.includes('درخواست‌کننده')).querySelector('button').click()`);
+    assert.equal(await evaluate(client,`document.querySelector('tbody tr td[data-sort-value="آیدا آزمایشی"]')!==null`),true,'ascending sort starts with the real requester');
+    assert.match(await evaluate(client,"document.querySelector('tbody tr').textContent"),/آیدا آزمایشی/);
+    await evaluate(client, `[...document.querySelectorAll('thead th')].find(th=>th.textContent.includes('درخواست‌کننده')).querySelector('button').click()`);
+    assert.match(await evaluate(client,"document.querySelector('tbody tr').textContent"),/زهرا آزمایشی/,'descending sort changes the rendered row');
     await click('tbody .small-action');await eventually(()=>evaluate(client,"document.querySelector('.detail-drawer[role=dialog]')!==null"),'detail drawer');
     assert.equal(await evaluate(client,"document.querySelector('.detail-drawer').getBoundingClientRect().right<=innerWidth+1"),true);
     await screenshot(`purchase-${name}`);

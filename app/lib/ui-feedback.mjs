@@ -14,7 +14,8 @@ export function statusText(value) {
     incoming: 'کنترل اقلام ورودی', injection: 'قطعات تزریقی', injected: 'قطعات تزریقی', imported: 'قطعات وارداتی',
     in_process: 'کنترل حین تولید', final: 'محصول نهایی', pending: 'در انتظار بررسی',
     approved: 'تأییدشده', rejected: 'ردشده', released: 'ترخیص‌شده', pass: 'قبول', fail: 'مردود',
-    general:'عمومی',raw:'مواد اولیه',cleanroom:'کلین‌روم',finished:'محصول نهایی' })[value] || value;
+    general:'عمومی',raw:'مواد اولیه',cleanroom:'کلین‌روم',finished:'محصول نهایی',
+    label:'لیبل',consumable:'مصرفی',assembly:'مونتاژ' })[value] || value;
 }
 
 export function traceText(value) {
@@ -22,7 +23,7 @@ export function traceText(value) {
     pending_qc:'در انتظار کنترل کیفیت',qc_approved:'تأیید کنترل کیفیت',qc_rejected:'مردود کنترل کیفیت',received:'دریافت‌شده',
     scrap:'ضایعات',packaging:'بسته‌بندی',pending:'در انتظار بررسی',active:'فعال',completed:'تکمیل‌شده',closed:'بسته‌شده',
     in:'ورود',out:'خروج',reserved:'رزروشده',returned:'مرجوعی',announced:'ابلاغ‌شده',draft:'پیش‌نویس'
-  })[value]);
+  })[value]).replace(/((?:سالم|تعمیری|ضایعات)\s+)([0-9]+)/g,(_,label,n)=>label+n.replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)]));
 }
 
 export function installPersianValidation(root) {
@@ -53,8 +54,8 @@ export function tableWindow(rows, query, sort, page, pageSize = 25) {
   if (sort) {
     const collator = new Intl.Collator('fa', { numeric: true, sensitivity: 'base' });
     matched.sort((a, b) => {
-      const left=tableSearchText(a.cells[sort.column]).replace(/٫/g,'.').replace(/−/g,'-');
-      const right=tableSearchText(b.cells[sort.column]).replace(/٫/g,'.').replace(/−/g,'-');
+      const left=tableSearchText((a.sortCells||a.cells)[sort.column]).replace(/٫/g,'.').replace(/−/g,'-');
+      const right=tableSearchText((b.sortCells||b.cells)[sort.column]).replace(/٫/g,'.').replace(/−/g,'-');
       const numeric=/^-?\d+(?:\.\d+)?[%٪]?$/;
       return (numeric.test(left)&&numeric.test(right)?parseFloat(left)-parseFloat(right):collator.compare(left,right))*sort.direction;
     });

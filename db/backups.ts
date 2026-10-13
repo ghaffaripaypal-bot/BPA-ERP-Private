@@ -1,3 +1,4 @@
+import {backupHealth} from '../app/lib/factory-integrity.mjs';
 export type BackupBindings = { DB: D1Database; BPA_FILES?: R2Bucket };
 
 export type BackupSnapshot = {
@@ -119,6 +120,7 @@ async function ensureBackupHistory(d1: D1Database) {
 
 export async function runDailyBackup(bindings: BackupBindings) {
   await ensureBackupHistory(bindings.DB);
+  try {
   const snapshot = await createBackupSnapshot(bindings.DB, "سامانه خودکار");
   const key = await storeBackup(bindings.BPA_FILES, snapshot, "daily");
   const retention = await retainLatestBackups(bindings.BPA_FILES!, 7);
@@ -127,4 +129,28 @@ export async function runDailyBackup(bindings: BackupBindings) {
     VALUES (?, 'auto_export', ?, ?, ?, ?, ?, 'system', 'سامانه خودکار')`)
     .bind(`BKH-${crypto.randomUUID()}`, key, snapshot.schemaVersion, snapshot.tables.length, backupRecordCount(snapshot), `پشتیبان روزانه R2؛ نگهداری مجموعاً ۷ نسخه دستی و خودکار؛ حذف‌شده: ${retention.deleted}`).run();
   return { key, ...retention };
+  } catch(error) {
+    // Never persist an exception string: it can contain private object paths.
+    try {
+      await bindings.DB.prepare(`INSERT INTO maintenance_backup_history (id,action,detail,created_by_user_id,created_by_name)
+        VALUES (?, 'auto_export_failed', 'تهیه، ذخیره یا تکمیل نگهداری پشتیبان خودکار کامل نشد؛ بررسی نتیجهٔ ذخیره لازم است.', 'system', 'سامانه خودکار')`).bind(`BKH-${crypto.randomUUID()}`).run();
+      await monitorBackup(bindings.DB);
+    } catch {console.error('BACKUP_FAILURE_REPORT_FAILED');}
+    throw error;
+  }
+}
+
+export async function readBackupHealth(d1:D1Database,now=new Date()) {
+  const rows=await d1.prepare("SELECT action,created_at AS createdAt FROM maintenance_backup_history WHERE action IN ('auto_export','auto_export_failed') ORDER BY created_at DESC LIMIT 100").all<{action:string;createdAt:string}>();
+  return backupHealth(rows.results,now);
+}
+
+export async function monitorBackup(d1:D1Database,now=new Date()) {
+  const health=await readBackupHealth(d1,now);
+  if(!['failed','overdue'].includes(health.status))return health;
+  await d1.prepare(`INSERT OR IGNORE INTO user_notifications (id,dedupe_key,user_id,title,detail,target_view)
+    SELECT ?,?,'usr-milad-zamani','نیاز به بررسی پشتیبان خودکار',?,'backup'
+    WHERE EXISTS (SELECT 1 FROM factory_users WHERE id='usr-milad-zamani' AND is_active=1)`)
+    .bind(`NOTIF-${crypto.randomUUID()}`,`backup-health:${health.expectedAt}`,health.message).run();
+  return health;
 }

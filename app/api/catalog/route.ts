@@ -1,3 +1,4 @@
+import {bomReadiness} from '../../lib/definition-readiness.mjs';
 import { getD1 } from "../../../db";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { writeAudit } from "../../../db/audit";
@@ -170,7 +171,15 @@ async function readCatalog(d1: D1Database) {
     d1.prepare("SELECT id, product_id as productId, revision_no as revisionNo, status, bom_name as bomName, source_name as sourceName, notes, created_by_name as createdByName, created_at as createdAt FROM bom_revisions ORDER BY product_id, revision_no DESC").all(),
     d1.prepare("SELECT id, bom_revision_id as bomRevisionId, section, item_name as itemName, item_code as itemCode, catalog_item_id as catalogItemId, quantity, unit, notes FROM bom_lines ORDER BY section, item_name").all(),
   ]);
-  return { products: products.results, revisions: revisions.results, lines: lines.results };
+  const catalog=await d1.prepare("SELECT id,base_unit AS baseUnit FROM inventory_catalog WHERE is_active=1").all<{id:string;baseUnit:string}>();
+  const computed=products.results.map(raw=>{
+    const p=raw as Record<string,unknown>;
+    const revision=revisions.results.find(raw=>(raw as Record<string,unknown>).productId===p.id&&(raw as Record<string,unknown>).status==='active') as Record<string,unknown>|undefined;
+    const rows=lines.results.filter(raw=>(raw as Record<string,unknown>).bomRevisionId===revision?.id);
+    const issues=bomReadiness(rows.map(raw=>{const r=raw as Record<string,unknown>;return {id:String(r.id),section:String(r.section||''),itemName:String(r.itemName||''),catalogItemId:String(r.catalogItemId||''),quantity:String(r.quantity??''),unit:String(r.unit||'')};}),catalog.results);
+    return {...p,storedBomStatus:p.bomStatus,bomStatus:!rows.length?'needs_source':issues.length?'needs_review':'ready',bomIssueCount:issues.length};
+  });
+  return { products: computed, revisions: revisions.results, lines: lines.results };
 }
 
 export async function GET(request: Request) {
