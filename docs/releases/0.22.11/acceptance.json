@@ -1,0 +1,24 @@
+{
+  "version": "0.22.11",
+  "status": "ready to publish",
+  "unit": 425,
+  "typecheck": "passed",
+  "build": "passed",
+  "dryRun": "passed",
+  "localBrowserWidths": [
+    1280,
+    390
+  ],
+  "scenarios": [
+    "SMS failure",
+    "hanging SMS relay",
+    "server rejection",
+    "stale list",
+    "unmounted-list regression",
+    "actual Home focus refresh",
+    "unsaved form preserved"
+  ],
+  "realPurchaseActionsExecuted": 0,
+  "databaseMigrationRequired": false,
+  "hostingMigrationExecuted": false
+}

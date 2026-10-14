@@ -1,4 +1,6 @@
 "use client";
+import {canBackgroundRefresh,installBackgroundRefresh} from "./lib/background-refresh.mjs";
+import {committedPurchase,mergeCommittedPurchases,purchaseSnapshotCaughtUp} from "./lib/purchase-committed-state.mjs";
 import {InjectionBatchForm} from './components/InjectionBatchForm';
 import {injectionOperationFetch,deadlineFetch} from './lib/injection-plan-client.mjs';
 import {FinanceAmounts} from "./components/FinanceAmounts";
@@ -99,7 +101,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.10"
+const APP_VERSION = "0.22.11"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -16275,7 +16277,7 @@ export function TransfersView({
 export function PurchaseView({
   currentUser,
   warehouses,
-  requests: allRequests,
+  requests: suppliedRequests,
   history,
   onChanged,
   initialShowForm = false,
@@ -16300,6 +16302,15 @@ export function PurchaseView({
   onRetry?: () => void;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
+  const [confirmedRequests,setConfirmedRequests]=useState<Record<string,PurchaseRequest>>({});
+  const allRequests=mergeCommittedPurchases(suppliedRequests,confirmedRequests) as PurchaseRequest[];
+  useEffect(()=>{setConfirmedRequests(previous=>{
+    const next={...previous};let changed=false;
+    for(const row of suppliedRequests)if(next[row.id]&&purchaseSnapshotCaughtUp(row,next[row.id])){delete next[row.id];changed=true;}
+    return changed?next:previous;
+  });},[suppliedRequests]);
+  const decisionLock=useRef(false);
+  const acceptCommitted=(row:PurchaseRequest)=>{setConfirmedRequests(previous=>({...previous,[row.id]:row}));setDetailRequest(current=>current?.id===row.id?row:current);};
   const workspaceRef=useRef<HTMLElement>(null),createFormRef=useRef<HTMLFormElement>(null),editFormRef=useRef<HTMLFormElement>(null);
   const { active: activeDefinitions } = useMasterDefinitions();
   const purchaseUnits = activeDefinitions("unit").map((row) => row.name);
@@ -16353,8 +16364,8 @@ export function PurchaseView({
     if (!target) return;
     openedFocusToken.current = focusToken;
     setDetailRequest(target);
-  }, [allRequests, focusRequestId, focusToken]);
-  useEffect(()=>{if(!loading)setDetailRequest(current=>current?allRequests.find(row=>row.id===current.id)||null:null);},[allRequests,loading]);
+  }, [suppliedRequests, confirmedRequests, focusRequestId, focusToken]);
+  useEffect(()=>{if(!loading)setDetailRequest(current=>current?allRequests.find(row=>row.id===current.id)||null:null);},[suppliedRequests,confirmedRequests,loading]);
   useEffect(() => {
     if (initialShowForm) setShowForm(true);
   }, [initialShowForm]);
@@ -16530,7 +16541,9 @@ export function PurchaseView({
     request: PurchaseRequest,
     action: "approve" | "reject" | "start-purchase" | "mark-purchased" | "mark-received",
   ) => {
-    if(saving||uploading)return;
+    if(saving||uploading||decisionLock.current)return;
+    decisionLock.current=true;
+    try {
     setError("");setMessage("");
     const payload: {
       action: string;
@@ -16588,17 +16601,23 @@ export function PurchaseView({
       error?: string;
       relayRequest?: SmsRelayRequest | null;
       smsStatus?: string;
+      purchaseRequest?: PurchaseRequest;
     };
     if (!response.ok) {
       setError(data.error || "عملیات انجام نشد.");
       return;
     }
-    setMessage("تغییر وضعیت درخواست با موفقیت ثبت شد.");
-    const smsNotice=await purchaseSmsNotice(data,deliverSignedSmsRelay);
-    if(smsNotice)setMessage(`تغییر وضعیت ثبت شد. ${smsNotice}`);
+    acceptCommitted(committedPurchase(request,action,data) as PurchaseRequest);
+    const committedMessage=`تغییر وضعیت درخواست ${request.requestNo} با موفقیت ثبت شد.`;
+    setMessage(committedMessage);
+    void onChanged().catch(()=>setMessage(previous=>previous+" فهرست تازه نشد؛ وضعیت ثبت‌شده حفظ شد."));
+    void purchaseSmsNotice(data,deliverSignedSmsRelay).then(smsNotice=>{
+      if(smsNotice)setMessage(previous=>previous.includes(request.requestNo)?`${previous} ${smsNotice}`:previous);
+    });
     setReviewComments((comments) => ({ ...comments, [request.id]: "" }));
-    try { await onChanged(); } catch { setMessage(previous=>previous+" فهرست تازه نشد؛ صفحه را تازه کنید."); }
+
     } catch(cause){setError(cause instanceof Error?cause.message:"عملیات انجام نشد.");} finally{setSaving(false);}
+    } finally {decisionLock.current=false;}
   };
   const startEdit = (request: PurchaseRequest) => {
     let parsed: PurchaseItem[] = [];
@@ -16957,7 +16976,7 @@ export function PurchaseView({
       })()
     : [];
   return (
-    <section ref={workspaceRef}>
+    <section ref={workspaceRef} aria-busy={saving||uploading>0}>
       <div className="welcome-row compact">
         <div>
           <p className="eyebrow">درخواست، تأیید، خرید و رسید انبار</p>
@@ -17162,6 +17181,7 @@ export function PurchaseView({
                           </button>}
                         </>
                       )}
+            {canApprovePurchase && detailRequest.status!=="pending" && <button type="button" className="secondary" disabled>{detailRequest.status==="rejected"?"درخواست رد شده":"درخواست تأیید شده"}</button>}
           </div>
           <OperationFeedback error={error} message={message}/>
           <PurchaseProgress status={detailRequest.status}/>
@@ -17279,7 +17299,7 @@ export function PurchaseView({
         </article>{dialogNode}</DetailDrawer>
       )}
       <DataFeedback loading={loading} error={loadError} label="درخواست‌های خرید" onRetry={onRetry} />
-      {!loading && !loadError && (section === "requests" || section === "history") && (
+      {(!loading || allRequests.length>0) && (!loadError || allRequests.length>0) && (section === "requests" || section === "history") && (
         <div className="panel purchase-filter-bar" role="search" aria-label="یافتن درخواست خرید">
           <label>
             جست‌وجوی درخواست
@@ -17295,7 +17315,7 @@ export function PurchaseView({
           <p className="muted">{section === "requests" ? `${formatNumber(visibleRequests.length)} از ${formatNumber(requests.length)} درخواست بارگذاری‌شده` : `${formatNumber(visibleArchivedRequests.length)} از ${formatNumber(archivedRequests.length)} درخواست آرشیوی بارگذاری‌شده`}</p>
         </div>
       )}
-      {!loading && !loadError && section === "requests" && <article className="panel table-panel purchase-table">
+      {(!loading || allRequests.length>0) && (!loadError || allRequests.length>0) && section === "requests" && <article className="panel table-panel purchase-table">
         <div className="panel-head">
           <div>
             <h3>کارپوشه درخواست‌های خرید</h3>
@@ -17377,7 +17397,7 @@ export function PurchaseView({
         </div>
       </article>
       }
-      {!loading && !loadError && section === "history" && historyPanel}
+      {(!loading || allRequests.length>0) && (!loadError || allRequests.length>0) && section === "history" && historyPanel}
       {['create','edit-request','approve','reject','start-purchase','mark-purchased','mark-received'].map(action=><OperationRecovery key={action} endpoint="/api/purchase-requests" userId={currentUser.id} action={action}
         title={{create:'نتیجه ثبت قبلی خرید','edit-request':'نتیجه ویرایش قبلی خرید',approve:'نتیجه تأیید قبلی خرید',reject:'نتیجه رد قبلی خرید','start-purchase':'نتیجه شروع خرید','mark-purchased':'نتیجه ثبت انجام خرید','mark-received':'نتیجه تحویل قبلی خرید'}[action]}
         canCancel={userCan(currentUser,'purchase',['approve','reject'].includes(action)?'approve':action==='edit-request'?'edit':'record')}
@@ -27467,12 +27487,12 @@ export default function Home() {
     }
   }, []);
 
-  const refreshPlans = useCallback(async () => {
-    if (currentUser && !roleAllowsView(currentUser.roleTitle, "plan")) { setPlans([]); setPlansLoadError(""); setPlansLoading(false); return; }
-    setPlansLoading(true);
+  const refreshPlans = useCallback(async (background = false) => {
+    if (currentUser && !roleAllowsView(currentUser.roleTitle, "plan")) { setPlans([]); setPlansLoadError(""); if(!background)setPlansLoading(false); return; }
+    if(!background)setPlansLoading(true);
     setPlansLoadError("");
     try {
-      const response = await fetch("/api/production-plans", {
+      const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")("/api/production-plans", {
         cache: "no-store",
       });
       const data = await readApiJson<{
@@ -27480,18 +27500,19 @@ export default function Home() {
         error?: string;
       }>(response, "دریافت برنامه‌های تولید انجام نشد");
       if (!response.ok) throw new Error(data.error || "دریافت برنامه‌های تولید انجام نشد.");
+      if(background && !canBackgroundRefresh(document))return;
       setPlans(data.plans ?? []);
     } catch (error) {
       setPlansLoadError(
         error instanceof Error ? error.message : "دریافت برنامه‌های تولید انجام نشد.",
       );
     } finally {
-      setPlansLoading(false);
+      if(!background)setPlansLoading(false);
     }
   }, [currentUser]);
 
-  const refreshProductionOrders = useCallback(async () => {
-    const response = await fetch(`/api/production-orders${new URLSearchParams(window.location.search).get("task") && new URLSearchParams(window.location.search).get("view")==="work-orders"?"?focus="+encodeURIComponent(new URLSearchParams(window.location.search).get("task")!):""}`, {
+  const refreshProductionOrders = useCallback(async (background = false) => {
+    const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")(`/api/production-orders${new URLSearchParams(window.location.search).get("task") && new URLSearchParams(window.location.search).get("view")==="work-orders"?"?focus="+encodeURIComponent(new URLSearchParams(window.location.search).get("task")!):""}`, {
       cache: "no-store",
     });
     const data = (await response.json()) as {
@@ -27499,14 +27520,15 @@ export default function Home() {
       executors?: FactoryUser[];
     };
     if (response.ok) {
+      if(background && !canBackgroundRefresh(document))return;
       setProductionOrders(data.orders ?? []);
       setProductionExecutors(data.executors ?? []);
     }
   }, []);
 
-  const refreshCleanroomRequests = useCallback(async () => {
+  const refreshCleanroomRequests = useCallback(async (background = false) => {
     const generation = ++cleanroomRefreshGeneration.current;
-    setCleanroomLoading(true);
+    if(!background)setCleanroomLoading(true);
     setCleanroomLoadError("");
     try {
       const allRequests: CleanroomMaterialRequest[] = [];
@@ -27518,7 +27540,7 @@ export default function Home() {
       do {
         const params = new URLSearchParams({pageSize:"100"});
         if (cursor) params.set("cursor",cursor);
-        const response = await fetch(`/api/cleanroom-material-requests?${params}`, {cache:"no-store"});
+        const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")(`/api/cleanroom-material-requests?${params}`, {cache:"no-store"});
         const data = await response.json() as {requests?:CleanroomMaterialRequest[];history?:CleanroomRequestHistory[];stock?:CleanroomStockItem[];nextCursor?:string|null;historyNextCursor?:string|null;error?:string};
         if (!response.ok) throw new Error(data.error || "دریافت درخواست‌های کلین‌روم انجام نشد.");
         allRequests.push(...(data.requests || []));
@@ -27529,7 +27551,7 @@ export default function Home() {
       } while (cursor);
       while (historyCursor) {
         const params = new URLSearchParams({pageType:"history",pageSize:"100",cursor:historyCursor});
-        const response = await fetch(`/api/cleanroom-material-requests?${params}`, {cache:"no-store"});
+        const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")(`/api/cleanroom-material-requests?${params}`, {cache:"no-store"});
         const data = await response.json() as {history?:CleanroomRequestHistory[];historyNextCursor?:string|null;error?:string};
         if (!response.ok) throw new Error(data.error || "دریافت تاریخچهٔ کلین‌روم انجام نشد.");
         allHistory.push(...(data.history || []));
@@ -27537,17 +27559,18 @@ export default function Home() {
         if (historyCursor && seen.has(`history:${historyCursor}`)) throw new Error("بارگیری تاریخچه کامل نشد؛ دوباره تلاش کنید.");
         if (historyCursor) seen.add(`history:${historyCursor}`);
       }
+      if(background && !canBackgroundRefresh(document))return;
       if (generation === cleanroomRefreshGeneration.current) {
         setCleanroomRequests(allRequests);setCleanroomRequestHistory(allHistory);setCleanroomStock(stock);
         setCleanroomLoadedAt(new Date().toLocaleString("fa-IR"));setCleanroomLoadError("");
       }
     } catch (error) { if (generation === cleanroomRefreshGeneration.current) setCleanroomLoadError(error instanceof Error ? error.message : "ارتباط با سرور برقرار نشد؛ فهرست ممکن است قدیمی باشد."); }
-    finally { if (generation === cleanroomRefreshGeneration.current) setCleanroomLoading(false); }
+    finally { if (generation === cleanroomRefreshGeneration.current) if(!background)setCleanroomLoading(false); }
   }, []);
 
-  const refreshWorkflowRecords = useCallback(async () => {
+  const refreshWorkflowRecords = useCallback(async (background = false) => {
     const generation = ++workflowRefreshGeneration.current;
-    setWorkflowRecordsLoading(true);
+    if(!background)setWorkflowRecordsLoading(true);
     setWorkflowRecordsError("");
     try {
       const allRecords: WorkflowRecord[] = [];
@@ -27558,7 +27581,7 @@ export default function Home() {
       do {
         const params = new URLSearchParams({ pageSize: "100" });
         if (cursor) params.set("cursor", cursor);
-        const response = await fetch(`/api/workflow-records?${params}`, { cache: "no-store" });
+        const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")(`/api/workflow-records?${params}`, { cache: "no-store" });
         const data = await response.json() as { records?: WorkflowRecord[]; personnel?: ProductionPersonnel[];
           criteriaTemplates?: ProductionCriteriaTemplate[]; nextCursor?: string | null; error?: string };
         if (!response.ok) throw new Error(data.error || "دریافت سوابق فرم‌های روزانه انجام نشد.");
@@ -27568,6 +27591,7 @@ export default function Home() {
         if (cursor && seen.has(cursor)) throw new Error("بارگذاری سوابق فرم‌های روزانه کامل نشد؛ دوباره تلاش کنید.");
         if (cursor) seen.add(cursor);
       } while (cursor);
+      if(background && !canBackgroundRefresh(document))return;
       if (generation === workflowRefreshGeneration.current) {
         setWorkflowRecords(allRecords);
         setWorkflowPersonnel(personnel);
@@ -27576,15 +27600,15 @@ export default function Home() {
     } catch (error) {
       if (generation === workflowRefreshGeneration.current) setWorkflowRecordsError(error instanceof Error ? error.message : "دریافت سوابق فرم‌های روزانه انجام نشد.");
     } finally {
-      if (generation === workflowRefreshGeneration.current) setWorkflowRecordsLoading(false);
+      if (generation === workflowRefreshGeneration.current) if(!background)setWorkflowRecordsLoading(false);
     }
   }, []);
 
-  const refreshWarehouses = useCallback(async () => {
-    setWarehouseLoading(true);
+  const refreshWarehouses = useCallback(async (background = false) => {
+    if(!background)setWarehouseLoading(true);
     setWarehouseLoadError("");
     try {
-    const response = await fetch("/api/warehouses", { cache: "no-store" });
+    const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")("/api/warehouses", { cache: "no-store" });
     const data = (await response.json()) as {
       warehouses?: Warehouse[];
       items?: InventoryItem[];
@@ -27595,7 +27619,8 @@ export default function Home() {
       error?: string;
     };
     if (!response.ok) throw new Error(data.error || "دریافت اطلاعات انبار انجام نشد.");
-    if (response.ok) {
+    if(background && !canBackgroundRefresh(document))return;
+      if (response.ok) {
       setWarehouses(data.warehouses ?? []);
       setInventoryItems(data.items ?? []);
       setInventoryCatalogItems(data.catalogItems ?? []);
@@ -27606,14 +27631,14 @@ export default function Home() {
       setWarehouseAccesses(data.accesses ?? []);
     }
     } catch (error) { setWarehouseLoadError(error instanceof Error ? error.message : "ارتباط با انبار برقرار نشد."); }
-    finally { setWarehouseLoading(false); }
+    finally { if(!background)setWarehouseLoading(false); }
   }, []);
 
-  const refreshCatalog = useCallback(async () => {
-    setCatalogLoading(true);
+  const refreshCatalog = useCallback(async (background = false) => {
+    if(!background)setCatalogLoading(true);
     setCatalogLoadError("");
     try {
-      const response = await fetch("/api/catalog", { cache: "no-store" });
+      const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")("/api/catalog", { cache: "no-store" });
       const data = (await response.json()) as {
         products?: CatalogProduct[];
         revisions?: BomRevision[];
@@ -27621,6 +27646,7 @@ export default function Home() {
         error?: string;
       };
       if (!response.ok) throw new Error(data.error || "دریافت کاتالوگ و BOM انجام نشد.");
+      if(background && !canBackgroundRefresh(document))return;
       setCatalogProducts(data.products ?? []);
       setBomRevisions(data.revisions ?? []);
       setBomLines(data.lines ?? []);
@@ -27629,15 +27655,17 @@ export default function Home() {
         error instanceof Error ? error.message : "دریافت کاتالوگ و BOM انجام نشد.",
       );
     } finally {
-      setCatalogLoading(false);
+      if(!background)setCatalogLoading(false);
     }
   }, []);
 
-  const refreshPurchaseRequests = useCallback(async () => {
-    setPurchaseLoading(true);
+  const purchaseRefreshGeneration=useRef(0);
+  const refreshPurchaseRequests = useCallback(async (background = false) => {
+    const generation=++purchaseRefreshGeneration.current;
+    if(!background)setPurchaseLoading(true);
     setPurchaseLoadError("");
     try {
-    const response = await fetch("/api/purchase-requests", {
+    const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")("/api/purchase-requests", {
       cache: "no-store",
     });
     const data = (await response.json()) as {
@@ -27647,13 +27675,15 @@ export default function Home() {
       error?: string;
     };
     if (!response.ok) throw new Error(data.error || "دریافت درخواست‌های خرید انجام نشد.");
+      if(background && !canBackgroundRefresh(document))return;
+      if(generation!==purchaseRefreshGeneration.current)return;
       setPurchaseRequests(data.requests ?? []);
       setPurchaseHistory(data.history ?? []);
       setPurchaseDestinations(data.destinations ?? []);
     } catch (error) {
-      setPurchaseLoadError(error instanceof Error ? error.message : "دریافت درخواست‌های خرید انجام نشد.");
+      if(generation===purchaseRefreshGeneration.current)setPurchaseLoadError(error instanceof Error ? error.message : "دریافت درخواست‌های خرید انجام نشد.");
     } finally {
-      setPurchaseLoading(false);
+      if(!background)setPurchaseLoading(false);
     }
   }, []);
 
@@ -27679,9 +27709,9 @@ export default function Home() {
     return () => controller.abort();
   }, [loggedIn, view, purchaseFocusId, purchaseFocusAttempt]);
 
-  const refreshWarehouseTransfers = useCallback(async () => {
+  const refreshWarehouseTransfers = useCallback(async (background = false) => {
     const generation = ++transferRefreshGeneration.current;
-    setTransferLoading(true);
+    if(!background)setTransferLoading(true);
     setTransferLoadError("");
     try {
       const allTransfers: WarehouseTransfer[] = [];
@@ -27691,7 +27721,7 @@ export default function Home() {
       do {
         const params = new URLSearchParams({pageSize:"100"});
         if (cursor) params.set("cursor",cursor);
-        const response = await fetch(`/api/warehouse-transfers?${params}`, {cache:"no-store"});
+        const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")(`/api/warehouse-transfers?${params}`, {cache:"no-store"});
         const data = await response.json() as {transfers?:WarehouseTransfer[];permissions?:TransferPermissions;nextCursor?:string|null;error?:string};
         if (!response.ok) throw new Error(data.error || "دریافت حواله‌های انتقال انجام نشد.");
         allTransfers.push(...(data.transfers || []));
@@ -27700,6 +27730,7 @@ export default function Home() {
         if (cursor && seen.has(cursor)) throw new Error("بارگذاری حواله‌ها کامل نشد؛ دوباره تلاش کنید.");
         if (cursor) seen.add(cursor);
       } while (cursor);
+      if(background && !canBackgroundRefresh(document))return;
       if (generation === transferRefreshGeneration.current) {
         setWarehouseTransfers(allTransfers);
         setTransferPermissions(permissions);
@@ -27707,13 +27738,13 @@ export default function Home() {
     } catch (error) {
       if (generation === transferRefreshGeneration.current) setTransferLoadError(error instanceof Error ? error.message : "دریافت حواله‌های انتقال انجام نشد.");
     } finally {
-      if (generation === transferRefreshGeneration.current) setTransferLoading(false);
+      if (generation === transferRefreshGeneration.current) if(!background)setTransferLoading(false);
     }
   }, []);
 
-  const refreshQualityReleases = useCallback(async () => {
+  const refreshQualityReleases = useCallback(async (background = false) => {
     const generation = ++releaseRefreshGeneration.current;
-    setReleaseLoading(true);setReleaseLoadError("");
+    if(!background)setReleaseLoading(true);setReleaseLoadError("");
     try {
       const all: QualityRelease[] = [];
       const seen = new Set<string>();
@@ -27721,47 +27752,49 @@ export default function Home() {
       do {
         const params = new URLSearchParams({pageSize:"100"});
         if (cursor) params.set("cursor",cursor);
-        const response = await fetch(`/api/quality-releases?${params}`, {cache:"no-store"});
+        const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")(`/api/quality-releases?${params}`, {cache:"no-store"});
         const data = await response.json() as {releases?:QualityRelease[];nextCursor?:string|null;error?:string};
         if (!response.ok) throw new Error(data.error || "دریافت بچ‌های خروجی انجام نشد.");
         all.push(...(data.releases || []));cursor=data.nextCursor || null;
         if (cursor && seen.has(cursor)) throw new Error("بارگیری بچ‌ها کامل نشد؛ دوباره تلاش کنید.");
         if (cursor) seen.add(cursor);
       } while (cursor);
+      if(background && !canBackgroundRefresh(document))return;
       if (generation===releaseRefreshGeneration.current) setQualityReleases(all);
     } catch (error) { if (generation===releaseRefreshGeneration.current) setReleaseLoadError(error instanceof Error?error.message:"دریافت بچ‌های خروجی انجام نشد."); }
-    finally { if (generation===releaseRefreshGeneration.current) setReleaseLoading(false); }
+    finally { if (generation===releaseRefreshGeneration.current) if(!background)setReleaseLoading(false); }
   }, []);
 
-  const refreshPackaging = useCallback(async () => {
-    const response = await fetch("/api/packaging-batches", {
+  const refreshPackaging = useCallback(async (background = false) => {
+    const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")("/api/packaging-batches", {
       cache: "no-store",
     });
     const data = (await response.json()) as {
       sources?: PackagingSource[];
       batches?: PackagingBatch[];
     };
-    if (response.ok) {
+    if(background && !canBackgroundRefresh(document))return;
+      if (response.ok) {
       setPackagingSources(data.sources ?? []);
       setPackagingBatches(data.batches ?? []);
     }
   }, []);
 
-  const refreshSterileDispatches = useCallback(async (force = false) => {
+  const refreshSterileDispatches = useCallback(async (force = false, background = false) => {
     if(!currentUser || (!force && sterileDeniedAccount.current === currentUser.id))return;
     const request = ++sterileRequest.current;
-    setSterileLoading(true);setSterileError("");
+    if(!background)setSterileLoading(true);setSterileError("");
     try {
-      const response = await fetch("/api/sterile-dispatches", {cache: "no-store"});
+      const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")("/api/sterile-dispatches", {cache: "no-store"});
       const data = await response.json() as {untraceableCount?:number;items?: InventoryItem[];dispatches?: SterileDispatch[];permissions?: {canCreate?: boolean};error?: string};
-      if(request !== sterileRequest.current)return;
+      if(request !== sterileRequest.current || (background && !canBackgroundRefresh(document)))return;
       if(response.status === 403){sterileDeniedAccount.current = currentUser.id;setCanCreateSterileDispatch(false);}
       if(!response.ok)throw new Error(data.error || (response.status === 403 ? "مجوز مشاهدهٔ خروج استریل برای این حساب فعال نیست." : "دریافت حواله‌های خروج استریل انجام نشد."));
       setSterileUntraceableCount(data.untraceableCount||0);setSterileDispatchItems(data.items ?? []);setSterileDispatches(data.dispatches ?? []);
       setCanCreateSterileDispatch(Boolean(data.permissions?.canCreate));
     } catch(error) {
       if(request === sterileRequest.current){setSterileError(readableError(error));}
-    } finally {if(request === sterileRequest.current)setSterileLoading(false);}
+    } finally {if(request === sterileRequest.current)if(!background)setSterileLoading(false);}
   }, [currentUser?.id]);
 
   const refreshNotifications = useCallback(async () => {
@@ -27913,7 +27946,7 @@ export default function Home() {
 
   useEffect(() => {
     if (!loggedIn || !currentUser || currentUser.mustChangePin) return;
-    const refreshVisibleData = () => {
+    const refreshVisibleData = async () => {
       if (document.visibilityState !== "visible") return;
       if (
         [
@@ -27924,19 +27957,19 @@ export default function Home() {
           "production-dossier",
         ].includes(view)
       ) {
-        void Promise.all([
-          refreshPlans(),
-          refreshProductionOrders(),
-          refreshWorkflowRecords(),
-          refreshWarehouses(),
-          refreshCatalog(),
+        await Promise.allSettled([
+          refreshPlans(true),
+          refreshProductionOrders(true),
+          refreshWorkflowRecords(true),
+          refreshWarehouses(true),
+          refreshCatalog(true),
         ]);
       } else if (view === "cleanroom-requests") {
-        void refreshCleanroomRequests();
+        await refreshCleanroomRequests(true);
       } else if (view === "qc-inspections") {
-        void refreshCatalog();
+        await refreshCatalog(true);
       } else if (view === "bom") {
-        void Promise.all([refreshCatalog(), refreshWarehouses()]);
+        await Promise.allSettled([refreshCatalog(true), refreshWarehouses(true)]);
       } else if (
         [
           "warehouse",
@@ -27946,24 +27979,17 @@ export default function Home() {
           "sterile-dispatch",
         ].includes(view)
       ) {
-        void Promise.all([
-          refreshWarehouses(),
-          refreshPurchaseRequests(),
-          refreshWarehouseTransfers(),
-          refreshQualityReleases(),
-          refreshPackaging(),
-          refreshSterileDispatches(),
+        await Promise.allSettled([
+          refreshWarehouses(true),
+          refreshPurchaseRequests(true),
+          refreshWarehouseTransfers(true),
+          refreshQualityReleases(true),
+          refreshPackaging(true),
+          refreshSterileDispatches(false,true),
         ]);
       }
     };
-    const timer = window.setInterval(refreshVisibleData, 30000);
-    window.addEventListener("focus", refreshVisibleData);
-    document.addEventListener("visibilitychange", refreshVisibleData);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener("focus", refreshVisibleData);
-      document.removeEventListener("visibilitychange", refreshVisibleData);
-    };
+    return installBackgroundRefresh({browser:window,document,refresh:refreshVisibleData});
   }, [
     currentUser,
     loggedIn,
