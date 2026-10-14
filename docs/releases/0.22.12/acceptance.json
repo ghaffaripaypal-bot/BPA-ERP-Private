@@ -1,0 +1,24 @@
+{
+  "version": "0.22.12",
+  "status": "ready",
+  "typecheck": "passed",
+  "build": "passed",
+  "dryRun": "passed",
+  "renderedRegressionTests": 44,
+  "browserWidths": [
+    1280,
+    390
+  ],
+  "buyerRole": "Saghian",
+  "syntheticItems": 63,
+  "pdfPages": [
+    4,
+    4
+  ],
+  "pdfAllItemMarkersPresent": true,
+  "pdfVisualReview": "first and last pages passed",
+  "databaseMigrationRequired": false,
+  "realPurchaseActionsExecuted": 0,
+  "smsSent": 0,
+  "smsInvestigation": "deferred by owner until cPanel login"
+}

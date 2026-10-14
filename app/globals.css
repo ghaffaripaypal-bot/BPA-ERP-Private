@@ -6473,7 +6473,7 @@ tbody tr:hover {
   body:has(.purchase-detail)
     .purchase-workspace
     > section
-    > *:not(.purchase-detail) {
+    > *:not(.purchase-detail):not(.detail-drawer-backdrop) {
     display: none !important;
   }
   body:has(.purchase-detail) .purchase-detail {
@@ -6483,6 +6483,17 @@ tbody tr:hover {
     padding: 0;
     box-shadow: none;
     direction: rtl;
+    break-inside: auto;
+    background: white !important;
+    color: #173c55 !important;
+  }
+  body:has(.purchase-detail),
+  body:has(.purchase-detail) .detail-drawer-backdrop,
+  body:has(.purchase-detail) .detail-drawer,
+  body:has(.purchase-detail) .detail-drawer-content {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
   }
   body:has(.purchase-detail) .purchase-detail .panel-head {
     padding-bottom: 6px;

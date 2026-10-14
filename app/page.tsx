@@ -101,7 +101,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.11"
+const APP_VERSION = "0.22.12"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -17239,7 +17239,7 @@ export function PurchaseView({
             </table>
           </div>
           <div className="purchase-print-table" aria-hidden="true">
-            <CollectionTable label="درخواست‌های خرید">
+            <table aria-label="اقلام درخواست خرید برای چاپ">
               <colgroup>
                 <col className="purchase-print-item-column" />
                 <col className="purchase-print-quantity-column" />
@@ -17282,7 +17282,7 @@ export function PurchaseView({
                   );
                 })}
               </tbody>
-            </CollectionTable>
+            </table>
           </div>
           <div className="purchase-history-list">
             <h4>تاریخچه کامل درخواست</h4>
