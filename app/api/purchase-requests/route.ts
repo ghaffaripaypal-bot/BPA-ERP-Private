@@ -1,4 +1,6 @@
 import {purchaseSmsCode} from "../../lib/purchase-sms-result.mjs";
+import {inspectSmsRelay} from "../../lib/sms-diagnostics.mjs";
+import {env} from "cloudflare:workers";
 import {beginOperation,operationErrorResponse} from "../../lib/operation-guard.mjs";
 import {purchaseReadScope} from '../../../db/purchase-access';
 import { getD1 } from "../../../db";
@@ -148,6 +150,11 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     await requireRolePermission(user, "purchase", "view");
+    if(new URL(request.url).searchParams.get('smsDiagnostics')==='1') {
+      if(user.id!=='usr-milad-zamani'||!await hasRolePermission(user,'purchase','approve'))return Response.json({error:'اجازه بررسی پیامک برای این حساب فعال نیست.'},{status:403});
+      const diagnostic=await inspectSmsRelay(env,new URL(request.url).origin);
+      return Response.json(diagnostic,{headers:{'Cache-Control':'private, no-store'}});
+    }
     const requestId = new URL(request.url).searchParams.get("requestId")?.trim() || "";
     if (requestId.length > 120) return Response.json({ error: "شناسه درخواست معتبر نیست." }, { status: 400 });
     const d1 = await ensureSchema();

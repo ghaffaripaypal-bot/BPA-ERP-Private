@@ -17,6 +17,7 @@ import {DailyWorkReports,DailyReportReminder} from './sections/DailyWorkReports'
 import {leaveCategoryLabels} from "./lib/personnel-summary.mjs";
 import {sortPersonnel,leaveBalanceLabel,LEAVE_DAY_MINUTES} from "./lib/payroll-leave.mjs";
 import {purchaseSmsNotice} from "./lib/purchase-sms-result.mjs";
+import {completeSmsTest} from "./lib/sms-diagnostics.mjs";
 import { reconcileFinanceRows } from "./lib/finance-reconciliation.mjs";
 import {QcWorkspace} from './sections/QcWorkspace';
 import {QcTraceForm} from './sections/QcTraceForm';
@@ -102,7 +103,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.13"
+const APP_VERSION = "0.22.14"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -2991,7 +2992,7 @@ async function deliverSignedSmsRelay(relayRequest?: SmsRelayRequest | null) {
       "X-BPA-Signature": relayRequest.signature,
     },
     body: relayRequest.body,
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(30000),
   });
   const responseText = await response.text();
   if (response.status === 429)
@@ -16348,6 +16349,7 @@ export function PurchaseView({
   const [saving, setSaving] = useState(false);
   const [uploading,setUploading]=useState(0);
   const [smsTesting, setSmsTesting] = useState(false);
+  const [smsChecking, setSmsChecking] = useState(false);
   const [editingRequest, setEditingRequest] = useState<PurchaseRequest | null>(
     null,
   );
@@ -16680,9 +16682,20 @@ export function PurchaseView({
       setSaving(false);
     }
   };
-  // Kept only for compatibility with the older, unreachable form markup below;
-  // the public interface no longer exposes SMS test controls.
+  const checkPurchaseSms = async () => {
+    if(smsTesting||smsChecking)return;
+    setSmsChecking(true);setError("");setMessage("");
+    try {
+      const response=await fetch('/api/purchase-requests?smsDiagnostics=1',{signal:AbortSignal.timeout(12000)});
+      const data=await response.json() as {error?:string;host?:string;message?:string;ready?:boolean};
+      if(!response.ok)throw Error(data.error||'بررسی اتصال پیامک انجام نشد.');
+      const result=`بررسی اتصال پیامک: ${data.host?`رلهٔ فعال ${data.host} — `:''}${data.message||''}`;
+      if(data.ready)setMessage(result);else setError(result);
+    }catch(e){setError(e instanceof Error?e.message:'بررسی اتصال پیامک انجام نشد؛ پیامکی ارسال نشد.');}
+    finally{setSmsChecking(false);}
+  };
   const testPurchaseSms = async (recipient: "manager" | "buyer") => {
+    if(smsTesting||smsChecking)return;
     setSmsTesting(true);
     setError("");
     setMessage("");
@@ -16695,19 +16708,14 @@ export function PurchaseView({
       });
       const data = (await response.json()) as {
         sent?: boolean;
-        relayRequest?: unknown;
+        relayRequest?: SmsRelayRequest | null;
         provider?: string;
         reason?: string;
         error?: string;
       };
       if (!response.ok) throw new Error(data.error || data.reason || "آزمون پیامک انجام نشد.");
-      setMessage(
-        data.sent
-          ? `آزمون پیامک ${recipient === "manager" ? "زمانی" : "سقاییان"} با موفقیت به سرویس ارسال تحویل شد${data.provider ? ` (${data.provider})` : ""}.`
-          : data.relayRequest
-            ? `آزمون پیامک ${recipient === "manager" ? "زمانی" : "سقاییان"} در صف ارسال قرار گرفت.`
-            : data.reason || "سرویس پیامک ارسال را تأیید نکرد.",
-      );
+      await completeSmsTest(data,deliverSignedSmsRelay);
+      setMessage(`پیامک آزمایشی ${recipient === "manager" ? "زمانی" : "سقاییان"} به سرویس ارسال تحویل شد. دریافت روی گوشی باید جداگانه بررسی شود.`);
     } catch (smsError) {
       setError(smsError instanceof Error ? smsError.message : "آزمون پیامک انجام نشد.");
     } finally {
@@ -16990,11 +16998,14 @@ export function PurchaseView({
           {canApprovePurchase && (
             <details className="purchase-diagnostics no-print">
               <summary>ابزارهای بررسی پیامک</summary>
-              <p>فقط برای عیب‌یابی؛ هر دکمه پیامک واقعی ارسال می‌کند.</p>
+              <button type="button" className="secondary" disabled={smsTesting||smsChecking} onClick={()=>void checkPurchaseSms()}>
+                {smsChecking?'در حال بررسی…':'بررسی اتصال بدون ارسال پیامک'}
+              </button>
+              <p>بررسی اتصال پیامکی نمی‌فرستد. دو دکمهٔ «تست پیامک» زیر، پیامک واقعی ارسال می‌کنند.</p>
               <button
                 type="button"
                 className="secondary"
-                disabled={smsTesting}
+                disabled={smsTesting||smsChecking}
                 onClick={() => void testPurchaseSms("manager")}
               >
                 {smsTesting ? "در حال ارسال…" : "تست پیامک زمانی"}
@@ -17002,7 +17013,7 @@ export function PurchaseView({
               <button
                 type="button"
                 className="secondary"
-                disabled={smsTesting}
+                disabled={smsTesting||smsChecking}
                 onClick={() => void testPurchaseSms("buyer")}
               >
                 {smsTesting ? "در حال ارسال…" : "تست پیامک سقاییان"}

@@ -45,7 +45,7 @@ async function route(name) {
   source=source.replaceAll('"../../../db/purchase-access"',JSON.stringify(purchaseAccess)).replaceAll("'../../../db/purchase-access'",JSON.stringify(purchaseAccess));
   source=source.replaceAll('"../../../db/files"',JSON.stringify(moduleUrl('export const storePrivateAttachment=async(c,n,t,d)=>{if(d.includes("FORBIDDEN"))throw Error("FILE_REFERENCE_FORBIDDEN");return d;};')));
   source=source.replaceAll('"../../../db/sms"',JSON.stringify(moduleUrl('export const sendWorkflowSms=async()=>{globalThis.__releaseTest.smsCalls++;if(globalThis.__releaseTest.smsThrows)throw Error("SMS_NETWORK");return {sent:false,reason:"Test only"};};export const workflowSmsDateTime=()=>"1405/06/21";')));
-  source=source.replaceAll('"cloudflare:workers"',JSON.stringify(moduleUrl('export const env={BPA_FILES:globalThis.__releaseTest.files};')));
+  source=source.replaceAll('"cloudflare:workers"',JSON.stringify(moduleUrl('export const env={get BPA_FILES(){return globalThis.__releaseTest.files;}};')));
   const warehouseAccess = moduleUrl(ts.transpileModule(readFileSync(new URL('db/warehouse-access.ts', root),'utf8').replace('"./auth"',JSON.stringify(auth)), { compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022} }).outputText);
   source = source.replaceAll('"../../../db/warehouse-access"', JSON.stringify(warehouseAccess)).replaceAll('"../../../db"', JSON.stringify(moduleUrl('export const getD1 = () => globalThis.__releaseTest.adapter;')))
     .replaceAll('"../../../db/runtime-schema"', JSON.stringify(moduleUrl('export const getRuntimeD1 = () => globalThis.__releaseTest.adapter;')))
