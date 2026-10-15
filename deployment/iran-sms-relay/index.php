@@ -3,10 +3,19 @@ declare(strict_types=1);
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
-header('Access-Control-Allow-Origin: https://kavkanabadi.site');
+header('Vary: Origin');
+// Both are production entry points of the same ERP. Keep HMAC mandatory;
+// CORS only lets its browser read the relay response, never authorizes sending.
+$origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+$allowedOrigins = ['https://kavkanabadi.site', 'https://erp.evotecmed.com'];
+if ($origin !== '' && !in_array($origin, $allowedOrigins, true)) {
+    http_response_code(403);
+    echo json_encode(['ok' => false, 'error' => 'ORIGIN_NOT_ALLOWED']);
+    exit;
+}
+if ($origin !== '') header('Access-Control-Allow-Origin: ' . $origin);
 header('Access-Control-Allow-Methods: POST, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type, X-BPA-Timestamp, X-BPA-Signature');
-header('Vary: Origin');
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(204);

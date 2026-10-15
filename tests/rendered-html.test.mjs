@@ -540,7 +540,11 @@ test("routes purchase workflow notifications through the approved IPPanel patter
   assert.match(sms, /return sendIpPanelPattern\(settings, mobile, patternValue \|\| message, patternCode, patternParameters\)/);
   assert.match(sms, /relayRequest = \{ url: settings\.SMS_RELAY_URL, body, timestamp, signature \}/);
   assert.match(relay, /purchase_created/); assert.match(relay, /purchase_approved/); assert.match(relay, /\$providedParams/); assert.match(relay, /'params' => \$params/);
-  assert.match(relay, /Access-Control-Allow-Origin: https:\/\/kavkanabadi\.site/); assert.match(relay, /REQUEST_METHOD'\] === 'OPTIONS'/);
+  assert.match(relay, /\$allowedOrigins = \['https:\/\/kavkanabadi\.site', 'https:\/\/erp\.evotecmed\.com'\]/);
+  assert.match(relay, /in_array\(\$origin, \$allowedOrigins, true\)/);
+  assert.match(relay, /ORIGIN_NOT_ALLOWED/); assert.match(relay, /REQUEST_METHOD'\] === 'OPTIONS'/);
+  assert.match(relay, /hash_equals\(\$expected, \$signature\)/);
+  assert.doesNotMatch(relay, /Access-Control-Allow-Origin: \*|Access-Control-Allow-Credentials/);
   assert.match(purchase, /test-manager-sms/); assert.match(purchase, /test-buyer-sms/);
   assert.match(purchase, /purchaseSmsParameters/); assert.match(purchase, /requester: actorName/);
   assert.match(page, /deliverSignedSmsRelay/); assert.match(page, /X-BPA-Signature/);
