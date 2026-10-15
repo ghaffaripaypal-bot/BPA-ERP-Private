@@ -6,32 +6,51 @@ import {env} from './environment.mjs';
 import {SqliteBinding} from './sqlite.mjs';
 import {FileBucket} from './files.mjs';
 import {createHost} from './http.mjs';
+import {OperationBarrier} from './barrier.mjs';
+import {DurableScheduler} from './scheduler.mjs';
 const root=path.dirname(fileURLToPath(import.meta.url));
 const environment=process.env.BPA_ENVIRONMENT;
-// Production activation requires separate backup, scheduler and SMS acceptance.
-if(environment!=='liara-copy')throw Error('Only protected copy deployment is enabled at this stage');
+if(!['liara-copy','liara-production'].includes(environment))throw Error('Explicit host environment required');
+const production=environment==='liara-production',activated=production&&process.env.BPA_PRODUCTION_ENABLED==='1';
 const config=JSON.parse(await fs.readFile(path.join(root,'private-config.json'),'utf8'));
+if(production&&config.origin!=='https://erp.evotecmed.com')throw Error('Production origin must be the authorized ERP hostname');
 const data=path.resolve(process.env.BPA_DATA_DIR||path.join(root,'data'));
 await fs.mkdir(data,{recursive:true});
 const runtime=path.join(data,'runtime'),database=path.join(runtime,'erp.sqlite');
-try{await fs.access(path.join(runtime,'initialized'));}catch(e){
+try{if((await fs.readFile(path.join(runtime,'initialized'),'utf8')).trim()!==environment)throw Error('Persistent environment mismatch; do not promote test data');}catch(e){
  if(e.code!=='ENOENT')throw e;
  try{await fs.access(runtime);throw Error('Incomplete persistent runtime; preserve it for recovery');}catch(error){if(error.code!=='ENOENT')throw error;}
  const stage=path.join(data,'.initial-'+randomUUID());await fs.mkdir(stage);
  await fs.copyFile(path.join(root,'seed/source.sqlite'),path.join(stage,'erp.sqlite'),1);
  await fs.cp(path.join(root,'seed/objects'),path.join(stage,'objects'),{recursive:true,errorOnExist:true,force:false});
  const initial=new SqliteBinding(path.join(stage,'erp.sqlite'));
- try{await initial.prepare('DELETE FROM app_sessions').run();}finally{initial.close();}
+ try{if(!production)await initial.prepare('DELETE FROM app_sessions').run();}finally{initial.close();}
  await fs.writeFile(path.join(stage,'initialized'),environment+'\n',{mode:0o600});
  await fs.rename(stage,runtime);
 }
 const DB=new SqliteBinding(database),BPA_FILES=new FileBucket(path.join(runtime,'objects'));await BPA_FILES.init();
 Object.assign(env,{DB,BPA_FILES,BPA_ENVIRONMENT:environment});
-// No external messages, relay calls or scheduled jobs from a real-data copy.
-globalThis.fetch=async()=>{throw Error('COPY_EXTERNAL_NETWORK_DISABLED');};
+const barrier=new OperationBarrier();let scheduler;
+if(!production){
+ // No external messages, relay calls or scheduled jobs from a real-data copy.
+ globalThis.fetch=async()=>{throw Error('COPY_EXTERNAL_NETWORK_DISABLED');};
+}else if(activated){
+ for(const key of ['IP_PANEL_API_TOKEN','IP_PANEL_SENDER','IP_PANEL_PURCHASE_MANAGER_PATTERN','IP_PANEL_PURCHASE_BUYER_PATTERN','IP_PANEL_PATTERN_CODE'])if(process.env[key])env[key]=process.env[key];
+ if(!env.IP_PANEL_API_TOKEN||!env.IP_PANEL_SENDER)throw Error('Production direct SMS credentials required');
+ if(!process.env.BPA_BACKUP_ENCRYPTION_KEY)throw Error('Production encrypted off-disk backup required');
+ let store;
+ if(process.env.BPA_BACKUP_MODE==='separate-disk'){
+  const {SeparateDiskBackupStore,requireSeparateMount}=await import('./disk-backups.mjs');
+  await requireSeparateMount(data,'/app/backup-volume');store=new SeparateDiskBackupStore('/app/backup-volume/production-backups');
+ }else if(process.env.BPA_BACKUP_MODE==='s3'){
+  const {LiaraBackupStore}=await import('./cloud-backups.mjs');store=new LiaraBackupStore({endpoint:process.env.BPA_BACKUP_ENDPOINT,bucket:process.env.BPA_BACKUP_BUCKET,accessKeyId:process.env.BPA_BACKUP_ACCESS_KEY,secretAccessKey:process.env.BPA_BACKUP_SECRET_KEY});
+ }else throw Error('Explicit independent backup mode required');
+ const {productionJobHandlers}=await import('./jobs.mjs'),{applicationJobs}=await import('./application-jobs.mjs');
+ scheduler=new DurableScheduler(database,productionJobHandlers({db:DB,bucket:BPA_FILES,barrier,data,store,encryptionKey:process.env.BPA_BACKUP_ENCRYPTION_KEY,applicationJobs}));
+}
 const {routes}=await import('./routes.mjs');
-const server=createHost({routes,publicDirectory:path.join(root,'public'),origin:process.env.PUBLIC_ORIGIN||config.origin,environment,gateHash:config.gateHash,gateSecret:config.gateSecret});
-server.listen(Number(process.env.PORT||3000),'0.0.0.0',()=>console.log(JSON.stringify({event:'HOST_READY',environment,version:config.version})));
+const server=createHost({routes,publicDirectory:path.join(root,'public'),origin:production?config.origin:(process.env.PUBLIC_ORIGIN||config.origin),environment,gateHash:config.gateHash,gateSecret:config.gateSecret,barrier,maintenance:production&&!activated});
+server.listen(Number(process.env.PORT||3000),'0.0.0.0',()=>{console.log(JSON.stringify({event:'HOST_READY',environment,version:config.version,activated}));scheduler?.start();});
 let closing=false;
-const close=()=>{if(closing)return;closing=true;server.close(()=>{DB.close();process.exit(0);});setTimeout(()=>process.exit(1),15000).unref();};
+const close=()=>{if(closing)return;closing=true;server.close(async()=>{await scheduler?.close();DB.close();process.exit(0);});setTimeout(()=>process.exit(1),45000).unref();};
 process.on('SIGTERM',close);process.on('SIGINT',close);

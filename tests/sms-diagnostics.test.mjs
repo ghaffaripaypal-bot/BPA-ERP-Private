@@ -26,3 +26,7 @@ test('test action must finish browser relay delivery before reporting provider a
  await assert.rejects(completeSmsTest({relayRequest:{}},async()=>false));
  assert.equal(await completeSmsTest({sent:true},()=>assert.fail('Already accepted')),true);
 });
+test('direct provider configuration needs no relay and never claims delivery without sending',async()=>{
+ const result=await inspectSmsRelay({IP_PANEL_API_TOKEN:'synthetic-private-key',IP_PANEL_SENDER:'synthetic-sender'},origin,()=>assert.fail('No network for configuration check'));
+ assert.equal(result.configured,true);assert.equal(result.mode,'direct');assert.equal(result.ready,false);assert.doesNotMatch(JSON.stringify(result),/synthetic-private/);
+});

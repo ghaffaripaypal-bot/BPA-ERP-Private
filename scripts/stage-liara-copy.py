@@ -4,7 +4,7 @@ root=pathlib.Path(__file__).resolve().parents[1]
 output=(root/'output/liara-migration').resolve()
 archive=pathlib.Path(sys.argv[1]).resolve();stage=pathlib.Path(sys.argv[2]).resolve()
 if archive.parent!=output or stage.parent!=output or not stage.name.startswith('deploy-'):raise SystemExit('Private migration paths required')
-allowed={'server.mjs','http.mjs','environment.mjs','sqlite.mjs','files.mjs','routes.mjs','package.json','package-lock.json','private-config.json','Dockerfile','.dockerignore','barrier.mjs','backup.mjs','scheduler.mjs'}
+allowed={'start.mjs','server.mjs','http.mjs','environment.mjs','sqlite.mjs','files.mjs','routes.mjs','package.json','package-lock.json','private-config.json','Dockerfile','.dockerignore','barrier.mjs','backup.mjs','scheduler.mjs','cloud-backups.mjs','disk-backups.mjs','jobs.mjs','application-jobs.mjs'}
 with zipfile.ZipFile(archive) as source:
     if sum(item.file_size for item in source.infolist())>256*1024*1024:raise SystemExit('Unexpected package size')
     for item in source.infolist():
@@ -15,4 +15,4 @@ with zipfile.ZipFile(archive) as source:
     stage.mkdir(mode=0o700)
     source.extractall(stage)
 (stage/'.liaraignore').write_text('node_modules\ndata\n.git\n*.zip\n',encoding='utf8')
-print('Reviewed copy archive staged without checkout or local credentials.')
+print('Reviewed private ERP archive staged without checkout or local credentials.')

@@ -22,7 +22,7 @@ for(const item of manifest.objects||manifest){
 const dbReport=JSON.parse(await fs.readFile(path.join(snapshot,'database-summary.json'),'utf8'));
 if(dbReport.integrity!=='ok'||dbReport.foreignKeyViolations!==0)throw Error('Source database validation required');
 await fs.mkdir(context,{recursive:true});
-for(const name of ['server.mjs','http.mjs','environment.mjs','sqlite.mjs','files.mjs','package.json','package-lock.json'])await fs.copyFile(path.join(root,'deployment/node-host',name),path.join(context,name));
+for(const name of ['start.mjs','server.mjs','http.mjs','environment.mjs','sqlite.mjs','files.mjs','barrier.mjs','backup.mjs','scheduler.mjs','cloud-backups.mjs','disk-backups.mjs','jobs.mjs','package.json','package-lock.json'])await fs.copyFile(path.join(root,'deployment/node-host',name),path.join(context,name));
 await fs.cp(path.join(root,'dist/client'),path.join(context,'public'),{recursive:true});
 await fs.mkdir(path.join(context,'seed'));
 await fs.copyFile(path.join(snapshot,'source.sqlite'),path.join(context,'seed/source.sqlite'));
@@ -39,6 +39,7 @@ const mapping=entries.map((file,index)=>`${JSON.stringify('/'+path.relative(path
 const entry=modules.join('\n')+'\nexport const routes={'+mapping.join(',')+'};\n';
 const require=createRequire(import.meta.url),esbuild=require(require.resolve('esbuild',{paths:[path.dirname(require.resolve('wrangler/package.json'))]}));
 await esbuild.build({stdin:{contents:entry,resolveDir:root,sourcefile:'migration-routes.mjs'},outfile:path.join(context,'routes.mjs'),bundle:true,format:'esm',platform:'node',target:'node22',alias:{'cloudflare:workers':path.join(context,'environment.mjs')},external:[path.join(context,'environment.mjs')],plugins:[{name:'shared-host-environment',setup(build){build.onResolve({filter:/^cloudflare:workers$/},()=>({path:'./environment.mjs',external:true}));}}],define:{'process.env.NODE_ENV':'"production"'},logLevel:'warning'});
+await esbuild.build({stdin:{contents:"import {runDailyBackup,monitorBackup} from './db/backups.ts';import {runDailyReportDeadlines} from './db/daily-work-reports.ts';export const applicationJobs={runDailyBackup,monitorBackup,runDailyReportDeadlines};",resolveDir:root,sourcefile:'migration-application-jobs.mjs'},outfile:path.join(context,'application-jobs.mjs'),bundle:true,format:'esm',platform:'node',target:'node22',plugins:[{name:'shared-host-environment',setup(build){build.onResolve({filter:/^cloudflare:workers$/},()=>({path:'./environment.mjs',external:true}));}}],define:{'process.env.NODE_ENV':'"production"'},logLevel:'warning'});
 await fs.copyFile(path.join(root,'deployment/node-host/Dockerfile'),path.join(context,'Dockerfile'));
 await fs.writeFile(path.join(context,'.dockerignore'),'node_modules\ndata\n*.zip\n');
 await fs.writeFile(path.join(output,'copy-package-summary.json'),JSON.stringify({environment:'liara-copy',version,routes:entries.length,objects:count,objectBytes:total,database:dbReport,externalMessages:false,scheduledJobs:false,at:new Date().toISOString()},null,2));

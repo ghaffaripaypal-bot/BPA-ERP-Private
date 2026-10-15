@@ -1,0 +1,26 @@
+// Fresh production is prepared only from a frozen, verified final export, never from the tested copy disk.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {requireCutoverAcceptance,requireFinalSnapshot} from './lib/liara-cutover-gates.mjs';
+const root=fileURLToPath(new URL('../',import.meta.url)),output=path.join(root,'output/liara-migration');
+if(process.argv.length!==2)throw Error('This preparer accepts no arbitrary source or destination');
+const proof=JSON.parse(await fs.readFile(path.join(output,'cutover-acceptance.json'),'utf8'));
+const frozen=requireCutoverAcceptance(proof);
+const snapshot=path.join(output,'snapshot-final'),context=path.join(output,'production-context');
+const verified=JSON.parse(await fs.readFile(path.join(snapshot,'verification-summary.json'),'utf8'));
+requireFinalSnapshot(verified,frozen);
+const copy=path.join(output,'copy-context'),version=JSON.parse(await fs.readFile(path.join(root,'package.json'),'utf8')).version;
+if(JSON.parse(await fs.readFile(path.join(copy,'private-config.json'),'utf8')).version!==version)throw Error('Compile current API and application jobs before preparing production');
+await fs.mkdir(context,{mode:0o700});
+const runtime=['start.mjs','server.mjs','http.mjs','environment.mjs','sqlite.mjs','files.mjs','barrier.mjs','backup.mjs','scheduler.mjs','cloud-backups.mjs','disk-backups.mjs','jobs.mjs','package.json','package-lock.json','Dockerfile'];
+for(const name of runtime)await fs.copyFile(path.join(root,'deployment/node-host',name),path.join(context,name));
+for(const name of ['routes.mjs','application-jobs.mjs'])await fs.copyFile(path.join(copy,name),path.join(context,name));
+await fs.cp(path.join(root,'dist/client'),path.join(context,'public'),{recursive:true});
+await fs.mkdir(path.join(context,'seed'));
+await fs.copyFile(path.join(snapshot,'source.sqlite'),path.join(context,'seed/source.sqlite'));
+await fs.cp(path.join(snapshot,'objects'),path.join(context,'seed/objects'),{recursive:true});
+await fs.writeFile(path.join(context,'private-config.json'),JSON.stringify({origin:'https://erp.evotecmed.com',version}),{mode:0o600});
+await fs.writeFile(path.join(context,'.dockerignore'),'node_modules\ndata\n*.zip\n');
+await fs.writeFile(path.join(output,'production-package-source.json'),JSON.stringify({version,source:'snapshot-final',tables:verified.tablesVerified,rows:verified.rowsVerified,objects:verified.objectsVerified,sourceFrozenAt:proof.sourceFrozenAt,preparedAt:new Date().toISOString()}));
+console.log(JSON.stringify({productionPrepared:true,source:'fresh frozen snapshot',version,copyTestDiskPromoted:false}));

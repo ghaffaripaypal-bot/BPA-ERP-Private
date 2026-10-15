@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createHash,randomBytes} from 'node:crypto';
 import {createHost} from '../deployment/node-host/http.mjs';
+import {OperationBarrier} from '../deployment/node-host/barrier.mjs';
 test('copy host gates assets and APIs, rejects cross-origin mutations, preserves cookies and hides private paths',async t=>{
  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-http-'));t.after(()=>fs.rm(directory,{recursive:true,force:true}));
  await fs.writeFile(path.join(directory,'index.html'),'<h1>synthetic ERP</h1>');
@@ -24,4 +25,17 @@ test('copy host gates assets and APIs, rejects cross-origin mutations, preserves
  assert.equal((await request('/private-config.json',{headers:{cookie}})).status,404);
  assert.equal((await request('/api/auth/pin-recovery',{method:'POST',headers:{cookie}})).status,403);
  assert.throws(()=>createHost({routes:{},publicDirectory:directory,origin:'http://localhost',environment:'liara-copy'}),/COPY_GATE_REQUIRED/);
+});
+test('production maintenance blocks GET side effects and real API operations wait for an exclusive snapshot',async t=>{
+ const directory=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-production-http-'));await fs.writeFile(path.join(directory,'index.html'),'maintenance shell');t.after(()=>fs.rm(directory,{recursive:true,force:true}));
+ let calls=0;
+ const routes={'/api/test':{GET:async()=>{calls++;return Response.json({ok:true});}}};
+ const closed=createHost({routes,publicDirectory:directory,origin:'http://localhost',environment:'liara-production',maintenance:true});await new Promise(resolve=>closed.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>closed.close(resolve)));
+ const closedBase='http://127.0.0.1:'+closed.address().port;
+ assert.equal((await fetch(closedBase+'/api/test')).status,503);assert.equal(calls,0);assert.equal((await fetch(closedBase+'/')).status,200);
+ const barrier=new OperationBarrier(),active=createHost({routes,publicDirectory:directory,origin:'http://localhost',environment:'liara-production',barrier});await new Promise(resolve=>active.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>active.close(resolve)));
+ let release;const snapshot=barrier.exclusive(()=>new Promise(resolve=>{release=resolve;}));await Promise.resolve();
+ const response=fetch('http://127.0.0.1:'+active.address().port+'/api/test');
+ // A second queued operation observes that the HTTP handler has not run under the snapshot.
+ assert.equal(calls,0);release();await snapshot;assert.equal((await response).status,200);assert.equal(calls,1);
 });

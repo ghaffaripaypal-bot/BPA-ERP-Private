@@ -5,7 +5,7 @@ context=root/'output/liara-migration/copy-context'
 suffix=sys.argv[1] if len(sys.argv)>1 else 'v1'
 if not suffix.isalnum():raise SystemExit('Invalid version suffix')
 target=root/('output/liara-migration/bpa-erp-copy-20261015-'+suffix+'.zip')
-allowed={'server.mjs','http.mjs','environment.mjs','sqlite.mjs','files.mjs','routes.mjs','package.json','package-lock.json','private-config.json','Dockerfile','.dockerignore'}
+allowed={'start.mjs','server.mjs','http.mjs','environment.mjs','sqlite.mjs','files.mjs','routes.mjs','package.json','package-lock.json','private-config.json','Dockerfile','.dockerignore','barrier.mjs','backup.mjs','scheduler.mjs','cloud-backups.mjs','disk-backups.mjs','jobs.mjs','application-jobs.mjs'}
 if target.exists(): raise SystemExit('Preserve existing package; do not overwrite')
 files=[]
 for p in context.rglob('*'):

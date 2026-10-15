@@ -1,7 +1,10 @@
 // Read-only preflight. No SMS payload, signature, phone, secret or provider call.
 export async function inspectSmsRelay(settings, origin, fetcher=fetch) {
   const configured=Boolean(settings.SMS_RELAY_URL&&settings.SMS_RELAY_SECRET);
-  if(!configured)return {configured:false,ready:false,host:'',message:'رلهٔ پیامک کامل تنظیم نشده است.'};
+  if(!configured){
+    const direct=Boolean(settings.IP_PANEL_API_TOKEN&&settings.IP_PANEL_SENDER);
+    return direct?{configured:true,ready:false,mode:'direct',host:'edge.ippanel.com',message:'ارسال مستقیم از سرور به IPPanel تنظیم شده است؛ رلهٔ مرورگر لازم نیست. این بررسی پیامکی ارسال نکرده و تحویل را تأیید نمی‌کند.'}:{configured:false,ready:false,host:'',message:'سرویس پیامک کامل تنظیم نشده است.'};
+  }
   let url;
   try{url=new URL(settings.SMS_RELAY_URL);}catch{return {configured:true,ready:false,host:'',message:'نشانی تنظیم‌شدهٔ رله معتبر نیست.'};}
   if(url.protocol!=='https:')return {configured:true,ready:false,host:url.hostname,message:'رله باید نشانی HTTPS معتبر داشته باشد.'};

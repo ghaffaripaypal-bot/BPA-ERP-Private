@@ -4,10 +4,10 @@ import path from 'node:path';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import {createHash,createHmac,timingSafeEqual,randomBytes} from 'node:crypto';
-const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.woff2':'font/woff2','.woff':'font/woff','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'};
+const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.ttf':'font/ttf','.woff2':'font/woff2','.woff':'font/woff','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'};
 const equal=(a,b)=>{const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y);};
 const page='<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>نسخهٔ محافظت‌شدهٔ انتقال</title><style>body{font:16px/2 Tahoma;background:#eef3f5;color:#17343b;max-width:420px;margin:15vh auto;padding:24px}input,button{box-sizing:border-box;width:100%;padding:14px;margin:8px 0;border:1px solid #9bacb0;border-radius:8px}button{background:#156976;color:white}</style><h1>آزمون انتقال ERP</h1><p>این نسخه شامل کپی اطلاعات است. رمز دسترسی انتقال را وارد کنید؛ سپس با حساب ERP وارد شوید.</p><form method="post" action="/migration-access"><input name="token" type="password" autocomplete="off" required aria-label="رمز انتقال"><button>ورود به نسخهٔ آزمون</button></form></html>';
-export function createHost({routes,publicDirectory,origin,environment,gateHash,gateSecret,logger=console}){
+export function createHost({routes,publicDirectory,origin,environment,gateHash,gateSecret,barrier,maintenance=false,logger=console}){
  const copy=environment==='liara-copy',base=new URL(origin),root=path.resolve(publicDirectory);
  if(!['liara-copy','liara-production'].includes(environment))throw Error('ENVIRONMENT_REQUIRED');
  if(copy&&(!/^[a-f0-9]{64}$/.test(gateHash||'')||!gateSecret||gateSecret.length<32))throw Error('COPY_GATE_REQUIRED');
@@ -62,10 +62,11 @@ export function createHost({routes,publicDirectory,origin,environment,gateHash,g
    if(copy&&!validGate(req.headers.cookie))return await reply(res,url.pathname.startsWith('/api/')?Response.json({error:'ابتدا رمز دسترسی انتقال را وارد کنید.'},{status:401}):new Response(null,{status:303,headers:{Location:'/migration-access'}}),method);
    if(copy&&url.pathname==='/api/auth/pin-recovery')return await reply(res,Response.json({error:'بازیابی و ارسال پیامک در نسخهٔ انتقال غیرفعال است.'},{status:403}),method);
    if(url.pathname.startsWith('/api/')){
+    if(maintenance)return await reply(res,Response.json({error:'سامانه در حال انتقال است؛ لطفاً پس از پایان انتقال دوباره تلاش کنید.',code:'MIGRATION_MAINTENANCE'},{status:503,headers:{'Retry-After':'120'}}),method);
     const route=routes[url.pathname],handler=route?.[method];
     if(!handler)return await reply(res,Response.json({error:route?'روش مجاز نیست.':'مسیر پیدا نشد.'},{status:route?405:404}),method);
     const request=new Request(url,{method,headers:req.headers,...(body?{body}: {})});
-    return await reply(res,await handler(request),method);
+    return await reply(res,await(barrier?barrier.run(()=>handler(request)):handler(request)),method);
    }
    if(!['GET','HEAD'].includes(method))return await reply(res,new Response('',{status:405}),method);
    let name;try{name=decodeURIComponent(url.pathname);}catch{return await reply(res,new Response('',{status:400}),method);}

@@ -44,11 +44,10 @@ async function sendResetSms(mobile: string, code: string) {
   const attempts: Array<{ provider: string; endpoint: string; headers: Record<string, string>; body: string }> = [
     { provider: "edge-https", endpoint: "https://edge.ippanel.com/v1/api/send", headers: { "Content-Type": "application/json", Authorization: settings.IP_PANEL_API_TOKEN }, body: edgeBody },
     { provider: "edge-https-retry", endpoint: "https://edge.ippanel.com/v1/api/send", headers: { "Content-Type": "application/json", Authorization: settings.IP_PANEL_API_TOKEN }, body: edgeBody },
-    { provider: "edge-http", endpoint: "http://edge.ippanel.com/v1/api/send", headers: { "Content-Type": "application/json", Authorization: settings.IP_PANEL_API_TOKEN }, body: edgeBody },
     { provider: "api2", endpoint: "https://api2.ippanel.com/api/v1/sms/pattern/normal/send", headers: { "Content-Type": "application/json", Apikey: settings.IP_PANEL_API_TOKEN }, body: JSON.stringify({ code: settings.IP_PANEL_PATTERN_CODE, sender, recipient: receiver, variable: { code } }) },
   ];
   for (const [attempt, request] of attempts.entries()) {
-    const response = await fetch(request.endpoint, { method: "POST", headers: request.headers, body: request.body });
+    const response = await fetch(request.endpoint, { method: "POST", headers: request.headers, body: request.body, signal: AbortSignal.timeout(20000) });
     const responseText = await response.text();
     if (response.ok) return;
     console.error("IPPANEL_SEND_FAILED", { attempt: attempt + 1, provider: request.provider, status: response.status, response: responseText.slice(0, 1000) });
