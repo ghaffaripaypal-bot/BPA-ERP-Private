@@ -1,4 +1,6 @@
-# Isolated intermediary diagnostic — temporary deployment
+# Isolated intermediary diagnostic — retired at owner's request
+
+The owner requested restoration of the company site on 2026-10-15. The complete `public_html/bpa-network-check-20261015` folder was moved to cPanel Trash with permanent deletion unchecked. Absence from webroot was verified and the former PHP path returned a normal WordPress 404 from origin 157.90.89.251. Do not re-upload/re-enable this diagnostic without a new owner request. Source and previous observations below are historical.
 
 Purpose: compare direct Cloudflare public-asset downloads with browser → existing company Webramz host → Cloudflare. This is not an ERP proxy or migration. The existing company host is in Germany, not an Iranian VPS.
 
