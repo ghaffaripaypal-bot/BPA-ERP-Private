@@ -15,6 +15,40 @@ $secureToken = $null
 $plainToken = $null
 $previousProcessToken = $env:CLOUDFLARE_API_TOKEN
 $deploymentExitCode = 0
+
+function Publish-VerifiedRelease {
+  node scripts/deploy-production.mjs --prepared
+  $publishExit = $LASTEXITCODE
+  if ($publishExit -eq 78) {
+    Write-Host "Netafraz upload needs the existing panel password or an existing login key. Input is hidden and is not saved." -ForegroundColor Yellow
+    $panelSecure = Read-Host "Netafraz (avancosm) password/key" -AsSecureString
+    $panelPointer = [IntPtr]::Zero
+    try {
+      $panelPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($panelSecure)
+      $panelPlain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($panelPointer)
+      if ([string]::IsNullOrWhiteSpace($panelPlain)) { throw "Netafraz credential is empty. Cloudflare was not deployed." }
+      $start = New-Object System.Diagnostics.ProcessStartInfo
+      $start.FileName = (Get-Command node.exe -ErrorAction Stop).Source
+      $start.Arguments = '"' + (Join-Path $PSScriptRoot 'deploy-production.mjs') + '" --prepared --credentials-stdin'
+      $start.WorkingDirectory = $projectRoot
+      $start.UseShellExecute = $false
+      $start.CreateNoWindow = $true
+      $start.RedirectStandardInput = $true
+      $process = [System.Diagnostics.Process]::Start($start)
+      $process.StandardInput.WriteLine((@{ username = 'avancosm'; password = $panelPlain } | ConvertTo-Json -Compress))
+      $process.StandardInput.Close()
+      $panelPlain = $null
+      $process.WaitForExit()
+      $publishExit = $process.ExitCode
+      $process.Dispose()
+    } finally {
+      $panelPlain = $null
+      if ($panelPointer -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($panelPointer) }
+      $panelSecure.Dispose()
+    }
+  }
+  if ($publishExit -ne 0) { throw "Unified Netafraz/Cloudflare publication failed (exit $publishExit). Read the error above." }
+}
 Push-Location -LiteralPath $projectRoot
 
 try {
@@ -45,15 +79,16 @@ try {
   pnpm run verify:release
   if ($LASTEXITCODE -ne 0) { throw "Release verification failed (exit code $LASTEXITCODE). No deployment was started." }
 
-  Write-Host "Token needs Workers deployment permissions AND Account > D1 > Edit for this account." -ForegroundColor Yellow
-  Write-Host "Paste the API token. It stays in this process only." -ForegroundColor Yellow
-  $secureToken = Read-Host "API token" -AsSecureString
-  $tokenPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureToken)
-  $plainToken = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($tokenPointer)
-  if ([string]::IsNullOrWhiteSpace($plainToken)) { throw "API token is empty." }
-
-  # The child Wrangler process inherits this value; never persist it to disk or User environment.
-  $env:CLOUDFLARE_API_TOKEN = $plainToken
+  pnpm exec wrangler whoami
+  if ($LASTEXITCODE -ne 0) {
+    Write-Host "Token needs Workers deployment permissions AND Account > D1 > Edit for this account." -ForegroundColor Yellow
+    Write-Host "Paste the API token. It stays in this process only." -ForegroundColor Yellow
+    $secureToken = Read-Host "API token" -AsSecureString
+    $tokenPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureToken)
+    $plainToken = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($tokenPointer)
+    if ([string]::IsNullOrWhiteSpace($plainToken)) { throw "API token is empty." }
+    $env:CLOUDFLARE_API_TOKEN = $plainToken
+  }
 
   # Additive and idempotent schema required by the new QC sampling rows.
   pnpm exec wrangler d1 execute bpa-erp-db --remote --config wrangler.production.jsonc --file drizzle/0046_qc_inspection_visits.sql --yes
@@ -95,8 +130,7 @@ try {
   node scripts/prepare-injection-plan-schema.mjs --apply
   if ($LASTEXITCODE -ne 0) { throw "Injection program schema preparation failed. Worker deployment was NOT started." }
 
-  pnpm exec wrangler deploy --config wrangler.production.jsonc
-  if ($LASTEXITCODE -ne 0) { throw "Deployment failed (exit code $LASTEXITCODE)." }
+  Publish-VerifiedRelease
 
   Write-Host "Deployment completed successfully." -ForegroundColor Green
 } catch {

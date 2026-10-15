@@ -13,6 +13,7 @@
     "test": "pnpm run typecheck && pnpm run build && node --test tests/*.test.mjs",
     "test:unit": "node scripts/test-unit.mjs",
     "verify:release": "pnpm run typecheck && pnpm run test:unit && pnpm run build",
+    "deploy:production": "powershell.exe -NoProfile -File scripts/deploy-cloudflare-current.ps1",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "db:generate": "drizzle-kit generate",
     "types:generate": "wrangler types --config wrangler.production.jsonc && node scripts/isolate-worker-types.mjs",
