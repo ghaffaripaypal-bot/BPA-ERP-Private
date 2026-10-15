@@ -1,14 +1,8 @@
-// Public, read-only diagnostic. No database, storage, service bindings or logging.
-export const ASSETS = Object.freeze([
-  '/_next/static/css/index.DkvZDHIm.css',
-  '/_next/static/css/page.BjgGA3Uc.css',
-  '/_next/static/chunks/index-BROvNwz7.js',
-  '/_next/static/chunks/rolldown-runtime-D8crsZiy.js',
-  '/_next/static/chunks/framework-BAgm_b2f.js',
-  '/_next/static/chunks/layout-segment-context-CA8e6xOi.js',
-  '/_next/static/chunks/page-bUQH-6eb.js',
-  '/_next/static/chunks/dialog-focus-CH79DrF5.js',
-]);
+// Isolated diagnostics. No database/storage bindings; preview API is GET-only within ERP.
+import * as previewArtifact from '../../output/network-20261015/erp-preview/preview.mjs';
+import {handlePreview} from './erp-preview-gateway.mjs';
+import {ASSETS} from './assets.mjs';
+export {ASSETS};
 
 const script = `
 (()=>{'use strict';
@@ -46,6 +40,8 @@ const html = `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-
 
 export default {
   async fetch(request) {
+    const preview = await handlePreview(request, previewArtifact);
+    if (preview) return preview;
     const url = new URL(request.url);
     if (!['/connection-probe', '/connection-probe/'].includes(url.pathname)) {
       return new Response('Not found', { status: 404 });

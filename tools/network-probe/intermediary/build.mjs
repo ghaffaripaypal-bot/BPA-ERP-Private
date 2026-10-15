@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
-import {ASSETS} from '../worker.mjs';
+import {ASSETS} from '../assets.mjs';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const target = process.argv[2] || 'intermediary';
 if (!['intermediary', 'netafraz'].includes(target)) throw Error('Unknown diagnostic target');
