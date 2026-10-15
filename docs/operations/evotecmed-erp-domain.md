@@ -62,3 +62,18 @@ Cloudflare for SaaS را مالک حساب در داشبورد فعال کرد. 
 3. در کارخانه روی مبین‌نت و بدون VPN هر دو آدرس مقایسه شوند.
 
 روش رسمی: [Worker as fallback origin](https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/start/advanced-settings/worker-as-origin/) و [Delegated DCV](https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/security/certificate-management/issue-and-validate/validate-certificates/delegated-dcv/).
+
+
+## آزمایش سازگاری اتصال — ۲۳ مهر ۱۴۰۵ / 2026-10-15
+
+با اعلام مالک مبنی بر خاموش‌بودن VPN، اتصال مستقیم HTTPS/1.1 به هر دو دامنهٔ ERP پاسخ ۲۰۰ داد و درخواست جداگانهٔ Node با HTTP/2 نیز پاسخ ۲۰۰ گرفت. بازکردن تازهٔ دامنهٔ ERP و داشبورد Cloudflare در Brave با Connection reset مواجه شد؛ در بعضی تلاش‌ها فقط پوستهٔ «در حال آماده‌سازی» باز شد. DNS پیش‌فرض و Google در این دور CNAME و IPهای صحیح را برگرداندند. پراکسی ویندوز غیرفعال و PAC تنظیم نشده بود؛ مقدار باقی‌ماندهٔ پراکسی محلی فعال نبود. این شواهد علت قطعی در تنظیم دامنه یا شبکه را اثبات نمی‌کنند.
+
+مالک موقتاً VPN را روشن کرد. در Cloudflare، Custom Hostname و گواهی erp.evotecmed.com و Fallback Origin فعال بودند. در Speed → Settings → Protocol Optimization، HTTP/3 (with QUIC) روشن بود و برای آزمایش سازگاری به خاموش تغییر کرد. پس از بارگذاری مجدد پنل، خاموش‌بودن آن و روشن‌ماندن HTTP/2 و HTTP/2 to Origin تأیید شدند. تنظیم TLS، گواهی، DNS، فایروال، برنامه، دیتابیس و مجوزها تغییر نکردند.
+
+بعد از تغییر، تبلیغ h3 در هدر Alt-Svc دامنهٔ erp.evotecmed.com دیگر دیده نشد و HTTPS پاسخ ۲۰۰ داد. مالک دوباره VPN را خاموش کرد؛ HTTPS/1.1 پاسخ ۲۰۰ در حدود ۰٫۳۸ ثانیه داد، اما بارگذاری کامل Brave هنوز روی پوسته گیر کرد و بخشی از ابزار مرورگر timeout داشت. آزمون عمومی Node یک بار fetch failed داد و درخواست جداگانهٔ fetch ریشه در تلاش بعدی موفق شد؛ بنابراین رفع پایدار مشکل تأیید نشده و خود تغییر HTTP/3 درمان قطعی محسوب نمی‌شود.
+
+HTTP/3 فعلاً برای تکمیل آزمون مالک خاموش است. بازکردن تازه در دستگاه/پنجرهٔ خصوصی، با VPN خاموش و در همان اینترنت و یک اینترنت دیگر، باید ثبت شود. اگر فایده‌ای نداشت، این تغییر آزمایشی از همان کلید به روشن بازگردد؛ TLS 1.3 یا SSL برای حدس‌زدن علت ضعیف نشوند. کد OAuth موجود Wrangler مجوز zone settings ندارد و تغییر از نشست مجاز داشبورد انجام شد؛ توکن یا دسترسی جدید ساخته نشد.
+
+شواهد خصوصی در output/network-20261015/، شامل تصویر http3-disabled.png و هدرهای قبل/بعد است. هیچ دادهٔ عملیاتی یا پیامک آزمایشی ثبت/ارسال نشد. تغییر تنظیم Cloudflare به انتشار نسخهٔ جدید ERP نیاز ندارد و نسخهٔ برنامه همچنان 0.22.12 است.
+
+مرجع آزمون: [راهنمای رسمی سازگاری HTTP/3 و QUIC](https://developers.cloudflare.com/ssl/troubleshooting/err-ssl-protocol-error/).
