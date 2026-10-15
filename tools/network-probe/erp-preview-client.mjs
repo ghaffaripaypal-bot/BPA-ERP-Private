@@ -16,6 +16,10 @@ export function installPreview({prefix, assetBase}) {
     const request = input instanceof Request ? input : new Request(new URL(input, location.href));
     const method = (init?.method || request.method).toUpperCase();
     const url = new URL(request.url);
+    if (method==='POST' && url.origin===location.origin && url.pathname==='/api/auth/login' && !url.search) {
+      const body=init?.body ?? await request.text();
+      return nativeFetch(location.origin+apiPrefix+'/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body,cache:'no-store',credentials:'same-origin',signal:init?.signal || request.signal});
+    }
     if (!['GET','HEAD'].includes(method)) return blocked();
     if (url.origin === location.origin && url.pathname.startsWith('/api/')) {
       url.pathname = apiPrefix + url.pathname.slice(4);
@@ -29,7 +33,11 @@ export function installPreview({prefix, assetBase}) {
   navigator.sendBeacon = () => false;
   window.WebSocket = function () { throw Error(notice); };
   window.EventSource = function () { throw Error(notice); };
-  document.addEventListener('submit', e => {e.preventDefault(); e.stopImmediatePropagation();}, true);
+  document.addEventListener('submit', e => {
+    const form=e.target;
+    if(form.matches?.('.login-card > form') && form.querySelector('input[autocomplete="username"]') && form.querySelector('input[autocomplete="current-password"]')) return;
+    e.preventDefault();e.stopImmediatePropagation();
+  }, true);
   document.addEventListener('click', e => {
     const a=e.target.closest?.('a[href]'); if (!a) return;
     const url=new URL(a.href, location.href);
@@ -38,7 +46,7 @@ export function installPreview({prefix, assetBase}) {
   },true);
   document.addEventListener('DOMContentLoaded', () => {
     const banner=document.createElement('aside'); banner.id='bpa-netafraz-preview';
-    banner.textContent='آزمون نت‌افراز · نسخهٔ ۰٫۲۲٫۱۳ · فقط مشاهده؛ ذخیره غیرفعال است. برای ورود، ابتدا سایت اصلی را باز کنید.';
+    banner.textContent='آزمون نت‌افراز · نسخهٔ ۰٫۲۲٫۱۳ · ورود فعال است؛ ثبت و تغییر اطلاعات کاری غیرفعال است.';
     banner.setAttribute('role','note');document.body.prepend(banner);
   });
 }

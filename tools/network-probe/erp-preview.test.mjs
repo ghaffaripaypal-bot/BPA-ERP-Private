@@ -64,7 +64,45 @@ test('real client writes are rejected locally, GETs routed through read gateway,
  assert.equal(calls.length,0);
  await context.window.fetch('/api/auth/me');assert.equal(calls[0][0],origin+PREVIEW_PATH+'-api/auth/me');
  assert.equal((await context.window.fetch('https://other.example/api/auth/me')).status,423);
+ const loginBody=JSON.stringify({identity:'synthetic-only',pin:'local-test-only'});
+ await context.window.fetch('/api/auth/login',{method:'POST',body:loginBody,headers:{'Content-Type':'application/json'}});
+ assert.equal(calls.at(-1)[0],origin+PREVIEW_PATH+'-api/auth/login');assert.equal(calls.at(-1)[1].body,loginBody);
+ assert.equal(calls.at(-1)[1].credentials,'same-origin');
+ assert.equal((await context.window.fetch('/api/auth/pin-recovery',{method:'POST',body:loginBody})).status,423);
+ assert.equal((await context.window.fetch('https://other.example/api/auth/login',{method:'POST',body:loginBody})).status,423);
+ let blockedSubmit=0;
+ events.submit({target:{matches:()=>true,querySelector:()=>({})},preventDefault:()=>blockedSubmit++,stopImmediatePropagation:()=>blockedSubmit++});
+ assert.equal(blockedSubmit,0,'login submit reaches React');
+ events.submit({target:{matches:()=>false},preventDefault:()=>blockedSubmit++,stopImmediatePropagation:()=>blockedSubmit++});
+ assert.equal(blockedSubmit,2,'business form submit remains blocked');
  context.history.pushState({},'','/?view=purchase');assert.equal(navigations[0][2],origin+PREVIEW_PATH+'?view=purchase');
  assert.throws(()=>new context.XMLHttpRequest().open('POST','/api/purchase-requests'));
  assert.equal(context.navigator.sendBeacon('/api/purchase-requests','blocked'),false);
+});
+
+test('login alone can POST to fixed ERP and return a secure host-only session cookie',async()=>{
+ const body=JSON.stringify({identity:'synthetic-only',pin:'not-a-real-password',extra:'discarded'});
+ const req=()=>new Request(origin+PREVIEW_PATH+'-api/auth/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body});
+ let seen,calls=0;
+ const cookie='bpa_session=synthetic-session; Path=/; HttpOnly; SameSite=Strict; Secure; Max-Age=43200';
+ const result=await handlePreview(req(),artifact,async(url,init)=>{calls++;seen={url,init};return Response.json({user:{id:'synthetic-only'}},{headers:{'Set-Cookie':cookie}});},now);
+ assert.equal(result.status,200);assert.equal(result.headers.get('set-cookie'),cookie);
+ assert.equal(seen.url,'https://bpa-erp.ghaffaripaypal.workers.dev/api/auth/login');assert.equal(seen.init.method,'POST');
+ assert.deepEqual(JSON.parse(seen.init.body),{identity:'synthetic-only',pin:'not-a-real-password'});assert.equal(seen.init.headers.Cookie,undefined);assert.equal(calls,1);
+ const unsafe=await handlePreview(req(),artifact,async()=>Response.json({user:{}},{headers:{'Set-Cookie':cookie+'; Domain=other.example'}}),now);
+ assert.equal(unsafe.status,502);
+ const rejected=await handlePreview(req(),artifact,async()=>Response.json({error:'invalid'},{status:401}),now);
+ assert.equal(rejected.status,401);assert.equal(rejected.headers.get('set-cookie'),null);
+});
+
+test('login rejects foreign origin, malformed/oversized data and recovery writes without contacting upstream',async()=>{
+ let calls=0;const upstream=async()=>{calls++;throw Error('must not reach upstream');};
+ const url=origin+PREVIEW_PATH+'-api/auth/login';
+ const request=(body,extra={})=>new Request(url,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json',...extra},body});
+ assert.equal((await handlePreview(request('{}',{Origin:'https://other.example'}),artifact,upstream,now)).status,403);
+ assert.equal((await handlePreview(request('x'),artifact,upstream,now)).status,400);
+ assert.equal((await handlePreview(request('x'.repeat(4097)),artifact,upstream,now)).status,413);
+ assert.equal((await handlePreview(request('{}',{'Content-Type':'text/plain'}),artifact,upstream,now)).status,415);
+ assert.equal((await handlePreview(new Request(origin+PREVIEW_PATH+'-api/auth/pin-recovery',{method:'POST'}),artifact,upstream,now)).status,423);
+ assert.equal(calls,0);
 });
