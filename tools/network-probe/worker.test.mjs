@@ -6,6 +6,12 @@ import worker, { ASSETS } from './worker.mjs';
 
 const endpoint = 'https://erp.evotecmed.com/connection-probe';
 
+test('retired preview redirects to normal ERP and its authenticated gateway no longer forwards requests',async()=>{
+ const r=await worker.fetch(new Request(endpoint+'/erp?view=purchase'));
+ assert.equal(r.status,302);assert.equal(r.headers.get('location'),'https://erp.evotecmed.com/?view=purchase');
+ for(const method of ['GET','POST','PATCH'])assert.equal((await worker.fetch(new Request(endpoint+'/erp-api/auth/login',{method}))).status,410);
+});
+
 test('diagnostic response has an exact script hash and does not permit embedding or forms', async () => {
   const response = await worker.fetch(new Request(endpoint));
   const html = await response.text();
