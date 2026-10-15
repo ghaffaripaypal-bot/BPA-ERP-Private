@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {createHash,randomBytes} from 'node:crypto';
+import {createHost} from '../deployment/node-host/http.mjs';
+test('copy host gates assets and APIs, rejects cross-origin mutations, preserves cookies and hides private paths',async t=>{
+ const directory=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-http-'));t.after(()=>fs.rm(directory,{recursive:true,force:true}));
+ await fs.writeFile(path.join(directory,'index.html'),'<h1>synthetic ERP</h1>');
+ await fs.writeFile(path.join(directory,'.private'),'secret');
+ const token=randomBytes(24).toString('hex');let called=0;
+ const server=createHost({routes:{'/api/test':{POST:async()=>{called++;return new Response('ok',{headers:[['Set-Cookie','one=1; HttpOnly'],['Set-Cookie','two=2; HttpOnly']]});}}},publicDirectory:directory,origin:'http://localhost',environment:'liara-copy',gateHash:createHash('sha256').update(token).digest('hex'),gateSecret:randomBytes(32).toString('hex')});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base='http://127.0.0.1:'+server.address().port,request=(url,options={})=>fetch(base+url,{redirect:'manual',...options});
+ assert.equal((await request('/')).status,303);assert.equal((await request('/api/test',{method:'POST'})).status,401);assert.equal(called,0);
+ assert.equal((await request('/migration-access',{method:'POST',body:'token=bad'})).status,403);
+ const gate=await request('/migration-access',{method:'POST',body:new URLSearchParams({token})});assert.equal(gate.status,303);
+ const cookie=gate.headers.getSetCookie()[0].split(';')[0];
+ assert.match(await (await request('/',{headers:{cookie}})).text(),/synthetic ERP/);
+ assert.equal((await request('/api/test',{method:'POST',headers:{cookie,Origin:'https://other.invalid'}})).status,403);assert.equal(called,0);
+ const response=await request('/api/test',{method:'POST',headers:{cookie,Origin:'http://localhost'}});assert.equal(response.status,200);assert.equal(response.headers.getSetCookie().length,2);assert.equal(called,1);
+ assert.equal((await request('/.private',{headers:{cookie}})).status,404);
+ assert.equal((await request('/private-config.json',{headers:{cookie}})).status,404);
+ assert.equal((await request('/api/auth/pin-recovery',{method:'POST',headers:{cookie}})).status,403);
+ assert.throws(()=>createHost({routes:{},publicDirectory:directory,origin:'http://localhost',environment:'liara-copy'}),/COPY_GATE_REQUIRED/);
+});

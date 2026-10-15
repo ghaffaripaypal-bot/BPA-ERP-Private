@@ -1,0 +1,87 @@
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {Readable} from 'node:stream';
+import {pipeline} from 'node:stream/promises';
+import {createHash,createHmac,timingSafeEqual,randomBytes} from 'node:crypto';
+const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.woff2':'font/woff2','.woff':'font/woff','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'};
+const equal=(a,b)=>{const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y);};
+const page='<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>نسخهٔ محافظت‌شدهٔ انتقال</title><style>body{font:16px/2 Tahoma;background:#eef3f5;color:#17343b;max-width:420px;margin:15vh auto;padding:24px}input,button{box-sizing:border-box;width:100%;padding:14px;margin:8px 0;border:1px solid #9bacb0;border-radius:8px}button{background:#156976;color:white}</style><h1>آزمون انتقال ERP</h1><p>این نسخه شامل کپی اطلاعات است. رمز دسترسی انتقال را وارد کنید؛ سپس با حساب ERP وارد شوید.</p><form method="post" action="/migration-access"><input name="token" type="password" autocomplete="off" required aria-label="رمز انتقال"><button>ورود به نسخهٔ آزمون</button></form></html>';
+export function createHost({routes,publicDirectory,origin,environment,gateHash,gateSecret,logger=console}){
+ const copy=environment==='liara-copy',base=new URL(origin),root=path.resolve(publicDirectory);
+ if(!['liara-copy','liara-production'].includes(environment))throw Error('ENVIRONMENT_REQUIRED');
+ if(copy&&(!/^[a-f0-9]{64}$/.test(gateHash||'')||!gateSecret||gateSecret.length<32))throw Error('COPY_GATE_REQUIRED');
+ const sign=value=>createHmac('sha256',gateSecret||'').update(value).digest('base64url');
+ const sessions=new Map();
+ const validGate=cookie=>{const token=/(?:^|;\s*)bpa_migration=([^;]+)/.exec(cookie||'')?.[1]||'';const [expiry,nonce,signature]=token.split('.');return Number(expiry)>Date.now()&&!!nonce&&equal(signature||'',sign(expiry+'.'+nonce));};
+ const reply=async(res,response,method)=>{
+  res.statusCode=response.status;
+  for(const [name,value] of response.headers)if(name!=='set-cookie')res.setHeader(name,value);
+  const cookies=response.headers.getSetCookie();if(cookies.length)res.setHeader('Set-Cookie',cookies);
+  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Robots-Tag','noindex, nofollow, noarchive');
+  res.setHeader('X-BPA-Environment',environment);
+  if(!response.headers.has('cache-control'))res.setHeader('Cache-Control','no-store');
+  if(method==='HEAD'||!response.body){res.end();return;}
+  await pipeline(Readable.fromWeb(response.body),res);
+ };
+ let active=0,activeFiles=0;
+ const server=http.createServer(async(req,res)=>{
+  let counted=false,countedFile=false;
+  try{
+   // The configured public origin is authoritative; do not trust forwarded Host.
+   if(!req.url?.startsWith('/')||req.url.startsWith('//'))return await reply(res,new Response('Bad request',{status:400}),req.method);
+   const url=new URL(req.url,base),method=req.method||'GET';
+   if(url.origin!==base.origin)return await reply(res,new Response('Bad request',{status:400}),method);
+   if(url.pathname==='/healthz')return await reply(res,Response.json({ok:true,environment}),method);
+   const fileRequest=url.pathname==='/api/files';
+   if(active>=32||(fileRequest&&activeFiles>=2))return await reply(res,new Response('سامانه مشغول است؛ چند لحظه بعد تلاش کنید.',{status:503,headers:{'Retry-After':'2'}}),method);
+   active++;counted=true;if(fileRequest){activeFiles++;countedFile=true;}
+   const requestOrigin=req.headers.origin;
+   if(requestOrigin&&requestOrigin!==base.origin)return await reply(res,new Response('Origin rejected',{status:403}),method);
+   let body;
+   if(!['GET','HEAD'].includes(method)){
+    if(Number(req.headers['content-length']||0)>52*1024*1024)throw Object.assign(Error('BODY_TOO_LARGE'),{status:413});
+    const chunks=[];let size=0;
+    for await(const chunk of req){size+=chunk.length;if(size>52*1024*1024)throw Object.assign(Error('BODY_TOO_LARGE'),{status:413});chunks.push(chunk);}
+    body=Buffer.concat(chunks);
+   }
+   if(copy&&url.pathname==='/migration-access'){
+    if(method==='GET')return await reply(res,new Response(page,{headers:{'Content-Type':mime['.html'],'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"}}),method);
+    if(method!=='POST')return await reply(res,new Response('',{status:405}),method);
+    const address=req.socket.remoteAddress||'unknown',now=Date.now(),state=sessions.get(address)||{at:now,count:0};
+    if(now-state.at>900000){state.at=now;state.count=0;}
+    state.count++;sessions.set(address,state);
+    if(sessions.size>5000)for(const [key,value] of sessions)if(now-value.at>900000)sessions.delete(key);
+    if(state.count>30)return await reply(res,new Response('تلاش بیش از حد؛ بعداً تلاش کنید.',{status:429}),method);
+    const token=new URLSearchParams(body?.toString()).get('token')||'';
+    if(!equal(createHash('sha256').update(token).digest('hex'),gateHash))return await reply(res,new Response('رمز انتقال صحیح نیست.',{status:403}),method);
+    const value=(now+43200000)+'.'+randomBytes(16).toString('hex');
+    const secure=base.protocol==='https:'?'; Secure':'';
+    return await reply(res,new Response(null,{status:303,headers:{Location:'/', 'Set-Cookie':`bpa_migration=${value}.${sign(value)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200${secure}`}}),method);
+   }
+   if(copy&&!validGate(req.headers.cookie))return await reply(res,url.pathname.startsWith('/api/')?Response.json({error:'ابتدا رمز دسترسی انتقال را وارد کنید.'},{status:401}):new Response(null,{status:303,headers:{Location:'/migration-access'}}),method);
+   if(copy&&url.pathname==='/api/auth/pin-recovery')return await reply(res,Response.json({error:'بازیابی و ارسال پیامک در نسخهٔ انتقال غیرفعال است.'},{status:403}),method);
+   if(url.pathname.startsWith('/api/')){
+    const route=routes[url.pathname],handler=route?.[method];
+    if(!handler)return await reply(res,Response.json({error:route?'روش مجاز نیست.':'مسیر پیدا نشد.'},{status:route?405:404}),method);
+    const request=new Request(url,{method,headers:req.headers,...(body?{body}: {})});
+    return await reply(res,await handler(request),method);
+   }
+   if(!['GET','HEAD'].includes(method))return await reply(res,new Response('',{status:405}),method);
+   let name;try{name=decodeURIComponent(url.pathname);}catch{return await reply(res,new Response('',{status:400}),method);}
+   if(name.split('/').some(part=>part.startsWith('.')||part==='..')||name.includes('\\')||name.includes('\0'))return await reply(res,new Response('',{status:404}),method);
+   if(name==='/')name='/index.html';
+   let file=path.resolve(root,'.'+name);
+   if(!file.startsWith(root+path.sep))return await reply(res,new Response('',{status:404}),method);
+   let stat;try{stat=await fs.stat(file);}catch(e){if(e.code!=='ENOENT')throw e;}
+   // Query-view navigation uses the root shell; never expose arbitrary missing files.
+   if(!stat?.isFile())return await reply(res,new Response('Not found',{status:404}),method);
+   const actual=await fs.realpath(file);if(!actual.startsWith(root+path.sep))return await reply(res,new Response('',{status:404}),method);
+   const bytes=await fs.readFile(actual),headers={'Content-Type':mime[path.extname(file)]||'application/octet-stream','Cache-Control':/\.[a-zA-Z0-9_-]{8,}\.(js|css)$/.test(file)?'public, max-age=31536000, immutable':'no-cache'};
+   return await reply(res,new Response(bytes,{headers}),method);
+  }catch(error){logger.error('HOST_REQUEST_FAILED',{code:error.code||error.name});if(!res.headersSent)await reply(res,Response.json({error:'درخواست انجام نشد؛ دوباره تلاش کنید.'},{status:error.status||500}),req.method).catch(()=>res.destroy());else res.destroy();}
+  finally{if(counted)active--;if(countedFile)activeFiles--;}
+ });
+ server.requestTimeout=60000;server.headersTimeout=15000;server.maxConnections=128;
+ return server;
+}

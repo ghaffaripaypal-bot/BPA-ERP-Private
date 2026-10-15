@@ -2,6 +2,8 @@
 
 # dependencies
 /node_modules
+/deployment/node-host/node_modules/
+/deployment/liara-tools/node_modules/
 /.pnpm-store/
 /scripts/node_modules/
 /.pnp
