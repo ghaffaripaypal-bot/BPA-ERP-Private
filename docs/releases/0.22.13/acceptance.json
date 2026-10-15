@@ -1,0 +1,21 @@
+{
+  "version": "0.22.13",
+  "status": "ready",
+  "helperTests": 4,
+  "browserWidths": [
+    1280,
+    390
+  ],
+  "browserActualTimeoutSeconds": 20,
+  "manualRetry": "passed",
+  "diagnosticNoCookies": "passed",
+  "diagnosticSameOrigin": "passed",
+  "typecheck": "passed",
+  "build": "passed",
+  "dryRun": "passed",
+  "realWrites": 0,
+  "databaseMigrationRequired": false,
+  "networkReliability": "unresolved",
+  "http3": "restored on after failed trial",
+  "unitTests": 429
+}

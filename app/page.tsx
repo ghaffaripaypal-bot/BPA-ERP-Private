@@ -3,6 +3,7 @@ import {canBackgroundRefresh,installBackgroundRefresh} from "./lib/background-re
 import {committedPurchase,mergeCommittedPurchases,purchaseSnapshotCaughtUp} from "./lib/purchase-committed-state.mjs";
 import {InjectionBatchForm} from './components/InjectionBatchForm';
 import {injectionOperationFetch,deadlineFetch} from './lib/injection-plan-client.mjs';
+import {loadInitialSession} from './lib/session-startup.mjs';
 import {FinanceAmounts} from "./components/FinanceAmounts";
 import {DetailDrawer} from "./components/DetailDrawer";
 import {CollectionTable} from "./components/CollectionTable";
@@ -101,7 +102,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.12"
+const APP_VERSION = "0.22.13"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -27131,6 +27132,8 @@ export default function Home() {
   useEffect(() => installPersianValidation(document), []);
   const [loggedIn, setLoggedIn] = useState(false);
   const [sessionResolved, setSessionResolved] = useState(false);
+  const [sessionError, setSessionError] = useState("");
+  const [sessionAttempt, setSessionAttempt] = useState(0);
   const [view, setView] = useState<View>("dashboard");
   const [workbenchFocus,setWorkbenchFocus]=useState({view:"",id:"",token:0});
   const [workbenchFocusState,setWorkbenchFocusState]=useState<"waiting"|"found"|"missing">("waiting");
@@ -27424,15 +27427,14 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    setSessionError("");
     void (async () => {
       try {
-        const sessionResponse = await fetch("/api/auth/me", {
-          cache: "no-store",
-        });
-        if (sessionResponse.ok) {
-          const sessionData = (await sessionResponse.json()) as {
-            user?: FactoryUser;
-          };
+        const sessionUser = await loadInitialSession(fetch) as FactoryUser | null;
+        if (!active) return;
+        if (sessionUser) {
+          const sessionData = {user: sessionUser};
           if (sessionData.user) {
             setCurrentUser(sessionData.user);
             const requestedView = new URLSearchParams(
@@ -27453,11 +27455,14 @@ export default function Home() {
             setLoggedIn(true);
           }
         }
+      } catch (error) {
+        if (active) setSessionError(error instanceof Error ? error.message : "ارتباط بررسی ورود برقرار نشد. دوباره تلاش کنید.");
       } finally {
-        setSessionResolved(true);
+        if (active) setSessionResolved(true);
       }
     })();
-  }, []);
+    return () => { active = false; };
+  }, [sessionAttempt]);
 
   const refreshUsers = useCallback(async () => {
     const response = await fetch("/api/admin/users", { cache: "no-store" });
@@ -28050,6 +28055,16 @@ export default function Home() {
     find();const timer=window.setTimeout(()=>{if(!completed)setWorkbenchFocusState("missing");},12000);
     return()=>{observer.disconnect();window.clearTimeout(timer);container?.querySelectorAll("[data-workbench-record].notification-target-row").forEach(row=>row.classList.remove("notification-target-row"));};
   },[loggedIn,view,workbenchFocus.id,workbenchFocus.view,workbenchFocus.token]);
+
+  if (sessionError)
+    return (
+      <main className="session-loading" aria-labelledby="session-error-title" style={{padding:24,textAlign:"center"}}>
+        <h1 id="session-error-title" style={{fontSize:22}}>ارتباط شروع سامانه کامل نشد</h1>
+        <p role="alert" style={{maxWidth:560}}>{sessionError}</p>
+        <button type="button" className="primary" onClick={() => {setSessionError("");setSessionResolved(false);setSessionAttempt(value=>value+1);}}>تلاش دوباره برای اتصال</button>
+        <a href="/connection-check.html" style={{marginTop:16}}>بررسی اتصال و فایل‌های سامانه</a>
+      </main>
+    );
 
   if (!sessionResolved)
     return (
