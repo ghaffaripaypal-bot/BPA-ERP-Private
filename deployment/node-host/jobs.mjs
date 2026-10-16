@@ -30,7 +30,8 @@ export function productionJobHandlers({db,bucket,barrier,data,store,replica,encr
     await fs.writeFile(path.join(data,'backup-status.private.json'),JSON.stringify(status),{mode:0o600});
     if(replica){
      const remote=await replica.upload(archive,key);
-     await replica.download(key,path.join(directory,'verified-drive-download.bpaenc'));
+     const downloaded=await replica.download(key,path.join(directory,'verified-drive-download.bpaenc'));
+     if(downloaded.sha256!==receipt.sha256||downloaded.bytes!==receipt.bytes||remote.sha256!==receipt.sha256)throw Error('BACKUP_REPLICA_HASH_MISMATCH');
      await replica.retain('full/production/',30);
      await fs.writeFile(path.join(data,'backup-status.private.json'),JSON.stringify({...status,googleDriveVerified:true,googleDriveFileId:remote.id,at:new Date().toISOString()}),{mode:0o600});
     }

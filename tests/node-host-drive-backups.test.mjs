@@ -57,4 +57,7 @@ test('failed offsite upload preserves a verified disk backup and reports offsite
  await assert.rejects(handlers['daily-backup'](),/synthetic offsite unavailable/);
  const status=JSON.parse(await fs.readFile(path.join(root,'backup-status.private.json'),'utf8'));assert.equal(status.primaryVerified,true);assert.equal(status.googleDriveVerified,false);assert.equal(status.googleDriveConfigured,true);
  assert.equal((await fs.stat(path.join(root,'disk',status.key))).isFile(),true);
+ const mismatch=productionJobHandlers({db,bucket,barrier:new OperationBarrier(),data:root,store:new SeparateDiskBackupStore(path.join(root,'disk')),replica:{upload:async()=>({id:'synthetic_file',sha256:'0'.repeat(64)}),download:async()=>({sha256:'0'.repeat(64),bytes:0}),retain:async()=>{throw Error('Retention must not run for mismatched bytes');}},encryptionKey:randomBytes(32).toString('base64'),applicationJobs:{runDailyBackup:async()=>({})},logger:{info(){}}});
+ await assert.rejects(mismatch['daily-backup'](),/REPLICA_HASH_MISMATCH/);
+ const failed=JSON.parse(await fs.readFile(path.join(root,'backup-status.private.json'),'utf8'));assert.equal(failed.primaryVerified,true);assert.equal(failed.googleDriveVerified,false);
 });

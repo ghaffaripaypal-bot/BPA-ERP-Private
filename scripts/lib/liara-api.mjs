@@ -11,5 +11,5 @@ export function liaraApi(token){return async(endpoint,{method='GET',body}={})=>{
  if(!/^\/v1\/[A-Za-z0-9_/-]+$/.test(endpoint))throw Error('Unexpected Liara API endpoint');
  const response=await fetch('https://api.liara.ir'+endpoint,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
  if(!response.ok)throw Error('Liara API request failed: '+response.status);
- return response.status===204?null:response.json();
+ const text=await response.text();return text?JSON.parse(text):null;
 };}
