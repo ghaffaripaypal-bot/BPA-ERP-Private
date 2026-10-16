@@ -5,3 +5,8 @@ html[data-bpa-theme=dark] .daily-reports :is(.dr-upload,.dr-report-body){backgro
 html[data-bpa-theme=dark] .daily-reports :is(.dr-status,.dr-notice,.dr-badge){background:#303d45;color:#e2cba9;border-color:#56636b}
 html[data-bpa-theme=dark] .daily-reports :is(.dr-report-list>button.active,.dr-tabs button.active){background:#29414a;color:#a6dce4}
 html[data-bpa-theme=dark] .dr-reminder{background:#273b45;color:var(--ink);border-color:var(--line)}
+.daily-reports .dr-date .jalali-picker>input{width:100%;max-width:none;box-sizing:border-box}
+.daily-reports .dr-date .calendar-popover{width:min(360px,calc(100vw - 24px))}
+.daily-reports .calendar-days{grid-template-columns:repeat(7,minmax(0,1fr))}
+.daily-reports .calendar-days button{min-width:0;width:100%;min-height:44px;padding:0}
+@media(min-width:761px){.daily-reports .dr-date .calendar-popover{right:auto;left:0}}
