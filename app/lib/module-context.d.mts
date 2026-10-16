@@ -1,4 +1,4 @@
-export type ModuleOption = { label: string; title: string; parts: string[] };
+export type ModuleOption = { label: string; title: string; parts: string[]; group?:string };
 export type ModuleLine = { section: string; itemName: string };
 export type ReturnDetail = { part: string; count: number; reason: string; detail: string };
 export function normalizeModuleText(value?: string): string;

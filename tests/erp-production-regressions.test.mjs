@@ -49,6 +49,7 @@ const authUrl = url(`export const requireSessionUser = async () => globalThis.__
 export const requireRolePermission = async (_user, _view, action) => globalThis.__erpRegression.permission(action);
 export const hasRolePermission = async () => { try { globalThis.__erpRegression.permission(); return true; } catch { return false; } };
 export const roleAllowsWorkflow = () => true;
+export const canViewManagementReports = () => false;
 export const isProductionManager = () => false;`);
 async function route(name) {
   let source = await readFile(new URL(`app/api/${name}/route.ts`, root), "utf8");
@@ -913,7 +914,7 @@ test("unquantified BOM request consumption uses BOM per-product quantity rather 
     assert.equal(database.prepare("SELECT COUNT(*) n FROM production_in_process_inspections").get().n,0);
     assert.equal(database.prepare("SELECT COUNT(*) n FROM production_waste_rows").get().n,0);
     const detail=JSON.parse(database.prepare("SELECT details_json FROM record_operation_details WHERE record_type='production'").get().details_json);
-    assert.equal(detail.counter,'FACTORY-125'); assert.equal(detail.productSize,'Large'); assert.equal(detail.productionConditions,'D050616001'); assert.equal(detail.exitDate,'1405/06/16'); assert.equal(detail.lotNumber,'TEST-OUT');
+    assert.equal(detail.counter,'FACTORY-125'); assert.equal(detail.productSize,'Large'); assert.equal(detail.productionConditions,'D050616001'); assert.equal(detail.exitDate,''); assert.equal(detail.lotNumber,'TEST-OUT');
     const saved=await (await handler.GET(new Request('http://test.invalid'))).json();
     assert.ok(saved.records.some(row => JSON.parse(row.operationDetails || '{}').productionConditions === 'D050616001'));
     assert.equal(database.prepare('SELECT SUM(quantity) n FROM assembly_consumptions').get().n,6);
@@ -1120,4 +1121,65 @@ test('product QC reports page older forms within the selected product and retain
   assert.equal((await handler.GET(new Request(`${endpoint}&cursorAt=x`))).status,400);
   allowed=false;assert.equal((await handler.GET(new Request(endpoint))).status,403);
  }finally{allowed=true;database.close();}
+});
+
+test('supervisor module edits preserve the record and append before/after with optimistic conflict protection',async()=>{
+ await setup();try{
+  const api=await route('module-records');const created=await post(api,payload());assert.equal(created.status,201);const id=database.prepare('SELECT id FROM module_records').get().id;
+  const edit={action:'update',id,expectedRevision:0,reason:'اصلاح واقعی آزمون محلی',workDate:'1405/06/20',totalCount:20,healthyCount:18,repairPendingCount:2,repairedCount:1,washingCount:0,downtimeMinutes:5,startTime:'08:00',endTime:'09:00',notes:'اصلاح آمار'};
+  const saved=await post(api,edit);assert.equal(saved.status,200,await saved.clone().text());assert.equal(database.prepare('SELECT total_count FROM module_records').get().total_count,20);
+  const revision=database.prepare('SELECT * FROM production_record_revisions').get();assert.equal(JSON.parse(revision.before_data).total_count,10);assert.equal(JSON.parse(revision.after_data).total_count,20);assert.equal(revision.created_by_user_id,user.id);
+  assert.equal((await post(api,edit)).status,409);const rows=(await(await api.GET(new Request('http://test.invalid'))).json()).records;assert.equal(rows[0].revision,1);assert.equal(JSON.parse(rows[0].editHistory).length,1);
+  assert.throws(()=>database.exec("DELETE FROM production_record_revisions"),/IMMUTABLE/);
+  allowed=false;assert.equal((await post(api,{...edit,expectedRevision:1})).status,403);
+ }finally{database.close();}
+});
+
+test('stapler module edits compensate real inputs and WIP without duplicate net consumption or negative stock',async()=>{
+ await setup();try{
+  database.exec("INSERT INTO warehouses(id,code,name) VALUES('STP-W','WH-ASSEMBLY','آزمون مونتاژ');INSERT INTO products(id,code,name,family,variant) VALUES('STP-P','STP-TEST','استپلر 60P','استپلر','60P');");
+  const stage=STAPLER_STAGES[0];for(const [i,input] of stage.inputs.entries()){database.prepare("INSERT INTO inventory_catalog(id,code,name) VALUES(?,?,?)").run('C'+i,'C'+i,input.name);database.prepare("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,current_qty) VALUES(?,'STP-W',?,?,1000)").run('I'+i,'C'+i,input.name);}
+  const api=await route('module-records');const response=await post(api,{operatorName:'Test only',productName:'استپلر 60P',moduleName:stage.name,workDate:'1405/06/20',totalCount:10,healthyCount:9,repairPendingCount:1,startTime:'08:00',endTime:'09:00'});assert.equal(response.status,201,await response.clone().text());const id=database.prepare('SELECT id FROM module_records').get().id;
+  const edit={action:'update',id,expectedRevision:0,reason:'اصلاح شمارش تولید محلی',workDate:'1405/06/20',totalCount:20,healthyCount:18,repairPendingCount:2,repairedCount:0,washingCount:0,downtimeMinutes:0,startTime:'08:00',endTime:'09:00'};
+  const saved=await post(api,edit);assert.equal(saved.status,200,await saved.clone().text());assert.equal(database.prepare("SELECT current_qty n FROM inventory_items WHERE id='I0'").get().n,700);
+  assert.equal(database.prepare("SELECT -SUM(quantity) n FROM inventory_movements WHERE item_id='I0' AND movement_type='production_consume'").get().n,300);
+  assert.equal(database.prepare("SELECT current_qty n FROM inventory_items WHERE catalog_item_id='CAT-WIP-STP-PUSHER'").get().n,18);
+  const monthly=await(await(await route('monthly-closing')).GET(new Request('http://test.invalid?month='+encodeURIComponent('شهریور 1405')))).json();
+  assert.equal(monthly.report.materials.find(row=>row.itemName===stage.inputs[0].name).quantity,300,'monthly report uses net corrected consumption');
+  const lot=database.prepare("SELECT lot_number FROM inventory_items WHERE catalog_item_id='CAT-WIP-STP-PUSHER'").get().lot_number;
+  const traceResponse=await(await route('lot-traceability')).GET(new Request('http://test.invalid?lot='+encodeURIComponent(lot)));assert.equal(traceResponse.status,200,await traceResponse.clone().text());const trace=await traceResponse.json();assert.equal(trace.trace.inputs.assemblyParts.find(row=>row.itemName===stage.inputs[0].name).quantity,300);
+  const before=database.prepare('SELECT SUM(current_qty) n FROM inventory_items').get().n;
+  const bad=await post(api,{...edit,expectedRevision:1,totalCount:1000,healthyCount:1000,repairPendingCount:0});assert.equal(bad.status,500);assert.equal(database.prepare('SELECT SUM(current_qty) n FROM inventory_items').get().n,before);assert.equal(database.prepare('SELECT COUNT(*) n FROM production_record_revisions').get().n,1);
+ }finally{database.close();}
+});
+
+test('needle robot resolves approved missing WIP identity without inventing a stock balance',async()=>{
+ await setup();try{
+  database.exec("INSERT INTO warehouses(id,code,name) VALUES('STP-W','WH-ASSEMBLY','آزمون مونتاژ');");
+  const stage=STAPLER_STAGES.find(s=>s.id==='needle-robot');for(const [i,input] of stage.inputs.filter(i=>i.kind==='consume').entries()){database.prepare('INSERT INTO inventory_catalog(id,code,name) VALUES(?,?,?)').run('C'+i,'C'+i,input.name);}
+  const response=await post(await route('module-records'),{action:'preview-inventory',productName:'استپلر 60P',moduleName:stage.name,totalCount:1,healthyCount:1,wasteRows:[]});const body=await response.json();assert.equal(response.status,200);assert.ok(body.preview.inputs.some(i=>i.name==='ربات پوشر'&&i.availableQty===0));assert.ok(!body.preview.issues.some(s=>s.includes('نگاشت کالای')));assert.equal(database.prepare("SELECT COUNT(*) n FROM inventory_catalog WHERE code='WIP-STP-PUSHER'").get().n,0);
+ }finally{database.close();}
+});
+
+test('new operation scope, independent leak defects and QC pusher scrap are validated on the API',async()=>{
+ await setup();try{
+  const api=await route('module-records');const base={operatorName:'Test only',productName:'تروکار 10',moduleName:'تست نشتی',workDate:'1405/06/20',totalCount:10,healthyCount:8,repairPendingCount:2,startTime:'08:00',endTime:'09:00',defectRows:[{reason:'نشتی کانولا',count:1},{reason:'نشتی اولتراسونیک',count:2}]};
+  const saved=await post(api,base);assert.equal(saved.status,201,await saved.clone().text());const details=JSON.parse(database.prepare('SELECT details_json FROM record_operation_details').get().details_json);assert.deepEqual(details.defectRows,base.defectRows);assert.equal((await post(api,{...base,productName:'هموکلیپس Large'})).status,400);assert.equal((await post(api,{...base,defectRows:[{reason:'نشتی کانولا',count:11}]})).status,400);
+  database.exec("INSERT INTO warehouses(id,code,name) VALUES('STP-W','WH-ASSEMBLY','آزمون مونتاژ');INSERT INTO inventory_catalog(id,code,name) VALUES('C','ES012','پوشر AZ چپ');INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,current_qty) VALUES('I','STP-W','C','پوشر AZ چپ',555);");
+  const waste=await post(api,{...base,productName:'استپلر 60P',moduleName:'QC پوشر',defectRows:[],wasteRows:[{part:'پوشر سه دندانه چپ',count:2,reason:'شکستگی',detail:''}]});assert.equal(waste.status,201,await waste.clone().text());assert.equal(database.prepare("SELECT current_qty n FROM inventory_items WHERE id='I'").get().n,553);
+  const qid=database.prepare("SELECT id FROM module_records WHERE module_name='QC پوشر'").get().id;
+  const corrected=await post(api,{action:'update',id:qid,expectedRevision:0,reason:'اصلاح ضایعات فقط در آزمون',workDate:'1405/06/20',totalCount:10,healthyCount:8,repairPendingCount:2,repairedCount:0,washingCount:0,downtimeMinutes:0,startTime:'08:00',endTime:'09:00',wasteRows:[{part:'پوشر سه دندانه چپ',count:3,reason:'شکستگی',detail:''}]});assert.equal(corrected.status,200,await corrected.clone().text());assert.equal(database.prepare("SELECT current_qty n FROM inventory_items WHERE id='I'").get().n,552);
+ }finally{database.close();}
+});
+
+test('optical output may precede its scheduled date, derives product details, and still rejects future production',async()=>{
+ await setup();try{
+  database.exec(`UPDATE products SET name='تروکار 12 اپتیک',variant='اپتیک' WHERE id='P-CLIP';INSERT INTO warehouses(id,code,name) VALUES('PACK','WH-PACK','آزمون بسته‌بندی');INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name) VALUES('OPT','WO-OPT','PLAN-OPT','PLAN-OPT','تروکار 12 اپتیک','B-CLIP',1,'1405/07/25',100,'Test','TEST','Test');`);
+  const api=await route('workflow-records');const body={formType:'production',productionOrderId:'OPT',planId:'PLAN-OPT',planCode:'PLAN-OPT',productName:'تروکار 12 اپتیک',bomRevisionId:'B-CLIP',bomRevisionNo:1,workDate:'1405/07/23',totalCount:1,acceptedCount:1,repairedCount:0,scrapCount:0,rejectedCount:0,outputWarehouseId:'PACK',outputLotNumber:'LOCAL-OPT',productSize:'FAKE',exitDate:'1405/07/23'};
+  const saved=await post(api,body);assert.equal(saved.status,201,await saved.clone().text());const detail=JSON.parse(database.prepare('SELECT details_json FROM record_operation_details').get().details_json);assert.equal(detail.productSize,'اپتیک');assert.equal(detail.exitDate,'');assert.equal(database.prepare('SELECT item_name FROM quality_releases').get().item_name,'تروکار 12 اپتیک');assert.equal(database.prepare('SELECT shift FROM workflow_records').get().shift,'');assert.equal((await post(api,{...body,workDate:'1406/01/01'})).status,400);
+ }finally{database.close();}
+});
+
+test('legacy module correction notes retain the original actor check without a missing creator column',async()=>{
+ await setup();const originalId=user.id;try{assert.equal((await post(await route('module-records'),payload())).status,201);const id=database.prepare('SELECT id FROM module_records').get().id,api=await route('form-corrections');assert.equal((await post(api,{sourceType:'module',sourceId:id,reason:'یادداشت اصلاحی آزمون محلی'})).status,201);user.id='OTHER';assert.equal((await post(api,{sourceType:'module',sourceId:id,reason:'تلاش کاربر دیگر'})).status,403);assert.equal(database.prepare('SELECT COUNT(*) n FROM form_corrections').get().n,1);}finally{user.id=originalId;database.close();}
 });

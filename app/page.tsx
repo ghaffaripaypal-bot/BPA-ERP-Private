@@ -1,4 +1,6 @@
 "use client";
+import {activityProducts,isSharedTrocar,sharedTrocarName,requestStockLabel} from './lib/production-activity.mjs';
+import {ProductionRecordEditor,ProductionEditHistory,PersonnelWorkRecords} from './sections/ProductionEdits';
 import {canBackgroundRefresh,installBackgroundRefresh} from "./lib/background-refresh.mjs";
 import {committedPurchase,mergeCommittedPurchases,purchaseSnapshotCaughtUp} from "./lib/purchase-committed-state.mjs";
 import {InjectionBatchForm} from './components/InjectionBatchForm';
@@ -110,7 +112,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.20"
+const APP_VERSION = "0.22.21"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -683,6 +685,7 @@ type MasterDefinition = {
 };
 
 type ModuleRecord = {
+  revision?:number;editHistory?:string;startTime?:string;endTime?:string;notes?:string;
   operationDetails?: string;
   helpers?: Array<{ personnelId: string; name: string; startTime: string; endTime: string; downtimeMinutes: number; actualMinutes: number }>;
   id: string;
@@ -1794,6 +1797,7 @@ type LotTrace = {
 };
 
 type WorkflowRecord = {
+  revision?:number;editHistory?:string;
   operationDetails?: string;
   id: string;
   formType: "production" | "injection" | "qc";
@@ -3919,10 +3923,10 @@ function Dashboard({user,allowedViews,onNavigate,onTask,onNotice,notices}: {
 }
 
 function OperationDetails({ value }: { value?: string }) {
-  let details: Record<string, string> = {};
+  let details: Record<string, any> = {};
   try { details = JSON.parse(value || "{}"); } catch { return null; }
   const labels: Record<string,string> = { counter: "شمارنده", productSize: "سایز / مدل", productionConditions: "شرایط تولید", exitDate: "تاریخ خروج", lotNumber: "لات نامبر", needleType: "نوع سوزن", workInstruction: "دستورالعمل کار" };
-  return <>{Object.entries(labels).filter(([key]) => typeof details?.[key] === "string" && details[key]).map(([key,label]) => <small className="table-subline" key={key}>{label}: {key === "needleType" ? details[key] === "fire" ? "فایر" : "محصول نهایی" : details[key]}</small>)}</>;
+  return <>{Object.entries(labels).filter(([key]) => typeof details?.[key] === "string" && details[key]).map(([key,label]) => <small className="table-subline" key={key}>{label}: {key === "needleType" ? details[key] === "fire" ? "فایر" : "محصول نهایی" : details[key]}</small>)}{Array.isArray(details.defectRows)&&details.defectRows.map((row:any)=><small key={row.reason} className="table-subline">{row.reason}: {formatNumber(row.count)}</small>)}</>;
 }
 
 function moduleOptionsForProduct(productName: string) {
@@ -3972,10 +3976,9 @@ export function ModuleForm({
   const returnReasonOptions = activeDefinitions("scrap_reason").map(
     (row) => row.name,
   );
-  const moduleProducts = products.filter((product) =>
-    Boolean(product.isActive),
-  );
+  const moduleProducts = activityProducts(products);
   const [productName, setProductName] = useState(moduleProducts[0]?.name || "");
+  const [leakCounts,setLeakCounts]=useState({canula:0,ultrasonic:0});
   const [module, setModule] = useState("");
   const [activityType, setActivityType] = useState<"production" | "support">("production");
   const [activityName, setActivityName] = useState("");
@@ -4011,7 +4014,7 @@ export function ModuleForm({
   const restoringContext = useRef<{ product: string; module: string } | null>(null);
   const [draftAvailable, setDraftAvailable] = useState(false);
   useEffect(() => { try { setDraftAvailable(Boolean(localStorage.getItem(`bpa-module-draft-${currentUser.id}`))); } catch {} }, [currentUser.id]);
-  const [inventoryPreview, setInventoryPreview] = useState<{ key: string; inputs: Array<{ name: string; requiredQty: number; availableQty: number; shortage: number; reusable: boolean }>; output: string; outputQty: number; destination: string; issues: string[] } | null>(null);
+  const [inventoryPreview, setInventoryPreview] = useState<{ key: string; inputs: Array<{ name: string; requiredQty: number; availableQty: number; cleanroomQty?:number; shortage: number; reusable: boolean }>; output: string; outputQty: number; destination: string; issues: string[] } | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const previewKey = JSON.stringify({ productName, moduleName: module, totalCount: total, healthyCount: healthy, wasteRows });
   const previewInventory = async () => {
@@ -4046,8 +4049,13 @@ export function ModuleForm({
         Number(b.status === "active") - Number(a.status === "active") ||
         b.revisionNo - a.revisionNo,
     )[0];
-  const productModuleLines = useMemo(() => bomLines.filter(line => line.bomRevisionId === activeRevision?.id), [bomLines, activeRevision?.id]);
-  const availableModules = useMemo(() => buildModuleContext(modulesForProduct(productName), productModuleLines), [productName, productModuleLines]);
+  const productModuleLines = useMemo(() => {
+    if(!isSharedTrocar(productName))return bomLines.filter(line=>line.bomRevisionId===activeRevision?.id);
+    const ids=new Set(products.filter(p=>sharedTrocarName(p.name)===productName).map(p=>p.id));
+    const revisionIds=new Set([...ids].map(id=>revisions.filter(r=>r.productId===id).sort((a,b)=>Number(b.status==='active')-Number(a.status==='active')||b.revisionNo-a.revisionNo)[0]?.id));
+    return bomLines.filter(line=>revisionIds.has(line.bomRevisionId));
+  }, [bomLines, activeRevision?.id,productName,products,revisions]);
+  const availableModules = useMemo(() => buildModuleContext(modulesForProduct(productName), productModuleLines).filter(row=>!isSharedTrocar(productName)||!/بسته.?بندی/.test(row.label)), [productName, productModuleLines]);
   const moduleOptions = useMemo(() => availableModules.map(row => row.label), [availableModules]);
   const previousSources = useMemo(() => previousModuleSources(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
   const previousParts = useMemo(() => moduleReturnParts(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
@@ -4135,7 +4143,7 @@ export function ModuleForm({
       { part: "", count: 0, reason: "سایر", detail: "" },
     ]);
     setPreviousModuleReturn(0);
-    setWasteRows([]);
+    setWasteRows([]);setLeakCounts({canula:0,ultrasonic:0});
   }, [productName, module]);
 
   const saveDraft = (form: HTMLFormElement) => {
@@ -4143,7 +4151,7 @@ export function ModuleForm({
     try { localStorage.setItem(
       `bpa-module-draft-${currentUser.id}`,
       JSON.stringify({
-        version: 3, operatorName, operatorPersonnelId, helpers, startTime, endTime, activityType, activityName, workInstruction,
+        version: 4, leakCounts, operatorName, operatorPersonnelId, helpers, startTime, endTime, activityType, activityName, workInstruction,
         values,
         productName,
         module,
@@ -4195,6 +4203,7 @@ export function ModuleForm({
       setStartTime(String(saved.startTime || "07:00")); setEndTime(String(saved.endTime || "17:00"));
       setActivityType(saved.activityType === "support" ? "support" : "production"); setActivityName(String(saved.activityName || ""));
       setWorkInstruction(String(saved.workInstruction || ""));
+      setLeakCounts({canula:count(saved.leakCounts?.canula),ultrasonic:count(saved.leakCounts?.ultrasonic)});
       setReturnRows(Array.isArray(saved.returnRows) ? saved.returnRows : []); setWasteRows(Array.isArray(saved.wasteRows) ? saved.wasteRows : []);
       setInventoryPreview(null);
       window.requestAnimationFrame(() => {
@@ -4258,6 +4267,7 @@ export function ModuleForm({
           performanceMaxPerHour: isSupportActivity || helpers.length ? 0 : performanceStandard?.maxPerHour || 0,
           notes: form.get("notes"),
           workInstruction,
+          defectRows: module==='تست نشتی'?[{reason:'نشتی کانولا',count:leakCounts.canula},{reason:'نشتی اولتراسونیک',count:leakCounts.ultrasonic}].filter(row=>row.count>0):[],
         }),
       }, currentUser.id);
       const data = (await response.json()) as {
@@ -4403,7 +4413,7 @@ export function ModuleForm({
                   required
                 >
                   <option value="">انتخاب محصول</option>
-                  {moduleProducts.map((product) => <option key={product.id} value={product.name}>{product.name}</option>)}
+                  {moduleProducts.map((product) => <option key={product.id} value={product.name}>{product.name}{product.shared?" · فعالیت مشترک":" · محصول مشخص"}</option>)}
                 </select>
               </label>
             )}
@@ -4448,10 +4458,7 @@ export function ModuleForm({
               نام ماژول
               <select name="moduleName" value={module} data-form-context="true" onChange={event=>void changeFormSelect(event,module,value=>{clearModuleEntry();setModule(value);})} required disabled={!productName || !moduleOptions.length}>
                 <option value="">{productName ? moduleOptions.length ? "انتخاب ماژول" : "برای این محصول هنوز ماژول تعریف نشده" : "ابتدا محصول را انتخاب کنید"}</option>
-                {moduleOptions.map((item) => {
-                  const standard = performanceStandards.find((row) => row.moduleName === item);
-                  return <option key={item} value={item}>{item}{standard ? ` · استاندارد ${standard.minPerHour} تا ${standard.maxPerHour} در ساعت` : ""}</option>;
-                })}
+                {['main','packaging'].map(group=><optgroup key={group} label={group==='packaging'?'ماژول‌های بسته‌بندی':'ماژول‌های اصلی'}>{availableModules.filter(item=>item.group===group).map(row=><option key={row.label} value={row.label}>{row.label}</option>)}</optgroup>)}
               </select>
             </label>
             {module === "ربات سوزن" && <label>نوع سوزن<select name="needleType" required defaultValue=""><option value="" disabled>انتخاب نوع سوزن</option><option value="fire">فایر</option><option value="final">محصول نهایی</option></select></label>}
@@ -4462,6 +4469,8 @@ export function ModuleForm({
           </>}
           {isSupportActivity && <div className="context-strip"><span>ثبت ساعت فعالیت</span><b>{activityName || "انتخاب نشده"}</b><span>خروجی و ضایعات تزریق</span><b>فقط در فرم تخصصی تزریق</b></div>}
 
+          {!isSupportActivity && isSharedTrocar(productName) && <p className="form-hint">این انتخاب فقط برای فعالیت مشترک است؛ موجودی و خروج سینگل/دوقلو مستقل می‌مانند. برای بسته‌بندی محصول مشخص را انتخاب کنید.</p>}
+          {!isSupportActivity && module==='تست نشتی' && <section className="panel"><h3>ایرادهای تست نشتی</h3><div className="fields two"><label>نشتی کانولا<IntegerInput value={leakCounts.canula} onValueChange={value=>setLeakCounts(c=>({...c,canula:value}))}/></label><label>نشتی اولتراسونیک<IntegerInput value={leakCounts.ultrasonic} onValueChange={value=>setLeakCounts(c=>({...c,ultrasonic:value}))}/></label></div><p className="form-hint">دو ایراد جدا ثبت می‌شوند و موجودی مستقلی نمی‌سازند.</p></section>}
           {!isSupportActivity && STAPLER_STAGES.find(stage => stage.name === module)?.qualityOnly && <p className="form-hint">این عملیات، تعداد انجام‌شده و نفرـساعت را ثبت می‌کند؛ تعداد ثبت‌شده دوباره به موجودی محصول یا ماژول اضافه نمی‌شود.</p>}
           {!isSupportActivity && <>
           <div className="form-section-head separated">
@@ -4723,7 +4732,7 @@ export function ModuleForm({
             <p className="form-hint">این بررسی موجودی را رزرو نمی‌کند؛ هنگام ثبت دوباره کنترل می‌شود.</p>
             {inventoryPreview?.key === previewKey && <>
               {inventoryPreview.issues.map((issue, index) => <p role="alert" className="form-error" key={index}>{issue}</p>)}
-              <div className="table-wrap"><table><thead><tr><th>قلم</th><th>نیاز</th><th>موجودی قابل مصرف</th><th>کسری</th></tr></thead><tbody>{inventoryPreview.inputs.map((row, index) => <tr key={index}><td>{row.name}</td><td>{row.reusable ? "صفر؛ فقط ضایعات" : formatNumber(row.requiredQty)}</td><td>{row.reusable ? "ابزار گردشی" : formatNumber(row.availableQty)}</td><td>{formatNumber(row.shortage)}</td></tr>)}</tbody></table></div>
+              <div className="table-wrap"><table><thead><tr><th>قلم</th><th>نیاز</th><th>قابل مصرف در مونتاژ</th><th>کسری</th></tr></thead><tbody>{inventoryPreview.inputs.map((row, index) => <tr key={index}><td>{row.name}</td><td>{row.reusable ? "صفر؛ فقط ضایعات" : formatNumber(row.requiredQty)}</td><td>{row.reusable ? "ابزار گردشی" : <>{formatNumber(row.availableQty)}<small className="table-subline">کلین‌روم: {formatNumber(row.cleanroomQty||0)} · نیازمند تحویل</small></>}</td><td>{formatNumber(row.shortage)}</td></tr>)}</tbody></table></div>
               <p>خروجی: {inventoryPreview.output || "تعیین نشده"} · {formatNumber(inventoryPreview.outputQty)} عدد · {inventoryPreview.destination}</p>
             </>}
           </section>}
@@ -4818,7 +4827,7 @@ export function ModuleForm({
         <div className="panel-head">
           <div>
             <h3>سوابق ثبت‌شده</h3>
-            <p>فرم اصلی قفل است؛ اصلاحیه با تاریخ، ساعت و کاربر ثبت می‌شود.</p>
+            <p>ویرایش مجاز همراه با سابقه قبل و بعد، نام کاربر و زمان تغییر ثبت می‌شود.</p>
           </div>
           <span className="badge blue">{historyLoading ? "در حال دریافت…" : historyError ? "دریافت ناموفق" : `${formatNumber(records.length)} ثبت`}</span>
         </div>
@@ -4836,16 +4845,16 @@ export function ModuleForm({
                 <th>مرجوعی ماژول قبل</th>
                 <th>ضایعات قطعات</th>
                 <th>کارکرد واقعی</th>
-                <th>اصلاحیه</th>
+                <th>ویرایش / سابقه</th>
               </tr>
             </thead>
             <tbody>
               {records.length ? (
-                records.slice(0, 10).map((record) => (
+                records.map((record) => (
                   <tr key={record.id}>
                     <td>{displayDigits(record.workDate)}</td>
                     <td>
-                      <b>{record.moduleName}</b><OperationDetails value={record.operationDetails} />
+                      <b>{record.moduleName}</b><OperationDetails value={record.operationDetails} /><ProductionEditHistory record={record}/>
                     </td>
                     <td>{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {helper.startTime} تا {helper.endTime} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td>
                     <td>{formatNumber(record.totalCount)}</td>
@@ -4861,18 +4870,7 @@ export function ModuleForm({
                     <td>{(record.wasteRows || []).length ? record.wasteRows!.map((row, index) => <small className="table-subline" key={index}>{row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</small>) : "—"}</td>
                     <td>{formatNumber(record.actualMinutes)} دقیقه</td>
                     <td>
-                      {currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser) ||
-                      record.operatorUserId === currentUser.id ? (
-                        <button
-                          type="button"
-                          className="row-edit"
-                          onClick={() => void requestModuleCorrection(record)}
-                        >
-                          ثبت اصلاحیه
-                        </button>
-                      ) : (
-                        "—"
-                      )}
+                      {userCan(currentUser,'module','edit')?<ProductionRecordEditor record={record} type="module" userId={currentUser.id} onSaved={onSaved} DatePicker={JalaliDatePicker}/>:currentUser.roleTitle.includes("مدیر تولید")||isQaOwner(currentUser)||record.operatorUserId===currentUser.id?<button type="button" className="row-edit" onClick={()=>void requestModuleCorrection(record)}>ثبت اصلاحیه</button>:"—"}
                     </td>
                   </tr>
                 ))
@@ -6456,7 +6454,7 @@ export function CleanroomRequestsView({
                             other.id !== row.id && other.inventoryItemId === item.id,
                         )}
                       >
-                        {item.catalogCode || "بدون کد"} - {item.itemName} · Lot {item.lotNumber || "—"} · موجودی {formatNumber(item.currentQty)} {item.unit}
+                        {item.catalogCode || "بدون کد"} - {requestStockLabel(item)} · Lot {item.lotNumber || "—"} · موجودی {formatNumber(item.currentQty)} {item.unit}
                       </option>
                     ))}
                   </select>
@@ -9675,7 +9673,7 @@ export function FormsView({
         ? accepted + scrap === total
         : accepted + rejected === total;
   const clearExitEntry=()=>{setTotal(0);setAccepted(0);setRepaired(0);setScrap(0);setRejected(0);setWasteRows([]);setInspectionRows([emptyProductionInspection()]);setSavedId("");setError("");setContextRevision(value=>value+1);};
-  const exitIssues=formType==="production"?productionExitReview({order:selectedOrder,bom:selectedBomRevision,total,shift:shiftCode,destination:packingWarehouse,stapler:staplerOutput,sourceLoading,sourceError,sources:outputSources,sourceId:sourceModuleId}):[];
+  const exitIssues=formType==="production"?productionExitReview({order:selectedOrder,bom:selectedBomRevision,total,shift:"derived",destination:packingWarehouse,stapler:staplerOutput,sourceLoading,sourceError,sources:outputSources,sourceId:sourceModuleId}):[];
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if(saving)return;
@@ -9710,7 +9708,7 @@ export function FormsView({
     if (
       formType === "production" &&
       (!selectedOrder?.productName ||
-        !selectedOrder.lotNumber)
+        !String(form.get("outputLotNumber")??"").trim())
     ) {
       setError("محصول و Lot باید در برنامه اجرایی مشخص شده باشند.");
       return;
@@ -9743,7 +9741,7 @@ export function FormsView({
           sourceModuleId: staplerOutput ? sourceModuleId : "",
           cleanroomRequestId: "",
           workDate: form.get("workDate"),
-          shift: shiftCode,
+          shift: formType==="production"?"":shiftCode,
           moduleName:
             formType === "injection"
               ? form.get("outputItemName")
@@ -9758,6 +9756,7 @@ export function FormsView({
           materialLot:
             selectedInjectionRequest?.materialLot || form.get("materialLot"),
           counter: form.get("counter"),
+          productionConditions:form.get("productionConditions"),
           productSize: form.get("productSize"),
           exitDate: form.get("exitDate"),
           qcStage: formType === "production" ? "" : qcStage,
@@ -10023,10 +10022,10 @@ export function FormsView({
               label={formType === "production" ? "تاریخ تولید" : "تاریخ"}
               name="workDate"
               defaultValue={
-                selectedOrder?.workDate || toJalaliString(new Date())
+                toJalaliString(new Date())
               }
             />
-            <label>
+            {formType!=="production"&&<label>
               شیفت کاری
               <select
                 data-review-target="exit-shift" name="shift"
@@ -10044,7 +10043,7 @@ export function FormsView({
                   </option>
                 ))}
               </select>
-            </label>
+            </label>}
           </div>
           {formType === "production" && (
             <>
@@ -10076,24 +10075,12 @@ export function FormsView({
                 <button type="button" className="secondary" disabled={sourceLoading} onClick={()=>setSourceRefresh(v=>v+1)}>تازه‌سازی منابع خروج</button>
               </div> : null}
               <div className="fields three" key={`output-details-${selectedOrder?.id}`}>
-                <label>سایز / مدل محصول<input name="productSize" defaultValue={selectedProduct?.variant || ""} maxLength={120} /></label>
+                <p className="form-hint">مشخصات محصول: {selectedOrder?.productName} · {selectedProduct?.variant}</p>
                 <label>شمارنده<input name="counter" maxLength={120} placeholder="شناسه تعریف‌شده در کارخانه" /></label>
-                <JalaliDatePicker label="تاریخ خروج از کلین‌روم" name="exitDate" defaultValue={toJalaliString(new Date())} />
+                <label>شرایط تولید<input name="productionConditions" maxLength={500}/></label>
+
               </div>
               <div className="fields three">
-                <label>
-                  {staplerOutput ? "محصول آماده QC نهایی" : "محصول تحویلی به بسته‌بندی"}
-                  <select
-                    name="outputItemName"
-                    value={selectedOrder?.productName || ""}
-                    disabled
-                  >
-                    <option>
-                      {selectedOrder?.productName ||
-                        "از برنامه اجرایی انتخاب کنید"}
-                    </option>
-                  </select>
-                </label>
                 <label>
                   Lot تحویل مونتاژ
                   <input
@@ -10558,7 +10545,7 @@ export function FormsView({
                 <th>ضایعات/رد</th>
                 <th>ثبت‌کننده</th>
                 <th>وضعیت</th>
-                <th>اصلاحیه</th>
+                <th>ویرایش / سابقه</th>
               </tr>
             </thead>
             <tbody>
@@ -10588,7 +10575,7 @@ export function FormsView({
                           final: "کنترل نهایی",
                         }[record.qcStage] ??
                           record.qcStage)}
-                      <OperationDetails value={record.operationDetails} />
+                      <OperationDetails value={record.operationDetails} /><ProductionEditHistory record={record}/>
                     </td>
                     <td>{formatNumber(record.totalCount)}</td>
                     <td className={record.formType === "production" ? "" : "green-text"}>
@@ -10604,18 +10591,7 @@ export function FormsView({
                       <span className="status done">قفل‌شده</span>
                     </td>
                     <td>
-                      {isManager ||
-                      record.createdByName === currentUser.displayName ? (
-                        <button
-                          type="button"
-                          className="row-edit"
-                          onClick={() => void requestCorrection(record)}
-                        >
-                          ثبت اصلاحیه
-                        </button>
-                      ) : (
-                        "—"
-                      )}
+                      {record.formType==='production'&&userCan(currentUser,'forms','edit')?<ProductionRecordEditor record={record} type="workflow" userId={currentUser.id} onSaved={onChanged} DatePicker={JalaliDatePicker}/>:isManager||record.createdByName===currentUser.displayName?<button type="button" className="row-edit" onClick={()=>void requestCorrection(record)}>ثبت اصلاحیه</button>:"—"}
                     </td>
                   </tr>
                 ))
@@ -15738,6 +15714,7 @@ export function TransfersView({
   releaseFocusToken?: number;
 }) {
   const formRef=useRef<HTMLFormElement>(null);
+  const [receiptDates,setReceiptDates]=useState<Record<string,string>>({});
   const operationBusy=useRef(false);
   const [message,setMessage]=useState("");
   const [itemId,setItemId]=useState("");
@@ -15882,6 +15859,7 @@ export function TransfersView({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         action: "receive",
+        receiptDate:receiptDates[release.id]||toJalaliString(new Date()),
         id: release.id,
         comment: "دریافت پس از بازرسی تخصصی QC",
       }),
@@ -16140,13 +16118,13 @@ export function TransfersView({
                           )}
                           {release.status === "qc_approved" &&
                             canReceiveRelease && (
-                              <button
+                              <><JalaliDatePicker label="تاریخ خروج / ورود انبار" value={receiptDates[release.id]||toJalaliString(new Date())} onChange={date=>setReceiptDates(all=>({...all,[release.id]:date}))}/><button
                                 type="button"
                                 className="row-edit"
                                 disabled={saving} onClick={() => void receiveRelease(release)}
                               >
                                 ثبت ورود انبار
-                              </button>
+                              </button></>
                             )}
                         </div>
                       </td>
@@ -24640,7 +24618,8 @@ export function PayrollView({
     [activeDefinitions],
   );
   const workspaceRef=useRef<HTMLElement>(null);
-  const [tab, setTab] = useState(leaveOnly?"leaves":initialTab);
+  const [canRecordWork,setCanRecordWork]=useState(false);
+  const [tab, setTab] = useState<PayrollTab|"shifts"|"work">(leaveOnly?"leaves":initialTab);
   useEffect(() => { setTab(leaveOnly?"leaves":initialTab); }, [initialTab,leaveOnly]);
   const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
   const [shifts, setShifts] = useState<WorkShift[]>([]);
@@ -24746,6 +24725,7 @@ export function PayrollView({
     try {
       const response = await fetch(leaveOnly?"/api/payroll?scope=leaves":"/api/payroll", { cache: "no-store" });
       const data = (await response.json()) as {
+        canRecordWork?:boolean;
         personnel?: PersonnelRecord[];
         shifts?: WorkShift[];
         payrollEntries?: PayrollEntry[];
@@ -24758,6 +24738,7 @@ export function PayrollView({
       };
       if (!response.ok)
         throw new Error(data.error || "دریافت اطلاعات حقوق انجام نشد.");
+      setCanRecordWork(Boolean(data.canRecordWork));
       setPersonnel(sortPersonnel(data.personnel || []));
       setShifts(data.shifts || []);
       setEntries(data.payrollEntries || []);
@@ -25119,7 +25100,7 @@ export function PayrollView({
     );
   };
   const tabs =
-    leaveOnly ? [{id:"leaves",label:"ثبت مرخصی"},{id:"absences",label:"ثبت غیبت"}] : initialTab === "shifts"
+    leaveOnly ? [{id:"leaves",label:"ثبت مرخصی"},{id:"absences",label:"ثبت غیبت"},...(canRecordWork?[{id:"work",label:"اضافه‌کاری و مأموریت"}]:[])] : initialTab === "shifts"
       ? [{ id: "shifts", label: "تعریف شیفت" }]
       : auditPayrollTabs.map(([id, label]) => ({ id, label }));
   const normalizeWorkbookText = (value: unknown) =>
@@ -25520,6 +25501,7 @@ export function PayrollView({
           {error ? readableError(error) : message}
         </div>
       )}
+      {tab==='work'&&canRecordWork&&<PersonnelWorkRecords DatePicker={JalaliDatePicker}/>}
       {(tab === "payroll" || tab === "reconciliation") && (
         <PayrollPeriodPicker value={periodLabel} onChange={setPeriodLabel} />
       )}

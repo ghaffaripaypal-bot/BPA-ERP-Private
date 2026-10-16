@@ -1,3 +1,5 @@
+import {isSharedTrocar,sharedTrocarName} from '../../lib/production-activity.mjs';
+import {ensureProductionRevisions,revisionFields,editModuleRecord,ProductionRevisionError} from '../../lib/production-revisions.mjs';
 import {actualDateError} from '../../lib/factory-integrity.mjs';
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
 import { helperMinutes } from "../../lib/module-labor.mjs";
@@ -59,11 +61,11 @@ function effectiveWorkMinutes(startTime: string, endTime: string, downtimeMinute
 
 const normalizeFa = (value: string) => value.trim().replace(/[يى]/g, "ی").replace(/ك/g, "ک").replace(/[\s\u200c]+/g, " ").toLowerCase();
 
-type InventoryPreview = { inputs: Array<{ name: string; requiredQty: number; availableQty: number; shortage: number; reusable: boolean }>; output: string; outputQty: number; destination: string; issues: string[] };
+type InventoryPreview = { inputs: Array<{ name: string; requiredQty: number; availableQty: number; cleanroomQty?:number; shortage: number; reusable: boolean }>; output: string; outputQty: number; destination: string; issues: string[] };
 
 async function staplerInventoryStatements(d1: D1Database, params: {
   recordId: string; moduleName: string; productName: string; totalCount: number; healthyCount: number;
-  workDate: string; userId: string; userName: string; wasteRows: Array<{part: string; count: number}>; preview?: InventoryPreview;
+  workDate: string; userId: string; userName: string; wasteRows: Array<{part: string; count: number}>; preview?: InventoryPreview; restored?: Map<string,number>; suppressOutput?: boolean;
 }) {
   if (normalizeFa(params.productName) !== normalizeFa(STAPLER_PRODUCT.name)) return [] as D1PreparedStatement[];
   const stage = STAPLER_STAGES.find((candidate) => normalizeFa(params.moduleName) === normalizeFa(candidate.name));
@@ -81,12 +83,13 @@ async function staplerInventoryStatements(d1: D1Database, params: {
     d1.prepare(`SELECT i.id, i.catalog_item_id as catalogItemId, i.item_name as itemName, i.unit,
       i.lot_number as lotNumber, i.current_qty as currentQty, i.warehouse_id as warehouseId, w.code as warehouseCode
       FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id
-      WHERE i.current_qty > 0 AND w.code = 'WH-ASSEMBLY' AND w.is_active = 1 ORDER BY i.created_at, i.id`)
+      WHERE w.code IN ('WH-ASSEMBLY','WH-CLEAN') AND w.is_active = 1 ORDER BY i.created_at, i.id`)
       .all<{ id: string; catalogItemId: string; itemName: string; unit: string; lotNumber: string; currentQty: number; warehouseId: string; warehouseCode: string }>(),
     d1.prepare("SELECT id FROM warehouses WHERE code = 'WH-ASSEMBLY' AND is_active = 1").first<{ id: string }>(),
     d1.prepare("SELECT id FROM warehouses WHERE code = 'WH-FP' AND is_active = 1").first<{ id: string }>(),
   ]);
   if (!assembly) throw new Error("انبار مونتاژ فعال پیدا نشد.");
+  for (const stock of stockResult.results) stock.currentQty=Number(stock.currentQty)+(params.restored?.get(stock.id)||0);
   const byCode = new Map(catalogResult.results.map((item) => [item.code, item]));
   const byName = new Map(catalogResult.results.map((item) => [normalizeFa(item.name), item]));
   const statements: D1PreparedStatement[] = [];
@@ -94,19 +97,26 @@ async function staplerInventoryStatements(d1: D1Database, params: {
 
   const inputs = [
     ...stage.inputs.filter(line => line.kind !== "reusable").map(line => ({ ...line, requiredQty: params.totalCount * line.quantity })),
-    ...params.wasteRows.filter(row => row.count > 0).map(row => ({name: row.part, aliases: [] as string[], kind: "raw", quantity: 0, requiredQty: row.count})),
+    ...params.wasteRows.filter(row => row.count > 0).map(row => ({name: row.part, aliases: STAPLER_STAGES.flatMap(stage=>stage.inputs).find(input=>normalizeFa(input.name)===normalizeFa(row.part))?.aliases||[] as string[], kind: "raw", quantity: 0, requiredQty: row.count})),
   ];
   for (const input of inputs) {
     const wipCode = input.kind === "wip" ? STAPLER_WIP_ITEMS.find(([, name]) => normalizeFa(name) === normalizeFa(input.name))?.[0] : "";
     const acceptedNames = [input.name, ...(input.aliases || [])].map(normalizeFa);
     const matches = catalogResult.results.filter(item => acceptedNames.includes(normalizeFa(item.name)));
     if (!wipCode && matches.length > 1) throw new Error(`نگاشت «${input.name}» چند گزینه دارد؛ نوع واقعی کالا/برچسب باید پیش از مصرف مشخص شود.`);
-    const catalog = wipCode ? byCode.get(wipCode) : matches[0];
+    let catalog = wipCode ? byCode.get(wipCode) : matches[0];
+    if (!catalog && wipCode) {
+      const approved=STAPLER_WIP_ITEMS.find(([code])=>code===wipCode)!;
+      catalog={id:`CAT-${wipCode}`,code:wipCode,name:approved[1]};
+      statements.push(d1.prepare("INSERT OR IGNORE INTO inventory_catalog(id,code,name,category,base_unit,description,created_by_user_id,created_by_name) VALUES(?,?,?,'میان‌ساخت استپلر 60P','عدد','مسیر مصوب ماژول',?,?)").bind(catalog.id,catalog.code,catalog.name,params.userId,params.userName));
+    }
     if (!catalog) throw new Error(`نگاشت کالای «${input.name}» در کاتالوگ مرکزی کامل نیست.`);
     let remaining = Math.round(input.requiredQty * 1000) / 1000;
-    const candidates = stockResult.results.filter((stock) => stock.catalogItemId === catalog.id || (!stock.catalogItemId && [input.name, ...(input.aliases || [])].map(normalizeFa).includes(normalizeFa(stock.itemName))));
+    const matchingStock=stockResult.results.filter(stock=>stock.catalogItemId===catalog.id||(!stock.catalogItemId&&acceptedNames.includes(normalizeFa(stock.itemName))));
+    const candidates = matchingStock.filter(stock=>stock.warehouseCode==='WH-ASSEMBLY');
+    const cleanroomQty=matchingStock.filter(stock=>stock.warehouseCode==='WH-CLEAN').reduce((sum,stock)=>sum+Number(stock.currentQty),0);
     const availableQty = candidates.reduce((sum, stock) => sum + Number(stock.currentQty), 0);
-    params.preview?.inputs.push({ name: input.name, requiredQty: remaining, availableQty, shortage: Math.max(0, remaining - availableQty), reusable: false });
+    params.preview?.inputs.push({ name: input.name, requiredQty: remaining, availableQty, cleanroomQty, shortage: Math.max(0, remaining - availableQty), reusable: false });
     for (const stock of candidates) {
       if (remaining <= 0) break;
       const used = Math.min(remaining, Number(stock.currentQty));
@@ -130,12 +140,12 @@ async function staplerInventoryStatements(d1: D1Database, params: {
         .bind(`ASC-${crypto.randomUUID()}`, params.recordId, used, params.userId, params.userName, stock.id));
     }
     if (remaining > 0) {
-      const message = `موجودی «${input.name}» برای ثبت ${params.totalCount} عدد کافی نیست.`;
+      const message = `موجودی قابل مصرف «${input.name}» در انبار مونتاژ ${availableQty} عدد است؛ نیاز این ثبت ${input.requiredQty} عدد؛ مانده این کالا در کلین‌روم ${cleanroomQty} عدد است. موجودی کلین‌روم یا آمار عملیات، موجودی این میان‌ساخت نیست؛ ابتدا تحویل یا تولید مرحله قبل را ثبت کنید.`;
       if (params.preview) params.preview.issues.push(message); else throw new Error(message);
     }
   }
 
-  if (stage.qualityOnly) return statements;
+  if (stage.qualityOnly || params.suppressOutput) return statements;
   const outputLot = `STP-${params.workDate.replace(/\D/g, "")}-${params.recordId.slice(-6)}`;
   // Finished module output is allocated by the production declaration. Its
   // parts have already been consumed here; declaring output consumes no parts.
@@ -192,6 +202,7 @@ async function ensureSchema() {
   if (missingAdditions.length) await d1.batch(missingAdditions.map(([, statement]) => d1.prepare(statement)));
   await d1.prepare("CREATE TABLE IF NOT EXISTS module_inventory_guards (id TEXT PRIMARY KEY NOT NULL, ok INTEGER NOT NULL CHECK(ok = 1))").run();
   await d1.prepare("CREATE TABLE IF NOT EXISTS module_request_keys (request_key TEXT PRIMARY KEY NOT NULL, payload_hash TEXT NOT NULL, user_id TEXT NOT NULL, record_id TEXT NOT NULL)").run();
+  await ensureProductionRevisions(d1);
   return d1;
 }
 
@@ -207,7 +218,7 @@ export async function GET(request: Request) {
       catch { return Response.json({ error: "نشانی صفحه سوابق معتبر نیست." }, { status: 400 }); }
     }
     const records = await d1.prepare(`SELECT
-      id, work_date as workDate, operator_user_id as operatorUserId, operator_name as operatorName, shift,
+      ${revisionFields('module_records','module')}, id, work_date as workDate, operator_user_id as operatorUserId, operator_name as operatorName, shift,
       module_name as moduleName, product_name as productName,
       activity_type as activityType, activity_name as activityName, work_order as workOrder,
       total_count as totalCount, healthy_count as healthyCount,
@@ -265,6 +276,21 @@ export async function POST(request: Request) {
         SET performance_state = ?, supervisor_review_name = ?, supervisor_review_at = CURRENT_TIMESTAMP
         WHERE id = ?`).bind(state, user.displayName, recordId).run();
       return Response.json({ ok: true });
+    }
+    if(payload.action==='update'){
+      await requireRolePermission(user,'module','edit');const d1=await ensureSchema();
+      const operation=await beginOperation(d1,request,user.id,'module:update',payload);
+      return await operation.run(async()=>{
+        const id=await editModuleRecord(d1,user,payload,async(before,after,restored,hasOutput)=>{
+          const stage=STAPLER_STAGES.find(row=>normalizeFa(row.name)===normalizeFa(before.module_name));
+          // Legacy activity-only records remain editable. Never manufacture a
+          // historical input consumption that the original document did not have.
+          if(!restored.size&&(hasOutput||!stage))return [];
+          if(restored.size&&(!stage||normalizeFa(before.product_name)!==normalizeFa(STAPLER_PRODUCT.name)))throw new ProductionRevisionError('این ثبت قدیمی مسیر مصرف متفاوت دارد؛ پیش از تغییر تعداد، نگاشت مستند مصرف آن باید تطبیق داده شود.',409);
+          return staplerInventoryStatements(d1,{recordId:before.id,moduleName:before.module_name,productName:before.product_name,totalCount:after.total_count,healthyCount:after.healthy_count,workDate:after.work_date,userId:user.id,userName:user.displayName,wasteRows:decodeModuleDetails(after.scrap_details).waste,restored,suppressOutput:hasOutput});
+        }, (statements,result)=>operation.commit(statements,result));
+        return Response.json({id});
+      },async result=>Response.json({...result,replayed:true}));
     }
     await requireRolePermission(user, "module", "record");
     if (payload.action === "preview-inventory") {
@@ -378,9 +404,10 @@ export async function POST(request: Request) {
       helperRows.push(row);
     }
     if (!isSupportActivity && (previousModuleReturnDetails.length || wasteRows.length)) {
-      const lines = await d1.prepare(`SELECT section, item_name as itemName FROM bom_lines WHERE bom_revision_id = (
-        SELECT r.id FROM bom_revisions r JOIN products p ON p.id = r.product_id WHERE p.name = ?
-        ORDER BY (r.status = 'active') DESC, r.revision_no DESC LIMIT 1)`).bind(text("productName")).all<{ section: string; itemName: string }>();
+      const names=isSharedTrocar(text('productName'))?(await d1.prepare('SELECT name FROM products WHERE is_active=1').all<{name:string}>()).results.filter(p=>sharedTrocarName(p.name)===text('productName')).map(p=>p.name):[text('productName')];
+      const lines = await d1.prepare(`SELECT section, item_name as itemName FROM bom_lines WHERE bom_revision_id IN (
+        SELECT r.id FROM bom_revisions r JOIN products p ON p.id=r.product_id WHERE p.name IN(SELECT value FROM json_each(?))
+        AND r.id=(SELECT r2.id FROM bom_revisions r2 WHERE r2.product_id=p.id ORDER BY (r2.status='active') DESC,r2.revision_no DESC LIMIT 1))`).bind(JSON.stringify(names)).all<{section:string;itemName:string}>();
       const modules = buildModuleContext(modulesForProduct(text("productName")), lines.results);
       const ownParts = modules.find(row => row.label === text("moduleName"))?.parts || [];
       const previousParts = moduleReturnParts(text("moduleName"), modules, lines.results);
@@ -388,8 +415,12 @@ export async function POST(request: Request) {
         return Response.json({ error: "قطعه ضایعات یا مرجوعی با محصول و مسیر ماژول انتخاب‌شده تطابق ندارد؛ ارتباط مراحل در BOM را بررسی کنید." }, { status: 400 });
       }
     }
+    const selectedContext=buildModuleContext(modulesForProduct(text('productName')),[]);
+    if(['تست نشتی','تیغ و روغن','رکورد سوزن','پودر زنی فک فلزی','پودر زنی پوشر و کارتریج','چاپ قطعات','تمیزکاری'].includes(text('moduleName'))&&!selectedContext.some(row=>row.label===text('moduleName')))return Response.json({error:'این ماژول برای محصول انتخاب‌شده تعریف نشده است.'},{status:400});
     const needleType = text("needleType");
     const workInstruction = text("workInstruction");
+    const defectRows=payload.defectRows??[];
+    if(!Array.isArray(defectRows)||defectRows.some((row:any)=>!['نشتی کانولا','نشتی اولتراسونیک'].includes(row.reason)||!Number.isSafeInteger(row.count)||row.count<=0||row.count>totalCount)||new Set(defectRows.map((row:any)=>row.reason)).size!==defectRows.length||(defectRows.length&&text('moduleName')!=='تست نشتی'))return Response.json({error:'ایرادهای نشتی باید مستقل، بدون تکرار و تا سقف تعداد کل باشند.'},{status:400});
     if (text("moduleName") === "ربات سوزن" && !["fire", "final"].includes(needleType)) return Response.json({error:"نوع سوزن را انتخاب کنید: فایر یا محصول نهایی."},{status:400});
     if (text("moduleName") !== "ربات سوزن" && needleType) return Response.json({error:"نوع سوزن فقط برای ربات سوزن است."},{status:400});
     const moduleInsert = d1.prepare(`INSERT INTO module_records (
@@ -430,7 +461,7 @@ export async function POST(request: Request) {
       recordId: id, moduleName: text("moduleName"), productName: text("productName"), totalCount, healthyCount,
       workDate: text("workDate") || new Date().toISOString().slice(0, 10), userId: user.id, userName: user.displayName, wasteRows,
     });
-    await operation.commit([...(requestKey ? [d1.prepare("INSERT INTO module_request_keys (request_key,payload_hash,user_id,record_id) VALUES (?,?,?,?)").bind(requestKey,payloadHash,user.id,id)] : []), moduleInsert, d1.prepare("INSERT INTO record_operation_details (record_id,record_type,details_json) VALUES (?,'module',?)").bind(id, JSON.stringify({needleType, workInstruction})), ...helperRows.map(row => d1.prepare(`INSERT INTO module_record_helpers
+    await operation.commit([...(requestKey ? [d1.prepare("INSERT INTO module_request_keys (request_key,payload_hash,user_id,record_id) VALUES (?,?,?,?)").bind(requestKey,payloadHash,user.id,id)] : []), moduleInsert, d1.prepare("INSERT INTO record_operation_details (record_id,record_type,details_json) VALUES (?,'module',?)").bind(id, JSON.stringify({needleType, workInstruction,defectRows})), ...helperRows.map(row => d1.prepare(`INSERT INTO module_record_helpers
       (id, module_record_id, personnel_id, name_snapshot, start_time, end_time, downtime_minutes, actual_minutes, created_by_user_id)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(crypto.randomUUID(), id, row.personnelId, row.name, row.startTime, row.endTime, row.downtimeMinutes, row.actualMinutes, user.id)), ...inventoryStatements, d1.prepare("DELETE FROM module_inventory_guards")], { id });
 
@@ -438,6 +469,8 @@ export async function POST(request: Request) {
     return Response.json({ record }, { status: 201 });
     }, async result => Response.json({record: await d1.prepare("SELECT * FROM module_records WHERE id = ?").bind(result.id).first(), replayed:true}));
   } catch (error) {
+    if(error instanceof ProductionRevisionError)return Response.json({error:error.message},{status:error.status});
+    if(error instanceof Error&&/PRODUCTION_REVISION_CONFLICT/.test(error.message))return Response.json({error:"سابقه یا موجودی هم‌زمان تغییر کرده است؛ فهرست را تازه کنید. ویرایش ذخیره نشد."},{status:409});
     const operationError = operationErrorResponse(error); if (operationError) return operationError;
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات را ندارید." }, { status: 403 });

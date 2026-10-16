@@ -377,6 +377,7 @@ export async function POST(request: Request) {
     for (const row of normalized) statements.push(d1.prepare(`INSERT INTO qc_inspection_results (id, inspection_id,
       template_item_id, criterion, specification, result_value, status, notes, visit_no) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(`QIR-${crypto.randomUUID().slice(0, 10)}`, inspectionId, row.item.id, row.item.criterion, row.item.specification, row.value, row.status, row.notes, row.visitNo ?? null));
+    if(sourceReleaseId)statements.unshift(d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM quality_releases WHERE id=? AND status='pending_qc' AND quantity=? AND lot_number=?) THEN 1 ELSE json('QC_SOURCE_CHANGED') END").bind(sourceReleaseId,receivedQty,lotNumber));
     if (sourceReleaseId && (overall === "fail" || finalizeRelease)) statements.push(d1.prepare(`UPDATE quality_releases SET status = ?, qc_by_user_id = ?,
       qc_by_name = ?, qc_comment = ?, qc_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending_qc'`)
       .bind(overall === "pass" ? "qc_approved" : "qc_rejected", user.id, user.displayName,
@@ -411,6 +412,7 @@ export async function POST(request: Request) {
     await d1.batch(statements);
     return Response.json(await loadData(d1), { status: 201 });
   } catch (error) {
+    if(error instanceof Error&&error.message.includes('QC_SOURCE_CHANGED'))return Response.json({error:'تعداد، لات یا وضعیت بچ هم‌زمان اصلاح شده است؛ فرم بازرسی را تازه کنید.'},{status:409});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     if (error instanceof Error && /QC_REPORT_FINALIZED|UNIQUE constraint failed: qc_product_report_inspections/.test(error.message))
       return Response.json({error:"فرم محصول نهایی شده یا همین عملیات هم‌زمان ثبت شده است؛ فهرست را تازه‌سازی کنید."},{status:409});

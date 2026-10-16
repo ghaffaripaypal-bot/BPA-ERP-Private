@@ -1,3 +1,4 @@
+import {ensureProductionRevisions,revisionFields,editProductionOutput,ProductionRevisionError} from '../../lib/production-revisions.mjs';
 import {actualDateError} from '../../lib/factory-integrity.mjs';
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
 import { isStaplerPilotProduct, staplerOutputSources, allocateStaplerOutput } from "../../lib/stapler-output.mjs";
@@ -146,7 +147,7 @@ const createProductionChildTablesSql = [
   "CREATE INDEX IF NOT EXISTS idx_production_parameter_inspection_order ON production_inspection_parameter_results(inspection_id, sort_order, created_at)",
 ];
 
-const selectFields = `SELECT id, form_type as formType, plan_id as planId,
+const selectFields = `SELECT ${revisionFields('workflow_records','workflow')}, id, form_type as formType, plan_id as planId,
   plan_code as planCode, work_order_code as workOrderCode, cleanroom_request_id as cleanroomRequestId,
   injection_material_request_id as injectionMaterialRequestId, product_name as productName,
   bom_revision_id as bomRevisionId, bom_revision_no as bomRevisionNo,
@@ -254,6 +255,7 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     await requireRolePermission(user, "forms", "view");
     const d1 = getRuntimeD1();
+    await ensureProductionRevisions(d1);
     const url = new URL(request.url);
     if (url.searchParams.get("action") === "output-warehouses") {
       const codes = [
@@ -387,11 +389,17 @@ export async function POST(request: Request) {
     const number = (key: string) => Math.max(0, Number(payload[key]) || 0);
     const integer = (key: string) => Math.trunc(number(key));
     const d1 = await ensureSchema();
-    const shiftCode = text("shift");
+    await ensureProductionRevisions(d1);
+    if(payload.action==='update'){
+      if(!roleAllowsWorkflow(user,'production'))return Response.json({error:'دسترسی اصلاح خروج محصول برای این حساب فعال نیست.'},{status:403});
+      const operation=await beginOperation(d1,request,user.id,'workflow:update',payload);
+      return await operation.run(async()=>{const id=await editProductionOutput(d1,user,payload,(statements,result)=>operation.commit(statements,result));return Response.json({id});},async result=>Response.json({...result,replayed:true}));
+    }
+    const shiftCode = text('formType')==='production'?'':text("shift");
     const shift = shiftCode
       ? await d1.prepare("SELECT id FROM work_shifts WHERE code = ? AND is_active = 1 LIMIT 1").bind(shiftCode).first()
       : null;
-    if (!shift) return Response.json({ error: "یک شیفت فعال و معتبر انتخاب کنید." }, { status: 400 });
+    if (text("formType")!=="production" && !shift) return Response.json({ error: "یک شیفت فعال و معتبر انتخاب کنید." }, { status: 400 });
 
     if (payload.action === "delete" || payload.action === "update") {
       return Response.json({ error: "فرم‌های عملیاتی پس از ثبت قابل ویرایش یا حذف نیستند. اصلاح بعدی به‌صورت یک ثبت اصلاحیِ دارای تاریخ و نام کاربر انجام می‌شود." }, { status: 403 });
@@ -563,7 +571,7 @@ export async function POST(request: Request) {
 
     if (formType === "production") {
       const outputWarehouseId = text("outputWarehouseId");
-      const outputItemName = text("outputItemName");
+      const outputItemName = text("outputItemName") || text("productName");
       if (outputItemName !== text("productName")) return Response.json({ error: "محصول خروج باید همان محصول دستور تولید باشد." }, { status: 400 });
       outputLotNumber = text("outputLotNumber");
       if (!outputWarehouseId || !outputItemName || !outputLotNumber) {
@@ -573,7 +581,8 @@ export async function POST(request: Request) {
       if (!outputWarehouse) return Response.json({ error: "انبار بسته‌بندی فعال برای تحویل خروجی تولید پیدا نشد." }, { status: 400 });
     }
 
-    const productionDetails = { counter: text("counter"), productSize: text("productSize"), productionConditions: text("productionConditions"), exitDate: text("exitDate"), lotNumber: outputLotNumber };
+    const productMaster=formType==='production'?await d1.prepare('SELECT variant FROM products WHERE name=? AND is_active=1').bind(text('productName')).first<{variant:string}>():null;
+    const productionDetails = { counter: text("counter"), productSize: productMaster?.variant||'', productionConditions: text("productionConditions"), exitDate: '', lotNumber: outputLotNumber };
     if (formType === "production" && (productionDetails.counter.length > 120 || productionDetails.productSize.length > 120 || productionDetails.productionConditions.length > 500 || (productionDetails.exitDate && !/^1[34]\d{2}\/(0[1-9]|1[0-2])\/(0[1-9]|[12]\d|3[01])$/.test(productionDetails.exitDate)))) return Response.json({error:"سایز، شرایط تولید یا تاریخ خروج معتبر نیست."},{status:400});
     const id = `WF-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
     const actualMaterialName = injectionMaterial?.itemName || text("materialName");
@@ -624,7 +633,7 @@ export async function POST(request: Request) {
       );
     }
     if ((formType === "injection" || formType === "production") && outputWarehouse) {
-      const outputItemName = text("outputItemName");
+      const outputItemName = formType==="production"?text("productName"):text("outputItemName");
       const outputQuantity = formType === "injection" ? acceptedCount : acceptedCount + repairedCount;
       if (outputQuantity > 0) {
         statements.push(d1.prepare(`INSERT INTO quality_releases (id, release_no, source_type, source_record_id, target_warehouse_id, item_name, unit, quantity, lot_number, created_by_user_id, created_by_name)
@@ -656,6 +665,8 @@ export async function POST(request: Request) {
     return Response.json({ record: created }, { status: 201 });
     }, async result => Response.json({record:await readCreatedWorkflow(d1,result.id),replayed:true},{status:201}));
   } catch (error) {
+    if(error instanceof ProductionRevisionError)return Response.json({error:error.message},{status:error.status});
+    if(error instanceof Error&&error.message.includes('PRODUCTION_REVISION_CONFLICT'))return Response.json({error:'سابقه، بچ یا موجودی هم‌زمان تغییر کرده است؛ فهرست را تازه کنید. ویرایش ذخیره نشد.'},{status:409});
     const operationError = operationErrorResponse(error); if (operationError) return operationError;
     if (error instanceof Error && /STAPLER_OUTPUT_CONFLICT|STAPLER_OUTPUT_IMMUTABLE/.test(error.message)) return Response.json({error:"مانده خروجی ماژول هم‌زمان تغییر کرده است؛ منبع را تازه‌سازی کنید. خروج یا مصرف دوباره ثبت نشد."},{status:409});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });

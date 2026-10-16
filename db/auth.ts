@@ -74,7 +74,8 @@ async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'roleTit
   if (user.roleTitle === QA_ROLE_TITLE && !isQaOwner(user))
     return granted.map(row => ({ ...row, canView: 0, canRecord: 0, canEdit: 0, canApprove: 0 }));
   const executorId=normalizedAccountName(user.displayName)==='محمدعارفنیا'?await injectionExecutorUserId(getRuntimeD1()):null;
-  const effective=injectionAccountPermissions(user,granted,executorId);
+  const routed=injectionAccountPermissions(user,granted,executorId);
+  const effective=['usr-azizi','usr-yazdan'].includes(user.id)?routed.map((row:RolePermission)=>['module','forms'].includes(row.viewId)?{...row,canView:1,canRecord:1,canEdit:1}:row):routed;
   // Every authenticated account can request a purchase. Workflow decisions remain account-bound.
   const purchase=effective.find((row:RolePermission)=>row.viewId==="purchase") || {roleTitle:user.roleTitle,viewId:"purchase",canView:0,canRecord:0,canEdit:0,canApprove:0};
   const requestPermission={...purchase,canView:1,canRecord:1,canApprove:user.id==="usr-milad-zamani"?1:0,canEdit:["usr-saghian","usr-ghavamzadeh"].includes(user.id)?0:purchase.canEdit};

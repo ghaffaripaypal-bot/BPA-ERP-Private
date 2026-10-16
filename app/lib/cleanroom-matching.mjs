@@ -3,7 +3,7 @@ const normalize = value => String(value || "").replace(/ي/g,"ی").replace(/ك/g
 export function cleanroomMatches(line, item) {
   if (normalize(line.unit) !== normalize(item.unit)) return false;
   const code=normalize(line.itemCode);
-  return normalize(line.itemName) === normalize(item.itemName) || (code.length>1 && code!=="بدون کد" && code === normalize(item.catalogCode));
+  return normalize(line.itemName) === normalize(item.itemName) || (code.length>1 && code!=="بدون کد" && code.toUpperCase() === normalize(item.catalogCode).toUpperCase());
 }
 /** @param {any} request @param {any[]} stock @param {any} draft */
 export function deliveryReview(request, stock, draft) {

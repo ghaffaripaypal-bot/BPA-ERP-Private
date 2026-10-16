@@ -1,0 +1,114 @@
+import {decodeModuleDetails,encodeModuleDetails,validateDetailRows} from './module-context.mjs';
+import {productionDateKey,actualDateError} from './factory-integrity.mjs';
+export class ProductionRevisionError extends Error {constructor(message,status=400){super(message);this.status=status;}}
+export const revisionFields = (table,type) => `(SELECT COUNT(*) FROM production_record_revisions v WHERE v.source_type='${type}' AND v.source_id=${table}.id) AS revision,
+ (SELECT json_group_array(json_object('revision',revision,'reason',reason,'before',json(before_data),'after',json(after_data),'name',created_by_name,'at',created_at)) FROM production_record_revisions v WHERE v.source_type='${type}' AND v.source_id=${table}.id) AS editHistory`;
+export async function ensureProductionRevisions(d1) {
+ await d1.prepare(`CREATE TABLE IF NOT EXISTS production_record_revisions(id TEXT PRIMARY KEY NOT NULL,source_type TEXT NOT NULL,source_id TEXT NOT NULL,revision INTEGER NOT NULL,reason TEXT NOT NULL,before_data TEXT NOT NULL,after_data TEXT NOT NULL,created_by_user_id TEXT NOT NULL,created_by_name TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(source_type,source_id,revision))`).run();
+}
+const fail=(message,status=400)=>{throw new ProductionRevisionError(message,status);};
+const integer=(input,key)=>{const n=Number(input[key]);if(!['number','string'].includes(typeof input[key])||!String(input[key]??'').trim()||!Number.isSafeInteger(n)||n<0)fail('تعدادها باید عدد صحیح نامنفی باشند.');return n;};
+const guard=(d1,condition,args=[])=>d1.prepare(`SELECT CASE WHEN ${condition} THEN 1 ELSE json('PRODUCTION_REVISION_CONFLICT') END`).bind(...args);
+export function revisionStatements(d1,user,type,before,after,input) {
+ const revision=Number(input.expectedRevision);
+ if(!Number.isSafeInteger(revision)||revision<0)fail('نسخه سابقه معتبر نیست؛ فهرست را تازه کنید.',409);
+ const reason=String(input.reason||'').trim();if(reason.length<5||reason.length>1000)fail('علت ویرایش باید بین ۵ تا ۱۰۰۰ نویسه باشد.');
+ return [guard(d1,`(SELECT COUNT(*) FROM production_record_revisions WHERE source_type=? AND source_id=?)=?`,[type,before.id,revision]),
+ d1.prepare(`INSERT INTO production_record_revisions(id,source_type,source_id,revision,reason,before_data,after_data,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),type,before.id,revision+1,reason,JSON.stringify(before),JSON.stringify(after),user.id,user.displayName),
+ d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name) VALUES(?,'production','edit_record',?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),type,before.id,reason,JSON.stringify(before),JSON.stringify(after),user.id,user.displayName)];
+}
+// Append compensating movements. Original inventory documents are never erased.
+export function stockAdjustment(d1,user,item,delta,date,reference,notes,movementType='adjustment') {
+ if(!Number.isFinite(delta)||Math.abs(delta)<0.0001)return [];
+ return [guard(d1,'EXISTS(SELECT 1 FROM inventory_items WHERE id=? AND current_qty+?>=-0.00001)',[item.id,delta]),
+ d1.prepare('UPDATE inventory_items SET current_qty=current_qty+?,last_movement_at=? WHERE id=?').bind(delta,date,item.id),
+ d1.prepare(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind('MOV-'+crypto.randomUUID(),movementType,item.warehouse_id,item.id,item.item_name,item.unit,delta,item.lot_number,date,reference,notes,user.id,user.displayName)];
+}
+export async function editModuleRecord(d1,user,input,rebuild,commit) {
+ const before=await d1.prepare('SELECT * FROM module_records WHERE id=?').bind(String(input.id||'')).first();if(!before)fail('آمار ماژول پیدا نشد.',404);
+ const after={...before};
+ for(const [field,key] of Object.entries({total_count:'totalCount',healthy_count:'healthyCount',repair_pending_count:'repairPendingCount',repaired_count:'repairedCount',washing_count:'washingCount',downtime_minutes:'downtimeMinutes'}))after[field]=integer(input,key);
+ for(const [field,key] of Object.entries({work_date:'workDate',start_time:'startTime',end_time:'endTime',notes:'notes',downtime_reason:'downtimeReason'}))after[field]=String(input[key]??before[field]).trim();
+ const error=actualDateError(after.work_date);if(error)fail(error);
+ if(before.activity_type!=='support'&&(after.total_count<=0||after.healthy_count+after.repair_pending_count!==after.total_count||after.repaired_count>after.healthy_count))fail('جمع سالم و تعمیری باید برابر کل باشد؛ اصلاح‌شده زیرمجموعه سالم است.');
+ const minutes=time=>/^([01]\d|2[0-3]):[0-5]\d$/.test(time)?Number(time.slice(0,2))*60+Number(time.slice(3)):NaN;
+ const start=minutes(after.start_time),end=minutes(after.end_time),elapsed=end>start?end-start:end<start?end+1440-start:0;
+ after.actual_minutes=elapsed-after.downtime_minutes;if(!Number.isFinite(start+end)||after.actual_minutes<=0)fail('ساعت شروع، پایان و توقف باید کارکرد مفید مثبت ایجاد کنند.');
+ const helperRows=(await d1.prepare('SELECT * FROM module_record_helpers WHERE module_record_id=?').bind(before.id).all()).results;
+ if(helperRows.length&&(after.start_time!==before.start_time||after.end_time!==before.end_time))fail('این ثبت نفر کمکی دارد؛ بازه اصلی نباید بدون تطبیق ساعت نفرات کمکی تغییر کند.');
+ const oldParts=decodeModuleDetails(before.scrap_details),waste=input.wasteRows??oldParts.waste,returns=input.returnRows??oldParts.returns;
+ if(!validateDetailRows(waste)||!validateDetailRows(returns)||waste.some(row=>!oldParts.waste.some(old=>old.part===row.part))||returns.some(row=>!oldParts.returns.some(old=>old.part===row.part)))fail('در ویرایش، قطعات ثبت‌شده را اصلاح کنید؛ قطعه ناشناخته قابل جایگزینی نیست.');
+ after.scrap_details=encodeModuleDetails(returns,waste);after.scrap_count=waste.reduce((sum,row)=>sum+row.count,0);after.returned_count=returns.reduce((sum,row)=>sum+row.count,0);
+ const changedCounts=after.total_count!==before.total_count||after.healthy_count!==before.healthy_count||JSON.stringify(waste)!==JSON.stringify(oldParts.waste);
+ after.performance_state=after.performance_max_per_hour>0?'pending_supervisor':'not_applicable';after.supervisor_review_name='';after.supervisor_review_at='';
+ if(after.notes.length>5000||after.downtime_reason.length>1000)fail('توضیحات بیش از حد مجاز است.');
+ const operationDetails=await d1.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(before.id).first();
+ const nextDetails={...JSON.parse(operationDetails?.details_json||'{}')};
+ if(input.workInstruction!==undefined){nextDetails.workInstruction=String(input.workInstruction).trim();if(nextDetails.workInstruction.length>2000)fail('دستورالعمل بیش از حد مجاز است.');}
+ if(input.defectRows!==undefined){if(before.module_name!=='تست نشتی'||!Array.isArray(input.defectRows)||input.defectRows.some(row=>!['نشتی کانولا','نشتی اولتراسونیک'].includes(row.reason)||!Number.isSafeInteger(row.count)||row.count<=0||row.count>after.total_count)||new Set(input.defectRows.map(row=>row.reason)).size!==input.defectRows.length)fail('ایرادهای نشتی مستقل و تا سقف تعداد کل ثبت شوند.');nextDetails.defectRows=input.defectRows;}
+ const statements=revisionStatements(d1,user,'module',{...before,helpers:helperRows,operationDetails:operationDetails?.details_json||'{}'},{...after,helpers:helperRows,operationDetails:JSON.stringify(nextDetails)},input);
+ statements.push(d1.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'module',?) ON CONFLICT(record_id) DO UPDATE SET details_json=excluded.details_json").bind(before.id,JSON.stringify(nextDetails)));
+ if(changedCounts){
+  const allocated=await d1.prepare('SELECT declared_quantity+legacy_quantity AS qty FROM stapler_output_sources WHERE id=?').bind(before.id).first();
+  statements.push(guard(d1,'NOT EXISTS(SELECT 1 FROM stapler_output_sources WHERE id=? AND declared_quantity+legacy_quantity>?)',[before.id,after.healthy_count]));
+  if(Number(allocated?.qty||0)>after.healthy_count)fail('تعداد سالم کمتر از خروج قبلاً اعلام‌شده است؛ ابتدا سند خروج مرتبط را اصلاح کنید.',409);
+  const movements=(await d1.prepare(`SELECT i.*,SUM(m.quantity) AS net FROM inventory_movements m JOIN inventory_items i ON i.id=m.item_id WHERE m.reference_no=? GROUP BY i.id`).bind(before.id).all()).results;
+  const restored=new Map();
+  for(const item of movements){
+   if(Number(item.net)<0){restored.set(item.id,-Number(item.net));statements.push(...stockAdjustment(d1,user,item,-Number(item.net),after.work_date,before.id,'برگشت مصرف قبلی برای اصلاح آمار ماژول','production_consume'));}
+   else if(Number(item.net)>0)statements.push(...stockAdjustment(d1,user,item,after.healthy_count-before.healthy_count,after.work_date,before.id,'اصلاح تعداد خروجی ماژول','production_output'));
+  }
+  const consumed=(await d1.prepare('SELECT * FROM assembly_consumptions WHERE workflow_record_id=?').bind(before.id).all()).results;
+  for(const row of consumed)statements.push(d1.prepare(`INSERT INTO assembly_consumptions(id,workflow_record_id,production_order_id,cleanroom_request_id,request_line_id,item_name,unit,quantity,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),before.id,row.production_order_id,row.cleanroom_request_id,row.request_line_id,row.item_name,row.unit,-row.quantity,user.id,user.displayName));
+  statements.push(...await rebuild(before,after,restored,movements.some(item=>Number(item.net)>0)));
+ }
+ after.performance_state=after.performance_max_per_hour>0?'pending_supervisor':'not_applicable';after.supervisor_review_name='';after.supervisor_review_at='';
+ const keys=['total_count','healthy_count','repair_pending_count','repaired_count','washing_count','downtime_minutes','work_date','start_time','end_time','notes','downtime_reason','actual_minutes','performance_state','supervisor_review_name','supervisor_review_at','scrap_details','scrap_count','returned_count'];
+ statements.push(d1.prepare(`UPDATE module_records SET ${keys.map(k=>k+'=?').join(',')} WHERE id=?`).bind(...keys.map(k=>after[k]),before.id));
+ await commit(statements,{id:before.id});return before.id;
+}
+export async function editProductionOutput(d1,user,input,commit) {
+ const before=await d1.prepare("SELECT * FROM workflow_records WHERE id=? AND form_type='production'").bind(String(input.id||'')).first();if(!before)fail('سند خروج محصول پیدا نشد.',404);
+ const details=await d1.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(before.id).first();
+ const release=await d1.prepare('SELECT * FROM quality_releases WHERE source_record_id=? AND source_type IN (\'production\',\'packaging_stapler\')').bind(before.id).first();if(!release)fail('بچ خروج مرتبط پیدا نشد؛ سند قدیمی باید تطبیق داده شود.',409);
+ const after={...before,total_count:integer(input,'totalCount'),accepted_count:0,repaired_count:input.repairedCount===undefined?before.repaired_count:integer(input,'repairedCount'),notes:String(input.notes??before.notes).trim(),work_date:String(input.workDate??before.work_date).trim()};
+ after.accepted_count=after.total_count-after.repaired_count;
+ if(after.total_count<=0||after.accepted_count<0)fail('تعداد خروج باید مثبت و کمتر از تعداد تعمیری نباشد.');const error=actualDateError(after.work_date);if(error)fail(error);
+ const lot=String(input.lotNumber??release.lot_number).trim();if(!lot||lot.length>120)fail('شماره لات الزامی و حداکثر ۱۲۰ نویسه است.');
+ const order=await d1.prepare('SELECT * FROM production_orders WHERE order_code=? LIMIT 1').bind(before.work_order_code).first();
+ if(order?.status==='closed'&&after.work_date!==before.work_date&&order.completed_date&&productionDateKey(after.work_date)>productionDateKey(order.completed_date))fail('تاریخ اصلاح‌شده از پایان واقعی دستور بسته‌شده دیرتر است؛ ابتدا پایان واقعی دستور باید با مجوز اصلاح شود.',409);
+ const structural=after.total_count!==before.total_count||lot!==release.lot_number;
+ const inspectionIds=(await d1.prepare('SELECT id FROM qc_inspections WHERE source_release_id=?').bind(release.id).all()).results.map(row=>row.id);
+ const oldDetails=JSON.parse(details?.details_json||'{}');
+ const nextDetails={...oldDetails,lotNumber:lot,counter:String(input.counter??oldDetails.counter??'').trim(),productionConditions:String(input.productionConditions??oldDetails.productionConditions??'').trim()};
+ const statements=revisionStatements(d1,user,'workflow',{...before,inspectionIds,invalidatedInspectionIds:structural?inspectionIds:[],outputLot:release.lot_number,release,operationDetails:details?.details_json||'{}'},{...after,outputLot:lot,operationDetails:JSON.stringify(nextDetails)},input);
+ if(order){const hasCompletion=Object.hasOwn(order,'completed_date');statements.push(guard(d1,`EXISTS(SELECT 1 FROM production_orders WHERE id=? AND status=? ${hasCompletion?'AND completed_date=?':''})`,[order.id,order.status,...(hasCompletion?[order.completed_date]:[])]));}
+ statements.push(guard(d1,'EXISTS(SELECT 1 FROM quality_releases WHERE id=? AND status=? AND quantity=? AND lot_number=?)',[release.id,release.status,release.quantity,release.lot_number]));
+ if(structural){
+  statements.push(guard(d1,'NOT EXISTS(SELECT 1 FROM packaging_batches WHERE source_workflow_record_id=?)',[before.id]));
+  const openNcr=await d1.prepare("SELECT id FROM quality_nonconformities WHERE source_release_id=? AND status NOT LIKE 'closed_%' LIMIT 1").bind(release.id).first();if(openNcr)fail('این بچ پرونده عدم انطباق باز دارد؛ ابتدا QC باید آن را تعیین تکلیف کند.',409);
+  statements.push(guard(d1,"NOT EXISTS(SELECT 1 FROM quality_nonconformities WHERE source_release_id=? AND status NOT LIKE 'closed_%')",[release.id]));
+  const packed=await d1.prepare('SELECT id FROM packaging_batches WHERE source_workflow_record_id=? LIMIT 1').bind(before.id).first();if(packed)fail('این خروج به بسته‌بندی بعدی متصل است؛ ابتدا سند بسته‌بندی مرتبط را تعیین تکلیف کنید تا Lot و موجودی پایین‌دست خراب نشود.',409);
+  const source=await d1.prepare('SELECT module_record_id,quantity FROM workflow_module_outputs WHERE workflow_record_id=?').bind(before.id).first();
+  if(source){statements.push(d1.prepare('DELETE FROM workflow_module_outputs WHERE workflow_record_id=?').bind(before.id),d1.prepare('INSERT INTO workflow_module_outputs(workflow_record_id,module_record_id,quantity) VALUES(?,?,?)').bind(before.id,source.module_record_id,after.total_count));}
+  const consumes=(await d1.prepare('SELECT request_line_id,item_name,unit,production_order_id,cleanroom_request_id,SUM(quantity) AS qty FROM assembly_consumptions WHERE workflow_record_id=? GROUP BY request_line_id').bind(before.id).all()).results;
+  for(const line of consumes){const delta=Math.round((after.total_count-before.total_count)*Number(line.qty)/before.total_count*1000)/1000;
+   const item=await d1.prepare('SELECT * FROM inventory_items WHERE id=?').bind('CRASM-'+line.request_line_id).first();if(!item&&delta)fail('ردیف مصرف قدیمی هنوز موجودی رسمی مونتاژ ندارد؛ تطبیق انبار لازم است.',409);
+   if(item)statements.push(...stockAdjustment(d1,user,item,-delta,after.work_date,before.id,'اصلاح مصرف سند خروج','production_consume'));
+   if(delta)statements.push(d1.prepare(`INSERT INTO assembly_consumptions(id,workflow_record_id,production_order_id,cleanroom_request_id,request_line_id,item_name,unit,quantity,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),before.id,line.production_order_id,line.cleanroom_request_id,line.request_line_id,line.item_name,line.unit,delta,user.id,user.displayName));
+  }
+  // A changed quantity/Lot invalidates the previous quality decision. Reverse
+  // only this batch's receipt and put the corrected batch back in the QC queue.
+  if(release.status==='received'){
+   const movements=(await d1.prepare('SELECT i.*,SUM(m.quantity) AS net FROM inventory_movements m JOIN inventory_items i ON i.id=m.item_id WHERE m.reference_no=? GROUP BY i.id').bind(release.release_no).all()).results;
+   if(!movements.length)fail('سند دریافت انبار این بچ پیدا نشد؛ اصلاح موجودی نیازمند تطبیق سند است.',409);
+   for(const item of movements)if(Number(item.net)>0)statements.push(...stockAdjustment(d1,user,item,-Number(item.net),after.work_date,release.release_no,'برگشت دریافت بچ اصلاح‌شده؛ منتظر کنترل کیفیت مجدد'));
+  }
+  statements.push(d1.prepare("UPDATE quality_releases SET quantity=?,lot_number=?,status='pending_qc',qc_by_user_id='',qc_by_name='',qc_at='',received_by_user_id='',received_by_name='',received_at='' WHERE id=?").bind(after.total_count,lot,release.id));
+  statements.push(d1.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view) SELECT ?||id,?||id,id,'خروج محصول اصلاح شد؛ کنترل مجدد لازم است',?,'qc-inspections' FROM factory_users WHERE is_active=1 AND (role_title LIKE '%کیفیت%' OR id=?)`).bind('NTF-'+crypto.randomUUID(),`output-edit:${crypto.randomUUID()}:`,release.release_no+' · '+lot,release.received_by_user_id));
+ }
+ if(String(input.counter??'').length>120||String(input.productionConditions??'').length>500||after.notes.length>5000)fail('طول شمارنده، شرایط یا توضیحات بیشتر از حد مجاز است.');
+
+ statements.push(d1.prepare('UPDATE workflow_records SET total_count=?,accepted_count=?,repaired_count=?,work_date=?,notes=?,result=? WHERE id=?').bind(after.total_count,after.accepted_count,after.repaired_count,after.work_date,after.notes,structural?'pending_qc':before.result,before.id),d1.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'production',?) ON CONFLICT(record_id) DO UPDATE SET details_json=excluded.details_json").bind(before.id,JSON.stringify(nextDetails)));
+ await commit(statements,{id:before.id});return before.id;
+}

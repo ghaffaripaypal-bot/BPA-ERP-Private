@@ -13,11 +13,11 @@ export async function buildMonthlyProductionReport(d1, planMonth) {
       (SELECT COUNT(*) FROM quality_nonconformities n WHERE n.source_release_id=q.id AND n.status NOT LIKE 'closed_%') AS openNcr
       FROM quality_releases q JOIN quality_source_dates s ON s.id=q.id WHERE ${inPeriodSql('s.work_date')}`,args),
     query(`SELECT product_name AS productName,item_name AS itemName,unit,SUM(quantity) AS quantity FROM (
-      SELECT m.product_name,v.item_name,v.unit,ABS(v.quantity) AS quantity,m.work_date FROM inventory_movements v
-      JOIN module_records m ON m.id=v.reference_no WHERE v.movement_type='production_consume' AND v.quantity<0
+      SELECT m.product_name,v.item_name,v.unit,-v.quantity AS quantity,m.work_date FROM inventory_movements v
+      JOIN module_records m ON m.id=v.reference_no WHERE v.movement_type='production_consume'
       UNION ALL SELECT s.product_name,s.item_name,s.unit,s.quantity,s.work_date FROM assembly_consumption_sources s
       WHERE s.source_type='workflow' OR NOT EXISTS(SELECT 1 FROM inventory_movements v WHERE v.reference_no=s.source_id
-        AND v.movement_type='production_consume' AND v.quantity<0 AND v.item_name=s.item_name AND v.unit=s.unit)
+        AND v.movement_type='production_consume' AND v.item_name=s.item_name AND v.unit=s.unit)
       ) WHERE ${inPeriodSql('work_date')} GROUP BY product_name,item_name,unit`,args),
     query(`SELECT b.product_name AS productName,c.item_name AS itemName,c.unit,SUM(c.quantity) AS quantity FROM packaging_consumptions c JOIN packaging_batches b ON b.id=c.packaging_batch_id WHERE ${inPeriodSql('b.packaging_date')} GROUP BY b.product_name,c.item_name,c.unit`,args),
     query(`SELECT COUNT(*) AS total FROM assembly_consumptions a WHERE NOT EXISTS(SELECT 1 FROM assembly_consumption_sources s WHERE s.id=a.id)`),

@@ -98,8 +98,9 @@ export async function POST(request: Request) {
       await d1.batch([
         d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM production_orders WHERE id=? AND status='released' AND work_date=?)
           AND (SELECT COUNT(*) FROM workflow_records WHERE form_type='production' AND work_order_code=(SELECT order_code FROM production_orders WHERE id=?))=?
+          AND NOT EXISTS(SELECT 1 FROM workflow_records WHERE form_type='production' AND work_order_code=(SELECT order_code FROM production_orders WHERE id=?) AND work_date NOT IN (SELECT value FROM json_each(?)))
           AND NOT EXISTS(SELECT 1 FROM cleanroom_material_requests WHERE production_order_id=? AND status IN ('requested','partially_delivered'))
-          THEN 1 ELSE json('ORDER_CLOSE_CONFLICT') END`).bind(id,order.workDate,id,production.results.length,id),
+          THEN 1 ELSE json('ORDER_CLOSE_CONFLICT') END`).bind(id,order.workDate,id,production.results.length,id,JSON.stringify(production.results.map(row=>row.workDate)),id),
         d1.prepare("UPDATE production_orders SET status = 'closed', completed_date = ?, completed_by_name = ?, closed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'released'")
           .bind(completedDate, user.displayName, id),
         d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)

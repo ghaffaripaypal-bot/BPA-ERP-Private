@@ -1,3 +1,4 @@
+import {productionDateKey,actualDateError} from '../../lib/factory-integrity.mjs';
 import { warehouseActionScope } from "../../../db/warehouse-access";
 import { getD1 } from "../../../db";
 import { hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
@@ -96,7 +97,7 @@ export async function POST(request: Request) {
     const current = id ? await d1.prepare(`${fields} WHERE q.id = ?`).bind(id).first<{ id: string; releaseNo: string; status: string; rawSourceType: string; sourceRecordId: string; targetWarehouseId: string; targetKeeperUserId: string; itemName: string; unit: string; quantity: number; lotNumber: string; createdByUserId: string; createdByName: string }>() : null;
     if (!current) return Response.json({ error: "بچ کنترل کیفیت پیدا نشد." }, { status: 404 });
     if (action === "approve" || action === "reject") {
-      const inspection = await d1.prepare("SELECT result FROM qc_inspections WHERE source_release_id = ? ORDER BY inspected_at DESC LIMIT 1").bind(id).first<{ result: string }>();
+      const inspection = await d1.prepare("SELECT result FROM qc_inspections i WHERE source_release_id = ? AND NOT EXISTS(SELECT 1 FROM production_record_revisions v JOIN json_each(json_extract(v.before_data,'$.invalidatedInspectionIds')) old ON old.value=i.id WHERE v.source_type='workflow' AND v.source_id=(SELECT source_record_id FROM quality_releases WHERE id=i.source_release_id)) ORDER BY inspected_at DESC LIMIT 1").bind(id).first<{ result: string }>();
       if (!inspection) return Response.json({ error: "تأیید یا رد بچ فقط با تکمیل فرم کنترل کیفیت تخصصی انجام می‌شود." }, { status: 400 });
       if ((action === "approve") !== (inspection.result === "pass")) return Response.json({ error: "عملیات با نتیجه آخرین بازرسی تخصصی QC تطابق ندارد." }, { status: 400 });
 
@@ -113,7 +114,10 @@ export async function POST(request: Request) {
       const catalogId = catalogs.results[0]?.id || "";
       const existing = await d1.prepare("SELECT id FROM inventory_items WHERE warehouse_id = ? AND item_name = ? AND lot_number = ? AND unit = ? AND COALESCE(catalog_item_id, '') = ? LIMIT 1").bind(current.targetWarehouseId, current.itemName, current.lotNumber, current.unit, catalogId || "").first<{ id: string }>();
       const itemId = existing?.id || `ITEM-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
-      const date = jalaliToday();
+      const date = String(payload.receiptDate||jalaliToday()).trim();
+      const dateError=actualDateError(date);if(dateError)return Response.json({error:dateError},{status:400});
+      const sourceDate=await d1.prepare('SELECT work_date AS workDate FROM workflow_records WHERE id=?').bind(current.sourceRecordId).first<{workDate:string}>();
+      if(sourceDate&&productionDateKey(date)<productionDateKey(sourceDate.workDate))return Response.json({error:'تاریخ دریافت انبار نمی‌تواند پیش از تاریخ واقعی تولید باشد.'},{status:400});
       const statements: D1PreparedStatement[] = [d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM quality_releases WHERE id = ? AND status = 'qc_approved')
         THEN 1 ELSE json('QUALITY_RECEIVE_CONFLICT') END`).bind(id)];
       if (!existing) statements.push(d1.prepare(`INSERT INTO inventory_items (id, warehouse_id, item_name, item_category, unit, lot_number, current_qty, min_qty, reorder_qty, last_movement_at, catalog_item_id)
@@ -137,6 +141,7 @@ export async function POST(request: Request) {
           VALUES (?, ?, 'warehouse_received', ?, ?, ?)`).bind(`NCH-${crypto.randomUUID().slice(0, 10)}`, current.sourceRecordId,
             `${current.quantity} ${current.unit} در انبار مقصد دریافت و پرونده بسته شد.`, user.id, user.displayName),
       );
+      if(['production','packaging_stapler'].includes(current.rawSourceType))statements.push(d1.prepare("UPDATE record_operation_details SET details_json=json_set(details_json,'$.exitDate',?) WHERE record_id=?").bind(date,current.sourceRecordId));
       await d1.batch(statements);
     } else return Response.json({ error: "عملیات بچ کنترل کیفیت شناخته نشد." }, { status: 400 });
     const release = await d1.prepare(`${fields} WHERE q.id = ?`).bind(id).first();

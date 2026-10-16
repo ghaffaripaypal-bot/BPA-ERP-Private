@@ -11,6 +11,8 @@ export const operationScopes = Object.freeze({
 });
 
 const operationActions = {
+  '/api/module-records':{update:{scope:'module:update',view:'module',permission:'edit'}},
+  '/api/workflow-records':{update:{scope:'workflow:update',view:'forms',permission:'edit'}},
   '/api/injection-weekly-plans': {
     'create-batch':{scope:'injection-plan:create-batch',view:'injection-plan'},
     update:{scope:'injection-plan:update',view:'injection-plan',permission:'edit'},

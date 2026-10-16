@@ -1,3 +1,4 @@
+import {canRecordPersonnelWork,workRecordData,saveWorkRecord} from '../../lib/personnel-work.mjs';
 import { getD1 } from "../../../db";
 import { hasRolePermission, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { writeAudit } from "../../../db/audit";
@@ -96,6 +97,7 @@ function payrollTotalsForPerson(payload: Record<string, unknown>, person: { agre
 
 async function ensureSchema() {
   const d1 = getD1();
+  await d1.prepare("CREATE TABLE IF NOT EXISTS personnel_work_records(id TEXT PRIMARY KEY NOT NULL,personnel_id TEXT NOT NULL,personnel_name TEXT NOT NULL,work_type TEXT NOT NULL CHECK(work_type IN ('overtime','mission')),work_date TEXT NOT NULL,start_time TEXT NOT NULL,end_time TEXT NOT NULL,minutes INTEGER NOT NULL CHECK(minutes>0),notes TEXT NOT NULL,request_key TEXT NOT NULL UNIQUE,created_by_user_id TEXT NOT NULL,created_by_name TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   await d1.batch([
     d1.prepare(`CREATE TABLE IF NOT EXISTS personnel (
       id TEXT PRIMARY KEY NOT NULL, personnel_no TEXT NOT NULL UNIQUE, full_name TEXT NOT NULL,
@@ -293,9 +295,13 @@ async function responseLeaveData(d1: D1Database) {
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
+    if(new URL(request.url).searchParams.get('scope')==='work'){
+      if(!canRecordPersonnelWork(user))return Response.json({error:'دسترسی ثبت کارکرد فعال نیست.'},{status:403});
+      return Response.json(await workRecordData(await ensureSchema()));
+    }
     if(new URL(request.url).searchParams.get("scope")==="leaves"){
       if(!await hasRolePermission(user,"leave","record")&&!await hasRolePermission(user,"payroll","record"))return Response.json({error:"دسترسی ثبت مرخصی برای این حساب فعال نیست."},{status:403});
-      return Response.json(await responseLeaveData(await ensureSchema()));
+      return Response.json({...await responseLeaveData(await ensureSchema()),canRecordWork:canRecordPersonnelWork(user)});
     }
     const d1 = await ensureSchema();
     const includePayroll = await hasRolePermission(user, "payroll", "view");
@@ -316,6 +322,11 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = text(payload, "action");
+    if(action==='save-work'){
+      if(!canRecordPersonnelWork(user))return Response.json({error:'دسترسی ثبت کارکرد فعال نیست.'},{status:403});
+      const d1=await ensureSchema();try{await saveWorkRecord(d1,user,payload);}catch(error){return Response.json({error:error instanceof Error?error.message:'ثبت کارکرد انجام نشد.'},{status:400});}
+      return Response.json(await workRecordData(d1));
+    }
     const leaveAction=["save-leave","update-leave","cancel-leave"].includes(action);
     const payrollLeaveAccess=await hasRolePermission(user,"payroll","record")||await hasRolePermission(user,"payroll","edit");
     const leaveGrant=leaveAction&&((action==="save-leave"?await hasRolePermission(user,"payroll","record"):payrollLeaveAccess)||await hasRolePermission(user,"leave","record"));

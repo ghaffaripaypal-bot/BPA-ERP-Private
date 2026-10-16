@@ -44,6 +44,11 @@ CREATE TABLE IF NOT EXISTS user_mfa(user_id TEXT PRIMARY KEY NOT NULL,method TEX
 CREATE TABLE IF NOT EXISTS mfa_challenges(id TEXT PRIMARY KEY NOT NULL,user_id TEXT NOT NULL,purpose TEXT NOT NULL CHECK(purpose IN ('enroll','login','disable')),method TEXT NOT NULL CHECK(method IN ('totp','sms')),revision INTEGER NOT NULL,credential_hash TEXT NOT NULL,secret_cipher TEXT NOT NULL DEFAULT '',mobile TEXT NOT NULL DEFAULT '',code_hash TEXT NOT NULL DEFAULT '',expires_at TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,used_at TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE INDEX IF NOT EXISTS idx_mfa_challenges_user ON mfa_challenges(user_id,created_at);
 INSERT OR IGNORE INTO host_schema_updates(id) VALUES('0070-optional-mfa');
+CREATE TABLE IF NOT EXISTS production_record_revisions(id TEXT PRIMARY KEY NOT NULL,source_type TEXT NOT NULL,source_id TEXT NOT NULL,revision INTEGER NOT NULL,reason TEXT NOT NULL,before_data TEXT NOT NULL,after_data TEXT NOT NULL,created_by_user_id TEXT NOT NULL,created_by_name TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(source_type,source_id,revision));
+CREATE TRIGGER IF NOT EXISTS production_revisions_no_update BEFORE UPDATE ON production_record_revisions BEGIN SELECT RAISE(ABORT,'IMMUTABLE_PRODUCTION_REVISION'); END;
+CREATE TRIGGER IF NOT EXISTS production_revisions_no_delete BEFORE DELETE ON production_record_revisions BEGIN SELECT RAISE(ABORT,'IMMUTABLE_PRODUCTION_REVISION'); END;
+CREATE TABLE IF NOT EXISTS personnel_work_records(id TEXT PRIMARY KEY NOT NULL,personnel_id TEXT NOT NULL,personnel_name TEXT NOT NULL,work_type TEXT NOT NULL CHECK(work_type IN ('overtime','mission')),work_date TEXT NOT NULL,start_time TEXT NOT NULL,end_time TEXT NOT NULL,minutes INTEGER NOT NULL CHECK(minutes>0),notes TEXT NOT NULL,request_key TEXT NOT NULL UNIQUE,created_by_user_id TEXT NOT NULL,created_by_name TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+INSERT OR IGNORE INTO host_schema_updates(id) VALUES('0071-production-revisions');
 UPDATE app_sessions SET expires_at=min(expires_at,datetime('now','+3 hours')) WHERE NOT EXISTS(SELECT 1 FROM host_schema_updates WHERE id='0067-sms-login-idle');
 INSERT OR IGNORE INTO host_schema_updates(id) VALUES('0067-sms-login-idle');
 COMMIT;`);
