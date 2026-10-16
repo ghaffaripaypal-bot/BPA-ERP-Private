@@ -1,0 +1,23 @@
+// Download the immutable pre-cutover archive privately; never create a public URL.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {spawn} from 'node:child_process';
+import {fileDigest,restoreEncryptedBackup} from '../deployment/node-host/cloud-backups.mjs';
+const root=fileURLToPath(new URL('../',import.meta.url)),output=path.join(root,'output/liara-migration');
+const receipt=JSON.parse(await fs.readFile(path.join(output,'production-backup-acceptance.json'),'utf8'));
+if(receipt.productionPrecutoverBackupAccepted!==true||receipt.remoteArchive!=='/app/backup-volume/production-backups/full/production/precutover-20261016.bpaenc')throw Error('Reviewed immutable production backup required');
+const script=path.join(output,'remote-production-backup-download.private.cjs');
+await fs.writeFile(script,`(async()=>{const fs=require('node:fs');let index=0;for await(const chunk of fs.createReadStream(${JSON.stringify(receipt.remoteArchive)},{highWaterMark:48*1024})){if(!process.stdout.write('BPA_BACKUP_CHUNK '+(index++)+' '+chunk.toString('base64')+'\\n'))await new Promise(resolve=>process.stdout.once('drain',resolve));}console.log('BPA_PRODUCTION_RESULT '+JSON.stringify({chunks:index}));})().catch(e=>{console.error(e.message);process.exitCode=1;});`,{mode:0o600});
+await new Promise((resolve,reject)=>{const child=spawn(process.execPath,[path.join(root,'scripts/liara-production-exec.mjs'),script],{cwd:root,stdio:'inherit',windowsHide:true});child.on('error',reject);child.on('exit',code=>code===0?resolve():reject(Error('Private production backup download failed')));});
+const text=await fs.readFile(script.replace(/\.cjs$/,'.result.txt'),'utf8'),chunks=[...text.matchAll(/BPA_BACKUP_CHUNK (\d+) ([A-Za-z0-9+/=]+)/g)];
+const completed=JSON.parse(text.match(/BPA_PRODUCTION_RESULT (\{[^\r\n]+\})/)?.[1]||'null');
+if(!completed||completed.chunks!==chunks.length||chunks.some((x,index)=>Number(x[1])!==index))throw Error('Incomplete private backup download');
+const directory=path.join(output,'production-offinstance-'+Date.now());await fs.mkdir(directory,{mode:0o700});
+const archive=path.join(directory,'production-precutover.bpaenc');await fs.writeFile(archive,Buffer.concat(chunks.map(x=>Buffer.from(x[2],'base64'))),{flag:'wx',mode:0o600});
+if(await fileDigest(archive)!==receipt.sha256)throw Error('Production backup download hash mismatch');
+const settings=JSON.parse(await fs.readFile(path.join(output,'backup-settings.private.json'),'utf8'));
+const restored=await restoreEncryptedBackup(archive,path.join(directory,'restored'),settings.encryptionKey,receipt.sha256);
+if(!restored.ok||restored.tables!==receipt.tables||restored.objects!==receipt.objects)throw Error('Production off-instance restore not accepted');
+await fs.writeFile(path.join(output,'production-offinstance-acceptance.json'),JSON.stringify({productionOffInstanceRestoreAccepted:true,sha256:receipt.sha256,tables:receipt.tables,rows:receipt.rows,objects:receipt.objects,directory:path.basename(directory),automaticOffInstanceBackup:false,at:new Date().toISOString()},null,2));
+console.log(JSON.stringify({productionOffInstanceRestoreAccepted:true,tables:receipt.tables,objects:receipt.objects}));

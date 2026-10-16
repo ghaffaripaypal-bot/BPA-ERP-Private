@@ -16,7 +16,8 @@ const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 try{
  const sql=input.toString('utf8');
  // D1 exports have no enclosing transaction; keep one atomic, fast import.
- if(/^\s*(?:BEGIN|COMMIT)\b/im.test(sql))db.exec(sql);
+ // Trigger bodies also have BEGIN lines; they are not enclosing transactions.
+ if(/^\s*(?:BEGIN(?:\s+(?:DEFERRED|IMMEDIATE|EXCLUSIVE))?(?:\s+TRANSACTION)?|COMMIT)\s*;/im.test(sql))db.exec(sql);
  else db.transaction(()=>db.exec(sql)).immediate();
  const integrity=db.pragma('integrity_check',{simple:true});if(integrity!=='ok')throw Error('Database integrity check failed');
  const fk=db.pragma('foreign_key_check');
