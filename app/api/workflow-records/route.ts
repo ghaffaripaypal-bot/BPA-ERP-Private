@@ -428,7 +428,8 @@ export async function POST(request: Request) {
       if (!order || order.planId !== text("planId") || order.productName !== text("productName") || order.bomRevisionId !== bomRevisionId || Number(order.bomRevisionNo) !== bomRevisionNo) {
         return Response.json({ error: "دستور تولید، برنامه، محصول و BOM با یکدیگر تطابق ندارند." }, { status: 400 });
       }
-      const dateError=actualDateError(text("workDate"),order.workDate);if(dateError)return Response.json({error:dateError},{status:400});
+      // work_date on the order is a schedule, not a lower bound on real work.
+      const dateError=actualDateError(text("workDate"));if(dateError)return Response.json({error:dateError},{status:400});
       actualWorkOrderCode = order.orderCode;
       productionOrderTarget = Number(order.targetCount);
     }

@@ -193,7 +193,8 @@ export async function startSession(identity: string, pin: string) {
       .bind(nextCount, nextCount, user.id).run();
     return null;
   }
-  const upgrades = [d1.prepare("UPDATE factory_users SET failed_login_count = 0, locked_until = '' WHERE id = ?").bind(user.id)];
+  const upgrades = [d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM factory_users WHERE id=? AND is_active=1 AND pin_hash=?) THEN 1 ELSE json('AUTH_CREDENTIAL_CHANGED') END").bind(user.id,user.pinHash),d1.prepare("UPDATE factory_users SET failed_login_count = 0, locked_until = '' WHERE id = ?").bind(user.id)];
+  let verifiedHash=user.pinHash;
   if (!Number(user.pinIterations) || !user.pinSalt) {
     const salt = randomSalt();
     let upgradedHash: string;
@@ -204,12 +205,15 @@ export async function startSession(identity: string, pin: string) {
     }
     upgrades.push(d1.prepare("UPDATE factory_users SET pin_hash = ?, pin_salt = ?, pin_iterations = ? WHERE id = ?")
       .bind(upgradedHash, salt, PIN_ITERATIONS, user.id));
+    verifiedHash=upgradedHash;
   }
   try {
     await d1.batch(upgrades);
   } catch (cause) {
     throw new Error("AUTH_ACCOUNT_UPDATE_FAILED", { cause });
   }
+  const factor=await d1.prepare("SELECT method FROM user_mfa WHERE user_id=? AND method<>'none'").bind(user.id).first<{method:string}>();
+  if(factor)return {secondFactorRequired:true as const,userId:user.id,credentialHash:verifiedHash};
   return createUserSession(user);
 }
 
@@ -438,11 +442,13 @@ export async function checkCurrentPassword(user:AuthUser,pin:string) {
   const current=await getRuntimeD1().prepare("SELECT pin_hash AS pinHash,pin_salt AS pinSalt,pin_iterations AS pinIterations FROM factory_users WHERE id=? AND is_active=1").bind(user.id).first<{pinHash:string;pinSalt:string;pinIterations:number}>();
   const valid=current && (current.pinIterations>0&&current.pinSalt ? current.pinHash===await strongPinHash(pin,current.pinSalt,current.pinIterations) : current.pinHash===await pinHash(pin));
   if(!valid)throw Error('PIN_CURRENT_INVALID');
+  return current.pinHash;
 }
 
 export async function smsLoginSettings(user:AuthUser) {
+  const factor=await getRuntimeD1().prepare("SELECT method FROM user_mfa WHERE user_id=? AND method<>'none'").bind(user.id).first();
   const row=await getRuntimeD1().prepare("SELECT mobile FROM sms_login_settings WHERE user_id=? AND enabled=1").bind(user.id).first<{mobile:string}>();
-  return {passwordEnabled:true,smsEnabled:!!row&&normalizedMobile(row.mobile)===normalizedMobile(user.mobile),hasMobile:!!user.mobile};
+  return {passwordEnabled:true,smsEnabled:!factor&&!!row&&normalizedMobile(row.mobile)===normalizedMobile(user.mobile),hasMobile:!!user.mobile,secondFactorEnabled:!!factor};
 }
 
 export async function createSmsLoginChallenge(user:AuthUser,purpose:'enable'|'login') {

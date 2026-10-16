@@ -165,9 +165,11 @@ async function ensureSchema() {
 
 async function countProductReferences(d1: D1Database, productName: string) {
   const candidates = ["production_plans", "production_orders", "workflow_records", "qc_inspections"];
-  const schema = await d1.prepare(`SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN (${candidates.map(() => "?").join(",")})`).bind(...candidates).all<{ name: string }>();
+  const schemaTables=[...candidates,'catalog_identity_events'];
+  const schema = await d1.prepare(`SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN (${schemaTables.map(() => "?").join(",")})`).bind(...schemaTables).all<{ name: string }>();
   const existingTables = new Set(schema.results.map((row) => row.name));
   const checks = candidates.filter((table) => existingTables.has(table)).map((table) => d1.prepare(`SELECT COUNT(*) as total FROM ${table} WHERE product_name = ?`).bind(productName));
+  if(existingTables.has('catalog_identity_events'))checks.push(d1.prepare('SELECT COUNT(*) as total FROM catalog_identity_events WHERE product_id IN (SELECT id FROM products WHERE name=?)').bind(productName));
   if (!checks.length) return 0;
   const results = await d1.batch(checks);
   return results.reduce((sum, result) => sum + Number((result.results?.[0] as { total?: number } | undefined)?.total || 0), 0);

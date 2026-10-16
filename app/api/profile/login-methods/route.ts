@@ -7,6 +7,7 @@ export async function POST(request:Request){
  try{
   const user=await getSessionUser(request);if(!user)return Response.json({error:'ابتدا وارد شوید.'},{status:401});
   const p=await request.json() as Record<string,unknown>;
+  if(p.action!=='disable'&&(await smsLoginSettings(user)).secondFactorEnabled)return Response.json({error:'تأیید دومرحله‌ای فعال است؛ ورود مستقیم پیامکی قابل فعال‌سازی نیست.'},{status:409});
   if(p.action==='request'){
    await checkCurrentPassword(user,String(p.currentPin||''));
    const challenge=await createSmsLoginChallenge(user,'enable');await sendLoginCodeSms(challenge.mobile,challenge.code);

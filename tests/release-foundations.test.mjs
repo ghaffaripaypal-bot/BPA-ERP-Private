@@ -23,7 +23,7 @@ const adapter = {
   async batch(statements) {
     if (beforeBatch && statements.some(s => /INSERT INTO audit_events|CONFLICT|INSERT INTO operation_requests|INSERT INTO workflow_module_outputs|INSERT OR IGNORE INTO operation_cancellations/.test(s.sql))) { const hook = beforeBatch; beforeBatch = null; await hook(); }
     db.exec('BEGIN');
-    try { const results = []; for (const statement of statements) results.push(statement.run()); db.exec('COMMIT'); return results; }
+    try { const results = []; for (const statement of statements) results.push(/^\s*(SELECT|PRAGMA)\b/i.test(statement.sql)?await statement.all():statement.run()); db.exec('COMMIT'); return results; }
     catch (error) { db.exec('ROLLBACK'); throw error; }
   },
 };
@@ -1538,12 +1538,14 @@ test('official invoice Excel exports complete filtered rows as numeric RTL-ready
 
 test('order closing requires linked real production and resolved supply, audits atomically and catches a competing supply request',async()=>{
  setup();stock();db.exec(`INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name)
- VALUES('CLOSE-O','CLOSE-O','','','آزمایشی','B-TEST',1,'1405/06/01',100,'آزمایشی','RELEASE-TEST','آزمایشی')`);
+ VALUES('CLOSE-O','CLOSE-O','','','آزمایشی','B-TEST',1,'1405/06/25',100,'آزمایشی','RELEASE-TEST','آزمایشی')`);
  const api=await route('production-orders'),payload={action:'close',id:'CLOSE-O',completedDate:'1405/06/20'};
  assert.equal((await post(api,{...payload,completedDate:'1499/06/20'})).status,400);
  assert.equal((await post(api,payload)).status,409);
  db.exec(`INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,product_name,work_date,created_by_user_id,created_by_name,total_count,accepted_count)
  VALUES('CLOSE-W','production','','','CLOSE-O','آزمایشی','1405/06/20','RELEASE-TEST','آزمایشی',10,10)`);
+ assert.equal((await post(api,{...payload,completedDate:'1405/06/19'})).status,400,'completion cannot precede actual production');
+ const ordered=await(await api.GET(new Request('http://localhost/api/test'))).json();assert.equal(ordered.orders[0].actualStartDate,'1405/06/20');assert.equal(ordered.orders[0].workDate,'1405/06/25');
  const insert=()=>db.exec(`INSERT INTO cleanroom_material_requests(id,request_no,cleanroom_warehouse_id,needed_date,status,production_order_id,order_code,product_name,bom_revision_id,bom_revision_no,requested_by_user_id,requested_by_name)
  VALUES('CLOSE-CR','CLOSE-CR','TEST-RAW','1405/06/20','requested','CLOSE-O','CLOSE-O','آزمایشی','B-TEST',1,'RELEASE-TEST','آزمایشی')`);
  insert();assert.equal((await post(api,payload)).status,409);db.exec("DELETE FROM cleanroom_material_requests WHERE id='CLOSE-CR'");
@@ -1564,4 +1566,30 @@ test('plan progress sums the full linked history beyond display limits without b
  assert.equal(response.status,200);const data=await response.json();assert.equal(data.planTotals[0].completed,640);assert.equal(data.planTotals[0].scrap,320);
  globalThis.__releaseTest.denied.add('ppc:view');globalThis.__releaseTest.denied.add('reports:view');globalThis.__releaseTest.denied.add('progress:view');
  assert.equal((await api.GET(new Request('http://localhost/api/production-progress?summary=plans'))).status,403);
+});
+
+test('cleanroom remaining cancellation is manager-only, replay-safe and leaves inventory and deliveries intact',async()=>{
+ setup();stock();db.exec(`UPDATE warehouses SET code='WH-CLEAN',warehouse_type='cleanroom' WHERE id='TEST-RAW';
+ INSERT INTO cleanroom_material_requests(id,request_no,production_order_id,order_code,product_name,bom_revision_id,bom_revision_no,cleanroom_warehouse_id,status,needed_date,requested_by_user_id,requested_by_name)
+ VALUES('R','CR-TEST','','','آزمایشی','',0,'TEST-RAW','partially_delivered','1405/06/01','RELEASE-TEST','آزمایشی');
+ INSERT INTO cleanroom_material_request_lines(id,request_id,bom_line_id,item_name,unit,requested_qty,delivered_qty) VALUES('L','R','','آزمایشی','عدد',10,4);`);
+ const api=await route('cleanroom-material-requests'),key=crypto.randomUUID(),payload={action:'cancel',requestId:'R',reason:'مانده درخواست لازم نیست؛ آزمون',confirmation:'CR-TEST',expectedStatus:'partially_delivered',expectedLines:[{id:'L',deliveredQty:4}]};
+ globalThis.__releaseTest.manager=false;assert.equal((await post(api,payload,key)).status,403);
+ globalThis.__releaseTest.manager=true;globalThis.__releaseTest.denied.add('cleanroom-requests:approve');assert.equal((await post(api,payload,key)).status,403);globalThis.__releaseTest.denied.clear();
+ const response=await post(api,payload,key);assert.equal(response.status,200,await response.clone().text());
+ const replay=await post(api,payload,key);assert.equal(replay.status,200);assert.equal(replay.headers.get('Idempotency-Status'),'replayed');
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM cleanroom_material_request_history').get().n,1);
+ assert.equal(db.prepare('SELECT delivered_qty FROM cleanroom_material_request_lines').get().delivered_qty,4);
+ assert.equal(db.prepare('SELECT current_qty FROM inventory_items').get().current_qty,100);assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+});
+
+test('catalog identity API enforces managerial permissions, same origin, revision and referenced product preservation',async()=>{
+ setup();stock();db.exec(`INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('C','ec010','نام اصلی','عدد');INSERT INTO products(id,code,name,family,variant) VALUES('P','TEST-P','محصول','محلی','محلی');`);
+ const api=await route('catalog-identities'),payload={catalogItemId:'C',productId:'P',category:'محصول نهایی',reason:'طبق مرجع محلی برای آزمون',sourceReference:'مرجع محلی',expectedRevision:0,expectedCategory:''};
+ const send=origin=>api.POST(new Request('http://localhost/api/catalog-identities',{method:'POST',headers:{'Content-Type':'application/json',origin},body:JSON.stringify(payload)}));
+ globalThis.__releaseTest.manager=false;assert.equal((await api.GET(new Request('http://localhost/api/catalog-identities'))).status,403);assert.equal((await send('http://localhost')).status,403);
+ globalThis.__releaseTest.manager=true;globalThis.__releaseTest.denied.add('warehouse:edit');assert.equal((await send('http://localhost')).status,403);globalThis.__releaseTest.denied.clear();
+ assert.equal((await send('http://evil.example')).status,403);assert.equal((await send('http://localhost')).status,201);assert.equal((await send('http://localhost')).status,409);
+ const history=await(await api.GET(new Request('http://localhost/api/catalog-identities?catalogItemId=C'))).json();assert.equal(history.history[0].productCode,'TEST-P');
+ const deleted=await post(await route('catalog'),{action:'delete-product',productId:'P'});assert.equal(deleted.status,409,await deleted.clone().text());assert.ok(db.prepare("SELECT id FROM products WHERE id='P'").get());
 });

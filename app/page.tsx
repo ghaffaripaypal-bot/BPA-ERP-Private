@@ -6,6 +6,8 @@ import {injectionOperationFetch,deadlineFetch} from './lib/injection-plan-client
 import {loadInitialSession} from './lib/session-startup.mjs';
 import {FinanceAmounts} from "./components/FinanceAmounts";
 import {DetailDrawer} from "./components/DetailDrawer";
+import {MonthlyRecordValue} from './components/MonthlyRecordValue';
+import {CatalogIdentityPanel} from './sections/CatalogIdentityPanel';
 import {CollectionTable} from "./components/CollectionTable";
 import {LazyDetails} from "./components/LazyDetails";
 import {readableError,statusText,traceText,installPersianValidation,tableSearchText} from "./lib/ui-feedback.mjs";
@@ -56,6 +58,7 @@ import { isQaOwner, QA_ROLE_TITLE } from "./lib/qa-role.mjs";
 import {planCalendarIssue,productionDateKey,OPEN_PURCHASE_STATES,OPEN_CLEANROOM_STATES} from './lib/factory-integrity.mjs';
 import {usePlanProgress} from './components/usePlanProgress';
 import {LoginMethods,SmsLogin} from './components/LoginMethods';
+import {SecondFactorPrompt,SecondFactorSettings} from './components/SecondFactor';
 import {watchIdleSession} from './lib/idle-session.mjs';
 import {BomCalculationWarning} from './components/BomCalculationWarning';
 import {safeBomAmount} from './lib/bom-amount.mjs';
@@ -107,7 +110,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.19"
+const APP_VERSION = "0.22.20"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -1460,6 +1463,7 @@ type Nonconformity = {
 };
 type NcrPerson = { id: string; displayName: string; roleTitle: string };
 type MonthlyReportRow = {
+  recordCounts?:{plans:number;production:number;injection:number;packaging:number;packagingScrap:number;finalReceived:number;materialEntries:number};
   productName: string;
   target: number;
   production: number;
@@ -1473,6 +1477,8 @@ type MonthlyReportRow = {
   achievement: number;
 };
 type MonthlyReport = {
+  evidenceVersion?:number;
+  recordCounts?:{production:number;injection:number;packaging:number;finalReceived:number};
   planMonth: string;
   rows: MonthlyReportRow[];
   materials: Array<{
@@ -1613,6 +1619,8 @@ type ProductionPlanRecord = {
 };
 
 type ProductionOrder = {
+  actualStartDate?:string;
+  actualLastDate?:string;
   id: string;
   orderCode: string;
   planId: string;
@@ -1654,6 +1662,7 @@ type CleanroomMaterialRequest = {
   requestNo: string;
   productionOrderId: string;
   orderCode: string;
+  productionOrderStatus?: string;
   productName: string;
   bomRevisionId: string;
   bomRevisionNo: number;
@@ -3476,10 +3485,12 @@ export function Login({
   onLogin, onSmsLogin, sessionExpired=false,
 }: {
   onSmsLogin?: (user: FactoryUser) => void; sessionExpired?: boolean;
-  onLogin: (identity: string, pin: string) => Promise<string | null>;
+  onLogin: (identity: string, pin: string) => Promise<string | null | {secondFactorRequired:true;method:string;message?:string}>;
 }) {
   const [identity, setIdentity] = useState("");
   const [pin, setPin] = useState("");
+  const [loginMethod,setLoginMethod]=useState<'password'|'sms'>('password');
+  const [secondFactor,setSecondFactor]=useState<{method:string;message?:string}|null>(null);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
@@ -3498,7 +3509,8 @@ export function Login({
     setSubmitting(true);
     setError("");
     const loginError = await onLogin(identity, pin);
-    if (loginError) setError(loginError);
+    if (typeof loginError==='string') setError(loginError);
+    else if(loginError?.secondFactorRequired){setSecondFactor(loginError);setPin('');}
     setSubmitting(false);
   };
   const requestRecovery = async (event: FormEvent) => {
@@ -3589,7 +3601,8 @@ export function Login({
             اعمال می‌شود.
           </p>
           {sessionExpired&&<p className="notice" role="status">به‌دلیل سه ساعت بی‌فعالیتی از حساب خارج شدید؛ دوباره وارد شوید.</p>}
-          <form onSubmit={submit}>
+          {!secondFactor&&onSmsLogin&&<div className="login-method-tabs" role="group" aria-label="روش ورود"><button type="button" aria-pressed={loginMethod==='password'} disabled={submitting} onClick={()=>{setLoginMethod('password');setError('');}}>ورود با رمز</button><button type="button" aria-pressed={loginMethod==='sms'} disabled={submitting} onClick={()=>{setLoginMethod('sms');setError('');setPin('');}}>ورود پیامکی</button></div>}
+          {!secondFactor&&<form onSubmit={event=>{if(loginMethod==='password')void submit(event);else event.preventDefault();}}>
             <label>
               نام کاربری یا ایمیل
               <input
@@ -3600,7 +3613,7 @@ export function Login({
                 required
               />
             </label>
-            <label>
+            {loginMethod==='password'&&<label>
               رمز ورود
               <input
                 type="password"
@@ -3613,9 +3626,9 @@ export function Login({
                 maxLength={12}
                 required
               />
-            </label>
+            </label>}
             {error && <div className="form-error">{readableError(error)}</div>}
-            <button
+            {loginMethod==='password'&&<button
               className="primary login-button"
               type="submit"
               disabled={!identity.trim() || pin.length < 6 || submitting}
@@ -3627,9 +3640,10 @@ export function Login({
                   ورود به سامانه <span>←</span>
                 </>
               )}
-            </button>
-          </form>
-          {onSmsLogin&&<SmsLogin identity={identity} onAuthenticated={onSmsLogin}/>}
+            </button>}
+          </form>}
+          {!secondFactor&&loginMethod==='sms'&&onSmsLogin&&<SmsLogin identity={identity} onAuthenticated={onSmsLogin}/>}
+          {secondFactor&&onSmsLogin&&<SecondFactorPrompt method={secondFactor.method} message={secondFactor.message} onAuthenticated={onSmsLogin} onBack={()=>{setSecondFactor(null);setPin('');setError('');}}/>}
           <button
             type="button"
             className="wide-link"
@@ -5772,10 +5786,11 @@ function ProductionOrdersView({
               </select>
             </label>
             <JalaliDatePicker
-              label="تاریخ اجرا"
+              label="تاریخ برنامه‌ریزی‌شدهٔ اجرا"
               name="workDate"
               defaultValue={toJalaliString(new Date())}
             />
+            <p className="form-hint">این تاریخ برنامه است؛ تولید زودتر مجاز است و تاریخ واقعی در آمار تولید ثبت می‌شود.</p>
           </div>
           <div className="fields two">
             <label htmlFor="production-order-target-count">
@@ -5854,7 +5869,7 @@ function ProductionOrdersView({
             <thead>
               <tr>
                 <th>کد ابلاغ</th>
-                <th>تاریخ اجرا</th>
+                <th>برنامه / تولید واقعی</th>
                 <th>محصول</th>
                 <th>ریز BOM</th>
                 <th>تعداد</th>
@@ -5880,7 +5895,7 @@ function ProductionOrdersView({
                           {order.planCode}
                         </small>
                       </td>
-                      <td>{displayDigits(order.workDate)}</td>
+                      <td>برنامه: {displayDigits(order.workDate)}<small className="table-subline">{order.actualStartDate?`شروع واقعی: ${displayDigits(order.actualStartDate)} · آخرین تولید: ${displayDigits(order.actualLastDate||order.actualStartDate)}`:'آمار تولید ثبت نشده'}</small></td>
                       <td>{order.productName}</td>
                       <td>
                         <details>
@@ -6171,6 +6186,8 @@ export function CleanroomRequestsView({
   const [deliveryDraft, setDeliveryDraft] = useState<
     Record<string, { inventoryItemId: string; quantity: string }>
   >({});
+  const [closedOrderReasons,setClosedOrderReasons]=useState<Record<string,string>>({});
+  const [cancelDrafts,setCancelDrafts]=useState<Record<string,{reason:string;confirmation:string}>>({});
   const [requestSearch, setRequestSearch] = useState("");
   const [requestStatus, setRequestStatus] = useState("open");
   const [focusedOnlyId, setFocusedOnlyId] = useState("");
@@ -6251,6 +6268,18 @@ export function CleanroomRequestsView({
   const canDeliver = userCan(currentUser,"cleanroom-requests","approve") && (
     currentUser.roleTitle.includes("انبار کلین‌روم") ||
     currentUser.roleTitle.includes("سرپرست انبارها") || isQaOwner(currentUser));
+  const canCancel=userCan(currentUser,'cleanroom-requests','approve')&&(isQaOwner(currentUser)||/مدیر تولید|مدیر کل|ادمین سیستم/.test(currentUser.roleTitle));
+  const cancelRemainder=async(request:CleanroomMaterialRequest)=>{
+    if(operationBusy.current)return;
+    operationBusy.current=true;setSaving(true);setError('');setMessage('');
+    try{
+      const response=await operationFetch('/api/cleanroom-material-requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'cancel',requestId:request.id,reason:cancelDrafts[request.id]?.reason||'',confirmation:cancelDrafts[request.id]?.confirmation||'',expectedStatus:request.status,expectedLines:request.lines.map(line=>({id:line.id,deliveredQty:line.deliveredQty}))})},currentUser.id);
+      const result=await response.json();if(!response.ok)throw Error(result.error||'لغو مانده انجام نشد.');
+      setDeliveryDraft(all=>clearDeliveredDraft(all,request.lines) as typeof all);markFormSaved(deliveryForms.current[request.id]);
+      setMessage('فقط مانده درخواست لغو شد؛ تحویل‌های قبلی و موجودی تغییر نکردند.');
+      const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
+    }catch(e){setError(e instanceof Error?e.message:'لغو مانده انجام نشد.');}finally{operationBusy.current=false;setSaving(false);}
+  };
 
   const createRequest = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -6315,6 +6344,7 @@ export function CleanroomRequestsView({
           deliveryDate: toJalaliString(new Date()),
           fulfillments,
           comment: "تحویل دستی قطعات به مونتاژ",
+          closedOrderReason:closedOrderReasons[request.id]||'',
         }),
       }, currentUser.id);
       const data = (await response.json()) as { error?: string };
@@ -6379,6 +6409,10 @@ export function CleanroomRequestsView({
           if(request){setDeliveryDraft(all=>clearDeliveredDraft(all,request.lines) as typeof all);markFormSaved(deliveryForms.current[request.id]);}
           setMessage("تحویل قبلی ثبت شده است؛ دوباره ثبت نکنید.");
         }const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
+      }} />
+      <OperationRecovery endpoint="/api/cleanroom-material-requests" userId={currentUser.id} action="cancel" canCancel={canCancel} title="نتیجه لغو ماندهٔ قبلی کلین‌روم" onResolved={async(result)=>{
+        setError("");if(result.status==="committed")setMessage("لغو مانده قبلاً ثبت شده است؛ دوباره ثبت نکنید.");
+        const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
       }} />
       {canCreate && (
         <form ref={requestFormRef} className="panel production-plan-form" onSubmit={createRequest}>
@@ -6505,6 +6539,7 @@ export function CleanroomRequestsView({
               </span>
             </summary>
             <button type="button" className="secondary no-print" onClick={() => setPrintRequest(request)}>پیش‌نمایش چاپ درخواست</button>
+            {['closed','cancelled'].includes(request.productionOrderStatus||'')&&['requested','partially_delivered'].includes(request.status)&&<p className="notice" role="status">دستور مرتبط {request.orderCode} بسته یا لغو شده، اما این درخواست باز است. واقعیت تحویل باید بررسی شود؛ بدون تحویل واقعی آن را تحویل‌شده نکنید. مدیر مجاز می‌تواند فقط مانده را با ثبت علت لغو کند.</p>}
             <form ref={node=>{deliveryForms.current[request.id]=node;}} onSubmit={event=>{event.preventDefault();void deliver(request);}} aria-label={`تحویل ${request.requestNo}`}>
             <div className="responsive-table" data-review-target="delivery-start">
               <table>
@@ -6620,12 +6655,13 @@ export function CleanroomRequestsView({
             </div>
             {canDeliver && ["requested", "partially_delivered"].includes(request.status) && (
               <>
+              {['closed','cancelled'].includes(request.productionOrderStatus||'')&&<label>علت ثبت تحویل واقعی برای دستور بسته<textarea required minLength={5} value={closedOrderReasons[request.id]||''} onChange={event=>setClosedOrderReasons(all=>({...all,[request.id]:event.currentTarget.value}))}/></label>}
               <FormReview issues={deliveryReview(request,cleanroomItems,deliveryDraft)} formRef={{current:deliveryForms.current[request.id]||null}} busy={saving}/>
               <div className="form-actions">
                 <button
                   type="submit"
                   className="primary"
-                  disabled={saving || !validDelivery(request, cleanroomItems, deliveryDraft)}
+                  disabled={saving || !validDelivery(request, cleanroomItems, deliveryDraft)||['closed','cancelled'].includes(request.productionOrderStatus||'')&&(closedOrderReasons[request.id]||'').trim().length<5}
                 >
                   {saving ? "در حال ثبت…" : "ثبت تحویل به مونتاژ"}
                 </button>
@@ -6633,6 +6669,7 @@ export function CleanroomRequestsView({
               </>
             )}
             </form>
+            {canCancel&&['requested','partially_delivered'].includes(request.status)&&<details className="panel no-print"><summary>لغو فقط مانده درخواست</summary><p>تحویل‌های ثبت‌شده، مصرف و موجودی تغییر نمی‌کنند. شماره درخواست را برای تأیید وارد کنید: <bdi dir="ltr">{request.requestNo}</bdi></p><label>علت لغو مانده<textarea maxLength={1000} value={cancelDrafts[request.id]?.reason||''} onChange={event=>{const value=event.currentTarget.value;setCancelDrafts(all=>({...all,[request.id]:{confirmation:all[request.id]?.confirmation||'',reason:value}}));}}/></label><label>شماره درخواست برای تأیید<input dir="ltr" value={cancelDrafts[request.id]?.confirmation||''} onChange={event=>{const value=event.currentTarget.value;setCancelDrafts(all=>({...all,[request.id]:{reason:all[request.id]?.reason||'',confirmation:value}}));}}/></label><button type="button" className="danger" disabled={saving||(cancelDrafts[request.id]?.reason||'').trim().length<5||cancelDrafts[request.id]?.confirmation!==request.requestNo} onClick={()=>void requestFormContextChange(deliveryForms.current[request.id],()=>void cancelRemainder(request),false)}>لغو مانده با ثبت سابقه</button></details>}
           </details>
         ))}
       </div>
@@ -6678,6 +6715,8 @@ export function CleanroomRequestsView({
                         ? "ثبت درخواست"
                         : entry.action === "delivered"
                           ? "تحویل کامل"
+                          : entry.action === "cancel_remaining"
+                            ? "لغو مانده"
                           : "تحویل ناقص"}
                     </td>
                     <td>{entry.detail}</td>
@@ -12684,6 +12723,8 @@ export function WarehouseView({
         </article>
       )}
       {activeSection === "catalog" && (permissions.canManage || permissions.canCreate) && (
+        <>
+        {(currentUser.id==='usr-milad-zamani'||/مدیر تولید|مدیر کل|ادمین سیستم|سرپرست انبارها/.test(currentUser.roleTitle))&&<CatalogIdentityPanel onClassified={(id,category)=>onChanged({catalogItems:catalogItems.map(item=>item.id===id?{...item,category}:item),items:items.map(item=>item.catalogItemId===id?{...item,itemCategory:category}:item)})}/>}
         <article className="panel warehouse-catalog-panel">
           <div className="panel-head">
             <div>
@@ -12824,6 +12865,7 @@ export function WarehouseView({
             {displayedCatalogItems.length < filteredCatalogItems.length && <button type="button" className="secondary" onClick={() => setCatalogVisibleCount(count => count + warehousePageSize)}>نمایش {formatNumber(warehousePageSize)} کالای دیگر</button>}
           </div>}
         </article>
+        </>
       )}
       {["in", "out", "return"].includes(activeSection) && permissions.canMove && (
         <form
@@ -18293,6 +18335,7 @@ function ProfileView({
       </article>
       <AppearanceSettings />
       <LoginMethods />
+      <SecondFactorSettings />
       <div className="profile-layout">
         <form className="panel profile-form" onSubmit={saveProfile}>
           <div className="panel-head">
@@ -22171,13 +22214,19 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
     XLSX.utils.book_append_sheet(
       workbook,
       XLSX.utils.json_to_sheet(
-        report.rows.map((row) => ({
+        report.rows.map((row,index) => ({
+          ردیف: index+1,
           محصول: row.productName,
           برنامه: row.target,
           تولید: row.production,
+          وضعیت_ثبت_تولید:row.recordCounts?(row.recordCounts.production?'ثبت‌شده':'ثبت نشده'):'پوشش ثبت در گزارش قدیمی مشخص نیست',
           تزریق_سالم: row.injectionAccepted,
+          وضعیت_ثبت_تزریق:row.recordCounts?(row.recordCounts.injection?'ثبت‌شده':'ثبت نشده'):'نامشخص در گزارش قدیمی',
           بسته_بندی: row.packed,
+          وضعیت_ثبت_بسته_بندی:row.recordCounts?(row.recordCounts.packaging?'ثبت‌شده':'ثبت نشده'):'نامشخص در گزارش قدیمی',
           محصول_نهایی: row.finalReceived,
+          وضعیت_ثبت_دریافت_نهایی:row.recordCounts?(row.recordCounts.finalReceived?'ثبت‌شده':'ثبت نشده'):'نامشخص در گزارش قدیمی',
+          ردیفهای_مصرف_ثبت_شده:row.recordCounts?.materialEntries??'نامشخص در گزارش قدیمی',
           ضایعات: row.productionScrap + row.injectionScrap + row.packagingScrap,
           مانده: row.remaining,
           تحقق: `${row.achievement}%`,
@@ -22281,15 +22330,15 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
               <small>{formatNumber(report.rows.length)} محصول</small>
             </article>
             <article className="panel">
-              <span>تولید قابل قبول</span>
-              <strong>{formatNumber(report.totals.production || 0)}</strong>
+              <span>خروج ثبت‌شدهٔ تولید</span>
+              <strong><MonthlyRecordValue value={report.totals.production} records={report.recordCounts?.production}/></strong>
               <small>
-                بسته‌بندی: {formatNumber(report.totals.packed || 0)}
+                بسته‌بندی: <MonthlyRecordValue value={report.totals.packed} records={report.recordCounts?.packaging}/>
               </small>
             </article>
             <article className="panel">
               <span>محصول نهایی</span>
-              <strong>{formatNumber(report.totals.finalReceived || 0)}</strong>
+              <strong><MonthlyRecordValue value={report.totals.finalReceived} records={report.recordCounts?.finalReceived}/></strong>
               <small>دریافت‌شده در انبار</small>
             </article>
             <article className="panel">
@@ -22298,7 +22347,8 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
               <small>تزریق، مونتاژ و بسته‌بندی</small>
             </article>
           </div>
-          <p className="form-hint">تولید و مصرف بر اساس تاریخ سند همین ماه محاسبه می‌شود؛ خروج اعلام‌شده به معنی تأیید QC نیست. ضایعات قطعات ماژول با ضایعات محصول جمع نمی‌شود.</p>
+          <p className="form-hint">تولید و مصرف بر اساس تاریخ سند همین ماه محاسبه می‌شود؛ خروج اعلام‌شده به معنی تأیید QC نیست. «ثبت نشده» یعنی سندی برای آن مرحله نداریم، نه اینکه مقدار واقعی صفر است. ضایعات قطعات ماژول با ضایعات محصول جمع نمی‌شود.</p>
+          {report.evidenceVersion!==1&&<p className="notice">پوشش ثبت مراحل در این تصویر تاریخی ذخیره نشده است؛ اعداد قبلی حفظ شده‌اند و با اطلاعات امروز جایگزین نشده‌اند.</p>}
           <div className="monthly-blockers">
             {[["درخواست تزریق باز",report.blockers.openInjection],["مصرف با منبع نامشخص",report.blockers.unresolvedSources],["خروجی ماژول اعلام‌نشده",report.blockers.pendingOutput]].map(([label,count])=><article className={`panel ${count ? "blocked" : "clear"}`} key={String(label)}><b>{formatNumber(Number(count || 0))}</b><span>{label}</span></article>)}
             <article
@@ -22344,42 +22394,46 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
               <table>
                 <thead>
                   <tr>
+                    <th>ردیف</th>
                     <th>محصول</th>
                     <th>برنامه</th>
-                    <th>تولید</th>
+                    <th>تولید ثبت‌شده</th>
                     <th>تزریق سالم / ضایعات</th>
                     <th>بسته‌بندی / ضایعات</th>
                     <th>محصول نهایی</th>
+                    <th>ثبت مصرف</th>
                     <th>مانده</th>
                     <th>تحقق</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {report.rows.map((row) => (
+                  {report.rows.map((row,index) => (
                     <tr key={row.productName}>
+                      <td>{formatNumber(index+1)}</td>
                       <td>
                         <b>{row.productName}</b>
                       </td>
                       <td>{formatNumber(row.target)}</td>
                       <td>
-                        {formatNumber(row.production)}
+                        <MonthlyRecordValue value={row.production} records={row.recordCounts?.production}/>
                         <small className="table-subline">
-                          ضایعات {formatNumber(row.productionScrap)}
+                          ضایعات <MonthlyRecordValue value={row.productionScrap} records={row.recordCounts?.production}/>
                         </small>
                       </td>
                       <td>
-                        {formatNumber(row.injectionAccepted)} /{" "}
+                        <MonthlyRecordValue value={row.injectionAccepted} records={row.recordCounts?.injection}/> /{" "}
                         <span className="red-text">
-                          {formatNumber(row.injectionScrap)}
+                          <MonthlyRecordValue value={row.injectionScrap} records={row.recordCounts?.injection}/>
                         </span>
                       </td>
                       <td>
-                        {formatNumber(row.packed)} /{" "}
+                        <MonthlyRecordValue value={row.packed} records={row.recordCounts?.packaging}/> /{" "}
                         <span className="red-text">
-                          {formatNumber(row.packagingScrap)}
+                          <MonthlyRecordValue value={row.packagingScrap} records={row.recordCounts?.packagingScrap}/>
                         </span>
                       </td>
-                      <td>{formatNumber(row.finalReceived)}</td>
+                      <td><MonthlyRecordValue value={row.finalReceived} records={row.recordCounts?.finalReceived}/></td>
+                      <td>{row.recordCounts?(row.recordCounts.materialEntries?`${formatNumber(row.recordCounts.materialEntries)} ردیف مصرف`:'مصرف ثبت نشده'):'نامشخص در گزارش قدیمی'}</td>
                       <td className={row.remaining ? "red-text" : "green-text"}>
                         {formatNumber(row.remaining)}
                       </td>
@@ -28115,7 +28169,9 @@ export default function Home() {
             const data = (await response.json()) as {
               user?: FactoryUser;
               error?: string;
+              secondFactorRequired?:true;method?:string;message?:string;
             };
+            if(response.ok&&data.secondFactorRequired)return {secondFactorRequired:true,method:data.method||'totp',message:data.message};
             if (!response.ok || !data.user)
               return data.error || "ورود انجام نشد.";
             try{localStorage.setItem('bpa:last-activity:'+data.user.id,String(Date.now()));}catch{}

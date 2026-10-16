@@ -261,3 +261,12 @@ tbody td { border-bottom-color: #e6edf1; }
 @media(max-width:760px){.injection-batch-line{padding:12px}.injection-batch-form .form-actions>.primary{width:100%}}
 
 .bom-calculation-warning{background:#fff8e6;border-color:#e9c26c;color:#79510a}.bom-calculation-warning details{margin-top:8px}.bom-calculation-warning summary{cursor:pointer;padding:8px 0}.bom-calculation-warning li{margin:6px 0;line-height:1.9}[data-bpa-theme="dark"] .bom-calculation-warning{background:#382d18;color:#f8df9c;border-color:#8b6a29}
+
+.login-method-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:5px;border:1px solid var(--line,#dce5e7);border-radius:12px;margin:20px 0;background:var(--surface-soft,#f0f5f6)}
+.login-method-tabs button{min-height:44px;border:0;border-radius:8px;background:transparent;color:inherit;font-weight:600;cursor:pointer}
+.login-method-tabs button[aria-pressed="true"]{background:var(--primary,#167386);color:#fff;box-shadow:0 2px 8px #123b4b20}
+.login-method-tabs button:hover{box-shadow:inset 0 0 0 2px var(--primary,#167386)}
+.login-method-tabs button:focus-visible{outline:3px solid var(--primary,#167386);outline-offset:2px}
+.sms-login-panel{padding:4px 0}.sms-login-panel>.secondary{width:100%;min-height:46px}.second-factor-prompt{padding:8px 0}.second-factor-prompt .row-actions{display:flex;flex-wrap:wrap;gap:8px}.second-factor-prompt input{letter-spacing:.18em;text-align:center}
+.mfa-settings fieldset{border:0;min-width:0;padding:0;margin:0}.mfa-enrollment{padding:16px;border:1px solid var(--line,#dce5e7);border-radius:12px;margin:16px 0;min-width:0}.mfa-enrollment img{display:block;max-width:100%;height:auto;margin:16px auto;background:white;border-radius:8px}.mfa-enrollment input{font-family:monospace;max-width:100%;font-size:14px}.mfa-recovery-codes{margin:16px 0;padding:16px;background:var(--surface-soft,#f0f5f6);border:1px solid var(--line,#dce5e7);border-radius:12px}.mfa-recovery-codes ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.mfa-recovery-codes code{font-size:14px;overflow-wrap:anywhere}
+@media(max-width:600px){.mfa-recovery-codes ul{grid-template-columns:1fr}.mfa-settings .form-actions button{width:100%}}

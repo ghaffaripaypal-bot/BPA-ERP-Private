@@ -36,11 +36,16 @@ export async function buildMonthlyProductionReport(d1, planMonth) {
     const releases=quality.filter(r=>r.productName===productName);
     const target=sum(plans.filter(r=>r.productName===productName),'targetCount');
     const production=sum(productionRecords,'acceptedCount')+sum(productionRecords,'repairedCount');
+    const modulePackaging=releases.filter(r=>['module_stapler_packaging','packaging_stapler'].includes(r.sourceType));
+    const finalReceipts=releases.filter(r=>['packaging','module_stapler_packaging','packaging_stapler'].includes(r.sourceType)&&r.status==='received');
+    const recordCounts={plans:plans.filter(r=>r.productName===productName).length,production:productionRecords.length,injection:injections.length,
+      packaging:batches.length+modulePackaging.length,packagingScrap:batches.length,finalReceived:finalReceipts.length,
+      materialEntries:assembly.filter(r=>r.productName===productName).length+packMaterials.filter(r=>r.productName===productName).length+injections.filter(r=>Number(r.materialKg)>0).length};
     return {productName,target,production,productionScrap:sum(productionRecords,'scrapCount'),modulePartScrap:sum(modules.filter(r=>r.productName===productName),'scrapCount'),
       injectionAccepted:sum(injections,'acceptedCount'),injectionScrap:sum(injections,'scrapCount'),
       packed:sum(batches,'packedQty')+sum(releases.filter(r=>r.sourceType==='module_stapler_packaging'||r.sourceType==='packaging_stapler'),'quantity'),
       packagingScrap:sum(batches,'scrapQty'),finalReceived:sum(releases.filter(r=>['packaging','module_stapler_packaging','packaging_stapler'].includes(r.sourceType)&&r.status==='received'),'quantity'),
-      remaining:Math.max(0,target-production),achievement:target?Math.round(production/target*1000)/10:0};
+      remaining:Math.max(0,target-production),achievement:target?Math.round(production/target*1000)/10:0,recordCounts};
   });
   const materials=[...assembly.map(r=>({...r,quantity:Number(r.quantity),source:'مونتاژ'})),...packMaterials.map(r=>({...r,quantity:Number(r.quantity),source:'بسته‌بندی'}))];
   for(const r of workflows.filter(r=>r.formType==='injection'&&Number(r.materialKg)>0)){
@@ -48,7 +53,9 @@ export async function buildMonthlyProductionReport(d1, planMonth) {
     if(found)found.quantity+=Number(r.materialKg);else materials.push({productName:r.productName,itemName:r.materialName||'ماده ثبت‌نشده',unit:'kg',quantity:Number(r.materialKg),source:'تزریق'});
   }
   const blockers={pendingQc:quality.filter(r=>['pending_qc','qc_approved'].includes(r.status)).length,openNcr:sum(quality,'openNcr'),openCleanroom:Number(openCleanroom[0]?.total||0),openInjection:Number(openInjection[0]?.total||0),unresolvedSources:Number(unresolved[0]?.total||0),pendingOutput:Number(pendingOutput[0]?.total||0)};
-  return {planMonth,period,planStates:plans.map(p=>({id:p.id,status:p.status})),rows,materials,
+  return {planMonth,period,evidenceVersion:1,recordCounts:{production:workflows.filter(r=>r.formType==='production').length,injection:workflows.filter(r=>r.formType==='injection').length,
+    packaging:packaging.length+quality.filter(r=>['module_stapler_packaging','packaging_stapler'].includes(r.sourceType)).length,
+    finalReceived:quality.filter(r=>['packaging','module_stapler_packaging','packaging_stapler'].includes(r.sourceType)&&r.status==='received').length},planStates:plans.map(p=>({id:p.id,status:p.status})),rows,materials,
     totals:{target:sum(rows,'target'),production:sum(rows,'production'),packed:sum(rows,'packed'),finalReceived:sum(rows,'finalReceived'),scrap:sum(rows,'productionScrap')+sum(rows,'injectionScrap')+sum(rows,'packagingScrap'),modulePartScrap:sum(rows,'modulePartScrap')},
     blockers,warnings:{lowStock:Number(lowStock[0]?.total||0),openPurchases:Number(openPurchases[0]?.total||0)},readyToClose:rows.length>0&&!Object.values(blockers).some(Boolean)};
 }

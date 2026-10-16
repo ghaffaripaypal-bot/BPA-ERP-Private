@@ -1,6 +1,7 @@
 import { getD1 } from "../../../db";
 import { requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { traceEvidenceGaps } from "../../lib/definition-readiness.mjs";
+import {readCatalogIdentities,resolveTraceIdentity} from '../../lib/catalog-identity.mjs';
 
 type TraceEvent = { id: string; stage: string; title: string; date: string; detail: string; user: string; quantity: number; unit: string; lot: string; rank: number };
 
@@ -71,8 +72,8 @@ export async function GET(request: Request) {
         driver_name as driverName, vehicle_plate as vehiclePlate, created_by_name as createdByName,
         created_at as createdAt FROM sterile_dispatches WHERE lot_number IN (${marks}) ORDER BY created_at`)
         .bind(JSON.stringify(lots)).all<Record<string, unknown>>(),
-      d1.prepare(`SELECT i.current_qty as currentQty FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id
-        WHERE w.code IN ('WH-FIN', 'WH-FP') AND i.lot_number IN (${marks})`).bind(JSON.stringify(lots)).all<{ currentQty: number }>(),
+      d1.prepare(`SELECT i.current_qty as currentQty,i.catalog_item_id as catalogItemId FROM inventory_items i JOIN warehouses w ON w.id = i.warehouse_id
+        WHERE w.code IN ('WH-FIN', 'WH-FP') AND i.lot_number IN (${marks})`).bind(JSON.stringify(lots)).all<{ currentQty: number;catalogItemId:string }>(),
       d1.prepare(`SELECT id, inspection_no as inspectionNo, template_name as templateName, stage, product_name as productName,
         lot_number as lotNumber, received_qty as receivedQty, sample_size as sampleSize, accepted_qty as acceptedQty,
         rejected_qty as rejectedQty, result, inspected_by_name as inspectedByName, inspected_at as inspectedAt
@@ -192,12 +193,13 @@ export async function GET(request: Request) {
     for (const row of directlyRelated.results) events.push({ id: `pack-${row.id}`, stage: "بسته‌بندی", title: `${row.batchNo} · ${row.productName}`, date: String(row.packagingDate), detail: `BOM ${row.bomRevisionNo} · Lot ${row.sourceLot} ← ورودی | خروجی → ${row.finalLot} · ضایعات ${row.scrapQty}`, user: String(row.createdByName), quantity: Number(row.packedQty), unit: "عدد", lot: String(row.finalLot), rank: 60 });
     for (const row of dispatches.results) events.push({ id: `dispatch-${row.id}`, stage: "خروج از کارخانه", title: `${row.dispatchNo} · ${row.itemName}`, date: `${row.dispatchDate}${row.dispatchTime ? ` ${row.dispatchTime}` : ""}`, detail: `${row.destinationName} · تحویل ${row.recipientName}${row.waybillNo ? ` · بارنامه ${row.waybillNo}` : ""}${row.driverName ? ` · راننده ${row.driverName}` : ""}${row.vehiclePlate ? ` · پلاک ${row.vehiclePlate}` : ""}`, user: String(row.createdByName), quantity: Number(row.quantity), unit: String(row.unit), lot: String(row.lotNumber), rank: 90 });
     events.sort((a, b) => a.rank - b.rank || a.date.localeCompare(b.date));
-    const productName = String(directlyRelated.results[0]?.productName || modules.results[0]?.productName || releases.results.find((row) => !String(row.itemName).includes("ضایعات"))?.itemName || orders.results[0]?.productName || plans.results[0]?.productName || "نامشخص");
+    const identity=resolveTraceIdentity([...directlyRelated.results,...modules.results,...orders.results,...plans.results,...allWorkflows.filter(row=>row.formType==='production')].map(row=>row.productName),finishedItems.results.map(row=>row.catalogItemId),await readCatalogIdentities(d1));
+    const productName=identity.productName;
     return Response.json({ recentLots: recent.results, trace: {
-      requestedLot, relatedLots: lots, productName, events,
-      evidenceGaps: traceEvidenceGaps({ productName, hasProduction: modules.results.length + allWorkflows.length > 0,
+      requestedLot, relatedLots: lots, productName, events,identitySource:identity.source,
+      evidenceGaps: [...identity.issues,...traceEvidenceGaps({ productName, hasProduction: modules.results.length + allWorkflows.length > 0,
         hasMovements: movements.results.length > 0,
-        hasConsumption: assemblyConsumptions.results.length + moduleConsumptions.results.length + packagingConsumptions.results.length > 0 }),
+        hasConsumption: assemblyConsumptions.results.length + moduleConsumptions.results.length + packagingConsumptions.results.length > 0 })],
       inputs: {
         injectionMaterials: allWorkflows.filter((row) => row.materialLot).map((row) => ({ itemName: row.materialName, lotNumber: row.materialLot })),
         assemblyParts: [...assemblyConsumptions.results, ...moduleConsumptions.results],

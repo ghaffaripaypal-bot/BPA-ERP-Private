@@ -1,4 +1,4 @@
-import {actualDateError} from '../../lib/factory-integrity.mjs';
+import {productionDateKey,orderCompletionDateError} from '../../lib/factory-integrity.mjs';
 import { getD1 } from "../../../db";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { isProductionPlanner, requireRolePermission, requireSessionUser } from "../../../db/auth";
@@ -64,7 +64,10 @@ export async function GET(request: Request) {
           WHERE is_active = 1 AND (role_title LIKE '%سرپرست تولید%' OR role_title LIKE '%کمک%سرپرست تولید%')
           ORDER BY display_name`).all()
       : { results: [] };
-    return Response.json({ orders: orders.results, executors: executors.results });
+    const codes=orders.results.map(row=>String((row as Record<string,unknown>).orderCode));
+    const actuals=codes.length?await d1.prepare("SELECT work_order_code as orderCode,work_date as workDate FROM workflow_records WHERE form_type='production' AND work_order_code IN (SELECT value FROM json_each(?))").bind(JSON.stringify(codes)).all<{orderCode:string;workDate:string}>():{results:[]};
+    const decorated=orders.results.map(raw=>{const row=raw as Record<string,unknown>;const dates=actuals.results.filter(actual=>actual.orderCode===row.orderCode).map(actual=>productionDateKey(actual.workDate)).filter(Boolean).sort();return {...row,actualStartDate:dates[0]||'',actualLastDate:dates.at(-1)||''};});
+    return Response.json({ orders: decorated, executors: executors.results });
   } catch (error) {
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت دستورهای تولید انجام نشد." }, { status });
@@ -83,19 +86,20 @@ export async function POST(request: Request) {
       const id = String(payload.id ?? "").trim();
       const completedDate = String(payload.completedDate ?? "").trim();
       if (!id || !completedDate) return Response.json({ error: "تاریخ انجام واقعی الزامی است." }, { status: 400 });
+      const initialDateError=orderCompletionDateError(completedDate,[]);if(initialDateError)return Response.json({error:initialDateError},{status:400});
       const order = await d1.prepare("SELECT responsible_name as responsibleName,work_date as workDate FROM production_orders WHERE id = ? AND status = 'released'").bind(id).first<{ responsibleName: string;workDate:string }>();
       if (!order) return Response.json({ error: "ابلاغ باز پیدا نشد." }, { status: 404 });
       if (!isProductionPlanner(user) && order.responsibleName !== user.displayName) return Response.json({ error: "فقط مجری همان ابلاغ می‌تواند انجام آن را ثبت کند." }, { status: 403 });
-      const dateError=actualDateError(completedDate,order.workDate);if(dateError)return Response.json({error:dateError},{status:400});
-      const production=await d1.prepare("SELECT COUNT(*) AS total FROM workflow_records WHERE form_type='production' AND work_order_code=(SELECT order_code FROM production_orders WHERE id=?)").bind(id).first<{total:number}>();
-      if(!production?.total)return Response.json({error:"برای این دستور، آمار تولید روزانهٔ متصل ثبت نشده است؛ بسته‌شدن دستور به معنی تولید هدف نیست."},{status:409});
+      const production=await d1.prepare("SELECT work_date as workDate FROM workflow_records WHERE form_type='production' AND work_order_code=(SELECT order_code FROM production_orders WHERE id=?)").bind(id).all<{workDate:string}>();
+      if(!production.results.length)return Response.json({error:"برای این دستور، آمار تولید روزانهٔ متصل ثبت نشده است؛ بسته‌شدن دستور به معنی تولید هدف نیست."},{status:409});
+      const dateError=orderCompletionDateError(completedDate,production.results.map(row=>row.workDate));if(dateError)return Response.json({error:dateError},{status:400});
       const outstanding=await d1.prepare("SELECT request_no AS requestNo FROM cleanroom_material_requests WHERE production_order_id=? AND status IN ('requested','partially_delivered') LIMIT 8").bind(id).all<{requestNo:string}>();
       if(outstanding.results.length)return Response.json({error:"درخواست تأمین مرتبط هنوز باز است؛ ابتدا تحویل یا لغو آن را ثبت کنید.",requests:outstanding.results},{status:409});
       await d1.batch([
         d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM production_orders WHERE id=? AND status='released' AND work_date=?)
-          AND EXISTS(SELECT 1 FROM workflow_records WHERE form_type='production' AND work_order_code=(SELECT order_code FROM production_orders WHERE id=?))
+          AND (SELECT COUNT(*) FROM workflow_records WHERE form_type='production' AND work_order_code=(SELECT order_code FROM production_orders WHERE id=?))=?
           AND NOT EXISTS(SELECT 1 FROM cleanroom_material_requests WHERE production_order_id=? AND status IN ('requested','partially_delivered'))
-          THEN 1 ELSE json('ORDER_CLOSE_CONFLICT') END`).bind(id,order.workDate,id,id),
+          THEN 1 ELSE json('ORDER_CLOSE_CONFLICT') END`).bind(id,order.workDate,id,production.results.length,id),
         d1.prepare("UPDATE production_orders SET status = 'closed', completed_date = ?, completed_by_name = ?, closed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'released'")
           .bind(completedDate, user.displayName, id),
         d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)

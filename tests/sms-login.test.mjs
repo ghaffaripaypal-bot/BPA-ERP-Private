@@ -8,6 +8,8 @@ import ts from 'typescript';
 import {roleAllowsView} from '../app/lib/role-policy.mjs';
 import * as qa from '../app/lib/qa-role.mjs';
 import * as injection from '../app/lib/injection-workflow-policy.mjs';
+import * as mfa from '../app/lib/mfa-service.mjs';
+import {totpAt,matchingTotpStep,decryptFactorSecret} from '../app/lib/totp.mjs';
 async function load(file,mocks){
  const source=await readFile(new URL('../'+file,import.meta.url),'utf8'),module={exports:{}};
  const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
@@ -20,6 +22,7 @@ async function fixture(){
  CREATE TABLE audit_events(id TEXT PRIMARY KEY,area TEXT,action TEXT,entity_type TEXT,entity_id TEXT,summary TEXT,before_data TEXT,after_data TEXT,created_by_user_id TEXT,created_by_name TEXT);
  CREATE TABLE role_permissions(role_title TEXT,view_id TEXT,can_view INTEGER,can_record INTEGER,can_edit INTEGER,can_approve INTEGER);`);
  sql.exec(await readFile(new URL('../drizzle/0067_sms_login.sql',import.meta.url),'utf8'));
+ sql.exec(await readFile(new URL('../drizzle/0070_optional_mfa.sql',import.meta.url),'utf8'));
  sql.prepare('INSERT INTO factory_users(id,username,display_name,role_title,mobile,pin_hash) VALUES(?,?,?,?,?,?)').run('test-user','test.user','کاربر آزمایشی','آزمایشی','09120000000',createHash('sha256').update('test-password').digest('hex'));
  const d1={prepare(text){let args=[];const statement={bind(...v){args=v;return statement;},async first(){return sql.prepare(text).get(...args)||null;},async all(){return {results:sql.prepare(text).all(...args)};},async run(){const r=sql.prepare(text).run(...args);return {meta:{changes:Number(r.changes)}};}};return statement;},async batch(queries){sql.exec('BEGIN');try{const result=[];for(const q of queries)result.push(await q.run());sql.exec('COMMIT');return result;}catch(e){sql.exec('ROLLBACK');throw e;}}};
  const auth=await load('db/auth.ts',{'./runtime-schema':{getRuntimeD1:()=>d1},'./audit':{writeAudit:async()=>{}},'../app/lib/role-policy.mjs':{roleAllowsView},'../app/lib/qa-role.mjs':qa,'../app/lib/injection-workflow-policy.mjs':injection});
@@ -28,7 +31,7 @@ async function fixture(){
  const login=await load('app/api/auth/sms-login/route.ts',{'../../../../db/auth':auth,'../../../../db/login-sms':{sendLoginCodeSms:async(mobile,code)=>sent.push({mobile,code})}});
  sql.prepare("INSERT INTO app_sessions VALUES('local-session','test-user',datetime('now','+3 hours'),CURRENT_TIMESTAMP)").run();
  const request=(path,payload,origin='https://erp.invalid')=>new Request('https://erp.invalid'+path,{method:'POST',headers:{cookie:'bpa_session=local-session',origin,'Content-Type':'application/json'},body:JSON.stringify(payload)});
- return {sql,auth,user,profile,login,sent,audits,request};
+ return {sql,d1,auth,user,profile,login,sent,audits,request};
 }
 test('SMS opt-in requires own password and mobile verification; login is single-use and password remains usable',async()=>{
  const f=await fixture();try{
@@ -89,4 +92,72 @@ test('failed audit cannot silently enable SMS login',async()=>{
   const r=await f.profile.POST(f.request('/api/profile/login-methods',{action:'enable',challengeId:challenge.id,code:challenge.code}));
   assert.equal(r.status,400);assert.equal((await f.auth.smsLoginSettings(f.user)).smsEnabled,false);
  }finally{f.sql.close();}
+});
+
+const key='local-only-encryption-root-'.repeat(3),currentStep=()=>Math.floor(Date.now()/30000);
+const begin=(f,purpose,method='totp')=>mfa.beginFactorChallenge(f.d1,f.user.id,purpose,method,key,async(mobile,code)=>f.sent.push({mobile,code}));
+test('TOTP matches RFC 6238 vectors and secrets are encrypted with user-bound authenticated encryption',async()=>{
+ const secret='GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+ for(const [seconds,code] of [[59,'94287082'],[1111111109,'07081804'],[1111111111,'14050471'],[1234567890,'89005924'],[2000000000,'69279037'],[20000000000,'65353130']])assert.equal(await totpAt(secret,Math.floor(seconds/30),8),code);
+ const {encryptFactorSecret}=await import('../app/lib/totp.mjs');const cipher=await encryptFactorSecret(key,'A',secret);assert.ok(!cipher.includes(secret));assert.equal(await decryptFactorSecret(key,'A',cipher),secret);await assert.rejects(decryptFactorSecret(key,'B',cipher));await assert.rejects(decryptFactorSecret('different'.repeat(8),'A',cipher));
+});
+test('TOTP enrollment is opt-in; password alone and direct SMS cannot bypass it; recovery is one-use',async()=>{
+ const f=await fixture();try{
+  assert.ok((await f.auth.startSession('test.user','test-password')).id);f.sql.exec('DELETE FROM app_sessions');
+  const setup=await begin(f,'enroll');assert.equal((await mfa.publicMfaSettings(f.d1,f.user.id,key)).enabled,false);
+  await assert.rejects(mfa.confirmFactorChallenge(f.d1,key,setup.token,'bad','enroll',{userId:f.user.id}));
+  const enabled=await mfa.confirmFactorChallenge(f.d1,key,setup.token,await totpAt(setup.secret,currentStep()),'enroll',{userId:f.user.id});assert.equal(enabled.recoveryCodes.length,8);
+  assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM app_sessions').get().n,0);
+  const password=await f.auth.startSession('test.user','test-password');assert.equal(password.secondFactorRequired,true);assert.equal(password.id,undefined);
+  f.sql.prepare("INSERT INTO sms_login_settings(user_id,mobile,enabled) VALUES('test-user','09120000000',1)").run();assert.equal((await f.auth.smsLoginSettings(f.user)).smsEnabled,false);
+  const old=await f.auth.createSmsLoginChallenge(f.user,'enable');await assert.rejects(f.auth.consumeSmsLoginChallenge(old.id,old.code,'login'));
+  assert.equal((await f.login.POST(f.request('/api/auth/sms-login',{action:'request',identity:'test.user'}))).status,400);
+  const pending=await begin(f,'login');await assert.rejects(mfa.confirmFactorChallenge(f.d1,key,pending.token,await totpAt(setup.secret,currentStep()),'login'),/قبلاً/);
+  const result=await mfa.confirmFactorChallenge(f.d1,key,pending.token,enabled.recoveryCodes[0],'login');assert.ok(result.sessionId);assert.equal((await mfa.publicMfaSettings(f.d1,f.user.id,key)).recoveryRemaining,7);
+  await assert.rejects(mfa.confirmFactorChallenge(f.d1,key,pending.token,enabled.recoveryCodes[0],'login'),e=>e.status===410);
+  const next=await begin(f,'login');await assert.rejects(mfa.confirmFactorChallenge(f.d1,key,next.token,enabled.recoveryCodes[0],'login'));assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM app_sessions').get().n,1);
+  const state=f.sql.prepare('SELECT * FROM user_mfa').get();assert.ok(!state.secret_cipher.includes(setup.secret));assert.ok(!state.recovery_hashes.includes(enabled.recoveryCodes[1]));
+ }finally{f.sql.close();}
+});
+test('SMS MFA has purpose separation, enrolled mobile, account-wide failed-attempt limit and expiry',async()=>{
+ const f=await fixture();try{
+  const setup=await begin(f,'enroll','sms');assert.equal(f.sent.length,1);const code=f.sent.at(-1).code;await assert.rejects(mfa.confirmFactorChallenge(f.d1,key,setup.token,code,'login'),e=>e.status===410);
+  await mfa.confirmFactorChallenge(f.d1,key,setup.token,code,'enroll',{userId:f.user.id});
+  await assert.rejects(begin(f,'login'),e=>e.status===429);f.sql.exec("UPDATE mfa_challenges SET created_at=datetime('now','-2 minutes');UPDATE factory_users SET mobile='09121111111'");
+  const login=await begin(f,'login');assert.equal(f.sent.at(-1).mobile,'09120000000','changing profile phone cannot redirect enrolled second factor');
+  for(let i=0;i<5;i++)await assert.rejects(mfa.confirmFactorChallenge(f.d1,key,login.token,'BAD','login'));
+  await assert.rejects(begin(f,'login'),e=>e.status===429);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM app_sessions WHERE id<>?').get('local-session').n,0);
+  f.sql.exec("UPDATE user_mfa SET locked_until='',failed_attempts=0;UPDATE mfa_challenges SET created_at=datetime('now','-2 minutes')");const expired=await begin(f,'login');f.sql.exec("UPDATE mfa_challenges SET expires_at=datetime('now','-1 second')");await assert.rejects(mfa.confirmFactorChallenge(f.d1,key,expired.token,f.sent.at(-1).code,'login'),e=>e.status===410);
+ }finally{f.sql.close();}
+});
+test('MFA audit failure rolls back activation; password changes and disabled accounts invalidate pending login',async()=>{
+ const f=await fixture();try{
+  const setup=await begin(f,'enroll');const code=await totpAt(setup.secret,currentStep());f.sql.exec("CREATE TRIGGER fail_mfa BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'local audit failure');END");await assert.rejects(mfa.confirmFactorChallenge(f.d1,key,setup.token,code,'enroll',{userId:f.user.id}));assert.equal((await mfa.publicMfaSettings(f.d1,f.user.id,key)).enabled,false);assert.equal(f.sql.prepare('SELECT used_at FROM mfa_challenges').get().used_at,'');f.sql.exec('DROP TRIGGER fail_mfa');
+  const enrolled=await mfa.confirmFactorChallenge(f.d1,key,setup.token,code,'enroll',{userId:f.user.id});const login=await begin(f,'login');f.sql.exec("UPDATE factory_users SET pin_hash='password-changed'");await assert.rejects(mfa.confirmFactorChallenge(f.d1,key,login.token,enrolled.recoveryCodes[0],'login'),e=>e.status===409);
+  const fresh=await begin(f,'login');f.sql.exec('UPDATE factory_users SET is_active=0');await assert.rejects(mfa.confirmFactorChallenge(f.d1,key,fresh.token,enrolled.recoveryCodes[0],'login'),e=>e.status===409);
+ }finally{f.sql.close();}
+});
+test('disabling MFA requires its current factor, invalidates old challenges, and preserves only current session',async()=>{
+ const f=await fixture();try{
+  const setup=await begin(f,'enroll');const enabled=await mfa.confirmFactorChallenge(f.d1,key,setup.token,await totpAt(setup.secret,currentStep()),'enroll',{userId:f.user.id,keepSessionId:'local-session'});
+  f.sql.exec("INSERT INTO app_sessions VALUES('other','test-user',datetime('now','+3 hours'),CURRENT_TIMESTAMP)");const pending=await begin(f,'login'),disable=await begin(f,'disable');await assert.rejects(mfa.confirmFactorChallenge(f.d1,key,disable.token,'test-password','disable',{userId:f.user.id}));
+  await mfa.confirmFactorChallenge(f.d1,key,disable.token,enabled.recoveryCodes[0],'disable',{userId:f.user.id,keepSessionId:'local-session'});assert.equal((await mfa.publicMfaSettings(f.d1,f.user.id,key)).enabled,false);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM app_sessions').get().n,1);assert.equal(f.sql.prepare('SELECT id FROM app_sessions').get().id,'local-session');await assert.rejects(mfa.confirmFactorChallenge(f.d1,key,pending.token,enabled.recoveryCodes[1],'login'),e=>e.status===409);
+ }finally{f.sql.close();}
+});
+test('password login sets only a pending-factor cookie until the second factor creates a session',async()=>{
+ const f=await fixture();try{
+  const setup=await begin(f,'enroll');const enabled=await mfa.confirmFactorChallenge(f.d1,key,setup.token,await totpAt(setup.secret,currentStep()),'enroll',{userId:f.user.id});
+  const glue={beginMfa:(_id,purpose)=>begin(f,purpose),mfaCookie:(_request,token)=>'bpa_mfa='+token+'; HttpOnly; SameSite=Strict',mfaFailure:error=>Response.json({error:error.message},{status:error.status||503})};
+  const api=await load('app/api/auth/login/route.ts',{'../../../../db/auth':f.auth,'../../../../db/mfa':glue});const response=await api.POST(f.request('/api/auth/login',{identity:'test.user',pin:'test-password'}));assert.equal(response.status,200);assert.equal((await response.json()).secondFactorRequired,true);assert.match(response.headers.get('set-cookie'),/^bpa_mfa=/);assert.doesNotMatch(response.headers.get('set-cookie'),/bpa_session/);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM app_sessions').get().n,0);
+  const token=response.headers.get('set-cookie').split(';')[0].slice('bpa_mfa='.length);const done=await mfa.confirmFactorChallenge(f.d1,key,token,enabled.recoveryCodes[0],'login');assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM app_sessions WHERE id=?').get(done.sessionId).n,1);
+  assert.equal((await api.POST(f.request('/api/auth/login',{identity:'test.user',pin:'test-password'},'https://evil.invalid'))).status,403);
+ }finally{f.sql.close();}
+});
+
+test('an SMS outage does not bypass MFA or prevent password-plus-recovery login',async()=>{
+ const f=await fixture();try{const setup=await begin(f,'enroll','sms');const enabled=await mfa.confirmFactorChallenge(f.d1,key,setup.token,f.sent.at(-1).code,'enroll',{userId:f.user.id});f.sql.exec("UPDATE mfa_challenges SET created_at=datetime('now','-2 minutes')");const pending=await mfa.beginFactorChallenge(f.d1,f.user.id,'login','',key,async()=>{throw Error('local simulated outage');});assert.equal(pending.smsSent,false);assert.match(pending.message,/بازیابی/);const result=await mfa.confirmFactorChallenge(f.d1,key,pending.token,enabled.recoveryCodes[0],'login');assert.ok(result.sessionId);}finally{f.sql.close();}
+});
+
+test('one TOTP cannot authorize two parallel login challenges',async()=>{
+ const f=await fixture();try{const setup=await begin(f,'enroll');await mfa.confirmFactorChallenge(f.d1,key,setup.token,await totpAt(setup.secret,currentStep()-1),'enroll',{userId:f.user.id});const first=await begin(f,'login'),second=await begin(f,'login');const code=await totpAt(setup.secret,currentStep());const results=await Promise.allSettled([mfa.confirmFactorChallenge(f.d1,key,first.token,code,'login'),mfa.confirmFactorChallenge(f.d1,key,second.token,code,'login')]);assert.equal(results.filter(row=>row.status==='fulfilled').length,1);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM app_sessions').get().n,1);}finally{f.sql.close();}
 });

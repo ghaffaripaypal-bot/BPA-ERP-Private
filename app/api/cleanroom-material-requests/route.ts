@@ -3,6 +3,7 @@ import { getD1 } from "../../../db";
 import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { isQaOwner } from "../../lib/qa-role.mjs";
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
+import {cancelCleanroomRemainder,CleanroomResolutionError} from '../../lib/cleanroom-resolution.mjs';
 
 type RequestLineInput = { bomLineId?: unknown; inventoryItemId?: unknown; requestedQty?: unknown };
 type FulfillmentInput = { lineId?: unknown; inventoryItemId?: unknown; quantity?: unknown };
@@ -12,7 +13,9 @@ const requestFields = `SELECT r.id, r.request_no as requestNo, r.production_orde
   r.bom_revision_no as bomRevisionNo, r.cleanroom_warehouse_id as cleanroomWarehouseId,
   r.status, r.needed_date as neededDate, r.notes, r.requested_by_user_id as requestedByUserId,
   r.requested_by_name as requestedByName, r.completed_by_name as completedByName,
-  r.completed_at as completedAt, r.created_at as createdAt FROM cleanroom_material_requests r`;
+  r.completed_at as completedAt, r.created_at as createdAt,
+  COALESCE((SELECT o.status FROM production_orders o WHERE o.id=r.production_order_id),'') as productionOrderStatus
+  FROM cleanroom_material_requests r`;
 
 function isProductionSupervisor(user: AuthUser) {
   return /سرپرست تولید|کمک.?سرپرست تولید/.test(user.roleTitle) || isQaOwner(user);
@@ -200,8 +203,9 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = String(payload.action || "create");
-    if(!["create","deliver"].includes(action))return Response.json({error:"عملیات شناخته نشد."},{status:400});
-    await requireRolePermission(user, "cleanroom-requests", action === "deliver" ? "approve" : "record");
+    if(!["create","deliver","cancel"].includes(action))return Response.json({error:"عملیات شناخته نشد."},{status:400});
+    await requireRolePermission(user, "cleanroom-requests", action === "create" ? "record" : "approve");
+    if(action==='cancel'&&!isProductionManager(user)&&!isQaOwner(user))return Response.json({error:'لغو مانده فقط برای مدیر مجاز فعال است.'},{status:403});
     const d1 = await ensureSchema();
     const cleanroom = await cleanroomWarehouse(d1);
     if (!cleanroom) return Response.json({ error: "انبار کلین‌روم فعال تعریف نشده است." }, { status: 400 });
@@ -216,7 +220,9 @@ export async function POST(request: Request) {
     return await operation.run(async()=>{
     let documentId="";
 
-    if (action === "create") {
+    if(action==='cancel'){
+      documentId=await cancelCleanroomRemainder(d1,user,payload,(statements:D1PreparedStatement[],result:{id:string})=>operation.commit(statements,result));
+    } else if (action === "create") {
       if (!isProductionSupervisor(user)) return Response.json({ error: "ثبت درخواست قطعه فقط برای سرپرست یا کمک‌سرپرست تولید فعال است." }, { status: 403 });
       const productionOrderId = String(payload.productionOrderId || "").trim();
       const productId = String(payload.productId || "").trim();
@@ -290,12 +296,15 @@ export async function POST(request: Request) {
       const requestId = String(payload.requestId || "").trim();
       if(!String(payload.deliveryDate||"").trim())return Response.json({error:"تاریخ تحویل الزامی است."},{status:400});
       const fulfillments = Array.isArray(payload.fulfillments) ? payload.fulfillments as FulfillmentInput[] : [];
-      const current = await d1.prepare(`${requestFields} WHERE r.id = ?`).bind(requestId).first<{ id: string; requestNo: string; status: string; requestedByUserId: string; requestedByName: string; productName: string }>();
+      const current = await d1.prepare(`${requestFields} WHERE r.id = ?`).bind(requestId).first<{ id: string; requestNo: string; status: string; requestedByUserId: string; requestedByName: string; productName: string;productionOrderStatus:string }>();
       if (!current) return Response.json({ error: "درخواست پیدا نشد." }, { status: 404 });
       const access = await d1.prepare("SELECT can_approve as canApprove FROM warehouse_user_access WHERE warehouse_id = ? AND user_id = ? LIMIT 1").bind(cleanroom.id, user.id).first<{ canApprove: number }>();
       const canDeliver = cleanroom.keeperUserId === user.id || user.roleTitle.includes("سرپرست انبارها") || Boolean(access?.canApprove) || isQaOwner(user);
       if (!canDeliver) return Response.json({ error: "ثبت تحویل فقط برای مسئول یا تأییدکننده انبار کلین‌روم فعال است." }, { status: 403 });
       if (!["requested", "partially_delivered"].includes(current.status)) return Response.json({ error: "این درخواست قابل تحویل نیست." }, { status: 400 });
+      const closedParent=['closed','cancelled'].includes(current.productionOrderStatus);
+      const closedOrderReason=String(payload.closedOrderReason||'').trim();
+      if(closedParent&&closedOrderReason.length<5)return Response.json({error:'دستور مرتبط بسته است؛ واقعیت تحویل و علت ثبت آن برای دستور بسته را توضیح دهید.'},{status:400});
       const requestLines = await d1.prepare("SELECT id, item_name as itemName, item_code as itemCode, unit, inventory_item_id as inventoryItemId, requested_qty as requestedQty, delivered_qty as deliveredQty FROM cleanroom_material_request_lines WHERE request_id = ?").bind(requestId).all<{ id: string; itemName: string; itemCode: string; unit: string; inventoryItemId: string; requestedQty: number; deliveredQty: number }>();
       const lineMap = new Map(requestLines.results.map((line) => [line.id, line]));
       const statements: D1PreparedStatement[] = [];
@@ -360,7 +369,7 @@ export async function POST(request: Request) {
       const historyId=`CRH-${crypto.randomUUID()}`;
       statements.push(d1.prepare(`INSERT INTO cleanroom_material_request_history (id, request_id, action, detail, created_by_user_id, created_by_name)
         VALUES (?, ?, 'delivery', ?, ?, ?)`)
-        .bind(historyId, requestId, String(payload.comment || "تحویل واقعی قطعات به مونتاژ"), user.id, user.displayName));
+        .bind(historyId, requestId, String(payload.comment || "تحویل واقعی قطعات به مونتاژ")+(closedParent?` · دستور ${current.productionOrderStatus} · علت ثبت تحویل: ${closedOrderReason}`:''), user.id, user.displayName));
       statements.push(d1.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view)
         SELECT ?,?,?,CASE WHEN status='delivered' THEN 'تحویل درخواست کلین‌روم تکمیل شد' ELSE 'بخشی از درخواست کلین‌روم تحویل شد' END,request_no,'cleanroom-requests'
         FROM cleanroom_material_requests WHERE id=?`).bind(`NTF-${crypto.randomUUID()}`,`cleanroom-delivery:${historyId}`,current.requestedByUserId,requestId));
@@ -372,6 +381,8 @@ export async function POST(request: Request) {
     return respond(documentId);
     },async({id}: {id:string})=>respond(id));
   } catch (error) {
+    if(error instanceof CleanroomResolutionError)return Response.json({error:error.message},{status:error.status});
+    if(error instanceof Error&&error.message.includes('CLEANROOM_CANCEL_CONFLICT'))return Response.json({error:'تحویل یا وضعیت درخواست هم‌زمان تغییر کرده است؛ لغو انجام نشد. فهرست را تازه کنید.'},{status:409});
     const operationResponse=operationErrorResponse(error);if(operationResponse)return operationResponse;
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : error instanceof Error && error.message === "ROLE_PERMISSION_DENIED" ? 403 : 500;

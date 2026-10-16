@@ -36,6 +36,13 @@ export function actualDateError(value,start='',now=new Date()){
  if(first&&date<first)return 'تاریخ تولید نمی‌تواند پیش از تاریخ شروع دستور کار باشد؛ ابتدا تاریخ دستور را با مجوز اصلاح کنید.';
  return '';
 }
+export function orderCompletionDateError(value,actualDates,now=new Date()){
+ const invalid=actualDateError(value,'',now);if(invalid)return invalid;
+ const dates=actualDates.map(productionDateKey);
+ if(dates.some(date=>!date))return 'یکی از تاریخ‌های واقعی تولید نامعتبر است؛ پیش از بستن دستور بررسی شود.';
+ const latest=dates.sort().at(-1);
+ return latest&&productionDateKey(value)<latest?'تاریخ پایان واقعی نمی‌تواند قبل از آخرین آمار تولید ثبت‌شده باشد.':'';
+}
 export function planCalendarIssue(plan){
  const start=productionDateKey(plan.startDate),end=productionDateKey(plan.dueDate);
  if(!start||!end||end<start)return 'بازهٔ تاریخ برنامه نامعتبر است.';

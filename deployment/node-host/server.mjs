@@ -38,10 +38,19 @@ CREATE TABLE IF NOT EXISTS sms_login_challenges(id TEXT PRIMARY KEY NOT NULL,use
 CREATE INDEX IF NOT EXISTS idx_sms_login_challenges_user ON sms_login_challenges(user_id,requested_at);
 CREATE TABLE IF NOT EXISTS qc_incoming_policy_events(id TEXT PRIMARY KEY NOT NULL,catalog_item_id TEXT NOT NULL REFERENCES inventory_catalog(id),revision INTEGER NOT NULL CHECK(revision>0),status TEXT NOT NULL CHECK(status IN ('required','not_required','unclassified')),reason TEXT NOT NULL,created_by_user_id TEXT NOT NULL,created_by_name TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(catalog_item_id,revision));
 INSERT OR IGNORE INTO host_schema_updates(id) VALUES('0068-qc-incoming-policies');
+CREATE TABLE IF NOT EXISTS catalog_identity_events(id TEXT PRIMARY KEY NOT NULL,catalog_item_id TEXT NOT NULL REFERENCES inventory_catalog(id),revision INTEGER NOT NULL CHECK(revision>0),product_id TEXT NOT NULL DEFAULT '',product_code TEXT NOT NULL DEFAULT '',product_name TEXT NOT NULL DEFAULT '',category TEXT NOT NULL DEFAULT '',reason TEXT NOT NULL,source_reference TEXT NOT NULL,created_by_user_id TEXT NOT NULL,created_by_name TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(catalog_item_id,revision));
+INSERT OR IGNORE INTO host_schema_updates(id) VALUES('0069-catalog-identity');
+CREATE TABLE IF NOT EXISTS user_mfa(user_id TEXT PRIMARY KEY NOT NULL,method TEXT NOT NULL DEFAULT 'none' CHECK(method IN ('none','totp','sms')),secret_cipher TEXT NOT NULL DEFAULT '',mobile TEXT NOT NULL DEFAULT '',revision INTEGER NOT NULL DEFAULT 0,last_totp_step INTEGER NOT NULL DEFAULT -1,recovery_hashes TEXT NOT NULL DEFAULT '[]',failed_attempts INTEGER NOT NULL DEFAULT 0,locked_until TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS mfa_challenges(id TEXT PRIMARY KEY NOT NULL,user_id TEXT NOT NULL,purpose TEXT NOT NULL CHECK(purpose IN ('enroll','login','disable')),method TEXT NOT NULL CHECK(method IN ('totp','sms')),revision INTEGER NOT NULL,credential_hash TEXT NOT NULL,secret_cipher TEXT NOT NULL DEFAULT '',mobile TEXT NOT NULL DEFAULT '',code_hash TEXT NOT NULL DEFAULT '',expires_at TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,used_at TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS idx_mfa_challenges_user ON mfa_challenges(user_id,created_at);
+INSERT OR IGNORE INTO host_schema_updates(id) VALUES('0070-optional-mfa');
 UPDATE app_sessions SET expires_at=min(expires_at,datetime('now','+3 hours')) WHERE NOT EXISTS(SELECT 1 FROM host_schema_updates WHERE id='0067-sms-login-idle');
 INSERT OR IGNORE INTO host_schema_updates(id) VALUES('0067-sms-login-idle');
 COMMIT;`);
 Object.assign(env,{DB,BPA_FILES,BPA_ENVIRONMENT:environment});
+// Domain-separated HKDF in the MFA service derives its own encryption key.
+// The stable backup root is already held outside SQLite and retained for restore.
+env.BPA_MFA_KEY=process.env.BPA_MFA_ENCRYPTION_KEY||process.env.BPA_BACKUP_ENCRYPTION_KEY||config.mfaKey||'';
 const barrier=new OperationBarrier();let scheduler;
 if(!production){
  // No external messages, relay calls or scheduled jobs from a real-data copy.

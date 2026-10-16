@@ -44,6 +44,7 @@ const operationActions = {
   },
   '/api/cleanroom-material-requests': {
     deliver:{scope:'cleanroom:deliver',view:'cleanroom-requests',permission:'approve'},
+    cancel:{scope:'cleanroom:cancel',view:'cleanroom-requests',permission:'approve'},
   },
 };
 export const operationDefinition = (url,action='create') => action==='create' ? operationScopes[url] : operationActions[url]?.[action];
