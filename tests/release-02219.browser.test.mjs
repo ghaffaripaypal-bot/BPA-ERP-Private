@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdir} from 'node:fs/promises';
+import {createServer} from 'vite';
+const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
+test('incoming scope is editable with reasons, updates choices and remains readable on mobile and desktop',async()=>{
+ const server=await createServer({configFile:false,server:{host:'127.0.0.1',port:63338,strictPort:true}});await server.listen();
+ const browser=await chromium.launch({headless:true});await mkdir('output/release-02219',{recursive:true});
+ try{for(const width of [1440,390]){
+  const page=await browser.newPage({viewport:{width,height:1000}}),errors=[];page.on('pageerror',error=>errors.push(error.message));
+  await page.goto('http://127.0.0.1:63338/tests/fixtures/release-02219.html');
+  await page.getByRole('heading',{name:'اقلام ورودی',exact:true}).waitFor();
+  const choices=page.getByLabel('قطعه',{exact:true});try{await choices.waitFor({timeout:5000});}catch(e){await page.screenshot({path:'output/release-02219/failure.png',fullPage:true});throw Error(JSON.stringify({errors,body:(await page.locator('body').innerText()).slice(0,3500)}));}assert.equal(await choices.locator('option').filter({hasText:'فرش اداری محلی'}).count(),0);
+  await page.locator('.qc-incoming-policies summary').click();
+  await page.getByLabel('جست‌وجوی نام یا کد کالا',{exact:true}).fill('قطعه تعیین');
+  await page.getByRole('button',{name:'تعیین / اصلاح',exact:true}).click();
+  await page.getByLabel('تصمیم مسئول QC',{exact:true}).selectOption('required');
+  await page.getByLabel('دلیل تصمیم',{exact:true}).fill('قطعه تولید طبق تصمیم مسئول QC');
+  await page.getByRole('button',{name:'ثبت تصمیم با سابقه',exact:true}).click();
+  await page.getByText('تصمیم دامنه QC ذخیره شد؛ قالب و موجودی کالا تغییر نکرد.',{exact:true}).waitFor();
+  assert.equal(await choices.locator('option').filter({hasText:'قطعه تعیین‌نشده محلی'}).count(),1);
+  await page.getByLabel('قطعه',{exact:true}).selectOption('C');await page.getByText('برای این انتخاب پارامتر کنترل کیفیت تأییدشده و دارای نگاشت دقیق تعریف نشده است.',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'ثبت بازرسی',exact:true}).isEnabled(),false,'scope decision cannot approve a template');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await page.screenshot({path:`output/release-02219/incoming-${width}.png`,fullPage:true});assert.deepEqual(errors,[]);await page.close();
+  const readonly=await browser.newPage({viewport:{width,height:1000}});await readonly.goto('http://127.0.0.1:63338/tests/fixtures/release-02219.html?readonly');
+  await readonly.locator('.qc-incoming-policies summary').click();assert.equal(await readonly.getByRole('button',{name:'تعیین / اصلاح',exact:true}).count(),0);
+  await readonly.getByRole('button',{name:'تغییر مسیر ردیابی',exact:true}).click();await readonly.getByLabel('محصول',{exact:true}).selectOption('P1');
+  await readonly.getByText('الگوی مرجع: هموکلیپس',{exact:false}).waitFor();assert.equal(await readonly.getByRole('button',{name:'ثبت فرم ردیابی',exact:true}).isEnabled(),false);
+  await readonly.getByLabel('محصول',{exact:true}).selectOption('P2');await readonly.getByText(/هنوز الگوی ردیابیِ تأییدشده/).waitFor();
+  assert.equal(await readonly.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await readonly.screenshot({path:`output/release-02219/trace-${width}.png`,fullPage:true});await readonly.close();
+ }}finally{await browser.close();await server.close();}
+});

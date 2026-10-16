@@ -6,6 +6,7 @@ import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { handleQcDefinition, QcDefinitionError } from "../../../db/qc-definitions";
 import { AuthUser, hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { isQcInspector } from "../../lib/qa-role.mjs";
+import {readIncomingPolicies} from '../../lib/qc-incoming-policy.mjs';
 
 const OFFICIAL_CONTROLLED_CURRENT = "Official Controlled Current";
 
@@ -248,6 +249,11 @@ export async function POST(request: Request) {
     } else if (action === "inspect-incoming") {
       if (String(template.stage) !== "incoming" || !productName) return Response.json({ error: "برای کنترل ورودی، شرح کالا و قالب ورودی الزامی است." }, { status: 400 });
       sourceType = entityInspection && String(template.sourceType) === "imported" ? "imported" : "incoming";
+      if(sourceType==='incoming'&&String(template.catalogItemId||'')){
+        const policies=await readIncomingPolicies(d1);
+        if(policies.some((row:{catalogItemId:string;status:string})=>row.catalogItemId===template.catalogItemId&&row.status==='not_required'))
+          return Response.json({error:'این کالا با تصمیم مسئول QC از کنترل ورودی معاف شده است.'},{status:400});
+      }
       partName ||= productName;
       if (!entityInspection && !templateMatches(template, "incoming", "incoming", productName)) return Response.json({ error: "قالب انتخابی با کالای ورودی تطابق ندارد." }, { status: 400 });
     } else {

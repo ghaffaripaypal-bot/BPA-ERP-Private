@@ -61,7 +61,7 @@ export function QcTraceForm(){
   {loading&&<p role="status">در حال دریافت فرم‌ها…</p>}
   {error&&<p role="alert" className="form-error">{error}</p>}{message&&<p role="status" className="form-success">{message}</p>}
   {!loading&&<form ref={formRef} className="panel warehouse-form" onSubmit={submit} noValidate>
-   <div className="fields three"><label>محصول<select data-form-context="true" required disabled={busy||!canRecord} value={productId} onChange={e=>void changeFormSelect(e,productId,start)}><option value="">انتخاب محصول</option>{products.map(row=><option key={row.id} value={row.id}>{row.code} · {row.name}</option>)}</select></label>
+   <div className="fields three"><label>محصول<select aria-label="محصول" data-form-context="true" required disabled={busy} value={productId} onChange={e=>void changeFormSelect(e,productId,start)}><option value="">انتخاب محصول</option>{products.map(row=><option key={row.id} value={row.id}>{row.code} · {row.name}{!qcTraceTemplateForProduct(row)?' · الگوی تأییدشده ندارد':''}</option>)}</select></label>
     {template&&<p className="form-hint">الگوی مرجع: {template.sheet} · {template.formCode}<br/>فایل: {template.source}</p>}
     {revision>0&&<p className="form-hint">اصلاح فرم ثبت‌شده · نسخه {revision.toLocaleString('fa-IR')}</p>}
    </div>

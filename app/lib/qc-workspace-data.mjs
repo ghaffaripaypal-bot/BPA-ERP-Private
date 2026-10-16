@@ -1,6 +1,7 @@
 import {qcProductionChoices} from './qc-entry.mjs';
 import qcSourceTemplates from '../data/qc-source-templates.json' with {type:'json'};
 import { resolveQcTemplate, validateQcScrap } from './qc-workspace.mjs';
+import {incomingQcScope,readIncomingPolicies} from './qc-incoming-policy.mjs';
 
 export async function qcLookups(d1) {
   const columns=await d1.prepare('PRAGMA table_info(bom_lines)').all();
@@ -25,7 +26,7 @@ export async function qcLookups(d1) {
       WHERE p.is_active=1`).all(),
     d1.prepare('SELECT source_key as sourceKey,catalog_item_id as catalogItemId FROM qc_source_catalog_links').all(),
   ]);
-  return { stock:stock.results, catalog:catalog.results, products:products.results, definitions:definitions.results, modules:qcProductionChoices(products.results,modules.results,qcSourceTemplates), parts:[...parts.results,...parts.results.filter(p=>p.moduleName==='ربات پوشر').map(p=>({...p,moduleName:'QC پوشر'}))], sourceCatalogLinks:sourceCatalogLinks.results };
+  return { stock:stock.results, catalog:catalog.results, products:products.results, definitions:definitions.results, modules:qcProductionChoices(products.results,modules.results,qcSourceTemplates), parts:[...parts.results,...parts.results.filter(p=>p.moduleName==='ربات پوشر').map(p=>({...p,moduleName:'QC پوشر'}))], sourceCatalogLinks:sourceCatalogLinks.results, incomingPolicies:await readIncomingPolicies(d1) };
 }
 
 // Resolve IDs against authoritative current master data before entering the
@@ -45,6 +46,7 @@ export async function resolveEntityInspection(d1, input, templates) {
     if(sourceKey && (!source || source.importIssues?.some(issue=>!issue.includes('کد مشترک')) || stock || input.catalogItemId))throw new Error('مرجع مستقل QC معتبر نیست.');
     const part=source?null:lookups.catalog.find(row=>row.id===(input.catalogItemId || stock?.catalogItemId));
     if(!source && (!part || (stock && stock.catalogItemId!==part.id)))throw new Error('قطعه و موجودی انتخاب‌شده با هم مطابقت ندارند.');
+    if(stage==='incoming'&&part&&incomingQcScope(part,templates,qcSourceTemplates,lookups.incomingPolicies).status!=='required')throw new Error('این کالا در دامنه QC ورودی نیست؛ مسئول QC باید وضعیت آن را تعیین کند.');
     inventoryItemId=stock?.id || ''; productName=partName=source?.label||part.name;lotNumber=stock?.lotNumber || String(input.lotNumber || '').trim();
     if(source)traceReference=`qc-source:${source.key}`;
     entity=source?{stage,sourceKey}:{stage,catalogItemId:part.id};

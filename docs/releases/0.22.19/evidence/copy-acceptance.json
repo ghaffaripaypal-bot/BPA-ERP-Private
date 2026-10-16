@@ -1,0 +1,40 @@
+{
+  "version": "0.22.19",
+  "environment": "local-real-data-copy",
+  "productionMutated": false,
+  "pages": [
+    {
+      "width": 1440,
+      "section": "incoming",
+      "loaded": true,
+      "clientErrors": 0
+    },
+    {
+      "width": 1440,
+      "section": "trace_form",
+      "loaded": true,
+      "clientErrors": 0
+    },
+    {
+      "width": 390,
+      "section": "incoming",
+      "loaded": true,
+      "clientErrors": 0
+    },
+    {
+      "width": 390,
+      "section": "trace_form",
+      "loaded": true,
+      "clientErrors": 0
+    }
+  ],
+  "api": [],
+  "incomingChoices": 6,
+  "catalogRows": 903,
+  "policySave": 201,
+  "staleDecision": 409,
+  "exemptInspection": 400,
+  "opticalVisible": true,
+  "businessTablesUnchanged": true,
+  "at": "2026-10-16T13:17:38.320Z"
+}

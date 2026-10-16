@@ -19,14 +19,13 @@ export async function GET(request:Request){
    return Response.json({error:'درخواست تاریخچه معتبر نیست.'},{status:400});
   const db=getRuntimeD1();
   const products=await db.prepare('SELECT id,code,name FROM products WHERE is_active=1 ORDER BY name').all<Product>();
-  const available=products.results.filter(product=>qcTraceTemplateForProduct(product));
   const statement=db.prepare(`SELECT f.* FROM qc_manual_trace_forms f
     WHERE f.revision=(SELECT MAX(revision) FROM qc_manual_trace_forms r WHERE r.root_id=f.root_id)
     ${cursorAt?'AND (f.created_at < ? OR (f.created_at = ? AND f.id < ?))':''}
     ORDER BY f.created_at DESC,f.id DESC LIMIT 51`);
   const forms=await (cursorAt?statement.bind(cursorAt,cursorAt,cursorId):statement).all<Record<string,unknown>>();
   const page=forms.results.slice(0,50),last=page.at(-1);
-  return Response.json({products:available,forms:page,
+  return Response.json({products:products.results,forms:page,
    nextCursor:forms.results.length>50&&last?{createdAt:String(last.created_at),id:String(last.id)}:null,
    canRecord:isQcInspector(user)&&await (async()=>{try{await requireRolePermission(user,'qc-inspections','record');return true;}catch{return false;}})()});
  }catch(error){return errorResponse(error);}
