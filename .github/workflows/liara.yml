@@ -1,0 +1,36 @@
+name: ERP checks and Liara release
+on:
+  push:
+    branches: [codex/release-02116]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: bpa-erp-liara-production
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.21.0'
+      - run: npm install --global pnpm@11.24.0
+      - run: pnpm install --frozen-lockfile
+      - run: npm --prefix deployment/node-host ci --no-audit --no-fund
+      - run: pnpm run verify:release
+      - name: Prepare code-only Liara release
+        if: vars.BPA_LIARA_PRODUCTION_ACCEPTED == 'true'
+        run: node scripts/prepare-liara-release.mjs
+      - name: Install official deployment client
+        if: vars.BPA_LIARA_PRODUCTION_ACCEPTED == 'true'
+        run: npm --prefix deployment/liara-tools ci --no-audit --no-fund
+      - name: Publish only after completed migration
+        if: vars.BPA_LIARA_PRODUCTION_ACCEPTED == 'true'
+        env:
+          LIARA_API_TOKEN: ${{ secrets.LIARA_API_TOKEN }}
+        run: node scripts/publish-liara-release.mjs

@@ -45,8 +45,13 @@ if(!production){
  }else if(process.env.BPA_BACKUP_MODE==='s3'){
   const {LiaraBackupStore}=await import('./cloud-backups.mjs');store=new LiaraBackupStore({endpoint:process.env.BPA_BACKUP_ENDPOINT,bucket:process.env.BPA_BACKUP_BUCKET,accessKeyId:process.env.BPA_BACKUP_ACCESS_KEY,secretAccessKey:process.env.BPA_BACKUP_SECRET_KEY});
  }else throw Error('Explicit independent backup mode required');
+ let replica;
+ if(process.env.BPA_GOOGLE_DRIVE_BACKUP==='1'){
+  const {GoogleDriveBackupStore}=await import('./drive-backups.mjs');
+  replica=new GoogleDriveBackupStore({clientId:process.env.BPA_GOOGLE_CLIENT_ID,clientSecret:process.env.BPA_GOOGLE_CLIENT_SECRET,refreshToken:process.env.BPA_GOOGLE_REFRESH_TOKEN,folderId:process.env.BPA_GOOGLE_BACKUP_FOLDER_ID});
+ }
  const {productionJobHandlers}=await import('./jobs.mjs'),{applicationJobs}=await import('./application-jobs.mjs');
- scheduler=new DurableScheduler(database,productionJobHandlers({db:DB,bucket:BPA_FILES,barrier,data,store,encryptionKey:process.env.BPA_BACKUP_ENCRYPTION_KEY,applicationJobs}));
+ scheduler=new DurableScheduler(database,productionJobHandlers({db:DB,bucket:BPA_FILES,barrier,data,store,replica,encryptionKey:process.env.BPA_BACKUP_ENCRYPTION_KEY,applicationJobs}));
 }
 const {routes}=await import('./routes.mjs');
 const server=createHost({routes,publicDirectory:path.join(root,'public'),origin:production?config.origin:(process.env.PUBLIC_ORIGIN||config.origin),environment,gateHash:config.gateHash,gateSecret:config.gateSecret,barrier,maintenance:production&&!activated});

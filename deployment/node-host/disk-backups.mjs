@@ -35,4 +35,10 @@ export class SeparateDiskBackupStore {
   for(const name of names.slice(Math.max(1,keep))){await fs.unlink(path.join(directory,name));await fs.unlink(path.join(directory,name+'.json'));}
   return {kept:Math.min(names.length,Math.max(1,keep)),deleted:Math.max(0,names.length-Math.max(1,keep))};
  }
+ async retainPredeployment(keep=3){
+  const directory=path.join(this.directory,'full','production');
+  const names=(await fs.readdir(directory)).filter(name=>/^predeploy-[0-9TZ._-]+\.bpaenc$/.test(name)).sort().reverse();
+  for(const name of names.slice(Math.max(1,keep))){await fs.unlink(path.join(directory,name));await fs.unlink(path.join(directory,name+'.json'));}
+  return {kept:Math.min(names.length,Math.max(1,keep)),deleted:Math.max(0,names.length-Math.max(1,keep))};
+ }
 }

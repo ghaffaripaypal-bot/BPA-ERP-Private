@@ -25,6 +25,9 @@ test('second disk verifies downloaded bytes, detects corruption, refuses overwri
  assert.deepEqual(await fs.readFile(file),await fs.readFile(downloaded));
  assert.equal((await store.retain('full/production/',7)).deleted,2);
  assert.equal((await fs.stat(store.target(key))).isFile(),true);
+ for(let day=1;day<=4;day++)await store.upload(file,`full/production/predeploy-2026-10-0${day}T21-00-00.000Z.bpaenc`);
+ assert.equal((await store.retainPredeployment(3)).deleted,1);
+ assert.equal((await fs.stat(store.target(key))).isFile(),true);
  await fs.appendFile(store.target(key),'corruption');
  await assert.rejects(store.download(key,path.join(root,'bad.bpaenc')),/HASH_MISMATCH/);
 });

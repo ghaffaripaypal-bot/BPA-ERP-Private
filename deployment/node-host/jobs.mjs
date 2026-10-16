@@ -3,7 +3,7 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {createFullBackup} from './backup.mjs';
 import {packEncryptedBackup} from './cloud-backups.mjs';
-export function productionJobHandlers({db,bucket,barrier,data,store,encryptionKey,applicationJobs,logger=console}){
+export function productionJobHandlers({db,bucket,barrier,data,store,replica,encryptionKey,applicationJobs,logger=console}){
  if(!store)throw Error('Production backup destination required');
  const work=path.join(data,'backup-work');
  return {
@@ -26,7 +26,14 @@ export function productionJobHandlers({db,bucket,barrier,data,store,encryptionKe
     // Read it back before declaring this daily backup complete or applying retention.
     await store.download(key,path.join(directory,'verified-download.bpaenc'));
     await store.retain('full/production/',7);
-    await fs.writeFile(path.join(data,'backup-status.private.json'),JSON.stringify({...receipt,...summary,at:new Date().toISOString()}),{mode:0o600});
+    const status={...receipt,...summary,primaryVerified:true,googleDriveConfigured:!!replica,googleDriveVerified:false,at:new Date().toISOString()};
+    await fs.writeFile(path.join(data,'backup-status.private.json'),JSON.stringify(status),{mode:0o600});
+    if(replica){
+     const remote=await replica.upload(archive,key);
+     await replica.download(key,path.join(directory,'verified-drive-download.bpaenc'));
+     await replica.retain('full/production/',30);
+     await fs.writeFile(path.join(data,'backup-status.private.json'),JSON.stringify({...status,googleDriveVerified:true,googleDriveFileId:remote.id,at:new Date().toISOString()}),{mode:0o600});
+    }
     logger.info('HOST_FULL_BACKUP_VERIFIED',{tables:summary.tables,objects:summary.objects});
    }catch(error){
     if(local?.key)await barrier.run(()=>db.prepare("UPDATE maintenance_backup_history SET action='auto_export_failed',detail='نسخهٔ محلی ساخته شد، اما ذخیره و بررسی بکاپ کامل خارج از دیسک موفق نبود.' WHERE action='auto_export' AND file_name=?").bind(local.key).run());
