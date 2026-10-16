@@ -127,7 +127,7 @@ export async function runDailyBackup(bindings: BackupBindings) {
   await bindings.DB.prepare(`INSERT INTO maintenance_backup_history
     (id, action, file_name, schema_version, table_count, record_count, detail, created_by_user_id, created_by_name)
     VALUES (?, 'auto_export', ?, ?, ?, ?, ?, 'system', 'سامانه خودکار')`)
-    .bind(`BKH-${crypto.randomUUID()}`, key, snapshot.schemaVersion, snapshot.tables.length, backupRecordCount(snapshot), `پشتیبان روزانه R2؛ نگهداری مجموعاً ۷ نسخه دستی و خودکار؛ حذف‌شده: ${retention.deleted}`).run();
+    .bind(`BKH-${crypto.randomUUID()}`, key, snapshot.schemaVersion, snapshot.tables.length, backupRecordCount(snapshot), `پشتیبان روزانهٔ سامانه؛ نگهداری مجموعاً ۷ نسخه دستی و خودکار؛ حذف‌شده: ${retention.deleted}`).run();
   return { key, ...retention };
   } catch(error) {
     // Never persist an exception string: it can contain private object paths.

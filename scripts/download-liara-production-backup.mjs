@@ -6,7 +6,7 @@ import {spawn} from 'node:child_process';
 import {fileDigest,restoreEncryptedBackup} from '../deployment/node-host/cloud-backups.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url)),output=path.join(root,'output/liara-migration');
 const receipt=JSON.parse(await fs.readFile(path.join(output,'production-backup-acceptance.json'),'utf8'));
-if(receipt.productionPrecutoverBackupAccepted!==true||receipt.remoteArchive!=='/app/backup-volume/production-backups/full/production/precutover-20261016.bpaenc')throw Error('Reviewed immutable production backup required');
+if(receipt.productionPrecutoverBackupAccepted!==true||!/^\/app\/backup-volume\/production-backups\/full\/production\/precutover-[0-9TZ._-]+\.bpaenc$/.test(receipt.remoteArchive||'')||!/^[a-f0-9]{64}$/.test(receipt.sha256||''))throw Error('Reviewed immutable production backup required');
 const script=path.join(output,'remote-production-backup-download.private.cjs');
 await fs.writeFile(script,`(async()=>{const fs=require('node:fs');let index=0;for await(const chunk of fs.createReadStream(${JSON.stringify(receipt.remoteArchive)},{highWaterMark:48*1024})){if(!process.stdout.write('BPA_BACKUP_CHUNK '+(index++)+' '+chunk.toString('base64')+'\\n'))await new Promise(resolve=>process.stdout.once('drain',resolve));}console.log('BPA_PRODUCTION_RESULT '+JSON.stringify({chunks:index}));})().catch(e=>{console.error(e.message);process.exitCode=1;});`,{mode:0o600});
 await new Promise((resolve,reject)=>{const child=spawn(process.execPath,[path.join(root,'scripts/liara-production-exec.mjs'),script],{cwd:root,stdio:'inherit',windowsHide:true});child.on('error',reject);child.on('exit',code=>code===0?resolve():reject(Error('Private production backup download failed')));});

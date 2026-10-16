@@ -2,6 +2,9 @@ name: ERP checks and Liara release
 on:
   push:
     branches: [codex/release-02116]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
   workflow_dispatch:
 permissions:
   contents: read

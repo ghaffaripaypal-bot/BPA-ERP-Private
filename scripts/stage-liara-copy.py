@@ -1,10 +1,10 @@
-"""Extract only a reviewed ERP copy package into a fresh private deploy context."""
+"""Extract a reviewed copy or first-cutover package into a fresh private context."""
 import sys,pathlib,zipfile
 root=pathlib.Path(__file__).resolve().parents[1]
 output=(root/'output/liara-migration').resolve()
 archive=pathlib.Path(sys.argv[1]).resolve();stage=pathlib.Path(sys.argv[2]).resolve()
 if archive.parent!=output or stage.parent!=output or not stage.name.startswith('deploy-'):raise SystemExit('Private migration paths required')
-allowed={'start.mjs','server.mjs','http.mjs','environment.mjs','sqlite.mjs','files.mjs','routes.mjs','package.json','package-lock.json','private-config.json','Dockerfile','.dockerignore','barrier.mjs','backup.mjs','scheduler.mjs','cloud-backups.mjs','disk-backups.mjs','jobs.mjs','application-jobs.mjs'}
+allowed={'start.mjs','server.mjs','http.mjs','environment.mjs','sqlite.mjs','files.mjs','routes.mjs','package.json','package-lock.json','private-config.json','Dockerfile','.dockerignore','barrier.mjs','backup.mjs','scheduler.mjs','cloud-backups.mjs','disk-backups.mjs','drive-backups.mjs','jobs.mjs','application-jobs.mjs'}
 with zipfile.ZipFile(archive) as source:
     if sum(item.file_size for item in source.infolist())>256*1024*1024:raise SystemExit('Unexpected package size')
     for item in source.infolist():

@@ -1,6 +1,6 @@
 {
   "name": "site-creator-vinext-starter",
-  "version": "0.22.15",
+  "version": "0.22.16",
   "private": true,
   "packageManager": "pnpm@11.24.0",
   "engines": {
@@ -14,13 +14,13 @@
     "test:unit": "node scripts/test-unit.mjs",
     "test:node-host": "npm --prefix deployment/node-host ci --no-audit --no-fund && node --test tests/node-host-*.test.mjs",
     "verify:release": "pnpm run typecheck && pnpm run test:unit && pnpm run build",
-    "deploy:production": "powershell.exe -NoProfile -File scripts/deploy-cloudflare-current.ps1",
+    "deploy:production": "powershell.exe -NoProfile -File scripts/deploy-liara-current.ps1",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "db:generate": "drizzle-kit generate",
     "types:generate": "wrangler types --config wrangler.production.jsonc && node scripts/isolate-worker-types.mjs",
     "types:staging": "wrangler types worker-staging-configuration.d.ts --env-interface StagingEnv --config wrangler.staging.jsonc && node scripts/isolate-staging-types.mjs",
     "typecheck": "tsc --noEmit",
-    "smoke:live": "node scripts/check-live-ui-version.mjs https://kavkanabadi.site https://bpa-erp.ghaffaripaypal.workers.dev"
+    "smoke:live": "node scripts/check-live-ui-version.mjs https://erp.evotecmed.com https://bpa-erp-copy-20261015.liara.run"
   },
   "dependencies": {
     "drizzle-orm": "0.45.2",
