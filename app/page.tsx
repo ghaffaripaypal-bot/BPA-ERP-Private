@@ -6015,6 +6015,7 @@ function calculateMaterialNeeds(
   catalogItems: InventoryCatalogItem[] = [],
 ) {
   const issues:Array<{lineId:string;itemName:string;reason:string}>=[];
+  const invalidCatalogIds=new Set<string>();
   const grouped = new Map<
     string,
     {
@@ -6041,7 +6042,7 @@ function calculateMaterialNeeds(
       (item) => item.bomRevisionId === revision.id,
     )) {
       const checked = safeBomAmount(line, catalogItems);
-      if (!checked.valid){issues.push({lineId:line.id,itemName:line.itemName,reason:checked.reason});continue;}
+      if (!checked.valid){if(line.catalogItemId)invalidCatalogIds.add(line.catalogItemId);issues.push({lineId:line.id,itemName:line.itemName,reason:checked.reason});continue;}
       if(!checked.amount)continue;
       const perUnit = checked.amount;
       const unit = bomLineUnit(line, catalogItems);
@@ -6074,6 +6075,7 @@ function calculateMaterialNeeds(
     }
   }
   return Object.assign(Array.from(grouped.values())
+    .filter(need=>!need.catalogItemIds.some(id=>invalidCatalogIds.has(id)))
     .map((need) => {
       const matchingItems = need.catalogItemIds.length
         ? items.filter((item) =>

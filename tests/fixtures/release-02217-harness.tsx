@@ -27,7 +27,7 @@ window.fetch=async(input,init={})=>{
  case '/api/production-orders':return Response.json({orders:[{id:'ORDER',orderCode:'LOCAL-ORDER',planId:'PLAN',planCode:'TEST-PLAN',productName:plan.productName,workDate:'1405/07/01',targetCount:100,status:'released',responsibleName:'آزمون محلی',executorUserId:user.id}],executors:[user]});
  case '/api/workflow-records':return Response.json({records:[],nextCursor:null});
  case '/api/production-progress':return Response.json({planTotals:[{planId:'PLAN',completed:32,scrap:0,todayCompleted:2}]});
- case '/api/catalog':return Response.json({products:[product],revisions:[revision],lines:[{id:'BAD-UNIT',bomRevisionId:'REVISION',itemName:'پلاستیک نیازمند بررسی',catalogItemId:'PC',quantity:'68.06 گرم',unit:'کیلوگرم'}]});
+ case '/api/catalog':return Response.json({products:[product],revisions:[revision],lines:[{id:'BAD-UNIT',bomRevisionId:'REVISION',itemName:'پلاستیک نیازمند بررسی',catalogItemId:'PC',quantity:'68.06 گرم',unit:'کیلوگرم'},{id:'PARTIAL-PC',bomRevisionId:'REVISION',itemName:'پلاستیک از ردیف دیگر',catalogItemId:'PC',quantity:'1',unit:'کیلوگرم'}]});
  case '/api/warehouses':return Response.json({items:[],catalogItems:[{id:'PC',name:'پلاستیک محلی',code:'LOCAL-PC',baseUnit:'کیلوگرم'}],warehouses:[],movements:[]});
  case '/api/purchase-requests':return Response.json({requests:[{id:'PURCHASE',requestNo:'LOCAL-BUY',title:'خرید آزمایشی',status:'pending'}]});
  case '/api/quality-releases':return Response.json({releases:[{id:'QC',status:'pending_qc',productName:'محصول محلی'}],nextCursor:null});

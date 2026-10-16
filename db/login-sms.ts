@@ -53,4 +53,3 @@ export async function sendLoginCodeSms(mobile: string, code: string) {
     await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
   }
 }
-
