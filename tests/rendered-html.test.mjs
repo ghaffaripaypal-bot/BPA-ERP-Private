@@ -856,7 +856,7 @@ test("uses only specialist QC forms and keeps operational API routes behind an i
   assert.match(workflow, /ثبت QC فقط از بخش فرم‌ها و بازرسی QC انجام می‌شود/);
 
   const apiRoot = new URL("../app/api/", import.meta.url);
-  const publicRoutes = new Set(["auth/login/route.ts", "auth/logout/route.ts", "auth/me/route.ts", "auth/pin-recovery/route.ts", "v1/health/route.ts"]);
+  const publicRoutes = new Set(["auth/login/route.ts", "auth/sms-login/route.ts", "auth/logout/route.ts", "auth/me/route.ts", "auth/pin-recovery/route.ts", "v1/health/route.ts"]);
   const entries = await readdir(apiRoot, { recursive: true });
   const routes = entries.filter((entry) => entry.endsWith("route.ts"));
   assert.ok(routes.length > 20, "دامنه آزمون باید بیشتر APIهای عملیاتی را پوشش دهد");

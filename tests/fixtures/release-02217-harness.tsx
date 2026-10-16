@@ -1,0 +1,42 @@
+import {createRoot} from 'react-dom/client';
+import Home from '../../app/page';
+import {QA_ROLE_TITLE} from '../../app/lib/qa-role.mjs';
+import '../../app/globals.css';import '../../app/release-theme.css';import '../../app/appearance.css';
+if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
+const params=new URLSearchParams(location.search),calls=new Map<string,number>();
+const user={id:'usr-milad-zamani',username:'local.test',displayName:'آزمون محلی',roleTitle:QA_ROLE_TITLE,email:'',mobile:'09120000000',isActive:1,mustChangePin:0,permissions:['dashboard','profile','plan','progress','module','ppc','work-orders','material-needs','system-alerts','purchase','warehouse','daily-reports','injection-plan'].map(viewId=>({roleTitle:QA_ROLE_TITLE,viewId,canView:1,canRecord:1,canEdit:1,canApprove:1}))};
+const plan={id:'PLAN',planCode:'TEST-PLAN',planMonth:'مهر ۱۴۰۵',productName:'محصول محلی',targetCount:100,status:'active',startDate:'1405/07/01',dueDate:'1405/07/30',lotNumber:'LOCAL-LOT'};
+const product={id:'PRODUCT',code:'LOCAL-PRODUCT',name:'محصول محلی',family:'محلی',isActive:1,bomStatus:'ready'};
+const revision={id:'REVISION',productId:product.id,status:'active',revisionNo:1};
+window.fetch=async(input,init={})=>{
+ const url=new URL(String(input),location.origin),path=url.pathname,count=(calls.get(path)||0)+1;calls.set(path,count);document.body.dataset.calls=JSON.stringify([...calls]);
+ if(init.method&&init.method!=='GET'){
+  if(path==='/api/auth/activity')return Response.json({active:true});
+  if(path==='/api/auth/logout')return Response.json({loggedOut:true});
+  if(path==='/api/profile/login-methods'){
+   const p=JSON.parse(String(init.body));return Response.json(p.action==='request'?{challengeId:'local-challenge',message:'کد تأیید شماره ارسال شد؛ برای فعال‌سازی وارد کنید.'}:{smsEnabled:p.action==='enable'});
+  }
+  throw Error('Unexpected write '+path);
+ }
+ if(path==='/api/auth/me')return Response.json({user});
+ await new Promise(r=>setTimeout(r,params.has('slow')?1200:30));
+ if(params.get('fail')===path && count<=(path==='/api/production-progress'?2:1))return Response.json({error:'خطای محلی دریافت داده؛ تلاش مجدد کنید.'},{status:500});
+ switch(path){
+ case '/api/appearance':return Response.json({preferences:{theme:'light',backgroundKey:''}});
+ case '/api/production-plans':return Response.json({plans:[plan]});
+ case '/api/production-orders':return Response.json({orders:[{id:'ORDER',orderCode:'LOCAL-ORDER',planId:'PLAN',planCode:'TEST-PLAN',productName:plan.productName,workDate:'1405/07/01',targetCount:100,status:'released',responsibleName:'آزمون محلی',executorUserId:user.id}],executors:[user]});
+ case '/api/workflow-records':return Response.json({records:[],nextCursor:null});
+ case '/api/production-progress':return Response.json({planTotals:[{planId:'PLAN',completed:32,scrap:0,todayCompleted:2}]});
+ case '/api/catalog':return Response.json({products:[product],revisions:[revision],lines:[{id:'BAD-UNIT',bomRevisionId:'REVISION',itemName:'پلاستیک نیازمند بررسی',catalogItemId:'PC',quantity:'68.06 گرم',unit:'کیلوگرم'}]});
+ case '/api/warehouses':return Response.json({items:[],catalogItems:[{id:'PC',name:'پلاستیک محلی',code:'LOCAL-PC',baseUnit:'کیلوگرم'}],warehouses:[],movements:[]});
+ case '/api/purchase-requests':return Response.json({requests:[{id:'PURCHASE',requestNo:'LOCAL-BUY',title:'خرید آزمایشی',status:'pending'}]});
+ case '/api/quality-releases':return Response.json({releases:[{id:'QC',status:'pending_qc',productName:'محصول محلی'}],nextCursor:null});
+ case '/api/injection-weekly-plans':return Response.json({plans:[],nextCursor:null});
+ case '/api/cleanroom-material-requests':return Response.json({requests:[],history:[],nextCursor:null});
+ case '/api/profile':return Response.json({user,apiTokens:[]});
+ case '/api/profile/login-methods':return Response.json({smsEnabled:false,passwordEnabled:true});
+ case '/api/daily-reports':return Response.json({userId:user.id,isManager:true,date:'2026-10-16',today:'2026-10-16',mine:null,dutyStatus:'not-required',reports:[],nextOffset:null,users:[],roster:[]});
+ default:return Response.json({});
+ }
+};
+createRoot(document.getElementById('root')!).render(<Home/>);

@@ -55,6 +55,10 @@ import { roleAllowsView } from "./lib/role-policy.mjs";
 import { isQaOwner, QA_ROLE_TITLE } from "./lib/qa-role.mjs";
 import {planCalendarIssue,productionDateKey,OPEN_PURCHASE_STATES,OPEN_CLEANROOM_STATES} from './lib/factory-integrity.mjs';
 import {usePlanProgress} from './components/usePlanProgress';
+import {LoginMethods,SmsLogin} from './components/LoginMethods';
+import {watchIdleSession} from './lib/idle-session.mjs';
+import {BomCalculationWarning} from './components/BomCalculationWarning';
+import {safeBomAmount} from './lib/bom-amount.mjs';
 import { bomReadiness } from "./lib/definition-readiness.mjs";
 import { parseIntegerInput } from "./lib/integer-input.mjs";
 import { buildModuleContext, moduleReturnParts, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield, belongsToModule as matchesBomModule } from "./lib/module-context.mjs";
@@ -103,7 +107,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.16"
+const APP_VERSION = "0.22.17"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -3469,8 +3473,9 @@ function JalaliMonthPicker({ name = "planMonth" }: { name?: string }) {
 }
 
 export function Login({
-  onLogin,
+  onLogin, onSmsLogin, sessionExpired=false,
 }: {
+  onSmsLogin?: (user: FactoryUser) => void; sessionExpired?: boolean;
   onLogin: (identity: string, pin: string) => Promise<string | null>;
 }) {
   const [identity, setIdentity] = useState("");
@@ -3583,6 +3588,7 @@ export function Login({
             نام کاربری و رمز ورود شخصی خود را وارد کنید؛ دسترسی‌ها متناسب با نقش شما
             اعمال می‌شود.
           </p>
+          {sessionExpired&&<p className="notice" role="status">به‌دلیل سه ساعت بی‌فعالیتی از حساب خارج شدید؛ دوباره وارد شوید.</p>}
           <form onSubmit={submit}>
             <label>
               نام کاربری یا ایمیل
@@ -3623,6 +3629,7 @@ export function Login({
               )}
             </button>
           </form>
+          {onSmsLogin&&<SmsLogin identity={identity} onAuthenticated={onSmsLogin}/>}
           <button
             type="button"
             className="wide-link"
@@ -5561,6 +5568,7 @@ const bomRows = [
 ] as const;
 
 function ProductionOrdersView({
+  loading=false, loadError="", onRetry,
   currentUser,
   users,
   plans,
@@ -5571,6 +5579,7 @@ function ProductionOrdersView({
   onChanged,
   onOpenProduction,
 }: {
+  loading?: boolean; loadError?: string; onRetry?: () => void;
   currentUser: FactoryUser;
   users: FactoryUser[];
   plans: ProductionPlanRecord[];
@@ -5698,6 +5707,7 @@ function ProductionOrdersView({
     setMessage(`انجام ابلاغ با تاریخ ${completedDate} ثبت شد.`);
     await onChanged();
   };
+  if(loading||loadError)return <section><h1>ابلاغ‌های تولید</h1><DataFeedback loading={loading} error={loadError} onRetry={onRetry} label="برنامه و ابلاغ تولید"/></section>;
   return (
     <section>
       <div className="welcome-row compact">
@@ -6004,6 +6014,7 @@ function calculateMaterialNeeds(
   items: InventoryItem[],
   catalogItems: InventoryCatalogItem[] = [],
 ) {
+  const issues:Array<{lineId:string;itemName:string;reason:string}>=[];
   const grouped = new Map<
     string,
     {
@@ -6029,8 +6040,10 @@ function calculateMaterialNeeds(
     for (const line of lines.filter(
       (item) => item.bomRevisionId === revision.id,
     )) {
-      const perUnit = parseBomQuantity(line.quantity);
-      if (!perUnit) continue;
+      const checked = safeBomAmount(line, catalogItems);
+      if (!checked.valid){issues.push({lineId:line.id,itemName:line.itemName,reason:checked.reason});continue;}
+      if(!checked.amount)continue;
+      const perUnit = checked.amount;
       const unit = bomLineUnit(line, catalogItems);
       const catalogItemId = line.catalogItemId?.trim() || "";
       const key = catalogItemId
@@ -6060,7 +6073,7 @@ function calculateMaterialNeeds(
       grouped.set(key, current);
     }
   }
-  return Array.from(grouped.values())
+  return Object.assign(Array.from(grouped.values())
     .map((need) => {
       const matchingItems = need.catalogItemIds.length
         ? items.filter((item) =>
@@ -6108,7 +6121,7 @@ function calculateMaterialNeeds(
     .sort(
       (a, b) =>
         b.shortage - a.shortage || a.itemName.localeCompare(b.itemName, "fa"),
-    );
+    ),{issues});
 }
 
 function isAssemblyBomLine(line: BomLine) {
@@ -10710,6 +10723,7 @@ function MaterialNeedsView({
         </div>
       </article>
       <DataFeedback loading={loading} error={loadError} label="اطلاعات گزارش تولید و موجودی"/>
+      {!loading&&!loadError&&<BomCalculationWarning productIds={filteredPlans.map(p=>catalogProductForPlan(products,p.productName)?.id||"")} revisions={revisions} lines={lines} catalogItems={availableCatalogItems}/>}
       {!loading && !loadError && <div className="report-kpis">
         <article className="panel">
           <span>برنامه در محاسبه</span>
@@ -10811,6 +10825,7 @@ type ActionAlert = {
   examples: string[];
 };
 function SystemAlertsView({
+  loading=false, loadError="", onRetry,
   items,
   products,
   revisions,
@@ -10820,6 +10835,7 @@ function SystemAlertsView({
   orders,
   onNavigate,
 }: {
+  loading?: boolean; loadError?: string; onRetry?: () => void;
   items: InventoryItem[];
   products: CatalogProduct[];
   revisions: BomRevision[];
@@ -11003,6 +11019,7 @@ function SystemAlertsView({
         : null,
     ].filter((alert): alert is ActionAlert => Boolean(alert)).sort((left, right) => levelOrder[left.level] - levelOrder[right.level]);
   }, [items, lines, orders, products, purchases, releases, revisions]);
+  if(loading||loadError)return <section><h1>نیازمند اقدام</h1><DataFeedback loading={loading} error={loadError} onRetry={onRetry} label="تمام منابع هشدارهای مدیریتی"/><p className="muted">تا دریافت کامل موجودی، BOM، خرید، QC و دستورهای تولید، جمع هشدارها نمایش داده نمی‌شود.</p></section>;
   return (
     <section>
       <div className="welcome-row compact">
@@ -18238,7 +18255,7 @@ function ProfileView({
           <h1>پروفایل {currentUser.displayName}</h1>
           <p className="muted">
             شماره موبایل، ایمیل، عکس و رمز ورود شخصی خود را مدیریت کنید. تغییر رمز
-            فقط با واردکردن رمز ورود فعلی انجام می‌شود.
+            و تغییر شمارهٔ موبایل با واردکردن رمز ورود فعلی انجام می‌شود.
           </p>
         </div>
         <span className="revision-chip">{currentUser.roleTitle}</span>
@@ -18273,6 +18290,7 @@ function ProfileView({
         </label>
       </article>
       <AppearanceSettings />
+      <LoginMethods />
       <div className="profile-layout">
         <form className="panel profile-form" onSubmit={saveProfile}>
           <div className="panel-head">
@@ -18322,7 +18340,7 @@ function ProfileView({
             <span>۱</span>
             <div>
               <h3>تغییر رمز ورود</h3>
-              <p>اگر قصد تغییر رمز ورود ندارید، این بخش را خالی بگذارید.</p>
+              <p>برای تغییر شمارهٔ موبایل یا رمز ورود، رمز فعلی را وارد کنید؛ در غیر این صورت این بخش را خالی بگذارید.</p>
             </div>
           </div>
           <div className="fields three">
@@ -19279,6 +19297,7 @@ export function PpcView({
   items,
   catalogItems,
   onNavigate,
+  loading = false, loadError = "", onRetry,
 }: {
   plans: ProductionPlanRecord[];
   orders: ProductionOrder[];
@@ -19290,14 +19309,13 @@ export function PpcView({
   items: InventoryItem[];
   catalogItems: InventoryCatalogItem[];
   onNavigate: (view: View) => void;
+  loading?: boolean; loadError?: string; onRetry?: () => void;
 }) {
   const progress=usePlanProgress(records);
+  const effectiveLoading=loading||progress.loading, effectiveError=loadError||progress.error;
+  const retry=()=>{progress.retry();onRetry?.();};
   const [tab, setTab] = useState("overview");
   const [mrpPlanFilter, setMrpPlanFilter] = useState("all");
-  const [liveItems, setLiveItems] = useState<InventoryItem[] | null>(null);
-  const [liveCatalogItems, setLiveCatalogItems] = useState<
-    InventoryCatalogItem[] | null
-  >(null);
   useEffect(() => {
     const root = document.querySelector(".ppc-page");
     const heading = root?.querySelector("h1");
@@ -19307,32 +19325,8 @@ export function PpcView({
         button.textContent = "تنظیم و ابلاغ برنامه اجرایی";
     });
   }, [tab]);
-  useEffect(() => {
-    let active = true;
-    void fetch("/api/warehouses", { cache: "no-store" })
-      .then(async (response) => ({
-        ok: response.ok,
-        data: (await response.json()) as {
-          items?: InventoryItem[];
-          catalogItems?: InventoryCatalogItem[];
-        },
-      }))
-      .then(({ ok, data }) => {
-        if (active && ok) {
-          if (Array.isArray(data.items)) setLiveItems(data.items);
-          if (Array.isArray(data.catalogItems))
-            setLiveCatalogItems(data.catalogItems);
-        }
-      })
-      .catch(() => {
-        /* PPC falls back to the already-loaded application inventory. */
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-  const availableItems = liveItems ?? items;
-  const availableCatalogItems = liveCatalogItems ?? catalogItems;
+  const availableItems = items;
+  const availableCatalogItems = catalogItems;
   const activePlans = plans.filter((plan) => plan.status === "active");
   const totalTarget = activePlans.reduce(
     (sum, plan) => sum + Number(plan.targetCount),
@@ -19419,8 +19413,9 @@ export function PpcView({
         active={tab}
         onChange={setTab}
       />
-      <DataFeedback loading={progress.loading} error={progress.error} label="جمع آمار تولید متصل به برنامه"/>
-      {!progress.loading&&!progress.error&&<section className="kpi-grid plan-kpis">
+      <DataFeedback loading={effectiveLoading} error={effectiveError} onRetry={retry} label="اطلاعات برنامه‌ریزی و تولید"/>
+      {!effectiveLoading&&!effectiveError&&<BomCalculationWarning productIds={plans.filter(p=>p.status==="active").map(p=>catalogProductForPlan(products,p.productName)?.id||"")} revisions={revisions} lines={lines} catalogItems={availableCatalogItems}/>}
+      {!effectiveLoading&&!effectiveError&&<section className="kpi-grid plan-kpis">
         <article className="kpi-card">
           <span>هدف فعال</span>
           <strong>{formatNumber(totalTarget)}</strong>
@@ -19442,8 +19437,8 @@ export function PpcView({
         </article>
         <article className="kpi-card">
           <span>کسری مواد</span>
-          <strong>{formatNumber(materialRows.length)}</strong>
-          <small>از {formatNumber(allMaterialNeeds.length)} قلم BOM فعال</small>
+          <strong>{allMaterialNeeds.issues.length?"نامشخص":formatNumber(materialRows.length)}</strong>
+          <small>{allMaterialNeeds.issues.length?"BOM نیازمند اصلاح است؛ کسری کامل محاسبه نشده":"از "+formatNumber(allMaterialNeeds.length)+" قلم BOM فعال"}</small>
         </article>
       </section>}
       {plansWithoutBom.length > 0 && (
@@ -19467,7 +19462,7 @@ export function PpcView({
           </button>
         </article>
       )}
-      {tab === "overview" && !progress.loading && !progress.error && (
+      {tab === "overview" && !effectiveLoading && !effectiveError && (
         <article className="panel table-panel">
           <div className="panel-head">
             <div>
@@ -19608,7 +19603,7 @@ export function PpcView({
           </article>
         </section>
       )}
-      {tab === "capacity" && !progress.loading && !progress.error && (
+      {tab === "capacity" && !effectiveLoading && !effectiveError && (
         <article className="panel table-panel">
           <div className="panel-head">
             <div>
@@ -19645,7 +19640,7 @@ export function PpcView({
           </div>
         </article>
       )}
-      {tab === "mrp" && !progress.loading && !progress.error && (
+      {tab === "mrp" && !effectiveLoading && !effectiveError && (
         <article className="panel table-panel">
           <div className="panel-head">
             <div>
@@ -19738,9 +19733,10 @@ function ProgressView({
   plans,
   loading = false,
   loadError = "",
-  records,
+  records, onRetry,
 }: {
   plans: ProductionPlanRecord[];
+  onRetry?: () => void;
   loading?: boolean;
   loadError?: string;
   records: WorkflowRecord[];
@@ -19789,7 +19785,7 @@ function ProgressView({
           تا امروز: {displayDigits(normalizeJalaliDate(today))}
         </span>
       </div>
-      <DataFeedback loading={effectiveLoading} error={effectiveError} label="اطلاعات گزارش تولید"/>
+      <DataFeedback loading={effectiveLoading} error={effectiveError} label="اطلاعات گزارش تولید" onRetry={()=>{progress.retry();onRetry?.();}}/>
       {!effectiveLoading && !effectiveError && <div className="warehouse-kpis">
         <article className="panel">
           <span>هدف برنامه‌ها</span>
@@ -27407,6 +27403,7 @@ export default function Home() {
   const [catalogProducts, setCatalogProducts] = useState<CatalogProduct[]>([]);
   const [bomRevisions, setBomRevisions] = useState<BomRevision[]>([]);
   const [bomLines, setBomLines] = useState<BomLine[]>([]);
+  const [ordersLoading,setOrdersLoading]=useState(true),[ordersLoadError,setOrdersLoadError]=useState("");
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogLoadError, setCatalogLoadError] = useState("");
   const [clock, setClock] = useState(() => new Date());
@@ -27432,6 +27429,14 @@ export default function Home() {
     [clock],
   );
 
+  const [sessionExpired,setSessionExpired]=useState(false);
+  useEffect(()=>{
+    if(!loggedIn||!currentUser)return;
+    return watchIdleSession({userId:currentUser.id,fetcher:deadlineFetch(fetch,20000),onExpired:()=>{
+      setSessionExpired(true);setLoggedIn(false);setCurrentUser(null);
+      void deadlineFetch(fetch,10000)('/api/auth/logout',{method:'POST'}).catch(()=>{});
+    }});
+  },[loggedIn,currentUser?.id]);
   useEffect(() => {
     const timer = window.setInterval(() => setClock(new Date()), 1000);
     return () => window.clearInterval(timer);
@@ -27528,18 +27533,22 @@ export default function Home() {
   }, [currentUser]);
 
   const refreshProductionOrders = useCallback(async (background = false) => {
+    if(!background)setOrdersLoading(true);setOrdersLoadError("");
+    try {
     const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")(`/api/production-orders${new URLSearchParams(window.location.search).get("task") && new URLSearchParams(window.location.search).get("view")==="work-orders"?"?focus="+encodeURIComponent(new URLSearchParams(window.location.search).get("task")!):""}`, {
       cache: "no-store",
     });
     const data = (await response.json()) as {
       orders?: ProductionOrder[];
-      executors?: FactoryUser[];
+      executors?: FactoryUser[]; error?: string;
     };
+    if(!response.ok)throw Error(data.error||"دریافت ابلاغ‌های تولید انجام نشد.");
     if (response.ok) {
       if(background && !canBackgroundRefresh(document))return;
       setProductionOrders(data.orders ?? []);
       setProductionExecutors(data.executors ?? []);
     }
+    }catch(error){setOrdersLoadError(readableError(error));}finally{if(!background)setOrdersLoading(false);}
   }, []);
 
   const refreshCleanroomRequests = useCallback(async (background = false) => {
@@ -27863,6 +27872,8 @@ export default function Home() {
     }
   }, []);
 
+  const retryPlanning = () => {void refreshPlans();void refreshWarehouses();void refreshCatalog();void refreshProductionOrders();void refreshWorkflowRecords();void refreshInjectionWeeklyPlans();};
+  const retryAlerts = () => {void refreshWarehouses();void refreshCatalog();void refreshProductionOrders();void refreshPurchaseRequests();void refreshQualityReleases();};
   useEffect(() => {
     if (loggedIn && currentUser && !currentUser.mustChangePin) {
       // ورود فقط داده‌های لازم برای نمای کلی را می‌گیرد؛ داده‌های عملیاتی سنگین هنگام بازشدن همان بخش دریافت می‌شوند.
@@ -27922,6 +27933,9 @@ export default function Home() {
           refreshSterileDispatches(),
         ]);
       }
+      if (view === "progress") void refreshWorkflowRecords();
+      if (view === "system-alerts") {void refreshCatalog();void refreshProductionOrders();void refreshPurchaseRequests();void refreshQualityReleases();}
+      if (view === "ppc") void refreshInjectionWeeklyPlans();
       if (view === "injection-plan") {
         void refreshInjectionWeeklyPlans();
         if (injectionSection === "report" && userVisibleViews(currentUser).has("forms")) void refreshWorkflowRecords();
@@ -28087,7 +28101,8 @@ export default function Home() {
 
   if (!loggedIn || !currentUser)
     return (
-      <Login
+      <Login sessionExpired={sessionExpired}
+        onSmsLogin={user=>{try{localStorage.setItem('bpa:last-activity:'+user.id,String(Date.now()));}catch{}setSessionExpired(false);setCurrentUser(user);replaceAppLocation({},"","/?view=dashboard");setView(user.mustChangePin?"profile":"dashboard");setLoggedIn(true);}}
         onLogin={async (identity, pin) => {
           try {
             const response = await fetch("/api/auth/login", {
@@ -28101,6 +28116,8 @@ export default function Home() {
             };
             if (!response.ok || !data.user)
               return data.error || "ورود انجام نشد.";
+            try{localStorage.setItem('bpa:last-activity:'+data.user.id,String(Date.now()));}catch{}
+            setSessionExpired(false);
             setCurrentUser(data.user);
             // A fresh login always starts from the overview. The only exception is
             // the mandatory first-login PIN change, which must remain blocking.
@@ -28398,6 +28415,9 @@ export default function Home() {
     ),
     ppc: (
       <PpcView
+        loading={plansLoading||catalogLoading||warehouseLoading||ordersLoading||workflowRecordsLoading||injectionPlansLoading}
+        loadError={plansLoadError||catalogLoadError||warehouseLoadError||ordersLoadError||workflowRecordsError||injectionPlansError}
+        onRetry={retryPlanning}
         plans={plans}
         orders={productionOrders}
         injectionPlans={injectionWeeklyPlans}
@@ -28441,6 +28461,7 @@ export default function Home() {
     ),
     "work-orders": (
       <ProductionOrdersView
+        loading={plansLoading||catalogLoading||ordersLoading} loadError={plansLoadError||catalogLoadError||ordersLoadError} onRetry={retryPlanning}
         currentUser={currentUser}
         users={productionExecutors.length ? productionExecutors : users}
         plans={plans}
@@ -28466,7 +28487,7 @@ export default function Home() {
         onNavigate={navigateTo}
       />
     ),
-    progress: <ProgressView plans={plans} records={workflowRecords} loading={plansLoading || workflowRecordsLoading} loadError={plansLoadError || workflowRecordsError}/>,
+    progress: <ProgressView onRetry={()=>{void refreshPlans();void refreshWorkflowRecords();}} plans={plans} records={workflowRecords} loading={plansLoading || workflowRecordsLoading} loadError={plansLoadError || workflowRecordsError}/>,
     "injection-plan": (
       <InjectionWeeklyView
         focusRecordId={workbenchFocus.view==="injection-plan"?workbenchFocus.id:""}
@@ -28798,6 +28819,9 @@ export default function Home() {
     ),
     "system-alerts": (
       <SystemAlertsView
+        loading={warehouseLoading||catalogLoading||purchaseLoading||releaseLoading||ordersLoading}
+        loadError={warehouseLoadError||catalogLoadError||purchaseLoadError||releaseLoadError||ordersLoadError}
+        onRetry={retryAlerts}
         items={inventoryItems}
         products={catalogProducts}
         revisions={bomRevisions}
@@ -28813,7 +28837,7 @@ export default function Home() {
       pushAppLocation({}, "", `/?view=payroll&payroll=${section}`);
     }} />,
     leave: <PayrollView initialTab="leaves" leaveOnly />,
-    'daily-reports': <DailyWorkReports user={currentUser} focus={workbenchFocus.view==='daily-reports'?workbenchFocus:undefined} />,
+    'daily-reports': <DailyWorkReports DatePicker={JalaliDatePicker} user={currentUser} focus={workbenchFocus.view==='daily-reports'?workbenchFocus:undefined} />,
     "shift-definitions": <PayrollView initialTab="shifts" />,
     admin: (
       <UserAdminView

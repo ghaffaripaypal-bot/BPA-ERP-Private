@@ -259,3 +259,5 @@ tbody td { border-bottom-color: #e6edf1; }
 .injection-batch-form>.form-actions{flex-wrap:wrap;align-items:center}
 .injection-batch-form label{min-width:0}
 @media(max-width:760px){.injection-batch-line{padding:12px}.injection-batch-form .form-actions>.primary{width:100%}}
+
+.bom-calculation-warning{background:#fff8e6;border-color:#e9c26c;color:#79510a}.bom-calculation-warning details{margin-top:8px}.bom-calculation-warning summary{cursor:pointer;padding:8px 0}.bom-calculation-warning li{margin:6px 0;line-height:1.9}[data-bpa-theme="dark"] .bom-calculation-warning{background:#382d18;color:#f8df9c;border-color:#8b6a29}

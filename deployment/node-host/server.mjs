@@ -29,6 +29,16 @@ try{if((await fs.readFile(path.join(runtime,'initialized'),'utf8')).trim()!==env
  await fs.rename(stage,runtime);
 }
 const DB=new SqliteBinding(database),BPA_FILES=new FileBucket(path.join(runtime,'objects'));await BPA_FILES.init();
+// Additive, transactional runtime upgrade. It runs before serving requests and
+// never seeds or replaces factory data. Existing sessions receive at most 3h.
+DB.database.exec(`BEGIN IMMEDIATE;
+CREATE TABLE IF NOT EXISTS host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS sms_login_settings(user_id TEXT PRIMARY KEY NOT NULL,mobile TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 0,verified_at TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS sms_login_challenges(id TEXT PRIMARY KEY NOT NULL,user_id TEXT NOT NULL,mobile TEXT NOT NULL,purpose TEXT NOT NULL CHECK(purpose IN ('enable','login')),code_hash TEXT NOT NULL,code_salt TEXT NOT NULL,expires_at TEXT NOT NULL,attempt_count INTEGER NOT NULL DEFAULT 0,used_at TEXT NOT NULL DEFAULT '',requested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS idx_sms_login_challenges_user ON sms_login_challenges(user_id,requested_at);
+UPDATE app_sessions SET expires_at=min(expires_at,datetime('now','+3 hours')) WHERE NOT EXISTS(SELECT 1 FROM host_schema_updates WHERE id='0067-sms-login-idle');
+INSERT OR IGNORE INTO host_schema_updates(id) VALUES('0067-sms-login-idle');
+COMMIT;`);
 Object.assign(env,{DB,BPA_FILES,BPA_ENVIRONMENT:environment});
 const barrier=new OperationBarrier();let scheduler;
 if(!production){

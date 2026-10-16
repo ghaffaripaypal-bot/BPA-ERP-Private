@@ -210,10 +210,15 @@ export async function startSession(identity: string, pin: string) {
   } catch (cause) {
     throw new Error("AUTH_ACCOUNT_UPDATE_FAILED", { cause });
   }
+  return createUserSession(user);
+}
+
+async function createUserSession(user: AuthUser) {
+  const d1=getRuntimeD1();
   const id = `${crypto.randomUUID()}${crypto.randomUUID().replaceAll("-", "")}`;
   try {
     await d1.prepare("DELETE FROM app_sessions WHERE expires_at <= CURRENT_TIMESTAMP").run();
-    await d1.prepare("INSERT INTO app_sessions (id, user_id, expires_at) VALUES (?, ?, datetime('now', '+12 hours'))").bind(id, user.id).run();
+    await d1.prepare("INSERT INTO app_sessions (id, user_id, expires_at) VALUES (?, ?, datetime('now', '+3 hours'))").bind(id, user.id).run();
   } catch (cause) {
     throw new Error("AUTH_SESSION_CREATE_FAILED", { cause });
   }
@@ -313,6 +318,7 @@ export async function updateUserProfile(user: AuthUser, payload: { username?: st
       .bind(username, user.id).first<{ id: string }>();
     if (existing) throw new Error("USERNAME_TAKEN");
   }
+  if(normalizedMobile(mobile)!==normalizedMobile(user.mobile))await checkCurrentPassword(user,String(payload.currentPin||""));
   const newPin = String(payload.newPin ?? "");
   if (newPin && newPin.length < 6) throw new Error("PIN_SHORT");
   if (newPin) {
@@ -328,6 +334,7 @@ export async function updateUserProfile(user: AuthUser, payload: { username?: st
   } else {
     await d1.prepare("UPDATE factory_users SET username = ?, email = ?, mobile = ? WHERE id = ?").bind(username, email, mobile, user.id).run();
   }
+  if(normalizedMobile(mobile)!==normalizedMobile(user.mobile))await d1.prepare("UPDATE sms_login_settings SET enabled=0,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(user.id).run();
   const updated = await d1.prepare(`SELECT ${userFields} FROM factory_users WHERE id = ?`).bind(user.id).first<AuthUser>();
   if (username !== user.username.toLowerCase()) {
     await writeAudit(user, { area: "access", action: "self_update_username", entityType: "user", entityId: user.id,
@@ -417,4 +424,62 @@ export async function authenticateApiRequest(request: Request) {
     WHERE t.token_hash = ? AND t.revoked_at = '' AND u.is_active = 1`).bind(await tokenHash(token)).first<AuthUser>();
   if (!tokenRow) return null;
   return tokenRow;
+}
+
+
+export async function recordSessionActivity(request:Request) {
+  const id=sessionId(request),db=getRuntimeD1();
+  if(!id)return false;
+  const result=await db.prepare("UPDATE app_sessions SET expires_at=datetime('now','+3 hours') WHERE id=? AND expires_at>CURRENT_TIMESTAMP AND user_id IN (SELECT id FROM factory_users WHERE is_active=1)").bind(id).run();
+  return Number(result.meta.changes)>0;
+}
+
+export async function checkCurrentPassword(user:AuthUser,pin:string) {
+  const current=await getRuntimeD1().prepare("SELECT pin_hash AS pinHash,pin_salt AS pinSalt,pin_iterations AS pinIterations FROM factory_users WHERE id=? AND is_active=1").bind(user.id).first<{pinHash:string;pinSalt:string;pinIterations:number}>();
+  const valid=current && (current.pinIterations>0&&current.pinSalt ? current.pinHash===await strongPinHash(pin,current.pinSalt,current.pinIterations) : current.pinHash===await pinHash(pin));
+  if(!valid)throw Error('PIN_CURRENT_INVALID');
+}
+
+export async function smsLoginSettings(user:AuthUser) {
+  const row=await getRuntimeD1().prepare("SELECT mobile FROM sms_login_settings WHERE user_id=? AND enabled=1").bind(user.id).first<{mobile:string}>();
+  return {passwordEnabled:true,smsEnabled:!!row&&normalizedMobile(row.mobile)===normalizedMobile(user.mobile),hasMobile:!!user.mobile};
+}
+
+export async function createSmsLoginChallenge(user:AuthUser,purpose:'enable'|'login') {
+  const db=getRuntimeD1();
+  if(!/^09\d{9}$/.test(normalizedMobile(user.mobile)))throw Error('MOBILE_INVALID');
+  if(purpose==='login' && !(await smsLoginSettings(user)).smsEnabled)throw Error('SMS_LOGIN_UNAVAILABLE');
+  // A conditional insert serializes concurrent sends on the same account.
+  const id=crypto.randomUUID(),code=temporaryPin(),salt=randomSalt();
+  const result=await db.prepare(`INSERT INTO sms_login_challenges(id,user_id,mobile,purpose,code_hash,code_salt,expires_at)
+    SELECT ?,?,?,?,?,?,datetime('now','+5 minutes') WHERE NOT EXISTS
+    (SELECT 1 FROM sms_login_challenges WHERE user_id=? AND requested_at>datetime('now','-1 minute'))`)
+    .bind(id,user.id,normalizedMobile(user.mobile),purpose,await strongPinHash(code,salt),salt,user.id).run();
+  if(!Number(result.meta.changes))throw Error('RESET_RATE_LIMITED');
+  return {id,mobile:normalizedMobile(user.mobile),code};
+}
+
+export async function smsLoginUser(identity:string) {
+  return getRuntimeD1().prepare(`SELECT ${userFields} FROM factory_users WHERE (lower(username)=? OR lower(email)=?) AND is_active=1`).bind(identity.trim().toLowerCase(),identity.trim().toLowerCase()).first<AuthUser>();
+}
+
+export async function consumeSmsLoginChallenge(id:string,code:string,purpose:'enable'|'login',ownerId?:string) {
+  const db=getRuntimeD1();
+  const token=await db.prepare(`SELECT id,user_id AS userId,mobile,code_hash AS codeHash,code_salt AS codeSalt FROM sms_login_challenges
+    WHERE id=? AND purpose=? AND used_at='' AND attempt_count<5 AND expires_at>CURRENT_TIMESTAMP`).bind(id,purpose).first<{id:string;userId:string;mobile:string;codeHash:string;codeSalt:string}>();
+  if(!token || (ownerId&&ownerId!==token.userId))throw Error('RESET_CODE_INVALID');
+  const valid=token.codeHash===await strongPinHash(code,token.codeSalt);
+  // Count every verification, even successful ones; consumption itself is atomic.
+  const claim=await db.prepare(`UPDATE sms_login_challenges SET attempt_count=attempt_count+1,used_at=CASE WHEN ?=1 THEN CURRENT_TIMESTAMP ELSE '' END
+    WHERE id=? AND used_at='' AND attempt_count<5 AND expires_at>CURRENT_TIMESTAMP`).bind(Number(valid),id).run();
+  if(!valid||!Number(claim.meta.changes))throw Error('RESET_CODE_INVALID');
+  const user=await db.prepare(`SELECT ${userFields} FROM factory_users WHERE id=? AND is_active=1`).bind(token.userId).first<AuthUser>();
+  if(!user||normalizedMobile(user.mobile)!==token.mobile)throw Error('RESET_CODE_INVALID');
+  return user;
+}
+
+export async function finishSmsLogin(id:string,code:string) {
+  const user=await consumeSmsLoginChallenge(id,code,'login');
+  if(!(await smsLoginSettings(user)).smsEnabled)throw Error('RESET_CODE_INVALID');
+  return createUserSession(user);
 }

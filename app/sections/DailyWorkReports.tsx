@@ -1,5 +1,5 @@
 "use client";
-import {useCallback,useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useRef,useState,type ComponentType} from 'react';
 import {DAILY_REPORT_RECIPIENT,tehranDay,displayReportDate,parseReportDate,reportDutyLabels,type DailyAttachment} from '../lib/daily-work-report.mjs';
 import {requestFormContextChange,markFormSaved} from '../lib/form-context.mjs';
 import '../daily-work-reports.css';
@@ -20,7 +20,7 @@ export function DailyReportReminder({userId,onOpen}:{userId:string;onOpen:()=>vo
   if(!data&&!error)return null;
   return <div className={`dr-reminder ${data&&['missing','late'].includes(data.dutyStatus)?'is-late':''}`}><div><b>{error?'وضعیت گزارش روزانه دریافت نشد':data?.mine?.status==='submitted'?'گزارش امروز ارسال شده است':'گزارش کار امروز'}</b><small>{error?'برای بررسی وضعیت وارد بخش گزارش شوید.':reportDutyLabels[data!.dutyStatus]}</small></div><button type="button" onClick={onOpen}>بازکردن گزارش روزانه ←</button></div>;
 }
-export function DailyWorkReports({user,focus}:{user:User;focus?:{id:string;token:number}}){
+export function DailyWorkReports({user,focus,DatePicker}:{user:User;focus?:{id:string;token:number};DatePicker?:ComponentType<{label:string;value:string;onChange:(value:string)=>void}>}){
   const [date,setDate]=useState(tehranDay),[dateText,setDateText]=useState(()=>displayReportDate(tehranDay()));
   const manager=user.id===DAILY_REPORT_RECIPIENT;
   const [tab,setTab]=useState(manager?'inbox':'today'),[data,setData]=useState<Data|null>(null),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[uploading,setUploading]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
@@ -70,7 +70,7 @@ export function DailyWorkReports({user,focus}:{user:User;focus?:{id:string;token
   const roster=(data?.roster||[]).filter(u=>u.isRequired),unsubmitted=roster.filter(u=>['missing','due'].includes(u.dutyStatus));
   const tabItems=manager?[['inbox','گزارش‌های دریافتی'],['missing','پیگیری ثبت روزانه'],['calendar','روزهای کاری'],['today','گزارش من'],['history','سوابق من']]:[['today','گزارش امروز'],['history','گزارش‌های من']];
   return <section className="daily-reports" dir="rtl">
-    <header className="dr-heading"><div><p className="eyebrow">گزارش و پیگیری روزانهٔ همکاران</p><h1>گزارش کار روزانه</h1><p>شرح کار و پیوست‌ها را برای زمانی ارسال کن؛ سوابق هر روز جدا نگهداری می‌شود.</p></div><div className="dr-date"><label htmlFor="daily-report-date">تاریخ شمسی</label><div><input id="daily-report-date" inputMode="numeric" value={dateText} onChange={e=>setDateText(e.target.value)} placeholder={displayReportDate(tehranDay())}/><button type="button" disabled={busy||uploading} onClick={()=>{const d=parseReportDate(dateText);if(!d){setError(`تاریخ را مانند ${displayReportDate(tehranDay())} وارد کن.`);return;}changeContext(()=>setDate(d));}}>نمایش</button></div></div></header>
+    <header className="dr-heading"><div><p className="eyebrow">گزارش و پیگیری روزانهٔ همکاران</p><h1>گزارش کار روزانه</h1><p>شرح کار و پیوست‌ها را برای زمانی ارسال کن؛ سوابق هر روز جدا نگهداری می‌شود.</p></div><div className="dr-date">{DatePicker?<DatePicker label="تاریخ گزارش" value={dateText.replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))} onChange={value=>{changeContext(()=>{setDateText(value);const parsed=parseReportDate(value);if(parsed)setDate(parsed);});}}/>:<><label htmlFor="daily-report-date">تاریخ شمسی</label><div><input id="daily-report-date" inputMode="numeric" value={dateText} onChange={e=>setDateText(e.target.value)} placeholder={displayReportDate(tehranDay())}/><button type="button" disabled={busy||uploading} onClick={()=>{const d=parseReportDate(dateText);if(!d){setError(`تاریخ را مانند ${displayReportDate(tehranDay())} وارد کن.`);return;}changeContext(()=>setDate(d));}}>نمایش</button></div></>}</div></header>
     <nav className="dr-tabs" aria-label="بخش‌های گزارش روزانه">{tabItems.map(([id,label])=><button key={id} type="button" className={tab===id?'active':''} aria-current={tab===id?'page':undefined} onClick={()=>changeContext(()=>setTab(id))}>{label}</button>)}</nav>
     {error&&<div className="form-error" role="alert">{error} <button type="button" disabled={busy||uploading} onClick={()=>changeContext(()=>void load())}>دریافت دوباره</button></div>}
     {notice&&<div className="dr-notice" role="status">{notice}</div>}

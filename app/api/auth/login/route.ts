@@ -8,7 +8,7 @@ export async function POST(request: Request) {
     if (!session) return Response.json({ error: "نام کاربری یا رمز ورود صحیح نیست." }, { status: 401 });
     const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
     return Response.json({ user: session.user }, {
-      headers: { "Set-Cookie": `bpa_session=${session.id}; Path=/; HttpOnly; SameSite=Strict${secure}; Max-Age=43200` },
+      headers: { "Set-Cookie": `bpa_session=${session.id}; Path=/; HttpOnly; SameSite=Strict${secure}; Max-Age=10800` },
     });
   } catch (error) {
     console.error("AUTH_LOGIN_FAILED", error);

@@ -1,4 +1,5 @@
 import {bomReadiness} from '../../lib/definition-readiness.mjs';
+import {safeBomAmount} from '../../lib/bom-amount.mjs';
 import { getD1 } from "../../../db";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { writeAudit } from "../../../db/audit";
@@ -63,10 +64,17 @@ async function canonicalBomLine(d1: D1Database, payload: Record<string, unknown>
   const enteredName = asText(payload, "itemName");
   const enteredCode = asText(payload, "itemCode");
   const enteredUnit = asText(payload, "unit");
-  if (!catalogItemId) return { catalogItemId: "", itemName: enteredName, itemCode: enteredCode, unit: enteredUnit };
+  if (!catalogItemId) {
+    const line={catalogItemId:"",itemName:enteredName,itemCode:enteredCode,unit:enteredUnit};
+    const amount=safeBomAmount({...line,quantity:asText(payload,"quantity")});
+    if(!amount.valid)throw Error(`ردیف BOM ثبت نشد: ${amount.reason} مقدار و واحد را از مرجع معتبر اصلاح کنید.`);
+    return line;
+  }
   const item = await d1.prepare("SELECT id, code, name, base_unit as baseUnit FROM inventory_catalog WHERE id = ? AND is_active = 1 LIMIT 1")
     .bind(catalogItemId).first<CanonicalCatalogItem>();
   if (!item) throw new Error("کالای مرکزی انتخاب‌شده معتبر یا فعال نیست.");
+  const amount=safeBomAmount({catalogItemId:item.id,quantity:asText(payload,"quantity"),unit:item.baseUnit||"عدد"});
+  if(!amount.valid)throw Error(`ردیف BOM ثبت نشد: ${amount.reason} واحد پایهٔ این کالا «${item.baseUnit||"عدد"}» است؛ مقدار و واحد را از مرجع معتبر اصلاح کنید.`);
   return { catalogItemId: item.id, itemName: item.name, itemCode: item.code, unit: item.baseUnit || "عدد" };
 }
 
@@ -296,7 +304,7 @@ export async function POST(request: Request) {
     return Response.json(await readCatalog(d1), { status: 201 });
   } catch (error) {
     const message = error instanceof Error ? error.message : "ذخیره کاتالوگ انجام نشد.";
-    const status = message === "AUTH_REQUIRED" ? 401 : message.includes("دسترسی") || message.includes("PERMISSION") ? 403 : 500;
+    const status = message === "AUTH_REQUIRED" ? 401 : message.includes("دسترسی") || message.includes("PERMISSION") ? 403 : message.startsWith("ردیف BOM ثبت نشد:") ? 400 : 500;
     return Response.json({ error: message }, { status });
   }
 }
