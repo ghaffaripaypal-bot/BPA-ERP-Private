@@ -1,7 +1,7 @@
 import {qcProductionChoices} from './qc-entry.mjs';
 import qcSourceTemplates from '../data/qc-source-templates.json' with {type:'json'};
 import { resolveQcTemplate, validateQcScrap } from './qc-workspace.mjs';
-import {incomingQcScope,readIncomingPolicies} from './qc-incoming-policy.mjs';
+import {incomingQcScope,incomingSourceIsExempt,readIncomingPolicies} from './qc-incoming-policy.mjs';
 
 export async function qcLookups(d1) {
   const columns=await d1.prepare('PRAGMA table_info(bom_lines)').all();
@@ -46,6 +46,7 @@ export async function resolveEntityInspection(d1, input, templates) {
     if(sourceKey && (!source || source.importIssues?.some(issue=>!issue.includes('کد مشترک')) || stock || input.catalogItemId))throw new Error('مرجع مستقل QC معتبر نیست.');
     const part=source?null:lookups.catalog.find(row=>row.id===(input.catalogItemId || stock?.catalogItemId));
     if(!source && (!part || (stock && stock.catalogItemId!==part.id)))throw new Error('قطعه و موجودی انتخاب‌شده با هم مطابقت ندارند.');
+    if(stage==='incoming'&&source&&incomingSourceIsExempt(source,lookups.catalog,lookups.incomingPolicies,lookups.sourceCatalogLinks))throw new Error('مرجع این کالا از QC ورودی معاف شده است.');
     if(stage==='incoming'&&part&&incomingQcScope(part,templates,qcSourceTemplates,lookups.incomingPolicies).status!=='required')throw new Error('این کالا در دامنه QC ورودی نیست؛ مسئول QC باید وضعیت آن را تعیین کند.');
     inventoryItemId=stock?.id || ''; productName=partName=source?.label||part.name;lotNumber=stock?.lotNumber || String(input.lotNumber || '').trim();
     if(source)traceReference=`qc-source:${source.key}`;
@@ -92,4 +93,14 @@ export async function resolveEntityInspection(d1, input, templates) {
     repairQty:stage==='in_process'?count('repairQty'):0,repairCorrectedQty:stage==='in_process'?count('repairCorrectedQty'):0,
     scrapDetails:scrap,batchCounter:stage==='final'?String(input.batchCounter || '').trim():'',finalizeRelease:false,sourceReleaseId:'',
     workspaceRevision:1};
+}
+
+// The older inspection endpoint must honor the same source-to-catalog decision.
+export async function incomingTemplateSourceIsExempt(d1,template){
+ const sourceKey=JSON.parse(template.layoutJson||'{}').sourceKey;
+ if(!sourceKey)return false;
+ const source=qcSourceTemplates.find(row=>row.key===sourceKey&&row.stage==='incoming');
+ if(!source)return false;
+ const lookups=await qcLookups(d1);
+ return incomingSourceIsExempt(source,lookups.catalog,lookups.incomingPolicies,lookups.sourceCatalogLinks);
 }

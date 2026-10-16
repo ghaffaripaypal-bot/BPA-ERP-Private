@@ -31,10 +31,11 @@
   "api": [],
   "incomingChoices": 6,
   "catalogRows": 903,
+  "exemptIndependentSource": 400,
   "policySave": 201,
   "staleDecision": 409,
   "exemptInspection": 400,
   "opticalVisible": true,
   "businessTablesUnchanged": true,
-  "at": "2026-10-16T13:17:38.320Z"
+  "at": "2026-10-16T13:25:42.770Z"
 }

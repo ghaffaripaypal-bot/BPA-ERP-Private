@@ -23,6 +23,14 @@ test('incoming scope is editable with reasons, updates choices and remains reada
   assert.equal(await page.getByRole('button',{name:'ثبت بازرسی',exact:true}).isEnabled(),false,'scope decision cannot approve a template');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.screenshot({path:`output/release-02219/incoming-${width}.png`,fullPage:true});assert.deepEqual(errors,[]);await page.close();
+  const exemption=await browser.newPage({viewport:{width,height:1000}});await exemption.goto('http://127.0.0.1:63338/tests/fixtures/release-02219.html');
+  await exemption.getByLabel('قطعه',{exact:true}).selectOption('A');await exemption.locator('.qc-incoming-policies summary').click();
+  await exemption.locator('.qc-incoming-policies select').first().selectOption('all');
+  await exemption.getByLabel('جست‌وجوی نام یا کد کالا',{exact:true}).fill('LOCAL-A');
+  await exemption.getByRole('button',{name:'تعیین / اصلاح',exact:true}).click();await exemption.getByLabel('تصمیم مسئول QC',{exact:true}).selectOption('not_required');
+  await exemption.getByLabel('دلیل تصمیم',{exact:true}).fill('معافیت صرفاً در آزمون نرم‌افزار');await exemption.getByRole('button',{name:'ثبت تصمیم با سابقه',exact:true}).click();
+  await exemption.getByRole('button',{name:'کالای انتخاب‌شده دیگر در دامنه QC ورودی نیست؛ انتخاب را تغییر دهید.',exact:true}).waitFor();
+  assert.equal(await exemption.getByRole('button',{name:'ثبت بازرسی',exact:true}).isEnabled(),false);await exemption.close();
   const readonly=await browser.newPage({viewport:{width,height:1000}});await readonly.goto('http://127.0.0.1:63338/tests/fixtures/release-02219.html?readonly');
   await readonly.locator('.qc-incoming-policies summary').click();assert.equal(await readonly.getByRole('button',{name:'تعیین / اصلاح',exact:true}).count(),0);
   await readonly.getByRole('button',{name:'تغییر مسیر ردیابی',exact:true}).click();await readonly.getByLabel('محصول',{exact:true}).selectOption('P1');

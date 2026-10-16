@@ -32,6 +32,11 @@ test('incoming scope uses exact references and explicit decisions, never names o
  assert.deepEqual(qcPartChoices(catalog,[],[uncoded],'incoming').map(r=>r.id),['source:S']);
  // Explicitly exempt source-coded items cannot return through a virtual source.
  assert.deepEqual(qcPartChoices(catalog,[],[{stage:'incoming',key:'X',label:'قطعه',entityCode:'C1'}],'incoming',decisions).map(row=>row.id),['C']);
+ const conflicted={stage:'incoming',key:'X',label:'قطعه',entityCode:'C1',importIssues:['کد مشترک']};
+ assert.deepEqual(qcPartChoices(catalog,[],[conflicted],'incoming',decisions).map(row=>row.id),['C']);
+ assert.equal(policy.incomingSourceIsExempt(conflicted,catalog,decisions),true);
+ assert.equal(policy.incomingSourceIsExempt(uncoded,catalog,decisions,[{sourceKey:'S',catalogItemId:'A'}]),true);
+ assert.deepEqual(qcPartChoices(catalog,[],[uncoded],'incoming',decisions,[{sourceKey:'S',catalogItemId:'A'}]).map(row=>row.id),['C']);
 });
 test('decisions are append-only, audited and do not touch inspections or stock',async()=>{
  const {sql,d1}=fixture();try{

@@ -131,7 +131,7 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
   const layout=JSON.parse(template?.layoutJson || '{}') as {scrapFields?:Array<{label:string}>};
   const relatedParts=data?.lookups.parts.filter(p=>p.productId===product?.id && (selectedModule?.moduleName.startsWith('QC ·') || p.moduleName===selectedModule?.moduleName)) || [];
   const operators=qcOperators(data?.personnel || [],section,allPersonnel) as Person[];
-  const availableParts=qcPartChoices(catalog,data?.templates || [],sources,section,data?.lookups.incomingPolicies||[]) as Array<{id:string;code:string;name:string}>;
+  const availableParts=qcPartChoices(catalog,data?.templates || [],sources,section,data?.lookups.incomingPolicies||[],data?.lookups.sourceCatalogLinks||[]) as Array<{id:string;code:string;name:string}>;
   const unmatchedParts=qcUnmatchedPartSources(catalog,sources,section) as Array<{key:string;entityCode:string;label:string}>;
   const supplierCatalogId=part?.id||data?.lookups.sourceCatalogLinks?.find((row:{sourceKey:string;catalogItemId:string})=>row.sourceKey===sourceKey)?.catalogItemId||'';
   const suppliers=[...new Set((data?.lookups.stock||[]).filter(row=>section==='imported'&&(!supplierCatalogId||row.catalogItemId===supplierCatalogId)).map(row=>row.supplier?.trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'fa'));
@@ -151,6 +151,8 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
   const currentLinks=reportLinks.filter(row=>row.reportId===reportId);
   const missingOperations=(selectedReport?.requiredOperations||[]).filter(name=>!currentLinks.some(link=>link.operationName===name));
   const reviewIssues=qcFormReview({section,identity,template,templateMessage:resolved.message,reportStatus:selectedReport?.status,operator,supplier,suppliers,received:sourceRecord?.totalCount??total,sampleTotal,healthy,rejected,visits,results:Object.values(results),stops,scrap,scrapFields:layout.scrapFields||[],parts:relatedParts});
+  const incomingOutOfScope=section==='incoming'&&Boolean(identity)&&!availableParts.some(row=>row.id===identity);
+  if(incomingOutOfScope)reviewIssues.unshift({target:'qc-identity',message:'کالای انتخاب‌شده دیگر در دامنه QC ورودی نیست؛ انتخاب را تغییر دهید.'});
   const createReport=async()=>{
     if(!selectedProduct||saving)return;setSaving(true);setError('');setMessage('');
     createRequestId.current||=crypto.randomUUID();
@@ -287,7 +289,7 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
         <div className="fields three"><label>تعداد نمونه سالم<input data-review-target="qc-balance" type="text" inputMode="numeric" required value={healthy} onChange={e=>setHealthy(e.target.value)}/></label><label>تعداد نمونه مردود<input type="text" inputMode="numeric" required value={rejected} onChange={e=>setRejected(e.currentTarget.value)}/></label><label>توضیحات<input name="notes"/></label></div>
         {identity&&sampleSum>0&&qcCount(healthy)!=null&&qcCount(rejected)!=null&&Number(qcCount(healthy))+Number(qcCount(rejected))!==sampleSum&&<p role="alert" className="form-hint">جمع سالم و مردود باید برابر {n(sampleSum)} نمونه باشد؛ هر دو عدد را جداگانه وارد کنید.</p>}
         {section==='in_process'&&selectedReport?.status==='final'&&<p className="form-hint">این فرم نهایی شده است و ثبت جدید نمی‌پذیرد.</p>}
-        <div className="qc-form-actions"><p>{reviewIssues.length?`${n(reviewIssues.length)} مورد در راهنمای بالای فرم نیازمند بررسی است.`:"کنترل‌های اولیه کامل است؛ مشخصات را بازبینی و ثبت کنید."}</p><button className="primary" disabled={!template || !identity || saving || section==='in_process'&&selectedReport?.status!=='draft'}>{saving?'در حال ذخیره…':section==='in_process'?'ذخیرهٔ این عملیات در پیش‌نویس':'ثبت بازرسی'}</button></div>
+        <div className="qc-form-actions"><p>{reviewIssues.length?`${n(reviewIssues.length)} مورد در راهنمای بالای فرم نیازمند بررسی است.`:"کنترل‌های اولیه کامل است؛ مشخصات را بازبینی و ثبت کنید."}</p><button className="primary" disabled={!template || !identity || incomingOutOfScope || saving || section==='in_process'&&selectedReport?.status!=='draft'}>{saving?'در حال ذخیره…':section==='in_process'?'ذخیرهٔ این عملیات در پیش‌نویس':'ثبت بازرسی'}</button></div>
         </fieldset>
       </form>}
       {!data.permissions.canInspect&&<>{error&&<p role="alert" className="form-error">{readableError(error)}</p>}{message&&<p role="status" className="form-success">{message}</p>}</>}

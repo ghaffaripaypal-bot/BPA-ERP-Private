@@ -1,7 +1,7 @@
 import { validateQcVisits } from "../../lib/qc-visits.mjs";
 import { validateQcResults } from "../../lib/qc-workspace.mjs";
 import { validateQcStops } from "../../lib/qc-stops.mjs";
-import { qcLookups, resolveEntityInspection } from "../../lib/qc-workspace-data.mjs";
+import { qcLookups, resolveEntityInspection,incomingTemplateSourceIsExempt } from "../../lib/qc-workspace-data.mjs";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { handleQcDefinition, QcDefinitionError } from "../../../db/qc-definitions";
 import { AuthUser, hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
@@ -249,6 +249,8 @@ export async function POST(request: Request) {
     } else if (action === "inspect-incoming") {
       if (String(template.stage) !== "incoming" || !productName) return Response.json({ error: "برای کنترل ورودی، شرح کالا و قالب ورودی الزامی است." }, { status: 400 });
       sourceType = entityInspection && String(template.sourceType) === "imported" ? "imported" : "incoming";
+      if(sourceType==='incoming'&&!entityInspection&&await incomingTemplateSourceIsExempt(d1,template))
+        return Response.json({error:'مرجع این کالا از QC ورودی معاف شده است.'},{status:400});
       if(sourceType==='incoming'&&String(template.catalogItemId||'')){
         const policies=await readIncomingPolicies(d1);
         if(policies.some((row:{catalogItemId:string;status:string})=>row.catalogItemId===template.catalogItemId&&row.status==='not_required'))

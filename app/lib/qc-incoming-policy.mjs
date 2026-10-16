@@ -1,5 +1,11 @@
 export const qcIncomingPolicyLabels={required:'نیازمند QC',not_required:'معاف از QC',unclassified:'تعیین‌نشده'};
 
+export function incomingSourceIsExempt(source,catalog,policies=[],links=[]){
+ const ids=new Set(catalog.filter(row=>source.entityCode&&row.code===source.entityCode).map(row=>row.id));
+ for(const link of links)if(link.sourceKey===source.key)ids.add(link.catalogItemId);
+ return policies.some(row=>ids.has(row.catalogItemId)&&row.status==='not_required');
+}
+
 // A category or a similar product name is never proof of QC applicability.
 export function incomingQcScope(item,templates,sources,policies=[]){
  const policy=policies.find(row=>row.catalogItemId===item.id);
