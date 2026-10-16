@@ -22,7 +22,9 @@ jobs:
       - run: npm install --global pnpm@11.24.0
       - run: pnpm install --frozen-lockfile
       - run: npm --prefix deployment/node-host ci --no-audit --no-fund
-      - run: pnpm run verify:release
+      # A fresh checkout has no dist/server import for the Worker type checker.
+      - run: pnpm run build
+      - run: pnpm run typecheck && pnpm run test:unit
       - name: Prepare code-only Liara release
         if: vars.BPA_LIARA_PRODUCTION_ACCEPTED == 'true'
         run: node scripts/prepare-liara-release.mjs
