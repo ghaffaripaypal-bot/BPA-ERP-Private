@@ -9,7 +9,7 @@ export async function injectionExecutorUserId(d1) {
   return user?.id||null;
 }
 export function injectionAccountPermissions(user, permissions, executorId=null) {
-  const assignment=user.id==='usr-vahedi'?{canView:1,canRecord:1,canEdit:1,canApprove:0}
+  const assignment=user.id==='usr-vahedi'?{canView:1,canRecord:1,canEdit:0,canApprove:0}
     :user.id==='usr-yazdan'?{canView:1,canRecord:0,canEdit:0,canApprove:1}
     :executorId && user.id===executorId?{canView:1,canRecord:1,canEdit:0,canApprove:0}:null;
   if(!assignment)return permissions;

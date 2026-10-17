@@ -106,7 +106,7 @@ test('injection approval is account-scoped, ordered, audited and hidden from exe
     assert.deepEqual(database.prepare("SELECT user_id FROM user_notifications WHERE dedupe_key LIKE 'injection:approve:%' ORDER BY user_id").all().map(r=>r.user_id),['usr-arefnia','usr-vahedi']);
     assert.equal((await post(api,{id,action:'approve'})).status,409);
     Object.assign(user,{id:'usr-vahedi'});
-    assert.equal((await post(api,{...input,id,action:'update',editComment:'test'})).status,409);
+    assert.equal((await post(api,{...input,id,action:'update',editComment:'test'})).status,403);
     Object.assign(user,{id:'OTHER',displayName:'امیرمهدی عارف نیا',roleTitle:'اپراتور تزریق'});
     assert.equal((await post(api,{id,action:'start'})).status,403);
     Object.assign(user,{id:'usr-arefnia',displayName:'محمد عارف نیا'});

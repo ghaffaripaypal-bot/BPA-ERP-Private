@@ -72,7 +72,8 @@ export async function assignedPermissionsForUser(user:Pick<AuthUser,'id'|'displa
     return granted.map(row => ({ ...row, canView: 0, canRecord: 0, canEdit: 0, canApprove: 0 }));
   const executorId=isInjectionExecutor(user)?await injectionExecutorUserId(getRuntimeD1()):null;
   const routed=injectionAccountPermissions(user,granted,executorId);
-  const effective=['usr-azizi','usr-yazdan'].includes(user.id)?routed.map((row:RolePermission)=>['module','forms'].includes(row.viewId)?{...row,canView:1,canRecord:1,canEdit:1}:row):routed;
+  const injectionForms=isInjectionExecutor(user)&&executorId?routed.map((row:RolePermission)=>row.viewId==='forms'?{...row,canEdit:1}:row):routed;
+  const effective=['usr-azizi','usr-yazdan'].includes(user.id)?injectionForms.map((row:RolePermission)=>['module','forms'].includes(row.viewId)?{...row,canView:1,canRecord:1,canEdit:1}:row):injectionForms;
   // Every authenticated account can request a purchase. Workflow decisions remain account-bound.
   const purchase=effective.find((row:RolePermission)=>row.viewId==="purchase") || {roleTitle:user.roleTitle,viewId:"purchase",canView:0,canRecord:0,canEdit:0,canApprove:0};
   const requestPermission={...purchase,canView:1,canRecord:1,canApprove:user.id==="usr-milad-zamani"?1:0,canEdit:["usr-saghian","usr-ghavamzadeh"].includes(user.id)?0:purchase.canEdit};
@@ -90,7 +91,7 @@ export async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'
   const overrides=includeOverrides?(await getRuntimeD1().prepare(`SELECT view_id as viewId,can_view as canView,can_record as canRecord,can_edit as canEdit,can_approve as canApprove FROM user_permission_overrides WHERE user_id=?`).bind(user.id).all<RolePermission>()).results:[];
   const result=resolveAccess(user.roleTitle,base,overrides) as RolePermission[];
   // Configurable permissions never reassign the approved purchase workflow.
-  return result.map(row=>row.viewId==='purchase' && user.id!=='usr-milad-zamani'?{...row,canApprove:0}:row);
+  return result.map(row=>row.viewId==='purchase' && user.id!=='usr-milad-zamani'?{...row,canApprove:0}:row.viewId==='injection-plan'&&user.id==='usr-vahedi'?{...row,canEdit:0}:row);
 }
 
 export async function requireRolePermission(user: AuthUser, viewId: string, action: PermissionAction = "view") {

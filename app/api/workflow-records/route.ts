@@ -1,3 +1,4 @@
+import {editInjectionStats} from '../../lib/injection-stats-revisions.mjs';
 import {ensureProductionRevisions,revisionFields,editProductionOutput,ProductionRevisionError} from '../../lib/production-revisions.mjs';
 import {actualDateError} from '../../lib/factory-integrity.mjs';
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
@@ -391,9 +392,11 @@ export async function POST(request: Request) {
     const d1 = await ensureSchema();
     await ensureProductionRevisions(d1);
     if(payload.action==='update'){
-      if(!roleAllowsWorkflow(user,'production'))return Response.json({error:'دسترسی اصلاح خروج محصول برای این حساب فعال نیست.'},{status:403});
+      const source=await d1.prepare('SELECT form_type AS formType FROM workflow_records WHERE id=?').bind(text('id')).first<{formType:string}>();
+      const injection=source?.formType==='injection';
+      if(!roleAllowsWorkflow(user,injection?'injection':'production'))return Response.json({error:'دسترسی اصلاح این نوع آمار برای این حساب فعال نیست.'},{status:403});
       const operation=await beginOperation(d1,request,user.id,'workflow:update',payload);
-      return await operation.run(async()=>{const id=await editProductionOutput(d1,user,payload,(statements,result)=>operation.commit(statements,result));return Response.json({id});},async result=>Response.json({...result,replayed:true}));
+      return await operation.run(async()=>{const id=await (injection?editInjectionStats:editProductionOutput)(d1,user,payload,(statements:any,result:any)=>operation.commit(statements,result));return Response.json({id});},async result=>Response.json({...result,replayed:true}));
     }
     const shiftCode = text('formType')==='production'?'':text("shift");
     const shift = shiftCode
@@ -626,6 +629,7 @@ export async function POST(request: Request) {
       }
     }
     if (formType === "injection" && injectionMaterial) {
+      statements.push(d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_material_requests WHERE id=? AND status IN ('delivered','in_use') AND delivered_kg-consumed_kg>=?) THEN 1 ELSE json('INJECTION_MATERIAL_CONFLICT') END").bind(injectionMaterialRequestId,number('materialKg')));
       statements.push(
         d1.prepare(`UPDATE injection_material_requests SET consumed_kg = consumed_kg + ?,
           status = CASE WHEN consumed_kg + ? >= delivered_kg THEN 'consumed' ELSE 'in_use' END WHERE id = ?`)
@@ -666,7 +670,8 @@ export async function POST(request: Request) {
     }, async result => Response.json({record:await readCreatedWorkflow(d1,result.id),replayed:true},{status:201}));
   } catch (error) {
     if(error instanceof ProductionRevisionError)return Response.json({error:error.message},{status:error.status});
-    if(error instanceof Error&&error.message.includes('PRODUCTION_REVISION_CONFLICT'))return Response.json({error:'سابقه، بچ یا موجودی هم‌زمان تغییر کرده است؛ فهرست را تازه کنید. ویرایش ذخیره نشد.'},{status:409});
+    if(error instanceof Error&&error.message.includes('INJECTION_MATERIAL_CONFLICT'))return Response.json({error:'ماندهٔ مواد هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});
+    if(error instanceof Error&&/PRODUCTION_REVISION_CONFLICT|malformed JSON/.test(error.message))return Response.json({error:'سابقه، بچ یا موجودی هم‌زمان تغییر کرده است؛ فهرست را تازه کنید. ویرایش ذخیره نشد.'},{status:409});
     const operationError = operationErrorResponse(error); if (operationError) return operationError;
     if (error instanceof Error && /STAPLER_OUTPUT_CONFLICT|STAPLER_OUTPUT_IMMUTABLE/.test(error.message)) return Response.json({error:"مانده خروجی ماژول هم‌زمان تغییر کرده است؛ منبع را تازه‌سازی کنید. خروج یا مصرف دوباره ثبت نشد."},{status:409});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });

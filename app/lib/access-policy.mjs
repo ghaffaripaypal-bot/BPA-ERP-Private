@@ -28,6 +28,7 @@ export function scopeFields(id) {
 }
 export function permissionAllows(user,id,action='view') {
  if(!accessScopeIds.includes(id))return false;
+ if(id==='injection-plan'&&action==='edit'&&user.id==='usr-vahedi')return false;
  const parent=accessParent(id);
  if(!roleAllowsView(user.roleTitle,parent))return false;
  const rows=user.permissions||[];

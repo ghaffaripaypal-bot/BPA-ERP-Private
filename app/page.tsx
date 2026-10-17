@@ -2,6 +2,7 @@
 import DetailedAccessEditor from "./components/DetailedAccessEditor";
 import {permissionAllows} from "./lib/access-policy.mjs";
 import {activityProducts,isSharedTrocar,sharedTrocarName,requestStockLabel} from './lib/production-activity.mjs';
+import {InjectionStatsEditor} from './sections/InjectionStatsEditor';
 import {ProductionRecordEditor,ProductionEditHistory,PersonnelWorkRecords} from './sections/ProductionEdits';
 import {canBackgroundRefresh,installBackgroundRefresh} from "./lib/background-refresh.mjs";
 import {committedPurchase,mergeCommittedPurchases,purchaseSnapshotCaughtUp} from "./lib/purchase-committed-state.mjs";
@@ -114,7 +115,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.24"
+const APP_VERSION = "0.22.25"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -1343,7 +1344,7 @@ type QualityRelease = {
   unit: string;
   quantity: number;
   lotNumber: string;
-  status: "pending_qc" | "qc_approved" | "qc_rejected" | "received";
+  status: "pending_qc" | "qc_approved" | "qc_rejected" | "received" | "voided";
   qcByName: string;
   qcComment: string;
   qcAt: string;
@@ -1845,6 +1846,7 @@ type WorkflowRecord = {
   }>;
   notes: string;
   createdByName: string;
+  createdByUserId?: string;
   createdAt: string;
 };
 
@@ -6907,6 +6909,7 @@ function PackagingView({
     qc_approved: "تأیید QC؛ آماده انبار نهایی",
     qc_rejected: "رد QC",
     received: "وارد محصول نهایی شد",
+    voided: "باطل‌شده پس از اصلاح آمار",
     pending_final_qc: "در انتظار QC نهایی",
   };
   return (
@@ -10547,8 +10550,7 @@ export function FormsView({
           <div>
             <h3>سوابق فرم‌های قابل مشاهده</h3>
             <p>
-              هر ثبت پس از نهایی‌شدن قفل می‌شود؛ در صورت اشتباه، اصلاحیه جداگانه
-              همراه تاریخ، ساعت و نام کاربر ثبت می‌شود.
+              سابقهٔ هر ثبت حفظ می‌شود؛ عارف‌نیا می‌تواند آمار تزریق خودش را تا ۲۴ ساعت پس از ثبت اولیه با علت و تاریخچه اصلاح کند. آمار تزریق تأیید یزدان نمی‌خواهد.
             </p>
           </div>
           <span className="badge green">{formatNumber(filteredHistoryRecords.length)} ثبت{historyQuery ? ` از ${formatNumber(visibleRecords.length)}` : ""}</span>
@@ -10576,7 +10578,7 @@ export function FormsView({
             <tbody>
               {shownHistoryRecords.length ? (
                 shownHistoryRecords.map((record) => (
-                  <tr key={record.id}>
+                  <tr key={record.id} data-workflow-record={record.id}>
                     <td>
                       <span className="status active">
                         {labels[record.formType]}
@@ -10613,10 +10615,10 @@ export function FormsView({
                     </td>
                     <td>{record.createdByName}</td>
                     <td>
-                      <span className="status done">قفل‌شده</span>
+                      <span className="status done">{record.formType==='injection'?'ثبت‌شده':'قفل‌شده'}</span>
                     </td>
                     <td>
-                      {record.formType==='production'&&userCan(currentUser,'forms','edit')?<ProductionRecordEditor record={record} type="workflow" userId={currentUser.id} onSaved={onChanged} DatePicker={JalaliDatePicker}/>:isManager||record.createdByName===currentUser.displayName?<button type="button" className="row-edit" onClick={()=>void requestCorrection(record)}>ثبت اصلاحیه</button>:"—"}
+                      {record.formType==='injection'?<InjectionStatsEditor record={record} userId={currentUser.id} canEdit={userCan(currentUser,'forms','edit')} onSaved={onChanged} DatePicker={JalaliDatePicker}/>:record.formType==='production'&&userCan(currentUser,'forms','edit')?<ProductionRecordEditor record={record} type="workflow" userId={currentUser.id} onSaved={onChanged} DatePicker={JalaliDatePicker}/>:isManager||record.createdByName===currentUser.displayName?<button type="button" className="row-edit" onClick={()=>void requestCorrection(record)}>ثبت اصلاحیه</button>:"—"}
                     </td>
                   </tr>
                 ))
@@ -10642,7 +10644,7 @@ export function FormsView({
             <b>
               {savedId.includes("اصلاحیه")
                 ? "اصلاحیه در سابقه فرم ثبت شد"
-                : "فرم به دستور تولید متصل و ذخیره شد"}
+                : formType==='injection'?'آمار تزریق ثبت شد؛ تأیید یزدان لازم نیست':"فرم به دستور تولید متصل و ذخیره شد"}
             </b>
             <small>{savedId}</small>
           </div>
@@ -16068,7 +16070,7 @@ export function TransfersView({
           </div>
           <span className="badge amber">
             {formatNumber(
-              releases.filter((release) => release.status !== "received")
+              releases.filter((release) => release.status !== "received" && release.status !== "voided")
                 .length,
             )}{" "}
             باز
@@ -16127,7 +16129,7 @@ export function TransfersView({
                               ? "تأیید QC؛ آماده دریافت"
                               : release.status === "qc_rejected"
                                 ? "رد QC"
-                                : "وارد انبار شد"}
+                                : release.status === "voided" ? "باطل‌شده پس از اصلاح آمار" : "وارد انبار شد"}
                         </span>
                       </td>
                       <td>
@@ -18551,7 +18553,7 @@ export function InjectionWeeklyView({
             چاپ / ذخیره PDF
           </button>
           <span className="revision-chip">
-            {canAnnounce ? "ثبت و ویرایش فعال" : "مشاهده و خروجی"}
+            {canAnnounce ? userCan(currentUser,'injection-plan','edit') ? 'ثبت و ویرایش فعال' : 'ثبت برنامه فعال' : canExecute ? 'اجرای برنامه‌های تأییدشده' : 'مشاهده و خروجی'}
           </span>
         </div>
       </div>
@@ -18959,7 +18961,7 @@ export function InjectionWeeklyView({
                           <b>
                             {notice.moldCode || "—"} ·{" "}
                             {notice.partName || notice.productName}
-                          </b>
+                          </b>{(notice.notes||notice.protocolNotes)&&<details className="injection-row-notes"><summary>توضیحات و پروتکل قطعه</summary>{notice.notes&&<p>{notice.notes}</p>}{notice.protocolNotes&&<p>پروتکل: {notice.protocolNotes}</p>}</details>}
                         </td>
                         <td>{formatNumber(notice.targetCount)}</td>
                         <td>
@@ -18975,7 +18977,7 @@ export function InjectionWeeklyView({
                               ? `ویرایش: ${notice.updatedByName} · ${normalizeJalaliDate(notice.updatedAt || "")}`
                               : "بدون ویرایش"}
                           </small>
-                          {canAnnounce && ['draft','pending_approval','announced'].includes(notice.status) &&
+                          {canAnnounce && currentUser.id!=='usr-vahedi' && userCan(currentUser,'injection-plan','edit') && ['draft','pending_approval','announced'].includes(notice.status) &&
                             (currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser) ||
                               notice.announcedByUserId === currentUser.id) && (
                               <button

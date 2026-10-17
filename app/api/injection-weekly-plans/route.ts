@@ -60,6 +60,7 @@ export async function POST(request: Request) {
   try {
     const user=await requireSessionUser(request),payload=await request.json() as Record<string,unknown>;
     const text=(key:string)=>String(payload[key]??'').trim();action=text('action')||'create';
+    if(action==='update'&&user.id==='usr-vahedi')return Response.json({error:'واحدی فقط می‌تواند برنامهٔ تزریق را ثبت و ارسال کند؛ ویرایش برنامه برای این حساب فعال نیست.'},{status:403});
     const creation=['create','create-batch'].includes(action),batchAction=['submit-batch','approve-batch'].includes(action);
     const transition=['submit','approve','start','complete'].includes(action)||batchAction;
     if(!creation&&!transition&&action!=='update')return Response.json({error:'عملیات نامعتبر است.'},{status:400});
@@ -118,7 +119,8 @@ export async function POST(request: Request) {
             if(!mold)throw Error('قالب فعال هر قطعه را از فهرست انتخاب کنید.');
             if(!masters.some(m=>m.category==='material'&&m.name===line.materialName))throw Error('مادهٔ معتبر هر قطعه را انتخاب کنید.');
             if(line.colorName&&!masters.some(m=>m.category==='color'&&m.name===line.colorName))throw Error('رنگ معتبر هر قطعه را انتخاب کنید.');
-            try{return normalizeInjectionInput({...line,...common,startDate:line.startDate??common.startDate,endDate:line.endDate??common.endDate,productName:mold.name,partName:mold.name});}
+            if(line.startDate==null||line.endDate==null)throw Error(`ردیف ${index+1}: تاریخ شروع و پایان هر قطعه باید جداگانه ارسال شود؛ اگر فرم قدیمی باز است، صفحهٔ برنامه تزریق را تازه کنید.`);
+            try{return normalizeInjectionInput({...line,...common,startDate:line.startDate,endDate:line.endDate,productName:mold.name,partName:mold.name});}
             catch(e){throw Error(`ردیف ${index+1}: ${e instanceof Error?e.message:'اطلاعات معتبر نیست.'}`);}
           });
         }else input=[normalizeInjectionInput(payload)];
