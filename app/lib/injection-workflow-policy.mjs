@@ -1,10 +1,12 @@
 // Explicit account assignments requested for this workflow only. Do not grant
 // warehouse, planning, or production permissions through these overrides.
 export const normalizedAccountName=value=>String(value||'').replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/[\s\u200c]/g,'');
+// Owner confirmed arefnia; immutable ID verified against the production account.
+export const INJECTION_EXECUTOR_ID='usr-arefnia';
+export const isInjectionExecutor=user=>user?.id===INJECTION_EXECUTOR_ID;
 export async function injectionExecutorUserId(d1) {
-  const users=await d1.prepare('SELECT id,display_name as displayName FROM factory_users WHERE is_active=1').all();
-  const matching=users.results.filter(user=>normalizedAccountName(user.displayName)==='محمدعارفنیا');
-  return matching.length===1?matching[0].id:null;
+  const user=await d1.prepare('SELECT id FROM factory_users WHERE id=? AND is_active=1').bind(INJECTION_EXECUTOR_ID).first();
+  return user?.id||null;
 }
 export function injectionAccountPermissions(user, permissions, executorId=null) {
   const assignment=user.id==='usr-vahedi'?{canView:1,canRecord:1,canEdit:1,canApprove:0}

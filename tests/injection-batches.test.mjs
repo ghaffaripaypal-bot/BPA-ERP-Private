@@ -13,7 +13,7 @@ const adapter={prepare(sql){let args=[];return{sql,bind(...a){args=a;return this
 globalThis.__inj={adapter,get user(){return user;},deny(){if(denied)throw Error('ROLE_PERMISSION_DENIED');}};
 function setup(){db?.close();db=new DatabaseSync(':memory:');denied=false;beforeBatch=null;user={id:'usr-vahedi',displayName:'واحدی',roleTitle:'انبار کلین‌روم'};
  for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)).sort())db.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));
- db.exec(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-vahedi','inj-test-vahedi','واحدی','انبار کلین‌روم'),('usr-yazdan','inj-test-yazdan','یزدان','سرپرست تولید'),('EXEC','inj-test-exec','محمد عارف نیا','اپراتور تزریق');
+ db.exec(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-vahedi','inj-test-vahedi','واحدی','انبار کلین‌روم'),('usr-yazdan','inj-test-yazdan','یزدان','سرپرست تولید'),('usr-arefnia','arefnia','آقای عارف‌نیا','اپراتور تزریق');
  INSERT INTO master_definitions(id,category,code,name) VALUES('TEST-MACHINE','machine','TEST-M','TEST-M'),('TEST-MOLD-A','mold','TEST-A','قطعه آزمون الف'),('TEST-MOLD-B','mold','TEST-B','قطعه آزمون ب'),('TEST-MATERIAL','material','TEST-ABS','ABS'),('TEST-COLOR','color','TEST-BLUE','آبی')`);
 }
 async function api(){let s=readFileSync(new URL('app/api/injection-weekly-plans/route.ts',root),'utf8');const auth=mod(`export const requireSessionUser=async()=>globalThis.__inj.user;export const requireRolePermission=async()=>globalThis.__inj.deny();export const isProductionManager=u=>u.id==='usr-milad-zamani';`);
@@ -59,8 +59,8 @@ test('batch draft sends nothing; submit and whole-batch approval are atomic, act
  assert.equal((await post(handler,{id,action:'approve-batch'})).status,403);
  user={id:'usr-yazdan',displayName:'یزدان',roleTitle:'سرپرست تولید'};const key=crypto.randomUUID();
  assert.equal((await post(handler,{id,action:'approve-batch'},key)).status,200);assert.equal((await post(handler,{id,action:'approve-batch'},key)).status,200);
- assert.equal(db.prepare("SELECT COUNT(*) n FROM injection_weekly_plans WHERE status='approved'").get().n,2);assert.equal(db.prepare("SELECT COUNT(*) n FROM user_notifications WHERE user_id='EXEC'").get().n,1);
- const recovered=await pendingAssignments(adapter,user,async()=>true,'EXEC');assert.equal(recovered.filter(r=>r.targetView==='injection-plan').length,0);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM injection_weekly_plans WHERE status='approved'").get().n,2);assert.equal(db.prepare("SELECT COUNT(*) n FROM user_notifications WHERE user_id='usr-arefnia'").get().n,1);
+ const recovered=await pendingAssignments(adapter,user,async()=>true,'usr-arefnia');assert.equal(recovered.filter(r=>r.targetView==='injection-plan').length,0);
 });
 test('late request cancellation fences batch creation, and competing status changes prevent partial approval',async()=>{
  setup();const handler=await api(),key=crypto.randomUUID(),payload=body();const {payloadHash}=await import('../app/lib/operation-payload.mjs');
@@ -69,7 +69,7 @@ test('late request cancellation fences batch creation, and competing status chan
  const data=await(await post(handler,payload)).json();user={id:'usr-yazdan',displayName:'یزدان',roleTitle:'سرپرست تولید'};
  beforeBatch=()=>db.prepare("UPDATE injection_weekly_plans SET status='approved' WHERE id=?").run(data.plans[1].id);
  assert.equal((await post(handler,{id:data.plans[0].id,action:'approve-batch'})).status,409);assert.equal(db.prepare("SELECT status FROM injection_weekly_plans WHERE id=?").get(data.plans[0].id).status,'pending_approval');
- assert.equal(db.prepare("SELECT COUNT(*) n FROM user_notifications WHERE user_id='EXEC'").get().n,0);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM user_notifications WHERE user_id='usr-arefnia'").get().n,0);
 });
 test('20-second policy also bounds an unfinished response body; timeout retains the operation key for safe retry',async()=>{
  const storage=new Map(),store={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},client=createOperationClient(),keys=[];
@@ -87,7 +87,7 @@ test('recipient deactivation during commit cannot leave an unsent program, and G
  assert.equal(db.prepare('SELECT COUNT(*) n FROM injection_weekly_plans').get().n,0);
  db.exec("UPDATE factory_users SET is_active=1 WHERE id='usr-yazdan'");assert.equal((await post(handler,body())).status,201);
  const changes=db.prepare('SELECT total_changes() n').get().n;const read=await handler.GET(new Request('http://test.invalid/api/injection-weekly-plans'));assert.equal(read.status,200);assert.equal(db.prepare('SELECT total_changes() n').get().n,changes);
- const notices=await pendingAssignments(adapter,{id:'usr-yazdan',displayName:'یزدان',roleTitle:'سرپرست تولید'},async()=>true,'EXEC');assert.equal(notices.filter(n=>n.targetView==='injection-plan').length,0,'one existing assignment covers the complete batch, no extra recovery notices for sibling rows');
+ const notices=await pendingAssignments(adapter,{id:'usr-yazdan',displayName:'یزدان',roleTitle:'سرپرست تولید'},async()=>true,'usr-arefnia');assert.equal(notices.filter(n=>n.targetView==='injection-plan').length,0,'one existing assignment covers the complete batch, no extra recovery notices for sibling rows');
 });
 
 
@@ -134,4 +134,12 @@ test('capacity includes existing overlapping dates of the whole multi-part inter
  p.lines[1]={...p.lines[1],startDate:'1405/07/26',endDate:'1405/07/27',estimatedHours:'4'};
  const response=await post(handler,p);assert.equal(response.status,201);const result=await response.json();
  assert.equal(result.capacity.plannedMinutes,540);assert.equal(result.capacity.exceeded,true);
+});
+
+
+test('confirmed executor identity survives display-name changes and rejects impersonation or deactivation',async()=>{
+ setup();const {injectionExecutorUserId,isInjectionExecutor}=await import('../app/lib/injection-workflow-policy.mjs');
+ assert.equal(await injectionExecutorUserId(adapter),'usr-arefnia');assert.equal(isInjectionExecutor({id:'OTHER',displayName:'محمد عارف نیا'}),false);
+ db.prepare("UPDATE factory_users SET display_name='عنوان جدید' WHERE id='usr-arefnia'").run();assert.equal(await injectionExecutorUserId(adapter),'usr-arefnia');
+ db.exec("UPDATE factory_users SET is_active=0 WHERE id='usr-arefnia'");assert.equal(await injectionExecutorUserId(adapter),null);
 });

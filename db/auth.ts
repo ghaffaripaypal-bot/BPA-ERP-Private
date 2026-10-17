@@ -3,7 +3,7 @@ import { getRuntimeD1 } from "./runtime-schema";
 import { writeAudit } from "./audit";
 import { roleAllowsView } from "../app/lib/role-policy.mjs";
 import { isQaOwner, QA_ROLE_TITLE } from "../app/lib/qa-role.mjs";
-import { injectionAccountPermissions, injectionExecutorUserId, normalizedAccountName } from "../app/lib/injection-workflow-policy.mjs";
+import { injectionAccountPermissions, injectionExecutorUserId, isInjectionExecutor } from "../app/lib/injection-workflow-policy.mjs";
 
 export type AuthUser = {
   id: string;
@@ -70,7 +70,7 @@ export async function assignedPermissionsForUser(user:Pick<AuthUser,'id'|'displa
   const granted = existing || await permissionsForRole(user.roleTitle);
   if (user.roleTitle === QA_ROLE_TITLE && !isQaOwner(user))
     return granted.map(row => ({ ...row, canView: 0, canRecord: 0, canEdit: 0, canApprove: 0 }));
-  const executorId=normalizedAccountName(user.displayName)==='محمدعارفنیا'?await injectionExecutorUserId(getRuntimeD1()):null;
+  const executorId=isInjectionExecutor(user)?await injectionExecutorUserId(getRuntimeD1()):null;
   const routed=injectionAccountPermissions(user,granted,executorId);
   const effective=['usr-azizi','usr-yazdan'].includes(user.id)?routed.map((row:RolePermission)=>['module','forms'].includes(row.viewId)?{...row,canView:1,canRecord:1,canEdit:1}:row):routed;
   // Every authenticated account can request a purchase. Workflow decisions remain account-bound.

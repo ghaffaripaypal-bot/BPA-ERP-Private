@@ -39,7 +39,7 @@ import {purchaseItemsReview,purchaseQuantity,purchaseProgress} from "./lib/purch
 import {PurchaseProgress} from "./components/PurchaseProgress";
 import {warehouseQuantity,warehouseFormReview,clearDeliveredDraft} from "./lib/warehouse-form.mjs";
 import {qcSection, qcSections} from './lib/qc-workspace.mjs';
-import {injectionStatusLabels,normalizedAccountName} from './lib/injection-workflow-policy.mjs';
+import {injectionStatusLabels,isInjectionExecutor} from './lib/injection-workflow-policy.mjs';
 import {ProductionProgressReport} from './sections/ProductionProgressReport';
 import {NotificationCenter} from "./components/NotificationCenter";
 import {RoleWorkbench,type WorkbenchTask} from "./sections/RoleWorkbench";
@@ -18312,7 +18312,7 @@ export function InjectionWeeklyView({
     userCan(currentUser,'injection-plan','record') && (currentUser.id === "usr-vahedi" ||
     currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser));
   const canApprove = (currentUser.id==='usr-yazdan' || isQaOwner(currentUser)) && userCan(currentUser,'injection-plan','approve');
-  const canExecute = (normalizedAccountName(currentUser.displayName)==='محمدعارفنیا' || isQaOwner(currentUser)) && userCan(currentUser,'injection-plan','record');
+  const canExecute = (isInjectionExecutor(currentUser) || isQaOwner(currentUser)) && userCan(currentUser,'injection-plan','record');
   const transition = async (id:string,action:string) => {
     if(saving)return;setSaving(true);setError('');
     try { const response=await injectionOperationFetch('/api/injection-weekly-plans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,action})},currentUser.id);

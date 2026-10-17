@@ -91,7 +91,7 @@ export async function POST(request: Request) {
         const steps:Record<string,{from:string[];to:string}>={submit:{from:['draft'],to:'pending_approval'},approve:{from:['pending_approval','announced'],to:'approved'},start:{from:['approved'],to:'in_progress'},complete:{from:['in_progress'],to:'completed'}};
         const step=steps[baseAction];
         if(!rows.length||rows.some(r=>!step.from.includes(String(r.status))))return Response.json({error:'وضعیت برنامه تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});
-        if(baseAction==='approve'&&!executor)return Response.json({error:'حساب فعال و یکتای محمد عارف‌نیا برای دریافت برنامه تعریف نشده است.'},{status:409});
+        if(baseAction==='approve'&&!executor)return Response.json({error:'حساب فعال آقای عارف‌نیا برای دریافت برنامه تعریف نشده است.'},{status:409});
         if(baseAction==='submit'&&!await d1.prepare("SELECT id FROM factory_users WHERE id='usr-yazdan' AND is_active=1").first())return Response.json({error:'حساب فعال یزدان برای دریافت برنامه پیدا نشد.'},{status:409});
         const statements=rows.flatMap(r=>[
           d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_weekly_plans WHERE id=? AND status=? AND updated_at=?) THEN 1 ELSE json('INJECTION_PLAN_CONFLICT') END").bind(r.id,r.status,r.updatedAt),

@@ -87,7 +87,7 @@ test('injection approval is account-scoped, ordered, audited and hidden from exe
   await setup();const savedUser={...user};
   try {
     database.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-vahedi','test-vahedi','واحدی','انبار کلین‌روم'),('usr-yazdan','test-yazdan','یزدان','سرپرست تولید')");
-    database.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('AREF','test-aref','محمد عارف نیا','اپراتور تزریق'),('OTHER','test-other','امیرمهدی عارف نیا','اپراتور تزریق')");
+    database.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-arefnia','arefnia','آقای عارف‌نیا','اپراتور تزریق'),('OTHER','test-other','امیرمهدی عارف نیا','اپراتور تزریق')");
     const api=await route('injection-weekly-plans');
     const input={weekLabel:'1405/06/20',productName:'Test part',partName:'Test part',machineCode:'M',moldCode:'D',startDate:'1405/06/20',endDate:'1405/06/21',targetCount:100};
     Object.assign(user,{id:'usr-vahedi',displayName:'واحدی',roleTitle:'انبار کلین‌روم'});
@@ -96,20 +96,20 @@ test('injection approval is account-scoped, ordered, audited and hidden from exe
     const id=(await created.json()).plans[0].id;
     assert.equal(database.prepare('SELECT status FROM injection_weekly_plans').get().status,'pending_approval');
     assert.equal(database.prepare("SELECT user_id FROM user_notifications WHERE dedupe_key LIKE 'injection:submit:%'").get().user_id,'usr-yazdan');
-    Object.assign(user,{id:'AREF',displayName:'محمد عارف نیا',roleTitle:'اپراتور تزریق'});
+    Object.assign(user,{id:'usr-arefnia',displayName:'محمد عارف نیا',roleTitle:'اپراتور تزریق'});
     assert.equal((await(await api.GET(new Request('http://test.invalid'))).json()).plans.length,0);
     assert.equal((await post(api,{id,action:'start'})).status,409);
     assert.equal((await post(api,{id,action:'approve'})).status,403);
     Object.assign(user,{id:'usr-yazdan',displayName:'یزدان',roleTitle:'سرپرست تولید'});
     assert.equal((await(await api.GET(new Request('http://test.invalid'))).json()).plans.length,1);
     assert.equal((await post(api,{id,action:'approve'})).status,200);
-    assert.deepEqual(database.prepare("SELECT user_id FROM user_notifications WHERE dedupe_key LIKE 'injection:approve:%' ORDER BY user_id").all().map(r=>r.user_id),['AREF','usr-vahedi']);
+    assert.deepEqual(database.prepare("SELECT user_id FROM user_notifications WHERE dedupe_key LIKE 'injection:approve:%' ORDER BY user_id").all().map(r=>r.user_id),['usr-arefnia','usr-vahedi']);
     assert.equal((await post(api,{id,action:'approve'})).status,409);
     Object.assign(user,{id:'usr-vahedi'});
     assert.equal((await post(api,{...input,id,action:'update',editComment:'test'})).status,409);
     Object.assign(user,{id:'OTHER',displayName:'امیرمهدی عارف نیا',roleTitle:'اپراتور تزریق'});
     assert.equal((await post(api,{id,action:'start'})).status,403);
-    Object.assign(user,{id:'AREF',displayName:'محمد عارف نیا'});
+    Object.assign(user,{id:'usr-arefnia',displayName:'محمد عارف نیا'});
     assert.equal((await(await api.GET(new Request('http://test.invalid'))).json()).plans.length,1);
     assert.equal((await post(api,{id,action:'complete'})).status,409);
     assert.equal((await post(api,{id,action:'start'})).status,200);
@@ -139,8 +139,8 @@ test('injection plan pages include older rows without duplicates and apply statu
     assert.equal(all.length,260);assert.equal(new Set(all.map(row=>row.id)).size,260);
     assert.equal(all.at(-1).id,'IWP-210');
     assert.equal((await api.GET(new Request('http://test.invalid/api/injection-weekly-plans?cursor=bad'))).status,400);
-    database.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('AREF','test-aref','محمد عارف نیا','اپراتور تزریق')");
-    Object.assign(user,{id:'AREF',displayName:'محمد عارف نیا',roleTitle:'اپراتور تزریق'});
+    database.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-arefnia','arefnia','آقای عارف‌نیا','اپراتور تزریق')");
+    Object.assign(user,{id:'usr-arefnia',displayName:'محمد عارف نیا',roleTitle:'اپراتور تزریق'});
     const scoped=[];cursor=null;
     do {
       const params=new URLSearchParams({pageSize:'100'});if(cursor)params.set('cursor',cursor);
