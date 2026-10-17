@@ -37,7 +37,7 @@ test("protects identity data and connects daily orders to production", async () 
   assert.match(login, /identity\?: string/);
   assert.doesNotMatch(login, /userId\?: string/);
   assert.match(usersRoute, /requireSessionUser/);
-  assert.match(usersRoute, /hasRolePermission\(user, "admin", "view"\)/);
+  assert.match(usersRoute, /hasRolePermission\(user, "admin:users", "view"\)/);
   assert.match(auth, /PBKDF2/);
   assert.match(auth, /100_000/);
   assert.match(auth, /failed_login_count/);
@@ -76,9 +76,9 @@ test("manages menu permissions by role and keeps product deletion recoverable", 
   assert.match(page, /مدیریت کاربران/);
   assert.match(page, /admin-section-tabs/);
   assert.match(page, /ثبت نقش/);
-  assert.match(page, /انتخاب همه زیرمنوها/);
-  assert.match(page, /permission-group-summary/);
-  assert.match(page, /permission-group-select-all/);
+  assert.match(page, /DetailedAccessEditor/);
+  const editor=await readFile(new URL('../app/components/DetailedAccessEditor.tsx',import.meta.url),'utf8');
+  assert.match(editor,/جست‌وجوی بخش/);assert.match(editor,/بازگشت به پیش‌فرض/);assert.match(editor,/access-editor-group/);
   assert.doesNotMatch(page, /className="permission-group-head"[\s\S]{0,160}role="button"/);
   assert.doesNotMatch(page, /className="permission-group-actions"/);
   assert.match(page, /افزودن محصول/);
@@ -436,7 +436,7 @@ test("retains seven total backups, reads real snapshot counts, and keeps access 
   assert.doesNotMatch(backups, /schemaVersion: 0,[\s\S]*tableCount: 0,[\s\S]*recordCount: 0/);
   assert.match(auth, /"master-definitions"/);
   assert.doesNotMatch(auth, /if \(isSystemOwner\(user\)\) return true/);
-  assert.match(auth, /if \(action === "record"\) return Boolean\(permission\.canView\) && Boolean\(permission\.canRecord\)/);
+  assert.match(auth, /return permissionAllows/);
   assert.doesNotMatch(auth, /if \(isProductionManager\(user\)\) return true/);
   assert.doesNotMatch(auth, /isYazdanOrAzizi/);
   assert.match(page, /function GlobalSelectSearch/);
@@ -559,7 +559,7 @@ test("keeps purchase actions role-controlled and separates buyer and warehouse a
   ]);
   assert.doesNotMatch(auth, /viewId === "purchase" && \(action === "view" \|\| action === "record"\)/);
   assert.doesNotMatch(auth, /if \(isSystemOwner\(user\)\) return true/);
-  assert.match(auth, /if \(action === "record"\) return Boolean\(permission\.canView\) && Boolean\(permission\.canRecord\)/);
+  assert.match(auth, /return permissionAllows/);
   assert.match(auth, /export function isPurchaser[\s\S]*usr-saghian[\s\S]*export function isPurchaseWarehouseReceiver[\s\S]*usr-ghavamzadeh/);
   assert.match(purchase, /action==='mark-received'&&!isPurchaseWarehouseReceiver\(user\)/);
   assert.doesNotMatch(purchase, /ویرایش درخواست خرید فقط برای مدیر تولید فعال است/);

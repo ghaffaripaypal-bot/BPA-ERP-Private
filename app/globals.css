@@ -8163,3 +8163,12 @@ tbody tr:hover { background: #f1f8fb; }
 .finance-invoice-option input { width:20px; height:20px; flex:0 0 20px; accent-color:var(--primary); }
 .finance-document-table .finance-row-actions { width:100%; }
 .finance-document-table .finance-row-actions button { min-width:80px; min-height:44px; white-space:nowrap; }
+
+/* Detailed access editor: readable subsection controls on both viewports. */
+.access-editor-tools{display:flex;gap:1rem;align-items:end;flex-wrap:wrap;margin-block:1rem}
+.access-editor-tools label{flex:1;min-width:12rem}.access-editor-group{border:1px solid var(--line,#dbe6ed);border-radius:12px;margin-block:.65rem;overflow:hidden}
+.access-editor-group summary{padding:1rem;cursor:pointer;background:var(--mint);font-weight:700}
+.access-editor-group summary small{margin-inline-start:1rem;font-weight:400}.detailed-access table{min-width:650px;width:100%}
+.detailed-access th,.detailed-access td{padding:.7rem;text-align:right}.detailed-access td:not(:first-child){text-align:center}
+.detailed-access input[type=checkbox]{width:20px;height:20px;cursor:pointer}.access-subsection td:first-child{padding-inline-start:1.5rem}
+.detailed-access td small{display:block;color:var(--muted,#526f83);font-size:.8rem}.detailed-access td .secondary{display:block;margin:.35rem auto 0;font-size:.75rem;padding:.3rem .5rem}

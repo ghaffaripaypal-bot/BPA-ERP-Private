@@ -232,11 +232,16 @@ export async function GET(request: Request) {
     if (!await hasRolePermission(user, "warehouse", "view")) return Response.json({ error: "دسترسی مشاهده انبار برای نقش شما فعال نیست." }, { status: 403 });
     const d1 = getRuntimeD1();
     const url = new URL(request.url);
-    if (url.searchParams.get("action") === "movement-history")
+    const section=url.searchParams.get('section');
+    if(section)await requireRolePermission(user,'warehouse:'+section,'view');
+    if (url.searchParams.get("action") === "movement-history") {
+      await requireRolePermission(user,'warehouse:history','view');
       return Response.json(await readMovementHistory(d1, user, url));
+    }
     const catalogItemId = url.searchParams.get("catalogItemId") || "";
     const warehouseId = url.searchParams.get("warehouseId") || "";
     if (catalogItemId) {
+      await requireRolePermission(user,'warehouse:history','view');
       const ownAccess = await accessFor(d1, user);
       const warehouse = warehouseId ? await d1.prepare("SELECT id, keeper_user_id as keeperUserId FROM warehouses WHERE id = ?").bind(warehouseId).first<{ id: string; keeperUserId: string }>() : null;
       const permitted = isWarehouseManager(user) || Boolean(warehouseId && (warehouse?.keeperUserId === user.id || ownAccess.some((row) => row.warehouseId === warehouseId && Number(row.canView))));
@@ -269,6 +274,7 @@ export async function GET(request: Request) {
     const canCreate = isWarehouseManager(user) && roleRecord;
     return Response.json({ ...data, permissions: { canManage, canCreate, canImport: canCreate, canMove, recordWarehouseIds, access: ownAccess } });
   } catch (error) {
+    if(error instanceof Error && error.message==='ROLE_PERMISSION_DENIED')return Response.json({error:'دسترسی این بخش انبار برای شما فعال نیست.'},{status:403});
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     return Response.json({ error: error instanceof Error ? error.message : "دریافت اطلاعات انبار انجام نشد." }, { status: 500 });
   }
@@ -280,6 +286,13 @@ export async function POST(request: Request) {
     const payload = await request.json() as Record<string, unknown>;
     const action = text(payload, "action");
     await requireRolePermission(user, "warehouse", ["record-movement", "import-initial", "create-catalog-item", "create-warehouse"].includes(action) ? "record" : "edit");
+    const section=action==='record-movement'?text(payload,'movementType')
+      :action==='import-initial'?'import'
+      :['set-access','remove-access'].includes(action)?'access'
+      :['create-warehouse','update-warehouse','archive-warehouse'].includes(action)?'define'
+      :['create-catalog-item','update-catalog-item','set-catalog-item-active'].includes(action)?'catalog'
+      :action==='record-ledger-baseline'?'history':action==='set-reorder'?'stock':null;
+    if(section)await requireRolePermission(user,'warehouse:'+section,['record-movement','import-initial','create-catalog-item','create-warehouse'].includes(action)?'record':'edit');
     const d1 = await ensureSchema();
 
     if(action==='record-ledger-baseline'){

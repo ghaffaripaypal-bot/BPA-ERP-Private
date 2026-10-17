@@ -43,8 +43,8 @@ function value(payload: Record<string, unknown>, key: string) { return String(pa
 function amount(payload: Record<string, unknown>, key: string) { return Math.max(0, Number(payload[key]) || 0); }
 
 export async function GET(request: Request) {
-  try { await requireSessionUser(request); return Response.json(await data(await ensureSchema())); }
-  catch (error) { return Response.json({ error: error instanceof Error ? error.message : "دریافت درخواست مواد تزریق انجام نشد." }, { status: 500 }); }
+  try { const user=await requireSessionUser(request); await requireRolePermission(user,'warehouse:injection','view'); return Response.json(await data(await ensureSchema())); }
+  catch (error) { return Response.json({ error: error instanceof Error ? error.message : "دریافت درخواست مواد تزریق انجام نشد." }, { status: error instanceof Error && error.message==='ROLE_PERMISSION_DENIED'?403:error instanceof Error && error.message==='AUTH_REQUIRED'?401:500 }); }
 }
 
 export async function POST(request: Request) {
@@ -52,6 +52,7 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = value(payload, "action") || "create";
+    await requireRolePermission(user,'warehouse:injection',action==='create'?'record':['approve','deliver'].includes(action)?'approve':'edit');
     const d1 = await ensureSchema();
     if (action === "create") {
       await requireRolePermission(user, "forms", "record");

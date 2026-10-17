@@ -1,3 +1,4 @@
+import {accessParent, permissionAllows, resolveAccess} from "../app/lib/access-policy.mjs";
 import { getRuntimeD1 } from "./runtime-schema";
 import { writeAudit } from "./audit";
 import { roleAllowsView } from "../app/lib/role-policy.mjs";
@@ -14,6 +15,7 @@ export type AuthUser = {
   avatarKey: string;
   mustChangePin: number;
   permissions?: RolePermission[];
+  accessResolved?: boolean;
 };
 
 export type RolePermission = {
@@ -55,21 +57,16 @@ export async function permissionsForRole(roleTitle: string) {
   const result = await d1.prepare(`SELECT role_title as roleTitle, view_id as viewId, can_view as canView,
     can_record as canRecord, can_edit as canEdit, can_approve as canApprove
     FROM role_permissions WHERE role_title = ? ORDER BY view_id`).bind(roleTitle).all<RolePermission>();
-  return result.results.map(row => roleAllowsView(roleTitle, row.viewId) ? row : { ...row, canView: 0, canRecord: 0, canEdit: 0, canApprove: 0 });
+  return result.results.map(row => roleAllowsView(roleTitle, accessParent(row.viewId)) ? row : { ...row, canView: 0, canRecord: 0, canEdit: 0, canApprove: 0 });
 }
 
 export async function hasRolePermission(user: AuthUser, viewId: string, action: PermissionAction = "view") {
-  if (!roleAllowsView(user.roleTitle, viewId)) return false;
-  const permissions: RolePermission[] = await permissionsForUser(user,user.permissions?.length ? user.permissions : undefined);
-  const permission = permissions.find((row) => row.viewId === viewId);
-  if (!permission) return false;
-  if (action === "record") return Boolean(permission.canView) && Boolean(permission.canRecord);
-  if (action === "edit") return Boolean(permission.canView) && Boolean(permission.canEdit);
-  if (action === "approve") return Boolean(permission.canView) && Boolean(permission.canApprove);
-  return Boolean(permission.canView);
+  if (user.accessResolved) return permissionAllows(user,viewId,action);
+  const permissions = await permissionsForUser(user,user.permissions?.length ? user.permissions : undefined);
+  return permissionAllows({...user,permissions},viewId,action);
 }
 
-async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'roleTitle'>, existing?:RolePermission[]):Promise<RolePermission[]> {
+export async function assignedPermissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'roleTitle'>, existing?:RolePermission[]):Promise<RolePermission[]> {
   const granted = existing || await permissionsForRole(user.roleTitle);
   if (user.roleTitle === QA_ROLE_TITLE && !isQaOwner(user))
     return granted.map(row => ({ ...row, canView: 0, canRecord: 0, canEdit: 0, canApprove: 0 }));
@@ -86,12 +83,22 @@ async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'roleTit
   return [...withPurchase.filter(row=>row.viewId!=="leave"),{roleTitle:user.roleTitle,viewId:"leave",canView:1,canRecord:1,canEdit:1,canApprove:0}];
 }
 
+export async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'roleTitle'>, existing?:RolePermission[], includeOverrides=true):Promise<RolePermission[]> {
+  const base = await assignedPermissionsForUser(user,existing);
+  // Invalid audit-role assignments remain closed, including personal overrides.
+  if(user.roleTitle===QA_ROLE_TITLE && !isQaOwner(user))return resolveAccess(user.roleTitle,base);
+  const overrides=includeOverrides?(await getRuntimeD1().prepare(`SELECT view_id as viewId,can_view as canView,can_record as canRecord,can_edit as canEdit,can_approve as canApprove FROM user_permission_overrides WHERE user_id=?`).bind(user.id).all<RolePermission>()).results:[];
+  const result=resolveAccess(user.roleTitle,base,overrides) as RolePermission[];
+  // Configurable permissions never reassign the approved purchase workflow.
+  return result.map(row=>row.viewId==='purchase' && user.id!=='usr-milad-zamani'?{...row,canApprove:0}:row);
+}
+
 export async function requireRolePermission(user: AuthUser, viewId: string, action: PermissionAction = "view") {
   if (!await hasRolePermission(user, viewId, action)) throw new Error("ROLE_PERMISSION_DENIED");
 }
 
 export async function listRoleAccess(manager: AuthUser) {
-  if (!await hasRolePermission(manager, "admin", "view")) throw new Error("FORBIDDEN");
+  if (!await hasRolePermission(manager, "admin:roles", "view")) throw new Error("FORBIDDEN");
   const d1 = getRuntimeD1();
   const storedRoles = await d1.prepare(`SELECT roleTitle FROM (
     SELECT DISTINCT role_title as roleTitle FROM factory_users WHERE role_title <> ''
@@ -105,11 +112,11 @@ export async function listRoleAccess(manager: AuthUser) {
   const permissions = await d1.prepare(`SELECT role_title as roleTitle, view_id as viewId, can_view as canView,
     can_record as canRecord, can_edit as canEdit, can_approve as canApprove
     FROM role_permissions ORDER BY role_title, view_id`).all<RolePermission>();
-  return { roles: roles.map((row) => row.roleTitle), permissions: permissions.results.map(row => roleAllowsView(row.roleTitle, row.viewId) ? row : { ...row, canView: 0, canRecord: 0, canEdit: 0, canApprove: 0 }) };
+  return { roles: roles.map((row) => row.roleTitle), permissions: permissions.results.map(row => roleAllowsView(row.roleTitle, accessParent(row.viewId)) ? row : { ...row, canView: 0, canRecord: 0, canEdit: 0, canApprove: 0 }) };
 }
 
 export async function createRoleAccess(manager: AuthUser, roleTitle: string) {
-  if (!await hasRolePermission(manager, "admin", "edit")) throw new Error("FORBIDDEN");
+  if (!await hasRolePermission(manager, "admin:roles", "edit")) throw new Error("FORBIDDEN");
   const title = roleTitle.trim().replace(/\s+/g, " ").replace(/ي/g, "ی").replace(/ك/g, "ک");
   if (!title || title.length > 100) throw new Error("نام نقش باید بین ۱ تا ۱۰۰ نویسه باشد.");
   const current = await listRoleAccess(manager);
@@ -121,12 +128,12 @@ export async function createRoleAccess(manager: AuthUser, roleTitle: string) {
 }
 
 export async function saveRoleAccess(manager: AuthUser, roleTitle: string, permissions: RolePermission[], createOnly = false) {
-  if (!await hasRolePermission(manager, "admin", "edit")) throw new Error("FORBIDDEN");
+  if (!await hasRolePermission(manager, "admin:roles", "edit")) throw new Error("FORBIDDEN");
   const normalizedRole = roleTitle.trim();
   if (!normalizedRole) throw new Error("ROLE_REQUIRED");
   const d1 = getRuntimeD1();
   const byView = new Map(permissions.map((permission) => [permission.viewId, permission]));
-  await d1.batch(permissionViews.map((viewId) => {
+  await d1.batch([...permissionViews.map((viewId) => {
     const permission = (roleAllowsView(normalizedRole, viewId) ? byView.get(viewId) : undefined) ?? { roleTitle: normalizedRole, viewId, canView: 0, canRecord: 0, canEdit: 0, canApprove: 0 };
     const hasActionAccess = Boolean(permission.canRecord || permission.canEdit || permission.canApprove);
     // Store role grants here; account-level boundaries and universal purchase
@@ -139,8 +146,8 @@ export async function saveRoleAccess(manager: AuthUser, roleTitle: string, permi
       can_record = excluded.can_record, can_edit = excluded.can_edit, can_approve = excluded.can_approve,
       updated_by_user_id = excluded.updated_by_user_id, updated_at = CURRENT_TIMESTAMP`}`)
       .bind(`RPERM-${crypto.randomUUID()}`, normalizedRole, viewId, canView, Number(Boolean(permission.canRecord)), Number(Boolean(permission.canEdit)), Number(Boolean(permission.canApprove)), manager.id);
-  }));
-  await writeAudit(manager, { area: "access", action: createOnly ? "create_role" : "update_role_permissions", entityType: "role", entityId: normalizedRole, summary: `سطح دسترسی نقش «${normalizedRole}» ویرایش شد`, after: permissions });
+  }),d1.prepare(`INSERT INTO access_subject_versions(subject_type,subject_id,revision) VALUES ('role',?,1) ON CONFLICT(subject_type,subject_id) DO UPDATE SET revision=revision+1`).bind(normalizedRole),
+  d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name) VALUES (?,'access',?,'role',?,?,'{}',?,?,?)`).bind(`AUD-${crypto.randomUUID()}`,createOnly?'create_role':'update_role_permissions',normalizedRole,`سطح دسترسی نقش «${normalizedRole}» ویرایش شد`,JSON.stringify(permissions),manager.id,manager.displayName)]);
   return listRoleAccess(manager);
 }
 
@@ -165,7 +172,7 @@ export async function getSessionUser(request: Request): Promise<AuthUser | null>
     u.avatar_key as avatarKey, u.must_change_pin as mustChangePin FROM app_sessions s
     JOIN factory_users u ON u.id = s.user_id
     WHERE s.id = ? AND s.expires_at > CURRENT_TIMESTAMP AND u.is_active = 1`).bind(id).first<AuthUser>();
-  return user ? { ...user, permissions: await permissionsForUser(user) } : null;
+  return user ? { ...user, accessResolved:true, permissions: await permissionsForUser(user) } : null;
 }
 
 export async function requireSessionUser(request: Request) {
@@ -227,7 +234,7 @@ async function createUserSession(user: AuthUser) {
   } catch (cause) {
     throw new Error("AUTH_SESSION_CREATE_FAILED", { cause });
   }
-  return { id, user: { id: user.id, username: user.username, displayName: user.displayName, roleTitle: user.roleTitle, email: user.email, mobile: user.mobile, avatarKey: user.avatarKey, mustChangePin: user.mustChangePin, permissions: await permissionsForUser(user) } };
+  return { id, user: { id: user.id, username: user.username, displayName: user.displayName, roleTitle: user.roleTitle, email: user.email, mobile: user.mobile, avatarKey: user.avatarKey, mustChangePin: user.mustChangePin, accessResolved:true, permissions: await permissionsForUser(user) } };
 }
 
 export async function endSession(request: Request) {
@@ -281,7 +288,7 @@ export function canViewManagementReports(user: AuthUser) {
 }
 
 export async function adminSaveUser(manager: AuthUser, payload: Record<string, unknown>) {
-  if (!await hasRolePermission(manager, "admin", "edit")) throw new Error("FORBIDDEN");
+  if (!await hasRolePermission(manager, "admin:users", "edit")) throw new Error("FORBIDDEN");
   const d1 = getRuntimeD1();
   const id = String(payload.id ?? "").trim();
   const username = String(payload.username ?? "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");

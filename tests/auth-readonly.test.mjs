@@ -1,3 +1,4 @@
+import * as accessPolicy from '../app/lib/access-policy.mjs';
 import { DatabaseSync } from "node:sqlite";
 import { roleAllowsView } from "../app/lib/role-policy.mjs";
 import * as qaRole from "../app/lib/qa-role.mjs";
@@ -8,6 +9,7 @@ import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
 
+const overrideOnlyD1={prepare(sql){assert.match(sql,/FROM user_permission_overrides/);return {bind(){return this;},async all(){return {results:[]};}};}};
 function functionBody(source, name, nextName) {
   const start = source.indexOf("export async function " + name);
   const end = nextName ? source.indexOf("export async function " + nextName, start + 1) : source.length;
@@ -30,6 +32,7 @@ async function loadTypeScriptModule(relativePath, mocks) {
     module,
     exports: module.exports,
     require(specifier) {
+      if (specifier==='../app/lib/access-policy.mjs')return accessPolicy;
       if (Object.hasOwn(mocks, specifier)) return mocks[specifier];
       throw new Error("Unexpected import while loading " + relativePath + ": " + specifier);
     },
@@ -100,7 +103,7 @@ test("a user can safely change only their own unique username from profile", asy
 
 test("renaming a login cannot change fixed purchase assignments", async () => {
   const auth = await loadTypeScriptModule("../db/auth.ts", {
-    "./runtime-schema": { getRuntimeD1: () => { throw new Error("D1 is not needed"); } },
+    "./runtime-schema": { getRuntimeD1: () => { return overrideOnlyD1; } },
     "../app/lib/role-policy.mjs": { roleAllowsView }, "../app/lib/qa-role.mjs": qaRole,
     "../app/lib/injection-workflow-policy.mjs": injectionPolicy,
     "./audit": { writeAudit: async () => undefined },
@@ -123,6 +126,7 @@ test("the audit role fails closed when assigned to a non-owner", async () => {
         throw new Error("Unexpected query: " + sql);
       },
       async all() {
+        if(sql.includes('FROM user_permission_overrides'))return {results:[]};
         if (sql.includes("FROM role_permissions")) return { results: [{ roleTitle: qaRole.QA_ROLE_TITLE, viewId: "finance", canView: 1, canRecord: 1, canEdit: 1, canApprove: 1 }] };
         throw new Error("Unexpected query: " + sql);
       } };
@@ -135,11 +139,11 @@ test("the audit role fails closed when assigned to a non-owner", async () => {
   });
   const request = new Request("https://erp.invalid/api/auth/me", { headers: { cookie: "bpa_session=test" } });
   const outsider = await auth.getSessionUser(request);
-  assert.equal(outsider.permissions[0].canView, 0);
+  assert.equal(outsider.permissions.find(p=>p.viewId==='finance').canView, 0);
   assert.equal(await auth.hasRolePermission(outsider, "finance", "approve"), false);
   activeId = "usr-milad-zamani";
   const owner = await auth.getSessionUser(request);
-  assert.equal(owner.permissions[0].canApprove, 1);
+  assert.equal(owner.permissions.find(p=>p.viewId==='finance').canApprove, 1);
 });
 
 test("API-token GET executes authentication with zero D1 writes or schema actions", async () => {
@@ -225,6 +229,7 @@ test("new roles persist without users and duplicate creation preserves grants, i
   const db = new DatabaseSync(":memory:");
   try {
     db.exec("CREATE TABLE factory_users (role_title TEXT)");
+    db.exec("CREATE TABLE user_permission_overrides(user_id TEXT,view_id TEXT,can_view INTEGER,can_record INTEGER,can_edit INTEGER,can_approve INTEGER);CREATE TABLE access_subject_versions(subject_type TEXT,subject_id TEXT,revision INTEGER,PRIMARY KEY(subject_type,subject_id));CREATE TABLE audit_events(id TEXT,area TEXT,action TEXT,entity_type TEXT,entity_id TEXT,summary TEXT,before_data TEXT,after_data TEXT,created_by_user_id TEXT,created_by_name TEXT)");
     db.exec(await readFile(new URL("../drizzle/0030_curvy_jack_flag.sql", import.meta.url), "utf8"));
     let beforeBatch;
     const d1 = {
@@ -245,7 +250,7 @@ test("new roles persist without users and duplicate creation preserves grants, i
     const auth = await loadTypeScriptModule("../db/auth.ts", {
       "./runtime-schema": { getRuntimeD1: () => d1 }, "../app/lib/role-policy.mjs": { roleAllowsView }, "../app/lib/qa-role.mjs": qaRole, "../app/lib/injection-workflow-policy.mjs": injectionPolicy, "./audit": { writeAudit: async () => {} }
     });
-    const manager = { id: "TEST", roleTitle: "مدیر تولید", permissions: [{ viewId: "admin", canView: 1, canEdit: 1 }] };
+    const manager = { id: "TEST", displayName:"Local manager", roleTitle: "مدیر تولید", permissions: [{ viewId: "admin", canView: 1, canEdit: 1 }] };
     const created = await auth.createRoleAccess(manager, "  مسئول   فني  ");
     assert.equal(created.created, true);
     assert.ok(created.roles.includes("مسئول فنی"));
@@ -265,7 +270,7 @@ test("new roles persist without users and duplicate creation preserves grants, i
 
 test("purchase approval grants cannot override the fixed account policy", async () => {
  const auth = await loadTypeScriptModule("../db/auth.ts", {
-  "./runtime-schema": { getRuntimeD1: () => { throw new Error("D1 is not needed"); } },
+  "./runtime-schema": { getRuntimeD1: () => { return overrideOnlyD1; } },
   "../app/lib/role-policy.mjs": { roleAllowsView }, "../app/lib/qa-role.mjs": qaRole,
   "../app/lib/injection-workflow-policy.mjs": injectionPolicy, "./audit": { writeAudit: async () => undefined },
  });
@@ -281,7 +286,7 @@ test("purchase approval grants cannot override the fixed account policy", async 
 
 test("all accounts can request purchases even without a stored purchase grant, with decisions still fixed", async () => {
  const auth=await loadTypeScriptModule("../db/auth.ts",{
-  "./runtime-schema":{getRuntimeD1:()=>{throw Error("D1 is not needed");}},
+  "./runtime-schema":{getRuntimeD1:()=>{return overrideOnlyD1;}},
   "../app/lib/role-policy.mjs":{roleAllowsView},"../app/lib/qa-role.mjs":qaRole,
   "../app/lib/injection-workflow-policy.mjs":injectionPolicy,"./audit":{writeAudit:async()=>undefined},
  });
@@ -305,7 +310,7 @@ test("all accounts can request purchases even without a stored purchase grant, w
 
 test("the five approved accounts receive a leave-only record grant without payroll expansion", async () => {
  const auth=await loadTypeScriptModule("../db/auth.ts",{
-  "./runtime-schema":{getRuntimeD1:()=>{throw Error("D1 is not needed");}},
+  "./runtime-schema":{getRuntimeD1:()=>{return overrideOnlyD1;}},
   "../app/lib/role-policy.mjs":{roleAllowsView},"../app/lib/qa-role.mjs":qaRole,
   "../app/lib/injection-workflow-policy.mjs":injectionPolicy,"./audit":{writeAudit:async()=>undefined},
  });
@@ -330,7 +335,7 @@ test("the five approved accounts receive a leave-only record grant without payro
 });
 
 test('daily reporting is available to authenticated accounts without broadening payroll or manager scope',async()=>{
- const auth=await loadTypeScriptModule('../db/auth.ts',{'./runtime-schema':{getRuntimeD1:()=>{throw Error('Not needed');}},'../app/lib/role-policy.mjs':{roleAllowsView},'../app/lib/qa-role.mjs':qaRole,'../app/lib/injection-workflow-policy.mjs':injectionPolicy,'./audit':{writeAudit:async()=>{}}});
+ const auth=await loadTypeScriptModule('../db/auth.ts',{'./runtime-schema':{getRuntimeD1:()=>{return overrideOnlyD1;}},'../app/lib/role-policy.mjs':{roleAllowsView},'../app/lib/qa-role.mjs':qaRole,'../app/lib/injection-workflow-policy.mjs':injectionPolicy,'./audit':{writeAudit:async()=>{}}});
  for(const id of ['usr-abdoli','usr-karimi','usr-azizi','usr-yazdan','usr-ghavamzadeh','future-user','usr-milad-zamani']){
   const user={id,displayName:'Local',roleTitle:'مسئول',permissions:[{viewId:'payroll',canView:0,canRecord:0,canEdit:0,canApprove:0}]};
   for(const action of ['view','record'])assert.equal(await auth.hasRolePermission(user,'daily-reports',action),true);

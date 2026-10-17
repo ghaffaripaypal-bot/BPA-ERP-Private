@@ -1,4 +1,6 @@
 "use client";
+import DetailedAccessEditor from "./components/DetailedAccessEditor";
+import {permissionAllows} from "./lib/access-policy.mjs";
 import {activityProducts,isSharedTrocar,sharedTrocarName,requestStockLabel} from './lib/production-activity.mjs';
 import {ProductionRecordEditor,ProductionEditHistory,PersonnelWorkRecords} from './sections/ProductionEdits';
 import {canBackgroundRefresh,installBackgroundRefresh} from "./lib/background-refresh.mjs";
@@ -112,7 +114,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.22"
+const APP_VERSION = "0.22.23"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -6817,7 +6819,7 @@ function PackagingView({
       Number(item.currentQty) > 0,
   );
   const canCreate =
-    userCan(currentUser, "packaging", "record");
+    userCan(currentUser, "packaging", "record") && permissionAllows(currentUser,"packaging:batches","record");
   const authenticityBatch = batches.find(
     (batch) => batch.id === authenticityBatchId,
   );
@@ -7160,7 +7162,7 @@ function PackagingView({
       )}
       {error && !canCreate && <div className="form-error">{readableError(error)}</div>}
       {message && <div className="profile-success">{message}</div>}
-      <article className="panel authenticity-action no-print">
+      {permissionAllows(currentUser,"packaging:authenticity") && <article className="panel authenticity-action no-print">
         <div className="panel-head">
           <div>
             <h3>درخواست و چاپ اصالت</h3>
@@ -7196,8 +7198,8 @@ function PackagingView({
             </button>
           </div>
         </div>
-      </article>
-      {authenticityBatch && (
+      </article>}
+      {permissionAllows(currentUser,"packaging:authenticity") && authenticityBatch && (
         <article className="authenticity-print">
           <h1>درخواست چاپ برچسب اصالت کالا</h1>
           <dl>
@@ -8936,11 +8938,11 @@ function InjectionMaterialRequestsPanel({
   const canCreate =
     (currentUser.roleTitle.includes("تزریق") ||
       currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser)) &&
-    userCan(currentUser, "forms", "record");
+    userCan(currentUser, "forms", "record") && permissionAllows(currentUser,'warehouse:injection','record');
   const canWarehouse =
     (currentUser.roleTitle.includes("انبار") ||
       currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser)) &&
-    userCan(currentUser, "warehouse", "approve");
+    userCan(currentUser, "warehouse", "approve") && permissionAllows(currentUser,'warehouse:injection','approve');
   const load = useCallback(async () => {
     const response = await fetch("/api/injection-material-requests", {
       cache: "no-store",
@@ -17497,7 +17499,7 @@ const adminNavGroups: NavGroup[] = [
     "تنظیمات",
   ];
 
-function UserAdminView({
+export function UserAdminView({
   users,
   currentUser,
   onChanged,
@@ -17509,7 +17511,8 @@ function UserAdminView({
   onSessionChanged: (user: FactoryUser) => void;
 }) {
   const [selected, setSelected] = useState<FactoryUser | null>(null);
-  const [adminTab, setAdminTab] = useState<"roles" | "users">("roles");
+  const [adminTab, setAdminTab] = useState<"roles" | "users">(permissionAllows(currentUser,'admin:roles')?'roles':'users');
+  const changeAccessContext=(change:()=>void)=>{if(document.querySelector('.detailed-access[data-access-dirty="true"]')&&!window.confirm('تغییرات دسترسی ذخیره نشده است. کنار گذاشته شود؟'))return;change();};
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
@@ -17519,12 +17522,8 @@ function UserAdminView({
   const [creatingRole, setCreatingRole] = useState(false);
   const [rolesLoading, setRolesLoading] = useState(true);
   const [rolesLoadError, setRolesLoadError] = useState("");
-  const [permissions, setPermissions] = useState<RolePermission[]>([]);
-  const [expandedPermissionGroups, setExpandedPermissionGroups] = useState<
-    Record<string, boolean>
-  >({ [adminNavGroups[0]]: true });
-
   const refreshRoleAccess = useCallback(async () => {
+    if(!permissionAllows(currentUser,'admin:roles')){setRoles([...new Set(users.map(u=>u.roleTitle))]);setRolesLoading(false);return;}
     setRolesLoading(true);
     setRolesLoadError("");
     try {
@@ -17538,20 +17537,15 @@ function UserAdminView({
         throw new Error(data.error || "دریافت سطح دسترسی انجام نشد.");
       }
       setRoles(data.roles ?? []);
-      setPermissions(data.permissions ?? []);
       setSelectedRole((current) => data.roles?.includes(current) ? current : data.roles?.[0] || "");
     } catch (error) { setRolesLoadError(error instanceof Error ? error.message : "دریافت نقش‌ها انجام نشد."); }
     finally { setRolesLoading(false); }
-  }, []);
+  }, [currentUser,users]);
   useEffect(() => {
     void refreshRoleAccess();
   }, [refreshRoleAccess]);
 
   const accessNavItems = navItems.filter((item) => item.id !== "profile");
-
-  useEffect(() => {
-    setExpandedPermissionGroups({ [adminNavGroups[0]]: true });
-  }, [selectedRole]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -17590,122 +17584,6 @@ function UserAdminView({
       setSaving(false);
     }
   };
-  const rolePermissions = accessNavItems.map(
-    (item) =>
-      permissions.find(
-        (permission) =>
-          permission.roleTitle === selectedRole &&
-          permission.viewId === item.id,
-      ) ?? {
-        roleTitle: selectedRole,
-        viewId: item.id,
-        canView: false,
-        canRecord: false,
-        canEdit: false,
-        canApprove: false,
-      },
-  );
-  const setPermission = (
-    viewId: string,
-    field: keyof Pick<
-      RolePermission,
-      "canView" | "canRecord" | "canEdit" | "canApprove"
-    >,
-    value: boolean,
-  ) =>
-    setPermissions((all) => {
-      const existing = all.find(
-        (permission) =>
-          permission.roleTitle === selectedRole && permission.viewId === viewId,
-      );
-      const next = existing
-        ? { ...existing, [field]: value }
-        : {
-            roleTitle: selectedRole,
-            viewId,
-            canView: field === "canView" ? value : false,
-            canRecord: field === "canRecord" ? value : false,
-            canEdit: field === "canEdit" ? value : false,
-            canApprove: field === "canApprove" ? value : false,
-          };
-      if (field !== "canView" && value) next.canView = true;
-      if (field === "canView" && !value) {
-        next.canRecord = false;
-        next.canEdit = false;
-        next.canApprove = false;
-      }
-      return [
-        ...all.filter(
-          (permission) =>
-            !(
-              permission.roleTitle === selectedRole &&
-              permission.viewId === viewId
-            ),
-        ),
-        next,
-      ];
-    });
-  const toggleGroup = (group: NavGroup, enabled: boolean) =>
-    accessNavItems
-      .filter((item) => item.group === group)
-      .forEach((item) => {
-        setPermission(item.id, "canView", enabled);
-        setPermission(item.id, "canRecord", enabled);
-        setPermission(item.id, "canEdit", enabled);
-      });
-  const grantAllPermissions = () => {
-    setPermissions((all) => [
-      ...all.filter((permission) => permission.roleTitle !== selectedRole),
-      ...accessNavItems.map((item) => ({
-        roleTitle: selectedRole,
-        viewId: item.id,
-        canView: true,
-        canRecord: true,
-        canEdit: true,
-        canApprove: true,
-      })),
-    ]);
-    setExpandedPermissionGroups(Object.fromEntries(adminNavGroups.map((group) => [group, true])));
-  };
-  const savePermissions = async () => {
-    setSaving(true);
-    setError("");
-    setMessage("");
-    try {
-      const response = await fetch("/api/admin/roles", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "save-permissions",
-          roleTitle: selectedRole,
-          permissions: rolePermissions,
-        }),
-      });
-      const data = (await response.json()) as {
-        roles?: string[];
-        permissions?: RolePermission[];
-        error?: string;
-      };
-      if (!response.ok)
-        throw new Error(data.error || "ذخیره دسترسی انجام نشد.");
-      setRoles(data.roles ?? []);
-      setPermissions(data.permissions ?? []);
-      if (selectedRole === currentUser.roleTitle) {
-        const sessionResponse = await fetch("/api/auth/me", {
-          cache: "no-store",
-        });
-        const session = (await sessionResponse.json()) as {
-          user?: FactoryUser;
-        };
-        if (session.user) onSessionChanged(session.user);
-      }
-      setMessage(`سطح دسترسی نقش «${selectedRole}» ذخیره شد.`);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "ذخیره دسترسی انجام نشد.");
-    } finally {
-      setSaving(false);
-    }
-  };
   const createRole = async () => {
     const roleTitle = newRoleName.trim();
     if (!roleTitle) return;
@@ -17728,7 +17606,6 @@ function UserAdminView({
       };
       if (!response.ok) throw new Error(data.error || "تعریف نقش انجام نشد.");
       setRoles(data.roles ?? []);
-      setPermissions(data.permissions ?? []);
       const savedRole = data.roleTitle || roleTitle;
       if (!data.roles?.includes(savedRole)) throw new Error("پاسخ ثبت نقش کامل نیست؛ فهرست نقش‌ها را تازه‌سازی کنید.");
       setSelectedRole(savedRole);
@@ -17763,13 +17640,12 @@ function UserAdminView({
             دارد.
           </p>
         </div>
-        {adminTab === "users" && (
+        {adminTab === "users" && permissionAllows(currentUser,'admin:users') && (
           <button
             type="button"
             className="secondary"
             onClick={() => {
-              setSelected(null);
-              setError("");
+              changeAccessContext(()=>{setSelected(null);setError("");});
             }}
           >
             ＋ کاربر جدید
@@ -17786,7 +17662,8 @@ function UserAdminView({
           role="tab"
           aria-selected={adminTab === "roles"}
           className={adminTab === "roles" ? "active" : ""}
-          onClick={() => setAdminTab("roles")}
+          disabled={!permissionAllows(currentUser,'admin:roles')}
+          onClick={() => changeAccessContext(()=>setAdminTab("roles"))}
         >
           <b>۱</b>
           <span>تعریف نقش و دسترسی</span>
@@ -17797,7 +17674,8 @@ function UserAdminView({
           role="tab"
           aria-selected={adminTab === "users"}
           className={adminTab === "users" ? "active" : ""}
-          onClick={() => setAdminTab("users")}
+          disabled={!permissionAllows(currentUser,'admin:users')}
+          onClick={() => changeAccessContext(()=>setAdminTab("users"))}
         >
           <b>۲</b>
           <span>مدیریت کاربران</span>
@@ -17811,14 +17689,13 @@ function UserAdminView({
           <span>{message}</span>
         </div>
       )}
-      {adminTab === "roles" && (
+      {adminTab === "roles" && permissionAllows(currentUser,'admin:roles') && (
         <article className="panel role-access-panel">
           <div className="panel-head">
             <div>
               <h3>تعریف نقش و سطح دسترسی</h3>
               <p>
-                مانند ساختار انبارآنلاین، نقش جدید بسازید؛ سرتیتر هر گروه همه
-                زیرمنوها را انتخاب می‌کند و هر زیرمنو نیز مستقل قابل تنظیم است.
+                نقش جدید بسازید و مجوزهای هر بخش را جدا تنظیم کنید. برای استثنای یک نفر، از مدیریت کاربران و ویرایش همان کاربر استفاده کنید.
               </p>
             </div>
             <div className="role-access-tools">
@@ -17826,7 +17703,7 @@ function UserAdminView({
                 نقش
                 <select
                   value={selectedRole}
-                  onChange={(event) => setSelectedRole(event.target.value)}
+                  onChange={(event) => changeAccessContext(()=>setSelectedRole(event.target.value))}
                 >
                   {roles.map((role) => (
                     <option key={role}>{role}</option>
@@ -17856,136 +17733,10 @@ function UserAdminView({
           {rolesLoading && <p role="status">در حال دریافت فهرست نقش‌ها…</p>}
           {rolesLoadError && <p className="form-error" role="alert">{readableError(rolesLoadError)}</p>}
           <button type="button" className="secondary" disabled={saving || rolesLoading} onClick={() => void refreshRoleAccess()}>تازه‌سازی فهرست نقش‌ها</button>
-          <div className="permission-legend">
-            <span>منو / زیرمنو</span>
-            <span>مشاهده</span>
-            <span>ثبت</span>
-            <span>ویرایش</span>
-            <span>تأیید</span>
-          </div>
-          <p className="muted permission-policy-note">
-            «نمای کلی» صفحه امن ورود و «پروفایل من» بخش شخصی هر کاربر است و
-            همیشه در دسترس می‌ماند. همهٔ نقش‌ها، از جمله مدیر سامانه، دقیقاً از
-            همین جدول پیروی می‌کنند.
-          </p>
-          {selectedRole === QA_ROLE_TITLE && <p className="form-hint" role="note">
-            مجوز «کنترل کیفیت» در این جدول، همهٔ فرم‌های اقلام ورودی، قطعات تزریقی، قطعات وارداتی، حین تولید، محصول نهایی، شناسایی ردیابی محصول، تعیین تکلیف بچ و تعریف قالب‌ها را پوشش می‌دهد. هر فرم در صفحهٔ «همهٔ فرم‌ها و مسیرها» جداگانه قابل بازکردن است؛ مشاهدهٔ فرم به معنی کامل‌بودن دادهٔ مرجع یا موفق‌بودن ثبت نیست.
-          </p>}
-          {!roleAllowsView(selectedRole, "plan") && <p className="form-hint">طبق تفکیک مصوب مسئولیت‌ها، برنامه‌ریزی برای سرپرست و کمک‌سرپرست تولید بسته است؛ برنامه اجرایی و ثبت تولید در منوی تولید قرار دارند.</p>}
-          {adminNavGroups.map((group) => {
-            const groupItems = accessNavItems.filter((item) => item.group === group);
-            const allChecked = groupItems.every((item) =>
-              Boolean(
-                rolePermissions.find(
-                  (permission) => permission.viewId === item.id,
-                )?.canView,
-              ),
-            );
-            const fieldLabels = {
-              canView: "مشاهده",
-              canRecord: "ثبت",
-              canEdit: "ویرایش",
-              canApprove: "تأیید",
-            };
-            const expanded = Boolean(expandedPermissionGroups[group]);
-            const groupPanelId = `permission-group-${group}`;
-            const toggleExpanded = () =>
-              setExpandedPermissionGroups((current) => ({
-                ...current,
-                [group]: !expanded,
-              }));
-            return (
-              <div className="permission-group" key={group}>
-                <div className="permission-group-head">
-                  <button
-                    type="button"
-                    className="permission-group-summary"
-                    aria-expanded={expanded}
-                    aria-controls={groupPanelId}
-                    onClick={toggleExpanded}
-                  >
-                    <span aria-hidden="true">{expanded ? "−" : "+"}</span>
-                    <b>{group}</b>
-                    <small>{groupItems.length} زیرمنو</small>
-                  </button>
-                  <label className="permission-group-select-all">
-                    <input
-                      type="checkbox"
-                      checked={allChecked}
-                      onChange={(event) =>
-                        toggleGroup(group, event.target.checked)
-                      }
-                    />
-                    <span>انتخاب همه زیرمنوها</span>
-                  </label>
-                </div>
-                {expanded && <div id={groupPanelId}>
-                {groupItems.map((item) => {
-                  const permission = rolePermissions.find(
-                    (row) => row.viewId === item.id,
-                  )!;
-                  return (
-                    <div className="permission-row" key={item.id}>
-                      <span>
-                        {item.icon} {item.label}
-                      </span>
-                      {(
-                        [
-                          "canView",
-                          "canRecord",
-                          "canEdit",
-                          "canApprove",
-                        ] as const
-                      ).map((field) => (
-                        <label
-                          key={field}
-                          title={`${fieldLabels[field]} ${item.label}`}
-                        >
-                          <span className="sr-only">
-                            {fieldLabels[field]} {item.label}
-                          </span>
-                          <input
-                            type="checkbox"
-                            checked={roleAllowsView(selectedRole, item.id) && Boolean(permission[field])}
-                            disabled={!roleAllowsView(selectedRole, item.id) || (field === "canView" && item.id === "dashboard")}
-                            onChange={(event) =>
-                              setPermission(
-                                item.id,
-                                field,
-                                event.target.checked,
-                              )
-                            }
-                          />
-                        </label>
-                      ))}
-                    </div>
-                  );
-                })}
-                </div>}
-              </div>
-            );
-          })}
-          <div className="form-actions">
-            <button
-              type="button"
-              className="secondary"
-              disabled={saving || rolesLoading || !selectedRole}
-              onClick={grantAllPermissions}
-            >
-              اعطای دسترسی کامل ۰–۱۰۰
-            </button>
-            <button
-              type="button"
-              className="primary"
-              disabled={saving || !selectedRole}
-              onClick={() => void savePermissions()}
-            >
-              {saving ? "در حال ذخیره…" : "ذخیره سطح دسترسی نقش"}
-            </button>
-          </div>
+          {selectedRole && <DetailedAccessEditor key={selectedRole} kind="role" id={selectedRole} items={accessNavItems} canEdit={permissionAllows(currentUser,'admin:roles','edit')} onSaved={async()=>{await refreshRoleAccess(); const response=await fetch('/api/auth/me',{cache:'no-store'});const data=await response.json();if(response.ok&&data.user)onSessionChanged(data.user);}}/>}
         </article>
       )}
-      {adminTab === "users" && (
+      {adminTab === "users" && permissionAllows(currentUser,'admin:users') && (
         <>
           <form
             key={selected?.id || "new-user"}
@@ -18088,6 +17839,7 @@ function UserAdminView({
               </button>
             </div>
           </form>
+          {selected && <article className="panel"><DetailedAccessEditor key={selected.id} kind="user" id={selected.id} items={accessNavItems} canEdit={permissionAllows(currentUser,'admin:users','edit')} onSaved={async()=>{if(selected.id===currentUser.id){const response=await fetch('/api/auth/me',{cache:'no-store'});const data=await response.json();if(response.ok&&data.user)onSessionChanged(data.user);}}}/></article>}
           <article className="panel table-panel">
             <div className="panel-head">
               <div>
@@ -18126,8 +17878,7 @@ function UserAdminView({
                           type="button"
                           className="row-edit"
                           onClick={() => {
-                            setSelected(user);
-                            setError("");
+                            changeAccessContext(()=>{setSelected(user);setError("");});
                           }}
                         >
                           ویرایش
@@ -28319,6 +28070,10 @@ export default function Home() {
   };
   const navigateTo = async (target: View, announce = true, requestedSection?:string) => {
     const targetItem = navItems.find((item) => item.id === target);
+    if(target==='warehouse') {
+      const requested=auditSection(target,requestedSection);
+      requestedSection=permissionAllows(currentUser,'warehouse:'+requested)?requested:auditWarehouseTabs.find(([section])=>permissionAllows(currentUser,'warehouse:'+section))?.[0];
+    }
     if (!canOpenView(target)) {
       setNavigationNotice("دسترسی لازم برای این بخش به نقش شما داده نشده است.");
       return false;
@@ -28442,7 +28197,7 @@ export default function Home() {
     };
     if (response.ok) setUserNotifications(data.notifications ?? []);
   };
-  const warehouseTabs = auditWarehouseTabs.map(([id, label]) => ({ id, label })).filter(tab => tab.id === "injection" ? allowedViews.has("forms") || userCan(currentUser, "warehouse", "approve")
+  const warehouseTabs = auditWarehouseTabs.map(([id, label]) => ({ id, label })).filter(tab=>permissionAllows(currentUser,"warehouse:"+tab.id)).filter(tab => tab.id === "injection" ? allowedViews.has("forms") || userCan(currentUser, "warehouse", "approve")
     : ["in", "out", "return"].includes(tab.id) ? warehousePermissions.canMove
     : tab.id === "import" ? warehousePermissions.canImport
     : tab.id === "access" ? warehousePermissions.canManage
@@ -28664,7 +28419,7 @@ export default function Home() {
             pushAppLocation({}, "", `/?view=warehouse&section=${section}`);
           }}
         />
-        {(warehouses.length > 0 || (!warehouseLoading && !warehouseLoadError)) && <WarehouseView
+        {!permissionAllows(currentUser,"warehouse:"+warehouseSection) ? <div className="panel"><p role="alert">دسترسی این بخش برای شما فعال نیست. از بخش‌های مجاز بالا انتخاب کنید.</p></div> : (warehouses.length > 0 || (!warehouseLoading && !warehouseLoadError)) && <WarehouseView
           key={warehouseSection}
           activeSection={warehouseSection}
           initialMovementType={
@@ -28682,7 +28437,11 @@ export default function Home() {
           movements={inventoryMovements}
           workflowRecords={workflowRecords}
           accesses={warehouseAccesses}
-          permissions={warehousePermissions}
+          permissions={{...warehousePermissions,
+            canMove:warehousePermissions.canMove&&permissionAllows(currentUser,"warehouse:"+warehouseSection,"record"),
+            canCreate:warehousePermissions.canCreate&&permissionAllows(currentUser,"warehouse:"+warehouseSection,"record"),
+            canManage:warehousePermissions.canManage&&permissionAllows(currentUser,"warehouse:"+warehouseSection,"edit"),
+            canImport:warehousePermissions.canImport&&permissionAllows(currentUser,"warehouse:import","record")}}
           onChanged={(data) => {
             setWarehouses(data.warehouses ?? warehouses);
             setInventoryItems(data.items ?? inventoryItems);

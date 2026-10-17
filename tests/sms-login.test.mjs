@@ -1,3 +1,4 @@
+import * as accessPolicy from '../app/lib/access-policy.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
@@ -23,9 +24,10 @@ async function fixture(){
  CREATE TABLE role_permissions(role_title TEXT,view_id TEXT,can_view INTEGER,can_record INTEGER,can_edit INTEGER,can_approve INTEGER);`);
  sql.exec(await readFile(new URL('../drizzle/0067_sms_login.sql',import.meta.url),'utf8'));
  sql.exec(await readFile(new URL('../drizzle/0070_optional_mfa.sql',import.meta.url),'utf8'));
+ sql.exec(await readFile(new URL('../drizzle/0072_detailed_access.sql',import.meta.url),'utf8'));
  sql.prepare('INSERT INTO factory_users(id,username,display_name,role_title,mobile,pin_hash) VALUES(?,?,?,?,?,?)').run('test-user','test.user','کاربر آزمایشی','آزمایشی','09120000000',createHash('sha256').update('test-password').digest('hex'));
  const d1={prepare(text){let args=[];const statement={bind(...v){args=v;return statement;},async first(){return sql.prepare(text).get(...args)||null;},async all(){return {results:sql.prepare(text).all(...args)};},async run(){const r=sql.prepare(text).run(...args);return {meta:{changes:Number(r.changes)}};}};return statement;},async batch(queries){sql.exec('BEGIN');try{const result=[];for(const q of queries)result.push(await q.run());sql.exec('COMMIT');return result;}catch(e){sql.exec('ROLLBACK');throw e;}}};
- const auth=await load('db/auth.ts',{'./runtime-schema':{getRuntimeD1:()=>d1},'./audit':{writeAudit:async()=>{}},'../app/lib/role-policy.mjs':{roleAllowsView},'../app/lib/qa-role.mjs':qa,'../app/lib/injection-workflow-policy.mjs':injection});
+ const auth=await load('db/auth.ts',{'../app/lib/access-policy.mjs':accessPolicy,'./runtime-schema':{getRuntimeD1:()=>d1},'./audit':{writeAudit:async()=>{}},'../app/lib/role-policy.mjs':{roleAllowsView},'../app/lib/qa-role.mjs':qa,'../app/lib/injection-workflow-policy.mjs':injection});
  const user=await auth.smsLoginUser('test.user'),sent=[],audits=[];
  const profile=await load('app/api/profile/login-methods/route.ts',{'../../../../db/auth':auth,'../../../../db':{getD1:()=>d1},'../../../../db/audit':{writeAudit:async(_u,a)=>audits.push(a)},'../../../../db/login-sms':{sendLoginCodeSms:async(mobile,code)=>sent.push({mobile,code})}});
  const login=await load('app/api/auth/sms-login/route.ts',{'../../../../db/auth':auth,'../../../../db/login-sms':{sendLoginCodeSms:async(mobile,code)=>sent.push({mobile,code})}});

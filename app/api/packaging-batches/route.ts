@@ -101,6 +101,7 @@ export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
     await requireRolePermission(user, "packaging", "record");
+    await requireRolePermission(user, "packaging:batches", "record");
     const payload = await request.json() as Record<string, unknown>;
     const sourceReleaseId = String(payload.sourceReleaseId || "").trim();
     const packagingDate = String(payload.packagingDate || "").trim();
