@@ -112,12 +112,14 @@ export async function POST(request: Request) {
           if(!Array.isArray(payload.lines)||!payload.lines.length||payload.lines.length>50)throw Error('از یک تا پنجاه ردیف قطعه ثبت کنید.');
           const masters=(await d1.prepare("SELECT category,code,name FROM master_definitions WHERE is_active=1 AND category IN ('machine','mold','material','color')").all<{category:string;code:string;name:string}>()).results;
           if(!masters.some(m=>m.category==='machine'&&m.name===common.machineCode))throw Error('دستگاه فعال را از فهرست انتخاب کنید.');
-          input=payload.lines.map((raw:unknown)=>{
+          input=payload.lines.map((raw:unknown,index:number)=>{
+            if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error(`اطلاعات ردیف ${index+1} معتبر نیست.`);
             const line=raw as Record<string,unknown>,mold=masters.find(m=>m.category==='mold'&&m.code===line.moldCode);
             if(!mold)throw Error('قالب فعال هر قطعه را از فهرست انتخاب کنید.');
             if(!masters.some(m=>m.category==='material'&&m.name===line.materialName))throw Error('مادهٔ معتبر هر قطعه را انتخاب کنید.');
             if(line.colorName&&!masters.some(m=>m.category==='color'&&m.name===line.colorName))throw Error('رنگ معتبر هر قطعه را انتخاب کنید.');
-            return normalizeInjectionInput({...line,...common,productName:mold.name,partName:mold.name});
+            try{return normalizeInjectionInput({...line,...common,startDate:line.startDate??common.startDate,endDate:line.endDate??common.endDate,productName:mold.name,partName:mold.name});}
+            catch(e){throw Error(`ردیف ${index+1}: ${e instanceof Error?e.message:'اطلاعات معتبر نیست.'}`);}
           });
         }else input=[normalizeInjectionInput(payload)];
       }catch(e){return Response.json({error:e instanceof Error?e.message:'اطلاعات برنامه معتبر نیست.'},{status:400});}
@@ -128,7 +130,7 @@ export async function POST(request: Request) {
         if(!isProductionManager(user)&&before.announcedByUserId!==user.id)return Response.json({error:'فقط ثبت‌کننده می‌تواند این ردیف را اصلاح کند.'},{status:403});
         if(!text('editComment'))return Response.json({error:'علت ویرایش الزامی است.'},{status:400});
         const p=input[0];
-        if(before.batchId&&(p.machineCode!==before.machineCode||p.startDate!==before.startDate||p.endDate!==before.endDate))return Response.json({error:'دستگاه و بازهٔ مشترک بسته از ویرایش یک ردیف تغییر نمی‌کند؛ برنامهٔ جدید ثبت کنید.'},{status:409});
+        if(before.batchId&&p.machineCode!==before.machineCode)return Response.json({error:'دستگاه مشترک برنامه از ویرایش یک ردیف تغییر نمی‌کند؛ برنامهٔ جدید ثبت کنید.'},{status:409});
         const statements=[d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_weekly_plans WHERE id=? AND status=? AND updated_at=?) THEN 1 ELSE json('INJECTION_PLAN_CONFLICT') END").bind(id,before.status,before.updatedAt),
           d1.prepare(`UPDATE injection_weekly_plans SET week_label=?,product_name=?,target_count=?,machine_code=?,replacement_mold_code=?,replacement_target_count=?,replacement_material_name=?,replacement_color_name=?,mold_code=?,part_name=?,start_date=?,end_date=?,material_name=?,color_name=?,protocol_notes=?,notes=?,updated_by_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`)
             .bind(p.weekLabel,p.productName,p.targetCount,p.machineCode,p.replacementMoldCode||'',p.replacementTargetCount||0,p.replacementMaterialName||'',p.replacementColorName||'',p.moldCode,p.partName,p.startDate,p.endDate,p.materialName||'',p.colorName||'',p.protocolNotes||'',p.notes||'',user.displayName,id),
@@ -138,7 +140,8 @@ export async function POST(request: Request) {
       const saveDraft=payload.saveDraft===true;
       if(!saveDraft&&!await d1.prepare("SELECT id FROM factory_users WHERE id='usr-yazdan' AND is_active=1").first())return Response.json({error:'حساب فعال یزدان برای ارسال برنامه پیدا نشد.'},{status:409});
       const batchId=action==='create-batch'?`IWB-${crypto.randomUUID()}`:'',ids=input.map((_,i)=>`IWP-${crypto.randomUUID()}-${String(i+1).padStart(3,'0')}`);
-      const existing=(await d1.prepare(`${selectFields} WHERE machine_code=? AND start_date=? AND end_date=? AND status<>'draft'`).bind(input[0].machineCode,input[0].startDate,input[0].endDate).all<Record<string,unknown>>()).results;
+      const rangeStart=input.map(p=>String(p.startDate)).sort()[0],rangeEnd=input.map(p=>String(p.endDate)).sort().at(-1)!;
+      const existing=(await d1.prepare(`${selectFields} WHERE machine_code=? AND start_date<=? AND end_date>=? AND status<>'draft'`).bind(input[0].machineCode,rangeEnd,rangeStart).all<Record<string,unknown>>()).results;
       const capacity=injectionCapacity(input,existing,Number(input[0].availableMinutes));
       const statements=input.map((p,i)=>d1.prepare(`INSERT INTO injection_weekly_plans (id,week_label,plan_id,product_name,target_count,machine_code,replacement_mold_code,replacement_target_count,replacement_material_name,replacement_color_name,mold_code,part_name,start_date,end_date,material_name,color_name,protocol_notes,status,notes,announced_by_user_id,announced_by_name,batch_id,batch_row_no,estimated_minutes,available_minutes)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(ids[i],p.weekLabel,p.planId||'',p.productName,p.targetCount,p.machineCode,p.replacementMoldCode||'',p.replacementTargetCount||0,p.replacementMaterialName||'',p.replacementColorName||'',p.moldCode,p.partName,p.startDate,p.endDate,p.materialName||'',p.colorName||'',p.protocolNotes||'',saveDraft?'draft':'pending_approval',p.notes||'',user.id,user.displayName,batchId,i+1,p.estimatedMinutes||0,p.availableMinutes||0));

@@ -89,3 +89,49 @@ test('recipient deactivation during commit cannot leave an unsent program, and G
  const changes=db.prepare('SELECT total_changes() n').get().n;const read=await handler.GET(new Request('http://test.invalid/api/injection-weekly-plans'));assert.equal(read.status,200);assert.equal(db.prepare('SELECT total_changes() n').get().n,changes);
  const notices=await pendingAssignments(adapter,{id:'usr-yazdan',displayName:'یزدان',roleTitle:'سرپرست تولید'},async()=>true,'EXEC');assert.equal(notices.filter(n=>n.targetView==='injection-plan').length,0,'one existing assignment covers the complete batch, no extra recovery notices for sibling rows');
 });
+
+
+test('independent part dates override legacy common dates and roundtrip through replay, read and approval',async()=>{
+ setup();const handler=await api(),key=crypto.randomUUID(),payload=body();
+ payload.lines[0]={...payload.lines[0],startDate:'۱۴۰۵/۰۷/۲۱',endDate:'۱۴۰۵/۰۷/۲۲'};
+ payload.lines[1]={...payload.lines[1],startDate:'١٤٠٥/٠٧/٢٥',endDate:'1405/07/27'};
+ const response=await post(handler,payload,key);assert.equal(response.status,201);const data=await response.json();
+ const dates=rows=>rows.map(r=>[r.startDate,r.endDate]);
+ assert.deepEqual(dates(data.plans),[['1405/07/21','1405/07/22'],['1405/07/25','1405/07/27']]);
+ assert.deepEqual(dates((await(await post(handler,payload,key)).json()).plans),dates(data.plans));
+ const read=await(await handler.GET(new Request('http://test.invalid/api/injection-weekly-plans'))).json();
+ assert.deepEqual(dates(read.plans.sort((a,b)=>a.batchRowNo-b.batchRowNo)),dates(data.plans));
+ user={id:'usr-yazdan',displayName:'یزدان',roleTitle:'سرپرست تولید'};
+ const approved=await(await post(handler,{id:data.plans[0].id,action:'approve-batch'})).json();
+ assert.deepEqual(dates(approved.plans),dates(data.plans));assert.ok(approved.plans.every(p=>p.status==='approved'));
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+});
+
+test('invalid second part range rejects every row without falling back to common dates',async()=>{
+ setup();const handler=await api();
+ for(const patch of [{startDate:'1405/07/27',endDate:'1405/07/26'},{startDate:'',endDate:'1405/07/27'},{startDate:'1405/07/21',endDate:'1405/12/30'}]){
+  const p=body();p.lines[1]={...p.lines[1],...patch};const response=await post(handler,p);assert.equal(response.status,400);assert.match((await response.json()).error,/ردیف 2/);
+ }
+ for(const table of ['injection_weekly_plans','user_notifications','audit_events'])assert.equal(db.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n,0);
+});
+
+test('part date edits preserve siblings and history; batch machine and approved rows remain protected',async()=>{
+ setup();const handler=await api(),data=await(await post(handler,body())).json(),before=data.plans[1];
+ const change={...before,action:'update',startDate:'۱۴۰۵/۰۷/۲۵',endDate:'۱۴۰۵/۰۷/۲۶',editComment:'اصلاح زمان قطعه دوم'};
+ const response=await post(handler,change);assert.equal(response.status,200,await response.clone().text());const rows=(await response.json()).plans;
+ assert.equal(rows[0].endDate,data.plans[0].endDate);assert.equal(rows[1].startDate,'1405/07/25');
+ const event=db.prepare("SELECT before_data,after_data FROM audit_events WHERE action='update'").get();
+ assert.equal(JSON.parse(event.before_data).startDate,before.startDate);assert.equal(JSON.parse(event.after_data).startDate,'1405/07/25');
+ assert.equal((await post(handler,{...change,machineCode:'OTHER'})).status,409);
+ user={id:'usr-yazdan',displayName:'یزدان',roleTitle:'سرپرست تولید'};assert.equal((await post(handler,{id:rows[0].id,action:'approve-batch'})).status,200);
+ user={id:'usr-vahedi',displayName:'واحدی',roleTitle:'انبار کلین‌روم'};assert.equal((await post(handler,change)).status,409);
+});
+
+test('capacity includes existing overlapping dates of the whole multi-part interval only once',async()=>{
+ setup();const handler=await api();const old=body();old.lines=[{...old.lines[0],startDate:'1405/07/24',endDate:'1405/07/25',estimatedHours:'2'}];assert.equal((await post(handler,old)).status,201);
+ const p=body();delete p.startDate;delete p.endDate;
+ p.lines[0]={...p.lines[0],startDate:'1405/07/21',endDate:'1405/07/22',estimatedHours:'3'};
+ p.lines[1]={...p.lines[1],startDate:'1405/07/26',endDate:'1405/07/27',estimatedHours:'4'};
+ const response=await post(handler,p);assert.equal(response.status,201);const result=await response.json();
+ assert.equal(result.capacity.plannedMinutes,540);assert.equal(result.capacity.exceeded,true);
+});

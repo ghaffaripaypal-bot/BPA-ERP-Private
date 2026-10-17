@@ -114,7 +114,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.23"
+const APP_VERSION = "0.22.24"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -18334,15 +18334,19 @@ export function InjectionWeeklyView({
     : colorOptions;
   const today = toJalaliString(new Date());
   const focusedBatch=notices.find(n=>n.id===focusRecordId)?.batchId;
-  const noticesForTab =
-    injectionTab === "archive"
-      ? notices.filter((notice) => notice.endDate && notice.endDate < today)
-      : notices.filter((notice) => notice.id===focusRecordId || (focusedBatch&&notice.batchId===focusedBatch) || !notice.endDate || notice.endDate >= today);
+  // Keep every row, including the approval anchor, while any part is current.
+  const activeBatches=new Set(notices.filter(n=>n.batchId&&(!n.endDate||n.endDate>=today)).map(n=>n.batchId));
+  const noticesForTab = notices.filter(notice=>{
+    const current=notice.batchId?activeBatches.has(notice.batchId):!notice.endDate||notice.endDate>=today;
+    return injectionTab==='archive'?!current:current||notice.id===focusRecordId||Boolean(focusedBatch&&notice.batchId===focusedBatch);
+  });
   const needle = normalizeSelectSearch(search);
-  const searchedNotices = needle ? noticesForTab.filter(notice =>
-    [notice.weekLabel, notice.partName, notice.productName, notice.machineCode, notice.moldCode,
-      notice.replacementMoldCode, notice.materialName, notice.announcedByName, notice.status]
-      .some(value => normalizeSelectSearch(String(value || "")).includes(needle))) : noticesForTab;
+  const matchingNotices=needle?noticesForTab.filter(notice=>
+    [notice.weekLabel,notice.partName,notice.productName,notice.machineCode,notice.moldCode,
+      notice.replacementMoldCode,notice.materialName,notice.announcedByName,notice.status]
+      .some(value=>normalizeSelectSearch(String(value||'')).includes(needle))):noticesForTab;
+  const matchingBatches=new Set(matchingNotices.filter(n=>n.batchId).map(n=>n.batchId));
+  const searchedNotices=needle?noticesForTab.filter(n=>matchingNotices.includes(n)||Boolean(n.batchId&&matchingBatches.has(n.batchId))):noticesForTab;
   const batchGroups=new Map<string,InjectionWeeklyPlan[]>();
   for(const row of searchedNotices){const key=row.batchId||row.id;batchGroups.set(key,[...(batchGroups.get(key)||[]),row]);}
   const visibleNotices=[...batchGroups.values()].flatMap(group=>group.sort((a,b)=>(a.batchRowNo||0)-(b.batchRowNo||0)));
@@ -18565,7 +18569,7 @@ export function InjectionWeeklyView({
       {injectionTab === "report" && !canViewRecords && <div className="notice" role="status">برای دیدن آمار فرم‌های روزانهٔ تزریق، مجوز مشاهدهٔ فرم‌های روزانه لازم است.</div>}
       {success&&<p className="notice" role="status">{success}</p>}
       {error&&!editing&&<div className="form-error" role="alert">{readableError(error)}</div>}
-      {canAnnounce && injectionTab==='schedule' && !editing && <InjectionBatchForm userId={currentUser.id} machines={machines} molds={activeMolds} materials={activeMaterials} colors={activeColors} busy={saving} setBusy={setSaving} onChanged={onChanged} onSaved={plans=>setCommittedPlans(rows=>[...rows,...plans as InjectionWeeklyPlan[]])} dates={<><JalaliDatePicker label="تاریخ شروع" name="startDate" defaultValue={today}/><JalaliDatePicker label="تاریخ پایان" name="endDate" defaultValue={today}/></>}/>}
+      {canAnnounce && injectionTab==='schedule' && !editing && <InjectionBatchForm userId={currentUser.id} machines={machines} molds={activeMolds} materials={activeMaterials} colors={activeColors} busy={saving} setBusy={setSaving} onChanged={onChanged} onSaved={plans=>setCommittedPlans(rows=>[...rows,...plans as InjectionWeeklyPlan[]])} DatePicker={JalaliDatePicker} defaultDate={today}/>}
       {canAnnounce && injectionTab === "schedule" && editing && (
         <details className="injection-create panel" open={Boolean(editing)}><summary>{editing ? "ویرایش برنامهٔ تزریق" : "＋ برنامهٔ جدید تزریق"}</summary><form
           key={editing?.id || "new-injection-plan"}
