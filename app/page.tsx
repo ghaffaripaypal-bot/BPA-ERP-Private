@@ -115,7 +115,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.26"
+const APP_VERSION = "0.22.27"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -3628,19 +3628,19 @@ export function Login({
           <p className="eyebrow">ورود به سامانه</p>
           <h2>خوش آمدید</h2>
           <p className="muted">
-            نام کاربری و رمز ورود شخصی خود را وارد کنید؛ دسترسی‌ها متناسب با نقش شما
+            نام کاربری یا شماره موبایل و رمز ورود شخصی خود را وارد کنید؛ دسترسی‌ها متناسب با نقش شما
             اعمال می‌شود.
           </p>
           {sessionExpired&&<p className="notice" role="status">به‌دلیل سه ساعت بی‌فعالیتی از حساب خارج شدید؛ دوباره وارد شوید.</p>}
           {!secondFactor&&onSmsLogin&&<div className="login-method-tabs" role="group" aria-label="روش ورود"><button type="button" aria-pressed={loginMethod==='password'} disabled={submitting} onClick={()=>{setLoginMethod('password');setError('');}}>ورود با رمز</button><button type="button" aria-pressed={loginMethod==='sms'} disabled={submitting} onClick={()=>{setLoginMethod('sms');setError('');setPin('');}}>ورود پیامکی</button></div>}
           {!secondFactor&&<form onSubmit={event=>{if(loginMethod==='password')void submit(event);else event.preventDefault();}}>
             <label>
-              نام کاربری یا ایمیل
+              نام کاربری، شماره موبایل یا ایمیل
               <input
                 value={identity}
                 onChange={(event) => setIdentity(event.target.value)}
                 autoComplete="username"
-                placeholder="مثلاً milad.zamani"
+                placeholder="نام کاربری یا شماره موبایل ثبت‌شده"
                 required
               />
             </label>
@@ -3697,7 +3697,7 @@ export function Login({
                   برای همان شماره پیامک شود.
                 </p>
                 <label>
-                  نام کاربری یا ایمیل
+                  نام کاربری، شماره موبایل یا ایمیل
                   <input
                     value={recoveryIdentity}
                     onChange={(event) =>
@@ -17566,6 +17566,7 @@ export function UserAdminView({
           displayName: form.get("displayName"),
           roleTitle: form.get("roleTitle"),
           email: form.get("email"),
+          mobile: form.get("mobile"),
           newPin: form.get("newPin"),
           isActive: form.get("isActive") === "on",
         }),
@@ -17812,7 +17813,11 @@ export function UserAdminView({
                 />
               </label>
             </div>
-            <div className="fields two">
+            <div className="fields three">
+              <label>
+                شماره موبایل برای ورود
+                <input name="mobile" type="tel" inputMode="tel" autoComplete="tel" dir="ltr" defaultValue={selected?.mobile || ""} placeholder="09xxxxxxxxx" />
+              </label>
               <label>
                 ایمیل
                 <input

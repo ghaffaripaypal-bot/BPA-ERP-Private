@@ -32,7 +32,7 @@ export async function PATCH(request: Request) {
     return Response.json({ user: updatedUser });
   } catch (error) {
     const message = error instanceof Error ? error.message : "PROFILE_UPDATE_FAILED";
-    const errors: Record<string, string> = { USERNAME_INVALID: "نام کاربری باید ۳ تا ۳۲ کاراکتر انگلیسی، عدد، نقطه، خط تیره یا زیرخط باشد.", USERNAME_TAKEN: "این نام کاربری قبلاً استفاده شده است.", EMAIL_INVALID: "ایمیل معتبر نیست.", MOBILE_INVALID: "شماره موبایل معتبر نیست.", PIN_SHORT: "رمز ورود جدید حداقل ۶ کاراکتر باشد.", PIN_CURRENT_INVALID: "رمز ورود فعلی صحیح نیست.", AVATAR_INVALID: "فرمت عکس پروفایل معتبر نیست.", AVATAR_TOO_LARGE: "حجم عکس پروفایل حداکثر ۲ مگابایت است.", AVATAR_STORAGE_UNAVAILABLE: "فضای فایل برای عکس پروفایل فعال نیست." };
+    const errors: Record<string, string> = { USERNAME_INVALID: "نام کاربری باید ۳ تا ۳۲ کاراکتر انگلیسی، عدد، نقطه، خط تیره یا زیرخط باشد.", USERNAME_TAKEN: "این نام کاربری قبلاً استفاده شده است.", EMAIL_TAKEN: "این ایمیل قبلاً استفاده شده است.", MOBILE_TAKEN: "این شماره موبایل برای حساب دیگری ثبت شده است.", EMAIL_INVALID: "ایمیل معتبر نیست.", MOBILE_INVALID: "شماره موبایل معتبر نیست.", PIN_SHORT: "رمز ورود جدید حداقل ۶ کاراکتر باشد.", PIN_CURRENT_INVALID: "رمز ورود فعلی صحیح نیست.", AVATAR_INVALID: "فرمت عکس پروفایل معتبر نیست.", AVATAR_TOO_LARGE: "حجم عکس پروفایل حداکثر ۲ مگابایت است.", AVATAR_STORAGE_UNAVAILABLE: "فضای فایل برای عکس پروفایل فعال نیست." };
     return Response.json({ error: errors[message] ?? "ذخیره تغییرات انجام نشد." }, { status: 400 });
   }
 }

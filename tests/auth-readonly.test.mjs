@@ -77,6 +77,7 @@ test("a user can safely change only their own unique username from profile", asy
       calls.push(call);
       const prepared = {
         bind(...bindings) { call.bindings = bindings; return prepared; },
+        async all() { return { results: [] }; },
         async first() {
           if (sql.includes("lower(username)")) return undefined;
           if (sql.includes("SELECT id, username")) return updated;

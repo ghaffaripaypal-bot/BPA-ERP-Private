@@ -20,7 +20,7 @@ test("server-renders a neutral session gate before the secure BPA ERP login", as
   assert.match(html, /در حال آماده‌سازی سامانه/);
   const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
   assert.match(page, /ورود امن کارکنان BPA/);
-  assert.match(page, /نام کاربری یا ایمیل/);
+  assert.match(page, /نام کاربری، شماره موبایل یا ایمیل/);
   assert.match(page, /پنج تلاش ناموفق/);
   assert.doesNotMatch(html, /انتخاب کاربر|codex-preview|Your site is taking shape|react-loading-skeleton/i);
 });

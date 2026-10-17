@@ -163,3 +163,57 @@ test('an SMS outage does not bypass MFA or prevent password-plus-recovery login'
 test('one TOTP cannot authorize two parallel login challenges',async()=>{
  const f=await fixture();try{const setup=await begin(f,'enroll');await mfa.confirmFactorChallenge(f.d1,key,setup.token,await totpAt(setup.secret,currentStep()-1),'enroll',{userId:f.user.id});const first=await begin(f,'login'),second=await begin(f,'login');const code=await totpAt(setup.secret,currentStep());const results=await Promise.allSettled([mfa.confirmFactorChallenge(f.d1,key,first.token,code,'login'),mfa.confirmFactorChallenge(f.d1,key,second.token,code,'login')]);assert.equal(results.filter(row=>row.status==='fulfilled').length,1);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM app_sessions').get().n,1);}finally{f.sql.close();}
 });
+
+test('password login resolves username, email and Iranian mobile formats to the same account',async()=>{
+ const f=await fixture();try{
+  f.sql.exec("UPDATE factory_users SET email='employee@example.invalid'");
+  for(const identity of ['TEST.USER','employee@example.invalid','09120000000','9120000000','+98 912 000 0000','00989120000000','989120000000','۰۹۱۲۰۰۰۰۰۰۰','٠٩١٢٠٠٠٠٠٠٠']){
+   const session=await f.auth.startSession(identity,'test-password');assert.equal(session?.user?.id,'test-user',identity);
+  }
+  assert.equal(await f.auth.startSession('0912000000','test-password'),null);
+  assert.equal(await f.auth.startSession('09120000000','wrong-password'),null);
+ }finally{f.sql.close();}
+});
+
+test('mobile password login preserves MFA and shares lockout across username and mobile',async()=>{
+ const f=await fixture();try{
+  f.sql.prepare("INSERT INTO user_mfa(user_id,method) VALUES('test-user','totp')").run();
+  const result=await f.auth.startSession('+989120000000','test-password');assert.equal(result.secondFactorRequired,true);assert.equal(result.id,undefined);
+  assert.equal(f.sql.prepare('SELECT count(*) AS n FROM app_sessions').get().n,1);
+  for(let i=0;i<5;i++)assert.equal(await f.auth.startSession(i%2?'test.user':'۰۹۱۲۰۰۰۰۰۰۰','wrong-password'),null);
+  assert.equal((await f.auth.startSession('test.user','test-password')).locked,true);
+  assert.equal((await f.auth.startSession('09120000000','test-password')).locked,true);
+ }finally{f.sql.close();}
+});
+
+test('ambiguous mobiles and numeric usernames fail closed; disabled accounts cannot log in',async()=>{
+ const f=await fixture();try{
+  f.sql.prepare('INSERT INTO factory_users(id,username,display_name,role_title,mobile,pin_hash) SELECT ?,?,?,?, ?,pin_hash FROM factory_users WHERE id=?').run('duplicate','another.user','دیگر','آزمایشی','+989120000000','test-user');
+  assert.equal(await f.auth.startSession('09120000000','test-password'),null);assert.equal(await f.auth.smsLoginUser('09120000000'),null);
+  assert.equal((await f.auth.startSession('test.user','test-password')).user.id,'test-user');
+  f.sql.exec("UPDATE factory_users SET mobile='',username='09120000000' WHERE id='duplicate'");
+  assert.equal(await f.auth.startSession('۰۹۱۲۰۰۰۰۰۰۰','test-password'),null);
+  assert.equal(await f.auth.startSession('09120000000','test-password'),null);
+  f.sql.exec("DELETE FROM factory_users WHERE id='duplicate';UPDATE factory_users SET is_active=0");
+  assert.equal(await f.auth.startSession('test.user','test-password'),null);assert.equal(await f.auth.startSession('09120000000','test-password'),null);
+ }finally{f.sql.close();}
+});
+
+test('admin creates phone-enabled accounts with forced password change, prevents collisions and preserves omitted mobile',async()=>{
+ const f=await fixture();try{
+  const manager={id:'local-admin',displayName:'مدیر آزمون',roleTitle:'مدیر',accessResolved:true,permissions:[{viewId:'admin',canView:1,canRecord:1,canEdit:1,canApprove:0},{viewId:'admin:users',canView:1,canRecord:1,canEdit:1,canApprove:0}]};
+  const payload={username:'new.employee',displayName:'همکار آزمون',roleTitle:'مسئول QC',mobile:'۰۹۱۳۰۰۰۰۰۰۰',newPin:'test-initial-password'};
+  await f.auth.adminSaveUser(manager,payload);
+  const saved=f.sql.prepare("SELECT id,mobile,must_change_pin FROM factory_users WHERE username='new.employee'").get();assert.equal(saved.mobile,'09130000000');assert.equal(saved.must_change_pin,1);
+  assert.equal((await f.auth.startSession('09130000000','test-initial-password')).user.id,saved.id);
+  await assert.rejects(f.auth.adminSaveUser(manager,{...payload,username:'other.employee',mobile:'+989130000000'}),/MOBILE_TAKEN/);
+  await assert.rejects(f.auth.adminSaveUser(manager,{...payload,username:'09130000000',mobile:''}),/USERNAME_TAKEN/);
+  await assert.rejects(f.auth.adminSaveUser(manager,{...payload,username:'other.employee',mobile:'123'}),/MOBILE_INVALID/);
+  const {mobile,...edit}=payload;await f.auth.adminSaveUser(manager,{...edit,id:saved.id,newPin:'',displayName:'نام اصلاح‌شده'});
+  assert.equal(f.sql.prepare('SELECT mobile FROM factory_users WHERE id=?').get(saved.id).mobile,'09130000000');
+  await assert.rejects(f.auth.adminSaveUser({...manager,accessResolved:true,permissions:[]},payload),/FORBIDDEN/);
+  await assert.rejects(f.auth.updateUserProfile(f.user,{mobile:'+989130000000',currentPin:'test-password'}),/MOBILE_TAKEN/);
+  await assert.rejects(f.auth.updateUserProfile(f.user,{username:'09130000000'}),/USERNAME_TAKEN/);
+  assert.equal(f.sql.prepare('SELECT count(*) AS n FROM factory_users').get().n,2);
+ }finally{f.sql.close();}
+});

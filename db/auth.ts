@@ -185,11 +185,11 @@ export async function requireSessionUser(request: Request) {
 
 export async function startSession(identity: string, pin: string) {
   const d1 = getRuntimeD1();
-  const normalizedIdentity = identity.trim().toLowerCase();
-  const user = await d1.prepare(`SELECT ${userFields}, pin_hash as pinHash, pin_salt as pinSalt,
+  const account = await findLoginUser(identity);
+  const user = account ? await d1.prepare(`SELECT ${userFields}, pin_hash as pinHash, pin_salt as pinSalt,
     pin_iterations as pinIterations, failed_login_count as failedLoginCount, locked_until as lockedUntil
-    FROM factory_users WHERE (lower(username) = ? OR lower(email) = ?) AND is_active = 1 LIMIT 1`)
-    .bind(normalizedIdentity, normalizedIdentity).first<AuthUser & { pinHash: string; pinSalt: string; pinIterations: number; failedLoginCount: number; lockedUntil: string }>();
+    FROM factory_users WHERE id = ? AND is_active = 1`)
+    .bind(account.id).first<AuthUser & { pinHash: string; pinSalt: string; pinIterations: number; failedLoginCount: number; lockedUntil: string }>() : null;
   if (!user) { await pinHash(pin); return null; }
   if (user.lockedUntil && user.lockedUntil > new Date().toISOString().replace("T", " ").slice(0, 19)) return { locked: true as const };
   const valid = Number(user.pinIterations) > 0 && user.pinSalt
@@ -292,29 +292,39 @@ export async function adminSaveUser(manager: AuthUser, payload: Record<string, u
   if (!await hasRolePermission(manager, "admin:users", "edit")) throw new Error("FORBIDDEN");
   const d1 = getRuntimeD1();
   const id = String(payload.id ?? "").trim();
-  const username = String(payload.username ?? "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");
+  const username = String(payload.username ?? "").trim().toLowerCase();
   const displayName = String(payload.displayName ?? "").trim();
   const roleTitle = String(payload.roleTitle ?? "").trim();
   const email = String(payload.email ?? "").trim().toLowerCase();
   const newPin = String(payload.newPin ?? "").trim();
   if (!username || !displayName || !roleTitle) throw new Error("USER_FIELDS_REQUIRED");
+  if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(username)) throw new Error("USERNAME_INVALID");
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("EMAIL_INVALID");
   if (newPin && newPin.length < 6) throw new Error("PIN_SHORT");
+  const previous = id ? await d1.prepare("SELECT mobile FROM factory_users WHERE id=?").bind(id).first<{mobile:string}>() : null;
+  if (id && !previous) throw new Error("USER_NOT_FOUND");
+  const rawMobile = String(payload.mobile ?? previous?.mobile ?? "").trim();
+  const mobile = normalizedMobile(rawMobile);
+  if (rawMobile && !mobile) throw new Error("MOBILE_INVALID");
+  await assertIdentityAvailable(id, username, email, mobile);
   if (id) {
     if (id === manager.id && payload.isActive === false) throw new Error("CANNOT_DISABLE_SELF");
+    const updates = [];
     if (newPin) {
       const salt = randomSalt();
-      await d1.prepare("UPDATE factory_users SET username = ?, display_name = ?, role_title = ?, email = ?, is_active = ?, pin_hash = ?, pin_salt = ?, pin_iterations = ?, must_change_pin = 1 WHERE id = ?")
-        .bind(username, displayName, roleTitle, email, payload.isActive === false ? 0 : 1, await strongPinHash(newPin, salt), salt, PIN_ITERATIONS, id).run();
-    }
-    else await d1.prepare("UPDATE factory_users SET username = ?, display_name = ?, role_title = ?, email = ?, is_active = ? WHERE id = ?").bind(username, displayName, roleTitle, email, payload.isActive === false ? 0 : 1, id).run();
+      updates.push(d1.prepare("UPDATE factory_users SET username = ?, display_name = ?, role_title = ?, email = ?, mobile = ?, is_active = ?, pin_hash = ?, pin_salt = ?, pin_iterations = ?, must_change_pin = 1 WHERE id = ?")
+        .bind(username, displayName, roleTitle, email, mobile, payload.isActive === false ? 0 : 1, await strongPinHash(newPin, salt), salt, PIN_ITERATIONS, id));
+    } else updates.push(d1.prepare("UPDATE factory_users SET username = ?, display_name = ?, role_title = ?, email = ?, mobile = ?, is_active = ? WHERE id = ?").bind(username, displayName, roleTitle, email, mobile, payload.isActive === false ? 0 : 1, id));
+    if (mobile !== normalizedMobile(previous?.mobile || "")) updates.push(d1.prepare("UPDATE sms_login_settings SET enabled=0,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(id));
+    await d1.batch(updates);
   } else {
     const newId = `usr-${crypto.randomUUID().slice(0, 10)}`;
     if (!newPin) throw new Error("PIN_REQUIRED");
     const salt = randomSalt();
-    await d1.prepare("INSERT INTO factory_users (id, username, display_name, role_title, email, is_active, pin_hash, pin_salt, pin_iterations, must_change_pin) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, 1)")
-      .bind(newId, username, displayName, roleTitle, email, await strongPinHash(newPin, salt), salt, PIN_ITERATIONS).run();
+    await d1.prepare("INSERT INTO factory_users (id, username, display_name, role_title, email, mobile, is_active, pin_hash, pin_salt, pin_iterations, must_change_pin) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 1)")
+      .bind(newId, username, displayName, roleTitle, email, mobile, await strongPinHash(newPin, salt), salt, PIN_ITERATIONS).run();
   }
-  await writeAudit(manager, { area: "access", action: id ? "update_user" : "create_user", entityType: "user", entityId: id || username, summary: `${id ? "کاربر ویرایش شد" : "کاربر جدید ساخته شد"}: ${displayName}`, after: { username, displayName, roleTitle, email, isActive: payload.isActive !== false, pinReset: Boolean(newPin) } });
+  await writeAudit(manager, { area: "access", action: id ? "update_user" : "create_user", entityType: "user", entityId: id || username, summary: `${id ? "کاربر ویرایش شد" : "کاربر جدید ساخته شد"}: ${displayName}`, after: { username, displayName, roleTitle, email, hasMobile: Boolean(mobile), isActive: payload.isActive !== false, pinReset: Boolean(newPin) } });
   return d1.prepare("SELECT id, username, display_name as displayName, role_title as roleTitle, email, mobile, avatar_key as avatarKey, is_active as isActive, must_change_pin as mustChangePin FROM factory_users ORDER BY rowid").all();
 }
 
@@ -322,15 +332,12 @@ export async function updateUserProfile(user: AuthUser, payload: { username?: st
   const d1 = getRuntimeD1();
   const username = String(payload.username ?? user.username).trim().toLowerCase();
   const email = String(payload.email ?? user.email).trim().toLowerCase();
-  const mobile = String(payload.mobile ?? user.mobile).trim().replace(/[\s-]/g, "");
+  const rawMobile = String(payload.mobile ?? user.mobile).trim();
+  const mobile = normalizedMobile(rawMobile);
   if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(username)) throw new Error("USERNAME_INVALID");
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("EMAIL_INVALID");
-  if (mobile && !/^(?:\+98|0098|98|0)?9\d{9}$/.test(mobile)) throw new Error("MOBILE_INVALID");
-  if (username !== user.username.toLowerCase()) {
-    const existing = await d1.prepare("SELECT id FROM factory_users WHERE lower(username) = ? AND id <> ? LIMIT 1")
-      .bind(username, user.id).first<{ id: string }>();
-    if (existing) throw new Error("USERNAME_TAKEN");
-  }
+  if (rawMobile && !mobile) throw new Error("MOBILE_INVALID");
+  await assertIdentityAvailable(user.id, username, email, mobile);
   if(normalizedMobile(mobile)!==normalizedMobile(user.mobile))await checkCurrentPassword(user,String(payload.currentPin||""));
   const newPin = String(payload.newPin ?? "");
   if (newPin && newPin.length < 6) throw new Error("PIN_SHORT");
@@ -356,8 +363,35 @@ export async function updateUserProfile(user: AuthUser, payload: { username?: st
   return updated;
 }
 
+// One canonical identity for Iranian mobiles, independent of keyboard or country prefix.
 function normalizedMobile(value: string) {
-  return value.replace(/[\s-]/g, "").replace(/^0098/, "0").replace(/^\+98/, "0").replace(/^98(?=9)/, "0");
+  const digits = String(value || "").replace(/[۰-۹]/g, c => String(c.charCodeAt(0) - 0x6f0)).replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 0x660));
+  const compact = digits.replace(/[\s()\-\u200c\u200e\u200f]/g, "");
+  const local = compact.replace(/^(?:0098|\+98|98)(?=9)/, "0").replace(/^(?=9\d{9}$)/, "0");
+  return /^09\d{9}$/.test(local) ? local : "";
+}
+
+async function findLoginUser(identityValue: string) {
+  const identity = String(identityValue || "").trim().toLowerCase();
+  if (!identity) return null;
+  const mobile = normalizedMobile(identity);
+  // Fetch no password hashes until the identity resolves to exactly one active account.
+  const rows = await getRuntimeD1().prepare(`SELECT ${userFields} FROM factory_users
+    WHERE is_active=1 AND (lower(username)=? OR lower(email)=? OR ?<>'')`)
+    .bind(identity, identity, mobile).all<AuthUser>();
+  const matches = rows.results.filter(u => u.username.toLowerCase() === identity || !!u.email && u.email.toLowerCase() === identity || !!mobile && (normalizedMobile(u.mobile) === mobile || normalizedMobile(u.username) === mobile));
+  return matches.length === 1 ? matches[0] : null;
+}
+
+async function assertIdentityAvailable(id: string, username: string, email: string, mobile: string) {
+  const rows = await getRuntimeD1().prepare("SELECT id,username,email,mobile FROM factory_users WHERE id<>?").bind(id).all<{id:string;username:string;email:string;mobile:string}>();
+  for (const other of rows.results) {
+    const identities = [other.username, other.email].filter(Boolean).map(v => v.trim().toLowerCase());
+    const otherMobile = normalizedMobile(other.mobile);
+    if (identities.includes(username) || !!normalizedMobile(username) && (otherMobile === normalizedMobile(username) || identities.some(v => normalizedMobile(v) === normalizedMobile(username)))) throw new Error("USERNAME_TAKEN");
+    if (email && identities.includes(email)) throw new Error("EMAIL_TAKEN");
+    if (mobile && (otherMobile === mobile || identities.some(v => normalizedMobile(v) === mobile))) throw new Error("MOBILE_TAKEN");
+  }
 }
 
 export async function requestPinRecovery(identityValue: string, contactValue: string) {
@@ -365,9 +399,8 @@ export async function requestPinRecovery(identityValue: string, contactValue: st
   const identity = String(identityValue || "").trim().toLowerCase();
   const contact = String(contactValue || "").trim().toLowerCase();
   if (!identity || !contact) return { accepted: false, mobile: "", code: "" };
-  const user = await d1.prepare(`SELECT ${userFields} FROM factory_users WHERE lower(username) = ? OR lower(email) = ? LIMIT 1`)
-    .bind(identity, identity).first<AuthUser>();
-  const contactMatches = user && normalizedMobile(contact) === normalizedMobile(user.mobile);
+  const user = await findLoginUser(identity);
+  const contactMatches = user && !!normalizedMobile(contact) && normalizedMobile(contact) === normalizedMobile(user.mobile);
   if (!user || !contactMatches || !user.mobile) return { accepted: false, mobile: "", code: "" };
   const latest = await d1.prepare("SELECT requested_at as requestedAt FROM pin_reset_tokens WHERE user_id = ? ORDER BY requested_at DESC LIMIT 1").bind(user.id).first<{ requestedAt: string }>();
   if (latest?.requestedAt && Date.now() - Date.parse(`${latest.requestedAt}Z`) < 60_000) throw new Error("RESET_RATE_LIMITED");
@@ -382,7 +415,7 @@ export async function resetPinWithSmsCode(identityValue: string, codeValue: stri
   const d1 = getRuntimeD1();
   const identity = String(identityValue || "").trim().toLowerCase(); const code = String(codeValue || "").trim(); const newPin = String(newPinValue || "").trim();
   if (newPin.length < 6) throw new Error("PIN_SHORT");
-  const user = await d1.prepare(`SELECT ${userFields} FROM factory_users WHERE lower(username) = ? OR lower(email) = ? LIMIT 1`).bind(identity, identity).first<AuthUser>();
+  const user = await findLoginUser(identity);
   if (!user) throw new Error("RESET_CODE_INVALID");
   const token = await d1.prepare(`SELECT id, code_hash as codeHash, code_salt as codeSalt, expires_at as expiresAt, attempt_count as attemptCount
     FROM pin_reset_tokens WHERE user_id = ? AND used_at = '' ORDER BY requested_at DESC LIMIT 1`).bind(user.id).first<{ id: string; codeHash: string; codeSalt: string; expiresAt: string; attemptCount: number }>();
@@ -475,7 +508,7 @@ export async function createSmsLoginChallenge(user:AuthUser,purpose:'enable'|'lo
 }
 
 export async function smsLoginUser(identity:string) {
-  return getRuntimeD1().prepare(`SELECT ${userFields} FROM factory_users WHERE (lower(username)=? OR lower(email)=?) AND is_active=1`).bind(identity.trim().toLowerCase(),identity.trim().toLowerCase()).first<AuthUser>();
+  return findLoginUser(identity);
 }
 
 export async function consumeSmsLoginChallenge(id:string,code:string,purpose:'enable'|'login',ownerId?:string) {
