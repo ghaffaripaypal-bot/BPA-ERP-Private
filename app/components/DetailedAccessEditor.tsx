@@ -40,6 +40,7 @@ export default function DetailedAccessEditor({kind,id,items,canEdit,onSaved}: {k
  return <form ref={formRef} onSubmit={e=>{e.preventDefault();void save();}} className="detailed-access" aria-label={kind==='user'?'دسترسی اختصاصی کاربر':'دسترسی تفصیلی نقش'} data-bpa-unsaved={dirty?'true':'false'} data-access-dirty={dirty?'true':'false'}>
   <h3>{kind==='user'?'دسترسی اختصاصی '+(snapshot?.displayName||'کاربر'):'دسترسی تفصیلی نقش'}</h3>
   <p className="muted">{kind==='user'?'پیش‌فرض از نقش و مسئولیت مصوب کاربر خوانده می‌شود. تغییر این جدول فقط برای همین کاربر است.':'مجوزهای اصلی و زیر‌بخش‌ها را جدا تنظیم کنید. زیر‌بخش بدون تنظیم اختصاصی، از منوی مادر پیروی می‌کند.'} بستن منوی مادر، همهٔ زیر‌بخش‌های آن را می‌بندد. مجوز تأیید خرید و مسئولیت‌های مصوب با این جدول به فرد دیگری منتقل نمی‌شوند.</p>
+  <p className="form-hint">«مشاهده» در کنترل کیفیت شامل انتخاب قطعه / محصول، دیدن پارامترها و جزئیات سوابق است؛ مجوز ثبت نتیجه، ویرایش قالب یا تأیید، با مشاهده فعال نمی‌شود.</p>
   <div className="access-editor-tools"><label>جست‌وجوی بخش<input type="search" data-form-context="true" value={query} onChange={e=>setQuery(e.target.value)} placeholder="نام منو یا زیر‌بخش"/></label>
    <button type="button" className="secondary" disabled={loading||saving} onClick={()=>{if(!dirty||window.confirm('تغییرات ذخیره‌نشده کنار گذاشته شوند؟'))void load();}}>تازه‌سازی</button>
   </div>

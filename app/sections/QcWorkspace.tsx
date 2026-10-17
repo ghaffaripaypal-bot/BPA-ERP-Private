@@ -13,13 +13,14 @@ import {validateQcVisits} from '../lib/qc-visits.mjs';
 import {validateQcStops} from '../lib/qc-stops.mjs';
 import {qcReportOperations} from '../lib/qc-product-report.mjs';
 import {QcIncomingPolicies,type IncomingPolicy} from './QcIncomingPolicies';
+import {QcCriteriaPreview} from './QcCriteriaPreview';
 
 type Product={id:string;code:string;name:string;family:string};
 type Stock={id:string;catalogItemId:string;code:string;name:string;lotNumber:string;warehouseCode:string;supplier:string};
 type Module={productId:string;productName:string;productFamily:string;moduleName:string;workKind?:string};
 type Part={productId:string;moduleName:string;catalogItemId:string;name:string;code:string};
 type Person={id:string;fullName:string;personnelNo:string;jobTitle:string};
-type Criterion={id:string;category?:string;criterion:string;specification:string;resultType:string;minValue:number|null;maxValue:number|null;isRequired:number;unit:string};
+type Criterion={id:string;category?:string;criterion:string;specification:string;resultType:string;minValue:number|null;maxValue:number|null;isRequired:number;unit:string;methodTool?:string;checkFrequency?:string};
 type Template={id:string;name:string;stage:string;catalogItemId:string;productId:string;productFamily:string;modulePattern:string;sourceType:string;isActive:number;ready:number;governanceStatus:string;layoutJson:string;items:Criterion[]};
 type Result={templateItemId:string;visitNo:number;resultValue:string;status:string;notes:string;criterion?:string};
 type Visit={inspectionDate:string;inspectionTime:string;sampleSize:number};
@@ -217,17 +218,29 @@ export function QcWorkspace({section,DatePicker,onChanged}:{section:string;DateP
     {loading && <p role="status">در حال دریافت اقلام، پرسنل و پارامترهای QC…</p>}
     {loadError && <p role="alert" className="form-error">{readableError(loadError)}<button type="button" onClick={()=>void load()}>تلاش مجدد</button></p>}
     {data && !loading && !loadError && <>
-      {!data.permissions.canInspect && <p>دسترسی شما به سوابق این بخش محدود است؛ ثبت نتیجه نیازمند مجوز QC است.</p>}
+      {!data.permissions.canInspect && <article className="panel qc-read-only-browser" aria-label="مشاهدهٔ فرم و پارامترهای QC">
+        <h2>مشاهدهٔ فرم و پارامترها</h2>
+        <p className="form-hint">دسترسی شما «مشاهده» است؛ قطعه یا محصول را برای دیدن معیارها انتخاب کنید. سوابق و جزئیات بازرسی پایین همین صفحه‌اند. ثبت یا تغییر نتیجه و تعیین دامنهٔ QC مجوز جداگانه می‌خواهد.</p>
+        <div className="fields three">
+          {section==='in_process'&&<><label>محصول<select aria-label="محصول" value={selectedProduct} onChange={e=>{setSelectedProduct(e.currentTarget.value);setWorkKind('all');setIdentity('');setReportId('');}}><option value="">انتخاب محصول</option>{data.lookups.products.map(row=><option key={row.id} value={row.id}>{row.code} - {row.name}</option>)}</select></label><label>نمایش مراحل<select value={workKind} onChange={e=>{setWorkKind(e.currentTarget.value);setIdentity('');}}><option value="all">همهٔ مراحل</option><option value="module">ماژول‌های تولید</option><option value="operation">کنترل QC و عملیات مستقل</option></select></label></>}
+          <label>{partsStage?'قطعه':section==='in_process'?'مرحله / ماژول':'محصول'}<select aria-label={partsStage?'قطعه':section==='in_process'?'مرحله / ماژول':'محصول'} data-searchable-select="true" value={identity} onChange={e=>setIdentity(e.currentTarget.value)}><option value="">انتخاب کنید</option>
+            {partsStage?availableParts.map(row=><option key={row.id} value={row.id}>{row.code} - {row.name}</option>):section==='in_process'?data.lookups.modules.filter(row=>row.productId===selectedProduct&&(workKind==='all'||(row.workKind||'module')===workKind)).map(row=><option key={`${row.productId}|${row.moduleName}`} value={`${row.productId}|${row.moduleName}`}>{row.workKind==='operation'?'QC / عملیات · ':'ماژول تولید · '}{row.moduleName}</option>):data.lookups.products.map(row=><option key={row.id} value={row.id}>{row.code} - {row.name}</option>)}
+          </select></label>
+        </div>
+        {identity?<QcCriteriaPreview template={template} references={references} message={resolved.message}/>:<p className="muted">با انتخاب {partsStage?'قطعه':section==='in_process'?'محصول و مرحله':'محصول'}، پارامترهای همان انتخاب نمایش داده می‌شوند.</p>}
+      </article>}
       {section==='incoming'&&<QcIncomingPolicies catalog={catalog} templates={data.templates} sources={sources} policies={data.lookups.incomingPolicies||[]} canManage={Boolean(data.permissions.canManage)} onSaved={policy=>setData(current=>current?{...current,lookups:{...current.lookups,incomingPolicies:[...(current.lookups.incomingPolicies||[]).filter(row=>row.catalogItemId!==policy.catalogItemId),policy]}}:current)}/>}
       {section==='in_process' && selectedProduct && <article className="panel qc-product-activities" dir="rtl">
         <h2>فرم کنترل محصول · {data.lookups.products.find(row=>row.id===selectedProduct)?.name}</h2>
-        <p className="form-hint">{n(visibleReportActivities.length)} مرحلهٔ لازم این محصول از فرم‌های مرجع QC مشخص شده است. هر مرحله را در پیش‌نویس همین محصول ذخیره کنید؛ وقتی همه ثبت شدند، فرم را نهایی کنید.</p>
-        {data.permissions.canInspect && <div className="fields three">
-          <label>ادامهٔ فرم محصول<select disabled={saving} data-form-context="true" value={reportId} onChange={e=>void changeFormSelect(e,reportId,id=>{setMessage('');setReportId(id);setIdentity('');inspectionRequestId.current='';const row=reports.find(item=>item.id===id);if(row)setProductionDate(row.work_date);},formRef.current)}><option value="">انتخاب پیش‌نویس یا فرم نهایی</option>{reports.filter(row=>row.product_id===selectedProduct).map(row=><option key={row.id} value={row.id}>{row.work_date} · Lot {row.lot_number||'—'} · {row.status==='final'?'نهایی':'پیش‌نویس'} · {row.id.slice(-8)}</option>)}</select></label>
+        <p className="form-hint">{n(visibleReportActivities.length)} مرحلهٔ لازم این محصول از فرم‌های مرجع QC مشخص شده است. {data.permissions.canInspect?'هر مرحله را در پیش‌نویس همین محصول ذخیره کنید؛ وقتی همه ثبت شدند، فرم را نهایی کنید.':'برای دیدن پارامترها روی مرحله بزنید؛ برای مشاهدهٔ وضعیت ثبت‌ها، یکی از فرم‌های محصول را انتخاب کنید.'}</p>
+        <div className="fields three">
+          <label>{data.permissions.canInspect?'ادامهٔ فرم محصول':'مشاهدهٔ فرم محصول'}<select disabled={saving} data-form-context="true" value={reportId} onChange={e=>void changeFormSelect(e,reportId,id=>{setMessage('');setReportId(id);setIdentity('');inspectionRequestId.current='';const row=reports.find(item=>item.id===id);if(row)setProductionDate(row.work_date);},formRef.current)}><option value="">انتخاب پیش‌نویس یا فرم نهایی</option>{reports.filter(row=>row.product_id===selectedProduct).map(row=><option key={row.id} value={row.id}>{row.work_date} · Lot {row.lot_number||'—'} · {row.status==='final'?'نهایی':'پیش‌نویس'} · {row.id.slice(-8)}</option>)}</select></label>
+          {data.permissions.canInspect && <>
           <DatePicker label="تاریخ فرم جدید" value={reportDate} onChange={value=>{setReportDate(value);createRequestId.current='';}}/>
           <label>Lot فرم جدید<input value={reportLot} onChange={e=>{setReportLot(e.currentTarget.value);createRequestId.current='';}} placeholder="اگر هنوز تعیین نشده، خالی بگذارید"/></label>
           <button type="button" className="secondary" disabled={saving} onClick={()=>void requestFormContextChange(formRef.current,()=>void createReport(),false)}>شروع فرم جدید این محصول</button>
-        </div>}
+          </>}
+        </div>
         {reportLoading&&<p role="status">در حال دریافت فرم‌های این محصول…</p>}
         {reportError&&<p role="alert" className="form-error">{readableError(reportError)}<button type="button" className="secondary" onClick={()=>void loadProductReports(selectedProduct,reportCursor)}>تلاش مجدد</button></p>}
         {reportCursor&&<button type="button" className="secondary" disabled={reportLoading||saving} onClick={()=>void loadProductReports(selectedProduct,reportCursor)}>بارگذاری فرم‌های قدیمی‌تر این محصول</button>}
