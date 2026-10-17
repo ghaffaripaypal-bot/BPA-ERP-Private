@@ -112,7 +112,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.21"
+const APP_VERSION = "0.22.22"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -3216,6 +3216,7 @@ export function JalaliDatePicker({
   onChange?: (value: string) => void;
 }) {
   const dateInput = useRef<HTMLInputElement>(null);
+  const picker = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const field=dateInput.current,form=field?.form;
     if(!form || !name)return;
@@ -3236,6 +3237,28 @@ export function JalaliDatePicker({
     onChange?.(nextValue);
   };
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const dismissOutside = (event: Event) => {
+      if (event.target instanceof Node && !picker.current?.contains(event.target)) setOpen(false);
+    };
+    const dismissEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      // Close the calendar first, without also closing its parent edit dialog.
+      event.stopPropagation();
+      setOpen(false);
+      picker.current?.querySelector<HTMLButtonElement>(".calendar-trigger")?.focus();
+    };
+    document.addEventListener("pointerdown", dismissOutside, true);
+    document.addEventListener("focusin", dismissOutside, true);
+    document.addEventListener("keydown", dismissEscape, true);
+    return () => {
+      document.removeEventListener("pointerdown", dismissOutside, true);
+      document.removeEventListener("focusin", dismissOutside, true);
+      document.removeEventListener("keydown", dismissEscape, true);
+    };
+  }, [open]);
   const [viewYear, setViewYear] = useState(
     initial[0] || Number(todayValue.slice(0, 4)),
   );
@@ -3286,7 +3309,7 @@ export function JalaliDatePicker({
   return (
     <label className="jalali-field">
       <span>{label}{required&&<span className="field-required" aria-hidden="true"> *</span>}</span>
-      <div className="jalali-picker">
+      <div className="jalali-picker" ref={picker}>
         <input
           ref={dateInput}
           name={name}
@@ -3310,7 +3333,7 @@ export function JalaliDatePicker({
           ▦
         </button>
         {open && (
-          <div className="calendar-popover">
+          <div className="calendar-popover" role="dialog" aria-label={`تقویم ${label}`}>
             <div className="calendar-head">
               <button type="button" onClick={() => changeMonth(1)}>
                 ‹
@@ -19321,6 +19344,7 @@ export function PpcView({
   catalogItems,
   onNavigate,
   loading = false, loadError = "", onRetry,
+  injectionLoading = false, injectionError = "", injectionRestricted = false, onRetryInjection,
 }: {
   plans: ProductionPlanRecord[];
   orders: ProductionOrder[];
@@ -19333,6 +19357,7 @@ export function PpcView({
   catalogItems: InventoryCatalogItem[];
   onNavigate: (view: View) => void;
   loading?: boolean; loadError?: string; onRetry?: () => void;
+  injectionLoading?: boolean; injectionError?: string; injectionRestricted?: boolean; onRetryInjection?: () => void;
 }) {
   const progress=usePlanProgress(records);
   const effectiveLoading=loading||progress.loading, effectiveError=loadError||progress.error;
@@ -19588,15 +19613,17 @@ export function PpcView({
           <article className="panel table-panel">
             <div className="panel-head">
               <h3>برنامه تزریق مستقل</h3>
-              <button
+              {!injectionRestricted && <button
                 type="button"
                 className="row-edit"
                 onClick={() => onNavigate("injection-plan")}
               >
                 مشاهده همه
-              </button>
+              </button>}
             </div>
-            <ul className="board-list">
+            {injectionRestricted ? <p className="notice">مشاهدهٔ برنامهٔ تزریق برای این حساب مجاز نیست؛ سایر اطلاعات برنامه‌ریزی و نیاز مواد در دسترس‌اند.</p> : <>
+            <DataFeedback loading={injectionLoading} error={injectionError} onRetry={onRetryInjection} label="برنامه‌های تزریق"/>
+            {!injectionLoading && !injectionError && <ul className="board-list">
               {injectionPlans.length ? (
                 injectionPlans.slice(0, 8).map((row) => (
                   <li key={row.id}>
@@ -19622,7 +19649,7 @@ export function PpcView({
                   </div>
                 </li>
               )}
-            </ul>
+            </ul>}</>}
           </article>
         </section>
       )}
@@ -27432,7 +27459,15 @@ export default function Home() {
   >([]);
   const [injectionPlansLoading, setInjectionPlansLoading] = useState(false);
   const [injectionPlansError, setInjectionPlansError] = useState("");
+  const [injectionPlansRestricted, setInjectionPlansRestricted] = useState(false);
   const injectionRefreshGeneration = useRef(0);
+  useEffect(() => {
+    ++injectionRefreshGeneration.current;
+    setInjectionWeeklyPlans([]);
+    setInjectionPlansError("");
+    setInjectionPlansRestricted(false);
+    setInjectionPlansLoading(false);
+  }, [currentUser?.id]);
   const [warehousePermissions, setWarehousePermissions] =
     useState<WarehousePermissions>({ canManage: false, canMove: false });
   const [warehouseAccesses, setWarehouseAccesses] = useState<WarehouseAccess[]>(
@@ -27896,13 +27931,17 @@ export default function Home() {
         if (cursor) params.set("cursor",cursor);
         const response = await deadlineFetch(fetch,20000,"دریافت برنامه‌های تزریق در ۲۰ ثانیه کامل نشد؛ دوباره تلاش کنید.")(`/api/injection-weekly-plans?${params}`, {cache:"no-store"});
         const data = await response.json() as {plans?:InjectionWeeklyPlan[];nextCursor?:string|null;error?:string};
+        if (response.status === 403 && generation === injectionRefreshGeneration.current) {
+          setInjectionWeeklyPlans([]);
+          setInjectionPlansRestricted(true);
+        }
         if (!response.ok) throw new Error(data.error || "دریافت برنامه‌های تزریق انجام نشد.");
         allPlans.push(...(data.plans || []));
         cursor = data.nextCursor || null;
         if (cursor && seen.has(cursor)) throw new Error("بارگذاری برنامه‌های تزریق کامل نشد؛ دوباره تلاش کنید.");
         if (cursor) seen.add(cursor);
       } while (cursor);
-      if (generation === injectionRefreshGeneration.current) setInjectionWeeklyPlans(allPlans);
+      if (generation === injectionRefreshGeneration.current) {setInjectionWeeklyPlans(allPlans);setInjectionPlansRestricted(false);}
     } catch (error) {
       if (generation === injectionRefreshGeneration.current) setInjectionPlansError(error instanceof Error ? error.message : "دریافت برنامه‌های تزریق انجام نشد.");
     } finally {
@@ -28455,12 +28494,16 @@ export default function Home() {
     ),
     ppc: (
       <PpcView
-        loading={plansLoading||catalogLoading||warehouseLoading||ordersLoading||workflowRecordsLoading||injectionPlansLoading}
-        loadError={plansLoadError||catalogLoadError||warehouseLoadError||ordersLoadError||workflowRecordsError||injectionPlansError}
+        loading={plansLoading||catalogLoading||warehouseLoading||ordersLoading||workflowRecordsLoading}
+        loadError={plansLoadError||catalogLoadError||warehouseLoadError||ordersLoadError||workflowRecordsError}
         onRetry={retryPlanning}
         plans={plans}
         orders={productionOrders}
         injectionPlans={injectionWeeklyPlans}
+        injectionLoading={injectionPlansLoading}
+        injectionError={injectionPlansError}
+        injectionRestricted={injectionPlansRestricted}
+        onRetryInjection={() => void refreshInjectionWeeklyPlans()}
         records={workflowRecords}
         products={catalogProducts}
         revisions={bomRevisions}

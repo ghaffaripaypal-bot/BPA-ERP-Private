@@ -5,6 +5,7 @@ import '../../app/globals.css';import '../../app/release-theme.css';import '../.
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
 const params=new URLSearchParams(location.search),calls=new Map<string,number>();
 const user={id:'usr-milad-zamani',username:'local.test',displayName:'آزمون محلی',roleTitle:QA_ROLE_TITLE,email:'',mobile:'09120000000',isActive:1,mustChangePin:0,permissions:['dashboard','profile','plan','progress','module','ppc','work-orders','material-needs','system-alerts','purchase','warehouse','daily-reports','injection-plan'].map(viewId=>({roleTitle:QA_ROLE_TITLE,viewId,canView:1,canRecord:1,canEdit:1,canApprove:1}))};
+if(params.has('injection-denied'))Object.assign(user,{id:'usr-abdoli',displayName:'عبدلی آزمون محلی',roleTitle:'مسئول برنامه‌ریزی'});
 const plan={id:'PLAN',planCode:'TEST-PLAN',planMonth:'مهر ۱۴۰۵',productName:'محصول محلی',targetCount:100,status:'active',startDate:'1405/07/01',dueDate:'1405/07/30',lotNumber:'LOCAL-LOT'};
 const product={id:'PRODUCT',code:'LOCAL-PRODUCT',name:'محصول محلی',family:'محلی',isActive:1,bomStatus:'ready'};
 const revision={id:'REVISION',productId:product.id,status:'active',revisionNo:1};
@@ -19,6 +20,7 @@ window.fetch=async(input,init={})=>{
   throw Error('Unexpected write '+path);
  }
  if(path==='/api/auth/me')return Response.json({user});
+ if(path==='/api/injection-weekly-plans'&&params.has('injection-denied'))return Response.json({error:'مجوز مشاهده برنامه تزریق ندارید.'},{status:403});
  await new Promise(r=>setTimeout(r,params.has('slow')?1200:30));
  if(params.get('fail')===path && count<=(path==='/api/production-progress'?2:1))return Response.json({error:'خطای محلی دریافت داده؛ تلاش مجدد کنید.'},{status:500});
  switch(path){
