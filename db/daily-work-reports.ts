@@ -1,4 +1,4 @@
-import {DAILY_REPORT_RECIPIENT} from '../app/lib/daily-work-report.mjs';
+import {DAILY_REPORT_RECIPIENT,tehranDay,reportDeadline,factoryWorkday,calendarStart} from '../app/lib/daily-work-report.mjs';
 
 export const dailyReportSchema = [
   `CREATE TABLE IF NOT EXISTS daily_work_reports (
@@ -29,22 +29,33 @@ export async function ensureDailyReportSchema(db:D1Database) {
     db.prepare(`CREATE TABLE IF NOT EXISTS audit_events(id TEXT PRIMARY KEY NOT NULL,area TEXT NOT NULL,action TEXT NOT NULL,entity_type TEXT NOT NULL,entity_id TEXT NOT NULL DEFAULT '',summary TEXT NOT NULL,before_data TEXT NOT NULL DEFAULT '{}',after_data TEXT NOT NULL DEFAULT '{}',created_by_user_id TEXT NOT NULL,created_by_name TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
   ]);
 }
+// Only today's default is materialized; historical reports and attendance are untouched.
+export async function ensureReportWorkday(db:D1Database,now=new Date()){
+ await ensureDailyReportSchema(db);
+ const date=tehranDay(now),calendar=factoryWorkday(date);
+ if(date<calendarStart||!calendar.known)return calendar;
+ await db.prepare(`INSERT OR IGNORE INTO daily_report_workdays(user_id,report_date,is_required,deadline_at,configured_by,configured_at)
+ SELECT id,?,?,?,'factory-calendar-1405',? FROM factory_users WHERE is_active=1 AND id<>?`).bind(date,Number(calendar.working),reportDeadline(date),now.toISOString(),DAILY_REPORT_RECIPIENT).run();
+ return calendar;
+}
 // Deadline jobs only record breaches for explicitly configured workdays. No payroll deduction is inferred.
 export async function runDailyReportDeadlines(db:D1Database,now=new Date()) {
-  await ensureDailyReportSchema(db);
+  await ensureReportWorkday(db,now);
   const stamp=now.toISOString();
+  const holidays=(await db.prepare('SELECT DISTINCT report_date FROM daily_report_workdays WHERE report_date>=?').bind(calendarStart).all<{report_date:string}>()).results.filter(r=>{const c=factoryWorkday(r.report_date);return c.known&&!c.working;});
+  if(holidays.length)await db.batch(holidays.map(r=>db.prepare("UPDATE daily_report_workdays SET is_required=0 WHERE report_date=?").bind(r.report_date)));
   await db.batch([
     db.prepare(`INSERT OR IGNORE INTO daily_report_breaches(id,user_id,report_date,deadline_at,detected_at)
       SELECT 'DRB-'||w.user_id||'-'||w.report_date,w.user_id,w.report_date,w.deadline_at,?
       FROM daily_report_workdays w JOIN factory_users u ON u.id=w.user_id AND u.is_active=1
       LEFT JOIN daily_work_reports r ON r.user_id=w.user_id AND r.report_date=w.report_date
-      WHERE w.is_required=1 AND w.deadline_at<? AND (r.submitted_at IS NULL OR r.submitted_at='' OR r.submitted_at>w.deadline_at)`)
-      .bind(stamp,stamp),
+      WHERE w.user_id<>? AND w.is_required=1 AND w.deadline_at<? AND (r.submitted_at IS NULL OR r.submitted_at='' OR r.submitted_at>w.deadline_at)`)
+      .bind(stamp,DAILY_REPORT_RECIPIENT,stamp),
     db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view,created_at)
       SELECT 'N-'||b.id,'daily-report-breach:'||b.id,b.user_id,'مهلت گزارش روزانه گذشته است',b.report_date||' — گزارش را ارسال کنید؛ تأخیر ثبت شده است.','daily-reports',?
-      FROM daily_report_breaches b JOIN factory_users u ON u.id=b.user_id AND u.is_active=1`).bind(stamp),
+      FROM daily_report_breaches b JOIN factory_users u ON u.id=b.user_id AND u.is_active=1 WHERE b.user_id<>?`).bind(stamp,DAILY_REPORT_RECIPIENT),
     db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view,created_at)
       SELECT 'NM-'||b.report_date,'daily-report-breaches:'||b.report_date,?,'گزارش‌های روزانهٔ ثبت‌نشده در مهلت',b.report_date||' — فهرست دیرکردها را بررسی کنید.','daily-reports',?
-      FROM daily_report_breaches b GROUP BY b.report_date`).bind(DAILY_REPORT_RECIPIENT,stamp),
+      FROM daily_report_breaches b WHERE b.user_id<>? GROUP BY b.report_date`).bind(DAILY_REPORT_RECIPIENT,stamp,DAILY_REPORT_RECIPIENT),
   ]);
 }

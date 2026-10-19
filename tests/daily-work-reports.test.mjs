@@ -9,18 +9,19 @@ import * as hashes from '../app/lib/operation-payload.mjs';
 const root=new URL('../',import.meta.url);
 function module(path,mocks){const source=ts.transpileModule(readFileSync(new URL(path,root),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;const m={exports:{}};vm.runInNewContext(source,{module:m,exports:m.exports,require:id=>{if(!(id in mocks))throw Error('Unexpected import '+id);return mocks[id];},crypto,Request,Response,Headers,Date,URL,Error,console,TextEncoder,Uint8Array});return m.exports;}
 function fixture(){
- const db=new DatabaseSync(':memory:');db.exec(`CREATE TABLE factory_users(id TEXT PRIMARY KEY,display_name TEXT,role_title TEXT,is_active INTEGER);INSERT INTO factory_users VALUES('usr-a','کاربر الف','QC',1),('usr-b','کاربر ب','انبار',1),('usr-milad-zamani','زمانی','مدیر',1),('inactive','غیرفعال','',0)`);
+ const db=new DatabaseSync(':memory:');db.exec(`CREATE TABLE factory_users(id TEXT PRIMARY KEY,display_name TEXT,role_title TEXT,is_active INTEGER,mobile TEXT);INSERT INTO factory_users VALUES('usr-a','کاربر الف','QC',1,'09120000001'),('usr-b','کاربر ب','انبار',1,'09120000002'),('usr-milad-zamani','زمانی','مدیر',1,'09120000003'),('inactive','غیرفعال','',0,'09120000004')`);
  let hook=null,deny=false,user={id:'usr-a',displayName:'کاربر الف',roleTitle:'QC'};
  const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)||null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){return {meta:{changes:db.prepare(sql).run(...args).changes}};},execute(){return {meta:{changes:db.prepare(sql).run(...args).changes}};}};},async batch(stmts){if(hook&&stmts.some(s=>s.sql.startsWith('INSERT INTO daily_work_reports'))){const run=hook;hook=null;run();}db.exec('BEGIN');try{const out=stmts.map(s=>s.execute());db.exec('COMMIT');return out;}catch(e){db.exec('ROLLBACK');throw e;}}};
  const files=new Map();const bucket={async head(key){return files.get(key)||null;},async get(key){const f=files.get(key);return f?{...f,body:'FILE',writeHttpMetadata(h){h.set('Content-Type','application/pdf');}}:null;},async put(key,_body,options){files.set(key,{size:100,...options});}};
  const auth={requireSessionUser:async()=>{if(!user)throw Error('AUTH_REQUIRED');return user;},requireRolePermission:async()=>{if(deny)throw Error('ROLE_PERMISSION_DENIED');},hasRolePermission:async()=>!deny,canCreatePurchaseRequest:()=>true};
  const daily=module('db/daily-work-reports.ts',{'../app/lib/daily-work-report.mjs':helpers});
  const mocks={'cloudflare:workers':{env:{BPA_FILES:bucket}},'../../../db':{getD1:()=>adapter},'../../../db/auth':auth,'../../../db/daily-work-reports':daily,'../../lib/daily-work-report.mjs':helpers,'../../lib/operation-payload.mjs':hashes};
+ let smsCalls=[],smsResult={sent:true,provider:'test'};const reminders=module('db/daily-report-reminders.ts',{'./sms':{sendWorkflowSms:async(...args)=>{smsCalls.push(args);return smsResult;}},'./daily-work-reports':daily,'../app/lib/daily-work-report.mjs':helpers});
  const api=module('app/api/daily-reports/route.ts',mocks);
  const fileApi=module('app/api/files/route.ts',{...mocks,'../../../db/purchase-access':{purchaseReadScope:async()=>({sql:'1',args:[]})},'../../lib/appearance.mjs':{ownsBackground:()=>false}});
  const today=helpers.tehranDay(),base={reportDate:today,title:'عنوان',body:'شرح واقعی آزمایشی محلی',attachments:[],revision:0,requestId:'request-000001',action:'submit'};
  const request=(body)=>new Request('http://test/api/daily-reports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
- return {db,adapter,daily,api,fileApi,files,today,base,post:body=>api.POST(request({...base,...body})),get:query=>api.GET(new Request('http://test/api/daily-reports'+(query||''))),setUser:value=>{user=value;},deny:()=>{deny=true;},race:run=>{hook=run;}};
+ return {db,adapter,daily,reminders,smsCalls,setSmsResult:r=>{smsResult=r;},api,fileApi,files,today,base,post:body=>api.POST(request({...base,...body})),get:query=>api.GET(new Request('http://test/api/daily-reports'+(query||''))),setUser:value=>{user=value;},deny:()=>{deny=true;},race:run=>{hook=run;}};
 }
 test('Tehran deadline and Jalali dates stay correct around midnight and 20:00',()=>{
  assert.equal(helpers.tehranDay(new Date('2026-10-05T21:00:00Z')),'2026-10-06');
@@ -94,13 +95,43 @@ test('submission validation rejects empty text, future dates and duplicate or in
  assert.throws(()=>helpers.normalizeDailyReport({attachments:[{name:'x',type:'text/plain',size:1,data:'r2:attachments/purchase/secret'}]}));
 });
 test('on-time reports remain exempt from a deadline breach',async()=>{
- const f=fixture();await f.post({});const before=new Date(Date.now()+86400000).toISOString();
- f.db.prepare(`INSERT INTO daily_report_workdays VALUES(?,?,1,?,'manager','now')`).run('usr-a',f.today,before);
- await f.daily.runDailyReportDeadlines(f.adapter,new Date(Date.now()+2*86400000));
+ const f=fixture();const day='2026-10-05';await f.post({reportDate:day});const before=helpers.reportDeadline(day);
+ f.db.prepare(`INSERT INTO daily_report_workdays VALUES(?,?,1,?,'manager','now')`).run('usr-a',day,before);
+ f.db.prepare('UPDATE daily_work_reports SET submitted_at=?').run('2026-10-05T12:00:00.000Z');
+ await f.daily.runDailyReportDeadlines(f.adapter,new Date('2026-10-06T18:00:00Z'));
  assert.equal(f.db.prepare('SELECT count(*) n FROM daily_report_breaches').get().n,0);
 });
 test('migration and runtime schema describe the same report tables',()=>{
  const schema=module('db/daily-work-reports.ts',{'../app/lib/daily-work-report.mjs':helpers});
  const migration=readFileSync(new URL('drizzle/0063_daily_work_reports.sql',root),'utf8').trimStart().replace(/^--[^\r\n]*[\r\n]+/,'').replace(/\s+/g,' ').trim();
  assert.equal(schema.dailyReportSchema.join(';\n').concat(';').replace(/\s+/g,' ').trim(),migration);
+});
+
+test('factory calendar excludes Thursday Friday official holidays and unknown years; owner never has a duty',()=>{
+ assert.equal(helpers.factoryWorkday('2026-10-19').working,true);
+ for(const d of ['2026-10-22','2026-10-23','2026-12-23','2027-02-28'])assert.equal(helpers.factoryWorkday(d).working,false,d);
+ assert.equal(helpers.factoryWorkday('2027-04-01').known,false);
+ assert.equal(helpers.effectiveReportDuty(helpers.DAILY_REPORT_RECIPIENT,'2026-10-19',{isRequired:1}).isRequired,0);
+ assert.equal(helpers.effectiveReportDuty('usr-a','2026-10-22',{isRequired:1}).isRequired,0);
+ assert.equal(helpers.effectiveReportDuty('usr-a','2026-10-19',null).isRequired,1);
+ assert.equal(helpers.effectiveReportDuty('usr-a','2026-10-19',{isRequired:0}).isRequired,0);
+});
+test('18 Tehran reminder sends only to active missing/draft reporters once across restarts and failures',async()=>{
+ const f=fixture(),at=new Date('2026-10-19T14:30:00Z');
+ await f.daily.ensureDailyReportSchema(f.adapter);
+ assert.equal((await f.reminders.runDailyReportReminders(f.adapter,new Date('2026-10-19T14:29:59Z'))).attempted,0);
+ await f.post({reportDate:'2026-10-19'});
+ let r=await f.reminders.runDailyReportReminders(f.adapter,at);assert.equal(r.attempted,1);assert.equal(r.accepted,1);assert.equal(f.smsCalls.length,1);assert.match(f.smsCalls[0][1],/۲۰/);
+ await f.reminders.runDailyReportReminders(f.adapter,at);assert.equal(f.smsCalls.length,1);
+ assert.equal(f.db.prepare('SELECT user_id FROM daily_report_reminders').get().user_id,'usr-b');
+ for(const date of ['2026-10-22T14:30:00Z','2026-10-23T14:30:00Z','2026-12-23T14:30:00Z','2026-10-19T16:30:00Z'])assert.equal((await f.reminders.runDailyReportReminders(f.adapter,new Date(date))).attempted,0);
+ const g=fixture();g.setSmsResult({sent:false,reason:'blocked'});await g.reminders.runDailyReportReminders(g.adapter,at);await g.reminders.runDailyReportReminders(g.adapter,at);assert.equal(g.smsCalls.length,2);assert.equal(g.db.prepare('SELECT count(*) n FROM user_notifications').get().n,2);
+});
+test('manager is exempt in roster and cannot be added to duty; owner-only SMS test uses own number and idempotency',async()=>{
+ const f=fixture();f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'زمانی',roleTitle:'مدیر'});
+ const data=await(await f.get('?date=2026-10-19')).json();assert.equal(data.duty.isRequired,0);assert.equal(data.users.some(u=>u.id===helpers.DAILY_REPORT_RECIPIENT),false);assert.equal(data.users.length,2);assert.equal(data.roster.filter(u=>u.isRequired).length,2);
+ assert.equal((await f.post({action:'set-workday',reportDate:'2099-01-05',userIds:[helpers.DAILY_REPORT_RECIPIENT]})).status,400);
+ assert.equal((await f.post({action:'submit'})).status,403);
+ await assert.rejects(f.reminders.testDailyReportReminder(f.adapter,'usr-a','test-owner-000001'),/DENIED/);
+ await f.reminders.testDailyReportReminder(f.adapter,helpers.DAILY_REPORT_RECIPIENT,'test-owner-000001');await f.reminders.testDailyReportReminder(f.adapter,helpers.DAILY_REPORT_RECIPIENT,'test-owner-000001');assert.equal(f.smsCalls.length,1);assert.equal(f.smsCalls[0][0],'09120000003');assert.match(f.smsCalls[0][1],/آزمایشی/);
 });

@@ -8,6 +8,7 @@ export function productionJobHandlers({db,bucket,barrier,data,store,replica,encr
  const work=path.join(data,'backup-work');
  return {
   monitor:()=>barrier.run(()=>applicationJobs.monitorBackup(db)),
+  'report-reminder':()=>barrier.run(()=>applicationJobs.runDailyReportReminders(db)),
   'report-deadline':()=>barrier.run(()=>applicationJobs.runDailyReportDeadlines(db)),
   'daily-backup':async()=>{
    await fs.mkdir(work,{recursive:true,mode:0o700});

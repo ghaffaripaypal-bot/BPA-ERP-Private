@@ -16,3 +16,8 @@ test('independent scheduler preserves UTC deadlines, restart receipts, single ex
  await jobs.tick(night+300000);assert.equal(backup,2);await jobs.tick(night+360000);assert.equal(backup,2);
  await jobs.close();
 });
+
+test('report SMS reminder is scheduled at 18 Tehran with no early or post-deadline catch-up',{skip:!DurableScheduler&&'Install deployment/node-host dependencies'},()=>{
+ const scheduler=Object.create(DurableScheduler.prototype),has=at=>scheduler.due(Date.parse(at)).some(x=>x.kind==='report-reminder');
+ assert.equal(has('2026-10-19T14:29:59Z'),false);assert.equal(has('2026-10-19T14:30:00Z'),true);assert.equal(has('2026-10-19T16:29:59Z'),true);assert.equal(has('2026-10-19T16:30:00Z'),false);
+});

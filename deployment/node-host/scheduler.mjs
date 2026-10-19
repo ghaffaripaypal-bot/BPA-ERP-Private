@@ -12,6 +12,7 @@ export class DurableScheduler {
  due(now){
   const date=new Date(now),day=date.toISOString().slice(0,10),hour=date.toISOString().slice(0,13);
   const minute=date.getUTCHours()*60+date.getUTCMinutes(),jobs=[{id:'monitor:'+hour,kind:'monitor'}];
+  if(minute>=14*60+30&&minute<16*60+30)jobs.push({id:'report-reminder:'+day,kind:'report-reminder'});
   if(minute>=16*60+31)jobs.push({id:'report-deadline:'+day,kind:'report-deadline'});
   if(minute>=21*60)jobs.push({id:'daily-backup:'+day,kind:'daily-backup'});
   return jobs;

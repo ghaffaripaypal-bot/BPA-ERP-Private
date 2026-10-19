@@ -1,3 +1,5 @@
+import {factoryWorkday,calendarStart} from './factory-work-calendar.mjs';
+export {factoryWorkday,calendarStart};
 export const DAILY_REPORT_RECIPIENT = 'usr-milad-zamani';
 export function tehranDay(now = new Date()) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now).map(p=>[p.type,p.value]));
@@ -47,3 +49,14 @@ export function normalizeDailyReport(payload) {
   if(new Set(attachments.map(f=>f.data)).size!==attachments.length)throw Error('فایل تکراری را حذف کنید.');
   return {title,body,attachments};
 }
+
+export function effectiveReportDuty(userId,date,explicit){
+ if(userId===DAILY_REPORT_RECIPIENT)return {isRequired:0,deadlineAt:reportDeadline(date)};
+ const calendar=factoryWorkday(date);
+ if(date>=calendarStart&&calendar.known&&!calendar.working)return {isRequired:0,deadlineAt:reportDeadline(date)};
+ if(explicit)return explicit;
+ return {isRequired:Number(date>=calendarStart&&calendar.working),deadlineAt:reportDeadline(date)};
+}
+export function dailyReminderMessage(name,date,test=false){return `${test?'پیامک آزمایشی — ':''}${name}، گزارش کار امروز (${displayReportDate(date)}) هنوز ثبت نشده است. لطفاً تا ساعت ۲۰ در سامانه ارسال کنید.
+erp.evotecmed.com
+پرشین ارسا`}

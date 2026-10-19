@@ -8,3 +8,8 @@ export function parseReportDate(value:unknown):string;
 export function reportDutyStatus(duty:{isRequired:number;deadlineAt:string}|null|undefined,report:{status:string;submittedAt:string}|null|undefined,now?:Date):string;
 export const reportDutyLabels:Record<string,string>;
 export function normalizeDailyReport(payload:Record<string,unknown>):{title:string;body:string;attachments:DailyAttachment[]};
+
+export function factoryWorkday(date:string):{known:boolean;working:boolean;reason:string};
+export const calendarStart:string;
+export function effectiveReportDuty(userId:string,date:string,explicit:any):{isRequired:number;deadlineAt:string};
+export function dailyReminderMessage(name:string,date:string,test?:boolean):string;

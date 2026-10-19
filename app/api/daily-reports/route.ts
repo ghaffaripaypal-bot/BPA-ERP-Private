@@ -2,7 +2,7 @@ import {env} from 'cloudflare:workers';
 import {getD1} from '../../../db';
 import {requireSessionUser,requireRolePermission} from '../../../db/auth';
 import {ensureDailyReportSchema,runDailyReportDeadlines} from '../../../db/daily-work-reports';
-import {DAILY_REPORT_RECIPIENT,normalizeDailyReport,tehranDay,validReportDate,reportDeadline,reportDutyStatus} from '../../lib/daily-work-report.mjs';
+import {DAILY_REPORT_RECIPIENT,normalizeDailyReport,tehranDay,validReportDate,reportDeadline,reportDutyStatus,effectiveReportDuty,factoryWorkday,calendarStart} from '../../lib/daily-work-report.mjs';
 import {payloadHash} from '../../lib/operation-payload.mjs';
 
 const fields=`id,user_id as userId,report_date as reportDate,author_name as authorName,author_role as authorRole,recipient_user_id as recipientUserId,title,body,attachments,status,submitted_at as submittedAt,seen_at as seenAt,revision,created_at as createdAt,updated_at as updatedAt`;
@@ -22,7 +22,8 @@ export async function GET(request:Request) {
     const targetId=query.get('reportId')||'';
     const focused=targetId?await db.prepare(`SELECT ${fields} FROM daily_work_reports WHERE id=? AND (user_id=? OR (recipient_user_id=? AND status='submitted'))`).bind(targetId,user.id,manager?user.id:'').first<Report>():null;
     const mine=await db.prepare(`SELECT ${fields} FROM daily_work_reports WHERE user_id=? AND report_date=?`).bind(user.id,date).first<Report>();
-    const duty=await db.prepare(`SELECT is_required as isRequired,deadline_at as deadlineAt FROM daily_report_workdays WHERE user_id=? AND report_date=?`).bind(user.id,date).first<{isRequired:number;deadlineAt:string}>();
+    const explicitDuty=await db.prepare(`SELECT is_required as isRequired,deadline_at as deadlineAt FROM daily_report_workdays WHERE user_id=? AND report_date=?`).bind(user.id,date).first<{isRequired:number;deadlineAt:string}>();
+    const duty=effectiveReportDuty(user.id,date,explicitDuty);
     const rows=await db.prepare(`SELECT ${fields} FROM daily_work_reports WHERE ${mode==='inbox'?"recipient_user_id=? AND status='submitted' AND report_date=?":"user_id=?"} ORDER BY report_date DESC,submitted_at DESC,id DESC LIMIT 51 OFFSET ?`)
       .bind(...(mode==='inbox'?[user.id,date,offset]:[user.id,offset])).all<Report>();
     let roster:unknown[]=[],users:unknown[]=[];
@@ -30,8 +31,8 @@ export async function GET(request:Request) {
       const all=await db.prepare(`SELECT u.id,u.display_name as displayName,u.role_title as roleTitle,w.is_required as isRequired,w.deadline_at as deadlineAt,r.status,r.submitted_at as submittedAt,b.status as breachStatus
         FROM factory_users u LEFT JOIN daily_report_workdays w ON w.user_id=u.id AND w.report_date=?
         LEFT JOIN daily_work_reports r ON r.user_id=u.id AND r.report_date=? LEFT JOIN daily_report_breaches b ON b.user_id=u.id AND b.report_date=?
-        WHERE u.is_active=1 ORDER BY u.display_name`).bind(date,date,date).all<{id:string;isRequired:number;deadlineAt:string;status:string;submittedAt:string}>();
-      users=all.results;roster=all.results.map(row=>({...row,dutyStatus:reportDutyStatus(row,row)}));
+        WHERE u.is_active=1 AND u.id<>? ORDER BY u.display_name`).bind(date,date,date,DAILY_REPORT_RECIPIENT).all<{id:string;isRequired:number;deadlineAt:string;status:string;submittedAt:string}>();
+      users=all.results.map(row=>({...row,...effectiveReportDuty(row.id,date,row.isRequired===null?null:row)}));roster=(users as typeof all.results).map(row=>({...row,dutyStatus:reportDutyStatus(row,row)}));
     }
     return Response.json({userId:user.id,isManager:manager,date,today:tehranDay(),deadlineAt:reportDeadline(date),mine:mine?unpack(mine):null,focused:focused?unpack(focused):null,duty,dutyStatus:reportDutyStatus(duty,mine),reports:rows.results.slice(0,50).map(unpack),nextOffset:rows.results.length>50?offset+50:null,roster,users,penaltyRule:'pending',timezone:'Asia/Tehran'});
   }catch(error){return failure(error);}
@@ -54,12 +55,15 @@ export async function POST(request:Request) {
       const ids=payload.userIds;
       if(!Array.isArray(ids)||ids.length>300||ids.some(id=>typeof id!=='string')||new Set(ids).size!==ids.length)return Response.json({error:'فهرست کاربران معتبر نیست.'},{status:400});
       const active=await db.prepare('SELECT id FROM factory_users WHERE is_active=1').all<{id:string}>();
+      if(ids.includes(DAILY_REPORT_RECIPIENT))return Response.json({error:'زمانی مدیر و دریافت‌کنندهٔ گزارش است و مشمول گزارش‌دهی نیست.'},{status:400});
+      const cal=factoryWorkday(date);if(date>=calendarStart&&cal.known&&!cal.working&&ids.length)return Response.json({error:'پنجشنبه، جمعه و تعطیلات رسمی مشمول گزارش نیستند.'},{status:400});
       if(ids.some(id=>!active.results.some(u=>u.id===id)))return Response.json({error:'کاربر غیرفعال یا نامعتبر است.'},{status:400});
       const before=await db.prepare('SELECT user_id,is_required FROM daily_report_workdays WHERE report_date=?').bind(date).all();
       await db.batch([...active.results.map(u=>db.prepare(`INSERT INTO daily_report_workdays(user_id,report_date,is_required,deadline_at,configured_by,configured_at) VALUES(?,?,?,?,?,?) ON CONFLICT(user_id,report_date) DO UPDATE SET is_required=excluded.is_required,configured_by=excluded.configured_by,configured_at=excluded.configured_at`).bind(u.id,date,Number(ids.includes(u.id)),reportDeadline(date),user.id,stamp)),
         db.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name,created_at) VALUES(?,'daily-reports','set-workday','daily-report-workday',?,'تعیین کاربران مشمول گزارش روزانه',?,?,?,?,?)`).bind(crypto.randomUUID(),date,JSON.stringify(before.results),JSON.stringify(ids),user.id,user.displayName,stamp)]);
       return Response.json({ok:true});
     }
+    if(user.id===DAILY_REPORT_RECIPIENT)return Response.json({error:'حساب زمانی فقط برای دریافت و پیگیری گزارش‌هاست.'},{status:403});
     if(!['draft','submit'].includes(action))return Response.json({error:'عملیات معتبر نیست.'},{status:400});
     if(date>tehranDay(now))return Response.json({error:'ثبت گزارش روز آینده مجاز نیست.'},{status:400});
     const requestId=String(payload.requestId||'');if(!/^[a-zA-Z0-9-]{10,100}$/.test(requestId))return Response.json({error:'شناسهٔ ارسال معتبر نیست.'},{status:400});

@@ -15,6 +15,10 @@ export const dailyReportBreaches = sqliteTable('daily_report_breaches',{
   id:text('id').primaryKey().notNull(),userId:text('user_id').notNull(),reportDate:text('report_date').notNull(),deadlineAt:text('deadline_at').notNull(),detectedAt:text('detected_at').notNull(),status:text('status').notNull().default('pending_rule'),
 },table=>[uniqueIndex('idx_daily_breaches_user_date').on(table.userId,table.reportDate)]);
 
+export const dailyReportReminders = sqliteTable('daily_report_reminders',{
+ id:text('id').primaryKey(),userId:text('user_id').notNull(),reportDate:text('report_date').notNull(),kind:text('kind').notNull(),status:text('status').notNull(),attemptedAt:text('attempted_at').notNull(),finishedAt:text('finished_at').notNull().default(''),provider:text('provider').notNull().default(''),reason:text('reason').notNull().default(''),
+},table=>[uniqueIndex('idx_daily_reminders_user_date_kind').on(table.userId,table.reportDate,table.kind)]);
+
 export const operationRequests = sqliteTable("operation_requests", {
   userId: text("user_id").notNull(),
   scope: text("scope").notNull(),
