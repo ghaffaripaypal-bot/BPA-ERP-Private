@@ -50,7 +50,9 @@ async function pendingPurchases(d1: D1Database, user: Awaited<ReturnType<typeof 
 
 async function notificationList(d1: D1Database, user: Awaited<ReturnType<typeof requireSessionUser>>) {
   const stored = await d1.prepare(`SELECT id, dedupe_key as dedupeKey, title, detail, target_view as targetView, is_read as isRead,
-    read_at as readAt, created_at as createdAt FROM user_notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 100`).bind(user.id).all<Record<string,unknown>>();
+    read_at as readAt, created_at as createdAt FROM user_notifications WHERE user_id = ?
+    AND NOT (?='usr-milad-zamani' AND (dedupe_key LIKE 'quality-review-%' OR title='بچ منتظر تأیید QC'))
+    ORDER BY created_at DESC LIMIT 100`).bind(user.id,user.id).all<Record<string,unknown>>();
   const access=new Map<string,Promise<boolean>>();
   const canView=(view:string,action='view')=>{const key=view+':'+action;if(!access.has(key))access.set(key,hasRolePermission(user,view,action as 'view'|'approve'));return access.get(key)!;};
   const pending = [...await pendingCleanroom(d1,user), ...await pendingPurchases(d1,user),...await pendingAssignments(d1,user,canView,await injectionExecutorUserId(d1),isProductionManager(user)||user.roleTitle.includes('سرپرست انبارها'))];

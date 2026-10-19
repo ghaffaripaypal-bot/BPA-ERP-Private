@@ -62,7 +62,8 @@ export async function pendingAssignments(d1,user,canView,executorId,globalWareho
         JOIN warehouses w ON w.id=q.target_warehouse_id WHERE q.status='qc_approved' AND w.is_active=1 AND ${warehouseScope}
         AND NOT EXISTS(SELECT 1 FROM user_notifications n WHERE n.user_id=? AND n.dedupe_key='quality-receive-'||q.id||'-'||?) ORDER BY q.created_at DESC LIMIT 100`).bind(...scopeArgs,user.id,user.id).all();
       for(const row of rows.results)add(row.id,`quality-receive-${row.id}-${user.id}`,'بچ QC شده آماده دریافت',`${row.releaseNo} · ${row.itemName}`,'transfer',row.createdAt);
-      if(await canView('qc-inspections','approve')) {
+      // The owner opted out of batch-review reminders, not QC access or other warehouse notices.
+      if(user.id!=='usr-milad-zamani'&&await canView('qc-inspections','approve')) {
         const pending=await d1.prepare(`SELECT id,release_no as releaseNo,item_name as itemName,created_at as createdAt FROM quality_releases q WHERE status='pending_qc'
           AND NOT EXISTS(SELECT 1 FROM user_notifications n WHERE n.user_id=? AND n.dedupe_key='quality-review-'||q.id||'-'||?) ORDER BY created_at DESC LIMIT 100`).bind(user.id,user.id).all();
         for(const row of pending.results)add(row.id,`quality-review-${row.id}-${user.id}`,'بچ منتظر تأیید QC',`${row.releaseNo} · ${row.itemName}`,'transfer',row.createdAt);

@@ -75,3 +75,19 @@ test('chat message and recipient notifications commit together; sender and nonme
  assert.equal((await send()).status,200);const notices=db.prepare('SELECT user_id,dedupe_key FROM user_notifications').all();assert.equal(notices.length,1);assert.equal(notices[0].user_id,'OTHER');assert.equal(assignmentRecordIdFromNotificationKey(notices[0].dedupe_key,'OTHER'),room);assert.equal(assignmentRecordIdFromNotificationKey(notices[0].dedupe_key,'SELF'),'');
  failNotification=true;assert.equal((await send()).status,500);assert.equal(db.prepare('SELECT COUNT(*) n FROM conversation_messages').get().n,1);assert.equal(db.prepare('SELECT COUNT(*) n FROM user_notifications').get().n,1);
 });
+
+
+test('owner alone opts out of pending QC batch notices, including stored notices, without hiding other notices or changing the queue',async()=>{
+ setup();permissions.add('transfer:view');permissions.add('transfer:approve');permissions.add('qc-inspections:approve');permissions.add('daily-reports:view');
+ db.exec("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-milad-zamani','milad-test','زمانی','مدیر'); INSERT INTO warehouses(id,code,name,warehouse_type,keeper_user_id) VALUES('QC-W','QC-W','QC warehouse','general','SELF'); INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,quantity,created_by_user_id,created_by_name) VALUES('QR-WAIT','QR-WAIT','production','SOURCE','QC-W','Test',496,'SELF','Test')");
+ const insert=db.prepare('INSERT INTO user_notifications(id,dedupe_key,user_id,title,target_view) VALUES(?,?,?,?,?)');
+ insert.run('QC-OLD','quality-review-QR-WAIT-usr-milad-zamani','usr-milad-zamani','بچ منتظر تأیید QC','transfer');
+ insert.run('KEEP-RECEIVE','quality-receive-QR-APPROVED-usr-milad-zamani','usr-milad-zamani','بچ QC شده آماده دریافت','transfer');
+ insert.run('KEEP-REPORT','daily-report:test:usr-milad-zamani','usr-milad-zamani','گزارش کار روزانهٔ جدید','daily-reports');
+ const api=await route('notifications'),before=db.prepare('SELECT * FROM quality_releases').all();
+ user.id='usr-milad-zamani';writes=0;let result=await(await api.GET(new Request('http://test.invalid'))).json();
+ assert.equal(result.notifications.some(n=>n.title==='بچ منتظر تأیید QC'),false);assert.equal(result.notifications.some(n=>n.id==='QC-OLD'),false);
+ assert.equal(result.notifications.some(n=>n.id==='KEEP-RECEIVE'),true);assert.equal(result.notifications.some(n=>n.id==='KEEP-REPORT'),true);assert.equal(writes,0);
+ user.id='SELF';result=await(await api.GET(new Request('http://test.invalid'))).json();assert.equal(result.notifications.some(n=>n.dedupeKey==='quality-review-QR-WAIT-SELF'),true);
+ assert.deepEqual(db.prepare('SELECT * FROM quality_releases').all(),before);assert.equal(db.prepare("SELECT count(*) n FROM user_notifications WHERE id='QC-OLD'").get().n,1);
+});
