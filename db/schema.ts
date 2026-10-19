@@ -8,6 +8,9 @@ export const dailyWorkReports = sqliteTable('daily_work_reports',{
   status:text('status').notNull().default('draft'),submittedAt:text('submitted_at').notNull().default(''),seenAt:text('seen_at').notNull().default(''),
   revision:integer('revision').notNull().default(1),lastRequestId:text('last_request_id').notNull(),requestHash:text('request_hash').notNull(),createdAt:text('created_at').notNull(),updatedAt:text('updated_at').notNull(),
 },table=>[uniqueIndex('idx_daily_reports_user_date').on(table.userId,table.reportDate),index('idx_daily_reports_recipient_date').on(table.recipientUserId,table.reportDate,table.status),check('daily_report_status',sql`${table.status} IN ('draft','submitted')`)]);
+export const dailyReportReviews=sqliteTable('daily_report_reviews',{
+ reportId:text('report_id').primaryKey(),score:integer('score').notNull(),revision:integer('revision').notNull().default(1),reviewedByUserId:text('reviewed_by_user_id').notNull(),reviewedByName:text('reviewed_by_name').notNull(),reviewedAt:text('reviewed_at').notNull(),lastRequestId:text('last_request_id').notNull(),
+});
 export const dailyReportWorkdays = sqliteTable('daily_report_workdays',{
   userId:text('user_id').notNull(),reportDate:text('report_date').notNull(),isRequired:integer('is_required').notNull(),deadlineAt:text('deadline_at').notNull(),configuredBy:text('configured_by').notNull(),configuredAt:text('configured_at').notNull(),
 },table=>[primaryKey({columns:[table.userId,table.reportDate]}),index('idx_daily_workdays_deadline').on(table.isRequired,table.deadlineAt),check('daily_workday_required',sql`${table.isRequired} IN (0,1)`)]);

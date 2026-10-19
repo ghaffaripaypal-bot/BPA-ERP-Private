@@ -5,7 +5,11 @@ import {ensureDailyReportSchema,runDailyReportDeadlines} from '../../../db/daily
 import {DAILY_REPORT_RECIPIENT,normalizeDailyReport,tehranDay,validReportDate,reportDeadline,reportDutyStatus,effectiveReportDuty,factoryWorkday,calendarStart} from '../../lib/daily-work-report.mjs';
 import {payloadHash} from '../../lib/operation-payload.mjs';
 
-const fields=`id,user_id as userId,report_date as reportDate,author_name as authorName,author_role as authorRole,recipient_user_id as recipientUserId,title,body,attachments,status,submitted_at as submittedAt,seen_at as seenAt,revision,created_at as createdAt,updated_at as updatedAt`;
+const fields=`id,user_id as userId,report_date as reportDate,author_name as authorName,author_role as authorRole,recipient_user_id as recipientUserId,title,body,attachments,status,submitted_at as submittedAt,seen_at as seenAt,revision,created_at as createdAt,updated_at as updatedAt,
+ (SELECT score FROM daily_report_reviews WHERE report_id=daily_work_reports.id) AS reviewScore,
+ COALESCE((SELECT revision FROM daily_report_reviews WHERE report_id=daily_work_reports.id),0) AS reviewRevision,
+ (SELECT reviewed_by_name FROM daily_report_reviews WHERE report_id=daily_work_reports.id) AS reviewedByName,
+ (SELECT reviewed_at FROM daily_report_reviews WHERE report_id=daily_work_reports.id) AS reviewedAt`;
 type Report={id:string;userId:string;reportDate:string;status:string;submittedAt:string;attachments:string;revision:number};
 function unpack(row:Report){return {...row,attachments:JSON.parse(row.attachments)};}
 const failure=(error:unknown)=>{const text=error instanceof Error?error.message:'';const status=text==='AUTH_REQUIRED'?401:text==='ROLE_PERMISSION_DENIED'?403:500;return Response.json({error:status===401?'ابتدا وارد سامانه شوید.':status===403?'اجازهٔ این عملیات را ندارید.':'عملیات گزارش انجام نشد؛ پیش از ارسال دوباره، سابقه را بررسی کنید.'},{status});};
@@ -24,8 +28,17 @@ export async function GET(request:Request) {
     const mine=await db.prepare(`SELECT ${fields} FROM daily_work_reports WHERE user_id=? AND report_date=?`).bind(user.id,date).first<Report>();
     const explicitDuty=await db.prepare(`SELECT is_required as isRequired,deadline_at as deadlineAt FROM daily_report_workdays WHERE user_id=? AND report_date=?`).bind(user.id,date).first<{isRequired:number;deadlineAt:string}>();
     const duty=effectiveReportDuty(user.id,date,explicitDuty);
-    const rows=await db.prepare(`SELECT ${fields} FROM daily_work_reports WHERE ${mode==='inbox'?"recipient_user_id=? AND status='submitted' AND report_date=?":"user_id=?"} ORDER BY report_date DESC,submitted_at DESC,id DESC LIMIT 51 OFFSET ?`)
-      .bind(...(mode==='inbox'?[user.id,date,offset]:[user.id,offset])).all<Report>();
+    const period=query.get('period')||(mode==='inbox'?'day':'all'),authorId=query.get('authorId')||'',from=query.get('from')||'',to=query.get('to')||'',search=(query.get('search')||'').trim();
+    if(!['day','all','range'].includes(period)||search.length>200||authorId.length>150)return Response.json({error:'فیلتر گزارش معتبر نیست.'},{status:400});
+    if((from&&!validReportDate(from))||(to&&!validReportDate(to))||(period==='range'&&((!from&&!to)||(from&&to&&from>to))))return Response.json({error:'بازهٔ تاریخ معتبر نیست؛ تاریخ پایان نباید پیش از شروع باشد.'},{status:400});
+    if(!manager&&authorId&&authorId!==user.id)return Response.json({error:'به گزارش‌های دیگران دسترسی ندارید.'},{status:403});
+    const where=[mode==='inbox'?"recipient_user_id=? AND status='submitted'":"user_id=?"],args:(string|number)[]=[user.id];
+    if(period==='day'){where.push('report_date=?');args.push(date);}
+    if(period==='range'){if(from){where.push('report_date>=?');args.push(from);}if(to){where.push('report_date<=?');args.push(to);}}
+    if(authorId){where.push('user_id=?');args.push(authorId);}
+    if(search){const normalized=search.replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/[\s‌]+/g,'').toLocaleLowerCase('fa');where.push("instr(lower(replace(replace(replace(replace(replace(author_name||title||body,'ي','ی'),'ك','ک'),' ',''),char(10),''),'‌','')),?)>0");args.push(normalized);}
+    const rows=await db.prepare(`SELECT ${fields} FROM daily_work_reports WHERE ${where.join(' AND ')} ORDER BY report_date DESC,submitted_at DESC,id DESC LIMIT 51 OFFSET ?`).bind(...args,offset).all<Report>();
+    const authors=manager?(await db.prepare(`SELECT id,display_name AS displayName FROM factory_users WHERE id<>? AND (is_active=1 OR EXISTS(SELECT 1 FROM daily_work_reports r WHERE r.user_id=factory_users.id AND r.recipient_user_id=? AND r.status='submitted')) ORDER BY display_name`).bind(DAILY_REPORT_RECIPIENT,user.id).all()).results:[];
     let roster:unknown[]=[],users:unknown[]=[];
     if(manager){
       const all=await db.prepare(`SELECT u.id,u.display_name as displayName,u.role_title as roleTitle,w.is_required as isRequired,w.deadline_at as deadlineAt,r.status,r.submitted_at as submittedAt,b.status as breachStatus
@@ -34,7 +47,7 @@ export async function GET(request:Request) {
         WHERE u.is_active=1 AND u.id<>? ORDER BY u.display_name`).bind(date,date,date,DAILY_REPORT_RECIPIENT).all<{id:string;isRequired:number;deadlineAt:string;status:string;submittedAt:string}>();
       users=all.results.map(row=>({...row,...effectiveReportDuty(row.id,date,row.isRequired===null?null:row)}));roster=(users as typeof all.results).map(row=>({...row,dutyStatus:reportDutyStatus(row,row)}));
     }
-    return Response.json({userId:user.id,isManager:manager,date,today:tehranDay(),deadlineAt:reportDeadline(date),mine:mine?unpack(mine):null,focused:focused?unpack(focused):null,duty,dutyStatus:reportDutyStatus(duty,mine),reports:rows.results.slice(0,50).map(unpack),nextOffset:rows.results.length>50?offset+50:null,roster,users,penaltyRule:'monthly_incremental_200k_100k_toman',timezone:'Asia/Tehran'});
+    return Response.json({userId:user.id,isManager:manager,date,today:tehranDay(),deadlineAt:reportDeadline(date),mine:mine?unpack(mine):null,focused:focused?unpack(focused):null,duty,dutyStatus:reportDutyStatus(duty,mine),reports:rows.results.slice(0,50).map(unpack),nextOffset:rows.results.length>50?offset+50:null,roster,users,authors,penaltyRule:'monthly_incremental_200k_100k_toman',timezone:'Asia/Tehran'});
   }catch(error){return failure(error);}
 }
 export async function POST(request:Request) {
@@ -43,6 +56,30 @@ export async function POST(request:Request) {
     const length=Number(request.headers.get('content-length')||0);if(length>100000)return Response.json({error:'حجم درخواست بیش از حد است.'},{status:413});
     const payload=await request.json() as Record<string,unknown>,action=String(payload.action||''),date=String(payload.reportDate||''),now=new Date(),stamp=now.toISOString();
     const db=getD1();await ensureDailyReportSchema(db);
+    if(action==='review'){
+      if(user.id!==DAILY_REPORT_RECIPIENT)return Response.json({error:'امتیازدهی فقط برای زمانی مجاز است.'},{status:403});
+      const id=String(payload.id||''),score=payload.score,expected=payload.expectedReviewRevision,requestId=String(payload.requestId||'');
+      if(typeof score!=='number'||!Number.isInteger(score)||score<0||score>100||typeof expected!=='number'||!Number.isInteger(expected)||expected<0||! /^[a-zA-Z0-9-]{10,100}$/.test(requestId))return Response.json({error:'امتیاز باید عدد صحیح از صفر تا صد باشد.'},{status:400});
+      const report=await db.prepare(`SELECT ${fields} FROM daily_work_reports WHERE id=? AND recipient_user_id=? AND status='submitted'`).bind(id,user.id).first<Report>();
+      if(!report)return Response.json({error:'گزارش ارسال‌شده پیدا نشد.'},{status:404});
+      const before=await db.prepare('SELECT * FROM daily_report_reviews WHERE report_id=?').bind(id).first<{score:number;revision:number;last_request_id:string}>();
+      if(before?.last_request_id===requestId){if(before.score!==score)return Response.json({error:'شناسهٔ تکراری با امتیاز متفاوت است.'},{status:409});return Response.json({ok:true,report:unpack(report),replayed:true});}
+      if((before?.revision||0)!==expected)return Response.json({error:'امتیاز در دستگاه دیگری تغییر کرده است؛ گزارش را دوباره باز کنید.'},{status:409});
+      const mutation=db.prepare(`INSERT INTO daily_report_reviews(report_id,score,revision,reviewed_by_user_id,reviewed_by_name,reviewed_at,last_request_id)
+        SELECT id,?,1,?,?,?,? FROM daily_work_reports WHERE id=? AND recipient_user_id=? AND status='submitted'
+        ON CONFLICT(report_id) DO UPDATE SET score=excluded.score,revision=daily_report_reviews.revision+1,reviewed_by_user_id=excluded.reviewed_by_user_id,reviewed_by_name=excluded.reviewed_by_name,reviewed_at=excluded.reviewed_at,last_request_id=excluded.last_request_id WHERE daily_report_reviews.revision=?`)
+        .bind(score,user.id,user.displayName,stamp,requestId,id,user.id,expected);
+      const audit=db.prepare(`INSERT OR IGNORE INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name,created_at)
+        SELECT ?,'daily-reports','review','daily-work-report',report_id,'ارزیابی گزارش روزانه',?,?,?, ?,? FROM daily_report_reviews WHERE report_id=? AND last_request_id=?`)
+        .bind('DREV-'+id+'-'+requestId,JSON.stringify(before||{}),JSON.stringify({score,revision:expected+1}),user.id,user.displayName,stamp,id,requestId);
+      const notify=db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view,created_at)
+        SELECT ?,?,r.user_id,'امتیاز گزارش روزانه',r.report_date||' — امتیاز '||v.score||' از ۱۰۰','daily-reports',? FROM daily_work_reports r JOIN daily_report_reviews v ON v.report_id=r.id WHERE r.id=? AND v.last_request_id=?`)
+        .bind('N-DREV-'+id+'-'+requestId,'daily-report-review:'+id+':'+requestId,stamp,id,requestId);
+      await db.batch([mutation,audit,notify]);
+      const saved=await db.prepare('SELECT last_request_id FROM daily_report_reviews WHERE report_id=?').bind(id).first<{last_request_id:string}>();
+      if(saved?.last_request_id!==requestId)return Response.json({error:'امتیاز هم‌زمان تغییر کرد؛ گزارش را دوباره باز کنید.'},{status:409});
+      return Response.json({ok:true,report:unpack((await db.prepare(`SELECT ${fields} FROM daily_work_reports WHERE id=?`).bind(id).first<Report>())!)});
+    }
     if(action==='mark-seen'){
       if(user.id!==DAILY_REPORT_RECIPIENT)return Response.json({error:'این عملیات فقط برای زمانی مجاز است.'},{status:403});
       await db.prepare(`UPDATE daily_work_reports SET seen_at=CASE WHEN seen_at='' THEN ? ELSE seen_at END WHERE id=? AND recipient_user_id=? AND status='submitted'`).bind(stamp,String(payload.id||''),user.id).run();

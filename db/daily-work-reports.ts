@@ -25,11 +25,17 @@ export const dailyReportSchema = [
 ];
 export async function ensureDailyReportSchema(db:D1Database) {
   await db.batch(dailyReportSchema.map(sql=>db.prepare(sql)));
+  await db.prepare(dailyReportReviewSchema).run();
   await db.batch([
     db.prepare(`CREATE TABLE IF NOT EXISTS user_notifications(id TEXT PRIMARY KEY NOT NULL,dedupe_key TEXT NOT NULL UNIQUE,user_id TEXT NOT NULL,title TEXT NOT NULL,detail TEXT NOT NULL DEFAULT '',target_view TEXT NOT NULL DEFAULT 'dashboard',is_read INTEGER NOT NULL DEFAULT 0,read_at TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS audit_events(id TEXT PRIMARY KEY NOT NULL,area TEXT NOT NULL,action TEXT NOT NULL,entity_type TEXT NOT NULL,entity_id TEXT NOT NULL DEFAULT '',summary TEXT NOT NULL,before_data TEXT NOT NULL DEFAULT '{}',after_data TEXT NOT NULL DEFAULT '{}',created_by_user_id TEXT NOT NULL,created_by_name TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
   ]);
 }
+export const dailyReportReviewSchema = `CREATE TABLE IF NOT EXISTS daily_report_reviews (
+ report_id TEXT PRIMARY KEY NOT NULL, score INTEGER NOT NULL CHECK(score BETWEEN 0 AND 100),
+ revision INTEGER NOT NULL DEFAULT 1, reviewed_by_user_id TEXT NOT NULL, reviewed_by_name TEXT NOT NULL,
+ reviewed_at TEXT NOT NULL, last_request_id TEXT NOT NULL
+)`;
 // Only today's default is materialized; historical reports and attendance are untouched.
 export async function ensureReportWorkday(db:D1Database,now=new Date()){
  await ensureDailyReportSchema(db);

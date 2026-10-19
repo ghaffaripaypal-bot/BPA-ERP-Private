@@ -117,7 +117,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.31"
+const APP_VERSION = "0.22.32"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -3196,6 +3196,7 @@ function Time24Input({ name, label }: { name: string; label: string }) {
 export function JalaliDatePicker({
   label,
   required = false,
+  allowTextInput = false,
   name = "",
   defaultValue = "",
   value: controlledValue,
@@ -3203,6 +3204,7 @@ export function JalaliDatePicker({
 }: {
   label: string;
   required?: boolean;
+  allowTextInput?: boolean;
   name?: string;
   defaultValue?: string;
   value?: string;
@@ -3309,9 +3311,9 @@ export function JalaliDatePicker({
           value={displayDigits(value)}
           required={required}
           aria-required={required}
-          readOnly={!required}
-          onChange={(event) => { if (required) setValue(event.target.value.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))); }}
-          pattern={required ? "[0-9۰-۹]{4}/(0[1-9]|1[0-2]|۰[۱-۹]|۱[۰-۲])/(0[1-9]|[12][0-9]|3[01]|۰[۱-۹]|[۱۲][۰-۹]|۳[۰۱])" : undefined}
+          readOnly={!required && !allowTextInput}
+          onChange={(event) => { if (required || allowTextInput) setValue(event.target.value.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))); }}
+          pattern={required || allowTextInput ? "[0-9۰-۹]{4}/(0[1-9]|1[0-2]|۰[۱-۹]|۱[۰-۲])/(0[1-9]|[12][0-9]|3[01]|۰[۱-۹]|[۱۲][۰-۹]|۳[۰۱])" : undefined}
           placeholder={displayDigits(todayValue)}
           onClick={() => setOpen(!open)}
           aria-label={`${label} شمسی`}

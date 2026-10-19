@@ -12,7 +12,7 @@ function module(path,mocks){const source=ts.transpileModule(readFileSync(new URL
 function fixture(){
  const db=new DatabaseSync(':memory:');db.exec(`CREATE TABLE factory_users(id TEXT PRIMARY KEY,display_name TEXT,role_title TEXT,is_active INTEGER,mobile TEXT);INSERT INTO factory_users VALUES('usr-a','کاربر الف','QC',1,'09120000001'),('usr-b','کاربر ب','انبار',1,'09120000002'),('usr-milad-zamani','زمانی','مدیر',1,'09120000003'),('inactive','غیرفعال','',0,'09120000004')`);
  let hook=null,deny=false,user={id:'usr-a',displayName:'کاربر الف',roleTitle:'QC'};
- const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)||null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){return {meta:{changes:db.prepare(sql).run(...args).changes}};},execute(){return {meta:{changes:db.prepare(sql).run(...args).changes}};}};},async batch(stmts){if(hook&&stmts.some(s=>s.sql.startsWith('INSERT INTO daily_work_reports'))){const run=hook;hook=null;run();}db.exec('BEGIN');try{const out=stmts.map(s=>s.execute());db.exec('COMMIT');return out;}catch(e){db.exec('ROLLBACK');throw e;}}};
+ const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)||null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){return {meta:{changes:db.prepare(sql).run(...args).changes}};},execute(){return {meta:{changes:db.prepare(sql).run(...args).changes}};}};},async batch(stmts){if(hook&&stmts.some(s=>(s.sql.startsWith('INSERT INTO daily_work_reports')||s.sql.startsWith('INSERT INTO daily_report_reviews')))){const run=hook;hook=null;run();}db.exec('BEGIN');try{const out=stmts.map(s=>s.execute());db.exec('COMMIT');return out;}catch(e){db.exec('ROLLBACK');throw e;}}};
  const files=new Map();const bucket={async head(key){return files.get(key)||null;},async get(key){const f=files.get(key);return f?{...f,body:'FILE',writeHttpMetadata(h){h.set('Content-Type','application/pdf');}}:null;},async put(key,_body,options){files.set(key,{size:100,...options});}};
  const auth={requireSessionUser:async()=>{if(!user)throw Error('AUTH_REQUIRED');return user;},requireRolePermission:async()=>{if(deny)throw Error('ROLE_PERMISSION_DENIED');},hasRolePermission:async()=>!deny,canCreatePurchaseRequest:()=>true};
  const daily=module('db/daily-work-reports.ts',{'../app/lib/daily-work-report.mjs':helpers,'../app/lib/daily-report-penalties.mjs':penalties});
@@ -135,4 +135,57 @@ test('manager is exempt in roster and cannot be added to duty; owner-only SMS te
  assert.equal((await f.post({action:'submit'})).status,403);
  await assert.rejects(f.reminders.testDailyReportReminder(f.adapter,'usr-a','test-owner-000001'),/DENIED/);
  await f.reminders.testDailyReportReminder(f.adapter,helpers.DAILY_REPORT_RECIPIENT,'test-owner-000001');await f.reminders.testDailyReportReminder(f.adapter,helpers.DAILY_REPORT_RECIPIENT,'test-owner-000001');assert.equal(f.smsCalls.length,1);assert.equal(f.smsCalls[0][0],'09120000003');assert.match(f.smsCalls[0][1],/آزمایشی/);
+});
+
+
+test('inbox filters all dates and one author before pagination, with inclusive ranges and normalized search',async()=>{
+ const f=fixture();await f.post({reportDate:'2026-08-01',title:'بررسي كيفيت'});
+ const base=f.db.prepare('SELECT * FROM daily_work_reports').get();
+ for(let i=1;i<61;i++){const date=new Date(Date.UTC(2026,7,1+i)).toISOString().slice(0,10),row={...base,id:'archive-'+i,report_date:date};const keys=Object.keys(row);f.db.prepare(`INSERT INTO daily_work_reports(${keys.join(',')}) VALUES(${keys.map(()=>'?').join(',')})`).run(...Object.values(row));}
+ f.setUser({id:'usr-b',displayName:'ب',roleTitle:'انبار'});await f.post({reportDate:'2026-08-05',title:'گزارش فرد دوم'});
+ f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'زمانی',roleTitle:'مدیر'});
+ const first=await(await f.get('?mode=inbox&period=all&authorId=usr-a')).json();assert.equal(first.reports.length,50);assert.equal(first.nextOffset,50);assert.ok(first.reports.every(r=>r.userId==='usr-a'));
+ const last=await(await f.get('?mode=inbox&period=all&authorId=usr-a&offset=50')).json();assert.equal(last.reports.length,11);assert.equal(last.nextOffset,null);assert.equal(new Set([...first.reports,...last.reports].map(r=>r.id)).size,61);
+ const range=await(await f.get('?mode=inbox&period=range&authorId=usr-a&from=2026-08-01&to=2026-08-03&search='+encodeURIComponent('بررسی کیفیت'))).json();assert.equal(range.reports.length,3);assert.deepEqual(Array.from(range.reports,r=>r.reportDate),['2026-08-03','2026-08-02','2026-08-01']);
+ assert.equal((await(await f.get('?mode=inbox&period=day&date=2026-08-01')).json()).reports.length,1);
+ assert.equal((await f.get('?mode=inbox&period=range&from=2026-08-03&to=2026-08-01')).status,400);
+ assert.equal((await f.get('?mode=inbox&period=range&from=bad')).status,400);
+ assert.equal((await f.get('?mode=inbox&period=range')).status,400);
+ f.setUser({id:'usr-a',displayName:'الف',roleTitle:'QC'});assert.equal((await f.get('?period=all&authorId=usr-b')).status,403);assert.ok((await(await f.get('?period=all')).json()).reports.every(r=>r.userId==='usr-a'));
+});
+
+test('manager scores submitted reports from zero to hundred; authors see scores and other users cannot score or read',async()=>{
+ const f=fixture();const report=(await(await f.post({})).json()).report;
+ assert.equal((await f.post({action:'review',id:report.id,score:80,expectedReviewRevision:0})).status,403);
+ f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'زمانی',roleTitle:'مدیر'});
+ const before=f.db.prepare('SELECT body,status,submitted_at FROM daily_work_reports').get();
+ let out=await(await f.post({action:'review',id:report.id,score:0,expectedReviewRevision:0,requestId:'review-zero-0001'})).json();assert.equal(out.report.reviewScore,0);assert.equal(out.report.reviewRevision,1);
+ assert.equal((await f.post({action:'review',id:report.id,score:0,expectedReviewRevision:0,requestId:'review-zero-0001'})).status,200);
+ assert.equal(f.db.prepare("SELECT count(*) n FROM audit_events WHERE action='review'").get().n,1);
+ assert.equal(f.db.prepare("SELECT count(*) n FROM user_notifications WHERE title='امتیاز گزارش روزانه'").get().n,1);
+ out=await(await f.post({action:'review',id:report.id,score:100,expectedReviewRevision:1,requestId:'review-100-0002'})).json();assert.equal(out.report.reviewScore,100);assert.equal(out.report.reviewRevision,2);
+ assert.deepEqual(f.db.prepare('SELECT body,status,submitted_at FROM daily_work_reports').get(),before);
+ f.setUser({id:'usr-a',displayName:'الف',roleTitle:'QC'});const own=await(await f.get('?period=all')).json();assert.equal(own.mine.reviewScore,100);assert.equal(own.reports[0].reviewScore,100);
+ f.setUser({id:'usr-b',displayName:'ب',roleTitle:'انبار'});const other=await(await f.get('?reportId='+report.id)).json();assert.equal(other.focused,null);assert.equal(other.reports.length,0);
+});
+
+test('review rejects invalid scores, drafts, missing reports and stale revisions, and rolls back notification failures',async()=>{
+ const f=fixture();const report=(await(await f.post({action:'draft'})).json()).report;
+ f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'زمانی',roleTitle:'مدیر'});
+ for(const score of [-1,101,3.5,null,'80',true])assert.equal((await f.post({action:'review',id:report.id,score,expectedReviewRevision:0})).status,400);
+ assert.equal((await f.post({action:'review',id:report.id,score:80,expectedReviewRevision:0})).status,404);
+ assert.equal((await f.post({action:'review',id:'missing',score:80,expectedReviewRevision:0})).status,404);
+ f.setUser({id:'usr-a',displayName:'الف',roleTitle:'QC'});await f.post({revision:1,requestId:'submit-review-0002'});
+ f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'زمانی',roleTitle:'مدیر'});
+ f.db.exec("CREATE TRIGGER fail_review_notify BEFORE INSERT ON user_notifications WHEN NEW.title='امتیاز گزارش روزانه' BEGIN SELECT RAISE(ABORT,'test failure'); END");
+ assert.equal((await f.post({action:'review',id:report.id,score:80,expectedReviewRevision:0})).status,500);assert.equal(f.db.prepare('SELECT count(*) n FROM daily_report_reviews').get().n,0);assert.equal(f.db.prepare("SELECT count(*) n FROM audit_events WHERE action='review'").get().n,0);
+ f.db.exec('DROP TRIGGER fail_review_notify');assert.equal((await f.post({action:'review',id:report.id,score:80,expectedReviewRevision:0})).status,200);
+ assert.equal((await f.post({action:'review',id:report.id,score:50,expectedReviewRevision:0,requestId:'stale-score-0001'})).status,409);assert.equal(f.db.prepare('SELECT score FROM daily_report_reviews').get().score,80);
+ f.race(()=>f.db.exec("UPDATE daily_report_reviews SET revision=2,score=90,last_request_id='concurrent-review'"));
+ assert.equal((await f.post({action:'review',id:report.id,score:60,expectedReviewRevision:1,requestId:'race-score-0001'})).status,409);assert.equal(f.db.prepare('SELECT score FROM daily_report_reviews').get().score,90);assert.equal(f.db.prepare("SELECT count(*) n FROM audit_events WHERE action='review'").get().n,1);
+});
+
+test('review migration and runtime schema agree without changing old report migration',()=>{
+ const d=module('db/daily-work-reports.ts',{'../app/lib/daily-work-report.mjs':helpers,'../app/lib/daily-report-penalties.mjs':penalties});
+ assert.equal(d.dailyReportReviewSchema.trim().replace(/\s+/g,' '),readFileSync(new URL('drizzle/0076_daily_report_reviews.sql',root),'utf8').trim().replace(/;$/,'').replace(/\s+/g,' '));
 });
