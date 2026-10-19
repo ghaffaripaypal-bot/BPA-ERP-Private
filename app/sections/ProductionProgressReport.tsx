@@ -1,4 +1,6 @@
 "use client";
+import {SortableTable} from '../components/SortableTable';
+
 import {displayDigits} from '../lib/display-format.mjs';
 import {useCallback,useEffect,useState} from 'react';
 type Component={bomLineId:string;partName:string;partCode:string;moduleName:string;unit:string;requiredQty:number|null;suppliedQty:number;remainingQty:number|null;supplyPercent:number|null};
@@ -19,9 +21,9 @@ export function ProductionProgressReport(){
         <p>هدف محصول: {display(o.plannedQty)} · خروج محصول ثبت‌شده: {display(o.producedQty)} · مانده تولید: {display(o.remainingQty)}</p>
         {o.supplyRequests.map(s=><p key={s.requestNo}>{s.requestNo} · {statusLabels[s.status]||s.status} · مسئول تحویل: {s.responsibleName||'ثبت نشده'}</p>)}
         {!o.supplyRequests.length&&<p>درخواست تأمین مرتبط ثبت نشده است؛ موجودی عمومی به این برنامه نسبت داده نمی‌شود.</p>}
-        <div className="responsive-table"><table><thead><tr><th>کد قطعه</th><th>قطعه / ماژول</th><th>واحد</th><th>نیاز BOM برنامه</th><th>تأمین‌شده</th><th>مانده تأمین</th><th>درصد تأمین</th></tr></thead><tbody>{o.components.map(c=><tr key={c.bomLineId}><td>{c.partCode||'—'}</td><td>{c.partName} · {c.moduleName}</td><td>{c.unit}</td><td>{display(c.requiredQty)}</td><td>{display(c.suppliedQty)}</td><td>{display(c.remainingQty)}</td><td>{display(c.supplyPercent)}{c.supplyPercent!=null?'٪':''}</td></tr>)}</tbody></table></div>
+        <div className="responsive-table"><SortableTable><thead><tr><th>کد قطعه</th><th>قطعه / ماژول</th><th>واحد</th><th>نیاز BOM برنامه</th><th>تأمین‌شده</th><th>مانده تأمین</th><th>درصد تأمین</th></tr></thead><tbody>{o.components.map(c=><tr key={c.bomLineId}><td>{c.partCode||'—'}</td><td>{c.partName} · {c.moduleName}</td><td>{c.unit}</td><td>{display(c.requiredQty)}</td><td>{display(c.suppliedQty)}</td><td>{display(c.remainingQty)}</td><td>{display(c.supplyPercent)}{c.supplyPercent!=null?'٪':''}</td></tr>)}</tbody></SortableTable></div>
       </details>)}
-      <details><summary>تأمین بدون ارتباط با برنامه</summary><p>تا تعیین ارتباط واقعی، این اسناد در درصد هیچ برنامه‌ای محاسبه نمی‌شوند. حداکثر ۲۰۰ ردیف اخیر.</p><div className="responsive-table"><table><thead><tr><th>درخواست</th><th>محصول</th><th>کد / نام قطعه</th><th>درخواستی</th><th>تأمین‌شده</th><th>واحد</th></tr></thead><tbody>{data.unassigned.map((r,i)=><tr key={`${r.id}:${i}`}><td>{r.requestNo}</td><td>{r.productName}</td><td>{r.partCode} - {r.partName}</td><td>{display(r.requestedQty)}</td><td>{display(r.suppliedQty)}</td><td>{r.unit}</td></tr>)}</tbody></table></div></details>
+      <details><summary>تأمین بدون ارتباط با برنامه</summary><p>تا تعیین ارتباط واقعی، این اسناد در درصد هیچ برنامه‌ای محاسبه نمی‌شوند. حداکثر ۲۰۰ ردیف اخیر.</p><div className="responsive-table"><SortableTable><thead><tr><th>درخواست</th><th>محصول</th><th>کد / نام قطعه</th><th>درخواستی</th><th>تأمین‌شده</th><th>واحد</th></tr></thead><tbody>{data.unassigned.map((r,i)=><tr key={`${r.id}:${i}`}><td>{r.requestNo}</td><td>{r.productName}</td><td>{r.partCode} - {r.partName}</td><td>{display(r.requestedQty)}</td><td>{display(r.suppliedQty)}</td><td>{r.unit}</td></tr>)}</tbody></SortableTable></div></details>
     </>}
   </article>;
 }

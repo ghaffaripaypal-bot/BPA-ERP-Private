@@ -1,11 +1,13 @@
 'use client';
+import {SortableTable} from '../components/SortableTable';
+
 import {displayReportDate} from '../lib/daily-work-report.mjs';
 import type {ReportPerformanceData,PerformancePerson,PerformanceMonth} from '../lib/report-performance.mjs';
 const number=(n:number)=>n.toLocaleString('fa-IR',{maximumFractionDigits:1});
 const average=(value:number|null)=>value===null?'—':`${number(value)}٪`;
 const digits=(s:string)=>s.replace(/\d/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
 function MonthTable({months}:{months:PerformanceMonth[]}){
- return <section className="dr-months"><h3>میانگین ماهانهٔ شمسی در بازهٔ انتخاب‌شده</h3><div className="table-wrap"><table className="mobile-card-table dr-performance-table"><thead><tr><th>ماه گزارش</th><th>میانگین امتیاز</th><th>ارسال‌شده</th><th>ارزیابی‌شده</th><th>بدون امتیاز</th></tr></thead><tbody>{months.map(m=><tr key={m.month}><td data-label="ماه گزارش">{digits(m.month)}</td><td data-label="میانگین امتیاز"><b>{average(m.average)}</b>{m.average!==null&&<progress aria-label={`میانگین ماه ${digits(m.month)}`} max={100} value={m.average}/>}</td><td data-label="ارسال‌شده">{number(m.submitted)}</td><td data-label="ارزیابی‌شده">{number(m.rated)}</td><td data-label="بدون امتیاز">{number(m.unrated)}</td></tr>)}</tbody></table></div></section>;
+ return <section className="dr-months"><h3>میانگین ماهانهٔ شمسی در بازهٔ انتخاب‌شده</h3><div className="table-wrap"><SortableTable className="mobile-card-table dr-performance-table"><thead><tr><th>ماه گزارش</th><th>میانگین امتیاز</th><th>ارسال‌شده</th><th>ارزیابی‌شده</th><th>بدون امتیاز</th></tr></thead><tbody>{months.map(m=><tr key={m.month}><td data-label="ماه گزارش">{digits(m.month)}</td><td data-label="میانگین امتیاز"><b>{average(m.average)}</b>{m.average!==null&&<progress aria-label={`میانگین ماه ${digits(m.month)}`} max={100} value={m.average}/>}</td><td data-label="ارسال‌شده">{number(m.submitted)}</td><td data-label="ارزیابی‌شده">{number(m.rated)}</td><td data-label="بدون امتیاز">{number(m.unrated)}</td></tr>)}</tbody></SortableTable></div></section>;
 }
 function ScoreTrend({person}:{person:PerformancePerson}){
  const points=person.trend,rated=points.filter(p=>p.score!==null);
@@ -21,7 +23,7 @@ export function ReportPerformance({data}:{data:ReportPerformanceData}){
  <div className="dr-performance-kpis">{[['میانگین امتیاز بازه',average(totals.average)],['گزارش ارسال‌شده',number(totals.submitted)],['گزارش ارزیابی‌شده',number(totals.rated)],['گزارش بدون امتیاز',number(totals.unrated)],['پوشش ارزیابی',`${number(coverage)}٪`]].map(([label,value])=><article className="dr-card" key={label}><small>{label}</small><b>{value}</b></article>)}</div>
  {!!data.invalidDates&&<p role="status" className="dr-notice is-late">تاریخ {number(data.invalidDates)} گزارش نامعتبر است؛ ماه آن‌ها نامشخص نشان داده می‌شود.</p>}
  {!totals.submitted?<p className="dr-card dr-empty">گزارش ارسال‌شده‌ای مطابق این فیلتر وجود ندارد.</p>:<>
- <article className="dr-card"><h2>خلاصهٔ عملکرد هر فرد</h2><div className="table-wrap"><table className="mobile-card-table dr-performance-table"><thead><tr><th>ردیف</th><th>گزارش‌دهنده</th><th>میانگین امتیاز</th><th>ارسال‌شده</th><th>ارزیابی‌شده</th><th>بدون امتیاز</th></tr></thead><tbody>{data.people.map((p,i)=><tr key={p.userId}><td data-label="ردیف">{number(i+1)}</td><td data-label="گزارش‌دهنده">{p.authorName}</td><td data-label="میانگین امتیاز">{average(p.average)}</td><td data-label="ارسال‌شده">{number(p.submitted)}</td><td data-label="ارزیابی‌شده">{number(p.rated)}</td><td data-label="بدون امتیاز">{number(p.unrated)}</td></tr>)}</tbody></table></div></article>
+ <article className="dr-card"><h2>خلاصهٔ عملکرد هر فرد</h2><div className="table-wrap"><SortableTable className="mobile-card-table dr-performance-table"><thead><tr><th>ردیف</th><th>گزارش‌دهنده</th><th>میانگین امتیاز</th><th>ارسال‌شده</th><th>ارزیابی‌شده</th><th>بدون امتیاز</th></tr></thead><tbody>{data.people.map((p,i)=><tr key={p.userId}><td data-label="ردیف">{number(i+1)}</td><td data-label="گزارش‌دهنده">{p.authorName}</td><td data-label="میانگین امتیاز">{average(p.average)}</td><td data-label="ارسال‌شده">{number(p.submitted)}</td><td data-label="ارزیابی‌شده">{number(p.rated)}</td><td data-label="بدون امتیاز">{number(p.unrated)}</td></tr>)}</tbody></SortableTable></div></article>
  {data.people.map(person=><details className="dr-card dr-person-performance" key={person.userId} open={data.people.length===1}><summary><b>{person.authorName}</b><span>میانگین {average(person.average)} · {number(person.rated)} ارزیابی</span><small>روند و جزئیات ماهانه</small></summary><ScoreTrend person={person}/><MonthTable months={person.months}/></details>)}
  </>}
  </section>;

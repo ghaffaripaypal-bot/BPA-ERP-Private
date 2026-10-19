@@ -1,4 +1,6 @@
 "use client";
+import {SortableTable} from '../components/SortableTable';
+
 import {useState} from 'react';
 import {incomingQcScope,qcIncomingPolicyLabels} from '../lib/qc-incoming-policy.mjs';
 import {normalizeSelectSearch} from '../lib/select-search.mjs';
@@ -30,10 +32,10 @@ export function QcIncomingPolicies({catalog,templates,sources,policies,canManage
    <label>وضعیت دامنه QC<select value={filter} onChange={e=>{setFilter(e.currentTarget.value);setLimit(20);}}><option value="all">همهٔ کالاها</option>{Object.entries(labels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label></div>
   {error&&<p role="alert" className="form-error">{error}</p>}{message&&<p role="status" className="form-success">{message}</p>}
   {editing&&<section className="panel" aria-label="ویرایش دامنه QC"><h3>{catalog.find(row=>row.id===editing)?.name}</h3><div className="fields two"><label>تصمیم مسئول QC<select aria-label="تصمیم مسئول QC" disabled={busy} value={status} onChange={e=>setStatus(e.currentTarget.value)}>{Object.entries(labels).map(([key,label])=><option key={key} value={key}>{key==='unclassified'?'بازگشت به مبنای مرجع / تعیین‌نشده':label}</option>)}</select></label><label>دلیل تصمیم<textarea disabled={busy} maxLength={500} value={reason} onChange={e=>setReason(e.currentTarget.value)}/></label></div><button className="primary" type="button" disabled={busy||reason.trim().length<3} onClick={()=>void save()}>{busy?'در حال ذخیره…':'ثبت تصمیم با سابقه'}</button> <button className="secondary" type="button" disabled={busy} onClick={()=>setEditing('')}>انصراف</button></section>}
-  <div className="responsive-table"><table><thead><tr><th>ردیف</th><th>کالا</th><th>وضعیت</th><th>مبنای تصمیم</th><th>عملیات</th></tr></thead><tbody>{filtered.slice(0,limit).map((row,index)=>{
+  <div className="responsive-table"><SortableTable><thead><tr><th>ردیف</th><th>کالا</th><th>وضعیت</th><th>مبنای تصمیم</th><th>عملیات</th></tr></thead><tbody>{filtered.slice(0,limit).map((row,index)=>{
    const policy=policies.find(p=>p.catalogItemId===row.id);
    return <tr key={row.id}><td data-label="ردیف">{(index+1).toLocaleString('fa-IR')}</td><td data-label="کالا">{row.name}<small className="muted"> · {row.code}</small></td><td data-label="وضعیت">{labels[row.status]}</td><td data-label="مبنای تصمیم">{row.basis==='reference'?'فایل مرجع / قالب QC':row.basis==='decision'?row.reason:'نیازمند تصمیم مسئول QC'}{policy&&<small> · {policy.createdByName} · بازنگری {policy.revision.toLocaleString('fa-IR')}</small>}</td><td data-label="عملیات">{canManage?<button className="secondary" type="button" disabled={busy} onClick={()=>{setEditing(row.id);setExpectedRevision(row.revision);setStatus(policy?.status||row.status);setReason(policy?.reason||'');setError('');setMessage('');}}>تعیین / اصلاح</button>:'فقط مشاهده'}</td></tr>;
-  })}</tbody></table></div>
+  })}</tbody></SortableTable></div>
   {!filtered.length&&<p className="muted">کالایی با این جست‌وجو و وضعیت پیدا نشد.</p>}
   {filtered.length>limit&&<button className="secondary" type="button" onClick={()=>setLimit(value=>value+20)}>نمایش بیشتر · {filtered.length.toLocaleString('fa-IR')} نتیجه</button>}
  </details>;

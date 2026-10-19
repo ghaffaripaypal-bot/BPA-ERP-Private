@@ -1,7 +1,7 @@
 "use client";
 import { Children, cloneElement, isValidElement, useEffect, useId, useState, type ReactElement, type ReactNode } from 'react';
 import {flushSync} from 'react-dom';
-import {tableWindow,spreadsheetCell} from '../lib/ui-feedback.mjs';
+import {tableWindow,spreadsheetCell,defaultTableSort} from '../lib/ui-feedback.mjs';
 
 function text(node: ReactNode): string {
   if (node == null || typeof node === 'boolean') return '';
@@ -24,7 +24,7 @@ export function CollectionTable({children, label = 'فهرست', onExport,initia
   const id = useId();
   const [query, setQuery] = useState(initialQuery);
   const [page, setPage] = useState(1);
-  const [sort, setSort] = useState<{column: number; direction: number} | null>(null);
+  const [sort, setSort] = useState<{column: number; direction: number;type?:string} | null>(null);
   const [printing, setPrinting] = useState(false);
   const [exportError, setExportError] = useState('');
   useEffect(() => {
@@ -42,7 +42,8 @@ export function CollectionTable({children, label = 'فهرست', onExport,initia
   const dataRows = rows.filter(row => !Children.toArray(row.props.children).some(cell => isValidElement<{colSpan?: number}>(cell) && (cell.props.colSpan || 0) > 1));
   const model = dataRows.map(node => ({node, text: text(node), cells: Children.toArray(node.props.children).map(text), sortCells: Children.toArray(node.props.children).map(cellText)}));
   const cardRow = (node:Element) => cloneElement(node,{children:Children.toArray(node.props.children).map((cell,column) => isValidElement(cell) ? cloneElement(cell as Element,{...{'data-label':text(headings[column])},key:column}) : cell)});
-  const windowed = tableWindow(model, query, sort, page) as {matched: typeof model; visible: typeof model; page: number; pageCount: number};
+  const activeSort=sort||defaultTableSort(headings.map(text));
+  const windowed = tableWindow(model, query, activeSort, page) as {matched: typeof model; visible: typeof model; page: number; pageCount: number};
   const exportRows = async () => {
     setExportError('');
     try {
@@ -68,12 +69,13 @@ export function CollectionTable({children, label = 'فهرست', onExport,initia
       <button type="button" className="secondary" disabled={!windowed.matched.length} onClick={() => void exportRows()}>اکسل نتایج جست‌وجو</button>
       {onExport && <button type="button" className="secondary" onClick={onExport}>اکسل کامل فهرست</button>}
     </div>
+    <div className="table-sort-controls no-print"><label htmlFor={`${id}-sort`}>مرتب‌سازی {label}</label><select id={`${id}-sort`} value={activeSort?.column??''} onChange={e=>{const column=Number(e.target.value),name=text(headings[column]);setSort({column,type:/تاریخ/.test(name)?'date':undefined,direction:/تاریخ/.test(name)?-1:1});setPage(1);}}><option value="" disabled>انتخاب ستون</option>{headings.map((cell,column)=>{const name=text(cell);return name&&!/عملیات|اقدام|تاریخچه|پیوست/.test(name)?<option key={column} value={column}>{name}</option>:null;})}</select><button type="button" disabled={!activeSort} onClick={()=>{if(activeSort)setSort({...activeSort,direction:-activeSort.direction});setPage(1);}}>{activeSort?.direction===-1?'نزولی ↓':'صعودی ↑'}</button></div>
     {exportError && <p className="form-error" role="alert">{exportError}</p>}
     <table className="mobile-card-table" aria-label={label}>
       {head && <thead><tr>{headings.map((cell, column) => {
         const name = text(cell);
         const sortable = name && !/عملیات|اقدام|تاریخچه|پیوست/.test(name);
-        return cloneElement(cell, {key: column, ...{'aria-sort': sort?.column === column ? sort.direction === 1 ? 'ascending' : 'descending' : undefined}, children: sortable ? <button className="table-sort" type="button" onClick={() => {setSort({column, direction: sort?.column === column ? -sort.direction : 1});setPage(1);}}>{cell.props.children}<span aria-hidden="true">{sort?.column === column ? sort.direction === 1 ? ' ↑' : ' ↓' : ' ↕'}</span></button> : cell.props.children});
+        return cloneElement(cell, {key: column, ...{'aria-sort': activeSort?.column === column ? activeSort.direction === 1 ? 'ascending' : 'descending' : undefined}, children: sortable ? <button className="table-sort" type="button" onClick={() => {setSort({column,type:/تاریخ/.test(name)?'date':undefined,direction:activeSort?.column===column?-activeSort.direction:/تاریخ/.test(name)?-1:1});setPage(1);}}>{cell.props.children}<span aria-hidden="true">{activeSort?.column === column ? activeSort.direction === 1 ? ' ↑' : ' ↓' : ' ↕'}</span></button> : cell.props.children});
       })}</tr></thead>}
       <tbody>{dataRows.length ? windowed.visible.length ? windowed.visible.map(row => cardRow(row.node)) : <tr><td colSpan={headings.length || 1} className="empty-cell">ردیفی با این جست‌وجو پیدا نشد.</td></tr> : rows}</tbody>
     </table>

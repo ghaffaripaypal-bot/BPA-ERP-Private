@@ -1,4 +1,6 @@
 "use client";
+import {SortableTable} from '../components/SortableTable';
+
 import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react';
 import {qcTraceTemplateForProduct} from '../lib/qc-trace-forms.mjs';
 import {markFormSaved,requestFormContextChange,changeFormSelect} from '../lib/form-context.mjs';
@@ -78,7 +80,7 @@ export function QcTraceForm(){
    {template&&!canRecord&&<p className="form-hint">نمایش فرم فعال است؛ ثبت و اصلاح فقط برای نقش QC با مجوز ثبت امکان دارد.</p>}
    <button className="primary" disabled={!template||!canRecord||busy}>{busy?'در حال ذخیره…':revision?'ثبت اصلاحیه ردیابی':'ثبت فرم ردیابی'}</button>
   </form>}
-  <article className="panel"><h2>فرم‌های ثبت‌شده</h2>{!rows.length?<p className="muted">هنوز فرمی ثبت نشده است.</p>:<div className="responsive-table"><table><thead><tr><th>ردیف</th><th>محصول</th><th>Lot</th><th>شمارنده</th><th>نسخه</th><th>ثبت‌کننده</th><th>عملیات</th></tr></thead><tbody>{rows.map((row,index)=><tr key={row.id}><td>{(index+1).toLocaleString('fa-IR')}</td><td>{row.product_name}</td><td>{row.lot_number}</td><td>{row.counter}</td><td>{row.revision.toLocaleString('fa-IR')}</td><td>{row.created_by_name}</td><td><button type="button" className="secondary" disabled={busy} onClick={()=>edit(row)}>{canRecord?'مشاهده و اصلاح':'مشاهده'}</button></td></tr>)}</tbody></table></div>}
+  <article className="panel"><h2>فرم‌های ثبت‌شده</h2>{!rows.length?<p className="muted">هنوز فرمی ثبت نشده است.</p>:<div className="responsive-table"><SortableTable><thead><tr><th>ردیف</th><th>محصول</th><th>Lot</th><th>شمارنده</th><th>نسخه</th><th>ثبت‌کننده</th><th>عملیات</th></tr></thead><tbody>{rows.map((row,index)=><tr key={row.id}><td>{(index+1).toLocaleString('fa-IR')}</td><td>{row.product_name}</td><td>{row.lot_number}</td><td>{row.counter}</td><td>{row.revision.toLocaleString('fa-IR')}</td><td>{row.created_by_name}</td><td><button type="button" className="secondary" disabled={busy} onClick={()=>edit(row)}>{canRecord?'مشاهده و اصلاح':'مشاهده'}</button></td></tr>)}</tbody></SortableTable></div>}
    {moreError&&<p role="alert" className="form-error">{moreError}</p>}
    {nextCursor&&<button type="button" className="secondary" disabled={moreLoading||busy} onClick={()=>void loadMore()}>{moreLoading?'در حال دریافت…':'بارگذاری فرم‌های قدیمی‌تر'}</button>}
   </article>

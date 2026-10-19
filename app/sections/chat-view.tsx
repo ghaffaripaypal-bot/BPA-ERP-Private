@@ -134,6 +134,7 @@ function useActionDialog() {
 
 export default function ChatView({ currentUser, users, initialMode,initialConversationId,focusToken }: { currentUser: FactoryUser; users: FactoryUser[]; initialMode: ChatMode;initialConversationId?:string;focusToken?:number }) {
   const { openDialog, dialogNode } = useActionDialog();
+  const [fullscreen,setFullscreen]=useState(true);
   const [mode, setMode] = useState<ChatMode>(initialMode);
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
   const appliedFocus=useRef('');
@@ -357,17 +358,22 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
   },[draft,selectedId]);
   useEffect(() => {
     if (!mobileRoomOpen) return;
-    const overflow=document.body.style.overflow;
     const resize=()=>{
-      if(window.innerWidth>760){document.body.style.overflow=overflow;return;}
-      document.body.style.overflow="hidden";
+      if(window.innerWidth>760)return;
       const viewport=window.visualViewport;
-      const top=Math.max(viewport?.offsetTop||0,document.querySelector("[data-chat-topbar],.topbar")?.getBoundingClientRect().bottom||0);
+      const top=fullscreen?Math.max(viewport?.offsetTop||0,0):Math.max(viewport?.offsetTop||0,document.querySelector("[data-chat-topbar],.topbar")?.getBoundingClientRect().bottom||0);
       setRoomViewport({top,height:Math.max(160,(viewport?.height||window.innerHeight)+(viewport?.offsetTop||0)-top)});
     };
     resize();window.addEventListener("resize",resize);window.visualViewport?.addEventListener("resize",resize);window.visualViewport?.addEventListener("scroll",resize);
-    return ()=>{document.body.style.overflow=overflow;window.removeEventListener("resize",resize);window.visualViewport?.removeEventListener("resize",resize);window.visualViewport?.removeEventListener("scroll",resize);};
-  },[mobileRoomOpen]);
+    return ()=>{window.removeEventListener("resize",resize);window.visualViewport?.removeEventListener("resize",resize);window.visualViewport?.removeEventListener("scroll",resize);};
+  },[mobileRoomOpen,fullscreen]);
+  useEffect(()=>{
+    const before=document.body.style.overflow;
+    const lock=()=>{document.body.style.overflow=fullscreen||(mobileRoomOpen&&window.innerWidth<=760)?"hidden":before;};lock();
+    const escape=(event:KeyboardEvent)=>{if(event.key!=="Escape"||document.querySelector("[role=dialog]"))return;if(mobileRoomOpen&&window.innerWidth<=760)setMobileRoomOpen(false);else setFullscreen(false);};
+    window.addEventListener("keydown",escape);window.addEventListener("resize",lock);
+    return()=>{document.body.style.overflow=before;window.removeEventListener("keydown",escape);window.removeEventListener("resize",lock);};
+  },[fullscreen,mobileRoomOpen]);
 
   useEffect(() => {
     const dismissMenus=(event:PointerEvent)=>{
@@ -444,8 +450,8 @@ export default function ChatView({ currentUser, users, initialMode,initialConver
   const visibleMessages = messages.filter(message=>!messageSearch.trim() || `${message.body} ${message.attachmentName} ${message.senderName}`.toLocaleLowerCase("fa-IR").includes(messageSearch.trim().toLocaleLowerCase("fa-IR")));
   const readOnly = selected?.type === "channel" && !["owner","admin"].includes(selected.currentRole);
   const openRoom = (id:string) => {setSelectedId(id);setMobileRoomOpen(true);};
-  return <section className="chat-page chat-minimal" style={{"--chat-room-top":`${roomViewport.top}px`,"--chat-room-height":`${roomViewport.height}px`} as CSSProperties}>
-    <header className="chat-page-heading"><div><span className="chat-heading-icon"><ChatIcon name="chat" /></span><div><h1>گفت‌وگو</h1><p>پیام‌ها، فایل‌ها و هماهنگی‌های تیم، یک‌جا</p></div></div><button type="button" className="primary chat-create-button" onClick={()=>setShowCreate(true)}><ChatIcon name="plus" /><span>{mode === "direct" ? "گفت‌وگوی جدید" : mode === "group" ? "گروه جدید" : "کانال جدید"}</span></button></header>
+  return <section className={`chat-page chat-minimal ${fullscreen?"chat-fullscreen":""}`} style={{"--chat-room-top":`${roomViewport.top}px`,"--chat-room-height":`${roomViewport.height}px`} as CSSProperties}>
+    <header className="chat-page-heading"><div><span className="chat-heading-icon"><ChatIcon name="chat" /></span><div><h1>گفت‌وگو</h1><p>پیام‌ها، فایل‌ها و هماهنگی‌های تیم، یک‌جا</p></div></div><div className="chat-heading-actions"><button type="button" className="chat-fullscreen-toggle" aria-pressed={fullscreen} onClick={()=>setFullscreen(v=>!v)}>{fullscreen?"خروج از تمام‌صفحه":"تمام‌صفحه"}</button><button type="button" className="primary chat-create-button" onClick={()=>setShowCreate(true)}><ChatIcon name="plus" /><span>{mode === "direct" ? "گفت‌وگوی جدید" : mode === "group" ? "گروه جدید" : "کانال جدید"}</span></button></div></header>
     {showCreate && <div className="chat-create-backdrop" onClick={event=>{if(event.target===event.currentTarget)setShowCreate(false);}}><article ref={createPanelRef} className="panel chat-create-panel" role="dialog" aria-modal="true" aria-labelledby="chat-create-title"><header><h2 id="chat-create-title">{mode === "direct" ? "گفت‌وگوی جدید" : mode === "group" ? "گروه جدید" : "کانال جدید"}</h2><button type="button" className="chat-icon-button" aria-label="بستن گفت‌وگوی جدید" onClick={()=>setShowCreate(false)}><ChatIcon name="close" /></button></header>{mode === "direct" ? <div className="fields two"><div className="chat-direct-picker"><label>جست‌وجوی همکار<input type="search" value={directSearch} onChange={(event) => setDirectSearch(event.target.value)} placeholder="نام یا سمت همکار…" autoComplete="off" /></label><div className="chat-direct-results" role="listbox" aria-label="نتیجه جست‌وجوی همکار">{directCandidates.length ? directCandidates.map((user) => <button type="button" role="option" aria-selected="false" key={user.id} onClick={() => void createDirect(user.id)} disabled={saving}><UserAvatar name={user.displayName} avatarKey={user.avatarKey} /><span><b>{user.displayName}</b><small>{user.roleTitle}</small></span></button>) : <p>همکاری با این مشخصات پیدا نشد.</p>}</div></div><div className="chat-create-help"><b>چت شخصی</b><span>نام یا سمت همکار را جست‌وجو و انتخاب کنید؛ اگر گفت‌وگویی وجود داشته باشد، همان سابقه باز می‌شود.</span></div></div> : <form onSubmit={createSpace}><div className="fields two"><label>نام {mode === "group" ? "گروه" : "کانال"}<input value={spaceTitle} onChange={(event) => setSpaceTitle(event.target.value)} required /></label><label>توضیحات<input value={spaceDescription} onChange={(event) => setSpaceDescription(event.target.value)} /></label></div><div className="chat-member-picker"><b>اعضا</b>{availableUsers.filter((user) => user.id !== currentUser.id).map((user) => <label key={user.id}><input type="checkbox" checked={selectedMembers.includes(user.id)} onChange={(event) => setSelectedMembers((current) => event.target.checked ? [...current, user.id] : current.filter((id) => id !== user.id))} /><span>{user.displayName}<small>{user.roleTitle}</small></span></label>)}</div><div className="form-actions"><button className="primary" disabled={saving}>ساخت {mode === "group" ? "گروه" : "کانال"}</button></div></form>}</article></div>}
     {error && <div className="form-error" role="alert">{error}</div>}
     <div className={`chat-layout panel ${mobileRoomOpen ? "mobile-room-open" : ""}`}>

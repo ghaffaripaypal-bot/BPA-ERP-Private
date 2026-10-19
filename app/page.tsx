@@ -1,4 +1,6 @@
 "use client";
+import {SortableTable} from './components/SortableTable';
+
 import {performanceStandards} from './lib/production-standards.mjs';
 import DetailedAccessEditor from "./components/DetailedAccessEditor";
 import {permissionAllows} from "./lib/access-policy.mjs";
@@ -117,7 +119,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.35"
+const APP_VERSION = "0.22.36"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -2730,7 +2732,7 @@ function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUser }) {
           <span className="badge blue">{formatNumber(rows.length)} ردیف</span>
         </div>
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 <th>ترتیب</th>
@@ -2783,7 +2785,7 @@ function MasterDefinitionsView({ currentUser }: { currentUser: FactoryUser }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </SortableTable>
         </div>
       </article>
       {dialogNode}
@@ -4361,7 +4363,7 @@ export function ModuleForm({
       <OperationRecovery endpoint="/api/module-records" userId={currentUser.id} canCancel={false} onResolved={onSaved} />
       <div className="welcome-row compact"><div><p className="eyebrow">ثبت آمار ماژول · فقط مشاهده</p><h1>گزارش آمار ماژول</h1><p className="muted">نقش شما اجازهٔ مشاهده دارد؛ برای ثبت یا اصلاح، سطح «ثبت» یا «ویرایش» این بخش را در مدیریت نقش‌ها فعال کنید.</p></div><span className="draft-chip">● فقط مشاهده</span></div>
       <div className="notice"><div className="pulse" /><span>فرم ثبت برای این نقش بسته است و هیچ درخواست ثبتی از این صفحه ارسال نمی‌شود.</span></div>
-      <article className="panel table-panel"><div className="panel-head"><div><h3>آخرین ثبت‌های ماژول</h3><p>تاریخچهٔ قابل مشاهده برای این نقش</p></div><span className="badge blue">{historyLoading ? "در حال دریافت…" : historyError ? "دریافت ناموفق" : `${formatNumber(records.length)} ردیف`}</span></div><div className="table-wrap module-readonly-table"><table className="mobile-card-table"><thead><tr><th>تاریخ</th><th>محصول / ماژول</th><th>اپراتور</th><th>تعداد کل</th><th>سالم</th><th>شیفت</th><th>مرجوعی / ضایعات قطعات</th></tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td data-label="تاریخ">{displayDigits(record.workDate)}</td><td data-label="محصول / ماژول">{record.productName} · {record.moduleName}<OperationDetails value={record.operationDetails} /></td><td data-label="اپراتور">{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {helper.startTime} تا {helper.endTime} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td><td data-label="تعداد کل">{formatNumber(record.totalCount)}</td><td data-label="سالم">{formatNumber(record.healthyCount)}</td><td data-label="شیفت">{record.shift}</td><td data-label="مرجوعی / ضایعات قطعات"><details><summary>مشاهده جزئیات</summary>{parseReturnDetails(record.previousModuleReturnDetails).map((row, i) => <p key={`return-${i}`}>مرجوعی: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}{(record.wasteRows || []).map((row, i) => <p key={`waste-${i}`}>ضایعات: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}</details></td></tr>) : <tr><td colSpan={7} className="empty-cell">{historyLoading ? "در حال دریافت سوابق…" : historyError ? "دریافت سوابق ناموفق بود؛ از دکمه تلاش دوباره استفاده کنید." : "هنوز رکوردی برای نمایش وجود ندارد."}</td></tr>}</tbody></table></div></article>
+      <article className="panel table-panel"><div className="panel-head"><div><h3>آخرین ثبت‌های ماژول</h3><p>تاریخچهٔ قابل مشاهده برای این نقش</p></div><span className="badge blue">{historyLoading ? "در حال دریافت…" : historyError ? "دریافت ناموفق" : `${formatNumber(records.length)} ردیف`}</span></div><div className="table-wrap module-readonly-table"><SortableTable className="mobile-card-table"><thead><tr><th>تاریخ</th><th>محصول / ماژول</th><th>اپراتور</th><th>تعداد کل</th><th>سالم</th><th>شیفت</th><th>مرجوعی / ضایعات قطعات</th></tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td data-label="تاریخ">{displayDigits(record.workDate)}</td><td data-label="محصول / ماژول">{record.productName} · {record.moduleName}<OperationDetails value={record.operationDetails} /></td><td data-label="اپراتور">{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {helper.startTime} تا {helper.endTime} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td><td data-label="تعداد کل">{formatNumber(record.totalCount)}</td><td data-label="سالم">{formatNumber(record.healthyCount)}</td><td data-label="شیفت">{record.shift}</td><td data-label="مرجوعی / ضایعات قطعات"><details><summary>مشاهده جزئیات</summary>{parseReturnDetails(record.previousModuleReturnDetails).map((row, i) => <p key={`return-${i}`}>مرجوعی: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}{(record.wasteRows || []).map((row, i) => <p key={`waste-${i}`}>ضایعات: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}</details></td></tr>) : <tr><td colSpan={7} className="empty-cell">{historyLoading ? "در حال دریافت سوابق…" : historyError ? "دریافت سوابق ناموفق بود؛ از دکمه تلاش دوباره استفاده کنید." : "هنوز رکوردی برای نمایش وجود ندارد."}</td></tr>}</tbody></SortableTable></div></article>
       {dialogNode}
     </section>
   );
@@ -4760,7 +4762,7 @@ export function ModuleForm({
             <p className="form-hint">این بررسی موجودی را رزرو نمی‌کند؛ هنگام ثبت دوباره کنترل می‌شود.</p>
             {inventoryPreview?.key === previewKey && <>
               {inventoryPreview.issues.map((issue, index) => <p role="alert" className="form-error" key={index}>{issue}</p>)}
-              <div className="table-wrap"><table><thead><tr><th>قلم</th><th>نیاز</th><th>قابل مصرف در مونتاژ</th><th>کسری</th></tr></thead><tbody>{inventoryPreview.inputs.map((row, index) => <tr key={index}><td>{row.name}</td><td>{row.reusable ? "صفر؛ فقط ضایعات" : formatNumber(row.requiredQty)}</td><td>{row.reusable ? "ابزار گردشی" : <>{formatNumber(row.availableQty)}<small className="table-subline">کلین‌روم: {formatNumber(row.cleanroomQty||0)} · نیازمند تحویل</small></>}</td><td>{formatNumber(row.shortage)}</td></tr>)}</tbody></table></div>
+              <div className="table-wrap"><SortableTable><thead><tr><th>قلم</th><th>نیاز</th><th>قابل مصرف در مونتاژ</th><th>کسری</th></tr></thead><tbody>{inventoryPreview.inputs.map((row, index) => <tr key={index}><td>{row.name}</td><td>{row.reusable ? "صفر؛ فقط ضایعات" : formatNumber(row.requiredQty)}</td><td>{row.reusable ? "ابزار گردشی" : <>{formatNumber(row.availableQty)}<small className="table-subline">کلین‌روم: {formatNumber(row.cleanroomQty||0)} · نیازمند تحویل</small></>}</td><td>{formatNumber(row.shortage)}</td></tr>)}</tbody></SortableTable></div>
               <p>خروجی: {inventoryPreview.output || "تعیین نشده"} · {formatNumber(inventoryPreview.outputQty)} عدد · {inventoryPreview.destination}</p>
             </>}
           </section>}
@@ -4860,7 +4862,7 @@ export function ModuleForm({
           <span className="badge blue">{historyLoading ? "در حال دریافت…" : historyError ? "دریافت ناموفق" : `${formatNumber(records.length)} ثبت`}</span>
         </div>
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 <th>تاریخ</th>
@@ -4910,7 +4912,7 @@ export function ModuleForm({
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
         </div>
       </article>
       <OperationFeedback
@@ -5891,7 +5893,7 @@ function ProductionOrdersView({
           </span>
         </div>
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 <th>کد ابلاغ</th>
@@ -5979,7 +5981,7 @@ function ProductionOrdersView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
         </div>
       </article>
       {dialogNode}
@@ -6528,9 +6530,9 @@ export function CleanroomRequestsView({
         <h2>درخواست قطعات از انبار کلین‌روم</h2>
         <p>{<bdi dir="ltr">{printRequest.requestNo}</bdi>} · {printRequest.productName} · {<bdi dir="ltr">{printRequest.orderCode}</bdi>}</p>
         <p>تاریخ نیاز: {displayDigits(printRequest.neededDate)} · درخواست‌کننده: {printRequest.requestedByName}</p>
-        <table><thead><tr><th>قطعه</th><th>درخواستی</th><th>تحویل‌شده</th><th>واحد</th></tr></thead><tbody>
+        <SortableTable><thead><tr><th>قطعه</th><th>درخواستی</th><th>تحویل‌شده</th><th>واحد</th></tr></thead><tbody>
           {printRequest.lines.map(line => <tr key={line.id}><td>{line.itemName}</td><td>{line.requestedQty > 0 ? formatNumber(line.requestedQty) : "تعیین تعداد هنگام تحویل"}</td><td>{formatNumber(line.deliveredQty)}</td><td>{line.unit}</td></tr>)}
-        </tbody></table>
+        </tbody></SortableTable>
         <p>تکمیل‌کننده تحویل: {printRequest.completedByName || "هنوز تکمیل نشده"} · {printRequest.completedAt}</p>
         <p>{printRequest.notes}</p>
       </section>}
@@ -6568,7 +6570,7 @@ export function CleanroomRequestsView({
             {['closed','cancelled'].includes(request.productionOrderStatus||'')&&['requested','partially_delivered'].includes(request.status)&&<p className="notice" role="status">دستور مرتبط {request.orderCode} بسته یا لغو شده، اما این درخواست باز است. واقعیت تحویل باید بررسی شود؛ بدون تحویل واقعی آن را تحویل‌شده نکنید. مدیر مجاز می‌تواند فقط مانده را با ثبت علت لغو کند.</p>}
             <form ref={node=>{deliveryForms.current[request.id]=node;}} onSubmit={event=>{event.preventDefault();void deliver(request);}} aria-label={`تحویل ${request.requestNo}`}>
             <div className="responsive-table" data-review-target="delivery-start">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>گروه</th>
@@ -6677,7 +6679,7 @@ export function CleanroomRequestsView({
                     );
                   })}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
             {canDeliver && ["requested", "partially_delivered"].includes(request.status) && (
               <>
@@ -6716,7 +6718,7 @@ export function CleanroomRequestsView({
           <input type="search" value={historySearch} onChange={event=>setHistorySearch(event.target.value)} placeholder="شماره درخواست، تاریخ، عملیات یا کاربر" />
         </label>
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 <th>زمان</th>
@@ -6757,7 +6759,7 @@ export function CleanroomRequestsView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
         </div>
         <div className="warehouse-stock-pagination" role="status"><span>{formatNumber(Math.min(visibleHistoryCount,filteredHistory.length))} از {formatNumber(filteredHistory.length)} رویداد</span>
           {visibleHistoryCount<filteredHistory.length && <button type="button" className="secondary" onClick={()=>setVisibleHistoryCount(count=>count+requestPageSize)}>نمایش {formatNumber(requestPageSize)} رویداد بعدی</button>}
@@ -7055,7 +7057,7 @@ function PackagingView({
           </div>
           {selectedSource && (
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>گروه</th>
@@ -7138,7 +7140,7 @@ function PackagingView({
                     </tr>
                   )}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           )}
           <label className="full-field note-field">
@@ -7248,7 +7250,7 @@ function PackagingView({
           <span className="badge blue">{formatNumber(batches.length)} بچ</span>
         </div>
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 <th>بچ</th>
@@ -7311,7 +7313,7 @@ function PackagingView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
         </div>
       </article>
     </section>
@@ -7884,7 +7886,7 @@ function LegacyBomView({
             />
           </div>
           <div className="responsive-table">
-            <table>
+            <SortableTable>
               <thead>
                 <tr>
                   <th>گروه</th>
@@ -7935,7 +7937,7 @@ function LegacyBomView({
                   </tr>
                 )}
               </tbody>
-            </table>
+            </SortableTable>
           </div>
           <div className="bom-foot">
             <span>{rows.length.toLocaleString("fa-IR")} قلم در نسخه فعال</span>
@@ -8620,7 +8622,7 @@ function BomView({
             </div>
           </div>
           <div className="responsive-table">
-            <table className="mobile-card-table bom-lines-table">
+            <SortableTable className="mobile-card-table bom-lines-table">
               <thead>
                 <tr>
                   <th>گروه</th>
@@ -8758,7 +8760,7 @@ function BomView({
                   </tr>
                 )}
               </tbody>
-            </table>
+            </SortableTable>
           </div>
           {isManager && activeRevision && (
             <form
@@ -9197,7 +9199,7 @@ function InjectionMaterialRequestsPanel({
       )}
       {error && <div className="form-error">{readableError(error)}</div>}
       <div className="responsive-table">
-        <table>
+        <SortableTable>
           <thead>
             <tr>
               <th>ردیف</th><th>شماره / تاریخ</th>
@@ -9293,7 +9295,7 @@ function InjectionMaterialRequestsPanel({
               </tr>
             )}
           </tbody>
-        </table>
+        </SortableTable>
       </div>
       {dialogNode}
     </article>
@@ -10569,7 +10571,7 @@ export function FormsView({
           <input type="search" value={historyQuery} onChange={event => setHistoryQuery(event.target.value)} placeholder="تاریخ، محصول، دستور یا ثبت‌کننده" />
         </label>
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 <th>ردیف</th><th>محصول / قالب</th>
@@ -10627,7 +10629,7 @@ export function FormsView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
         </div>
         {filteredHistoryRecords.length > 0 && <div className="warehouse-stock-pagination">
           <span role="status">نمایش {formatNumber(Math.min(historyVisibleCount, filteredHistoryRecords.length))} از {formatNumber(filteredHistoryRecords.length)} ثبت مجاز</span>
@@ -12252,7 +12254,7 @@ export function WarehouseView({
               </button>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>کد</th>
@@ -12328,7 +12330,7 @@ export function WarehouseView({
                     );
                   })}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>}
           {activeSection === "define" && (editingWarehouse ? permissions.canManage : permissions.canCreate) && <form
@@ -12504,7 +12506,7 @@ export function WarehouseView({
                     </small>
                   )}
                   <div className="responsive-table">
-                    <table>
+                    <SortableTable>
                       <thead>
                         <tr>
                           <th>کد کالا</th>
@@ -12529,7 +12531,7 @@ export function WarehouseView({
                           </tr>
                         ))}
                       </tbody>
-                    </table>
+                    </SortableTable>
                   </div>
                 </div>
                 <div className="form-actions">
@@ -12640,7 +12642,7 @@ export function WarehouseView({
             </div>
           </form>
           <div className="responsive-table">
-            <table>
+            <SortableTable>
               <thead>
                 <tr>
                   <th>کاربر / نقش</th>
@@ -12718,7 +12720,7 @@ export function WarehouseView({
                     </tr>
                   )}
               </tbody>
-            </table>
+            </SortableTable>
           </div>
         </article>
       )}
@@ -12778,7 +12780,7 @@ export function WarehouseView({
           </label>
 
           <div className="responsive-table">
-            <table>
+            <SortableTable>
               <thead>
                 <tr>
                   <th>کد / کالا</th>
@@ -12858,7 +12860,7 @@ export function WarehouseView({
                   </tr>
                 )}
               </tbody>
-            </table>
+            </SortableTable>
           </div>
           {filteredCatalogItems.length > 0 && <div className="warehouse-stock-pagination">
             <span role="status">نمایش {formatNumber(displayedCatalogItems.length)} از {formatNumber(filteredCatalogItems.length)} کالا؛ جست‌وجو روی همهٔ شناسنامه‌ها انجام می‌شود.</span>
@@ -13125,7 +13127,7 @@ export function WarehouseView({
             </span>
           </div>
           <div className="responsive-table">
-            <table>
+            <SortableTable>
               <thead>
                 <tr>
                   <th>انبار</th>
@@ -13159,7 +13161,7 @@ export function WarehouseView({
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </SortableTable>
           </div>
         </article>
       )}
@@ -13224,7 +13226,7 @@ export function WarehouseView({
           </span>
         </div>
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 <th>تاریخ</th>
@@ -13260,7 +13262,7 @@ export function WarehouseView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
         </div>
       </article>}
       {activeSection === "stock" && <article className="panel table-panel warehouse-stock-table">
@@ -13283,7 +13285,7 @@ export function WarehouseView({
           </label>
         </div>
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 {stockHeader("انبار", "warehouse")}
@@ -13397,7 +13399,7 @@ export function WarehouseView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
         </div>
         {sortedStockItems.length > 0 && <div className="warehouse-stock-pagination">
           <span role="status">نمایش {formatNumber(displayedStockItems.length)} از {formatNumber(sortedStockItems.length)} قلم مطابق فیلتر؛ جست‌وجو در همهٔ اقلام انجام می‌شود.</span>
@@ -13467,7 +13469,7 @@ export function WarehouseView({
             </article>
           </div>
           <div className="responsive-table">
-            <table>
+            <SortableTable>
               <thead>
                 <tr>
                   <th>تاریخ / سند</th>
@@ -13520,7 +13522,7 @@ export function WarehouseView({
                   </tr>
                 )}
               </tbody>
-            </table>
+            </SortableTable>
           </div>
         </article>
       )}
@@ -13543,7 +13545,7 @@ export function WarehouseView({
         {historyError && <p className="form-error" role="alert">{readableError(historyError)} <button type="button" className="secondary" onClick={() => setHistoryRetry(value => value + 1)}>تلاش دوباره</button></p>}
         {historyLoading && <p role="status">در حال دریافت گردش‌های انبار…</p>}
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 {movementHeader("نوع", "type")}
@@ -13590,7 +13592,7 @@ export function WarehouseView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
         </div>
         {!historyLoading && !historyError && historyTotal > 0 && <div className="warehouse-stock-pagination">
           <span role="status">نمایش {formatNumber(historyPage * warehousePageSize + 1)} تا {formatNumber(Math.min((historyPage + 1) * warehousePageSize, historyTotal))} از {formatNumber(historyTotal)} گردش مجاز</span>
@@ -14728,7 +14730,7 @@ export function QcInspectionsView({
           {qcSelectionReady && eligibleTemplates.length === 0 && !loading && !catalogLoading && <details className="qc-readiness"><summary>وضعیت تعریف و تأیید قالب‌ها</summary><p>قالب اولیه، غیرفعال یا فاقد نگاشت دقیق محصول و مرحله، برای ثبت عملیاتی قابل استفاده نیست.</p>{templates.filter(row => row.stage === (mode === "incoming" ? "incoming" : mode === "release" ? releaseStage : independentStage)).map(row => <p key={row.id}><b>{row.name}</b> — {!row.isActive ? "غیرفعال" : !isOperationalQcTemplate(row) ? "نیازمند تأیید رسمی و آمادگی ERP" : !eligibleTemplates.some(item => item.id === row.id) ? "نگاشت محصول یا مرحله تطابق ندارد" : "آماده"}</p>)}</details>}
           {selectedTemplate && (
             <div className="responsive-table qc-checklist">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>گروه</th>
@@ -14827,7 +14829,7 @@ export function QcInspectionsView({
                     );
                   })}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           )}
           <div className="form-actions">
@@ -15029,7 +15031,7 @@ export function QcInspectionsView({
                   </button>
                 </div>
                 <div className="responsive-table">
-                  <table>
+                  <SortableTable>
                     <thead>
                       <tr>
                         <th>مشخصه</th>
@@ -15077,7 +15079,7 @@ export function QcInspectionsView({
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </SortableTable>
                 </div>
               </LazyDetails>
             ))}
@@ -16074,7 +16076,7 @@ export function TransfersView({
           </span>
         </div>
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 <th>بچ</th>
@@ -16163,7 +16165,7 @@ export function TransfersView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
         </div>
         <div className="warehouse-stock-pagination" role="status"><span>{formatNumber(Math.min(releaseVisibleCount,filteredReleases.length))} از {formatNumber(filteredReleases.length)} بچ</span>
           {releaseVisibleCount<filteredReleases.length&&<button type="button" className="secondary" onClick={()=>setReleaseVisibleCount(count=>count+transferPageSize)}>نمایش {formatNumber(transferPageSize)} بچ بعدی</button>}
@@ -16190,7 +16192,7 @@ export function TransfersView({
           </span>
         </div>
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 <th>حواله</th>
@@ -16328,7 +16330,7 @@ export function TransfersView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
         </div>
         <div className="warehouse-stock-pagination" role="status">
           <span>{formatNumber(Math.min(transferVisibleCount,filteredTransfers.length))} از {formatNumber(filteredTransfers.length)} حواله</span>
@@ -16906,7 +16908,7 @@ export function PurchaseView({
           <CollectionTable label="سوابق خرید">
             <thead>
               <tr>
-                <th>شماره</th>
+                <th>شماره</th><th>تاریخ ثبت</th>
                 <th>اقلام</th>
                 <th>درخواست‌کننده</th>
                 <th>وضعیت فعلی</th>
@@ -16919,10 +16921,8 @@ export function PurchaseView({
                   <tr key={request.id}>
                     <td>
                       <b>{<bdi dir="ltr">{request.requestNo}</bdi>}</b>
-                      <small className="table-subline">
-                        {displayDigits(normalizeJalaliDate(request.createdAt))}
-                      </small>
                     </td>
+                    <td data-sort-value={request.createdAt}>{displayDigits(normalizeJalaliDate(request.createdAt))}</td>
                     <td>{request.subject}</td>
                     <td data-sort-value={request.requestedByName}>{request.requestedByName}</td>
                     <td>
@@ -16943,7 +16943,7 @@ export function PurchaseView({
                 ))
               ) : (
                 <tr>
-                  <td colSpan={5} className="empty-cell">
+                  <td colSpan={6} className="empty-cell">
                     {archivedRequests.length ? "درخواستی با این فیلتر پیدا نشد." : "هنوز موردی به این آرشیو منتقل نشده است."}
                   </td>
                 </tr>
@@ -17280,7 +17280,7 @@ export function PurchaseView({
             </section>
           )}
           <div className="responsive-table purchase-screen-table">
-            <table>
+            <SortableTable>
               <thead>
                 <tr>
                   <th>کالا</th>
@@ -17311,10 +17311,10 @@ export function PurchaseView({
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </SortableTable>
           </div>
           <div className="purchase-print-table" aria-hidden="true">
-            <table aria-label="اقلام درخواست خرید برای چاپ">
+            <SortableTable aria-label="اقلام درخواست خرید برای چاپ">
               <colgroup>
                 <col className="purchase-print-item-column" />
                 <col className="purchase-print-quantity-column" />
@@ -17357,7 +17357,7 @@ export function PurchaseView({
                   );
                 })}
               </tbody>
-            </table>
+            </SortableTable>
           </div>
           <div className="purchase-history-list">
             <h4>تاریخچه کامل درخواست</h4>
@@ -17402,6 +17402,7 @@ export function PurchaseView({
             <thead>
               <tr>
                 <th>شماره</th>
+                <th>تاریخ ثبت</th>
                 <th>اقلام</th>
                 <th>درخواست‌کننده</th>
                 <th>وضعیت</th>
@@ -17413,10 +17414,8 @@ export function PurchaseView({
                 <tr key={request.id}>
                   <td data-sort-value={request.requestNo}>
                     {<bdi dir="ltr">{request.requestNo}</bdi>}
-                    <small className="table-subline">
-                      {displayDigits(normalizeJalaliDate(request.createdAt))}
-                    </small>
                   </td>
+                  <td data-sort-value={request.createdAt}>{displayDigits(normalizeJalaliDate(request.createdAt))}</td>
                   <td>
                     <button
                       type="button"
@@ -17466,7 +17465,7 @@ export function PurchaseView({
                   </td>
                 </tr>
               ))}
-              {!visibleRequests.length && <tr><td colSpan={5} className="empty-cell">{requests.length ? "درخواستی با این فیلتر پیدا نشد." : "درخواست فعالی وجود ندارد."}</td></tr>}
+              {!visibleRequests.length && <tr><td colSpan={6} className="empty-cell">{requests.length ? "درخواستی با این فیلتر پیدا نشد." : "درخواست فعالی وجود ندارد."}</td></tr>}
             </tbody>
           </CollectionTable>
         </div>
@@ -17852,7 +17851,7 @@ export function UserAdminView({
               </div>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>نام</th>
@@ -17891,7 +17890,7 @@ export function UserAdminView({
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
         </>
@@ -18817,7 +18816,7 @@ export function InjectionWeeklyView({
               </span>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>ردیف</th><th>تاریخ</th>
@@ -18910,7 +18909,7 @@ export function InjectionWeeklyView({
                     </tr>
                   )}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
         </>
@@ -18947,7 +18946,7 @@ export function InjectionWeeklyView({
             </span>
           </div>
           <div className="responsive-table">
-            <table>
+            <SortableTable>
               <thead>
                 <tr>
                   <th>تاریخ / دستگاه</th>
@@ -19046,7 +19045,7 @@ export function InjectionWeeklyView({
                   </tr>
                 )}
               </tbody>
-            </table>
+            </SortableTable>
           </div>
           <div className="warehouse-stock-pagination" role="status">
             <span>{formatNumber(Math.min(visibleCount, visibleNotices.length))} از {formatNumber(visibleNotices.length)} ردیف</span>
@@ -19289,7 +19288,7 @@ export function PpcView({
             </div>
           </div>
           <div className="responsive-table">
-            <table>
+            <SortableTable>
               <thead>
                 <tr>
                   <th>محصول</th>
@@ -19335,7 +19334,7 @@ export function PpcView({
                   </tr>
                 )}
               </tbody>
-            </table>
+            </SortableTable>
           </div>
         </article>
       )}
@@ -19501,7 +19500,7 @@ export function PpcView({
             </div>
           </div>
           <div className="responsive-table">
-            <table>
+            <SortableTable>
               <thead>
                 <tr>
                   <th>محصول</th>
@@ -19541,7 +19540,7 @@ export function PpcView({
                   </tr>
                 )}
               </tbody>
-            </table>
+            </SortableTable>
           </div>
         </article>
       )}
@@ -20095,7 +20094,7 @@ function ProductionDossierView({
               </span>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>تاریخ</th>
@@ -20124,7 +20123,7 @@ function ProductionDossierView({
                     </tr>
                   )}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
         </div>
@@ -20283,7 +20282,7 @@ function ProductionPerformanceReviewView({
         </div>
         {error && <div className="form-error">{readableError(error)}</div>}
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 <th>تاریخ</th>
@@ -20384,7 +20383,7 @@ function ProductionPerformanceReviewView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
         </div>
       </article>
       <article className="panel table-panel">
@@ -20399,7 +20398,7 @@ function ProductionPerformanceReviewView({
           <span className="badge amber">نیازمند تصمیم مدیریت</span>
         </div>
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 <th>پرسنل</th>
@@ -20442,7 +20441,7 @@ function ProductionPerformanceReviewView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
         </div>
       </article>
     </section>
@@ -20689,7 +20688,7 @@ export function LotTraceabilityView() {
               </span>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>گروه</th>
@@ -20724,7 +20723,7 @@ export function LotTraceabilityView() {
                     </tr>
                   )}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
         </>
@@ -21259,7 +21258,7 @@ export function InventoryCountsView({
               </span>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>کالا / کد</th>
@@ -21358,7 +21357,7 @@ export function InventoryCountsView({
                     );
                   })}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
             {editable && (
               <div className="inventory-count-actions no-print">
@@ -21416,7 +21415,7 @@ export function InventoryCountsView({
               </div>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>زمان</th>
@@ -21437,7 +21436,7 @@ export function InventoryCountsView({
                       </tr>
                     ))}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
         </>
@@ -21725,7 +21724,7 @@ function ConsumptionVarianceView() {
               </span>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>مرحله / گروه</th>
@@ -21809,7 +21808,7 @@ function ConsumptionVarianceView() {
                     </tr>
                   )}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
           {(report.summary.unconfigured > 0 || report.summary.noBasis > 0) && (
@@ -22177,7 +22176,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
               </span>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>ردیف</th>
@@ -22227,7 +22226,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
           <article className="panel table-panel warehouse-history">
@@ -22241,7 +22240,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
               </div>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>محصول</th>
@@ -22274,7 +22273,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
                     </tr>
                   )}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
           {canClose && currentClosing?.status === "closed" ? (
@@ -22360,7 +22359,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
             </div>
           </div>
           <div className="responsive-table">
-            <table>
+            <SortableTable>
               <thead>
                 <tr>
                   <th>زمان</th>
@@ -22383,7 +22382,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
                     </tr>
                   ))}
               </tbody>
-            </table>
+            </SortableTable>
           </div>
         </article>
       )}
@@ -22693,7 +22692,7 @@ function ReportsView({
           </div>
         </div>
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 <th>برنامه / محصول</th>
@@ -22764,7 +22763,7 @@ function ReportsView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
         </div>
       </article>
       <div className="report-grid">
@@ -22862,7 +22861,7 @@ function ReportsView({
           </div>
         </div>
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 <th>ماژول</th>
@@ -22903,7 +22902,7 @@ function ReportsView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
         </div>
       </article>
       <article className="panel table-panel warehouse-history">
@@ -22920,7 +22919,7 @@ function ReportsView({
           </span>
         </div>
         <div className="responsive-table">
-          <table>
+          <SortableTable>
             <thead>
               <tr>
                 <th>زمان</th>
@@ -22953,7 +22952,7 @@ function ReportsView({
                 </tr>
               )}
             </tbody>
-          </table>
+          </SortableTable>
         </div>
       </article>
       {dialogNode}
@@ -23433,7 +23432,7 @@ function ManagementReportsView({
               </div>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>برنامه / محصول</th>
@@ -23472,7 +23471,7 @@ function ManagementReportsView({
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
         </>
@@ -23487,9 +23486,9 @@ function ManagementReportsView({
           </div>
           <article className="panel table-panel">
             <div className="panel-head"><div><h3>نفر-ساعت به تفکیک محصول و فعالیت</h3><p>نفر یکتا تعداد افراد متفاوت در بازه است؛ نام هیچ فردی در این گزارش نمایش داده نمی‌شود. زمان اپراتور اصلی و نفرات کمکی با هم جمع می‌شود؛ تعداد تولید تکرار نمی‌شود. تزریق فقط نفر-ساعت دارد و خروجی و ضایعات آن از فرم تخصصی تزریق خوانده می‌شود.</p></div></div>
-            <div className="responsive-table"><table><thead><tr><th>محصول / فعالیت</th><th>دسته</th><th>نفر یکتا</th><th>نفر-ساعت</th><th>تعداد ثبت</th></tr></thead><tbody>
+            <div className="responsive-table"><SortableTable><thead><tr><th>محصول / فعالیت</th><th>دسته</th><th>نفر یکتا</th><th>نفر-ساعت</th><th>تعداد ثبت</th></tr></thead><tbody>
               {laborRows.length ? laborRows.map((row) => <tr key={`${row.kind}-${row.name}`}><td><b>{row.name}</b></td><td>{row.kind}</td><td>{formatNumber(row.uniquePeople)}</td><td>{row.hours.toLocaleString("fa-IR")}</td><td>{formatNumber(row.records)}</td></tr>) : <tr><td colSpan={5} className="empty-cell">در بازه انتخابی هنوز ثبت ماژول یا فعالیتی وجود ندارد.</td></tr>}
-            </tbody></table></div>
+            </tbody></SortableTable></div>
           </article>
         </>
       )}
@@ -23523,7 +23522,7 @@ function ManagementReportsView({
               </div>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>تاریخ</th>
@@ -23558,7 +23557,7 @@ function ManagementReportsView({
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
           <article className="panel table-panel">
@@ -23569,7 +23568,7 @@ function ManagementReportsView({
               </div>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>درخواست / تاریخ</th>
@@ -23614,7 +23613,7 @@ function ManagementReportsView({
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
         </>
@@ -23649,7 +23648,7 @@ function ManagementReportsView({
               </div>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>شماره / تاریخ</th>
@@ -23698,7 +23697,7 @@ function ManagementReportsView({
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
         </>
@@ -23729,7 +23728,7 @@ function ManagementReportsView({
               </div>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>انبار</th>
@@ -23763,7 +23762,7 @@ function ManagementReportsView({
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
         </>
@@ -23802,7 +23801,7 @@ function ManagementReportsView({
               </div>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>تاریخ</th>
@@ -23858,7 +23857,7 @@ function ManagementReportsView({
                     ),
                   )}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
         </>
@@ -23881,7 +23880,7 @@ function ManagementReportsView({
             </span>
           </div>
           <div className="responsive-table">
-            <table>
+            <SortableTable>
               <thead>
                 <tr>
                   <th>تاریخ و ساعت</th>
@@ -23908,7 +23907,7 @@ function ManagementReportsView({
                     </tr>
                   ))}
               </tbody>
-            </table>
+            </SortableTable>
           </div>
         </article>
       )}
@@ -24211,12 +24210,12 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
     {tab==="tehran"&&<>
       <article className="panel"><div className="panel-head"><div><h3>پرداخت از تهران</h3><p>دفتر مستقل پرداخت‌های تهران، بدون دریافت و بدون تغییر ماندهٔ تنخواه‌ها.</p></div></div>{(editingTransaction?permissions.canManage:permissions.canRecord)?transactionForm(editingTransaction||undefined,true):<p>ثبت یا ویرایش برای این حساب فعال نیست؛ فهرست قابل مشاهده است.</p>}</article>
       <div className="report-kpis"><article className="panel"><span>جمع کل پرداخت‌های تهران</span><strong>{formatNumber(tehranPayments.reduce((sum,row)=>sum+row.credit,0))}</strong><small>ریال</small></article><article className="panel"><span>جمع پرداخت در نتایج جست‌وجو</span><strong>{formatNumber(visibleTehran.reduce((sum,row)=>sum+row.credit,0))}</strong><small>{formatNumber(visibleTehran.length)} ردیف</small></article></div>
-      <article className="panel table-panel"><h3>دفتر پرداخت‌های تهران</h3><label className="table-search">جست‌وجوی پرداخت تهران<input type="search" value={tehranQuery} onChange={event=>setTehranQuery(event.target.value)} placeholder="طرف حساب، تاریخ، شرح یا مبلغ"/></label><div className="responsive-table"><table className="mobile-card-table finance-document-table"><thead><tr><th>ردیف</th><th>طرف حساب</th><th>تاریخ</th><th>شرح ردیف</th><th>پرداخت (ریال)</th><th>فاکتور رسمی</th><th>عملیات</th></tr></thead><tbody>{visibleTehran.slice(0,documentLimit).map((row,index)=><tr key={row.id}><td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="طرف حساب">{row.counterparty}</td><td data-label="تاریخ">{displayDigits(row.transactionDate)}</td><td data-label="شرح ردیف">{row.description}<small className="table-subline">{row.createdByName}</small></td><td data-label="پرداخت (ریال)">{formatNumber(row.credit)}</td><td data-label="فاکتور رسمی">{row.isOfficialInvoice?"بله":"خیر"}</td><td data-label="عملیات">{permissions.canManage?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش پرداخت تهران ${row.description}`} onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>setEditingTransaction(row))}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving||deleting} onClick={()=>void deleteRecord(row,false)}>حذف</button></div>:"فقط مشاهده"}</td></tr>)}{!visibleTehran.length&&<tr><td colSpan={7} className="empty-cell">پرداختی مطابق این جست‌وجو ثبت نشده است.</td></tr>}</tbody></table></div>{visibleTehran.length>documentLimit&&<button type="button" className="secondary" onClick={()=>setDocumentLimit(n=>n+50)}>نمایش ۵۰ ردیف بیشتر</button>}</article>
+      <article className="panel table-panel"><h3>دفتر پرداخت‌های تهران</h3><label className="table-search">جست‌وجوی پرداخت تهران<input type="search" value={tehranQuery} onChange={event=>setTehranQuery(event.target.value)} placeholder="طرف حساب، تاریخ، شرح یا مبلغ"/></label><div className="responsive-table"><SortableTable className="mobile-card-table finance-document-table"><thead><tr><th>ردیف</th><th>طرف حساب</th><th>تاریخ</th><th>شرح ردیف</th><th>پرداخت (ریال)</th><th>فاکتور رسمی</th><th>عملیات</th></tr></thead><tbody>{visibleTehran.slice(0,documentLimit).map((row,index)=><tr key={row.id}><td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="طرف حساب">{row.counterparty}</td><td data-label="تاریخ">{displayDigits(row.transactionDate)}</td><td data-label="شرح ردیف">{row.description}<small className="table-subline">{row.createdByName}</small></td><td data-label="پرداخت (ریال)">{formatNumber(row.credit)}</td><td data-label="فاکتور رسمی">{row.isOfficialInvoice?"بله":"خیر"}</td><td data-label="عملیات">{permissions.canManage?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش پرداخت تهران ${row.description}`} onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>setEditingTransaction(row))}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving||deleting} onClick={()=>void deleteRecord(row,false)}>حذف</button></div>:"فقط مشاهده"}</td></tr>)}{!visibleTehran.length&&<tr><td colSpan={7} className="empty-cell">پرداختی مطابق این جست‌وجو ثبت نشده است.</td></tr>}</tbody></SortableTable></div>{visibleTehran.length>documentLimit&&<button type="button" className="secondary" onClick={()=>setDocumentLimit(n=>n+50)}>نمایش ۵۰ ردیف بیشتر</button>}</article>
     </>}
     {tab==="official-invoices"&&<>
       <article className="panel"><h3>فاکتور رسمی</h3><p>تراکنش‌های علامت‌خورده در ثبت دریافت / پرداخت و پرداخت از تهران. این فهرست ثبت مالی جدید ایجاد نمی‌کند.</p><div className="fields three"><JalaliDatePicker label="از تاریخ فاکتور" value={invoiceFrom} onChange={setInvoiceFrom}/><JalaliDatePicker label="تا تاریخ فاکتور" value={invoiceTo} onChange={setInvoiceTo}/><label>جست‌وجوی فاکتور رسمی<input type="search" value={invoiceQuery} onChange={event=>setInvoiceQuery(event.target.value)} placeholder="طرف حساب، حساب، شرح یا شماره سند"/></label></div><div className="form-actions"><button type="button" className="secondary" disabled={loading||!!invoiceSelection.error||!invoiceSelection.rows.length} onClick={()=>void exportOfficialInvoices()}>دریافت اکسل فاکتور رسمی</button><button type="button" className="secondary" onClick={()=>{setInvoiceFrom("");setInvoiceTo("");setInvoiceQuery("");}}>نمایش همهٔ فاکتورها</button></div>{invoiceSelection.error&&<p className="form-error" role="alert">{invoiceSelection.error}</p>}</article>
       <div className="report-kpis"><article className="panel"><span>جمع پرداخت فاکتورهای رسمی</span><strong>{formatNumber(invoiceSelection.rows.reduce((sum,row)=>sum+row.credit,0))}</strong><small>ریال</small></article><article className="panel"><span>جمع دریافت فاکتورهای رسمی</span><strong>{formatNumber(invoiceSelection.rows.reduce((sum,row)=>sum+row.debit,0))}</strong><small>{formatNumber(invoiceSelection.rows.length)} ردیف</small></article></div>
-      <article className="panel table-panel"><div className="responsive-table"><table className="mobile-card-table finance-document-table"><thead><tr><th>ردیف</th><th>تاریخ</th><th>محل ثبت / حساب</th><th>طرف حساب</th><th>شرح ردیف</th><th>دریافت (ریال)</th><th>پرداخت (ریال)</th><th>شماره سند</th></tr></thead><tbody>{invoiceSelection.rows.slice(0,documentLimit).map((row,index)=><tr key={row.id}><td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="تاریخ">{displayDigits(row.transactionDate)}</td><td data-label="محل ثبت / حساب">{row.accountName}</td><td data-label="طرف حساب">{row.counterparty||"—"}</td><td data-label="شرح ردیف">{row.description}<small className="table-subline">{row.createdByName}</small></td><td data-label="دریافت (ریال)">{formatNumber(row.debit)}</td><td data-label="پرداخت (ریال)">{formatNumber(row.credit)}</td><td data-label="شماره سند">{row.referenceNo||"—"}</td></tr>)}{!invoiceSelection.rows.length&&<tr><td colSpan={8} className="empty-cell">فاکتور رسمی مطابق این فیلتر ثبت نشده است.</td></tr>}</tbody></table></div>{invoiceSelection.rows.length>documentLimit&&<button type="button" className="secondary" onClick={()=>setDocumentLimit(n=>n+50)}>نمایش ۵۰ فاکتور بیشتر</button>}</article>
+      <article className="panel table-panel"><div className="responsive-table"><SortableTable className="mobile-card-table finance-document-table"><thead><tr><th>ردیف</th><th>تاریخ</th><th>محل ثبت / حساب</th><th>طرف حساب</th><th>شرح ردیف</th><th>دریافت (ریال)</th><th>پرداخت (ریال)</th><th>شماره سند</th></tr></thead><tbody>{invoiceSelection.rows.slice(0,documentLimit).map((row,index)=><tr key={row.id}><td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="تاریخ">{displayDigits(row.transactionDate)}</td><td data-label="محل ثبت / حساب">{row.accountName}</td><td data-label="طرف حساب">{row.counterparty||"—"}</td><td data-label="شرح ردیف">{row.description}<small className="table-subline">{row.createdByName}</small></td><td data-label="دریافت (ریال)">{formatNumber(row.debit)}</td><td data-label="پرداخت (ریال)">{formatNumber(row.credit)}</td><td data-label="شماره سند">{row.referenceNo||"—"}</td></tr>)}{!invoiceSelection.rows.length&&<tr><td colSpan={8} className="empty-cell">فاکتور رسمی مطابق این فیلتر ثبت نشده است.</td></tr>}</tbody></SortableTable></div>{invoiceSelection.rows.length>documentLimit&&<button type="button" className="secondary" onClick={()=>setDocumentLimit(n=>n+50)}>نمایش ۵۰ فاکتور بیشتر</button>}</article>
     </>}
     {tab==="expenses"&&<>
       <form data-no-unsaved-guard="true" className="panel" onSubmit={loadExpenseReport}><fieldset disabled={reportLoading || loading}>
@@ -24234,12 +24233,12 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
       {expenseReport&&<>
         <article className="panel"><h3>گزارش از {expenseReport.from} تا {expenseReport.to}</h3><p>حساب‌ها: {expenseReport.accounts.map(a=>a.name).join('، ') || 'حسابی تعریف نشده است'} · دسته‌بندی: {expenseReport.categoryFilter||'همه'}</p><p>{formatNumber(expenseReport.transactionCount)} تراکنش در این بازه</p><button type="button" className="secondary" onClick={()=>void exportExpenseReport()}>دریافت اکسل گزارش</button></article>
         <div className="report-kpis"><article className="panel"><span>جمع کل هزینه‌ها / پرداخت‌ها</span><strong>{formatNumber(expenseReport.totalExpense)}</strong><small>ریال</small></article><article className="panel"><span>جمع کل دریافت‌ها</span><strong>{formatNumber(expenseReport.totalReceipt)}</strong><small>ریال</small></article></div>
-        <article className="panel table-panel"><div className="panel-head"><h3>دریافت و پرداخت به تفکیک دسته‌بندی</h3></div><div className="responsive-table"><table><thead><tr><th>ردیف</th><th>دسته‌بندی</th><th>پرداخت (ریال)</th><th>دریافت (ریال)</th><th>تعداد تراکنش</th></tr></thead><tbody>{expenseReport.categories.map((c,index)=><tr key={c.category}><td>{formatNumber(index+1)}</td><td>{c.category}</td><td>{formatNumber(c.expense)}</td><td>{formatNumber(c.receipt)}</td><td>{formatNumber(c.transactionCount)}</td></tr>)}{!expenseReport.categories.length&&<tr><td colSpan={5} className="empty-cell">در این بازه، حساب‌ها و دستهٔ انتخابی تراکنشی ثبت نشده است.</td></tr>}</tbody><tfoot><tr><th colSpan={2}>جمع</th><td>{formatNumber(expenseReport.totalExpense)}</td><td>{formatNumber(expenseReport.totalReceipt)}</td><td>{formatNumber(expenseReport.transactionCount)}</td></tr></tfoot></table></div></article>
+        <article className="panel table-panel"><div className="panel-head"><h3>دریافت و پرداخت به تفکیک دسته‌بندی</h3></div><div className="responsive-table"><SortableTable><thead><tr><th>ردیف</th><th>دسته‌بندی</th><th>پرداخت (ریال)</th><th>دریافت (ریال)</th><th>تعداد تراکنش</th></tr></thead><tbody>{expenseReport.categories.map((c,index)=><tr key={c.category}><td>{formatNumber(index+1)}</td><td>{c.category}</td><td>{formatNumber(c.expense)}</td><td>{formatNumber(c.receipt)}</td><td>{formatNumber(c.transactionCount)}</td></tr>)}{!expenseReport.categories.length&&<tr><td colSpan={5} className="empty-cell">در این بازه، حساب‌ها و دستهٔ انتخابی تراکنشی ثبت نشده است.</td></tr>}</tbody><tfoot><tr><th colSpan={2}>جمع</th><td>{formatNumber(expenseReport.totalExpense)}</td><td>{formatNumber(expenseReport.totalReceipt)}</td><td>{formatNumber(expenseReport.transactionCount)}</td></tr></tfoot></SortableTable></div></article>
       </>}
     </>}
     {tab==="categories"&&<>
       {permissions.canManage&&<form className="panel" key={`category-${editingCategory?.id||'new'}-${formKey}`} onSubmit={saveFinanceCategory}><fieldset disabled={saving || loading}><legend>{editingCategory?'ویرایش دسته‌بندی':'افزودن دسته‌بندی مالی'}</legend><label>نام دسته<input name="name" required maxLength={80} defaultValue={editingCategory?.name}/></label><p className="muted">تغییر نام، عنوان این دسته را در گردش‌های قبلی هم به‌روز می‌کند؛ مبلغ و تاریخ تراکنش تغییر نمی‌کند.</p><div className="form-actions"><button className="primary">ذخیره دسته</button>{editingCategory&&<button type="button" className="secondary" onClick={()=>setEditingCategory(null)}>انصراف از ویرایش دسته</button>}</div></fieldset></form>}
-      <article className="panel table-panel"><div className="panel-head"><h3>دسته‌بندی‌های مالی و تنخواه</h3><p>جمع‌ها از همهٔ تراکنش‌های ثبت‌شده، در تمام حساب‌ها و دوره‌ها محاسبه می‌شوند.</p></div><div className="responsive-table"><table><thead><tr><th>ردیف</th><th>نام دسته</th><th>تراکنش‌های مرتبط</th><th>جمع پرداخت (ریال)</th><th>جمع دریافت (ریال)</th><th>جمع مبالغ (ریال)</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>{categoryRows.map((c,index)=><tr key={c.id}><td>{formatNumber(index+1)}</td><td>{c.name}</td><td>{formatNumber(c.usageCount)}</td><td>{formatNumber(c.totalExpense)}</td><td>{formatNumber(c.totalReceipt)}</td><td>{formatNumber(Number(c.totalExpense)+Number(c.totalReceipt))}</td><td>{c.isActive?'فعال':'حذف‌شده از انتخاب‌ها'}</td><td>{permissions.canManage?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش دسته ${c.name}`} onClick={()=>setEditingCategory(c)}>ویرایش</button><button type="button" className="secondary" disabled={saving} aria-label={`${c.isActive?'حذف':'فعال‌سازی'} دسته ${c.name}`} onClick={()=>void toggleFinanceCategory(c)}>{c.isActive?'حذف':'فعال‌سازی مجدد'}</button></div>:'فقط مشاهده'}</td></tr>)}</tbody></table></div></article>
+      <article className="panel table-panel"><div className="panel-head"><h3>دسته‌بندی‌های مالی و تنخواه</h3><p>جمع‌ها از همهٔ تراکنش‌های ثبت‌شده، در تمام حساب‌ها و دوره‌ها محاسبه می‌شوند.</p></div><div className="responsive-table"><SortableTable><thead><tr><th>ردیف</th><th>نام دسته</th><th>تراکنش‌های مرتبط</th><th>جمع پرداخت (ریال)</th><th>جمع دریافت (ریال)</th><th>جمع مبالغ (ریال)</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>{categoryRows.map((c,index)=><tr key={c.id}><td>{formatNumber(index+1)}</td><td>{c.name}</td><td>{formatNumber(c.usageCount)}</td><td>{formatNumber(c.totalExpense)}</td><td>{formatNumber(c.totalReceipt)}</td><td>{formatNumber(Number(c.totalExpense)+Number(c.totalReceipt))}</td><td>{c.isActive?'فعال':'حذف‌شده از انتخاب‌ها'}</td><td>{permissions.canManage?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش دسته ${c.name}`} onClick={()=>setEditingCategory(c)}>ویرایش</button><button type="button" className="secondary" disabled={saving} aria-label={`${c.isActive?'حذف':'فعال‌سازی'} دسته ${c.name}`} onClick={()=>void toggleFinanceCategory(c)}>{c.isActive?'حذف':'فعال‌سازی مجدد'}</button></div>:'فقط مشاهده'}</td></tr>)}</tbody></SortableTable></div></article>
     </>}
     {tab==="accounts"&&<>
       {permissions.canManage&&<form key={`account-${editingAccount?.id || "new"}-${formKey}`} className="panel finance-account-form" onSubmit={saveAccount}>
@@ -24260,10 +24259,10 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
           <div className="form-actions"><button className="primary">{saving?"در حال ذخیره…":editingAccount?"ذخیره تغییرات حساب":"ذخیره حساب"}</button>{editingAccount&&<button type="button" className="secondary" onClick={()=>setEditingAccount(null)}>انصراف از ویرایش</button>}</div>
         </fieldset>
       </form>}
-      <article className="panel table-panel"><div className="panel-head"><h3>حساب‌ها و تنخواه‌های تعریف‌شده</h3></div><div className="responsive-table"><table>
+      <article className="panel table-panel"><div className="panel-head"><h3>حساب‌ها و تنخواه‌های تعریف‌شده</h3></div><div className="responsive-table"><SortableTable>
         <thead><tr><th>ردیف</th><th>نام / نوع</th><th>بانک</th><th>شماره حساب</th><th>شماره کارت / شبا</th><th>مانده آغازین (ریال)</th><th>مانده فعلی (ریال)</th><th>وضعیت</th><th>عملیات</th></tr></thead>
         <tbody>{accounts.map((a,index)=><tr key={a.id}><td>{formatNumber(index+1)}</td><td><b>{a.name}</b><small className="table-subline">{accountTypeName(a.accountType)}</small></td><td>{a.bankName || "—"}</td><td dir="ltr">{a.accountNo || "—"}</td><td dir="ltr">{a.cardNo || "—"}<small className="table-subline">{a.iban || "—"}</small></td><td>{formatNumber(a.openingBalance)}</td><td className={Number(a.balance)<0?"red-text":undefined}>{formatNumber(a.balance)}</td><td>{a.isActive?"فعال":"غیرفعال"}</td><td><div className="finance-row-actions">{permissions.canManage&&<button type="button" className="secondary" disabled={saving || loading} aria-label={`ویرایش حساب ${a.name}`} onClick={()=>{setEditingAccount(a);document.querySelector('.finance-account-form')?.scrollIntoView({behavior:'smooth',block:'start'});}}>ویرایش</button>}{permissions.canManage&&<button type="button" className="secondary red-text" disabled={saving || deleting || loading} aria-label={`حذف حساب ${a.name}`} onClick={()=>void deleteRecord(a,true)}>حذف کامل</button>}<button type="button" className="secondary" disabled={saving} onClick={()=>{chooseAccount(a.id);setTab("ledger");}}>گردش این حساب</button></div></td></tr>)}{!accounts.length&&!loading&&<tr><td colSpan={9} className="empty-cell">هنوز حسابی تعریف نشده است.</td></tr>}</tbody>
-      </table></div></article>
+      </SortableTable></div></article>
     </>}
     {tab==="transaction"&&permissions.canRecord&&<article className="panel">{transactionForm()}</article>}
     {tab==="ledger"&&<>
@@ -24272,11 +24271,11 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
         {[["موجودی فعلی",selected.balance],["مانده آغازین",selected.openingBalance],["جمع دریافت",ledger.reduce((n,r)=>n+Number(r.debit),0)],["جمع پرداخت",ledger.reduce((n,r)=>n+Number(r.credit),0)]].map(([label,amount])=><article className="panel" key={String(label)}><span>{label}</span><strong className={ready&&Number(amount)<0?"red-text":undefined}>{ready?formatNumber(Number(amount)):"…"}</strong><small>ریال{ready&&Number(amount)<0?" · مانده منفی":""}</small></article>)}
       </div></>}
       <label>جست‌وجو در گردش حساب<input type="search" value={ledgerSearch} onChange={e=>{setLedgerSearch(e.target.value);setLedgerLimit(10);setEditingTransaction(null);}} placeholder="شرح، طرف حساب، دسته، تاریخ یا شماره سند"/></label><p className="muted">{ready ? <>نمایش {formatNumber(displayedLedger.length)} ردیف از {formatNumber(visibleLedger.length)} نتیجهٔ جست‌وجو و {formatNumber(ledger.length)} گردش این حساب؛ مانده و خروجی اکسل مربوط به کل حساب هستند.</> : "در حال دریافت گردش این حساب…"}</p>
-      <article className="panel table-panel"><div className="panel-head"><div><h3>دفتر گردش حساب{selected?` ${selected.name}`:""}</h3><p>جدیدترین گردش در بالا است؛ مانده هر ردیف پس از همان گردش محاسبه شده است. همه مبالغ به ریال.</p></div></div><div className="responsive-table"><table className="mobile-card-table finance-ledger-table">
+      <article className="panel table-panel"><div className="panel-head"><div><h3>دفتر گردش حساب{selected?` ${selected.name}`:""}</h3><p>جدیدترین گردش در بالا است؛ مانده هر ردیف پس از همان گردش محاسبه شده است. همه مبالغ به ریال.</p></div></div><div className="responsive-table"><SortableTable className="mobile-card-table finance-ledger-table">
         <thead><tr><th>ردیف</th><th>تاریخ</th><th>طرف حساب</th><th>شرح / دسته</th><th>دریافت</th><th>پرداخت</th><th>مانده</th><th>سند / ثبت‌کننده</th><th>تحویل فاکتور</th><th>عملیات</th></tr></thead>
         <tbody>{displayedLedger.map((row,index)=><Fragment key={row.id}><tr><td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="تاریخ">{displayDigits(row.transactionDate)}</td><td data-label="طرف حساب">{row.counterparty || "—"}</td><td data-label="شرح / دسته"><b>{row.description}</b>{row.isOfficialInvoice&&<small className="badge blue">فاکتور رسمی</small>}<small className="table-subline">{row.category}</small>{row.notes&&<small className="table-subline">{row.notes}</small>}</td><td data-label="دریافت" className="green-text">{formatNumber(row.debit)}</td><td data-label="پرداخت" className="red-text">{formatNumber(row.credit)}</td><td data-label="مانده" className={Number(row.runningBalance)<0?"red-text":undefined}>{formatNumber(row.runningBalance)}</td><td data-label="سند / ثبت‌کننده">{row.referenceNo || "—"}<small className="table-subline">{row.createdByName}</small></td><td data-label="تحویل فاکتور"><label className="finance-invoice-received"><input type="checkbox" checked={Boolean(row.invoiceReceived)} disabled={!permissions.canManage || saving || deleting || !!editingTransaction} aria-label={`فاکتور دریافت شد؛ ${row.description}؛ ${row.referenceNo || row.id}`} onChange={e=>void mutate({action:"set-invoice-received",id:row.id,expectedRevision:row.revision,invoiceReceived:e.target.checked})}/><span>فاکتور دریافت شد</span></label>{!row.invoiceReceived&&<small className="table-subline">بدون فاکتور</small>}</td><td data-label="عملیات">{permissions.canManage?<div className="finance-row-actions"><button className="secondary" type="button" aria-label={`ویرایش گردش ${row.description}`} disabled={saving} onClick={()=>setEditingTransaction(row)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving || deleting} aria-label={`حذف گردش ${row.description}`} onClick={()=>void deleteRecord(row,false)}>حذف</button></div>:"فقط مشاهده"}</td></tr>{editingTransaction?.id===row.id&&<tr className="finance-edit-row"><td colSpan={10}>{transactionForm(editingTransaction)}</td></tr>}</Fragment>)}
         {!visibleLedger.length&&<tr><td colSpan={10} className="empty-cell">{loading?"در حال دریافت گردش…":!ready?"اطلاعات حساب دریافت نشد.":selected?(ledger.length?"گردشی مطابق جست‌وجو پیدا نشد.":"برای این حساب هنوز گردشی ثبت نشده است."):"حساب یا تنخواه را انتخاب کنید."}</td></tr>}</tbody>
-      </table></div>{displayedLedger.length<visibleLedger.length&&<div className="finance-ledger-more"><button className="secondary" type="button" onClick={()=>setLedgerLimit(limit=>limit+10)}>نمایش ۱۰ گردش دیگر</button></div>}</article>
+      </SortableTable></div>{displayedLedger.length<visibleLedger.length&&<div className="finance-ledger-more"><button className="secondary" type="button" onClick={()=>setLedgerLimit(limit=>limit+10)}>نمایش ۱۰ گردش دیگر</button></div>}</article>
     </>}
       {tab==="reconciliation"&&<article className="panel">
         <div className="panel-head">
@@ -24354,7 +24353,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
               </article>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>ردیف</th>
@@ -24394,7 +24393,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
                       </tr>
                     )}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </>
         )}
@@ -25398,7 +25397,7 @@ export function PayrollView({
               </span>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>پرسنل</th>
@@ -25433,7 +25432,7 @@ export function PayrollView({
                     <tr><td colSpan={6} className="empty-cell">ابتدا فایل حقوق و سپس فایل اثر انگشت این دوره را وارد کنید.</td></tr>
                   )}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
           {attendanceOnlyCount > 0 && (
@@ -25445,7 +25444,7 @@ export function PayrollView({
             <article className="panel table-panel payroll-import-history">
               <div className="panel-head"><div><h3>سابقه ورود فایل‌ها</h3><p>هر بار ورود با تعداد ردیف‌های بی‌تطبیق نگهداری می‌شود.</p></div></div>
               <div className="responsive-table">
-                <table>
+                <SortableTable>
                   <thead><tr><th>نوع</th><th>فایل / دوره</th><th>کل</th><th>تطبیق</th><th>بی‌تطبیق</th><th>ثبت‌کننده / زمان</th></tr></thead>
                   <tbody>{importBatches.map((batch) => (
                     <tr key={batch.id}>
@@ -25457,7 +25456,7 @@ export function PayrollView({
                       <td>{batch.createdByName}<small className="table-subline">{displayDigits(formatJalaliDateTime(batch.createdAt))}</small></td>
                     </tr>
                   ))}</tbody>
-                </table>
+                </SortableTable>
               </div>
             </article>
           )}
@@ -25483,7 +25482,7 @@ export function PayrollView({
           <article className="panel table-panel payroll-leave-history">
             <div className="panel-head"><div><h3>{tab==="absences"?"سوابق غیبت":"مرخصی‌های ثبت‌شده"}</h3><p>{leaveOnly?"سوابق همهٔ پرسنل، با نام ثبت‌کننده، مشترک نمایش داده می‌شوند و قابل ویرایش یا حذف با ثبت علت هستند.":"ویرایش و حذف، گزارش مصرف را به‌روز می‌کنند؛ مبالغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شوند."}</p></div><span className="badge blue">{formatNumber(filteredLeaves.length)} سابقه</span></div>
             <div className="fields"><label>جست‌وجوی سوابق مرخصی<input value={leaveQuery} onChange={e=>setLeaveQuery(e.target.value)} placeholder="نام، شماره پرسنلی، تاریخ یا نوع مرخصی"/></label><label><input type="checkbox" checked={showCancelledLeaves} onChange={e=>setShowCancelledLeaves(e.target.checked)}/>نمایش سوابق حذف‌شده</label></div>
-            <div className="responsive-table"><table className="mobile-card-table"><thead><tr><th>ردیف</th><th>بازه</th><th>پرسنل</th><th>نوع</th><th>ساعت</th><th>مدت</th><th>توضیحات</th><th>ثبت‌کننده / وضعیت</th><th>عملیات</th></tr></thead><tbody>
+            <div className="responsive-table"><SortableTable className="mobile-card-table"><thead><tr><th>ردیف</th><th>بازه</th><th>پرسنل</th><th>نوع</th><th>ساعت</th><th>مدت</th><th>توضیحات</th><th>ثبت‌کننده / وضعیت</th><th>عملیات</th></tr></thead><tbody>
               {filteredLeaves.slice(0,leaveVisibleCount).map((leave,index)=><tr key={leave.id}>
                 <td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="بازه">{leave.leaveDate}{leave.leaveType==="daily"&&leave.leaveEndDate!==leave.leaveDate&&<small className="table-subline">تا {leave.leaveEndDate}</small>}</td>
                 <td data-label="پرسنل"><b>{leave.personnelName}</b><small className="table-subline">{personnel.find(p=>p.id===leave.personnelId)?.personnelNo||"—"}</small></td>
@@ -25494,7 +25493,7 @@ export function PayrollView({
                 <td data-label="عملیات">{permissions.canEditLeaves&&leave.status==="registered"?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>editLeave(leave)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving} aria-label={`حذف مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>void cancelLeave(leave)}>حذف</button></div>:"فقط مشاهده"}</td>
               </tr>)}
               {!filteredLeaves.length&&<tr><td colSpan={9} className="empty-cell">سابقه‌ای با این فیلتر وجود ندارد.</td></tr>}
-            </tbody></table></div>
+            </tbody></SortableTable></div>
             {filteredLeaves.length>leaveVisibleCount&&<button type="button" className="secondary" onClick={()=>setLeaveVisibleCount(n=>n+50)}>نمایش ۵۰ سابقهٔ بیشتر</button>}
           </article>
         </>
@@ -25522,7 +25521,7 @@ export function PayrollView({
               <label>جست‌وجو بر اساس<select value={advanceSearchScope} onChange={event=>setAdvanceSearchScope(event.target.value as "record"|"personnel"|"recorder")}><option value="record">پرسنل و مشخصات مساعده</option><option value="personnel">فقط دریافت‌کنندهٔ مساعده</option><option value="recorder">فقط ثبت‌کننده</option></select></label>
             </div>
             <p className="muted">نام دریافت‌کننده با نام ثبت‌کننده متفاوت است؛ برای یافتن ثبت‌های یک کاربر، «فقط ثبت‌کننده» را انتخاب کنید.</p>
-            <div className="responsive-table"><table className="mobile-card-table">
+            <div className="responsive-table"><SortableTable className="mobile-card-table">
               <thead><tr><th>ردیف</th><th>شماره / تاریخ</th><th>پرسنل</th><th>مبلغ</th><th>اقساط</th><th>شروع کسر</th><th>وضعیت</th><th>توضیحات</th><th>عملیات</th></tr></thead>
               <tbody>{filteredAdvances.length?filteredAdvances.slice(0,advanceVisibleCount).map((advance,index)=>(
                 <tr key={advance.id}>
@@ -25537,7 +25536,7 @@ export function PayrollView({
                   </div></td>
                 </tr>
               )):<tr><td colSpan={9} className="empty-cell">{advances.length?"مساعده‌ای با این جست‌وجو پیدا نشد.":"هنوز مساعده‌ای ثبت نشده است."}</td></tr>}</tbody>
-            </table></div>
+            </SortableTable></div>
             {filteredAdvances.length>advanceVisibleCount&&<button type="button" className="secondary" onClick={()=>setAdvanceVisibleCount(count=>count+50)}>نمایش ۵۰ مساعدهٔ بیشتر</button>}
           </article>
         </>
@@ -25594,7 +25593,7 @@ export function PayrollView({
               <input type="search" value={attendanceQuery} onChange={event => setAttendanceQuery(event.target.value)} placeholder="نام، شناسه، تاریخ یا وضعیت" />
             </label>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>تاریخ</th>
@@ -25639,7 +25638,7 @@ export function PayrollView({
                     </tr>
                   )}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
             {filteredAttendance.length > 0 && <div className="warehouse-stock-pagination">
               <span role="status">نمایش {formatNumber(displayedAttendance.length)} از {formatNumber(filteredAttendance.length)} رکورد دریافت‌شده؛ جست‌وجو روی همهٔ این رکوردها انجام می‌شود.</span>
@@ -25851,7 +25850,7 @@ export function PayrollView({
               </div>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>شماره</th>
@@ -25937,7 +25936,7 @@ export function PayrollView({
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
         </>
@@ -26010,7 +26009,7 @@ export function PayrollView({
           </form>
           <article className="panel table-panel">
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>کد</th>
@@ -26041,14 +26040,14 @@ export function PayrollView({
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
         </>
       )}
       {tab === "payroll" && (
         <>
-          <article className="panel table-panel"><h3>دفتر جرایم گزارش روزانه</h3><p>از ۲۷ مهر ۱۴۰۵؛ مهلت ساعت ۲۰ روز کاری. شمارش ابتدای هر ماه شمسی صفر می‌شود. بار اول ۲۰۰ هزار تومان و هر بار ۱۰۰ هزار تومان بیشتر؛ مبالغ حقوق به ریال محاسبه می‌شوند.</p><div className="table-wrap"><table className="mobile-card-table"><thead><tr><th>ردیف</th><th>کاربر / پرسنل</th><th>روز گزارش</th><th>دوره</th><th>نوبت</th><th>جریمه (تومان)</th><th>وضعیت</th></tr></thead><tbody>{dailyReportPenalties.map((f,i)=><tr key={f.id}><td>{formatNumber(i+1)}</td><td>{f.userName}<small className="table-subline">{f.personnelName||"نیازمند اتصال به پرسنل"}</small></td><td>{displayDigits(toJalaliString(new Date(f.reportDate+'T12:00:00Z')))}</td><td>{f.periodLabel}</td><td>{formatNumber(f.ordinal)}</td><td>{formatNumber(f.amountRial/10)}</td><td>{f.status==='posted'?'ثبت در کسورات دوره':'منتظر اتصال پرسنلی'}</td></tr>)}{!dailyReportPenalties.length&&<tr><td colSpan={7}>هنوز جریمه‌ای ثبت نشده است.</td></tr>}</tbody></table></div></article>
+          <article className="panel table-panel"><h3>دفتر جرایم گزارش روزانه</h3><p>از ۲۷ مهر ۱۴۰۵؛ مهلت ساعت ۲۰ روز کاری. شمارش ابتدای هر ماه شمسی صفر می‌شود. بار اول ۲۰۰ هزار تومان و هر بار ۱۰۰ هزار تومان بیشتر؛ مبالغ حقوق به ریال محاسبه می‌شوند.</p><div className="table-wrap"><SortableTable className="mobile-card-table"><thead><tr><th>ردیف</th><th>کاربر / پرسنل</th><th>روز گزارش</th><th>دوره</th><th>نوبت</th><th>جریمه (تومان)</th><th>وضعیت</th></tr></thead><tbody>{dailyReportPenalties.map((f,i)=><tr key={f.id}><td>{formatNumber(i+1)}</td><td>{f.userName}<small className="table-subline">{f.personnelName||"نیازمند اتصال به پرسنل"}</small></td><td>{displayDigits(toJalaliString(new Date(f.reportDate+'T12:00:00Z')))}</td><td>{f.periodLabel}</td><td>{formatNumber(f.ordinal)}</td><td>{formatNumber(f.amountRial/10)}</td><td>{f.status==='posted'?'ثبت در کسورات دوره':'منتظر اتصال پرسنلی'}</td></tr>)}{!dailyReportPenalties.length&&<tr><td colSpan={7}>هنوز جریمه‌ای ثبت نشده است.</td></tr>}</tbody></SortableTable></div></article>
           <form
             key={selectedEntry?.id || "new-payroll"}
             className="panel warehouse-form"
@@ -26303,7 +26302,7 @@ export function PayrollView({
               </span>
             </div>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>پرسنل</th>
@@ -26380,7 +26379,7 @@ export function PayrollView({
                     </tr>
                   )}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </article>
         </>
@@ -26939,7 +26938,7 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
           <details className="maintenance-counts">
             <summary>مشاهده ریز داده‌های باقی‌مانده</summary>
             <div className="responsive-table">
-              <table>
+              <SortableTable>
                 <thead>
                   <tr>
                     <th>بخش</th>
@@ -26957,7 +26956,7 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
                       </tr>
                     ))}
                 </tbody>
-              </table>
+              </SortableTable>
             </div>
           </details>
         )}

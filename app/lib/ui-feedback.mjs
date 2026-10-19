@@ -1,3 +1,5 @@
+import {productionDateKey} from './factory-integrity.mjs';
+
 export function readableError(error, fallback = 'دریافت اطلاعات انجام نشد.') {
   const message = error instanceof Error ? error.message : String(error || '');
   if (/failed to fetch|networkerror|load failed|fetch failed|network request failed/i.test(message)) {
@@ -48,17 +50,49 @@ export function tableSearchText(value) {
     .replace(/[٬,]/g, '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('fa-IR');
 }
 
+const dateSortCache=new Map();
+export function tableDateKey(value) {
+  const input=String(value??'');
+  if(dateSortCache.has(input))return dateSortCache.get(input);
+  const key=parseTableDate(input);if(dateSortCache.size>=4096)dateSortCache.clear();dateSortCache.set(input,key);return key;
+}
+function parseTableDate(value) {
+  const text=tableSearchText(value),match=text.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?=$|[\sTt])/);
+  if(!match)return '';
+  const padded=`${match[1]}-${match[2].padStart(2,'0')}-${match[3].padStart(2,'0')}`;
+  if(Number(match[1])>=1700){const day=new Date(padded+'T00:00:00Z');if(!Number.isFinite(day.getTime())||day.toISOString().slice(0,10)!==padded)return '';}
+  // ISO instants are compared in the same Tehran calendar as displayed dates.
+  if(Number(match[1])>=1700 && /[tT ]\d{2}:\d{2}/.test(text)){
+    const iso=text.replace(' ','T');
+    const instant=new Date(/[zZ]|[+-]\d{2}:?\d{2}$/.test(iso)?iso:iso+'Z');if(!Number.isFinite(instant.getTime()))return '';
+    const p=Object.fromEntries(new Intl.DateTimeFormat('en-US-u-ca-persian',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(instant).map(p=>[p.type,p.value]));
+    return `${p.year}/${p.month}/${p.day} ${p.hour}:${p.minute}:${p.second}`;
+  }
+  const key=productionDateKey(`${match[1]}/${match[2].padStart(2,'0')}/${match[3].padStart(2,'0')}`);
+  if(!key)return '';
+  const time=text.slice(match[0].length).match(/^[\sTt]+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  return key+' '+(time?`${time[1].padStart(2,'0')}:${time[2]}:${time[3]||'00'}`:'00:00:00');
+}
+export function defaultTableSort(headings) {
+  const column=headings.findIndex(h=>/تاریخ/.test(h)&&!/تاریخچه/.test(h));
+  return column<0?null:{column,direction:-1,type:'date'};
+}
+const tableCollator=new Intl.Collator('fa',{numeric:true,sensitivity:'base'});
+export function compareTableValues(a,b,sort) {
+  const left=tableSearchText(a).replace(/٫/g,'.').replace(/−/g,'-'),right=tableSearchText(b).replace(/٫/g,'.').replace(/−/g,'-');
+  const ld=tableDateKey(left),rd=tableDateKey(right);
+  if(sort.type==='date'||(ld&&rd)){
+    if(!ld||!rd)return ld?-1:rd?1:0;
+    return ld.localeCompare(rd)*sort.direction;
+  }
+  const numeric=/^-?\d+(?:\.\d+)?[%٪]?$/;
+  return (numeric.test(left)&&numeric.test(right)?parseFloat(left)-parseFloat(right):tableCollator.compare(left,right))*sort.direction;
+}
 export function tableWindow(rows, query, sort, page, pageSize = 25) {
   const tokens = tableSearchText(query).split(' ').filter(Boolean);
   const matched = rows.filter(row => tokens.every(token => tableSearchText(row.text).includes(token)));
   if (sort) {
-    const collator = new Intl.Collator('fa', { numeric: true, sensitivity: 'base' });
-    matched.sort((a, b) => {
-      const left=tableSearchText((a.sortCells||a.cells)[sort.column]).replace(/٫/g,'.').replace(/−/g,'-');
-      const right=tableSearchText((b.sortCells||b.cells)[sort.column]).replace(/٫/g,'.').replace(/−/g,'-');
-      const numeric=/^-?\d+(?:\.\d+)?[%٪]?$/;
-      return (numeric.test(left)&&numeric.test(right)?parseFloat(left)-parseFloat(right):collator.compare(left,right))*sort.direction;
-    });
+    matched.sort((a,b)=>compareTableValues((a.sortCells||a.cells)[sort.column],(b.sortCells||b.cells)[sort.column],sort));
   }
   const pageCount = Math.max(1, Math.ceil(matched.length / pageSize));
   const safePage = Math.max(1, Math.min(page, pageCount));

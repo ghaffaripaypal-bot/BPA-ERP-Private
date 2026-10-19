@@ -288,3 +288,6 @@ tbody td { border-bottom-color: #e6edf1; }
 .approval-queue{display:grid;gap:18px}.approval-queue-card{border:1px solid var(--border,#d9e5ec);border-radius:16px;padding:18px;background:var(--surface,#fff)}
 .approval-parts{list-style:none;margin:0 0 14px;padding:0;display:grid;gap:10px}.approval-parts li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;padding:12px;border-radius:10px;background:var(--surface-soft,#f1f6fa)}.approval-parts small{grid-column:1/-1}.approval-queue details summary{cursor:pointer;padding:8px 0;font-weight:600}
 @media(max-width:760px){.approval-queue-card{padding:14px}.approval-queue-card .panel-head{display:flex;align-items:stretch;flex-direction:column;gap:12px}.approval-queue-card .primary{width:100%}.approval-parts li{grid-template-columns:minmax(0,1fr) auto}}
+
+.table-sort-controls {display:none;}
+@media(max-width:760px){.table-sort-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--paper);font-size:12px}.table-sort-controls label{flex:1 1 100%;font-weight:700}.table-sort-controls select{flex:1;min-width:120px;min-height:44px}.table-sort-controls button{min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);box-shadow:none}}

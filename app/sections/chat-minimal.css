@@ -9,6 +9,18 @@
 .chat-minimal button, .chat-minimal input, .chat-minimal textarea {font:inherit;}
 .chat-minimal button {cursor:pointer;}
 .chat-minimal button:disabled {cursor:default;opacity:.5;}
+.chat-minimal .chat-heading-actions {display:flex;align-items:center;gap:8px;}
+.chat-minimal .chat-fullscreen-toggle {min-height:44px;padding:8px 12px;border:1px solid var(--chat-line);border-radius:10px;background:var(--paper,#fff);color:var(--chat-ink);font-size:12px;box-shadow:none;}
+.chat-page.chat-minimal.chat-fullscreen {position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;background:var(--paper,#fff);height:100dvh;padding:16px;gap:0;}
+.chat-fullscreen .chat-page-heading {flex:none;margin-bottom:12px;}
+.chat-fullscreen.chat-minimal .chat-layout.panel {flex:1;height:auto;min-height:0;max-height:none;}
+@media(max-width:760px){
+  .chat-page.chat-minimal.chat-fullscreen {padding:10px 8px max(8px,env(safe-area-inset-bottom));}
+  .chat-fullscreen .chat-page-heading {flex-wrap:wrap;}
+  .chat-minimal .chat-heading-actions {gap:4px;}
+  .chat-minimal .chat-fullscreen-toggle {font-size:11px;padding:6px 8px;}
+}
+@media print{.table-sort{border:0!important;padding:0!important;background:none!important}.table-sort>span{display:none}}
 .chat-minimal .chat-page-heading {display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:16px;}
 .chat-minimal .chat-page-heading > div {display:flex;align-items:center;gap:12px;}
 .chat-minimal .chat-page-heading h1 {font-size:24px;margin:0;line-height:1.5;letter-spacing:0;}
