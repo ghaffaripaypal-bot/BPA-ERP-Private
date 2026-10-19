@@ -266,6 +266,7 @@ export async function GET(request: Request) {
         reconciliation:reconciliation.results.map(r=>({...r,difference:Math.round((Number(r.currentQty)-Number(r.ledgerBalance))*1000)/1000})).filter(r=>r.difference!==0),entries } });
     }
     const data = await readData(d1, user);
+    if(url.searchParams.get('report')==='1')return Response.json({items:data.items,warehouses:data.warehouses});
     const ownAccess = await accessFor(d1, user);
     const roleRecord = await hasRolePermission(user, "warehouse", "record");
     const recordWarehouseIds = data.warehouses.filter((warehouse) => roleRecord && (isWarehouseManager(user) || warehouse.keeperUserId === user.id || ownAccess.some((access) => access.warehouseId === warehouse.id && Number(access.canView) && Number(access.canRecord)))).map((warehouse) => warehouse.id);

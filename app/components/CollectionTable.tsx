@@ -20,13 +20,14 @@ function cellText(node: ReactNode): string {
 type Element = ReactElement<{children?: ReactNode; colSpan?: number; className?: string}>;
 
 /** Read-only collections only: never paginate a form whose rows are submitted together. */
-export function CollectionTable({children, label = 'فهرست', onExport,initialQuery='',loading=false,error=''}: {children: ReactNode; label?: string; onExport?: () => void;initialQuery?:string;loading?:boolean;error?:string}) {
+export function CollectionTable({children, label = 'فهرست', onExport,initialQuery='',loading=false,error='',compactMobile=false}: {children: ReactNode; label?: string; onExport?: () => void;initialQuery?:string;loading?:boolean;error?:string;compactMobile?:boolean}) {
   const id = useId();
   const [query, setQuery] = useState(initialQuery);
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState<{column: number; direction: number;type?:string} | null>(null);
   const [printing, setPrinting] = useState(false);
   const [exportError, setExportError] = useState('');
+  const [expanded,setExpanded]=useState<Set<string>>(new Set());
   useEffect(() => {
     const before = () => flushSync(() => setPrinting(true));
     const after = () => setPrinting(false);
@@ -41,7 +42,12 @@ export function CollectionTable({children, label = 'فهرست', onExport,initia
   const rows = Children.toArray(body?.props.children).filter(isValidElement) as Element[];
   const dataRows = rows.filter(row => !Children.toArray(row.props.children).some(cell => isValidElement<{colSpan?: number}>(cell) && (cell.props.colSpan || 0) > 1));
   const model = dataRows.map(node => ({node, text: text(node), cells: Children.toArray(node.props.children).map(text), sortCells: Children.toArray(node.props.children).map(cellText)}));
-  const cardRow = (node:Element) => cloneElement(node,{children:Children.toArray(node.props.children).map((cell,column) => isValidElement(cell) ? cloneElement(cell as Element,{...{'data-label':text(headings[column])},key:column}) : cell)});
+  const cardRow = (node:Element) => {
+    const key=String(node.key),open=expanded.has(key);
+    const cells=Children.toArray(node.props.children).map((cell,column) => isValidElement(cell) ? cloneElement(cell as Element,{...{'data-label':text(headings[column])},key:column}) : cell);
+    if(compactMobile)cells.push(<td key="detail-toggle" className="report-more-cell" data-label="جزئیات"><button type="button" className="secondary" aria-expanded={open} onClick={()=>setExpanded(previous=>{const next=new Set(previous);if(next.has(key))next.delete(key);else next.add(key);return next;})}>{open?'بستن جزئیات':'نمایش جزئیات'}</button></td>);
+    return cloneElement(node,{className:[node.props.className,open?'report-expanded':''].filter(Boolean).join(' '),children:cells});
+  };
   const activeSort=sort||defaultTableSort(headings.map(text));
   const windowed = tableWindow(model, query, activeSort, page) as {matched: typeof model; visible: typeof model; page: number; pageCount: number};
   const exportRows = async () => {
@@ -75,8 +81,8 @@ export function CollectionTable({children, label = 'فهرست', onExport,initia
       {head && <thead><tr>{headings.map((cell, column) => {
         const name = text(cell);
         const sortable = name && !/عملیات|اقدام|تاریخچه|پیوست/.test(name);
-        return cloneElement(cell, {key: column, ...{'aria-sort': activeSort?.column === column ? activeSort.direction === 1 ? 'ascending' : 'descending' : undefined}, children: sortable ? <button className="table-sort" type="button" onClick={() => {setSort({column,type:/تاریخ/.test(name)?'date':undefined,direction:activeSort?.column===column?-activeSort.direction:/تاریخ/.test(name)?-1:1});setPage(1);}}>{cell.props.children}<span aria-hidden="true">{activeSort?.column === column ? activeSort.direction === 1 ? ' ↑' : ' ↓' : ' ↕'}</span></button> : cell.props.children});
-      })}</tr></thead>}
+        return cloneElement(cell, {key: column, ...{'scope':'col','aria-sort': activeSort?.column === column ? activeSort.direction === 1 ? 'ascending' : 'descending' : undefined}, children: sortable ? <button className="table-sort" type="button" onClick={() => {setSort({column,type:/تاریخ/.test(name)?'date':undefined,direction:activeSort?.column===column?-activeSort.direction:/تاریخ/.test(name)?-1:1});setPage(1);}}>{cell.props.children}<span aria-hidden="true">{activeSort?.column === column ? activeSort.direction === 1 ? ' ↑' : ' ↓' : ' ↕'}</span></button> : cell.props.children});
+      })}{compactMobile&&<th className="report-more-cell" scope="col">جزئیات</th>}</tr></thead>}
       <tbody>{dataRows.length ? windowed.visible.length ? windowed.visible.map(row => cardRow(row.node)) : <tr><td colSpan={headings.length || 1} className="empty-cell">ردیفی با این جست‌وجو پیدا نشد.</td></tr> : rows}</tbody>
     </table>
     {windowed.pageCount > 1 && <nav className="collection-pages no-print" aria-label={`صفحه‌های ${label}`}>

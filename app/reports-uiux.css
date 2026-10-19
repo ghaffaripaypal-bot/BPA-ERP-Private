@@ -1,0 +1,72 @@
+/* Scoped to reporting: operational forms and editable row collections keep their layouts. */
+.management-reports{display:grid;gap:14px;min-width:0}
+.management-reports>.welcome-row{margin:0;align-items:center}
+.management-reports h1{font-size:26px;margin:0 0 4px}
+.management-reports .report-workspace-tabs{display:flex;overflow-x:auto;gap:4px;padding:6px;background:var(--surface,#fff);border:1px solid var(--border,#d8e4eb);border-radius:12px;min-height:58px}
+.management-reports .report-workspace-tabs button{display:block;flex:1;min-width:100px;padding:10px 8px;min-height:44px;border-radius:7px;white-space:nowrap;font-size:13px}
+.management-reports .report-workspace-tabs button small,.management-reports .report-workspace-tabs button b{display:none}
+.management-reports .report-workspace-tabs button.active{background:#176d80;color:#fff;box-shadow:none}
+.management-reports .report-updated{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;margin:0;min-height:44px}
+.management-reports .report-filter-panel{background:var(--surface,#fff);padding:14px;border:1px solid var(--border,#d8e4eb);border-radius:12px}
+.management-reports .report-global-filters{box-shadow:none;border:0;padding:0;margin:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.management-reports .report-scope{font-size:12px;margin:8px 0;color:var(--muted,#536b7a)}
+.management-reports .report-kpis{gap:10px;margin:0;grid-template-columns:repeat(4,minmax(0,1fr))}
+.management-reports .report-kpis .panel{min-height:105px;padding:14px;margin:0;box-shadow:none}
+.management-reports .report-kpis strong{font-size:25px;line-height:1.5}
+.management-reports .report-kpis span,.management-reports .report-kpis small{font-size:12px}
+.management-reports [role=tabpanel]{display:grid;gap:14px;min-width:0}
+.management-reports .table-panel{padding:16px;margin:0}
+.management-reports h2{font-size:18px;margin:0 0 6px}
+.management-reports .report-loading{min-height:230px;display:grid;place-items:center}
+.management-reports .collection-tools{gap:10px}.management-reports .collection-tools input{min-width:140px}
+.management-reports .collection-table table thead th{position:sticky;top:0;z-index:1}
+.management-reports .report-mobile-choice{display:none}
+.management-reports button:focus-visible,.management-reports select:focus-visible{outline:3px solid #cc6b26;outline-offset:3px}
+.management-reports bdi{unicode-bidi:isolate;direction:ltr;overflow-wrap:anywhere}
+.management-reports .report-progress-details{padding:12px 16px;background:var(--surface,#fff);border:1px solid var(--border,#d8e4eb);border-radius:10px}
+.management-reports .report-progress-details>summary{cursor:pointer;font-weight:bold;min-height:44px}
+.report-more-cell{display:none}
+.report-filter-toggle{display:none}
+.report-review-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.production-performance-report h2{font-size:18px}
+@media(max-width:700px){
+ .management-reports .report-filter-toggle{display:block;min-height:44px}
+ .management-reports .report-filter-panel:not(.is-open) .report-global-filters,.management-reports .report-filter-panel:not(.is-open)>.row-actions{display:none}
+ .management-reports{gap:10px;padding-bottom:90px}
+ .management-reports .report-workspace-tabs{display:none}
+ .management-reports .report-mobile-choice{display:grid;gap:4px;font-size:13px}
+ .management-reports .report-mobile-choice select{width:100%;min-height:44px}
+ .management-reports .welcome-row .eyebrow{display:none}
+ .management-reports h1{font-size:22px}
+ .management-reports .welcome-row .muted{font-size:12px;line-height:1.8;margin:4px 0}
+ .management-reports .report-global-filters{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .management-reports .report-filter-panel{padding:10px}
+ .management-reports .report-global-filters label{font-size:12px}
+ .management-reports .report-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .management-reports .report-kpis .panel{min-height:93px;padding:10px}
+ .management-reports .table-panel{padding:10px}
+ .management-reports .collection-tools{display:flex;flex-wrap:wrap;align-items:end}
+ .management-reports .collection-tools label{width:100%}
+ .management-reports .mobile-card-table tbody td{padding:6px 8px;min-height:32px}
+ .management-reports .mobile-card-table tbody tr{padding:8px;margin-bottom:8px}
+ .management-reports .report-more-cell{display:block}
+ .management-reports tr:not(.report-expanded)>td:nth-child(n+5):not(.report-more-cell){display:none}
+ .management-reports[data-report=performance] tr:not(.report-expanded)>td[data-label='خروجی']{display:flex}
+ .management-reports[data-report=audit] tr:not(.report-expanded)>td[data-label='شرح'],.management-reports[data-report=audit] tr:not(.report-expanded)>td[data-label='کاربر']{display:flex}
+ .management-reports[data-report=audit] tr:not(.report-expanded)>td[data-label='بخش'],.management-reports[data-report=audit] tr:not(.report-expanded)>td[data-label='عملیات']{display:none}
+ .management-reports .collection-pages{position:static;display:flex;flex-wrap:wrap;gap:8px}
+ .management-reports .report-updated{align-items:start;font-size:12px}
+ .section-tabs[aria-label='بخش‌های عملکرد پرسنل']{display:grid;grid-template-columns:1fr 1fr}
+ .section-tabs[aria-label='بخش‌های عملکرد پرسنل'] button{width:auto;min-width:0;padding:8px;font-size:13px;white-space:normal}
+ .dr-trend{overflow:auto}.dr-trend svg{min-width:520px}
+}
+@media print{.management-reports .report-filter-panel .row-actions,.management-reports .report-mobile-choice,.management-reports .report-more-cell{display:none}.management-reports .collection-print-table{display:table}.management-reports .report-kpis{display:grid;grid-template-columns:repeat(4,1fr)}.management-reports .report-progress-details{display:none}.management-reports .report-loading{display:none}}
+
+@media print {
+ .management-reports .table-panel{break-inside:auto!important;background:white!important;box-shadow:none;border:0;padding:0}
+ .management-reports .collection-print-table{width:100%;min-width:0;font-size:10px;border-collapse:collapse}
+ .management-reports .collection-print-table thead{display:table-header-group}
+ .management-reports .collection-print-table tr{break-inside:avoid!important;page-break-inside:avoid!important}
+ .management-reports .collection-print-table th,.management-reports .collection-print-table td{padding:5px 7px!important;font-size:10px!important;line-height:1.4!important}
+ .management-reports .collection-print-table th{position:static!important}
+}

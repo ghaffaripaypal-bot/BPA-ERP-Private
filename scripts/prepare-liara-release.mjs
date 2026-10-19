@@ -8,7 +8,7 @@ const active=JSON.parse(await fs.readFile(path.join(root,'deployment/active-plat
 if(active.platform!=='liara'||active.origin!=='https://erp.evotecmed.com'||active.app!=='bpa-erp-copy-20261015'||active.cutoverAccepted!==true)throw Error('Accepted Liara production configuration required');
 const version=JSON.parse(await fs.readFile(path.join(root,'package.json'),'utf8')).version;
 const stage=path.join(output,'deploy-release-'+Date.now());await fs.mkdir(stage,{recursive:true,mode:0o700});
-for(const name of ['start.mjs','server.mjs','http.mjs','environment.mjs','sqlite.mjs','files.mjs','barrier.mjs','backup.mjs','scheduler.mjs','cloud-backups.mjs','disk-backups.mjs','drive-backups.mjs','jobs.mjs','package.json','package-lock.json','Dockerfile'])await fs.copyFile(path.join(root,'deployment/node-host',name),path.join(stage,name));
+for(const name of ['start.mjs','server.mjs','http.mjs','avatar.mjs','environment.mjs','sqlite.mjs','files.mjs','barrier.mjs','backup.mjs','scheduler.mjs','cloud-backups.mjs','disk-backups.mjs','drive-backups.mjs','jobs.mjs','package.json','package-lock.json','Dockerfile'])await fs.copyFile(path.join(root,'deployment/node-host',name),path.join(stage,name));
 await fs.cp(path.join(root,'dist/client'),path.join(stage,'public'),{recursive:true});
 await fs.writeFile(path.join(stage,'private-config.json'),JSON.stringify({origin:active.origin,version}),{mode:0o600});
 await fs.writeFile(path.join(stage,'.liaraignore'),'node_modules\ndata\n.git\n*.zip\n');await fs.writeFile(path.join(stage,'.dockerignore'),'node_modules\ndata\n.git\n*.zip\n');

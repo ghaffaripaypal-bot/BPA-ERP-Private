@@ -13,7 +13,7 @@ requireFinalSnapshot(verified,frozen);
 const copy=path.join(output,'copy-context'),version=JSON.parse(await fs.readFile(path.join(root,'package.json'),'utf8')).version;
 if(JSON.parse(await fs.readFile(path.join(copy,'private-config.json'),'utf8')).version!==version)throw Error('Compile current API and application jobs before preparing production');
 await fs.mkdir(context,{mode:0o700});
-const runtime=['start.mjs','server.mjs','http.mjs','environment.mjs','sqlite.mjs','files.mjs','barrier.mjs','backup.mjs','scheduler.mjs','cloud-backups.mjs','disk-backups.mjs','drive-backups.mjs','jobs.mjs','package.json','package-lock.json','Dockerfile'];
+const runtime=['start.mjs','server.mjs','http.mjs','avatar.mjs','environment.mjs','sqlite.mjs','files.mjs','barrier.mjs','backup.mjs','scheduler.mjs','cloud-backups.mjs','disk-backups.mjs','drive-backups.mjs','jobs.mjs','package.json','package-lock.json','Dockerfile'];
 for(const name of runtime)await fs.copyFile(path.join(root,'deployment/node-host',name),path.join(context,name));
 for(const name of ['routes.mjs','application-jobs.mjs'])await fs.copyFile(path.join(copy,name),path.join(context,name));
 await fs.cp(path.join(root,'dist/client'),path.join(context,'public'),{recursive:true});

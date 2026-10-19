@@ -4,6 +4,7 @@ import path from 'node:path';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import {createHash,createHmac,timingSafeEqual,randomBytes} from 'node:crypto';
+import {avatarResponse} from './avatar.mjs';
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webmanifest':'application/manifest+json','.ttf':'font/ttf','.woff2':'font/woff2','.woff':'font/woff','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'};
 const equal=(a,b)=>{const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y);};
 const page='<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>نسخهٔ محافظت‌شدهٔ انتقال</title><style>body{font:16px/2 Tahoma;background:#eef3f5;color:#17343b;max-width:420px;margin:15vh auto;padding:24px}input,button{box-sizing:border-box;width:100%;padding:14px;margin:8px 0;border:1px solid #9bacb0;border-radius:8px}button{background:#156976;color:white}</style><h1>آزمون انتقال ERP</h1><p>این نسخه شامل کپی اطلاعات است. رمز دسترسی انتقال را وارد کنید؛ سپس با حساب ERP وارد شوید.</p><form method="post" action="/migration-access"><input name="token" type="password" autocomplete="off" required aria-label="رمز انتقال"><button>ورود به نسخهٔ آزمون</button></form></html>';
@@ -66,7 +67,8 @@ export function createHost({routes,publicDirectory,origin,environment,gateHash,g
     const route=routes[url.pathname],handler=route?.[method];
     if(!handler)return await reply(res,Response.json({error:route?'روش مجاز نیست.':'مسیر پیدا نشد.'},{status:route?405:404}),method);
     const request=new Request(url,{method,headers:req.headers,...(body?{body}: {})});
-    return await reply(res,await(barrier?barrier.run(()=>handler(request)):handler(request)),method);
+    const response=await(barrier?barrier.run(()=>handler(request)):handler(request));
+    return await reply(res,method==='GET'?await avatarResponse(url,response):response,method);
    }
    if(!['GET','HEAD'].includes(method))return await reply(res,new Response('',{status:405}),method);
    let name;try{name=decodeURIComponent(url.pathname);}catch{return await reply(res,new Response('',{status:400}),method);}

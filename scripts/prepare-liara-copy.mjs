@@ -22,7 +22,7 @@ for(const item of manifest.objects||manifest){
 const dbReport=JSON.parse(await fs.readFile(path.join(snapshot,'database-summary.json'),'utf8'));
 if(dbReport.integrity!=='ok'||dbReport.foreignKeyViolations!==0)throw Error('Source database validation required');
 await fs.mkdir(context,{recursive:true});
-for(const name of ['start.mjs','server.mjs','http.mjs','environment.mjs','sqlite.mjs','files.mjs','barrier.mjs','backup.mjs','scheduler.mjs','cloud-backups.mjs','disk-backups.mjs','drive-backups.mjs','jobs.mjs','package.json','package-lock.json'])await fs.copyFile(path.join(root,'deployment/node-host',name),path.join(context,name));
+for(const name of ['start.mjs','server.mjs','http.mjs','avatar.mjs','environment.mjs','sqlite.mjs','files.mjs','barrier.mjs','backup.mjs','scheduler.mjs','cloud-backups.mjs','disk-backups.mjs','drive-backups.mjs','jobs.mjs','package.json','package-lock.json'])await fs.copyFile(path.join(root,'deployment/node-host',name),path.join(context,name));
 await fs.cp(path.join(root,'dist/client'),path.join(context,'public'),{recursive:true});
 await fs.mkdir(path.join(context,'seed'));
 await fs.copyFile(path.join(snapshot,'source.sqlite'),path.join(context,'seed/source.sqlite'));

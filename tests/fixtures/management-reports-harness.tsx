@@ -1,0 +1,27 @@
+// @ts-nocheck -- synthetic, localhost-only fixture. Never touches real records.
+import {createRoot} from 'react-dom/client';
+import {ManagementReportsView,ProductionPerformanceReviewView} from '../../app/page';
+import '../../app/globals.css';import '../../app/release-theme.css';
+if(!['localhost','127.0.0.1'].includes(location.hostname))throw Error('Local fixture only');
+const params=new URLSearchParams(location.search),tab=params.get('report')||'production';
+const reviewRecords=[{id:'R1',operatorName:'پرسنل الف',productName:'محصول الف',moduleName:'آزمایشی',workDate:'1405/07/21',actualMinutes:120,healthyCount:10,performanceMinPerHour:3,performanceMaxPerHour:6,performanceState:'pending_supervisor'},{id:'R2',operatorName:'پرسنل ب',productName:'محصول ب',moduleName:'آزمایشی',workDate:'1405/06/20',actualMinutes:120,healthyCount:9,performanceMinPerHour:3,performanceMaxPerHour:6,performanceState:'approved'}];
+window.reportCalls=[];
+window.fetch=async(input,init={})=>{
+ const url=new URL(String(input),location.origin);window.reportCalls.push(url.pathname+url.search);
+ if(init.method&&init.method!=='GET')throw Error('Fixture forbids mutations');
+ await new Promise(r=>setTimeout(r,180));
+ if(params.has('error'))return Response.json({error:'دریافت داده آزمایشی رد شد.'},{status:403});
+ const plan={id:'P1',planCode:'AP1',productName:'محصول الف',targetCount:50,startDate:'1405/07/01',dueDate:'1405/07/30',status:'active'};
+ if(url.pathname==='/api/production-plans')return Response.json({plans:[plan]});
+ if(url.pathname==='/api/workflow-records')return Response.json({records:[{id:'W1',planId:'P1',productName:'محصول الف',formType:'production',workDate:'1405/07/21',acceptedCount:20,repairedCount:2,scrapCount:3,result:'passed'}],nextCursor:null});
+ if(url.pathname==='/api/production-progress')return Response.json({orders:[],totalOrders:0,limit:200,unassigned:[]});
+ if(url.pathname==='/api/module-records')return Response.json({records:Array.from({length:73},(_,i)=>({id:'M'+i,operatorName:'پرسنل '+i,productName:i%2?'محصول الف':'محصول ب',workDate:'1405/07/21',actualMinutes:120,healthyCount:10,performanceMinPerHour:3,performanceMaxPerHour:6,performanceState:'pending_supervisor'})),nextCursor:null});
+ if(url.pathname==='/api/audit-log')return Response.json({events:Array.from({length:120},(_,i)=>({id:'A'+i,area:'daily-reports',action:'review',summary:'ارزیابی '+i,createdByName:'ممیز',entityId:'TEST-'+i,createdAt:'2026-10-19 09:30:00'})),nextCursor:null});
+ if(url.pathname==='/api/warehouses')return Response.json({items:[{id:'I1',itemName:'قطعه',currentQty:2,minQty:5,reorderQty:10,unit:'عدد'}],warehouses:[],movements:[],total:0});
+ if(url.pathname==='/api/purchase-requests')return Response.json({requests:[{id:'PR1',subject:'خرید الف',status:'approved',createdAt:'2026-10-19'}],nextCursor:null});
+ if(url.pathname==='/api/injection-material-requests')return Response.json({requests:[{id:'MAT1',requestNo:'MAT-1',requestDate:'1405/07/21',partName:'قطعه مستقل',requestedKg:5,deliveredKg:5,consumedKg:2}],nextCursor:null});
+ if(url.pathname==='/api/qc-inspections')return Response.json({inspections:[{id:'QC1',inspectionNo:'QC-LOCAL',stage:'incoming',productName:'محصول الف',moduleName:'ورودی',lotNumber:'LOT-LOCAL',productionDate:'1405/07/21',sampleSize:3,acceptedQty:2,rejectedQty:1,result:'fail'}],nextCursor:null});
+ if(url.pathname==='/api/nonconformities')return Response.json({ncrs:[]});
+ throw Error('Unexpected local API: '+url.pathname);
+};
+createRoot(document.getElementById('root')!).render(<main className="content" style={{maxWidth:1160,margin:'auto',padding:16}}>{params.has('review')?<ProductionPerformanceReviewView records={reviewRecords} currentUser={{id:'LOCAL',roleTitle:'مشاهده'}} onChanged={async()=>{}}/>:<ManagementReportsView initialTab={tab} records={[]} plans={[]} workflowRecords={[]} items={[]} movements={[]} purchaseRequests={[]} warehouses={[]}/>}</main>);

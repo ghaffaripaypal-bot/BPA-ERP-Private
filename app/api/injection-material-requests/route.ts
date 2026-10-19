@@ -25,7 +25,14 @@ function value(payload: Record<string, unknown>, key: string) { return String(pa
 function amount(payload: Record<string, unknown>, key: string) { return Math.max(0, Number(payload[key]) || 0); }
 
 export async function GET(request: Request) {
-  try { const user=await requireSessionUser(request); await requireRolePermission(user,'warehouse:injection','view'); return Response.json(await data(await ensureSchema())); }
+  try { const user=await requireSessionUser(request); await requireRolePermission(user,'warehouse:injection','view');
+    const query=new URL(request.url).searchParams;
+    if(query.get('report')==='1'){
+      const {readReportPage}=await import('../../lib/report-page.mjs');
+      const page=await readReportPage(await ensureSchema(),fields.replace('created_at as createdAt','created_at as createdAt, created_at as pageAt'),'created_at',query);
+      return Response.json({requests:page.rows,nextCursor:page.nextCursor});
+    }
+    return Response.json(await data(await ensureSchema())); }
   catch (error) { return Response.json({ error: error instanceof Error ? error.message : "دریافت درخواست مواد تزریق انجام نشد." }, { status: error instanceof Error && error.message==='ROLE_PERMISSION_DENIED'?403:error instanceof Error && error.message==='AUTH_REQUIRED'?401:500 }); }
 }
 

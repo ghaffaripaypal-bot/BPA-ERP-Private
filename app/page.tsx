@@ -1,5 +1,10 @@
 "use client";
+import "./reports-uiux.css";
 import {SortableTable} from './components/SortableTable';
+import {loadReportData} from './lib/management-report-data.mjs';
+import {reportRangeError,inReportRange} from './lib/management-report-filters.mjs';
+import {reportLabel,reportTimestamp} from './lib/report-labels.mjs';
+import {ReportTable} from './components/ReportTable';
 
 import {performanceStandards} from './lib/production-standards.mjs';
 import DetailedAccessEditor from "./components/DetailedAccessEditor";
@@ -84,6 +89,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -119,7 +125,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.36"
+const APP_VERSION = "0.22.37"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -416,37 +422,6 @@ function OperationFeedback({
   );
 }
 
-function CollapsibleFilters({
-  title = "فیلترها",
-  summary,
-  children,
-  defaultOpen = false,
-}: {
-  title?: string;
-  summary: string;
-  children: ReactNode;
-  defaultOpen?: boolean;
-}) {
-  const [open, setOpen] = useState(defaultOpen);
-  return (
-    <section className={`collapsible-filters ${open ? "is-open" : ""}`}>
-      <button
-        type="button"
-        className="collapsible-filters-toggle"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <span>
-          <b>{title}</b>
-          <small>{summary}</small>
-        </span>
-        <i aria-hidden="true">{open ? "−" : "+"}</i>
-      </button>
-      {open && <div className="collapsible-filters-body">{children}</div>}
-    </section>
-  );
-}
-
 function useActionDialog() {
   const [options, setOptions] = useState<ActionDialogOptions | null>(null);
   const resolver = useRef<
@@ -511,7 +486,7 @@ export function useResponsiveTableCards(viewKey: string) {
             )
             .forEach((row) => {
               Array.from(row.cells).forEach((cell, index) => {
-                if (cell.colSpan <= 1 && labels[index])
+                if (cell.colSpan <= 1 && labels[index] && !cell.dataset.label)
                   cell.dataset.label = labels[index];
               });
               row.dataset.mobileCardReady = "true";
@@ -3058,7 +3033,7 @@ function UserAvatar({
     <span className={`user-avatar ${large ? "large" : ""}`}>
       {avatarKey && avatarKey !== failedKey ? (
         <img
-          src={`/api/files?key=${encodeURIComponent(avatarKey)}`}
+          src={`/api/files?key=${encodeURIComponent(avatarKey)}&size=avatar`}
           alt={`عکس ${name}`}
           onError={() => setFailedKey(avatarKey)}
         />
@@ -3212,6 +3187,7 @@ export function JalaliDatePicker({
   value?: string;
   onChange?: (value: string) => void;
 }) {
+  const fieldIdentity=useId();
   const dateInput = useRef<HTMLInputElement>(null);
   const picker = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -3309,6 +3285,7 @@ export function JalaliDatePicker({
       <div className="jalali-picker" ref={picker}>
         <input
           ref={dateInput}
+          id={fieldIdentity}
           name={name}
           value={displayDigits(value)}
           required={required}
@@ -20143,7 +20120,7 @@ function PerformanceReviewView({
   </nav>{tab==='reports'?<DailyWorkReports user={currentUser} DatePicker={JalaliDatePicker} performanceOnly/>:<ProductionPerformanceReviewView records={records} currentUser={currentUser} onChanged={onChanged}/>}</section>;
 }
 
-function ProductionPerformanceReviewView({
+export function ProductionPerformanceReviewView({
   records,
   currentUser,
   onChanged,
@@ -20152,13 +20129,17 @@ function ProductionPerformanceReviewView({
   currentUser: FactoryUser;
   onChanged: () => Promise<void>;
 }) {
+  const [reviewFrom,setReviewFrom]=useState(''),[reviewTo,setReviewTo]=useState('');
+  const [reviewPerson,setReviewPerson]=useState(''),[reviewStatus,setReviewStatus]=useState('');
+  const reviewRangeError=reportRangeError(reviewFrom,reviewTo);
+  const reviewPeople=Array.from(new Set(records.map(r=>r.operatorName).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'fa'));
   const [error, setError] = useState("");
   const [savingId, setSavingId] = useState("");
   const canReview =
     currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser) ||
     currentUser.roleTitle.includes("سرپرست تولید");
   const performanceRecords = records.filter(
-    (record) => Number(record.performanceMaxPerHour) > 0,
+    (record) => Number(record.performanceMaxPerHour) > 0 && (!reviewPerson||record.operatorName===reviewPerson) && (!reviewStatus||record.performanceState===reviewStatus) && inReportRange(record.workDate,reviewFrom,reviewTo),
   );
   const pendingCount = performanceRecords.filter(
     (record) => record.performanceState === "pending_supervisor",
@@ -20240,7 +20221,7 @@ function ProductionPerformanceReviewView({
   );
 
   return (
-    <section>
+    <section className="production-performance-report">
       <div className="welcome-row compact">
         <div>
           <p className="eyebrow">بررسی سرپرست تولید</p>
@@ -20253,6 +20234,15 @@ function ProductionPerformanceReviewView({
         </div>
         <span className="revision-chip">تأیید انسانی الزامی</span>
       </div>
+      <div className="panel report-review-filters no-print">
+        <JalaliDatePicker label="از تاریخ عملکرد" name="reviewFrom" value={reviewFrom} onChange={setReviewFrom}/>
+        <JalaliDatePicker label="تا تاریخ عملکرد" name="reviewTo" value={reviewTo} onChange={setReviewTo}/>
+        <label>پرسنل<select name="reviewPerson" value={reviewPerson} onChange={e=>setReviewPerson(e.target.value)}><option value="">همه پرسنل</option>{reviewPeople.map(name=><option key={name}>{name}</option>)}</select></label>
+        <label>وضعیت بررسی<select name="reviewStatus" value={reviewStatus} onChange={e=>setReviewStatus(e.target.value)}><option value="">همه وضعیت‌ها</option><option value="pending_supervisor">در انتظار سرپرست</option><option value="approved">تأییدشده</option><option value="returned">برگشتی</option></select></label>
+        <button type="button" className="secondary" onClick={()=>{setReviewFrom('');setReviewTo('');setReviewPerson('');setReviewStatus('');}}>پاک‌کردن فیلترهای عملکرد</button>
+        {reviewRangeError&&<p className="form-error" role="alert">{reviewRangeError}</p>}
+      </div>
+      {!reviewRangeError&&<>
       <div className="warehouse-kpis">
         <article className="panel">
           <span>ثبت دارای استاندارد</span>
@@ -20273,7 +20263,7 @@ function ProductionPerformanceReviewView({
       <article className="panel table-panel">
         <div className="panel-head">
           <div>
-            <h3>کارپوشه تأیید عملکرد</h3>
+            <h2>کارپوشه تأیید عملکرد</h2>
             <p>
               حداقل و حداکثر از رکوردهای تاریخی استخراج شده‌اند؛ نتیجه خودکار
               فقط پیشنهاد است.
@@ -20282,7 +20272,7 @@ function ProductionPerformanceReviewView({
         </div>
         {error && <div className="form-error">{readableError(error)}</div>}
         <div className="responsive-table">
-          <SortableTable>
+          <ReportTable label="عملکرد پرسنل مونتاژ">
             <thead>
               <tr>
                 <th>تاریخ</th>
@@ -20383,13 +20373,13 @@ function ProductionPerformanceReviewView({
                 </tr>
               )}
             </tbody>
-          </SortableTable>
+          </ReportTable>
         </div>
       </article>
       <article className="panel table-panel">
         <div className="panel-head">
           <div>
-            <h3>جمع‌بندی پیشنهادی پاداش و کسری</h3>
+            <h2>جمع‌بندی پیشنهادی پاداش و کسری</h2>
             <p>
               فقط ثبت‌های تأییدشدهٔ سرپرست وارد این جدول می‌شوند. این گزارش مبلغ
               حقوق محاسبه نمی‌کند.
@@ -20398,7 +20388,7 @@ function ProductionPerformanceReviewView({
           <span className="badge amber">نیازمند تصمیم مدیریت</span>
         </div>
         <div className="responsive-table">
-          <SortableTable>
+          <ReportTable label="عملکرد پرسنل مونتاژ">
             <thead>
               <tr>
                 <th>پرسنل</th>
@@ -20441,9 +20431,10 @@ function ProductionPerformanceReviewView({
                 </tr>
               )}
             </tbody>
-          </SortableTable>
+          </ReportTable>
         </div>
       </article>
+      </>}
     </section>
   );
 }
@@ -21708,10 +21699,11 @@ function ConsumptionVarianceView() {
               </small>
             </article>
           </div>
-          <article className="panel table-panel">
+          <p className="report-empty-help no-print">اگر جست‌وجو نتیجه ندارد، نام یا کد قلم را پاک کنید تا همهٔ اقلام دستور انتخاب‌شده دیده شوند. {query&&<button type="button" className="secondary" onClick={()=>setQuery('')}>پاک‌کردن جست‌وجوی قلم</button>}</p>
+      <article className="panel table-panel">
             <div className="panel-head">
               <div>
-                <h3>ریز انحراف مواد و قطعات</h3>
+                <h2>ریز انحراف مواد و قطعات</h2>
                 <p>
                   مقادیر مستقیماً از BOM انتخاب‌شده همان دستور و مصرف‌های متصل
                   به آن خوانده می‌شوند.
@@ -21724,7 +21716,7 @@ function ConsumptionVarianceView() {
               </span>
             </div>
             <div className="responsive-table">
-              <SortableTable>
+              <ReportTable label="انحراف مصرف">
                 <thead>
                   <tr>
                     <th>مرحله / گروه</th>
@@ -21808,7 +21800,7 @@ function ConsumptionVarianceView() {
                     </tr>
                   )}
                 </tbody>
-              </SortableTable>
+              </ReportTable>
             </div>
           </article>
           {(report.summary.unconfigured > 0 || report.summary.noBasis > 0) && (
@@ -22969,14 +22961,7 @@ type ManagementReportTab =
   | "labor"
   | "audit";
 
-function ManagementReportsView({
-  records,
-  plans,
-  workflowRecords,
-  items,
-  movements,
-  purchaseRequests,
-  warehouses,
+export function ManagementReportsView({
   initialTab = "production",
 }: {
   records: ModuleRecord[];
@@ -22988,17 +22973,34 @@ function ManagementReportsView({
   warehouses: Warehouse[];
   initialTab?: ManagementReportTab;
 }) {
-  const [tab, setTab] = useState<ManagementReportTab>(initialTab);
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
-  const [product, setProduct] = useState("");
-  const [person, setPerson] = useState("");
+  const boot=typeof window==='undefined'?new URLSearchParams():new URLSearchParams(window.location.search);
+  const [tab, setTab] = useState<ManagementReportTab>(()=>["production","injection","quality","inventory","performance","labor","audit"].includes(boot.get("report")||"")?boot.get("report") as ManagementReportTab:initialTab);
+  const [fromDate, setFromDate] = useState(reportRangeError(boot.get('from'),boot.get('to'))?'':boot.get('from')||'');
+  const [toDate, setToDate] = useState(reportRangeError(boot.get("from"),boot.get("to"))?"":boot.get("to")||"");
+  const [draftFrom,setDraftFrom]=useState(fromDate),[draftTo,setDraftTo]=useState(toDate);
+  const [product, setProduct] = useState(boot.get("product")||"");
+  const [materialPart,setMaterialPart]=useState(boot.get("part")||"");
+  const [person, setPerson] = useState(boot.get("person")||"");
   const [injectionRequests, setInjectionRequests] = useState<
     InjectionMaterialRequest[]
   >([]);
   const [inspections, setInspections] = useState<QcInspection[]>([]);
   const [ncrs, setNcrs] = useState<Nonconformity[]>([]);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
+  const [records,setRecords]=useState<ModuleRecord[]>([]);
+  const [plans,setPlans]=useState<ProductionPlanRecord[]>([]);
+  const [workflowRecords,setWorkflowRecords]=useState<WorkflowRecord[]>([]);
+  const [items,setItems]=useState<InventoryItem[]>([]);
+  const [movements,setMovements]=useState<InventoryMovement[]>([]);
+  const [purchaseRequests,setPurchaseRequests]=useState<PurchaseRequest[]>([]);
+  const [warehouses,setWarehouses]=useState<Warehouse[]>([]);
+  const [filtersOpen,setFiltersOpen]=useState(false);
+  const [loading,setLoading]=useState(true),[loadError,setLoadError]=useState('');
+  const [loadedKey,setLoadedKey]=useState('');
+  const requestKey=tab==='audit'?`${tab}:${fromDate}:${toDate}`:tab;
+  const pending=loading||(!loadError&&loadedKey!==requestKey);
+  const [loadedAt,setLoadedAt]=useState(''),[reload,setReload]=useState(0);
+
   const tabs: Array<{ id: ManagementReportTab; label: string; hint: string }> =
     [
       {
@@ -23026,45 +23028,31 @@ function ManagementReportsView({
       { id: "audit", label: "تاریخچه ممیزی", hint: "کاربر، زمان و تغییر" },
     ];
   useEffect(() => {
-    void (async () => {
-      const [injectionResponse, qcResponse, ncrResponse] = await Promise.all([
-        fetch("/api/injection-material-requests", { cache: "no-store" }),
-        fetch("/api/qc-inspections", { cache: "no-store" }),
-        fetch(`/api/nonconformities${new URLSearchParams(window.location.search).get("task")?"?focus="+encodeURIComponent(new URLSearchParams(window.location.search).get("task")!):""}`, { cache: "no-store" }),
-      ]);
-      if (injectionResponse.ok)
-        setInjectionRequests(
-          (
-            (await injectionResponse.json()) as {
-              requests?: InjectionMaterialRequest[];
-            }
-          ).requests ?? [],
-        );
-      if (qcResponse.ok)
-        setInspections(
-          ((await qcResponse.json()) as { inspections?: QcInspection[] })
-            .inspections ?? [],
-        );
-      if (ncrResponse.ok)
-        setNcrs(
-          ((await ncrResponse.json()) as { ncrs?: Nonconformity[] }).ncrs ?? [],
-        );
-    })();
-  }, []);
-  useEffect(() => {
-    if (tab !== "audit" || auditEvents.length) return;
-    void (async () => {
-      const response = await fetch("/api/audit-log", { cache: "no-store" });
-      if (response.ok)
-        setAuditEvents(
-          ((await response.json()) as { events?: AuditEvent[] }).events || [],
-        );
-    })();
-  }, [tab, auditEvents.length]);
-  const inRange = (value: string) => {
-    const date = normalizeJalaliDate(value);
-    return (!fromDate || date >= fromDate) && (!toDate || date <= toDate);
+    const controller=new AbortController();setLoading(true);setLoadError('');
+    void loadReportData(deadlineFetch(fetch,20000,'دریافت گزارش بیش از حد طول کشید؛ دوباره تلاش کنید.'),tab,{signal:controller.signal,params:tab==='audit'?{from:fromDate,to:toDate}:{}}).then(raw=>{
+      if(controller.signal.aborted)return;
+      const data=raw as {records?:ModuleRecord[];plans?:ProductionPlanRecord[];workflowRecords?:WorkflowRecord[];items?:InventoryItem[];movements?:InventoryMovement[];purchaseRequests?:PurchaseRequest[];warehouses?:Warehouse[];injectionRequests?:InjectionMaterialRequest[];inspections?:QcInspection[];ncrs?:Nonconformity[];auditEvents?:AuditEvent[]};
+      if(data.records)setRecords(data.records);if(data.plans)setPlans(data.plans);
+      if(data.workflowRecords)setWorkflowRecords(data.workflowRecords);
+      if(data.items)setItems(data.items);if(data.movements)setMovements(data.movements);
+      if(data.purchaseRequests)setPurchaseRequests(data.purchaseRequests);if(data.warehouses)setWarehouses(data.warehouses);
+      if(data.injectionRequests)setInjectionRequests(data.injectionRequests);
+      if(data.inspections)setInspections(data.inspections);if(data.ncrs)setNcrs(data.ncrs);if(data.auditEvents)setAuditEvents(data.auditEvents);
+      setLoadedKey(requestKey);
+      setLoadedAt(new Date().toLocaleString('fa-IR',{timeZone:'Asia/Tehran'}));
+    }).catch(error=>{if(!controller.signal.aborted)setLoadError(readableError(error));})
+      .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+    return ()=>controller.abort();
+  },[tab,reload,tab==='audit'?fromDate:'',tab==='audit'?toDate:'']);
+  const inRange = (value: string) => inReportRange(value,fromDate,toDate);
+  const rangeError=reportRangeError(draftFrom,draftTo);
+  const updateLocation=(nextTab:ManagementReportTab,from=fromDate,to=toDate,nextProduct=product,nextPerson=person,nextPart=materialPart)=>{
+    const url=new URL(window.location.href);url.searchParams.set('view','reports');url.searchParams.set('report',nextTab);
+    for(const [key,value] of Object.entries({from,to,part:nextTab==='injection'?nextPart:'',product:nextTab==='inventory'?'':nextProduct,person:nextTab==='performance'?nextPerson:''})){if(value)url.searchParams.set(key,value);else url.searchParams.delete(key);}
+    pushAppLocation(window.history.state,'',url.pathname+url.search);
   };
+  const chooseTab=(value:ManagementReportTab)=>{setTab(value);updateLocation(value);};
+  useEffect(()=>{const restore=()=>{const q=new URLSearchParams(location.search);const next=q.get('report') as ManagementReportTab;setTab(tabs.some(t=>t.id===next)?next:'production');if(!reportRangeError(q.get('from'),q.get('to'))){setFromDate(q.get('from')||'');setToDate(q.get('to')||'');setDraftFrom(q.get('from')||'');setDraftTo(q.get('to')||'');}setProduct(q.get('product')||'');setPerson(q.get('person')||'');setMaterialPart(q.get('part')||'');};window.addEventListener('popstate',restore);return()=>window.removeEventListener('popstate',restore);},[]);
   const products = Array.from(
     new Set(
       [
@@ -23080,7 +23068,7 @@ function ManagementReportsView({
   ).sort((a, b) => a.localeCompare(b, "fa"));
   const filteredWorkflow = workflowRecords.filter(
     (row) =>
-      inRange(row.workDate || row.createdAt) &&
+      row.result !== "cancelled" && inRange(row.workDate || row.createdAt) &&
       (!product || row.productName === product),
   );
   const filteredModules = records.filter(
@@ -23132,7 +23120,7 @@ function ManagementReportsView({
     (row) => row.formType === "injection",
   );
   const materialRows = injectionRequests.filter((row) =>
-    inRange(row.requestDate || row.createdAt),
+    inRange(row.requestDate || row.createdAt) && (!materialPart || row.partName === materialPart),
   );
   const qualityRows = inspections.filter(
     (row) =>
@@ -23222,7 +23210,7 @@ function ManagementReportsView({
                   row.inspectionNo,
                   row.productionDate,
                   row.productName,
-                  row.stage,
+                  reportLabel(row.stage),
                   row.lotNumber,
                   row.sampleSize,
                   row.acceptedQty,
@@ -23241,7 +23229,7 @@ function ManagementReportsView({
                     "سفارش پیشنهادی",
                     "واحد",
                   ],
-                  ...items.map((row) => [
+                  ...lowStock.map((row) => [
                     warehouses.find(
                       (warehouse) => warehouse.id === row.warehouseId,
                     )?.name || row.warehouseId,
@@ -23292,9 +23280,9 @@ function ManagementReportsView({
                     ...auditEvents
                       .filter((event) => inRange(event.createdAt))
                       .map((event) => [
-                        normalizeJalaliDate(event.createdAt),
-                        event.area,
-                        event.action,
+                        reportTimestamp(event.createdAt),
+                        reportLabel(event.area),
+                        reportLabel(event.action),
                         event.summary,
                         event.createdByName,
                         event.entityId,
@@ -23306,6 +23294,15 @@ function ManagementReportsView({
       XLSX.utils.aoa_to_sheet(rows),
       "گزارش",
     );
+    if(tab==='injection')XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([
+      ['شماره درخواست','تاریخ','دستگاه','قالب','قطعه','مواد','Lot','درخواست (کیلوگرم)','تحویل (کیلوگرم)','مصرف (کیلوگرم)','مانده (کیلوگرم)'],
+      ...materialRows.map(r=>[r.requestNo,r.requestDate,r.machineCode,r.moldCode,r.partName,r.materialName,r.materialLot,r.requestedKg,r.deliveredKg,r.consumedKg,Math.max(0,Number(r.deliveredKg)-Number(r.consumedKg))])
+    ]),'درخواست مواد');
+    if(tab==='inventory'){
+      XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['شماره','شرح','وضعیت','تاریخ درخواست'],...openPurchases.map(r=>[r.requestNo,r.subject,reportLabel(r.status),r.createdAt])]),'خرید باز لحظه‌ای');
+      XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['تاریخ','انبار','کالا','Lot','نوع','مقدار','واحد'],...movements.filter(r=>inRange(r.movementDate||r.createdAt)).map(r=>[r.movementDate,r.warehouseId,r.itemName,r.lotNumber,r.movementType,r.quantity,r.unit])]),'گردش بازه');
+    }
+    XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([['دامنه','مقدار'],['گزارش',tabs.find(t=>t.id===tab)?.label||tab],['از تاریخ',fromDate||'همه'],['تا تاریخ',toDate||'همه'],['محصول',tab==='inventory'?'شاخص‌های لحظه‌ای انبار':product||'همه'],['قطعهٔ مواد (مستقل از محصول)',tab==='injection'?materialPart||'همه':'—'],['زمان دریافت',loadedAt]]),'دامنه گزارش');
     await writeRtlWorkbook(
       workbook,
       `BPA-${tab}-${toJalaliString(new Date()).replaceAll("/", "-")}.xlsx`,
@@ -23319,8 +23316,7 @@ function ManagementReportsView({
     </article>
   );
   return (
-    <section className="management-reports">
-      {tab==='production' && <ProductionProgressReport/>}
+    <section className="management-reports" data-report={tab}>
       <div className="welcome-row compact">
         <div>
           <p className="eyebrow">هفت کارپوشه مدیریتی · داده زنده سامانه</p>
@@ -23331,8 +23327,8 @@ function ManagementReportsView({
           </p>
         </div>
         <div className="row-actions no-print">
-          <button className="secondary" type="button" onClick={exportRows}>
-            خروجی Excel
+          <button className="secondary" type="button" disabled={pending||!!loadError||!!rangeError} onClick={exportRows}>
+            اکسل کل بازه
           </button>
           <button
             className="secondary"
@@ -23343,14 +23339,19 @@ function ManagementReportsView({
           </button>
         </div>
       </div>
+      <label className="report-mobile-choice no-print" htmlFor="report-mobile-choice">نوع گزارش<select id="report-mobile-choice" value={tab} onChange={e=>chooseTab(e.target.value as ManagementReportTab)}>{tabs.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</select></label>
       <div className="report-workspace-tabs no-print" role="tablist">
         {tabs.map((item, index) => (
           <button
             type="button"
             role="tab"
+            id={`report-tab-${item.id}`}
+            aria-controls={`report-panel-${item.id}`}
+            tabIndex={tab===item.id?0:-1}
             aria-selected={tab === item.id}
             className={tab === item.id ? "active" : ""}
-            onClick={() => setTab(item.id)}
+            onClick={() => chooseTab(item.id)}
+            onKeyDown={event=>{const delta=event.key==='ArrowLeft'?1:event.key==='ArrowRight'?-1:0;if(delta||event.key==='Home'||event.key==='End'){event.preventDefault();const index=event.key==='Home'?0:event.key==='End'?tabs.length-1:(tabs.findIndex(t=>t.id===tab)+delta+tabs.length)%tabs.length;chooseTab(tabs[index].id);requestAnimationFrame(()=>document.getElementById(`report-tab-${tabs[index].id}`)?.focus());}}}
             key={item.id}
           >
             <b>{formatNumber(index + 1)}</b>
@@ -23359,27 +23360,30 @@ function ManagementReportsView({
           </button>
         ))}
       </div>
-      <CollapsibleFilters
-        title="فیلتر گزارش"
-        summary={reportFilterSummary(fromDate, toDate, product, tab)}
+      <p className="report-updated" role="status">{pending?"در حال دریافت اطلاعات گزارش…":loadError?"دریافت ناموفق؛ اعداد نمایش داده نمی‌شوند.":`آخرین دریافت موفق: ${loadedAt}`} <button type="button" className="secondary no-print" disabled={pending} onClick={()=>setReload(n=>n+1)}>تازه‌سازی گزارش</button></p>
+      <div className={`report-filter-panel ${filtersOpen?"is-open":""}`}
+        aria-label="فیلتر گزارش"
       >
+        <button type="button" className="report-filter-toggle secondary no-print" aria-expanded={filtersOpen} onClick={()=>setFiltersOpen(open=>!open)}>فیلترهای گزارش</button>
         <div className="panel report-global-filters no-print">
           <JalaliDatePicker
             label="از تاریخ"
-            value={fromDate}
-            onChange={setFromDate}
+            name="reportFrom"
+            value={draftFrom}
+            onChange={setDraftFrom}
           />
           <JalaliDatePicker
             label="تا تاریخ"
-            value={toDate}
-            onChange={setToDate}
+            name="reportTo"
+            value={draftTo}
+            onChange={setDraftTo}
           />
-          {tab !== "audit" && tab !== "labor" && (
+          {tab !== "audit" && tab !== "labor" && tab !== "inventory" && (
             <label>
               محصول
               <select
-                value={product}
-                onChange={(event) => setProduct(event.target.value)}
+                name="reportProduct" id="report-product" value={product}
+                onChange={(event) => {setProduct(event.target.value);updateLocation(tab,fromDate,toDate,event.target.value);}}
               >
                 <option value="">همه محصولات</option>
                 {products.map((name) => (
@@ -23392,8 +23396,8 @@ function ManagementReportsView({
             <label>
               پرسنل
               <select
-                value={person}
-                onChange={(event) => setPerson(event.target.value)}
+                name="reportPerson" id="report-person" value={person}
+                onChange={(event) => {setPerson(event.target.value);updateLocation(tab,fromDate,toDate,product,event.target.value);}}
               >
                 <option value="">همه پرسنل</option>
                 {people.map((name) => (
@@ -23403,7 +23407,14 @@ function ManagementReportsView({
             </label>
           )}
         </div>
-      </CollapsibleFilters>
+      {tab==='injection'&&<label>قطعهٔ درخواست مواد (مستقل از محصول آمار)<select name="reportMaterialPart" value={materialPart} onChange={e=>{setMaterialPart(e.target.value);updateLocation(tab,fromDate,toDate,product,person,e.target.value);}}><option value="">همه قطعات</option>{Array.from(new Set(injectionRequests.map(r=>r.partName).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'fa')).map(name=><option key={name}>{name}</option>)}</select></label>}
+      <p className="report-scope">{reportFilterSummary(fromDate,toDate,tab==='inventory'?'':product,tab)}{tab==='injection'?' · محصول فقط آمار تولید را محدود می‌کند؛ مواد با فیلتر مستقل قطعه و همین بازه نمایش داده می‌شوند.':''}{tab==='inventory'?' · تاریخ فقط برای گردش است؛ موجودی و خرید باز، وضعیت لحظه‌ای‌اند.':''}</p>
+      <div className="row-actions no-print"><button type="button" disabled={!!rangeError} onClick={()=>{setFromDate(draftFrom);setToDate(draftTo);updateLocation(tab,draftFrom,draftTo);}}>اعمال بازه</button><button type="button" className="secondary" onClick={()=>{setFromDate('');setToDate('');setDraftFrom('');setDraftTo('');setProduct('');setPerson('');setMaterialPart('');updateLocation(tab,'','','','','');}}>پاک‌کردن فیلترها</button><button type="button" className="secondary" onClick={()=>{const today=toJalaliString(new Date());setFromDate(today);setToDate(today);setDraftFrom(today);setDraftTo(today);updateLocation(tab,today,today);}}>امروز</button><button type="button" className="secondary" onClick={()=>{const today=toJalaliString(new Date());setFromDate(today.slice(0,7)+'/01');setToDate(today);setDraftFrom(today.slice(0,7)+'/01');setDraftTo(today);updateLocation(tab,today.slice(0,7)+'/01',today);}}>این ماه</button></div>
+      {rangeError&&<p className="form-error" role="alert">{rangeError}</p>}
+      </div>
+      {loadError&&<p className="form-error" role="alert">{loadError}</p>}
+      {pending&&<div className="panel report-loading" role="status">در حال دریافت تمام داده‌های گزارش؛ لطفاً صبر کنید…</div>}
+      {!pending&&!loadError&&<div role="tabpanel" id={`report-panel-${tab}`} aria-labelledby={`report-tab-${tab}`} tabIndex={0}>
       {tab === "production" && (
         <>
           <div className="report-kpis">
@@ -23427,12 +23438,12 @@ function ManagementReportsView({
           <article className="panel table-panel">
             <div className="panel-head">
               <div>
-                <h3>برنامه در مقابل عملکرد</h3>
+                <h2>برنامه در مقابل عملکرد</h2>
                 <p>تولید قابل قبول = سالم + تعمیری اصلاح‌شده.</p>
               </div>
             </div>
             <div className="responsive-table">
-              <SortableTable>
+              <ReportTable label="نتایج گزارش">
                 <thead>
                   <tr>
                     <th>برنامه / محصول</th>
@@ -23471,7 +23482,7 @@ function ManagementReportsView({
                     </tr>
                   ))}
                 </tbody>
-              </SortableTable>
+              </ReportTable>
             </div>
           </article>
         </>
@@ -23485,10 +23496,10 @@ function ManagementReportsView({
             {card("فعالیت جانبی", laborRows.filter((row) => row.kind === "کار جانبی").length, "نظافت، پلیسه‌گیری و تزریق")}
           </div>
           <article className="panel table-panel">
-            <div className="panel-head"><div><h3>نفر-ساعت به تفکیک محصول و فعالیت</h3><p>نفر یکتا تعداد افراد متفاوت در بازه است؛ نام هیچ فردی در این گزارش نمایش داده نمی‌شود. زمان اپراتور اصلی و نفرات کمکی با هم جمع می‌شود؛ تعداد تولید تکرار نمی‌شود. تزریق فقط نفر-ساعت دارد و خروجی و ضایعات آن از فرم تخصصی تزریق خوانده می‌شود.</p></div></div>
-            <div className="responsive-table"><SortableTable><thead><tr><th>محصول / فعالیت</th><th>دسته</th><th>نفر یکتا</th><th>نفر-ساعت</th><th>تعداد ثبت</th></tr></thead><tbody>
+            <div className="panel-head"><div><h2>نفر-ساعت به تفکیک محصول و فعالیت</h2><p>نفر یکتا تعداد افراد متفاوت در بازه است؛ نام هیچ فردی در این گزارش نمایش داده نمی‌شود. زمان اپراتور اصلی و نفرات کمکی با هم جمع می‌شود؛ تعداد تولید تکرار نمی‌شود. تزریق فقط نفر-ساعت دارد و خروجی و ضایعات آن از فرم تخصصی تزریق خوانده می‌شود.</p></div></div>
+            <div className="responsive-table"><ReportTable label="نتایج گزارش"><thead><tr><th>محصول / فعالیت</th><th>دسته</th><th>نفر یکتا</th><th>نفر-ساعت</th><th>تعداد ثبت</th></tr></thead><tbody>
               {laborRows.length ? laborRows.map((row) => <tr key={`${row.kind}-${row.name}`}><td><b>{row.name}</b></td><td>{row.kind}</td><td>{formatNumber(row.uniquePeople)}</td><td>{row.hours.toLocaleString("fa-IR")}</td><td>{formatNumber(row.records)}</td></tr>) : <tr><td colSpan={5} className="empty-cell">در بازه انتخابی هنوز ثبت ماژول یا فعالیتی وجود ندارد.</td></tr>}
-            </tbody></SortableTable></div>
+            </tbody></ReportTable></div>
           </article>
         </>
       )}
@@ -23517,12 +23528,12 @@ function ManagementReportsView({
           <article className="panel table-panel">
             <div className="panel-head">
               <div>
-                <h3>دستگاه، قالب و خروجی تزریق</h3>
+                <h2>دستگاه، قالب و خروجی تزریق</h2>
                 <p>ردیف‌های روزانه تزریق به تفکیک دستگاه، قالب، ماده و Lot.</p>
               </div>
             </div>
             <div className="responsive-table">
-              <SortableTable>
+              <ReportTable label="نتایج گزارش">
                 <thead>
                   <tr>
                     <th>تاریخ</th>
@@ -23557,18 +23568,18 @@ function ManagementReportsView({
                     </tr>
                   ))}
                 </tbody>
-              </SortableTable>
+              </ReportTable>
             </div>
           </article>
           <article className="panel table-panel">
             <div className="panel-head">
               <div>
-                <h3>تحویل، مصرف و برگشت مواد</h3>
+                <h2>تحویل، مصرف و برگشت مواد</h2>
                 <p>مانده پیشنهادی = تحویل‌شده منهای مصرف‌شده.</p>
               </div>
             </div>
             <div className="responsive-table">
-              <SortableTable>
+              <ReportTable label="نتایج گزارش">
                 <thead>
                   <tr>
                     <th>درخواست / تاریخ</th>
@@ -23590,7 +23601,7 @@ function ManagementReportsView({
                         </small>
                       </td>
                       <td>
-                        {row.machineCode} / {row.moldCode}
+                        {row.machineCode} / {row.moldCode}<small className="table-subline">{row.partName}</small>
                       </td>
                       <td>
                         {row.materialName}
@@ -23613,7 +23624,7 @@ function ManagementReportsView({
                     </tr>
                   ))}
                 </tbody>
-              </SortableTable>
+              </ReportTable>
             </div>
           </article>
         </>
@@ -23643,19 +23654,19 @@ function ManagementReportsView({
           <article className="panel table-panel">
             <div className="panel-head">
               <div>
-                <h3>نتایج کنترل کیفیت</h3>
+                <h2>نتایج کنترل کیفیت</h2>
                 <p>محصول، مرحله، Lot، تعداد نمونه و نتیجه نهایی.</p>
               </div>
             </div>
             <div className="responsive-table">
-              <SortableTable>
+              <ReportTable label="نتایج گزارش">
                 <thead>
                   <tr>
                     <th>شماره / تاریخ</th>
                     <th>محصول / ماژول</th>
                     <th>مرحله / Lot</th>
                     <th>نمونه</th>
-                    <th>قبول / رد</th>
+                    <th>قبول</th><th>رد</th>
                     <th>نتیجه</th>
                   </tr>
                 </thead>
@@ -23675,18 +23686,13 @@ function ManagementReportsView({
                         </small>
                       </td>
                       <td>
-                        {row.stage}
+                        {reportLabel(row.stage)}
                         <small className="table-subline">
                           {row.lotNumber || "—"}
                         </small>
                       </td>
                       <td>{formatNumber(row.sampleSize)}</td>
-                      <td>
-                        {formatNumber(row.acceptedQty)} /{" "}
-                        <span className="red-text">
-                          {formatNumber(row.rejectedQty)}
-                        </span>
-                      </td>
+                      <td>{formatNumber(row.acceptedQty)}</td><td className="red-text">{formatNumber(row.rejectedQty)}</td>
                       <td>
                         <span
                           className={`status ${row.result === "pass" ? "done" : "pending"}`}
@@ -23697,7 +23703,7 @@ function ManagementReportsView({
                     </tr>
                   ))}
                 </tbody>
-              </SortableTable>
+              </ReportTable>
             </div>
           </article>
         </>
@@ -23708,27 +23714,27 @@ function ManagementReportsView({
             {card(
               "اقلام موجود",
               items.filter((row) => Number(row.currentQty) > 0).length,
-              "به تفکیک انبار و Lot",
+              "وضعیت لحظه‌ای؛ به تفکیک انبار و Lot",
             )}
             {card("زیر نقطه سفارش", lowStock.length, "نیازمند اقدام انبار")}
             {card(
-              "گردش ثبت‌شده",
+              "گردش در بازه انتخابی",
               movements.filter((row) =>
                 inRange(row.movementDate || row.createdAt),
               ).length,
               "ورود، خروج و برگشت",
             )}
-            {card("خرید باز", openPurchases.length, "تا پیش از تحویل انبار")}
+            {card("خرید باز", openPurchases.length, "وضعیت لحظه‌ای تا تحویل انبار")}
           </div>
           <article className="panel table-panel">
             <div className="panel-head">
               <div>
-                <h3>کسری موجودی و پیشنهاد سفارش</h3>
+                <h2>کسری موجودی و پیشنهاد سفارش</h2>
                 <p>فقط اقلامی که موجودی آن‌ها به حداقل تعریف‌شده رسیده است.</p>
               </div>
             </div>
             <div className="responsive-table">
-              <SortableTable>
+              <ReportTable label="نتایج گزارش">
                 <thead>
                   <tr>
                     <th>انبار</th>
@@ -23762,7 +23768,7 @@ function ManagementReportsView({
                     </tr>
                   ))}
                 </tbody>
-              </SortableTable>
+              </ReportTable>
             </div>
           </article>
         </>
@@ -23793,7 +23799,7 @@ function ManagementReportsView({
           <article className="panel table-panel">
             <div className="panel-head">
               <div>
-                <h3>عملکرد ساعتی اپراتورها</h3>
+                <h2>عملکرد ساعتی اپراتورها</h2>
                 <p>
                   ضایعات در محاسبه وارد نمی‌شود؛ نتیجه نهایی پس از تأیید سرپرست
                   معتبر است.
@@ -23801,7 +23807,7 @@ function ManagementReportsView({
               </div>
             </div>
             <div className="responsive-table">
-              <SortableTable>
+              <ReportTable label="نتایج گزارش">
                 <thead>
                   <tr>
                     <th>تاریخ</th>
@@ -23857,7 +23863,7 @@ function ManagementReportsView({
                     ),
                   )}
                 </tbody>
-              </SortableTable>
+              </ReportTable>
             </div>
           </article>
         </>
@@ -23866,7 +23872,7 @@ function ManagementReportsView({
         <article className="panel table-panel">
           <div className="panel-head">
             <div>
-              <h3>تاریخچه ممیزی سراسری</h3>
+              <h2>تاریخچه ممیزی سراسری</h2>
               <p>
                 تغییرات کاربران، دسترسی‌ها، انبار، محصول، BOM، QC، خرید و حقوق
                 با کاربر و زمان نگهداری می‌شوند.
@@ -23880,7 +23886,7 @@ function ManagementReportsView({
             </span>
           </div>
           <div className="responsive-table">
-            <SortableTable>
+            <ReportTable label="نتایج گزارش">
               <thead>
                 <tr>
                   <th>تاریخ و ساعت</th>
@@ -23896,21 +23902,23 @@ function ManagementReportsView({
                   .filter((event) => inRange(event.createdAt))
                   .map((event) => (
                     <tr key={event.id}>
-                      <td>{displayDigits(normalizeJalaliDate(event.createdAt))}</td>
-                      <td>{event.area}</td>
-                      <td>{event.action}</td>
+                      <td>{reportTimestamp(event.createdAt)}</td>
+                      <td title={event.area}>{reportLabel(event.area)}</td>
+                      <td title={event.action}>{reportLabel(event.action)}</td>
                       <td>
                         <b>{event.summary}</b>
                       </td>
                       <td>{event.createdByName}</td>
-                      <td>{event.entityId || "—"}</td>
+                      <td><bdi dir="ltr">{event.entityId || "—"}</bdi><details><summary>کد خام رویداد</summary><bdi dir="ltr">{event.area} / {event.action}</bdi></details></td>
                     </tr>
                   ))}
               </tbody>
-            </SortableTable>
+            </ReportTable>
           </div>
         </article>
       )}
+      {tab==='production'&&<LazyDetails className="report-progress-details" summary={<summary>جزئیات تأمین و پیشرفت دستورهای اجرایی</summary>}><ProductionProgressReport product={product} from={fromDate} to={toDate}/></LazyDetails>}
+      </div>}
     </section>
   );
 }
@@ -27742,8 +27750,10 @@ export default function Home() {
 
   const retryPlanning = () => {void refreshPlans();void refreshWarehouses();void refreshCatalog();void refreshProductionOrders();void refreshWorkflowRecords();void refreshInjectionWeeklyPlans();};
   const retryAlerts = () => {void refreshWarehouses();void refreshCatalog();void refreshProductionOrders();void refreshPurchaseRequests();void refreshQualityReleases();};
+  const isReportView=view==='reports';
   useEffect(() => {
     if (loggedIn && currentUser && !currentUser.mustChangePin) {
+      if(isReportView){void refreshNotifications();return;}
       // ورود فقط داده‌های لازم برای نمای کلی را می‌گیرد؛ داده‌های عملیاتی سنگین هنگام بازشدن همان بخش دریافت می‌شوند.
       void Promise.all([
         refreshPlans(),
@@ -27757,13 +27767,14 @@ export default function Home() {
     refreshNotifications,
     refreshPlans,
     refreshWarehouses,
+    isReportView,
   ]);
 
   useEffect(() => {
     if (!loggedIn || !currentUser || currentUser.mustChangePin) return;
     const deferred = window.setTimeout(() => {
       if (view === "qc-inspections") void refreshCatalog();
-      if (["module", "reports", "performance"].includes(view) && userVisibleViews(currentUser).has("module")) void refreshRecords();
+      if (["module", "performance"].includes(view) && userVisibleViews(currentUser).has("module")) void refreshRecords();
       if (
         [
           "ppc",

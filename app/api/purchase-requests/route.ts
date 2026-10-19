@@ -1,4 +1,5 @@
 import {purchaseSmsCode} from "../../lib/purchase-sms-result.mjs";
+import {reportPageCursor} from '../../lib/management-report-filters.mjs';
 import {inspectSmsRelay} from "../../lib/sms-diagnostics.mjs";
 import {env} from "cloudflare:workers";
 import {beginOperation,operationErrorResponse} from "../../lib/operation-guard.mjs";
@@ -159,6 +160,16 @@ export async function GET(request: Request) {
     if (requestId.length > 120) return Response.json({ error: "شناسه درخواست معتبر نیست." }, { status: 400 });
     const d1 = await ensureSchema();
     const scope=await purchaseReadScope(user);
+    const reportParams=new URL(request.url).searchParams;
+    if(reportParams.has('pageSize')){
+      let cursor;try{cursor=reportPageCursor(reportParams.get('cursor'));}catch{return Response.json({error:'نشانی صفحهٔ گزارش معتبر نیست.'},{status:400});}
+      const size=Math.min(200,Math.max(1,Number.parseInt(reportParams.get('pageSize')||'100',10)||100));
+      const rows=await d1.prepare(`SELECT id,request_no AS requestNo,status,subject,created_at AS createdAt FROM purchase_requests WHERE ${scope.sql}
+        ${cursor?'AND (created_at < ? OR (created_at = ? AND id < ?))':''}
+        ORDER BY created_at DESC,id DESC LIMIT ?`).bind(...scope.args,...(cursor?[cursor[0],cursor[0],cursor[1]]:[]),size+1).all<{id:string;createdAt:string}>();
+      const requests=rows.results.slice(0,size),last=requests.at(-1);
+      return Response.json({requests,nextCursor:rows.results.length>size&&last?JSON.stringify([last.createdAt,last.id]):null});
+    }
     const requests=await d1.prepare(`${selectFields} WHERE ${scope.sql}${requestId ? " AND id = ?" : ""} ORDER BY created_at DESC LIMIT ${requestId ? 1 : 200}`).bind(...scope.args,...(requestId ? [requestId] : [])).all();
     const visibleIds = (requests.results as Array<{ id: string }>).map((row) => row.id);
     const history = visibleIds.length ? await d1.prepare(`SELECT id, purchase_request_id as purchaseRequestId, request_no as requestNo, action, comment,

@@ -876,8 +876,8 @@ test("standardizes operation feedback, formatted executive quantities, and the p
   assert.match(page, /function OperationFeedback/);
   assert.match(page, /شماره سند:/);
   assert.match(page, /<IntegerInput[\s\S]{0,100}name="targetCount"[\s\S]{0,100}min=\{1\}/);
-  assert.match(page, /function CollapsibleFilters/);
-  assert.match(page, /<CollapsibleFilters[\s\S]{0,100}title="فیلتر گزارش"/);
+  // Report filter expansion is covered by management-reports.browser.test.mjs.
+  // Report filter interaction is covered by management-reports.browser.test.mjs; the report no longer uses this private component.
   assert.match(page, /const canOpenView = \(target: View\) =>\s*allowedViews\.has\(target\)/);
   assert.match(page, /useGrouping: false/);
   assert.match(css, /\.operation-feedback/);
