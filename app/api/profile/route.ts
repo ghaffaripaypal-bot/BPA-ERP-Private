@@ -41,7 +41,7 @@ export async function POST(request: Request) {
   try {
     const user = await getSessionUser(request);
     if (!user) return unauthorized();
-    if (user.id !== "usr-milad-zamani") return Response.json({ error: "مدیریت API فقط برای میلاد زمانی فعال است." }, { status: 403 });
+    if (user.id !== "usr-milad-zamani") return Response.json({ error: "مدیریت API فقط برای مدیر فعال است." }, { status: 403 });
     const payload = await request.json() as { action?: string; label?: string; id?: string };
     if (payload.action === "revoke-token") {
       await revokeApiToken(user, String(payload.id ?? ""));

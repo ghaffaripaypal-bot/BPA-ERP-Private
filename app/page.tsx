@@ -125,7 +125,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.37"
+const APP_VERSION = "0.22.38"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -16484,13 +16484,13 @@ export function PurchaseView({
   const currentActionGuide = isAuditOwner
     ? "درخواست‌های باز، از تأیید تا تحویل انبار، در کارپوشه‌اند؛ موارد تحویل‌شده و ردشده در آرشیو قرار می‌گیرند."
     : isBuyer
-    ? "درخواست جدید خودتان را هم می‌توانید ثبت کنید؛ خرید دیگر درخواست‌ها فقط پس از تأیید زمانی با «شروع خرید» و سپس «خرید انجام شد» ادامه می‌یابد."
+    ? "درخواست جدید خودتان را هم می‌توانید ثبت کنید؛ خرید دیگر درخواست‌ها فقط پس از تأیید مدیر با «شروع خرید» و سپس «خرید انجام شد» ادامه می‌یابد."
     : isWarehouseReceiver
       ? "درخواست‌های خودتان و خریدهای منتظر تحویل را می‌بینید؛ برای درخواست جدید از دکمهٔ بالا استفاده کنید. هنگام تحویل، Lot هر قلم را ثبت کنید."
       : canApprovePurchase
         ? "درخواست‌های در انتظار را تأیید یا رد کنید؛ پس از تأیید، مسئول خرید ادامه می‌دهد."
         : isManager
-          ? "درخواست‌های قابل مشاهده را بررسی کنید؛ تأیید یا رد فقط با زمانی است."
+          ? "درخواست‌های قابل مشاهده را بررسی کنید؛ تأیید یا رد فقط با مدیر است."
         : isRequester
           ? "درخواست جدید ثبت کنید و وضعیت آن را تا تحویل انبار پیگیری کنید."
           : "در این بخش فقط درخواست‌های مجاز برای نقش شما نمایش داده می‌شود.";
@@ -16757,7 +16757,7 @@ export function PurchaseView({
       };
       if (!response.ok) throw new Error(data.error || data.reason || "آزمون پیامک انجام نشد.");
       await completeSmsTest(data,deliverSignedSmsRelay);
-      setMessage(`پیامک آزمایشی ${recipient === "manager" ? "زمانی" : "سقاییان"} به سرویس ارسال تحویل شد. دریافت روی گوشی باید جداگانه بررسی شود.`);
+      setMessage(`پیامک آزمایشی ${recipient === "manager" ? "مدیر" : "سقاییان"} به سرویس ارسال تحویل شد. دریافت روی گوشی باید جداگانه بررسی شود.`);
     } catch (smsError) {
       setError(smsError instanceof Error ? smsError.message : "آزمون پیامک انجام نشد.");
     } finally {
@@ -17048,7 +17048,7 @@ export function PurchaseView({
                 disabled={smsTesting||smsChecking}
                 onClick={() => void testPurchaseSms("manager")}
               >
-                {smsTesting ? "در حال ارسال…" : "تست پیامک زمانی"}
+                {smsTesting ? "در حال ارسال…" : "تست پیامک مدیر"}
               </button>
               <button
                 type="button"

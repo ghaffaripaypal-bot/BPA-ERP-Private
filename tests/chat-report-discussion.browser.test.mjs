@@ -1,0 +1,46 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
+const base=process.env.BPA_PREVIEW_ORIGIN||'http://127.0.0.1:4173';
+if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(base))throw Error('Local preview only');
+test('chat keeps application frame, uses compact panes and inherits site colors',async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true});try{const page=await browser.newPage({viewport:{width:1440,height:1000}});await page.goto(base+'/tests/fixtures/chat-redesign.html');await page.locator('.chat-layout').waitFor();
+ assert.equal(await page.locator('.chat-fullscreen').count(),0);assert.ok((await page.locator('.chat-list').boundingBox()).width<=300);
+ await page.getByRole('button',{name:/همکار تولید/}).click();await page.locator('.chat-compose textarea').waitFor();
+ assert.ok((await page.locator('.chat-room>header').boundingBox()).height<=64);assert.ok((await page.locator('.chat-compose').boundingBox()).y+(await page.locator('.chat-compose').boundingBox()).height<=1000);
+ const colors=await page.evaluate(()=>({site:getComputedStyle(document.documentElement).getPropertyValue('--green').trim(),chat:getComputedStyle(document.querySelector('.chat-page')).getPropertyValue('--chat-accent').trim()}));assert.equal(colors.chat,colors.site);
+ await page.evaluate(()=>document.documentElement.dataset.bpaTheme='dark');assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('.chat-room')).backgroundColor),await page.evaluate(()=>getComputedStyle(document.body).backgroundColor));
+ }finally{await browser.close();}
+});
+
+test('manager approves score and first answer together; staff can reply in the same report',async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true});try{for(const width of [1440,390]){
+  const page=await browser.newPage({viewport:{width,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(base+'/tests/fixtures/daily-work-reports.html?manager');await page.getByRole('button',{name:/خانم عزیزی.*پیگیری مونتاژ/}).click();
+  assert.match(await page.locator('.dr-discussion').innerText(),/پس از تأیید/);assert.equal(await page.locator('[name=reportReply]').count(),0);
+  await page.getByLabel('امتیاز گزارش از صفر تا صد',{exact:true}).fill('85');await page.locator('[name=reviewReply]').fill('گزارش خوب بود؛ نتیجهٔ تأمین را پیگیری کنید.');await page.getByRole('button',{name:'تأیید و ارسال پاسخ',exact:true}).click();
+  await page.locator('.dr-thread-message').waitFor();assert.match(await page.locator('.dr-thread-messages').innerText(),/گزارش خوب بود/);assert.equal(await page.evaluate(()=>window.lastPayload.approve),true);assert.equal(await page.evaluate(()=>window.lastPayload.score),85);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);assert.deepEqual(errors,[]);await page.close();
+ }
+ const page=await browser.newPage({viewport:{width:390,height:844}});await page.goto(base+'/tests/fixtures/daily-work-reports.html?reviewed');await page.locator('.dr-thread-message').waitFor();await page.getByLabel('پاسخ به گزارش',{exact:true}).fill('پیگیری انجام شد و فردا تحویل می‌شود.');await page.getByRole('button',{name:'ارسال پاسخ',exact:true}).click();await page.getByText('پیگیری انجام شد و فردا تحویل می‌شود.',{exact:true}).waitFor();assert.equal(await page.locator('form form').count(),0);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ }finally{await browser.close();}
+});
+
+test('chat composer stays usable on short desktop and mobile in both site themes',async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true});try{for(const viewport of [{width:1366,height:768},{width:390,height:844}]){
+  const page=await browser.newPage({viewport}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(base+'/tests/fixtures/chat-redesign.html');await page.getByRole('button',{name:/همکار تولید/}).click();
+  await page.getByLabel('متن پیام',{exact:true}).fill('پیام آزمایشی محلی');await page.getByRole('button',{name:'ارسال پیام',exact:true}).click();await page.getByText('پیام آزمایشی محلی',{exact:true}).waitFor();
+  for(const theme of ['light','dark']){await page.evaluate(t=>document.documentElement.dataset.bpaTheme=t,theme);const box=await page.locator('.chat-compose').boundingBox();assert.ok(box.y+box.height<=viewport.height+1);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await page.screenshot({path:`output/chat-${viewport.width}-${theme}.png`});}
+  if(viewport.width<760){await page.getByRole('button',{name:'بازگشت به فهرست گفت‌وگوها'}).click();await page.getByRole('button',{name:/همکار تولید/}).waitFor();}
+  assert.deepEqual(errors,[]);await page.close();
+ }}finally{await browser.close();}
+});
+
+
+test('notification approval stays selected, pagination preserves draft, refresh retains access to gap messages',async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true});try{
+ const page=await browser.newPage({viewport:{width:1440,height:1000}});
+ await page.goto(base+'/tests/fixtures/daily-work-reports.html?manager&focus&more');await page.getByLabel('امتیاز گزارش از صفر تا صد',{exact:true}).fill('75');await page.getByRole('button',{name:'تأیید و ارسال پاسخ',exact:true}).click();await page.getByLabel('پاسخ به گزارش',{exact:true}).waitFor({timeout:3000});
+ await page.getByLabel('پاسخ به گزارش',{exact:true}).fill('پاسخ ذخیره‌نشده');await page.getByRole('button',{name:'دریافت گزارش‌های بیشتر'}).click();assert.equal(await page.getByLabel('پاسخ به گزارش',{exact:true}).inputValue(),'پاسخ ذخیره‌نشده');
+ await page.goto(base+'/tests/fixtures/daily-work-reports.html?reviewed');await page.locator('.dr-thread-message').waitFor();await page.evaluate(()=>window.addThreadMessages(60));await page.getByRole('button',{name:'تازه‌سازی گفتگو'}).click();await page.getByRole('button',{name:'پاسخ‌های قدیمی‌تر'}).waitFor({timeout:3000});await page.getByRole('button',{name:'پاسخ‌های قدیمی‌تر'}).click();await page.getByText('پاسخ میانی 0',{exact:true}).waitFor();assert.equal(await page.locator('.dr-thread-message').count(),61);
+ }finally{await browser.close();}
+});

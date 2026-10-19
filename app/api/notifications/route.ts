@@ -70,7 +70,7 @@ async function notificationList(d1: D1Database, user: Awaited<ReturnType<typeof 
               ? (await d1.prepare("SELECT request_id as requestId FROM cleanroom_material_request_history WHERE id = ?")
                   .bind(String(row.dedupeKey).slice("cleanroom-delivery:".length)).first<{requestId:string}>())?.requestId || ""
               : "")
-          : assignmentRecordIdFromNotificationKey(row.dedupeKey,user.id),
+          : row.targetView==='daily-reports'&&/^daily-report-(review|message):/.test(String(row.dedupeKey))?String(row.dedupeKey).split(':')[1]||'':assignmentRecordIdFromNotificationKey(row.dedupeKey,user.id),
   })));
   return [...pending.filter(row=>!stored.results.some(saved=>saved.id===row.id||saved.dedupeKey===row.requestKey)),...saved];
 }

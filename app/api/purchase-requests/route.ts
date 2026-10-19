@@ -201,11 +201,11 @@ export async function POST(request: Request) {
         : await d1.prepare("SELECT mobile FROM factory_users WHERE id = 'usr-milad-zamani' AND is_active = 1 ORDER BY CASE WHEN id = 'usr-milad-zamani' THEN 0 ELSE 1 END LIMIT 1").first<{ mobile: string }>();
       const requestNo = `TEST-${String(Date.now()).slice(-6)}`;
       const message = isBuyerTest
-        ? `درخواست خرید ${requestNo} در ${workflowSmsDateTime()} توسط میلاد زمانی تأیید شد و برای اقدام خرید به شما ارجاع شد.`
+        ? `درخواست خرید ${requestNo} در ${workflowSmsDateTime()} توسط مدیر تأیید شد و برای اقدام خرید به شما ارجاع شد.`
         : `درخواست خرید ${requestNo} توسط خانم قوام‌زاده در ${workflowSmsDateTime()} ثبت شد و منتظر تأیید شماست. موضوع: تست پیامک درخواست خرید BPA`;
-      const sms = await sendWorkflowSms(recipient?.mobile || "", message, isBuyerTest ? "purchase_approved_test" : "purchase_created_test", requestNo.slice(-6), purchaseSmsParameters(requestNo, "میلاد زمانی", "تست پیامک درخواست خرید BPA"));
+      const sms = await sendWorkflowSms(recipient?.mobile || "", message, isBuyerTest ? "purchase_approved_test" : "purchase_created_test", requestNo.slice(-6), purchaseSmsParameters(requestNo, "مدیر", "تست پیامک درخواست خرید BPA"));
       const relayRequest = "relayRequest" in sms ? sms.relayRequest : null;
-      return Response.json({ sent: sms.sent, reason: sms.reason || "", provider: "provider" in sms ? sms.provider : "", patternCode: "patternCode" in sms ? sms.patternCode : "", messageId: "messageId" in sms ? sms.messageId : "", relayRequest, message, recipient: isBuyerTest ? "خانم سقاییان" : "میلاد زمانی", mobile: recipient?.mobile ? `${recipient.mobile.slice(0, 4)}***${recipient.mobile.slice(-3)}` : "" }, { status: sms.sent || relayRequest ? 200 : 502 });
+      return Response.json({ sent: sms.sent, reason: sms.reason || "", provider: "provider" in sms ? sms.provider : "", patternCode: "patternCode" in sms ? sms.patternCode : "", messageId: "messageId" in sms ? sms.messageId : "", relayRequest, message, recipient: isBuyerTest ? "خانم سقاییان" : "مدیر", mobile: recipient?.mobile ? `${recipient.mobile.slice(0, 4)}***${recipient.mobile.slice(-3)}` : "" }, { status: sms.sent || relayRequest ? 200 : 502 });
     }
     if(!['create','edit-request','approve','reject','start-purchase','mark-purchased','mark-received'].includes(action))return Response.json({error:'عملیات خرید شناخته نشد.'},{status:400});
     if ((['approve','reject'].includes(action) && user.id !== 'usr-milad-zamani') || (action === 'edit-request' && ['usr-saghian','usr-ghavamzadeh'].includes(user.id)) || (['start-purchase','mark-purchased'].includes(action) && user.id !== 'usr-saghian') || (action === 'mark-received' && user.id !== 'usr-ghavamzadeh')) return Response.json({error:'این مرحله خرید برای حساب شما مجاز نیست.'},{status:403});

@@ -23,7 +23,7 @@ export function purchaseItemsReview(rows,warehouses){
 }
 
 export const purchaseSteps=[
-  {status:'pending',label:'درخواست',actor:'تأیید زمانی'},
+  {status:'pending',label:'درخواست',actor:'تأیید مدیر'},
   {status:'approved',label:'تأیید',actor:'شروع خرید سقاییان'},
   {status:'purchasing',label:'در حال خرید',actor:'اتمام خرید سقاییان'},
   {status:'purchased',label:'خرید انجام شد',actor:'دریافت قوام‌زاده'},

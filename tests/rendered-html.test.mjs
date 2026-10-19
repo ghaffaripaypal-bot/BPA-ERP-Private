@@ -548,7 +548,7 @@ test("routes purchase workflow notifications through the approved IPPanel patter
   assert.match(purchase, /test-manager-sms/); assert.match(purchase, /test-buyer-sms/);
   assert.match(purchase, /purchaseSmsParameters/); assert.match(purchase, /requester: actorName/);
   assert.match(page, /deliverSignedSmsRelay/); assert.match(page, /X-BPA-Signature/);
-  assert.match(page, /تست پیامک زمانی/); assert.match(page, /تست پیامک سقاییان/);
+  assert.match(page, /تست پیامک مدیر/); assert.match(page, /تست پیامک سقاییان/);
 });
 
 test("keeps purchase actions role-controlled and separates buyer and warehouse archives", async () => {

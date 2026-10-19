@@ -22,7 +22,7 @@ test('purchase guidance requires a real active destination and unit without inve
  assert.ok(purchaseItemsReview([{...row,unit:''}],warehouses).length);assert.ok(purchaseItemsReview([{...row,warehouseId:'UNKNOWN'}],warehouses).length);assert.ok(purchaseItemsReview([{...row,itemName:'   '}],warehouses).length);
 });
 test('purchase lifecycle reports the responsible next actor and distinguishes purchase from warehouse receipt',()=>{
- for(const [status,actor] of [['pending','زمانی'],['approved','سقاییان'],['purchasing','سقاییان'],['purchased','قوام‌زاده']])assert.match(purchaseProgress(status).next,new RegExp(actor));
+ for(const [status,actor] of [['pending','مدیر'],['approved','سقاییان'],['purchasing','سقاییان'],['purchased','قوام‌زاده']])assert.match(purchaseProgress(status).next,new RegExp(actor));
  assert.match(purchaseProgress('received').next,/تکمیل/);assert.equal(purchaseProgress('unknown').index,-1);assert.match(purchaseProgress('rejected').next,/رد/);
  const html=renderToStaticMarkup(React.createElement(exports.PurchaseProgress,{status:'purchased'}));assert.equal((html.match(/aria-current="step"/g)||[]).length,1);assert.match(html,/ورود کالا پس از ثبت تحویل انبار/);assert.doesNotMatch(html,/<button|<form/);
 });
