@@ -13,3 +13,13 @@ test('only exact normalized name or authoritative catalog code matches with the 
  assert.equal(validDelivery(req,stock,{L:{inventoryItemId:'I',quantity:'11'}}),false);
  assert.equal(validDelivery(req,stock,{L:{inventoryItemId:'I',quantity:'7'}}),true);
 });
+
+test('preparation allows actual quantity above legacy request and reversible omissions but never edits prior delivery',()=>{
+ const base={id:'L',itemName:'Part',unit:'عدد',requestedQty:2,deliveredQty:0};
+ const stock=[{id:'I',itemName:'Part',unit:'عدد',currentQty:10}];
+ assert.equal(validDelivery({lines:[base]},stock,{L:{inventoryItemId:'I',quantity:'7'}}),true);
+ assert.equal(validDelivery({lines:[base]},stock,{L:{inventoryItemId:'I',quantity:'7',removed:true}}),true);
+ assert.equal(validDelivery({lines:[{...base,deliveredQty:1}]},stock,{L:{removed:true}}),false);
+ assert.equal(validDelivery({lines:[{...base,deliveredQty:1}]},stock,{L:{inventoryItemId:'I',quantity:'1'}}),false);
+ assert.equal(validDelivery({lines:[{...base,omitted:1}]},stock,{L:{inventoryItemId:'I',quantity:'1'}}),false);
+});

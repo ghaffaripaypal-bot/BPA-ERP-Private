@@ -32,6 +32,7 @@ export const dailyReportDiscussionSchema = [
 export async function ensureDailyReportSchema(db:D1Database) {
   await db.batch(dailyReportSchema.map(sql=>db.prepare(sql)));
   await db.prepare(dailyReportReviewSchema).run();
+  await db.prepare(dailyReportReviewBandSchema).run();
   await db.batch(dailyReportDiscussionSchema.map(sql=>db.prepare(sql)));
   await db.batch([
     db.prepare(`CREATE TABLE IF NOT EXISTS user_notifications(id TEXT PRIMARY KEY NOT NULL,dedupe_key TEXT NOT NULL UNIQUE,user_id TEXT NOT NULL,title TEXT NOT NULL,detail TEXT NOT NULL DEFAULT '',target_view TEXT NOT NULL DEFAULT 'dashboard',is_read INTEGER NOT NULL DEFAULT 0,read_at TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
@@ -42,6 +43,9 @@ export const dailyReportReviewSchema = `CREATE TABLE IF NOT EXISTS daily_report_
  report_id TEXT PRIMARY KEY NOT NULL, score INTEGER NOT NULL CHECK(score BETWEEN 0 AND 100),
  revision INTEGER NOT NULL DEFAULT 1, reviewed_by_user_id TEXT NOT NULL, reviewed_by_name TEXT NOT NULL,
  reviewed_at TEXT NOT NULL, last_request_id TEXT NOT NULL
+)`;
+export const dailyReportReviewBandSchema = `CREATE TABLE IF NOT EXISTS daily_report_review_bands (
+ report_id TEXT PRIMARY KEY NOT NULL REFERENCES daily_report_reviews(report_id), band INTEGER NOT NULL CHECK(band IN (1,2,3,4,5))
 )`;
 // Only today's default is materialized; historical reports and attendance are untouched.
 export async function ensureReportWorkday(db:D1Database,now=new Date()){
@@ -69,8 +73,11 @@ export async function runDailyReportDeadlines(db:D1Database,now=new Date()) {
       SELECT 'N-'||b.id,'daily-report-breach:'||b.id,b.user_id,'مهلت گزارش روزانه گذشته است',b.report_date||' — گزارش را ارسال کنید؛ تأخیر ثبت شده است.','daily-reports',?
       FROM daily_report_breaches b JOIN factory_users u ON u.id=b.user_id AND u.is_active=1 WHERE b.user_id<>?`).bind(stamp,DAILY_REPORT_RECIPIENT),
     db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view,created_at)
-      SELECT 'NM-'||b.report_date,'daily-report-breaches:'||b.report_date,?,'گزارش‌های روزانهٔ ثبت‌نشده در مهلت',b.report_date||' — فهرست دیرکردها را بررسی کنید.','daily-reports',?
-      FROM daily_report_breaches b WHERE b.user_id<>? GROUP BY b.report_date`).bind(DAILY_REPORT_RECIPIENT,stamp,DAILY_REPORT_RECIPIENT),
+      SELECT 'NM-'||b.report_date,'daily-report-breaches:'||b.report_date,?,'گزارش‌های ارسال‌نشده تا ساعت ۲۰:۰۱',b.report_date||' — '||group_concat(u.display_name,'، '),'daily-reports',?
+      FROM daily_report_breaches b JOIN factory_users u ON u.id=b.user_id AND u.is_active=1
+      JOIN daily_report_workdays w ON w.user_id=b.user_id AND w.report_date=b.report_date AND w.is_required=1
+      LEFT JOIN daily_work_reports r ON r.user_id=b.user_id AND r.report_date=b.report_date
+      WHERE b.user_id<>? AND b.report_date=? AND (r.status IS NULL OR r.status<>'submitted') AND w.deadline_at<=? GROUP BY b.report_date`).bind(DAILY_REPORT_RECIPIENT,stamp,DAILY_REPORT_RECIPIENT,tehranDay(now),new Date(now.getTime()-60_000).toISOString()),
   ]);
   await postDailyReportPenalties(db,now);
 }

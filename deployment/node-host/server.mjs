@@ -8,6 +8,7 @@ import {FileBucket} from './files.mjs';
 import {createHost} from './http.mjs';
 import {OperationBarrier} from './barrier.mjs';
 import {DurableScheduler} from './scheduler.mjs';
+import {pushSchema} from './push-schema.mjs';
 const root=path.dirname(fileURLToPath(import.meta.url));
 const environment=process.env.BPA_ENVIRONMENT;
 if(!['liara-copy','liara-production'].includes(environment))throw Error('Explicit host environment required');
@@ -29,6 +30,8 @@ try{if((await fs.readFile(path.join(runtime,'initialized'),'utf8')).trim()!==env
  await fs.rename(stage,runtime);
 }
 const DB=new SqliteBinding(database),BPA_FILES=new FileBucket(path.join(runtime,'objects'));await BPA_FILES.init();
+// Additive Push schema is included in every local release bundle, never seeded with records.
+DB.database.transaction(()=>DB.database.exec(pushSchema)).immediate();
 // Additive, transactional runtime upgrade. It runs before serving requests and
 // never seeds or replaces factory data. Existing sessions receive at most 3h.
 DB.database.exec(`BEGIN IMMEDIATE;
@@ -109,7 +112,13 @@ if(!production){
   replica=new GoogleDriveBackupStore({clientId:process.env.BPA_GOOGLE_CLIENT_ID,clientSecret:process.env.BPA_GOOGLE_CLIENT_SECRET,refreshToken:process.env.BPA_GOOGLE_REFRESH_TOKEN,folderId:process.env.BPA_GOOGLE_BACKUP_FOLDER_ID});
  }
  const {productionJobHandlers}=await import('./jobs.mjs'),{applicationJobs}=await import('./application-jobs.mjs');
- scheduler=new DurableScheduler(database,productionJobHandlers({db:DB,bucket:BPA_FILES,barrier,data,store,replica,encryptionKey:process.env.BPA_BACKUP_ENCRYPTION_KEY,applicationJobs}));
+ let pushHandler;
+ if(process.env.BPA_PUSH_ENABLED==='1'){
+  const {createPushHandler}=await import('./push.mjs');
+  pushHandler=createPushHandler({db:DB,applicationJobs,config:{publicKey:process.env.BPA_VAPID_PUBLIC_KEY,privateKey:process.env.BPA_VAPID_PRIVATE_KEY,subject:process.env.BPA_VAPID_SUBJECT}});
+  env.BPA_PUSH_ENABLED='1';env.BPA_VAPID_PUBLIC_KEY=process.env.BPA_VAPID_PUBLIC_KEY;
+ }
+ scheduler=new DurableScheduler(database,productionJobHandlers({db:DB,bucket:BPA_FILES,barrier,data,store,replica,encryptionKey:process.env.BPA_BACKUP_ENCRYPTION_KEY,applicationJobs,pushHandler}));
 }
 const {routes}=await import('./routes.mjs');
 const server=createHost({routes,publicDirectory:path.join(root,'public'),origin:production?config.origin:(process.env.PUBLIC_ORIGIN||config.origin),environment,gateHash:config.gateHash,gateSecret:config.gateSecret,barrier,maintenance:production&&!activated});

@@ -5,10 +5,12 @@ import {advanceRevision} from '../../app/lib/payroll-advance.mjs';
 import {hoursToMinutes,leaveRevision} from '../../app/lib/payroll-leave.mjs';
 import '../../app/globals.css';
 import '../../app/release-theme.css';
+import '../../app/design-system.css';
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
 const leaveOnly=new URLSearchParams(location.search).has('leaveOnly');
 const canEdit=!new URLSearchParams(location.search).has('readonly');
 const personnel=[{id:'P10',personnelNo:'10',fullName:'نفر ده',isActive:1},{id:'P2',personnelNo:'2',fullName:'نفر دو',isActive:1},{id:'P1',personnelNo:'1',fullName:'نفر یک',isActive:1}].map(p=>({...p,department:'مونتاژ',jobTitle:'اپراتور',defaultShiftId:'SHIFT-1'}));
+if(new URLSearchParams(location.search).has('directoryCases'))personnel.push(...Array.from({length:48},(_,i)=>({...personnel[0],id:`DIR-${i}`,personnelNo:String(100+i),fullName:i===47?'نفر هدف قدیمی':`نفر ساختگی ${i}`})));
 let leaves:any[]=[{id:'L1',personnelId:'P1',personnelName:'نفر یک',leaveCategory:'annual',leaveType:'hourly',leaveDate:'1405/07/01',leaveEndDate:'1405/07/01',durationDays:1,coveredDates:'["1405/07/01"]',startTime:'08:00',endTime:'17:00',minutes:540,notes:'ثبت آزمایشی',status:'registered',createdByName:'ثبت‌کننده دیگر',createdAt:'2026-10-05'}];
 let advances:any[]=[{id:'A1',advanceNo:'MS-14050701-TEST',personnelId:'P1',personnelName:'نفر یک',requestDate:'1405/07/01',amount:1000000,installmentCount:2,installmentAmount:500000,firstDeductionPeriod:'1405/07',status:'active',notes:'مساعده اولیه',createdByName:'آزمون محلی',createdAt:'2026-10-06',updatedAt:'2026-10-06'}];
 if(new URLSearchParams(location.search).has('searchCases')){

@@ -7,7 +7,7 @@ if not suffix.isalnum():raise SystemExit('Unique alphanumeric artifact suffix re
 context=output/'production-context'
 config=json.loads((context/'private-config.json').read_text(encoding='utf8'))
 if config['origin']!='https://erp.evotecmed.com':raise SystemExit('Authorized production origin required')
-allowed={'start.mjs','server.mjs','http.mjs','environment.mjs','sqlite.mjs','files.mjs','routes.mjs','package.json','package-lock.json','private-config.json','Dockerfile','.dockerignore','barrier.mjs','backup.mjs','scheduler.mjs','cloud-backups.mjs','disk-backups.mjs','drive-backups.mjs','jobs.mjs','application-jobs.mjs'}
+allowed={'start.mjs','server.mjs','http.mjs','environment.mjs','sqlite.mjs','files.mjs','routes.mjs','package.json','package-lock.json','private-config.json','Dockerfile','.dockerignore','barrier.mjs','backup.mjs','scheduler.mjs','cloud-backups.mjs','disk-backups.mjs','drive-backups.mjs','jobs.mjs','push.mjs','push-schema.mjs','application-jobs.mjs'}
 target=output/('bpa-erp-production-'+suffix+'.zip')
 if target.exists():raise SystemExit('Preserve existing production artifacts')
 files=[]

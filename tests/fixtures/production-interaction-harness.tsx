@@ -182,6 +182,7 @@ const historicalRecord: FormsViewProps["records"][number] = {
 };
 
 function Harness() {
+  const testRole=new URLSearchParams(location.search).get("form")==="injection"?"مسئول تزریق":"سرپرست تولید";
   const authenticated = sessionStorage.getItem("bpa-harness-auth") === "1";
   const requestedView = new URLSearchParams(location.search).get("view");
   const [loggedIn, setLoggedIn] = useState(authenticated);
@@ -221,11 +222,11 @@ function Harness() {
           id: "user-harness",
           username: "harness",
           displayName: "Harness User",
-          roleTitle: "سرپرست تولید",
+          roleTitle: testRole,
           email: "",
           mobile: "",
           isActive: 1,
-          permissions: [{ roleTitle: "سرپرست تولید", viewId: "forms", canView: 1, canRecord: 1, canEdit: 1, canApprove: 0 }],
+          permissions: [{ roleTitle: testRole, viewId: "forms", canView: 1, canRecord: 1, canEdit: 1, canApprove: 0 }],
         } as FormsViewProps["currentUser"]}
         records={[historicalRecord]}
         products={products as FormsViewProps["products"]}

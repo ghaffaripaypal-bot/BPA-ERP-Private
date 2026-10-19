@@ -89,6 +89,7 @@ export function createHost({routes,publicDirectory,origin,environment,gateHash,g
    if(!stat?.isFile())return await reply(res,new Response('Not found',{status:404}),method);
    const actual=await fs.realpath(file);if(!actual.startsWith(root+path.sep))return await reply(res,new Response('',{status:404}),method);
    const bytes=await fs.readFile(actual),extension=path.extname(file),headers={'Content-Type':mime[extension]||'application/octet-stream','Cache-Control':/[.-][a-zA-Z0-9_-]{8,}\.(js|css)$/.test(file)?'public, max-age=31536000, immutable':'no-cache'};
+   if(name==='/sw.js'){headers['Cache-Control']='no-store';headers['Service-Worker-Allowed']='/';}
    let payload=bytes;
    // Only static public assets are compressed; authenticated API responses stay untouched.
    if(/\.(html|js|css|json|webmanifest|svg|ttf)$/.test(file)&&bytes.length>=1024&&bytes.length<=8*1024*1024){

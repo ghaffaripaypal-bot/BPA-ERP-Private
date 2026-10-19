@@ -8,8 +8,10 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import * as helpers from '../app/lib/daily-work-report.mjs';
 import * as hashes from '../app/lib/operation-payload.mjs';
+// Keep API submission tests independent of the real clock passing 20:00 Tehran.
+const FixtureDate=class extends Date {constructor(...args){super(...(args.length?args:[new Date().toISOString().slice(0,10)+'T09:00:00.000Z']));}static now(){return new FixtureDate().getTime();}};
 const root=new URL('../',import.meta.url);
-function module(path,mocks){const source=ts.transpileModule(readFileSync(new URL(path,root),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;const m={exports:{}};vm.runInNewContext(source,{module:m,exports:m.exports,require:id=>{if(!(id in mocks))throw Error('Unexpected import '+id);return mocks[id];},crypto,Request,Response,Headers,Date,URL,Error,console,TextEncoder,Uint8Array});return m.exports;}
+function module(path,mocks){const source=ts.transpileModule(readFileSync(new URL(path,root),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;const m={exports:{}};vm.runInNewContext(source,{module:m,exports:m.exports,require:id=>{if(!(id in mocks))throw Error('Unexpected import '+id);return mocks[id];},crypto,Request,Response,Headers,Date:FixtureDate,URL,Error,console,TextEncoder,Uint8Array});return m.exports;}
 function fixture(){
  const db=new DatabaseSync(':memory:');db.exec(`CREATE TABLE factory_users(id TEXT PRIMARY KEY,display_name TEXT,role_title TEXT,is_active INTEGER,mobile TEXT);INSERT INTO factory_users VALUES('usr-a','کاربر الف','QC',1,'09120000001'),('usr-b','کاربر ب','انبار',1,'09120000002'),('usr-milad-zamani','زمانی','مدیر',1,'09120000003'),('inactive','غیرفعال','',0,'09120000004')`);
  let hook=null,deny=false,user={id:'usr-a',displayName:'کاربر الف',roleTitle:'QC'};
@@ -85,6 +87,15 @@ test('deadline job records missing and late only for workdays, once, with no fin
  assert.equal(f.db.prepare('SELECT count(*) n FROM daily_report_breaches').get().n,1);assert.equal(f.db.prepare('SELECT count(*) n FROM user_notifications').get().n,2);
  assert.equal(f.db.prepare('SELECT status FROM daily_report_breaches').get().status,'pending_rule');
  assert.deepEqual(f.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND (name LIKE 'payroll%' OR name LIKE 'finance%')").all(),[]);
+});
+test('20:01 manager notice lists currently missing active staff without duplicating or naming submitted staff',async()=>{
+ const f=fixture();await f.daily.ensureDailyReportSchema(f.adapter);
+ f.db.exec("INSERT INTO daily_report_workdays VALUES('usr-a','2026-10-05',1,'2026-10-05T16:30:00.000Z','manager','now'),('usr-b','2026-10-05',1,'2026-10-05T16:30:00.000Z','manager','now')");
+ f.setUser({id:'usr-b',displayName:'کاربر ب',roleTitle:'انبار'});await f.post({reportDate:'2026-10-05'});f.db.exec("UPDATE daily_work_reports SET submitted_at='2026-10-05T16:30:30.000Z',status='submitted' WHERE user_id='usr-b'");
+ await f.daily.runDailyReportDeadlines(f.adapter,new Date('2026-10-05T16:30:59.000Z'));
+ assert.equal(f.db.prepare("SELECT COUNT(*) n FROM user_notifications WHERE dedupe_key='daily-report-breaches:2026-10-05'").get().n,0);
+ await f.daily.runDailyReportDeadlines(f.adapter,new Date('2026-10-05T16:31:00.000Z'));await f.daily.runDailyReportDeadlines(f.adapter,new Date('2026-10-05T16:31:30.000Z'));
+ const rows=f.db.prepare("SELECT title,detail FROM user_notifications WHERE user_id='usr-milad-zamani' AND dedupe_key='daily-report-breaches:2026-10-05'").all();assert.equal(rows.length,1);assert.match(rows[0].detail,/کاربر الف/);assert.doesNotMatch(rows[0].detail,/کاربر ب/);assert.match(rows[0].title,/۲۰:۰۱/);
 });
 test('authentication and denied roles fail closed; clients cannot change author or recipient',async()=>{
  const f=fixture();f.setUser(null);assert.equal((await f.get()).status,401);assert.equal((await f.post({})).status,401);
@@ -303,4 +314,39 @@ test('a racing first score or legacy approval cannot overwrite a winning evaluat
  assert.equal((await f.post({action:'review',id:report.id,score:90,approve:true,expectedReviewRevision:0,requestId:'first-race-loser-0001'})).status,409);assert.equal(f.db.prepare('SELECT score FROM daily_report_reviews').get().score,40);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM daily_report_approvals').get().n,0);
  const before=f.db.prepare('SELECT * FROM daily_report_reviews').get();f.race(()=>f.db.prepare("INSERT INTO daily_report_approvals VALUES(?,'usr-milad-zamani','2026-10-19')").run(report.id));
  assert.equal((await f.post({action:'review',id:report.id,score:40,approve:true,reply:'پاسخ بازنده',expectedReviewRevision:1,requestId:'legacy-race-loser-0001'})).status,409);assert.deepEqual(f.db.prepare('SELECT * FROM daily_report_reviews').get(),before);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM daily_report_messages').get().n,0);f.db.close();
+});
+
+test('five interval bands are stored explicitly, immutable, replay-safe and included in private performance',async()=>{
+ const f=fixture();const report=(await(await f.post({})).json()).report;f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'مدیر',roleTitle:'مدیر'});
+ for(const scoreBand of [0,6,1.5,'3',null])assert.equal((await f.post({action:'review',id:report.id,scoreBand,approve:true,expectedReviewRevision:0,requestId:'invalid-band-0001'})).status,400);
+ const review={action:'review',id:report.id,scoreBand:3,approve:true,expectedReviewRevision:0,requestId:'interval-band-0001'};
+ const saved=await f.post(review);assert.equal(saved.status,200);assert.equal((await saved.json()).report.reviewScoreBand,3);
+ assert.equal((await f.post(review)).status,200);assert.equal((await f.post({...review,scoreBand:4})).status,409);
+ assert.equal((await f.post({...review,scoreBand:4,expectedReviewRevision:1,requestId:'interval-band-0002'})).status,409);
+ assert.equal(f.db.prepare('SELECT band FROM daily_report_review_bands').get().band,3);
+ const data=await(await f.get('?mode=inbox&period=all&performance=1')).json();assert.equal(data.performance.totals.average,null);assert.equal(data.performance.totals.averageLower,40);assert.equal(data.performance.totals.averageUpper,60);
+ f.setUser({id:'usr-a',displayName:'الف',roleTitle:'QC'});assert.equal((await(await f.get()).json()).mine.reviewScoreBand,3);f.db.close();
+});
+test('interval analytics keep exact historical scores and aggregate honest bounds',()=>{
+ const rows=[{userId:'a',authorName:'الف',reportDate:'2026-10-19',score:80},{userId:'a',authorName:'الف',reportDate:'2026-10-20',score:60,scoreBand:3},{userId:'a',authorName:'الف',reportDate:'2026-10-21',score:null}];
+ const out=performance.buildReportPerformance(rows);assert.equal(out.totals.average,null);assert.equal(out.totals.averageLower,60);assert.equal(out.totals.averageUpper,70);assert.equal(out.totals.rated,2);assert.equal(out.people[0].trend[0].score,80);assert.equal(out.people[0].trend[1].score,null);assert.equal(out.people[0].trend[1].scoreLower,40);assert.equal(out.people[0].trend[1].scoreUpper,60);
+});
+
+test('each of five bands is explicit; no exact score can replace a band and no band can relabel historical precision',async()=>{
+ for(const band of [1,2,3,4,5]){const f=fixture();const report=(await(await f.post({})).json()).report;f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'مدیر',roleTitle:'مدیر'});
+ const review={action:'review',id:report.id,scoreBand:band,approve:true,expectedReviewRevision:0,requestId:'each-band-000001'};assert.equal((await f.post(review)).status,200);assert.equal(f.db.prepare('SELECT band FROM daily_report_review_bands').get().band,band);
+ assert.equal((await f.post({...review,scoreBand:undefined,score:band*20,expectedReviewRevision:1,requestId:'precise-replace-0001'})).status,409);f.db.close();}
+ const f=fixture();const report=(await(await f.post({})).json()).report;f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'مدیر',roleTitle:'مدیر'});assert.equal((await f.post({action:'review',id:report.id,score:60,expectedReviewRevision:0,requestId:'old-precise-0001'})).status,200);
+ assert.equal((await f.post({action:'review',id:report.id,scoreBand:3,approve:true,expectedReviewRevision:1,requestId:'relabel-old-0001'})).status,409);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM daily_report_review_bands').get().n,0);f.db.close();
+});
+test('band metadata rolls back with approval and cannot be attached by a losing concurrent review',async()=>{
+ const f=fixture();const report=(await(await f.post({})).json()).report;f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'مدیر',roleTitle:'مدیر'});
+ const review={action:'review',id:report.id,scoreBand:2,approve:true,reply:'پاسخ مدیر',expectedReviewRevision:0,requestId:'band-atomic-00001'};
+ f.db.exec("CREATE TRIGGER band_fail BEFORE INSERT ON user_notifications WHEN NEW.dedupe_key LIKE 'daily-report-review:%' BEGIN SELECT RAISE(ABORT,'local band failure'); END");assert.equal((await f.post(review)).status,500);
+ for(const table of ['daily_report_reviews','daily_report_review_bands','daily_report_approvals','daily_report_review_receipts','daily_report_messages'])assert.equal(f.db.prepare('SELECT COUNT(*) n FROM '+table).get().n,0);
+ f.db.exec('DROP TRIGGER band_fail');f.race(()=>f.db.prepare("INSERT INTO daily_report_reviews VALUES(?,40,1,'usr-milad-zamani','مدیر','2026-10-19','band-race-winner-0001')").run(report.id));
+ assert.equal((await f.post(review)).status,409);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM daily_report_review_bands').get().n,0);f.db.close();
+});
+test('band migration agrees with runtime and leaves historical exact reviews untouched',()=>{
+ const f=fixture();const migration=readFileSync(new URL('drizzle/0080_daily_report_review_bands.sql',root),'utf8').trim().replace(/;$/,'').replace(/\s+/g,' ');assert.equal(f.daily.dailyReportReviewBandSchema.trim().replace(/\s+/g,' '),migration);f.db.exec(f.daily.dailyReportReviewSchema);f.db.exec("INSERT INTO daily_report_reviews VALUES('legacy',37,1,'manager','مدیر','2026-10-19','original')");f.db.exec(migration);assert.equal(f.db.prepare("SELECT score FROM daily_report_reviews WHERE report_id='legacy'").get().score,37);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM daily_report_review_bands').get().n,0);f.db.close();
 });

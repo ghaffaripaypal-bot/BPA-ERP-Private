@@ -55,6 +55,11 @@ async function ensureSchema() {
       detail TEXT NOT NULL DEFAULT '', created_by_user_id TEXT NOT NULL,
       created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS cleanroom_material_request_omissions (
+      line_id TEXT PRIMARY KEY NOT NULL, request_id TEXT NOT NULL,
+      created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
     d1.prepare(`CREATE TABLE IF NOT EXISTS assembly_consumptions (
       id TEXT PRIMARY KEY NOT NULL, workflow_record_id TEXT NOT NULL, production_order_id TEXT NOT NULL,
       cleanroom_request_id TEXT NOT NULL, request_line_id TEXT NOT NULL, item_name TEXT NOT NULL,
@@ -95,6 +100,7 @@ async function loadRequests(d1: D1Database) {
   const lines = await d1.prepare(`SELECT id, request_id as requestId, bom_line_id as bomLineId, section,
     item_name as itemName, item_code as itemCode, unit, per_product_qty as perProductQty,
     requested_qty as requestedQty, delivered_qty as deliveredQty,
+    EXISTS(SELECT 1 FROM cleanroom_material_request_omissions o WHERE o.line_id=cleanroom_material_request_lines.id) as omitted,
     COALESCE((SELECT SUM(c.quantity) FROM assembly_consumptions c WHERE c.request_line_id = cleanroom_material_request_lines.id), 0) as consumedQty,
     inventory_item_id as inventoryItemId,
     lot_number as lotNumber, updated_at as updatedAt FROM cleanroom_material_request_lines
@@ -134,6 +140,7 @@ async function requestPage(d1: D1Database, cursor: PageCursor | null, pageSize: 
   const lines = ids.length ? await d1.prepare(`SELECT id, request_id as requestId, bom_line_id as bomLineId, section,
     item_name as itemName, item_code as itemCode, unit, per_product_qty as perProductQty,
     requested_qty as requestedQty, delivered_qty as deliveredQty,
+    EXISTS(SELECT 1 FROM cleanroom_material_request_omissions o WHERE o.line_id=cleanroom_material_request_lines.id) as omitted,
     COALESCE((SELECT SUM(c.quantity) FROM assembly_consumptions c WHERE c.request_line_id = cleanroom_material_request_lines.id), 0) as consumedQty,
     inventory_item_id as inventoryItemId, lot_number as lotNumber, updated_at as updatedAt
     FROM cleanroom_material_request_lines WHERE request_id IN (${ids.map(() => "?").join(",")})
@@ -306,9 +313,28 @@ export async function POST(request: Request) {
       const closedParent=['closed','cancelled'].includes(current.productionOrderStatus);
       const closedOrderReason=String(payload.closedOrderReason||'').trim();
       if(closedParent&&closedOrderReason.length<5)return Response.json({error:'دستور مرتبط بسته است؛ واقعیت تحویل و علت ثبت آن برای دستور بسته را توضیح دهید.'},{status:400});
-      const requestLines = await d1.prepare("SELECT id, item_name as itemName, item_code as itemCode, unit, inventory_item_id as inventoryItemId, requested_qty as requestedQty, delivered_qty as deliveredQty FROM cleanroom_material_request_lines WHERE request_id = ?").bind(requestId).all<{ id: string; itemName: string; itemCode: string; unit: string; inventoryItemId: string; requestedQty: number; deliveredQty: number }>();
+      const requestLines = await d1.prepare("SELECT EXISTS(SELECT 1 FROM cleanroom_material_request_omissions o WHERE o.line_id=cleanroom_material_request_lines.id) as omitted, id, item_name as itemName, item_code as itemCode, unit, inventory_item_id as inventoryItemId, requested_qty as requestedQty, delivered_qty as deliveredQty FROM cleanroom_material_request_lines WHERE request_id = ?").bind(requestId).all<{ id: string; itemName: string; itemCode: string; unit: string; inventoryItemId: string; requestedQty: number; deliveredQty: number; omitted: number }>();
       const lineMap = new Map(requestLines.results.map((line) => [line.id, line]));
       const statements: D1PreparedStatement[] = [];
+      const rawOmissions = payload.omittedLineIds ?? [];
+      if (!Array.isArray(rawOmissions) || rawOmissions.some(id=>typeof id !== 'string') || new Set(rawOmissions).size !== rawOmissions.length)
+        return Response.json({error:"ردیف‌های کنارگذاشته‌شده معتبر نیستند."},{status:400});
+      const omissions = new Set<string>(rawOmissions);
+      for (const id of omissions) {
+        const line = lineMap.get(id);
+        if (!line) return Response.json({error:"ردیف کنارگذاشته‌شده متعلق به این درخواست نیست."},{status:400});
+        if (line.deliveredQty > 0 || line.omitted) return Response.json({error:"ردیف قبلاً تحویل یا کنار گذاشته شده است؛ فهرست را تازه کنید."},{status:409});
+        if (fulfillments.some(row=>row.lineId===id && String(row.quantity ?? '').trim() !== '' && Number(row.quantity)!==0))
+          return Response.json({error:"یک ردیف هم‌زمان قابل تحویل و کنارگذاشتن نیست."},{status:400});
+        statements.push(d1.prepare(`SELECT CASE WHEN EXISTS (
+          SELECT 1 FROM cleanroom_material_request_lines l JOIN cleanroom_material_requests r ON r.id=l.request_id
+          WHERE l.id=? AND l.request_id=? AND l.delivered_qty=0 AND r.status IN ('requested','partially_delivered')
+          AND NOT EXISTS(SELECT 1 FROM cleanroom_material_request_omissions o WHERE o.line_id=l.id)
+        ) THEN 1 ELSE json('CLEANROOM_DELIVERY_CONFLICT') END`).bind(id,requestId));
+        statements.push(d1.prepare(`INSERT INTO cleanroom_material_request_omissions(line_id,request_id,created_by_user_id,created_by_name) VALUES(?,?,?,?)`).bind(id,requestId,user.id,user.displayName));
+        statements.push(d1.prepare(`UPDATE stock_reservations SET status='cancelled',updated_at=CURRENT_TIMESTAMP WHERE source_type='cleanroom_request' AND source_line_id=? AND status='active'`).bind(id));
+        statements.push(d1.prepare(`INSERT INTO cleanroom_material_request_history(id,request_id,action,detail,created_by_user_id,created_by_name) VALUES(?,?,'line_omitted',?,?,?)`).bind(`CRH-${crypto.randomUUID()}`,requestId,`کنارگذاشتن پیش از تحویل: ${line.itemName} · ردیف ${id}`,user.id,user.displayName));
+      }
       let deliveredAny = false;
       const seen = new Set<string>();
       for (const input of fulfillments) {
@@ -319,8 +345,7 @@ export async function POST(request: Request) {
         if (!line || !inventoryItemId || !Number.isFinite(quantity) || quantity<=0 || !['number','string'].includes(typeof input.quantity)) return Response.json({ error: "قلم و تعداد واقعی تحویل را بررسی کنید." }, { status: 400 });
         if (seen.has(line.id)) return Response.json({ error: "ردیف تحویل تکراری است." }, { status: 400 });
         seen.add(line.id);
-        if (line.requestedQty === 0 && line.deliveredQty > 0) return Response.json({ error: "این ردیف قبلاً تحویل شده است؛ برای تحویل جدید درخواست تازه ثبت کنید." }, { status: 409 });
-        if (line.requestedQty > 0 && Number(line.deliveredQty) + quantity > Number(line.requestedQty) + 0.0001) return Response.json({ error: "مقدار تحویل یک ردیف از مقدار درخواست‌شده بیشتر است." }, { status: 400 });
+        if (line.omitted || line.deliveredQty > 0) return Response.json({ error: "این ردیف قبلاً تحویل شده است؛ برای تحویل جدید درخواست تازه ثبت کنید." }, { status: 409 });
         const item = await d1.prepare(`SELECT id, item_name as itemName, unit, lot_number as lotNumber,
           current_qty as currentQty, (SELECT code FROM inventory_catalog WHERE id = inventory_items.catalog_item_id) as catalogCode FROM inventory_items WHERE id = ? AND warehouse_id = ?`).bind(inventoryItemId, cleanroom.id).first<{ id: string; itemName: string; unit: string; lotNumber: string; currentQty: number; catalogCode: string }>();
         if (!item || Number(item.currentQty) < quantity) return Response.json({ error: `موجودی قلم ${item?.itemName || inventoryItemId} کافی نیست.` }, { status: 400 });
@@ -330,8 +355,9 @@ export async function POST(request: Request) {
         statements.push(d1.prepare(`SELECT CASE WHEN EXISTS (
           SELECT 1 FROM cleanroom_material_request_lines l JOIN cleanroom_material_requests r ON r.id = l.request_id
           JOIN inventory_items i ON i.id = ? WHERE l.id = ? AND l.delivered_qty = ?
+          AND l.request_id = ? AND NOT EXISTS(SELECT 1 FROM cleanroom_material_request_omissions o WHERE o.line_id=l.id)
           AND r.status IN ('requested','partially_delivered') AND i.current_qty >= ?
-        ) THEN 1 ELSE json('CLEANROOM_DELIVERY_CONFLICT') END`).bind(item.id, line.id, line.deliveredQty, quantity));
+        ) THEN 1 ELSE json('CLEANROOM_DELIVERY_CONFLICT') END`).bind(item.id, line.id, line.deliveredQty, requestId, quantity));
         const assemblyItemId = `CRASM-${line.id}`;
         statements.push(
           d1.prepare(`INSERT INTO inventory_items (id, warehouse_id, catalog_item_id, item_name, item_category, unit, supplier, lot_number, current_qty, last_movement_at)
@@ -348,8 +374,8 @@ export async function POST(request: Request) {
           d1.prepare("UPDATE inventory_items SET current_qty = current_qty - ?, last_movement_at = ? WHERE id = ?").bind(quantity, String(payload.deliveryDate || ""), item.id),
           d1.prepare("UPDATE cleanroom_material_request_lines SET delivered_qty = delivered_qty + ?, inventory_item_id = ?, lot_number = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(quantity, item.id, item.lotNumber, line.id),
           d1.prepare(`UPDATE stock_reservations SET fulfilled_qty = MIN(quantity, fulfilled_qty + ?),
-            status = CASE WHEN fulfilled_qty + ? + 0.0001 >= quantity THEN 'fulfilled' ELSE 'active' END,
-            updated_at = CURRENT_TIMESTAMP WHERE source_type = 'cleanroom_request' AND source_line_id = ?`).bind(quantity, quantity, line.id),
+            status = 'fulfilled',
+            updated_at = CURRENT_TIMESTAMP WHERE source_type = 'cleanroom_request' AND source_line_id = ?`).bind(quantity, line.id),
           d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit,
             quantity, lot_number, movement_date, requester_name, deliverer_user_id, deliverer_name,
             keeper_user_id, keeper_name, reference_no, notes, created_by_user_id, created_by_name)
@@ -360,19 +386,19 @@ export async function POST(request: Request) {
               `تحویل قطعات مونتاژ ${current.productName}`, user.id, user.displayName),
         );
       }
-      if (!deliveredAny) return Response.json({ error: "حداقل یک مقدار تحویل معتبر ثبت کنید." }, { status: 400 });
-      const outstanding = "SELECT 1 FROM cleanroom_material_request_lines WHERE request_id = ? AND ((requested_qty = 0 AND delivered_qty = 0) OR (requested_qty > 0 AND delivered_qty + 0.0001 < requested_qty))";
+      if (!deliveredAny && !omissions.size) return Response.json({ error: "حداقل یک مقدار تحویل معتبر ثبت کنید." }, { status: 400 });
+      const outstanding = "SELECT 1 FROM cleanroom_material_request_lines l WHERE request_id = ? AND delivered_qty = 0 AND NOT EXISTS(SELECT 1 FROM cleanroom_material_request_omissions o WHERE o.line_id=l.id)";
       statements.push(d1.prepare(`UPDATE cleanroom_material_requests SET
-        status = CASE WHEN EXISTS (${outstanding}) THEN 'partially_delivered' ELSE 'delivered' END,
+        status = CASE WHEN EXISTS (${outstanding}) THEN CASE WHEN EXISTS(SELECT 1 FROM cleanroom_material_request_lines WHERE request_id=cleanroom_material_requests.id AND delivered_qty>0) THEN 'partially_delivered' ELSE 'requested' END ELSE CASE WHEN EXISTS(SELECT 1 FROM cleanroom_material_request_lines WHERE request_id=cleanroom_material_requests.id AND delivered_qty>0) THEN 'delivered' ELSE 'cancelled' END END,
         completed_by_user_id = ?, completed_by_name = ?,
         completed_at = CASE WHEN EXISTS (${outstanding}) THEN completed_at ELSE CURRENT_TIMESTAMP END WHERE id = ?`)
         .bind(requestId, user.id, user.displayName, requestId, requestId));
       const historyId=`CRH-${crypto.randomUUID()}`;
       statements.push(d1.prepare(`INSERT INTO cleanroom_material_request_history (id, request_id, action, detail, created_by_user_id, created_by_name)
         VALUES (?, ?, 'delivery', ?, ?, ?)`)
-        .bind(historyId, requestId, String(payload.comment || "تحویل واقعی قطعات به مونتاژ")+(closedParent?` · دستور ${current.productionOrderStatus} · علت ثبت تحویل: ${closedOrderReason}`:''), user.id, user.displayName));
+        .bind(historyId, requestId, String(payload.comment || (deliveredAny ? "تحویل واقعی قطعات به مونتاژ" : "کنارگذاشتن اقلام پیش از تحویل"))+(closedParent?` · دستور ${current.productionOrderStatus} · علت ثبت تحویل: ${closedOrderReason}`:''), user.id, user.displayName));
       statements.push(d1.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view)
-        SELECT ?,?,?,CASE WHEN status='delivered' THEN 'تحویل درخواست کلین‌روم تکمیل شد' ELSE 'بخشی از درخواست کلین‌روم تحویل شد' END,request_no,'cleanroom-requests'
+        SELECT ?,?,?,CASE WHEN status='cancelled' THEN 'اقلام درخواست پیش از تحویل کنار گذاشته شدند' WHEN status='delivered' THEN 'تحویل درخواست کلین‌روم تکمیل شد' ELSE 'آماده‌سازی و تحویل درخواست کلین‌روم ثبت شد' END,request_no,'cleanroom-requests'
         FROM cleanroom_material_requests WHERE id=?`).bind(`NTF-${crypto.randomUUID()}`,`cleanroom-delivery:${historyId}`,current.requestedByUserId,requestId));
       await operation.commit(statements,{id:requestId});
       documentId=requestId;
@@ -383,6 +409,7 @@ export async function POST(request: Request) {
     },async({id}: {id:string})=>respond(id));
   } catch (error) {
     if(error instanceof CleanroomResolutionError)return Response.json({error:error.message},{status:error.status});
+    if(error instanceof Error&&error.message.includes('CLEANROOM_DELIVERY_CONFLICT'))return Response.json({error:'تحویل، موجودی یا ردیف‌های درخواست هم‌زمان تغییر کرده‌اند؛ ثبت انجام نشد. فهرست را تازه کنید.'},{status:409});
     if(error instanceof Error&&error.message.includes('CLEANROOM_CANCEL_CONFLICT'))return Response.json({error:'تحویل یا وضعیت درخواست هم‌زمان تغییر کرده است؛ لغو انجام نشد. فهرست را تازه کنید.'},{status:409});
     const operationResponse=operationErrorResponse(error);if(operationResponse)return operationResponse;
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });

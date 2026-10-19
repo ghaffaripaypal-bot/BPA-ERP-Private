@@ -20,7 +20,7 @@ function cellText(node: ReactNode): string {
 type Element = ReactElement<{children?: ReactNode; colSpan?: number; className?: string}>;
 
 /** Read-only collections only: never paginate a form whose rows are submitted together. */
-export function CollectionTable({children, label = 'فهرست', onExport,initialQuery='',loading=false,error='',compactMobile=false}: {children: ReactNode; label?: string; onExport?: () => void;initialQuery?:string;loading?:boolean;error?:string;compactMobile?:boolean}) {
+export function CollectionTable({children, label = 'فهرست', onExport,initialQuery='',loading=false,error='',compactMobile=false,pageSize=25,searchable=true}: {children: ReactNode; label?: string; onExport?: () => void;initialQuery?:string;loading?:boolean;error?:string;compactMobile?:boolean;pageSize?:number;searchable?:boolean}) {
   const id = useId();
   const [query, setQuery] = useState(initialQuery);
   const [page, setPage] = useState(1);
@@ -49,7 +49,7 @@ export function CollectionTable({children, label = 'فهرست', onExport,initia
     return cloneElement(node,{className:[node.props.className,open?'report-expanded':''].filter(Boolean).join(' '),children:cells});
   };
   const activeSort=sort||defaultTableSort(headings.map(text));
-  const windowed = tableWindow(model, query, activeSort, page) as {matched: typeof model; visible: typeof model; page: number; pageCount: number};
+  const windowed = tableWindow(model, query, activeSort, page, Math.max(1, Math.min(100, Math.floor(pageSize) || 25))) as {matched: typeof model; visible: typeof model; page: number; pageCount: number};
   const exportRows = async () => {
     setExportError('');
     try {
@@ -70,7 +70,7 @@ export function CollectionTable({children, label = 'فهرست', onExport,initia
   if(loading||error)return null;
   return <div className="collection-table">
     <div className="collection-tools no-print">
-      <label htmlFor={id}>جست‌وجو در {label}<input id={id} type="search" value={query} placeholder="نام، شماره یا شرح…" onChange={event => {setQuery(event.target.value);setPage(1);}}/></label>
+      {searchable&&<label htmlFor={id}>جست‌وجو در {label}<input id={id} type="search" value={query} placeholder="نام، شماره یا شرح…" onChange={event => {setQuery(event.target.value);setPage(1);}}/></label>}
       <span role="status">{windowed.matched.length.toLocaleString('fa-IR')} از {dataRows.length.toLocaleString('fa-IR')} ردیف</span>
       <button type="button" className="secondary" disabled={!windowed.matched.length} onClick={() => void exportRows()}>اکسل نتایج جست‌وجو</button>
       {onExport && <button type="button" className="secondary" onClick={onExport}>اکسل کامل فهرست</button>}

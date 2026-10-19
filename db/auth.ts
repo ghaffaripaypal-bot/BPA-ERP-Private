@@ -242,7 +242,11 @@ export async function endSession(request: Request) {
   const id = sessionId(request);
   if (!id) return;
   const d1 = getRuntimeD1();
-  await d1.prepare("DELETE FROM app_sessions WHERE id = ?").bind(id).run();
+  const pushSchema=await d1.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='push_subscriptions'").first();
+  if(pushSchema){
+    const sessionHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(id))),b=>b.toString(16).padStart(2,'0')).join('');
+    await d1.batch([d1.prepare("UPDATE push_subscriptions SET enabled=0,updated_at=CURRENT_TIMESTAMP WHERE session_hash=?").bind(sessionHash),d1.prepare("DELETE FROM app_sessions WHERE id = ?").bind(id)]);
+  }else await d1.prepare("DELETE FROM app_sessions WHERE id = ?").bind(id).run();
 }
 
 export function roleAllowsWorkflow(user: AuthUser, formType: string) {

@@ -8,6 +8,7 @@ import {buildReportPerformance} from '../../lib/report-performance.mjs';
 
 const fields=`id,user_id as userId,report_date as reportDate,author_name as authorName,author_role as authorRole,recipient_user_id as recipientUserId,title,body,attachments,status,submitted_at as submittedAt,seen_at as seenAt,revision,created_at as createdAt,updated_at as updatedAt,
  (SELECT score FROM daily_report_reviews WHERE report_id=daily_work_reports.id) AS reviewScore,
+ (SELECT band FROM daily_report_review_bands WHERE report_id=daily_work_reports.id) AS reviewScoreBand,
  EXISTS(SELECT 1 FROM daily_report_approvals WHERE report_id=daily_work_reports.id) AS reviewApproved,
  COALESCE((SELECT revision FROM daily_report_reviews WHERE report_id=daily_work_reports.id),0) AS reviewRevision,
  (SELECT reviewed_by_name FROM daily_report_reviews WHERE report_id=daily_work_reports.id) AS reviewedByName,
@@ -55,8 +56,9 @@ export async function GET(request:Request) {
     if(search){const normalized=search.replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/[\s‌]+/g,'').toLocaleLowerCase('fa');where.push("instr(lower(replace(replace(replace(replace(replace(author_name||title||body,'ي','ی'),'ك','ک'),' ',''),char(10),''),'‌','')),?)>0");args.push(normalized);}
     const performanceOnly=query.get('performance')==='1';
     const performance=performanceOnly?buildReportPerformance((await db.prepare(`SELECT user_id AS userId,author_name AS authorName,report_date AS reportDate,
-      (SELECT score FROM daily_report_reviews WHERE report_id=daily_work_reports.id) AS score FROM daily_work_reports
-      WHERE ${where.join(' AND ')} AND status='submitted' ORDER BY report_date,id`).bind(...args).all<{userId:string;authorName:string;reportDate:string;score:number|null}>()).results):null;
+      (SELECT score FROM daily_report_reviews WHERE report_id=daily_work_reports.id) AS score,
+      (SELECT band FROM daily_report_review_bands WHERE report_id=daily_work_reports.id) AS scoreBand FROM daily_work_reports
+      WHERE ${where.join(' AND ')} AND status='submitted' ORDER BY report_date,id`).bind(...args).all<{userId:string;authorName:string;reportDate:string;score:number|null;scoreBand:number|null}>()).results):null;
     const rows=performanceOnly?{results:[]}:await db.prepare(`SELECT ${fields} FROM daily_work_reports WHERE ${where.join(' AND ')} ORDER BY report_date DESC,submitted_at DESC,id DESC LIMIT 51 OFFSET ?`).bind(...args,offset).all<Report>();
     const authors=manager?(await db.prepare(`SELECT id,display_name AS displayName FROM factory_users WHERE id<>? AND (is_active=1 OR EXISTS(SELECT 1 FROM daily_work_reports r WHERE r.user_id=factory_users.id AND r.recipient_user_id=? AND r.status='submitted')) ORDER BY display_name`).bind(DAILY_REPORT_RECIPIENT,user.id).all()).results:[];
     let roster:unknown[]=[],users:unknown[]=[];
@@ -96,18 +98,20 @@ export async function POST(request:Request) {
     }
     if(action==='review'){
       if(user.id!==DAILY_REPORT_RECIPIENT)return Response.json({error:'امتیازدهی فقط برای مدیر مجاز است.'},{status:403});
-      const id=String(payload.id||''),score=payload.score,expected=payload.expectedReviewRevision,requestId=String(payload.requestId||'');
+      const id=String(payload.id||''),scoreBand=payload.scoreBand,score=scoreBand===undefined?payload.score:typeof scoreBand==='number'?scoreBand*20:undefined,expected=payload.expectedReviewRevision,requestId=String(payload.requestId||'');
+      if(scoreBand!==undefined&&(!Number.isInteger(scoreBand)||typeof scoreBand!=='number'||scoreBand<1||scoreBand>5||payload.score!==undefined))return Response.json({error:'یکی از پنج بازهٔ امتیاز را انتخاب کنید.'},{status:400});
       if(typeof score!=='number'||!Number.isInteger(score)||score<0||score>100||typeof expected!=='number'||!Number.isInteger(expected)||expected<0||! /^[a-zA-Z0-9-]{10,100}$/.test(requestId))return Response.json({error:'امتیاز باید عدد صحیح از صفر تا صد باشد.'},{status:400});
       const report=await db.prepare(`SELECT ${fields} FROM daily_work_reports WHERE id=? AND recipient_user_id=? AND status='submitted'`).bind(id,user.id).first<Report>();
       if(!report)return Response.json({error:'گزارش ارسال‌شده پیدا نشد.'},{status:404});
       const approve=payload.approve===true,reply=typeof payload.reply==='string'?payload.reply.trim():'';
       if((payload.reply!==undefined&&typeof payload.reply!=='string')||reply.length>5000||reply&&!approve||payload.approve!==undefined&&typeof payload.approve!=='boolean')return Response.json({error:'پاسخ و تأیید معتبر نیست.'},{status:400});
-      const reviewHash=await payloadHash({id,score,approve,reply});
+      const reviewHash=await payloadHash({id,score,approve,reply,...(scoreBand!==undefined?{scoreBand}:{})});
       const receipt=await db.prepare('SELECT request_hash FROM daily_report_review_receipts WHERE request_id=?').bind(requestId).first<{request_hash:string}>();
       if(receipt){if(receipt.request_hash!==reviewHash)return Response.json({error:'شناسهٔ تکراری با ارزیابی متفاوت است.'},{status:409});return Response.json({ok:true,report:unpack(report),replayed:true});}
       const before=await db.prepare('SELECT * FROM daily_report_reviews WHERE report_id=?').bind(id).first<{score:number;revision:number;last_request_id:string}>();
-      if(before?.last_request_id===requestId){if(before.score!==score||approve||reply)return Response.json({error:'شناسهٔ تکراری با ارزیابی متفاوت است.'},{status:409});return Response.json({ok:true,report:unpack(report),replayed:true});}
-      if(before&&(before.score!==score||!approve))return Response.json({error:'امتیاز این گزارش ثبت شده و قابل ویرایش نیست؛ پاسخ را در گفتگوی گزارش بنویسید.'},{status:409});
+      const beforeBand=before?await db.prepare('SELECT band FROM daily_report_review_bands WHERE report_id=?').bind(id).first<{band:number}>():null;
+      if(before?.last_request_id===requestId){if(beforeBand?.band!==scoreBand||before.score!==score||approve||reply)return Response.json({error:'شناسهٔ تکراری با ارزیابی متفاوت است.'},{status:409});return Response.json({ok:true,report:unpack(report),replayed:true});}
+      if(before&&(beforeBand?.band!==scoreBand||before.score!==score||!approve))return Response.json({error:'امتیاز این گزارش ثبت شده و قابل ویرایش نیست؛ پاسخ را در گفتگوی گزارش بنویسید.'},{status:409});
       if((before?.revision||0)!==expected)return Response.json({error:'وضعیت ارزیابی تغییر کرده است؛ گزارش را دوباره باز کنید.'},{status:409});
       if(before&&await db.prepare('SELECT report_id FROM daily_report_approvals WHERE report_id=?').bind(id).first())return Response.json({error:'گزارش قبلاً تأیید و امتیاز آن قفل شده است؛ پاسخ را در گفتگو بنویسید.'},{status:409});
       const statements:D1PreparedStatement[]=[];
@@ -120,14 +124,15 @@ export async function POST(request:Request) {
         .bind(requestId,reviewHash,id,...(before?[score,expected]:[requestId])));
       const committed=`EXISTS(SELECT 1 FROM daily_report_review_receipts WHERE request_id=? AND report_id=? AND request_hash=?)`;
       const guardArgs=[requestId,id,reviewHash];
+      if(scoreBand!==undefined&&!before)statements.push(db.prepare(`INSERT OR IGNORE INTO daily_report_review_bands(report_id,band) SELECT ?,? WHERE ${committed}`).bind(id,scoreBand,...guardArgs));
       if(approve)statements.push(db.prepare(`INSERT OR IGNORE INTO daily_report_approvals(report_id,approved_by,approved_at) SELECT ?,?,? WHERE ${committed}`).bind(id,user.id,stamp,...guardArgs));
       if(approve&&reply)statements.push(db.prepare(`INSERT OR IGNORE INTO daily_report_messages(id,report_id,sender_user_id,sender_name,body,request_hash,created_at) SELECT ?,?,?,?,?,?,? WHERE ${committed}`)
         .bind('DRM-REVIEW-'+requestId,id,user.id,user.displayName,reply,reviewHash,stamp,...guardArgs));
       statements.push(db.prepare(`INSERT OR IGNORE INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name,created_at)
         SELECT ?,'daily-reports',?,'daily-work-report',?,'تأیید و ارزیابی گزارش روزانه',?,?,?,?,? WHERE ${committed}`)
-        .bind('DREV-'+id+'-'+requestId,before?'approve':'review',id,JSON.stringify(before||{}),JSON.stringify({score,approved:approve}),user.id,user.displayName,stamp,...guardArgs));
+        .bind('DREV-'+id+'-'+requestId,before?'approve':'review',id,JSON.stringify(before||{}),JSON.stringify({score,...(scoreBand!==undefined?{scoreBand}:{}),approved:approve}),user.id,user.displayName,stamp,...guardArgs));
       statements.push(db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view,created_at)
-        SELECT ?,?,r.user_id,?,r.report_date||' — امتیاز '||v.score||' از ۱۰۰'||?,'daily-reports',? FROM daily_work_reports r JOIN daily_report_reviews v ON v.report_id=r.id WHERE r.id=? AND ${committed}`)
+        SELECT ?,?,r.user_id,?,r.report_date||' — امتیاز '||CASE WHEN EXISTS(SELECT 1 FROM daily_report_review_bands b WHERE b.report_id=r.id) THEN (SELECT ((b.band-1)*20)||' تا '||(b.band*20) FROM daily_report_review_bands b WHERE b.report_id=r.id) ELSE CAST(v.score AS TEXT) END||' از ۱۰۰'||?,'daily-reports',? FROM daily_work_reports r JOIN daily_report_reviews v ON v.report_id=r.id WHERE r.id=? AND ${committed}`)
         .bind('N-DREV-'+id+'-'+requestId,'daily-report-review:'+id+':'+requestId,reply?'امتیاز و پاسخ مدیر به گزارش':'امتیاز گزارش روزانه',reply?'؛ پاسخ تازهٔ مدیر را در گزارش ببینید.':'',stamp,id,...guardArgs));
       await db.batch(statements);
       const committedReceipt=await db.prepare('SELECT request_hash FROM daily_report_review_receipts WHERE request_id=?').bind(requestId).first<{request_hash:string}>();

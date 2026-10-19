@@ -5,8 +5,17 @@ import path from 'node:path';
 import os from 'node:os';
 import {OperationBarrier} from '../deployment/node-host/barrier.mjs';
 import {FileBucket} from '../deployment/node-host/files.mjs';
+import {pushSchema} from '../deployment/node-host/push-schema.mjs';
 let SqliteBinding,createFullBackup,verifyFullBackup;
 try{({SqliteBinding}=await import('../deployment/node-host/sqlite.mjs'));({createFullBackup,verifyFullBackup}=await import('../deployment/node-host/backup.mjs'));}catch(error){if(error.code!=='ERR_MODULE_NOT_FOUND')throw error;}
+test('Push preferences, dedupe receipts, device keys and pending leases survive full backup restore',{skip:!SqliteBinding&&'Install deployment/node-host dependencies'},async t=>{
+ const folder=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-push-backup-')),db=new SqliteBinding(path.join(folder,'source.sqlite'));t.after(async()=>{db.close();await fs.rm(folder,{recursive:true,force:true});});
+ assert.equal(pushSchema,await fs.readFile(new URL('../drizzle/0078_web_push.sql',import.meta.url),'utf8'));
+ await db.exec("CREATE TABLE factory_users(id TEXT PRIMARY KEY);INSERT INTO factory_users VALUES('test');"+pushSchema);
+ await db.exec("INSERT INTO push_preferences VALUES('test',1,0,1,0);INSERT INTO push_subscriptions(id,user_id,endpoint,p256dh,auth,session_hash) VALUES('device','test','https://fcm.googleapis.com/fcm/send/synthetic','public-test','auth-test','session-hash-test');INSERT INTO push_events VALUES('event','test','action','key','/?view=dashboard',1,999999);INSERT INTO push_seen VALUES('device','key');INSERT INTO push_outbox(id,event_id,subscription_id,lease_until,lease_owner,attempts) VALUES('job','event','device',99999,'owner',2);");
+ const bucket=new FileBucket(path.join(folder,'files')),snapshot=path.join(folder,'snapshot');await bucket.init();await createFullBackup({db,bucket,directory:snapshot,barrier:new OperationBarrier()});assert.equal((await verifyFullBackup(snapshot)).ok,true);
+ const restored=new SqliteBinding(path.join(snapshot,'erp.sqlite'),{readonly:true});try{assert.equal((await restored.prepare('SELECT approval FROM push_preferences').first()).approval,0);assert.equal((await restored.prepare('SELECT auth FROM push_subscriptions').first()).auth,'auth-test');assert.equal((await restored.prepare('SELECT notice_key FROM push_seen').first()).notice_key,'key');const job=await restored.prepare('SELECT attempts,lease_until,lease_owner FROM push_outbox').first();assert.deepEqual(job,{attempts:2,lease_until:99999,lease_owner:'owner'});}finally{restored.close();}
+});
 test('snapshot barrier drains ongoing operations and holds later requests until the snapshot completes',async()=>{
  const barrier=new OperationBarrier(),order=[];let finish;
  const first=barrier.run(async()=>{order.push('ongoing');await new Promise(resolve=>{finish=resolve;});});

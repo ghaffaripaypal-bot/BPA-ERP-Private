@@ -1244,3 +1244,50 @@ test('payroll save import and repeat save retain authoritative report penalties 
  for(let i=0;i<2;i++){const r=await post(api,data),d=await r.json();assert.equal(r.status,200,d.error);const row=database.prepare("SELECT * FROM payroll_entries WHERE personnel_id='PER-HR-005'").get();assert.equal(row.daily_report_fine,2000000);assert.equal(row.total_deductions,2100000);assert.equal(row.net_pay,row.gross_pay-2100000);}
  const r=await post(api,{action:'import-payroll',periodLabel:'1405/07',sourceFile:'local',rows:[{personnelNo:'TEST-HR5',personnelName:'مژگان عزیزی',workDays:30,baseSalary:20000000,disciplinaryFine:100000}]});assert.equal(r.status,200,(await r.json()).error);assert.equal(database.prepare("SELECT daily_report_fine FROM payroll_entries WHERE personnel_id='PER-HR-005'").get().daily_report_fine,2000000);
 });
+
+
+test('cleanroom preparation adjusts legacy quantity, omits undelivered rows with audit and preserves receipts atomically',async()=>{
+ await setup();const role=user.roleTitle;
+ try{
+ database.exec("INSERT INTO warehouses(id,code,name,warehouse_type) VALUES('W-CLEAN','WH-CLEAN','Clean','cleanroom'),('W-ASSEMBLY','WH-ASSEMBLY','Assembly','assembly')");
+ database.exec("INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty,lot_number) VALUES('I-A','W-CLEAN','Part A','عدد',100,'LOT-A'),('I-B','W-CLEAN','Part B','عدد',50,'LOT-B')");
+ const api=await route('cleanroom-material-requests');
+ const create=async()=>{const r=await post(api,{action:'create',neededDate:'1405/06/15',lines:[{inventoryItemId:'I-A'},{inventoryItemId:'I-B'}]});assert.equal(r.status,200);const data=await r.json();return data.requests.find(x=>x.id===data.documentId);};
+ const r=await create(),a=r.lines.find(l=>l.itemName==='Part A'),b=r.lines.find(l=>l.itemName==='Part B');
+ database.prepare('UPDATE cleanroom_material_request_lines SET requested_qty=2 WHERE id=?').run(a.id);
+ user.roleTitle='سرپرست انبارها';
+ const delivery={action:'deliver',requestId:r.id,deliveryDate:'1405/06/15',fulfillments:[{lineId:a.id,inventoryItemId:'I-A',quantity:7}],omittedLineIds:[b.id]};
+ assert.equal((await post(api,{...delivery,omittedLineIds:[a.id]})).status,400);
+ const result=await post(api,delivery);assert.equal(result.status,200,await result.clone().text());
+ assert.equal(database.prepare('SELECT delivered_qty n FROM cleanroom_material_request_lines WHERE id=?').get(a.id).n,7);
+ assert.equal(database.prepare('SELECT COUNT(*) n FROM cleanroom_material_request_lines WHERE request_id=?').get(r.id).n,2);
+ assert.equal(database.prepare('SELECT COUNT(*) n FROM cleanroom_material_request_omissions WHERE line_id=?').get(b.id).n,1);
+ assert.equal(database.prepare('SELECT status FROM cleanroom_material_requests WHERE id=?').get(r.id).status,'delivered');
+ assert.equal(database.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,2);
+ const page=await(await api.GET(new Request('http://test.invalid?section=requests'))).json();
+ assert.equal(Boolean(page.requests.find(x=>x.id===r.id).lines.find(l=>l.id===b.id).omitted),true);
+ const receipts=JSON.stringify(database.prepare('SELECT * FROM inventory_movements ORDER BY id').all());
+ database.prepare("UPDATE cleanroom_material_requests SET status='partially_delivered' WHERE id=?").run(r.id);
+ assert.equal((await post(api,{...delivery,omittedLineIds:[]})).status,409);
+ assert.equal((await post(api,{...delivery,fulfillments:[],omittedLineIds:[a.id]})).status,409);
+ assert.equal(JSON.stringify(database.prepare('SELECT * FROM inventory_movements ORDER BY id').all()),receipts);
+ user.roleTitle=role;const race=await create();user.roleTitle='سرپرست انبارها';
+ beforeCleanroomBatch=()=>database.prepare('UPDATE cleanroom_material_request_lines SET delivered_qty=1 WHERE id=?').run(race.lines[1].id);
+ const conflict=await post(api,{...delivery,requestId:race.id,fulfillments:[{lineId:race.lines[0].id,inventoryItemId:'I-A',quantity:3}],omittedLineIds:[race.lines[1].id]});
+ assert.equal(conflict.status,409,await conflict.clone().text());
+ assert.equal(database.prepare('SELECT COUNT(*) n FROM cleanroom_material_request_omissions WHERE request_id=?').get(race.id).n,0);
+ assert.equal(database.prepare("SELECT current_qty n FROM inventory_items WHERE id='I-A'").get().n,93);
+ user.roleTitle=role;const small=await create();user.roleTitle='سرپرست انبارها';
+ database.prepare('UPDATE cleanroom_material_request_lines SET requested_qty=10 WHERE id=?').run(small.lines[0].id);
+ database.prepare("INSERT INTO stock_reservations(id,warehouse_id,item_name,source_type,source_id,source_line_id,quantity,created_by_user_id,created_by_name) VALUES('TEST-RES','W-CLEAN','Part A','cleanroom_request',?,?,10,'TEST','Test')").run(small.id,small.lines[0].id);
+ assert.equal((await post(api,{...delivery,requestId:small.id,fulfillments:[{lineId:small.lines[0].id,inventoryItemId:'I-A',quantity:1}],omittedLineIds:[small.lines[1].id]})).status,200);
+ assert.equal(database.prepare("SELECT status FROM stock_reservations WHERE id='TEST-RES'").get().status,'fulfilled');
+ assert.equal(database.prepare('SELECT status FROM cleanroom_material_requests WHERE id=?').get(small.id).status,'delivered');
+ user.roleTitle=role;const omittedOnly=await create();user.roleTitle='سرپرست انبارها';
+ const beforeMovements=database.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n;
+ assert.equal((await post(api,{...delivery,requestId:omittedOnly.id,fulfillments:[],omittedLineIds:omittedOnly.lines.map(l=>l.id)})).status,200);
+ assert.equal(database.prepare('SELECT status FROM cleanroom_material_requests WHERE id=?').get(omittedOnly.id).status,'cancelled');
+ assert.equal(database.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,beforeMovements);
+ assert.equal(database.prepare("SELECT title FROM user_notifications WHERE dedupe_key LIKE 'cleanroom-delivery:%' AND detail=?").get(omittedOnly.requestNo).title,'اقلام درخواست پیش از تحویل کنار گذاشته شدند');
+ }finally{user.roleTitle=role;beforeCleanroomBatch=null;database.close();}
+});

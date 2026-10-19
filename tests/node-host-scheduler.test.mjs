@@ -21,3 +21,15 @@ test('report SMS reminder is scheduled at 18 Tehran with no early or post-deadli
  const scheduler=Object.create(DurableScheduler.prototype),has=at=>scheduler.due(Date.parse(at)).some(x=>x.kind==='report-reminder');
  assert.equal(has('2026-10-19T14:29:59Z'),false);assert.equal(has('2026-10-19T14:30:00Z'),true);assert.equal(has('2026-10-19T16:29:59Z'),true);assert.equal(has('2026-10-19T16:30:00Z'),false);
 });
+test('push runs on a bounded minute cadence only when a handler is enabled',{skip:!DurableScheduler&&'Install deployment/node-host dependencies'},()=>{
+ const s=Object.create(DurableScheduler.prototype);s.handlers={};assert.equal(s.due(Date.now()).some(j=>j.kind==='push'),false);
+ s.handlers.push=()=>{};const first=s.due(60001).find(j=>j.kind==='push'),same=s.due(60002).find(j=>j.kind==='push'),next=s.due(120001).find(j=>j.kind==='push');assert.ok(first);assert.equal(first.id,same.id);assert.notEqual(first.id,next.id);
+});
+
+
+test('manager deadline summary becomes due at 20:01 Tehran and precedes optional push', {skip:!DurableScheduler&&'Install host dependencies'},()=>{
+ const s=Object.create(DurableScheduler.prototype);s.handlers={push:()=>{}};
+ assert.equal(s.due(Date.parse('2026-10-19T16:30:59Z')).some(j=>j.kind==='report-deadline'),false);
+ const jobs=s.due(Date.parse('2026-10-19T16:31:00Z'));assert.ok(jobs.some(j=>j.kind==='report-deadline'));
+ assert.ok(jobs.findIndex(j=>j.kind==='report-deadline')<jobs.findIndex(j=>j.kind==='push'));
+});

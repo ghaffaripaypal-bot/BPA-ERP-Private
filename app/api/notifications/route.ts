@@ -48,7 +48,7 @@ async function pendingPurchases(d1: D1Database, user: Awaited<ReturnType<typeof 
     isRead:0,readAt:"",createdAt:row.createdAt,requestKey:`purchase-approve-${row.id}-${user.id}`}));
 }
 
-async function notificationList(d1: D1Database, user: Awaited<ReturnType<typeof requireSessionUser>>) {
+export async function notificationList(d1: D1Database, user: Awaited<ReturnType<typeof requireSessionUser>>) {
   const stored = await d1.prepare(`SELECT id, dedupe_key as dedupeKey, title, detail, target_view as targetView, is_read as isRead,
     read_at as readAt, created_at as createdAt FROM user_notifications WHERE user_id = ?
     AND NOT (?='usr-milad-zamani' AND (dedupe_key LIKE 'quality-review-%' OR title='بچ منتظر تأیید QC'))

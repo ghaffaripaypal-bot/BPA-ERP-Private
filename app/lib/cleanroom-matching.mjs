@@ -11,19 +11,24 @@ export function deliveryReview(request, stock, draft) {
   let any=false;
   for(const line of request.lines) {
     const row=draft[line.id];
-    if(!row || String(row.quantity).trim()==='')continue;
+    if(!row)continue;
+    const target=`delivery-${line.id}`;
+    if(row.removed){
+      any=true;
+      if(Number(line.deliveredQty)>0 || line.omitted)issues.push({target,message:`${line.itemName}: ردیف ثبت‌شده قابل حذف نیست.`});
+      continue;
+    }
+    if(String(row.quantity ?? '').trim()==='')continue;
+    if(line.omitted || Number(line.deliveredQty)>0){issues.push({target,message:`${line.itemName}: تحویل یا کنارگذاشتن این ردیف قبلاً ثبت شده است.`});continue;}
     any=true;
     const qty=warehouseQuantity(row.quantity);
     const item=stock.find(item=>item.id===(row.inventoryItemId || stock.find(item=>cleanroomMatches(line,item))?.id));
-    const target=`delivery-${line.id}`;
     if(!Number.isFinite(qty)){issues.push({target,message:`${line.itemName}: مقدار مثبت و معتبر وارد کنید.`});continue;}
     if(!item||!cleanroomMatches(line,item)){issues.push({target,message:`${line.itemName}: قلم با نام یا کد و واحد یکسان انتخاب کنید.`});continue;}
     const total=(totals.get(item.id)||0)+qty;totals.set(item.id,total);
     if(!Number.isFinite(Number(item.currentQty))||total>Number(item.currentQty))issues.push({target,message:`${line.itemName}: جمع تحویل از ماندهٔ همین قلم / Lot بیشتر است.`});
-    if(Number(line.requestedQty)>0 && qty>Number(line.requestedQty)-Number(line.deliveredQty))issues.push({target,message:`${line.itemName}: مقدار از ماندهٔ درخواست بیشتر است.`});
-    if(Number(line.requestedQty)===0 && Number(line.deliveredQty)>0)issues.push({target,message:`${line.itemName}: تحویل این ردیف قبلاً ثبت شده است.`});
   }
-  if(!any)issues.push({target:'delivery-start',message:'برای حداقل یک قلم، مقدار واقعی تحویل را وارد کنید؛ ردیف‌های خالی در این تحویل ثبت نمی‌شوند.'});
+  if(!any)issues.push({target:'delivery-start',message:'برای حداقل یک قلم، مقدار واقعی تحویل را وارد کنید یا ردیف را از تحویل کنار بگذارید؛ ردیف‌های خالی باز می‌مانند.'});
   return issues;
 }
 export function validDelivery(request, stock, draft) {

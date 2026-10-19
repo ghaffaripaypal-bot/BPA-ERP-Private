@@ -3,6 +3,7 @@ import "./globals.css";
 import "./release-theme.css";
 import "./appearance.css";
 import "./form-review.css";
+import "./design-system.css";
 
 export const metadata: Metadata = {
   title: "BPA ERP | سامانه یکپارچه کارخانه",

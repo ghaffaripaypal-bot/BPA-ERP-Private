@@ -9,6 +9,12 @@ import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
 
+test('logout revokes only the matching session devices in the same atomic batch',async()=>{
+ const calls=[];const d1={prepare(sql){let values=[];return{sql,bind(...args){values=args;this.values=values;return this;},async first(){return{name:'push_subscriptions'};},async run(){calls.push({sql,values});}};},async batch(ss){calls.push({batch:ss.map(s=>({sql:s.sql,values:s.values}))});}};
+ const auth=await loadTypeScriptModule('../db/auth.ts',{'./runtime-schema':{getRuntimeD1:()=>d1},'../app/lib/role-policy.mjs':{roleAllowsView},'../app/lib/qa-role.mjs':qaRole,'../app/lib/injection-workflow-policy.mjs':injectionPolicy,'./audit':{writeAudit:async()=>{}}});
+ await auth.endSession(new Request('https://erp.test',{headers:{cookie:'bpa_session=local-session'}}));assert.equal(calls.length,1);assert.equal(calls[0].batch.length,2);assert.match(calls[0].batch[0].sql,/UPDATE push_subscriptions/);assert.equal(calls[0].batch[0].values[0].length,64);assert.doesNotMatch(calls[0].batch[0].values[0],/local-session/);assert.match(calls[0].batch[1].sql,/DELETE FROM app_sessions/);
+});
+
 const overrideOnlyD1={prepare(sql){assert.match(sql,/FROM user_permission_overrides/);return {bind(){return this;},async all(){return {results:[]};}};}};
 function functionBody(source, name, nextName) {
   const start = source.indexOf("export async function " + name);

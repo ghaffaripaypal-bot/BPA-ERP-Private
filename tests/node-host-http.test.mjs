@@ -1,4 +1,10 @@
 import test from 'node:test';
+
+test('Push worker is served as JavaScript with explicit no-store and root scope',async t=>{
+ const directory=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-sw-'));t.after(()=>fs.rm(directory,{recursive:true,force:true}));await fs.writeFile(path.join(directory,'sw.js'),'/* synthetic worker */');
+ const server=createHost({routes:{},publicDirectory:directory,origin:'http://localhost',environment:'liara-production'});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const r=await fetch('http://127.0.0.1:'+server.address().port+'/sw.js');assert.match(r.headers.get('content-type'),/javascript/);assert.equal(r.headers.get('cache-control'),'no-store');assert.equal(r.headers.get('service-worker-allowed'),'/');
+});
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';

@@ -1,0 +1,9 @@
+export const PUSH_CATEGORIES:string[];
+export function pushDefaults():Record<string,boolean>;
+export function validPushEndpoint(endpoint:unknown):string;
+export function validateSubscription(value:unknown):{endpoint:string;keys:{p256dh:string;auth:string}};
+export function hashPushSession(request:Request):Promise<string>;
+export function pushSettings(db:D1Database,userId:string):Promise<{preferences:Record<string,boolean>;devices:{id:string;label:string;enabled:number;updatedAt:string}[]}>;
+export function savePushPreferences(db:D1Database,userId:string,p:unknown):Promise<void>;
+export function saveSubscription(db:D1Database,userId:string,sessionHash:string,value:unknown,label?:string,baseline?:string[]):Promise<string>;
+export function revokeSubscriptions(db:D1Database,userId:string,options?:{sessionHash?:string;id?:string;all?:boolean}):Promise<void>;

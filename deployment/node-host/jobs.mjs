@@ -3,10 +3,11 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {createFullBackup} from './backup.mjs';
 import {packEncryptedBackup} from './cloud-backups.mjs';
-export function productionJobHandlers({db,bucket,barrier,data,store,replica,encryptionKey,applicationJobs,logger=console}){
+export function productionJobHandlers({db,bucket,barrier,data,store,replica,encryptionKey,applicationJobs,pushHandler,logger=console}){
  if(!store)throw Error('Production backup destination required');
  const work=path.join(data,'backup-work');
  return {
+  ...(pushHandler?{push:()=>barrier.run(pushHandler)}:{}),
   monitor:()=>barrier.run(()=>applicationJobs.monitorBackup(db)),
   'report-reminder':()=>barrier.run(()=>applicationJobs.runDailyReportReminders(db)),
   'report-deadline':()=>barrier.run(()=>applicationJobs.runDailyReportDeadlines(db)),

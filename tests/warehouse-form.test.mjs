@@ -38,7 +38,7 @@ test('cleanroom guidance retains authoritative unit and legacy outstanding quant
   assert.equal(validDelivery({lines:[{...line,unit:'بسته'}]},stock,draft),false);
   assert.equal(validDelivery({lines:[{...line,requestedQty:5,deliveredQty:3}]},stock,draft),false);
   assert.equal(validDelivery({lines:[{...line,requestedQty:0,deliveredQty:3}]},stock,draft),false);
-  assert.equal(validDelivery({lines:[{...line,requestedQty:5,deliveredQty:2}]},stock,draft),true);
+  assert.equal(validDelivery({lines:[{...line,requestedQty:5,deliveredQty:2}]},stock,draft),false);
 });
 test('confirming one handover preserves drafts for other requests, including their selected Lot',()=>{
   const draft={L:{inventoryItemId:'S',quantity:'2'},OTHER:{inventoryItemId:'ANOTHER-LOT',quantity:'7'}};
