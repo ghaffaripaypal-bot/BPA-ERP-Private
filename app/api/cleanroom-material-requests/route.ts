@@ -176,6 +176,7 @@ function notificationStatements(d1: D1Database, userId: string, key: string, tit
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
+    await requireRolePermission(user,"cleanroom-requests","view");
     if (!canView(user)) return Response.json({ error: "مشاهده درخواست‌های کلین‌روم برای نقش شما فعال نیست." }, { status: 403 });
     const url = new URL(request.url);
     const pageType = url.searchParams.get("pageType") || "requests";

@@ -7,6 +7,7 @@ import {ProductionRecordEditor,ProductionEditHistory,PersonnelWorkRecords} from 
 import {canBackgroundRefresh,installBackgroundRefresh} from "./lib/background-refresh.mjs";
 import {committedPurchase,mergeCommittedPurchases,purchaseSnapshotCaughtUp} from "./lib/purchase-committed-state.mjs";
 import {InjectionBatchForm} from './components/InjectionBatchForm';
+import {injectionPlansForTab} from './lib/injection-workflow-policy.mjs';
 import {injectionOperationFetch,deadlineFetch} from './lib/injection-plan-client.mjs';
 import {loadInitialSession} from './lib/session-startup.mjs';
 import {FinanceAmounts} from "./components/FinanceAmounts";
@@ -115,7 +116,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.27"
+const APP_VERSION = "0.22.28"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -196,6 +197,7 @@ type View =
   | "production-dossier"
   | "progress"
   | "injection-plan"
+  | "injection-materials"
   | "qc-inspections"
   | "nonconformities"
   | "bom"
@@ -1596,6 +1598,7 @@ type InjectionMaterialRequest = {
   colorWeightKg: number;
   colorPercent: number;
   dryingTemperature: number;
+  dryingDurationMinutes: number;
   status: string;
   notes: string;
   requestedByName: string;
@@ -1922,6 +1925,7 @@ const navItems: { id: View; label: string; icon: string; group: NavGroup }[] = [
     group: "برنامه‌ریزی و تولید",
   },
   { id: "injection-plan", label: "برنامه تزریق", icon: "◫", group: "تزریق" },
+  { id: "injection-materials", label: "درخواست روزانه مواد تزریق", icon: "▣", group: "تزریق" },
   { id: "module", label: "ثبت آمار ماژول", icon: "＋", group: "تولید" },
   { id: "forms", label: "ثبت روزانه واحد", icon: "□", group: "تولید" },
   {
@@ -2339,6 +2343,7 @@ function userVisibleViews(user: FactoryUser): Set<View> {
     );
     views.add("dashboard");
     views.add("profile");
+    if(permissionAllows(user,"warehouse:injection"))views.add("injection-materials");
     return views;
   }
   // Missing permission data must fail closed. Dashboard and profile are the
@@ -2489,6 +2494,7 @@ function userCan(
   viewId: View,
   action: "record" | "edit" | "approve",
 ) {
+  if(viewId==="injection-materials")return permissionAllows(user,"warehouse:injection",action);
   if (!roleAllowsView(user.roleTitle, viewId)) return false;
   const permission = user.permissions?.find((row) => row.viewId === viewId);
   // سطح دسترسی باید پیش‌فرضِ بسته داشته باشد؛ نبودن رکورد مجوز به معنی اجازه‌دادن نیست.
@@ -3870,6 +3876,7 @@ const auditDailyFormTabs = [
 ] as const;
 const auditInjectionTabs = [
   ["schedule", "برنامه تزریق"],
+  ["approval", "منتظر تأیید یزدان"],
   ["archive", "آرشیو برنامه‌های تزریق"],
   ["report", "گزارش تزریق"],
 ] as const;
@@ -6481,7 +6488,7 @@ export function CleanroomRequestsView({
                             other.id !== row.id && other.inventoryItemId === item.id,
                         )}
                       >
-                        {item.catalogCode || "بدون کد"} - {requestStockLabel(item)} · Lot {item.lotNumber || "—"} · موجودی {formatNumber(item.currentQty)} {item.unit}
+                        {item.catalogCode || "بدون کد"} - {requestStockLabel(item)}{!["usr-vahedi","usr-yazdan"].includes(currentUser.id)?` · Lot ${item.lotNumber || "—"}`:""} · موجودی {formatNumber(item.currentQty)} {item.unit}
                       </option>
                     ))}
                   </select>
@@ -6643,7 +6650,7 @@ export function CleanroomRequestsView({
                                   <option key={item.id} value={item.id}>
                                     {item.itemName} · موجودی{" "}
                                     {formatNumber(item.currentQty)} {item.unit}{" "}
-                                    · Lot {item.lotNumber || "—"}
+                                    {!["usr-vahedi","usr-yazdan"].includes(currentUser.id)?` · Lot ${item.lotNumber || "—"}`:""}
                                   </option>
                                 ))}
                               </select>
@@ -8981,7 +8988,6 @@ function InjectionMaterialRequestsPanel({
           requestDate: form.get("requestDate"),
           machineCode: form.get("machineCode"),
           moldCode: form.get("moldCode"),
-          partName: form.get("partName"),
           materialItemId: form.get("materialItemId"),
           requestedKg: form.get("requestedKg"),
           colorType: form.get("colorType"),
@@ -8990,6 +8996,7 @@ function InjectionMaterialRequestsPanel({
           colorWeightKg: form.get("colorWeightKg"),
           colorPercent: form.get("colorPercent"),
           dryingTemperature: form.get("dryingTemperature"),
+          dryingDurationHours: form.get("dryingDurationHours"),
           notes: form.get("notes"),
         }),
       });
@@ -9117,10 +9124,7 @@ function InjectionMaterialRequestsPanel({
                 ))}
               </select>
             </label>
-            <label>
-              قطعه
-              <input name="partName" required />
-            </label>
+            <label>زمان خشک‌کن (ساعت)<input name="dryingDurationHours" type="number" min="0" step="0.1" placeholder="مثلاً ۳٫۵" /></label>
           </div>
           <div className="fields four">
             <label>
@@ -9202,9 +9206,9 @@ function InjectionMaterialRequestsPanel({
         <table>
           <thead>
             <tr>
-              <th>شماره / تاریخ</th>
+              <th>ردیف</th><th>شماره / تاریخ</th>
               <th>دستگاه / قالب</th>
-              <th>قطعه</th>
+              <th>خشک‌کن</th>
               <th>ماده / Lot</th>
               <th>درخواست / تحویل / مصرف</th>
               <th>رنگ</th>
@@ -9214,8 +9218,9 @@ function InjectionMaterialRequestsPanel({
           </thead>
           <tbody>
             {requests.length ? (
-              requests.map((row) => (
+              requests.map((row,index) => (
                 <tr key={row.id} data-workbench-record={row.id} tabIndex={-1}>
+                  <td>{formatNumber(index+1)}</td>
                   <td>
                     <b>{<bdi dir="ltr">{row.requestNo}</bdi>}</b>
                     <small className="table-subline">
@@ -9224,9 +9229,9 @@ function InjectionMaterialRequestsPanel({
                   </td>
                   <td>
                     {row.machineCode}
-                    <small className="table-subline">{row.moldCode}</small>
+                    <small className="table-subline">{row.moldCode} · {moldDefinitions.find(m=>m.code===row.moldCode)?.name||row.partName}</small>
                   </td>
-                  <td>{row.partName}</td>
+                  <td>{row.dryingDurationMinutes?`${formatNumber(row.dryingDurationMinutes/60)} ساعت`:"ثبت نشده"}<small className="table-subline">{formatNumber(row.dryingTemperature)} °C</small></td>
                   <td>
                     <b>{row.materialName}</b>
                     <small className="table-subline">
@@ -9288,7 +9293,7 @@ function InjectionMaterialRequestsPanel({
               ))
             ) : (
               <tr>
-                <td colSpan={8} className="empty-cell">
+                <td colSpan={9} className="empty-cell">
                   هنوز درخواست مواد تزریق ثبت نشده است.
                 </td>
               </tr>
@@ -9344,6 +9349,11 @@ export function FormsView({
   const [formType, setFormType] =
     useState<WorkflowRecord["formType"]>(roleDefault);
   const [historyQuery, setHistoryQuery] = useState("");
+  const [historyProduct,setHistoryProduct]=useState("");
+  useEffect(()=>setHistoryProduct(""),[formType]);
+  const [historyKind,setHistoryKind]=useState("current");
+  const [historyFrom,setHistoryFrom]=useState("");
+  const [historyTo,setHistoryTo]=useState("");
   const [historyPageSize, setHistoryPageSize] = useState(20);
   const [historyVisibleCount, setHistoryVisibleCount] = useState(20);
   useEffect(() => {
@@ -9353,7 +9363,7 @@ export function FormsView({
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
-  useEffect(() => { setHistoryVisibleCount(historyPageSize); }, [historyQuery, historyPageSize]);
+  useEffect(() => { setHistoryVisibleCount(historyPageSize); }, [historyQuery, historyPageSize,historyProduct,historyKind,historyFrom,historyTo,formType]);
   const [selectedPlanId, setSelectedPlanId] = useState(
     plans.find((plan) => plan.status === "active")?.id || plans[0]?.id || "",
   );
@@ -9533,15 +9543,19 @@ export function FormsView({
   );
   if (!qcDefectPartOptions.includes("سایر")) qcDefectPartOptions.push("سایر");
   const isManager = currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser);
-  const visibleRecords = records.filter((record) =>
-    allowedFormTypes.includes(record.formType),
-  );
+  const historyFormTypes=currentUser.id==='usr-yazdan'?[...new Set([...allowedFormTypes,'injection' as const])]:allowedFormTypes;
+  const visibleRecords = records.filter((record) => historyFormTypes.includes(record.formType));
+  const historyCandidates=visibleRecords.filter(r=>(historyKind==='all'||r.formType===(historyKind==='current'?formType:historyKind)) && (!historyFrom||normalizeJalaliDate(r.workDate)>=historyFrom) && (!historyTo||normalizeJalaliDate(r.workDate)<=historyTo));
+  const historyProductName=(r:WorkflowRecord)=>r.formType==='injection'?(r.moduleName||r.moldCode||r.productName):r.productName;
+  const historyProducts=[...new Set(historyCandidates.map(historyProductName).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'fa'));
+  const productHistory=historyProduct?historyCandidates.filter(r=>historyProductName(r)===historyProduct):historyCandidates;
   const normalizedHistoryQuery = normalizeSelectSearch(historyQuery);
-  const filteredHistoryRecords = normalizedHistoryQuery ? visibleRecords.filter(record =>
+  const filteredHistoryRecords = normalizedHistoryQuery ? productHistory.filter(record =>
     [record.workDate, record.workOrderCode, record.productName, record.moduleName,
       record.machineCode, record.createdByName, record.planCode, record.materialLot]
-      .some(value => normalizeSelectSearch(String(value || "")).includes(normalizedHistoryQuery))) : visibleRecords;
+      .some(value => normalizeSelectSearch(String(value || "")).includes(normalizedHistoryQuery))) : productHistory;
   const shownHistoryRecords = filteredHistoryRecords.slice(0, historyVisibleCount);
+  useEffect(()=>{let gone=false;if(formType==='injection'&&permissionAllows(currentUser,'warehouse:injection'))void fetch('/api/injection-material-requests',{cache:'no-store'}).then(async r=>{if(!r.ok)throw Error('دریافت درخواست‌های تحویل‌شده انجام نشد.');const d=await r.json();if(!gone)setInjectionMaterialRequests(d.requests||[]);}).catch(e=>{if(!gone)setError(e.message);});return()=>{gone=true;};},[formType,currentUser.id]);
   const requestCorrection = async (record: WorkflowRecord) => {
     const values = await openDialog({
       title: "ثبت اصلاحیه فرم قفل‌شده",
@@ -9918,13 +9932,8 @@ export function FormsView({
             </Fragment>
           ))}
       </div>
-      {formType === "injection" && (
-        <InjectionMaterialRequestsPanel
-          currentUser={currentUser}
-          compact
-          onUpdated={setInjectionMaterialRequests}
-        />
-      )}
+      {formType === "injection" && <p className="notice"><a href="/?view=injection-materials">درخواست روزانه مواد، پیگیری تأیید و تحویل انبار ←</a></p>}
+
       {!userCan(currentUser, "forms", "record") ? <p className="notice">دسترسی شما به این فرم فقط مشاهده است. ثبت جدید برای این نقش فعال نیست.</p> : formType === "production" &&
       !productionOrders.some((order) => order.status === "released") ? (
         <div className="notice">
@@ -10545,7 +10554,7 @@ export function FormsView({
           </div>
         </form>
       )}
-      <article className="panel table-panel workflow-history">
+      <article id="workflow-history" className="panel table-panel workflow-history">
         <div className="panel-head">
           <div>
             <h3>سوابق فرم‌های قابل مشاهده</h3>
@@ -10555,43 +10564,38 @@ export function FormsView({
           </div>
           <span className="badge green">{formatNumber(filteredHistoryRecords.length)} ثبت{historyQuery ? ` از ${formatNumber(visibleRecords.length)}` : ""}</span>
         </div>
-        <label className="workflow-history-search">جست‌وجو در تمام سوابق فرم‌های مجاز
+        <div className="fields four history-filters">
+          <label>نوع سوابق<select aria-label="نوع سوابق" value={historyKind} onChange={e=>{setHistoryKind(e.target.value);setHistoryProduct('');}}><option value="current">فرم انتخاب‌شده</option><option value="all">همه فرم‌های مجاز</option>{historyFormTypes.map(k=><option key={k} value={k}>{labels[k]}</option>)}</select></label>
+          <label>محصول / قالب<select aria-label="محصول / قالب" value={historyProduct} onChange={e=>setHistoryProduct(e.target.value)}><option value="">همه محصولات / قالب‌ها</option>{historyProducts.map(name=><option key={name}>{name}</option>)}</select></label>
+          <JalaliDatePicker label="سوابق از تاریخ" value={historyFrom} onChange={setHistoryFrom}/>
+          <JalaliDatePicker label="سوابق تا تاریخ" value={historyTo} onChange={setHistoryTo}/>
+        </div>
+        <label className="workflow-history-search">جست‌وجو در سوابق انتخاب‌شده
           <input type="search" value={historyQuery} onChange={event => setHistoryQuery(event.target.value)} placeholder="تاریخ، محصول، دستور یا ثبت‌کننده" />
         </label>
         <div className="responsive-table">
           <table>
             <thead>
               <tr>
-                <th>نوع فرم</th>
+                <th>ردیف</th><th>محصول / قالب</th>
                 <th>تاریخ</th>
                 <th>دستور تولید</th>
-                <th>BOM</th>
                 <th>شرح</th>
                 <th>کل/نمونه</th>
                 <th>خروج اعلام‌شده / قبول QC</th>
                 <th>ضایعات/رد</th>
                 <th>ثبت‌کننده</th>
-                <th>وضعیت</th>
                 <th>ویرایش / سابقه</th>
               </tr>
             </thead>
             <tbody>
               {shownHistoryRecords.length ? (
-                shownHistoryRecords.map((record) => (
+                shownHistoryRecords.map((record,index) => (
                   <tr key={record.id} data-workflow-record={record.id}>
-                    <td>
-                      <span className="status active">
-                        {labels[record.formType]}
-                      </span>
-                    </td>
+                    <td>{formatNumber(index+1)}</td><td><b>{historyProductName(record)||"—"}</b><small className="table-subline">{labels[record.formType]}</small>{record.machineCode&&<small className="table-subline">{record.machineCode}</small>}</td>
                     <td>{displayDigits(normalizeJalaliDate(record.workDate))}</td>
                     <td>
-                      <b>{record.workOrderCode}</b>
-                    </td>
-                    <td>
-                      {record.formType === "production" && record.bomRevisionNo
-                        ? `BOM ${record.bomRevisionNo}`
-                        : "—"}
+                      <b>{record.workOrderCode||"—"}</b>{record.formType==="production"&&record.bomRevisionNo>0&&<small className="table-subline">BOM {formatNumber(record.bomRevisionNo)}</small>}
                     </td>
                     <td>
                       {record.moduleName ||
@@ -10615,16 +10619,13 @@ export function FormsView({
                     </td>
                     <td>{record.createdByName}</td>
                     <td>
-                      <span className="status done">{record.formType==='injection'?'ثبت‌شده':'قفل‌شده'}</span>
-                    </td>
-                    <td>
                       {record.formType==='injection'?<InjectionStatsEditor record={record} userId={currentUser.id} canEdit={userCan(currentUser,'forms','edit')} onSaved={onChanged} DatePicker={JalaliDatePicker}/>:record.formType==='production'&&userCan(currentUser,'forms','edit')?<ProductionRecordEditor record={record} type="workflow" userId={currentUser.id} onSaved={onChanged} DatePicker={JalaliDatePicker}/>:isManager||record.createdByName===currentUser.displayName?<button type="button" className="row-edit" onClick={()=>void requestCorrection(record)}>ثبت اصلاحیه</button>:"—"}
                     </td>
                   </tr>
                 ))
               ) : (
                 <tr>
-                  <td colSpan={11} className="empty-cell">
+                  <td colSpan={10} className="empty-cell">
                     {historyQuery ? "فرمی مطابق جست‌وجو پیدا نشد." : "هنوز فرمی برای این واحد ثبت نشده است."}
                   </td>
                 </tr>
@@ -17547,7 +17548,7 @@ export function UserAdminView({
     void refreshRoleAccess();
   }, [refreshRoleAccess]);
 
-  const accessNavItems = navItems.filter((item) => item.id !== "profile");
+  const accessNavItems = navItems.filter((item) => item.id !== "profile" && item.id !== "injection-materials");
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -18340,13 +18341,11 @@ export function InjectionWeeklyView({
     ? activeDefinitions("color").map((row) => row.name)
     : colorOptions;
   const today = toJalaliString(new Date());
-  const focusedBatch=notices.find(n=>n.id===focusRecordId)?.batchId;
-  // Keep every row, including the approval anchor, while any part is current.
-  const activeBatches=new Set(notices.filter(n=>n.batchId&&(!n.endDate||n.endDate>=today)).map(n=>n.batchId));
-  const noticesForTab = notices.filter(notice=>{
-    const current=notice.batchId?activeBatches.has(notice.batchId):!notice.endDate||notice.endDate>=today;
-    return injectionTab==='archive'?!current:current||notice.id===focusRecordId||Boolean(focusedBatch&&notice.batchId===focusedBatch);
-  });
+  const noticesForTab=injectionPlansForTab(notices,injectionTab,today,focusRecordId) as InjectionWeeklyPlan[];
+  const pendingCount=new Set(notices.filter(p=>['pending_approval','announced'].includes(p.status)).map(p=>p.batchId||p.id)).size;
+  const [reportMachine,setReportMachine]=useState('');
+  const [reportFrom,setReportFrom]=useState('');
+  const [reportTo,setReportTo]=useState('');
   const needle = normalizeSelectSearch(search);
   const matchingNotices=needle?noticesForTab.filter(notice=>
     [notice.weekLabel,notice.partName,notice.productName,notice.machineCode,notice.moldCode,
@@ -18358,7 +18357,7 @@ export function InjectionWeeklyView({
   for(const row of searchedNotices){const key=row.batchId||row.id;batchGroups.set(key,[...(batchGroups.get(key)||[]),row]);}
   const visibleNotices=[...batchGroups.values()].flatMap(group=>group.sort((a,b)=>(a.batchRowNo||0)-(b.batchRowNo||0)));
   const injectionRecords = records.filter(
-    (record) => record.formType === "injection",
+    (record) => record.formType === "injection" && (!reportMachine||record.machineCode===reportMachine) && (!reportFrom||normalizeJalaliDate(record.workDate)>=reportFrom) && (!reportTo||normalizeJalaliDate(record.workDate)<=reportTo),
   );
   const injectionDetail = (record: WorkflowRecord) => {
     try {
@@ -18391,6 +18390,7 @@ export function InjectionWeeklyView({
   });
   const injectionTabs = [
     { id: "schedule", label: "برنامه تزریق" },
+    ...(canApprove?[{id:"approval",label:`منتظر تأیید یزدان (${formatNumber(pendingCount)})`}]:[]),
     { id: "archive", label: "آرشیو برنامه‌های قبلی" },
     { id: "report", label: "گزارش تزریق" },
   ];
@@ -18558,7 +18558,7 @@ export function InjectionWeeklyView({
             چاپ / ذخیره PDF
           </button>
           <span className="revision-chip">
-            {canAnnounce ? userCan(currentUser,'injection-plan','edit') ? 'ثبت و ویرایش فعال' : 'ثبت برنامه فعال' : canExecute ? 'اجرای برنامه‌های تأییدشده' : 'مشاهده و خروجی'}
+            {canAnnounce ? userCan(currentUser,'injection-plan','edit') ? 'ثبت و ویرایش فعال' : 'ثبت برنامه فعال' : canApprove ? 'تأیید برنامه‌ها فعال' : canExecute ? 'اجرای برنامه‌های تأییدشده' : 'مشاهده و خروجی'}
           </span>
         </div>
       </div>
@@ -18574,6 +18574,7 @@ export function InjectionWeeklyView({
       {injectionTab === "report" && recordsLoading && <p role="status">در حال دریافت سوابق فرم‌های تزریق…</p>}
       {injectionTab === "report" && recordsError && <div className="form-error" role="alert">{readableError(recordsError)}</div>}
       {injectionTab === "report" && !canViewRecords && <div className="notice" role="status">برای دیدن آمار فرم‌های روزانهٔ تزریق، مجوز مشاهدهٔ فرم‌های روزانه لازم است.</div>}
+      {canApprove&&pendingCount>0&&injectionTab!=='approval'&&<div className="notice approval-cta"><b>{formatNumber(pendingCount)} برنامه منتظر تأیید شماست؛ برنامه‌های با تاریخ گذشته هم نیازمند تصمیم‌اند.</b><button className="primary" type="button" onClick={()=>onTabChange('approval')}>بررسی و تأیید برنامه‌های تزریق</button></div>}
       {success&&<p className="notice" role="status">{success}</p>}
       {error&&!editing&&<div className="form-error" role="alert">{readableError(error)}</div>}
       {canAnnounce && injectionTab==='schedule' && !editing && <InjectionBatchForm userId={currentUser.id} machines={machines} molds={activeMolds} materials={activeMaterials} colors={activeColors} busy={saving} setBusy={setSaving} onChanged={onChanged} onSaved={plans=>setCommittedPlans(rows=>[...rows,...plans as InjectionWeeklyPlan[]])} DatePicker={JalaliDatePicker} defaultDate={today}/>}
@@ -18792,6 +18793,7 @@ export function InjectionWeeklyView({
       )}
       {injectionTab === "report" && (
         <>
+          <div className="panel fields three"><label>دستگاه<select value={reportMachine} onChange={e=>setReportMachine(e.target.value)}><option value="">همه دستگاه‌ها</option>{machines.map(m=><option key={m}>{m}</option>)}</select></label><JalaliDatePicker label="گزارش از تاریخ" value={reportFrom} onChange={setReportFrom}/><JalaliDatePicker label="گزارش تا تاریخ" value={reportTo} onChange={setReportTo}/></div>
           <section className="warehouse-kpis">
             {machineReports.map((report) => (
               <article className="panel" key={report.machine}>
@@ -18822,7 +18824,7 @@ export function InjectionWeeklyView({
               <table>
                 <thead>
                   <tr>
-                    <th>تاریخ</th>
+                    <th>ردیف</th><th>تاریخ</th>
                     <th>دستگاه</th>
                     <th>قالب / قطعه</th>
                     <th>زمان کار</th>
@@ -18838,10 +18840,10 @@ export function InjectionWeeklyView({
                 </thead>
                 <tbody>
                   {injectionRecords.length ? (
-                    injectionRecords.map((record) => {
+                    injectionRecords.map((record,index) => {
                       const detail = injectionDetail(record);
                       return (
-                        <tr key={record.id}>
+                        <tr key={record.id}><td>{formatNumber(index+1)}</td>
                           <td>{displayDigits(normalizeJalaliDate(record.workDate))}</td>
                           <td>
                             <b>{record.machineCode || "—"}</b>
@@ -18906,7 +18908,7 @@ export function InjectionWeeklyView({
                     })
                   ) : (
                     <tr>
-                      <td colSpan={12} className="empty-cell">
+                      <td colSpan={13} className="empty-cell">
                         هنوز فرم روزانه تزریق ثبت نشده است.
                       </td>
                     </tr>
@@ -18917,7 +18919,17 @@ export function InjectionWeeklyView({
           </article>
         </>
       )}
-      {injectionTab !== "report" && (
+      {injectionTab === "approval" && <article className="panel approval-queue">
+        <div className="panel-head"><div><h2>برنامه‌های منتظر تأیید یزدان</h2><p>تأیید هر کارت، همهٔ قطعات همان برنامه را برای اجرای عارف‌نیا آزاد می‌کند. تاریخ گذشته، برنامهٔ بررسی‌نشده را پنهان نمی‌کند.</p></div><span className="badge blue">{formatNumber(pendingCount)} برنامه</span></div>
+        <label className="audit-route-search">جست‌وجوی برنامه‌های منتظر تأیید<input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="دستگاه، قطعه، قالب یا ثبت‌کننده"/></label>
+        {[...batchGroups.entries()].map(([key,group])=>{const rows=[...group].sort((a,b)=>(a.batchRowNo||0)-(b.batchRowNo||0)),first=rows[0];return <article className="approval-queue-card" key={key}>
+          <div className="panel-head"><div><h3>{first.weekLabel} · {first.machineCode}</h3><p>ثبت‌کننده: {first.announcedByName} · {formatNumber(rows.length)} ردیف قطعه</p></div>{canApprove&&<button className="primary" disabled={saving} type="button" onClick={()=>void transition(first.id,first.batchId?'approve-batch':'approve')}>{saving?'در حال ثبت…':first.batchId?'تأیید کل برنامه و ارسال برای عارف‌نیا':'تأیید برنامه'}</button>}</div>
+          <ul className="approval-parts">{rows.map(row=><li key={row.id}><b>{row.moldCode} · {row.partName||row.productName}</b><span>{formatNumber(row.targetCount)} عدد</span><small>{displayDigits(normalizeJalaliDate(row.startDate))} تا {displayDigits(normalizeJalaliDate(row.endDate))}</small>{row.replacementMoldCode&&<small>جایگزین: {row.replacementMoldCode} · {formatNumber(row.replacementTargetCount||0)} عدد</small>}</li>)}</ul>
+          <details><summary>جزئیات مواد، رنگ و دستورالعمل</summary>{rows.map(row=><div key={row.id}><b>{row.moldCode}</b><p>ماده: {row.materialName||'ثبت نشده'} · رنگ: {row.colorName||'بدون رنگ'}</p><p>{row.protocolNotes||'دستورالعمل جدا ثبت نشده'}</p>{row.notes&&<p>{row.notes}</p>}</div>)}</details>
+        </article>;})}
+        {!visibleNotices.length&&!loading&&<p className="empty-cell">برنامه‌ای مطابق این فهرست در انتظار تأیید نیست.</p>}
+      </article>}
+      {injectionTab !== "report" && injectionTab !== "approval" && (
         <article className="panel table-panel">
           {error && <p role="alert" className="form-error">{readableError(error)}</p>}
           <label className="audit-route-search">جست‌وجو در همهٔ برنامه‌های {injectionTab === "archive" ? "آرشیوی" : "جاری"}
@@ -28155,7 +28167,7 @@ export default function Home() {
     setNewNotification(null);
     if(notification.targetView==='chat'&&notification.targetRecordId)setChatNotificationFocus(current=>({id:notification.targetRecordId!,token:current.token+1}));
     if(notification.targetView==='daily-reports'&&notification.targetRecordId)setWorkbenchFocus(current=>({view:'daily-reports',id:notification.targetRecordId!,token:current.token+1}));
-    if(notification.targetView==='injection-plan')setInjectionSection('schedule');
+    if(notification.targetView==='injection-plan')setInjectionSection(currentUser.id==='usr-yazdan'?'approval':'schedule');
     if(notification.targetView==='warehouse'&&String(notification.dedupeKey||notification.requestKey||'').includes('injection-material:'))setWarehouseSection('injection');
     if (notification.targetView === "purchase") {
       const requestId = notification.targetRecordId?.trim() || "";
@@ -28337,6 +28349,7 @@ export default function Home() {
       />
     ),
     progress: <ProgressView onRetry={()=>{void refreshPlans();void refreshWorkflowRecords();}} plans={plans} records={workflowRecords} loading={plansLoading || workflowRecordsLoading} loadError={plansLoadError || workflowRecordsError}/>,
+    "injection-materials": <InjectionMaterialRequestsPanel currentUser={currentUser}/>,
     "injection-plan": (
       <InjectionWeeklyView
         focusRecordId={workbenchFocus.view==="injection-plan"?workbenchFocus.id:""}

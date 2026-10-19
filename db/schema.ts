@@ -1214,6 +1214,7 @@ export const injectionMaterialRequests = sqliteTable("injection_material_request
   colorWeightKg: real("color_weight_kg").notNull().default(0),
   colorPercent: real("color_percent").notNull().default(0),
   dryingTemperature: real("drying_temperature").notNull().default(0),
+  dryingDurationMinutes: integer("drying_duration_minutes").notNull().default(0),
   status: text("status").notNull().default("requested"),
   notes: text("notes").notNull().default(""),
   requestedByUserId: text("requested_by_user_id").notNull(),

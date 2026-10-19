@@ -5,29 +5,11 @@ const fields = `SELECT id, request_no as requestNo, request_date as requestDate,
   mold_code as moldCode, part_name as partName, material_item_id as materialItemId, material_name as materialName,
   material_lot as materialLot, requested_kg as requestedKg, approved_kg as approvedKg, delivered_kg as deliveredKg,
   consumed_kg as consumedKg, color_type as colorType, color_name as colorName, color_code as colorCode,
-  color_weight_kg as colorWeightKg, color_percent as colorPercent, drying_temperature as dryingTemperature,
+  color_weight_kg as colorWeightKg, color_percent as colorPercent, drying_temperature as dryingTemperature, drying_duration_minutes as dryingDurationMinutes,
   status, notes, requested_by_name as requestedByName, approved_by_name as approvedByName, approved_at as approvedAt,
   delivered_by_name as deliveredByName, delivered_at as deliveredAt, created_at as createdAt FROM injection_material_requests`;
 
-async function ensureSchema() {
-  const d1 = getD1();
-  await d1.batch([
-    d1.prepare(`CREATE TABLE IF NOT EXISTS injection_material_requests (
-      id TEXT PRIMARY KEY NOT NULL, request_no TEXT NOT NULL UNIQUE, request_date TEXT NOT NULL,
-      machine_code TEXT NOT NULL, mold_code TEXT NOT NULL DEFAULT '', part_name TEXT NOT NULL DEFAULT '',
-      material_item_id TEXT NOT NULL, material_name TEXT NOT NULL, material_lot TEXT NOT NULL DEFAULT '',
-      requested_kg REAL NOT NULL, approved_kg REAL NOT NULL DEFAULT 0, delivered_kg REAL NOT NULL DEFAULT 0,
-      consumed_kg REAL NOT NULL DEFAULT 0, color_type TEXT NOT NULL DEFAULT '', color_name TEXT NOT NULL DEFAULT '',
-      color_code TEXT NOT NULL DEFAULT '', color_weight_kg REAL NOT NULL DEFAULT 0, color_percent REAL NOT NULL DEFAULT 0,
-      drying_temperature REAL NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'requested', notes TEXT NOT NULL DEFAULT '',
-      requested_by_user_id TEXT NOT NULL, requested_by_name TEXT NOT NULL, approved_by_name TEXT NOT NULL DEFAULT '',
-      approved_at TEXT NOT NULL DEFAULT '', delivered_by_name TEXT NOT NULL DEFAULT '', delivered_at TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_injection_material_requests_status_date ON injection_material_requests(status, request_date)"),
-    d1.prepare("CREATE INDEX IF NOT EXISTS idx_injection_material_requests_material ON injection_material_requests(material_item_id, material_lot)"),
-  ]);
-  return d1;
-}
+async function ensureSchema() { return getD1(); }
 
 async function data(d1: D1Database) {
   const [requests, materials] = await Promise.all([
@@ -57,6 +39,12 @@ export async function POST(request: Request) {
     if (action === "create") {
       await requireRolePermission(user, "forms", "record");
       if (!user.roleTitle.includes("تزریق") && !isProductionManager(user)) return Response.json({ error: "ثبت درخواست مواد فقط برای سرپرست تزریق فعال است." }, { status: 403 });
+      const mold = await d1.prepare("SELECT code,name FROM master_definitions WHERE category='mold' AND code=? AND is_active=1").bind(value(payload,"moldCode")).first<{code:string;name:string}>();
+      if(!mold)return Response.json({error:"قالب فعال را از فهرست انتخاب کنید."},{status:400});
+      const hoursText=value(payload,"dryingDurationHours").replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-0x6f0)).replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-0x660)).replace('٫','.');
+      const hours=Number(hoursText||0);
+      if(!Number.isFinite(hours)||hours<0||!Number.isSafeInteger(Math.round(hours*60)))return Response.json({error:"زمان خشک‌کن باید تعداد ساعت معتبر و نامنفی باشد."},{status:400});
+      const dryingMinutes=Math.round(hours*60);
       const materialItemId = value(payload, "materialItemId"); const requestedKg = amount(payload, "requestedKg");
       const material = await d1.prepare(`SELECT i.item_name as itemName, i.lot_number as lotNumber FROM inventory_items i
         JOIN warehouses w ON w.id = i.warehouse_id WHERE i.id = ? AND w.code = 'WH-RAW'`).bind(materialItemId).first<{ itemName: string; lotNumber: string }>();
@@ -64,18 +52,19 @@ export async function POST(request: Request) {
       const id = `IMR-${crypto.randomUUID().slice(0, 10).toUpperCase()}`; const requestNo = `MR-${String(Date.now()).slice(-9)}`;
       await d1.prepare(`INSERT INTO injection_material_requests (id, request_no, request_date, machine_code, mold_code,
         part_name, material_item_id, material_name, material_lot, requested_kg, color_type, color_name, color_code,
-        color_weight_kg, color_percent, drying_temperature, notes, requested_by_user_id, requested_by_name)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, requestNo,
-        value(payload, "requestDate"), value(payload, "machineCode"), value(payload, "moldCode"), value(payload, "partName"),
+        color_weight_kg, color_percent, drying_temperature, drying_duration_minutes, notes, requested_by_user_id, requested_by_name)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, requestNo,
+        value(payload, "requestDate"), value(payload, "machineCode"), mold.code, mold.name,
         materialItemId, material.itemName, material.lotNumber, requestedKg, value(payload, "colorType"), value(payload, "colorName"),
         value(payload, "colorCode"), amount(payload, "colorWeightKg"), amount(payload, "colorPercent"),
-        amount(payload, "dryingTemperature"), value(payload, "notes"), user.id, user.displayName).run();
+        amount(payload, "dryingTemperature"), dryingMinutes, value(payload, "notes"), user.id, user.displayName).run();
     } else {
       await requireRolePermission(user, "warehouse", action === "approve" || action === "deliver" ? "approve" : "edit");
       const id = value(payload, "id");
       const current = await d1.prepare(`${fields} WHERE id = ?`).bind(id).first<Record<string, unknown>>();
       if (!current) return Response.json({ error: "درخواست مواد پیدا نشد." }, { status: 404 });
       if (action === "approve") {
+        if(current.status!=="requested")return Response.json({error:"این درخواست قبلاً بررسی شده است؛ فهرست را تازه کنید."},{status:409});
         const approvedKg = amount(payload, "approvedKg") || Number(current.requestedKg);
         await d1.prepare("UPDATE injection_material_requests SET approved_kg = ?, status = 'approved', approved_by_name = ?, approved_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'requested'").bind(approvedKg, user.displayName, id).run();
       } else if (action === "deliver") {

@@ -1,0 +1,4 @@
+import test from'node:test';import assert from'node:assert/strict';import{spawnSync}from'node:child_process';import{liaraMaintenanceCommand}from'../scripts/lib/liara-maintenance-command.mjs';
+test('direct maintenance exec preserves Persian text, quotes and newlines in one quote-free Node argument',()=>{
+ const expected={message:'آزمون بکاپ',quoted:'"value"',line:'first\nsecond'},script='console.log('+JSON.stringify('BPA_RELEASE_RESULT '+JSON.stringify(expected))+');';const command=liaraMaintenanceCommand(script);assert.ok(command.startsWith('node -e '));const argument=command.slice(8);assert.doesNotMatch(argument,/[\s\x22\x27`]/);const r=spawnSync(process.execPath,['-e',argument],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);assert.deepEqual(JSON.parse(r.stdout.trim().replace('BPA_RELEASE_RESULT ','')),expected);
+});

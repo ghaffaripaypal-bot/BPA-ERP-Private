@@ -17,3 +17,15 @@ export function injectionAccountPermissions(user, permissions, executorId=null) 
   return [...permissions.filter(p=>p.viewId!=='injection-plan'),{roleTitle:user.roleTitle,viewId:'injection-plan',...existing,...assignment}];
 }
 export const injectionStatusLabels={draft:'پیش‌نویس',pending_approval:'در انتظار تأیید یزدان',approved:'تأییدشده',in_progress:'در حال اجرا',completed:'تکمیل‌شده',announced:'اعلام قدیمی؛ نیازمند تأیید اجرا'};
+
+// Pending decisions are operational work, even after their planned dates pass.
+export function injectionPlansForTab(notices,tab,today,focusId='') {
+ const pending=p=>['pending_approval','announced'].includes(p.status);
+ const active=new Set(notices.filter(p=>p.batchId&&(!p.endDate||p.endDate>=today||pending(p))).map(p=>p.batchId));
+ const focusBatch=notices.find(p=>p.id===focusId)?.batchId;
+ return notices.filter(p=>{
+  if(tab==='approval')return pending(p);
+  const current=p.batchId?active.has(p.batchId):!p.endDate||p.endDate>=today||pending(p);
+  return tab==='archive'?!current:current||p.id===focusId||!!(focusBatch&&p.batchId===focusBatch);
+ });
+}

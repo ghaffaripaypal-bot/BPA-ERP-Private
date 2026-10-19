@@ -280,7 +280,7 @@ export async function GET(request: Request) {
     }
     const requestedSize = Number(url.searchParams.get("pageSize") || 100);
     const pageSize = Number.isInteger(requestedSize) ? Math.max(20, Math.min(requestedSize, 200)) : 100;
-    const allowedTypes = isProductionManager(user) ? null : ["production", "injection", "qc"].filter(type => roleAllowsWorkflow(user, type));
+    const allowedTypes = isProductionManager(user) ? null : ["production", "injection", "qc"].filter(type => roleAllowsWorkflow(user, type) || user.id==='usr-yazdan'&&type==='injection');
     const filters = allowedTypes === null ? [] : allowedTypes.length ? [`form_type IN (${allowedTypes.map(() => "?").join(",")})`] : ["1=0"];
     const values: (string | number)[] = allowedTypes || [];
     if (cursor) { filters.push("(created_at < ? OR (created_at = ? AND id < ?))"); values.push(cursor[0], cursor[0], cursor[1]); }

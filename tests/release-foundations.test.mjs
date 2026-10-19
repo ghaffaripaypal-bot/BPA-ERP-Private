@@ -1593,3 +1593,16 @@ test('catalog identity API enforces managerial permissions, same origin, revisio
  const history=await(await api.GET(new Request('http://localhost/api/catalog-identities?catalogItemId=C'))).json();assert.equal(history.history[0].productCode,'TEST-P');
  const deleted=await post(await route('catalog'),{action:'delete-product',productId:'P'});assert.equal(deleted.status,409,await deleted.clone().text());assert.ok(db.prepare("SELECT id FROM products WHERE id='P'").get());
 });
+
+test('daily injection material request derives the part from a real mold and keeps dryer duration and warehouse transitions',async()=>{
+ setup();stock();db.exec("INSERT INTO master_definitions(id,category,code,name,is_active) VALUES('DRYER-MOLD','mold','DRY-TEST','قالب آزمایشی',1)");const api=await route('injection-material-requests');
+ const request={action:'create',requestDate:'1405/07/27',machineCode:'TEST',moldCode:'DRY-TEST',materialItemId:'TEST-STOCK',requestedKg:10,dryingDurationHours:'۳٫۵',dryingTemperature:80};
+ const post=payload=>api.POST(new Request('http://localhost/api/injection-material-requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}));
+ assert.equal((await post({...request,moldCode:'FORGED'})).status,400);assert.equal((await post({...request,dryingDurationHours:-1})).status,400);assert.equal((await post({...request,dryingDurationHours:'bad'})).status,400);
+ const r=await post({...request,partName:'نام جعلی نباید ذخیره شود'});assert.equal(r.status,201,await r.clone().text());const saved=db.prepare("SELECT * FROM injection_material_requests").get();assert.equal(saved.part_name,'قالب آزمایشی');assert.equal(saved.drying_duration_minutes,210);assert.equal(saved.drying_temperature,80);
+ const before=db.prepare("SELECT current_qty AS n FROM inventory_items WHERE id='TEST-STOCK'").get().n;
+ assert.equal((await post({action:'approve',id:saved.id,approvedKg:10})).status,201);assert.equal((await post({action:'approve',id:saved.id,approvedKg:5})).status,409);
+ assert.equal((await post({action:'deliver',id:saved.id,deliveredKg:10})).status,201);assert.equal(db.prepare("SELECT current_qty AS n FROM inventory_items WHERE id='TEST-STOCK'").get().n,before-10);
+ assert.equal((await post({action:'deliver',id:saved.id,deliveredKg:10})).status,409);
+ assert.equal(db.prepare('SELECT count(*) AS n FROM inventory_movements').get().n,1);
+});

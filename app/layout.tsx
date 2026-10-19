@@ -7,10 +7,12 @@ import "./form-review.css";
 export const metadata: Metadata = {
   title: "BPA ERP | سامانه یکپارچه کارخانه",
   description: "سامانه مدیریت تولید، کیفیت، انبار و گزارش کارخانه BPA",
+  manifest: "/site.webmanifest",
+  appleWebApp: { capable: true, title: "BPA ERP", statusBarStyle: "default" },
   icons: {
-    icon: "/persian-arsa-logo.png",
-    shortcut: "/persian-arsa-logo.png",
-    apple: "/persian-arsa-logo.png",
+    icon: "/app-icon-192.png",
+    shortcut: "/app-icon-192.png",
+    apple: [{url:"/apple-touch-icon.png",sizes:"180x180",type:"image/png"}],
   },
 };
 

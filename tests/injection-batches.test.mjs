@@ -160,3 +160,18 @@ test('Vahedi can create a program but cannot edit it even if a broad role edit g
  assert.equal(JSON.stringify(db.prepare('SELECT * FROM injection_weekly_plans ORDER BY id').all()),before);assert.equal(db.prepare('SELECT COUNT(*) n FROM audit_events').get().n,audits);
  const {permissionAllows}=await import('../app/lib/access-policy.mjs');assert.equal(permissionAllows({...user,permissions:[{viewId:'injection-plan',canView:1,canEdit:1}]},'injection-plan','edit'),false);
 });
+
+test('pending approvals stay visible after the planned dates and complete batches never lose their anchor',async()=>{
+ const{injectionPlansForTab}=await import('../app/lib/injection-workflow-policy.mjs');
+ const plans=[{id:'old-pending',status:'pending_approval',endDate:'1405/01/01',batchId:'B',batchRowNo:1},{id:'second',status:'pending_approval',endDate:'1405/01/02',batchId:'B',batchRowNo:2},{id:'legacy',status:'announced',endDate:'1405/01/01'},{id:'old-done',status:'completed',endDate:'1405/01/01'}];
+ assert.deepEqual(injectionPlansForTab(plans,'approval','1405/07/27').map(p=>p.id),['old-pending','second','legacy']);
+ assert.deepEqual(injectionPlansForTab(plans,'schedule','1405/07/27').map(p=>p.id),['old-pending','second','legacy']);
+ assert.deepEqual(injectionPlansForTab(plans,'archive','1405/07/27').map(p=>p.id),['old-done']);
+});
+
+test('Abdoli can read pending planning rows without becoming a creator, approver or executor',async()=>{
+ setup();const handler=await api();await post(handler,body());user={id:'usr-abdoli',roleTitle:'مسئول برنامه‌ریزی',displayName:'عبدلی'};
+ const r=await handler.GET(new Request('http://test.invalid/api/injection-weekly-plans'));assert.equal(r.status,200);const plans=(await r.json()).plans;assert.equal(plans.length,2);
+ for(const action of ['create-batch','approve-batch','start'])assert.equal((await post(handler,action==='create-batch'?body():{id:plans[0].id,action})).status,403);
+ assert.equal(db.prepare("SELECT count(*) AS n FROM injection_weekly_plans WHERE status='pending_approval'").get().n,2);
+});

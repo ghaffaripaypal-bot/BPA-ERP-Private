@@ -27,6 +27,8 @@ export function scopeFields(id) {
  return supported[id]||accessFields;
 }
 export function permissionAllows(user,id,action='view') {
+ // A navigation shortcut, with exactly the existing material-request scope.
+ if(id==='injection-materials')id='warehouse:injection';
  if(!accessScopeIds.includes(id))return false;
  if(id==='injection-plan'&&action==='edit'&&user.id==='usr-vahedi')return false;
  const parent=accessParent(id);

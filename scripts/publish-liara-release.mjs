@@ -7,6 +7,7 @@ import {createHash} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {liaraToken,liaraApi,liaraApp} from './lib/liara-api.mjs';
+import {liaraMaintenanceCommand} from './lib/liara-maintenance-command.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url)),output=path.join(root,'output/liara-migration');
 const active=JSON.parse(await fs.readFile(path.join(root,'deployment/active-platform.json'),'utf8'));
 if(active.platform!=='liara'||active.app!==liaraApp||active.origin!=='https://erp.evotecmed.com'||active.cutoverAccepted!==true)throw Error('Accepted Liara production required; initial migration is a separate operation');
@@ -26,11 +27,23 @@ await setEnabled('0');await wait(503);
 await new Promise(r=>setTimeout(r,90000));
 const require=createRequire(new URL('../deployment/liara-tools/package.json',import.meta.url)),WebSocket=require('ws');
 async function remote(script){
- const url=new URL('wss://api.iran.liara.ir/v1/exec');url.search=new URLSearchParams({token,cmd:'/bin/bash',project_id:liaraApp,teamID:''}).toString();
+ const url=new URL('wss://api.iran.liara.ir/v1/exec');url.search=new URLSearchParams({token,cmd:liaraMaintenanceCommand(script),project_id:liaraApp,teamID:''}).toString();
  const chunks=[];let bytes=0;
- await new Promise((resolve,reject)=>{const ws=new WebSocket(url),timer=setTimeout(()=>{ws.terminate();reject(Error('Deployment verification timed out'));},120000);ws.on('open',()=>{setTimeout(()=>{if(ws.readyState!==WebSocket.OPEN)return;ws.send(JSON.stringify({action:'start',cols:120,rows:30}));setTimeout(()=>{if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'input',data:`node -e 'eval(Buffer.from("${Buffer.from(script).toString('base64')}","base64").toString())'; exit\n`}));},1000);},1000);});ws.on('message',data=>{bytes+=data.length;if(bytes>1024*1024){ws.terminate();reject(Error('Deployment verification output exceeded limit'));}else chunks.push(data.toString());});ws.on('error',()=>{clearTimeout(timer);reject(Error('Private deployment verification failed'));});ws.on('close',()=>{clearTimeout(timer);resolve();});});
+ await new Promise((resolve,reject)=>{
+  const ws=new WebSocket(url,{handshakeTimeout:15000,family:4}),timer=setTimeout(()=>{ws.terminate();reject(Error('Deployment verification timed out'));},120000);
+  // Match the official CLI: the exec bridge needs one second before start.
+ ws.on('open',async()=>{await new Promise(r=>setTimeout(r,1000));if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({action:'start',cols:120,rows:30}));});
+  ws.on('message',data=>{
+   bytes+=data.length;if(bytes>1024*1024){ws.terminate();reject(Error('Private deployment verification output exceeded limit'));return;}
+   chunks.push(data.toString());const result=chunks.join('').match(/BPA_RELEASE_RESULT (\{[^\r\n]+\})[\r\n]/);
+   if(result){try{JSON.parse(result[1]);ws.close();}catch{}}
+  });
+  ws.on('error',()=>{clearTimeout(timer);reject(Error('Private deployment verification failed'));});
+  ws.on('close',()=>{clearTimeout(timer);resolve();});
+ });
  const match=chunks.join('').match(/BPA_RELEASE_RESULT (\{[^\r\n]+\})/);if(!match)throw Error('Private deployment check did not return a result');return JSON.parse(match[1]);
 }
+
 const backupScript=`(async()=>{if(process.getuid()===0){process.setgroups([]);process.setgid(1000);process.setuid(1000);}if(process.env.BPA_ENVIRONMENT!=='liara-production'||process.env.BPA_PRODUCTION_ENABLED!=='0')throw Error('Maintenance required');const fs=require('node:fs/promises'),path=require('node:path');const {SqliteBinding}=await import('/app/sqlite.mjs'),{FileBucket}=await import('/app/files.mjs'),{OperationBarrier}=await import('/app/barrier.mjs'),{createFullBackup}=await import('/app/backup.mjs'),{packEncryptedBackup,restoreEncryptedBackup}=await import('/app/cloud-backups.mjs'),{SeparateDiskBackupStore,requireSeparateMount}=await import('/app/disk-backups.mjs');await requireSeparateMount('/app/data','/app/backup-volume');const db=new SqliteBinding('/app/data/runtime/erp.sqlite'),bucket=new FileBucket('/app/data/runtime/objects');await bucket.init();const dir='/app/data/backup-work/job-'+require('node:crypto').randomUUID();await fs.mkdir(dir,{recursive:true,mode:0o700});try{const summary=await createFullBackup({db,bucket,barrier:new OperationBarrier(),directory:path.join(dir,'snapshot')});const archive=path.join(dir,'full.bpaenc');await packEncryptedBackup(path.join(dir,'snapshot'),archive,process.env.BPA_BACKUP_ENCRYPTION_KEY);const store=new SeparateDiskBackupStore('/app/backup-volume/production-backups'),key='full/production/predeploy-'+new Date().toISOString().replaceAll(':','-')+'.bpaenc',saved=await store.upload(archive,key);await store.download(key,path.join(dir,'download.bpaenc'));const restored=await restoreEncryptedBackup(path.join(dir,'download.bpaenc'),path.join(dir,'restored'),process.env.BPA_BACKUP_ENCRYPTION_KEY,saved.sha256);if(!restored.ok)throw Error('Predeployment restore failed');await store.retainPredeployment(3);console.log('BPA_RELEASE_RESULT '+JSON.stringify({...summary,...saved,restored:true}));}finally{db.close();}})().catch(()=>{process.exitCode=1;});`;
 const backup=await remote(backupScript);if(backup.restored!==true)throw Error('Verified predeployment backup required');
 await fs.writeFile(path.join(output,'code-predeployment-backup.json'),JSON.stringify(backup,null,2));

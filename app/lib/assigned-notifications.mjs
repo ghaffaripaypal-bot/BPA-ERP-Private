@@ -69,12 +69,12 @@ export async function pendingAssignments(d1,user,canView,executorId,globalWareho
       }
     }
   }
-  if(tables.has('injection_material_requests')&&tables.has('inventory_items')&&tables.has('warehouses')&&await canView('warehouse')&&await canView('warehouse','approve')) {
+  if(tables.has('injection_material_requests')&&tables.has('inventory_items')&&tables.has('warehouses')&&await canView('warehouse:injection')&&await canView('warehouse:injection','approve')) {
     const rows=await d1.prepare(`SELECT r.id,r.request_no as requestNo,r.material_name as materialName,r.status,r.created_at as createdAt FROM injection_material_requests r
       JOIN inventory_items i ON i.id=r.material_item_id JOIN warehouses w ON w.id=i.warehouse_id
       WHERE r.status IN ('requested','approved') AND w.is_active=1 AND ${warehouseScope}
       AND NOT EXISTS(SELECT 1 FROM user_notifications n WHERE n.user_id=? AND n.dedupe_key='injection-material:'||r.status||':'||r.id||':'||?) ORDER BY r.created_at DESC LIMIT 100`).bind(...scopeArgs,user.id,user.id).all();
-    for(const row of rows.results)add(row.id,`injection-material:${row.status}:${row.id}:${user.id}`,row.status==='requested'?'درخواست مواد تزریق منتظر تأیید':'مواد تزریق منتظر تحویل',`${row.requestNo} · ${row.materialName}`,'warehouse',row.createdAt);
+    for(const row of rows.results)add(row.id,`injection-material:${row.status}:${row.id}:${user.id}`,row.status==='requested'?'درخواست مواد تزریق منتظر تأیید':'مواد تزریق منتظر تحویل',`${row.requestNo} · ${row.materialName}`,'injection-materials',row.createdAt);
   }
   return notices;
 }

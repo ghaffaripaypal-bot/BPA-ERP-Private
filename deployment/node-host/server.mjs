@@ -79,6 +79,11 @@ INSERT OR IGNORE INTO host_schema_updates(id) VALUES('0072-detailed-access');
 UPDATE app_sessions SET expires_at=min(expires_at,datetime('now','+3 hours')) WHERE NOT EXISTS(SELECT 1 FROM host_schema_updates WHERE id='0067-sms-login-idle');
 INSERT OR IGNORE INTO host_schema_updates(id) VALUES('0067-sms-login-idle');
 COMMIT;`);
+// Add the optional dryer duration before serving any API, without touching old rows.
+DB.database.transaction(()=>{
+ if(!DB.database.prepare('PRAGMA table_info(injection_material_requests)').all().some(c=>c.name==='drying_duration_minutes'))
+  DB.database.exec('ALTER TABLE injection_material_requests ADD COLUMN drying_duration_minutes INTEGER NOT NULL DEFAULT 0 CHECK(drying_duration_minutes>=0)');
+}).immediate();
 Object.assign(env,{DB,BPA_FILES,BPA_ENVIRONMENT:environment});
 // Domain-separated HKDF in the MFA service derives its own encryption key.
 // The stable backup root is already held outside SQLite and retained for restore.

@@ -42,7 +42,7 @@ export async function loadWorkbench(d1, user, can, {executorId=null,globalWareho
   }
   if(tables.has('injection_weekly_plans')&&can('injection-plan')) {
     const fields=`p.id,p.part_name AS label,p.machine_code||' · '||p.product_name AS detail,p.status,p.created_at AS createdAt,p.end_date AS dueDate`;
-    if(user.id==='usr-yazdan'&&can('injection-plan','approve'))add('injection-approve','تأیید برنامهٔ تزریق','injection-plan','schedule','','injection_weekly_plans p',"p.status IN ('pending_approval','announced') AND (p.batch_id='' OR p.batch_row_no=1)",[],fields);
+    if(user.id==='usr-yazdan'&&can('injection-plan','approve'))add('injection-approve','تأیید برنامهٔ تزریق','injection-plan','approval','','injection_weekly_plans p',"p.status IN ('pending_approval','announced') AND (p.batch_id='' OR p.batch_row_no=1)",[],fields);
     if(executorId&&user.id===executorId&&can('injection-plan','record'))add('injection-execute','اجرای برنامهٔ تزریق','injection-plan','schedule','','injection_weekly_plans p',"p.status IN ('approved','in_progress')",[],fields);
   }
   if(tables.has('module_records')&&can('module')&&can('performance')&&can('performance','approve')) {
@@ -70,7 +70,7 @@ export async function loadWorkbench(d1, user, can, {executorId=null,globalWareho
   }
   if(tables.has('warehouse_transfers')&&can('transfer')&&can('transfer','approve')&&can('qc-inspections','approve'))add('transfer-quality','حواله‌های منتظر کنترل کیفیت','transfer','','','warehouse_transfers t',"t.status='dispatched' AND t.qc_status='pending'",[],
     `t.id,t.transfer_no AS label,t.item_name AS detail,t.status,t.requested_at AS createdAt,'' AS dueDate`);
-  if(tables.has('injection_material_requests')&&tables.has('inventory_items')&&tables.has('warehouses')&&can('warehouse')&&can('warehouse','approve'))add('injection-material','تأیید و تحویل مواد تزریق','warehouse','injection','','injection_material_requests r JOIN inventory_items i ON i.id=r.material_item_id JOIN warehouses w ON w.id=i.warehouse_id',
+  if(tables.has('injection_material_requests')&&tables.has('inventory_items')&&tables.has('warehouses')&&can('warehouse:injection')&&can('warehouse:injection','approve'))add('injection-material','تأیید و تحویل مواد تزریق','injection-materials','','','injection_material_requests r JOIN inventory_items i ON i.id=r.material_item_id JOIN warehouses w ON w.id=i.warehouse_id',
     `r.status IN ('requested','approved') AND w.is_active=1 AND ${warehouseScope}`,warehouseArgs,
     `r.id,r.request_no AS label,r.material_name||' · '||w.name AS detail,r.status,r.created_at AS createdAt,'' AS dueDate`);
 

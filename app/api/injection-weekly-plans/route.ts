@@ -24,7 +24,7 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     await requireRolePermission(user,"injection-plan","view");
     const d1=await ensureSchema();
-    if (!canAnnounce(user) && user.id!=="usr-yazdan" && !user.roleTitle.includes("تزریق") && user.id!==await injectionExecutorUserId(d1)) return Response.json({error:"مجوز مشاهده برنامه تزریق ندارید."},{status:403});
+    if (!canAnnounce(user) && user.id!=="usr-abdoli" && user.id!=="usr-yazdan" && !user.roleTitle.includes("تزریق") && user.id!==await injectionExecutorUserId(d1)) return Response.json({error:"مجوز مشاهده برنامه تزریق ندارید."},{status:403});
     const url = new URL(request.url);
     const cursorText = url.searchParams.get("cursor");
     let cursor: [string, string] | null = null;
@@ -37,7 +37,7 @@ export async function GET(request: Request) {
     }
     const requestedSize = Number(url.searchParams.get("pageSize") || 100);
     const pageSize = Number.isInteger(requestedSize) ? Math.max(20, Math.min(requestedSize, 200)) : 100;
-    const filters = canAnnounce(user) || user.id === "usr-yazdan" ? [] : ["status IN ('approved','in_progress','completed')"];
+    const filters = canAnnounce(user) || user.id === "usr-yazdan" || user.id === "usr-abdoli" ? [] : ["status IN ('approved','in_progress','completed')"];
     const values: (string | number)[] = [];
     if (cursor) { filters.push("(created_at < ? OR (created_at = ? AND id < ?))"); values.push(cursor[0], cursor[0], cursor[1]); }
     const where = filters.length ? ` WHERE ${filters.join(" AND ")}` : "";
