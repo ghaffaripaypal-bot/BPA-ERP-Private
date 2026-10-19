@@ -4,6 +4,7 @@ import {requireSessionUser,requireRolePermission} from '../../../db/auth';
 import {ensureDailyReportSchema,runDailyReportDeadlines} from '../../../db/daily-work-reports';
 import {DAILY_REPORT_RECIPIENT,normalizeDailyReport,tehranDay,validReportDate,reportDeadline,reportDutyStatus,effectiveReportDuty,factoryWorkday,calendarStart} from '../../lib/daily-work-report.mjs';
 import {payloadHash} from '../../lib/operation-payload.mjs';
+import {buildReportPerformance} from '../../lib/report-performance.mjs';
 
 const fields=`id,user_id as userId,report_date as reportDate,author_name as authorName,author_role as authorRole,recipient_user_id as recipientUserId,title,body,attachments,status,submitted_at as submittedAt,seen_at as seenAt,revision,created_at as createdAt,updated_at as updatedAt,
  (SELECT score FROM daily_report_reviews WHERE report_id=daily_work_reports.id) AS reviewScore,
@@ -37,7 +38,11 @@ export async function GET(request:Request) {
     if(period==='range'){if(from){where.push('report_date>=?');args.push(from);}if(to){where.push('report_date<=?');args.push(to);}}
     if(authorId){where.push('user_id=?');args.push(authorId);}
     if(search){const normalized=search.replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/[\s‌]+/g,'').toLocaleLowerCase('fa');where.push("instr(lower(replace(replace(replace(replace(replace(author_name||title||body,'ي','ی'),'ك','ک'),' ',''),char(10),''),'‌','')),?)>0");args.push(normalized);}
-    const rows=await db.prepare(`SELECT ${fields} FROM daily_work_reports WHERE ${where.join(' AND ')} ORDER BY report_date DESC,submitted_at DESC,id DESC LIMIT 51 OFFSET ?`).bind(...args,offset).all<Report>();
+    const performanceOnly=query.get('performance')==='1';
+    const performance=performanceOnly?buildReportPerformance((await db.prepare(`SELECT user_id AS userId,author_name AS authorName,report_date AS reportDate,
+      (SELECT score FROM daily_report_reviews WHERE report_id=daily_work_reports.id) AS score FROM daily_work_reports
+      WHERE ${where.join(' AND ')} AND status='submitted' ORDER BY report_date,id`).bind(...args).all<{userId:string;authorName:string;reportDate:string;score:number|null}>()).results):null;
+    const rows=performanceOnly?{results:[]}:await db.prepare(`SELECT ${fields} FROM daily_work_reports WHERE ${where.join(' AND ')} ORDER BY report_date DESC,submitted_at DESC,id DESC LIMIT 51 OFFSET ?`).bind(...args,offset).all<Report>();
     const authors=manager?(await db.prepare(`SELECT id,display_name AS displayName FROM factory_users WHERE id<>? AND (is_active=1 OR EXISTS(SELECT 1 FROM daily_work_reports r WHERE r.user_id=factory_users.id AND r.recipient_user_id=? AND r.status='submitted')) ORDER BY display_name`).bind(DAILY_REPORT_RECIPIENT,user.id).all()).results:[];
     let roster:unknown[]=[],users:unknown[]=[];
     if(manager){
@@ -47,7 +52,7 @@ export async function GET(request:Request) {
         WHERE u.is_active=1 AND u.id<>? ORDER BY u.display_name`).bind(date,date,date,DAILY_REPORT_RECIPIENT).all<{id:string;isRequired:number;deadlineAt:string;status:string;submittedAt:string}>();
       users=all.results.map(row=>({...row,...effectiveReportDuty(row.id,date,row.isRequired===null?null:row)}));roster=(users as typeof all.results).map(row=>({...row,dutyStatus:reportDutyStatus(row,row)}));
     }
-    return Response.json({userId:user.id,isManager:manager,date,today:tehranDay(),deadlineAt:reportDeadline(date),mine:mine?unpack(mine):null,focused:focused?unpack(focused):null,duty,dutyStatus:reportDutyStatus(duty,mine),reports:rows.results.slice(0,50).map(unpack),nextOffset:rows.results.length>50?offset+50:null,roster,users,authors,penaltyRule:'monthly_incremental_200k_100k_toman',timezone:'Asia/Tehran'});
+    return Response.json({userId:user.id,isManager:manager,date,today:tehranDay(),deadlineAt:reportDeadline(date),mine:mine?unpack(mine):null,focused:focused?unpack(focused):null,duty,dutyStatus:reportDutyStatus(duty,mine),reports:rows.results.slice(0,50).map(unpack),nextOffset:rows.results.length>50?offset+50:null,roster,users,authors,performance,penaltyRule:'monthly_incremental_200k_100k_toman',timezone:'Asia/Tehran'});
   }catch(error){return failure(error);}
 }
 export async function POST(request:Request) {

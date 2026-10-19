@@ -1,3 +1,4 @@
+import * as performance from '../app/lib/report-performance.mjs';
 import * as penalties from '../app/lib/daily-report-penalties.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,7 +17,7 @@ function fixture(){
  const files=new Map();const bucket={async head(key){return files.get(key)||null;},async get(key){const f=files.get(key);return f?{...f,body:'FILE',writeHttpMetadata(h){h.set('Content-Type','application/pdf');}}:null;},async put(key,_body,options){files.set(key,{size:100,...options});}};
  const auth={requireSessionUser:async()=>{if(!user)throw Error('AUTH_REQUIRED');return user;},requireRolePermission:async()=>{if(deny)throw Error('ROLE_PERMISSION_DENIED');},hasRolePermission:async()=>!deny,canCreatePurchaseRequest:()=>true};
  const daily=module('db/daily-work-reports.ts',{'../app/lib/daily-work-report.mjs':helpers,'../app/lib/daily-report-penalties.mjs':penalties});
- const mocks={'cloudflare:workers':{env:{BPA_FILES:bucket}},'../../../db':{getD1:()=>adapter},'../../../db/auth':auth,'../../../db/daily-work-reports':daily,'../../lib/daily-work-report.mjs':helpers,'../../lib/operation-payload.mjs':hashes};
+ const mocks={'../../lib/report-performance.mjs':performance,'cloudflare:workers':{env:{BPA_FILES:bucket}},'../../../db':{getD1:()=>adapter},'../../../db/auth':auth,'../../../db/daily-work-reports':daily,'../../lib/daily-work-report.mjs':helpers,'../../lib/operation-payload.mjs':hashes};
  let smsCalls=[],smsResult={sent:true,provider:'test'};const reminders=module('db/daily-report-reminders.ts',{'./sms':{sendWorkflowSms:async(...args)=>{smsCalls.push(args);return smsResult;}},'./daily-work-reports':daily,'../app/lib/daily-work-report.mjs':helpers});
  const api=module('app/api/daily-reports/route.ts',mocks);
  const fileApi=module('app/api/files/route.ts',{...mocks,'../../../db/purchase-access':{purchaseReadScope:async()=>({sql:'1',args:[]})},'../../lib/appearance.mjs':{ownsBackground:()=>false}});
@@ -188,4 +189,21 @@ test('review rejects invalid scores, drafts, missing reports and stale revisions
 test('review migration and runtime schema agree without changing old report migration',()=>{
  const d=module('db/daily-work-reports.ts',{'../app/lib/daily-work-report.mjs':helpers,'../app/lib/daily-report-penalties.mjs':penalties});
  assert.equal(d.dailyReportReviewSchema.trim().replace(/\s+/g,' '),readFileSync(new URL('drizzle/0076_daily_report_reviews.sql',root),'utf8').trim().replace(/;$/,'').replace(/\s+/g,' '));
+});
+
+
+test('performance uses all filtered submitted reports beyond pagination, keeps zero, excludes ungraded and enforces identity',async()=>{
+ const f=fixture();await f.post({reportDate:'2026-09-22'});const base=f.db.prepare('SELECT * FROM daily_work_reports').get();
+ for(let i=1;i<61;i++){const row={...base,id:'performance-'+i,report_date:new Date(Date.UTC(2026,8,22+i)).toISOString().slice(0,10)};f.db.prepare(`INSERT INTO daily_work_reports(${Object.keys(row).join(',')}) VALUES(${Object.keys(row).map(()=>'?').join(',')})`).run(...Object.values(row));}
+ const ids=f.db.prepare('SELECT id FROM daily_work_reports ORDER BY report_date').all();for(const [i,r] of ids.entries())if(i<60)f.db.prepare("INSERT INTO daily_report_reviews VALUES(?,?,1,'usr-milad-zamani','زمانی','2026-12-01','req')").run(r.id,i===0?0:100);
+ f.setUser({id:'usr-b',displayName:'ب',roleTitle:'انبار'});await f.post({reportDate:'2026-09-22'});await f.post({action:'draft',reportDate:'2026-09-23',requestId:'draft-performance-002'});
+ f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'زمانی',roleTitle:'مدیر'});
+ const out=await(await f.get('?mode=inbox&period=all&performance=1&authorId=usr-a')).json();assert.equal(out.reports.length,0);assert.equal(out.nextOffset,null);assert.equal(out.performance.totals.submitted,61);assert.equal(out.performance.totals.rated,60);assert.equal(out.performance.totals.unrated,1);assert.equal(out.performance.totals.average,98.3);assert.equal(out.performance.people[0].months.length,3);
+ const range=await(await f.get('?mode=inbox&period=range&from=2026-09-22&to=2026-09-23&performance=1&authorId=usr-a')).json();assert.equal(range.performance.totals.average,50);assert.equal(range.performance.totals.submitted,2);
+ f.setUser({id:'usr-b',displayName:'ب',roleTitle:'انبار'});const self=await(await f.get('?period=all&performance=1')).json();assert.equal(self.performance.totals.submitted,1);assert.equal(self.performance.totals.average,null);assert.equal(self.performance.people.length,1);assert.equal(self.performance.people[0].userId,'usr-b');assert.equal((await f.get('?performance=1&authorId=usr-a')).status,403);
+});
+
+test('performance groups by Jalali report month, weights report scores and does not infer missing scores',()=>{
+ const rows=[...Array.from({length:3},(_,i)=>({userId:'a',authorName:'الف',reportDate:'2026-10-'+(19+i),score:100})),{userId:'a',authorName:'الف',reportDate:'2026-10-23',score:0},{userId:'a',authorName:'الف',reportDate:'2026-10-24',score:null}];
+ const out=performance.buildReportPerformance(rows);assert.equal(out.totals.average,75);assert.equal(out.totals.rated,4);assert.equal(out.totals.unrated,1);assert.equal(out.people[0].months[0].month,'1405/07');assert.equal(out.people[0].months[0].average,100);assert.equal(out.people[0].months[1].month,'1405/08');assert.equal(out.people[0].months[1].average,0);assert.equal(out.people[0].trend.at(-1).score,null);assert.equal(performance.buildReportPerformance([]).totals.average,null);
 });
