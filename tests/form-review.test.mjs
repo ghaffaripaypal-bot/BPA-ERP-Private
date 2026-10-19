@@ -31,14 +31,32 @@ test('each inspection visit needs its own time, sample and required results',()=
   const visits=[{inspectionDate:'1405/07/10',inspectionTime:'08:00',sampleSize:4},{inspectionDate:'1405/07/10',inspectionTime:'10:00',sampleSize:6}];
   const results=[0,1].map(visitNo=>({templateItemId:'I',visitNo,status:'pass'}));
   assert.deepEqual(qcFormReview(form({visits,results})),[]);
-  assert.ok(qcFormReview(form({visits,results:results.slice(0,1)})).some(row=>row.target==='qc-results'&&row.message.includes('2')));
-  assert.ok(qcFormReview(form({visits:visits.map(row=>({...row,inspectionTime:''})),results})).some(row=>row.target==='qc-visits'));
+  assert.ok(qcFormReview(form({visits,results:results.slice(0,1)})).some(row=>row.target==='qc-result-1-I'&&row.message.includes('2')));
+  assert.ok(qcFormReview(form({visits:visits.map(row=>({...row,inspectionTime:''})),results})).some(row=>row.target==='qc-visit-0'));
   assert.ok(qcFormReview(form({visits,results,received:'9'})).some(row=>row.target==='qc-visits'));
   assert.ok(qcFormReview(form({visits,results,sampleTotal:'8'})).some(row=>row.target==='qc-sample'));
 });
 test('injection stops are optional but every added row must be complete and chronological',()=>{
   assert.deepEqual(qcFormReview(form({section:'injection',stops:[{start:'08:00',end:'08:10',reason:'تنظیم'},{start:'09:00',end:'09:15',reason:'تعویض'}]})),[]);
   for(const stops of [[{start:'08:00',end:'07:00',reason:'تنظیم'}],[{start:'08:00',end:'08:10',reason:''}],[{start:'',end:'',reason:''}]])assert.ok(qcFormReview(form({section:'injection',stops})).some(row=>row.target==='qc-stops'));
+});
+
+test('QC guidance sends a later-visit error to its own criterion without changing entered results',()=>{
+  const visits=[{inspectionDate:'1405/07/10',inspectionTime:'08:00',sampleSize:4},{inspectionDate:'1405/07/10',inspectionTime:'10:00',sampleSize:6}];
+  const results=[{templateItemId:'I',visitNo:0,status:'pass'},{templateItemId:'SECOND',visitNo:0,resultValue:'checked',status:'pass'},{templateItemId:'I',visitNo:1,status:'pass'},{templateItemId:'SECOND',visitNo:1,resultValue:'typed note'}];
+  const input=form({template:{...template,items:[template.items[0],{id:'SECOND',criterion:'شرح کنترل',resultType:'text',isRequired:1}]},visits,results});
+  const before=JSON.stringify(input);
+  const issue=qcFormReview(input).find(row=>row.message.includes('نوبت 2'));
+  assert.ok(issue);
+  assert.equal(issue.target,'qc-result-1-SECOND');
+  assert.equal(JSON.stringify(input),before);
+});
+
+test('QC guidance targets the later visit with invalid time and retains aggregate sample guidance',()=>{
+  const visits=[{inspectionDate:'1405/07/10',inspectionTime:'08:00',sampleSize:4},{inspectionDate:'1405/07/10',inspectionTime:'',sampleSize:6}];
+  const results=[0,1].map(visitNo=>({templateItemId:'I',visitNo,status:'pass'}));
+  assert.ok(qcFormReview(form({visits,results})).some(row=>row.target==='qc-visit-1'));
+  assert.ok(qcFormReview(form({visits:visits.map(row=>({...row,inspectionTime:'08:00'})),results,received:'9'})).some(row=>row.target==='qc-visits'));
 });
 test('module scrap guidance uses the existing BOM identities',()=>{
   const changes={section:'in_process',reportStatus:'draft',scrapFields:[{label:'شفت'}],scrap:[{label:'شفت',quantity:1,catalogItemId:'WRONG'}],parts:[{catalogItemId:'SHAFT',name:'شفت'}]};

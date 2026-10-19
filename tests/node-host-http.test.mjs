@@ -39,3 +39,19 @@ test('production maintenance blocks GET side effects and real API operations wai
  // A second queued operation observes that the HTTP handler has not run under the snapshot.
  assert.equal(calls,0);release();await snapshot;assert.equal((await response).status,200);assert.equal(calls,1);
 });
+
+test('public text assets negotiate gzip without changing decoded content, HEAD, identity or private API responses',async t=>{
+ const directory=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-compression-'));t.after(()=>fs.rm(directory,{recursive:true,force:true}));
+ const source='/* public synthetic asset */\n'+'.item{color:#123456}\n'.repeat(5000),name='/page-BHT74LQ9.js';
+ await fs.writeFile(path.join(directory,name.slice(1)),source);await fs.writeFile(path.join(directory,'logo.png'),Buffer.alloc(3000,1));
+ const server=createHost({routes:{'/api/private':{GET:async()=>Response.json({secret:'synthetic-only'})}},publicDirectory:directory,origin:'http://localhost',environment:'liara-production'});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));const base='http://127.0.0.1:'+server.address().port;
+ const compressed=await fetch(base+name,{headers:{'Accept-Encoding':'gzip'}});assert.equal(compressed.headers.get('content-encoding'),'gzip');assert.match(compressed.headers.get('vary'),/Accept-Encoding/i);assert.ok(Number(compressed.headers.get('content-length'))<Buffer.byteLength(source)/4);assert.equal(await compressed.text(),source);assert.match(compressed.headers.get('cache-control'),/immutable/);
+ const identity=await fetch(base+name,{headers:{'Accept-Encoding':'gzip;q=0, *;q=1'}});assert.equal(identity.headers.get('content-encoding'),null);assert.equal(await identity.text(),source);assert.match(identity.headers.get('vary'),/Accept-Encoding/i);
+ const head=await fetch(base+name,{method:'HEAD',headers:{'Accept-Encoding':'gzip'}});assert.equal(head.headers.get('content-encoding'),'gzip');assert.equal(head.headers.get('content-length'),compressed.headers.get('content-length'));assert.equal(await head.text(),'');
+ const wildcard=await fetch(base+name,{headers:{'Accept-Encoding':'*;q=0.5'}});assert.equal(wildcard.headers.get('content-encoding'),'gzip');await wildcard.arrayBuffer();
+ const api=await fetch(base+'/api/private',{headers:{'Accept-Encoding':'gzip'}});assert.equal(api.headers.get('content-encoding'),null);assert.deepEqual(await api.json(),{secret:'synthetic-only'});
+ const image=await fetch(base+'/logo.png',{headers:{'Accept-Encoding':'gzip'}});assert.equal(image.headers.get('content-encoding'),null);assert.equal((await image.arrayBuffer()).byteLength,3000);
+ const updated=source+'/* updated public bytes */';await fs.writeFile(path.join(directory,name.slice(1)),updated);const future=new Date(Date.now()+2000);await fs.utimes(path.join(directory,name.slice(1)),future,future);
+ const refreshed=await fetch(base+name,{headers:{'Accept-Encoding':'gzip'}});assert.equal(await refreshed.text(),updated,'compressed cache invalidates after a changed artifact');
+});

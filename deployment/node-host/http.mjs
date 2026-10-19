@@ -3,10 +3,17 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
+import {gzip as gzipCallback} from 'node:zlib';
+import {promisify} from 'node:util';
 import {createHash,createHmac,timingSafeEqual,randomBytes} from 'node:crypto';
 import {avatarResponse} from './avatar.mjs';
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webmanifest':'application/manifest+json','.ttf':'font/ttf','.woff2':'font/woff2','.woff':'font/woff','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'};
 const equal=(a,b)=>{const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y);};
+const gzip=promisify(gzipCallback);
+function acceptsGzip(header=''){
+ const encodings=new Map(String(header).toLowerCase().split(',').map(value=>{const [name,...params]=value.trim().split(';');const q=params.find(p=>p.trim().startsWith('q='));const quality=q?Number(q.trim().slice(2)):1;return[name.trim(),Number.isFinite(quality)&&quality>=0&&quality<=1?quality:0];}));
+ return (encodings.get('gzip')??encodings.get('*')??0)>0;
+}
 const page='<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>نسخهٔ محافظت‌شدهٔ انتقال</title><style>body{font:16px/2 Tahoma;background:#eef3f5;color:#17343b;max-width:420px;margin:15vh auto;padding:24px}input,button{box-sizing:border-box;width:100%;padding:14px;margin:8px 0;border:1px solid #9bacb0;border-radius:8px}button{background:#156976;color:white}</style><h1>آزمون انتقال ERP</h1><p>این نسخه شامل کپی اطلاعات است. رمز دسترسی انتقال را وارد کنید؛ سپس با حساب ERP وارد شوید.</p><form method="post" action="/migration-access"><input name="token" type="password" autocomplete="off" required aria-label="رمز انتقال"><button>ورود به نسخهٔ آزمون</button></form></html>';
 export function createHost({routes,publicDirectory,origin,environment,gateHash,gateSecret,barrier,maintenance=false,logger=console}){
  const copy=environment==='liara-copy',base=new URL(origin),root=path.resolve(publicDirectory);
@@ -14,6 +21,7 @@ export function createHost({routes,publicDirectory,origin,environment,gateHash,g
  if(copy&&(!/^[a-f0-9]{64}$/.test(gateHash||'')||!gateSecret||gateSecret.length<32))throw Error('COPY_GATE_REQUIRED');
  const sign=value=>createHmac('sha256',gateSecret||'').update(value).digest('base64url');
  const sessions=new Map();
+ const compressedAssets=new Map();let compressedBytes=0;const compressionLimit=16*1024*1024;
  const validGate=cookie=>{const token=/(?:^|;\s*)bpa_migration=([^;]+)/.exec(cookie||'')?.[1]||'';const [expiry,nonce,signature]=token.split('.');return Number(expiry)>Date.now()&&!!nonce&&equal(signature||'',sign(expiry+'.'+nonce));};
  const reply=async(res,response,method)=>{
   res.statusCode=response.status;
@@ -80,8 +88,22 @@ export function createHost({routes,publicDirectory,origin,environment,gateHash,g
    // Query-view navigation uses the root shell; never expose arbitrary missing files.
    if(!stat?.isFile())return await reply(res,new Response('Not found',{status:404}),method);
    const actual=await fs.realpath(file);if(!actual.startsWith(root+path.sep))return await reply(res,new Response('',{status:404}),method);
-   const bytes=await fs.readFile(actual),headers={'Content-Type':mime[path.extname(file)]||'application/octet-stream','Cache-Control':/\.[a-zA-Z0-9_-]{8,}\.(js|css)$/.test(file)?'public, max-age=31536000, immutable':'no-cache'};
-   return await reply(res,new Response(bytes,{headers}),method);
+   const bytes=await fs.readFile(actual),extension=path.extname(file),headers={'Content-Type':mime[extension]||'application/octet-stream','Cache-Control':/[.-][a-zA-Z0-9_-]{8,}\.(js|css)$/.test(file)?'public, max-age=31536000, immutable':'no-cache'};
+   let payload=bytes;
+   // Only static public assets are compressed; authenticated API responses stay untouched.
+   if(/\.(html|js|css|json|webmanifest|svg|ttf)$/.test(file)&&bytes.length>=1024&&bytes.length<=8*1024*1024){
+    headers.Vary='Accept-Encoding';
+    if(acceptsGzip(req.headers['accept-encoding'])){
+     const version=stat.size+':'+stat.mtimeMs,entry=compressedAssets.get(actual);
+     const encoded=entry?.version===version?entry.bytes:await gzip(bytes,{level:6});
+     if(encoded.length<bytes.length){
+      if(entry?.version!==version){const stored=compressedAssets.get(actual);if(stored){compressedBytes-=stored.bytes.length;compressedAssets.delete(actual);}while(compressedBytes+encoded.length>compressionLimit||compressedAssets.size>=64){const key=compressedAssets.keys().next().value;if(key===undefined)break;compressedBytes-=compressedAssets.get(key).bytes.length;compressedAssets.delete(key);}compressedAssets.set(actual,{version,bytes:encoded});compressedBytes+=encoded.length;}
+      payload=encoded;headers['Content-Encoding']='gzip';
+     }
+    }
+   }
+   headers['Content-Length']=String(payload.length);
+   return await reply(res,new Response(payload,{headers}),method);
   }catch(error){logger.error('HOST_REQUEST_FAILED',{code:error.code||error.name});if(!res.headersSent)await reply(res,Response.json({error:'درخواست انجام نشد؛ دوباره تلاش کنید.'},{status:error.status||500}),req.method).catch(()=>res.destroy());else res.destroy();}
   finally{if(counted)active--;if(countedFile)activeFiles--;}
  });

@@ -13,7 +13,7 @@ function module(path,mocks){const source=ts.transpileModule(readFileSync(new URL
 function fixture(){
  const db=new DatabaseSync(':memory:');db.exec(`CREATE TABLE factory_users(id TEXT PRIMARY KEY,display_name TEXT,role_title TEXT,is_active INTEGER,mobile TEXT);INSERT INTO factory_users VALUES('usr-a','کاربر الف','QC',1,'09120000001'),('usr-b','کاربر ب','انبار',1,'09120000002'),('usr-milad-zamani','زمانی','مدیر',1,'09120000003'),('inactive','غیرفعال','',0,'09120000004')`);
  let hook=null,deny=false,user={id:'usr-a',displayName:'کاربر الف',roleTitle:'QC'};
- const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)||null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){return {meta:{changes:db.prepare(sql).run(...args).changes}};},execute(){return {meta:{changes:db.prepare(sql).run(...args).changes}};}};},async batch(stmts){if(hook&&stmts.some(s=>(s.sql.startsWith('INSERT INTO daily_work_reports')||s.sql.startsWith('INSERT INTO daily_report_reviews')))){const run=hook;hook=null;run();}db.exec('BEGIN');try{const out=stmts.map(s=>s.execute());db.exec('COMMIT');return out;}catch(e){db.exec('ROLLBACK');throw e;}}};
+ const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)||null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){return {meta:{changes:db.prepare(sql).run(...args).changes}};},execute(){return {meta:{changes:db.prepare(sql).run(...args).changes}};}};},async batch(stmts){if(hook&&stmts.some(s=>/^INSERT(?: OR IGNORE)? INTO (daily_work_reports|daily_report_reviews|daily_report_review_receipts)/.test(s.sql))){const run=hook;hook=null;run();}db.exec('BEGIN');try{const out=stmts.map(s=>s.execute());db.exec('COMMIT');return out;}catch(e){db.exec('ROLLBACK');throw e;}}};
  const files=new Map();const bucket={async head(key){return files.get(key)||null;},async get(key){const f=files.get(key);return f?{...f,body:'FILE',writeHttpMetadata(h){h.set('Content-Type','application/pdf');}}:null;},async put(key,_body,options){files.set(key,{size:100,...options});}};
  const auth={requireSessionUser:async()=>{if(!user)throw Error('AUTH_REQUIRED');return user;},requireRolePermission:async()=>{if(deny)throw Error('ROLE_PERMISSION_DENIED');},hasRolePermission:async()=>!deny,canCreatePurchaseRequest:()=>true};
  const daily=module('db/daily-work-reports.ts',{'../app/lib/daily-work-report.mjs':helpers,'../app/lib/daily-report-penalties.mjs':penalties});
@@ -164,9 +164,9 @@ test('manager scores submitted reports from zero to hundred; authors see scores 
  assert.equal((await f.post({action:'review',id:report.id,score:0,expectedReviewRevision:0,requestId:'review-zero-0001'})).status,200);
  assert.equal(f.db.prepare("SELECT count(*) n FROM audit_events WHERE action='review'").get().n,1);
  assert.equal(f.db.prepare("SELECT count(*) n FROM user_notifications WHERE title='امتیاز گزارش روزانه'").get().n,1);
- out=await(await f.post({action:'review',id:report.id,score:100,expectedReviewRevision:1,requestId:'review-100-0002'})).json();assert.equal(out.report.reviewScore,100);assert.equal(out.report.reviewRevision,2);
+ assert.equal((await f.post({action:'review',id:report.id,score:100,expectedReviewRevision:1,requestId:'review-100-0002'})).status,409);
  assert.deepEqual(f.db.prepare('SELECT body,status,submitted_at FROM daily_work_reports').get(),before);
- f.setUser({id:'usr-a',displayName:'الف',roleTitle:'QC'});const own=await(await f.get('?period=all')).json();assert.equal(own.mine.reviewScore,100);assert.equal(own.reports[0].reviewScore,100);
+ f.setUser({id:'usr-a',displayName:'الف',roleTitle:'QC'});const own=await(await f.get('?period=all')).json();assert.equal(own.mine.reviewScore,0);assert.equal(own.reports[0].reviewScore,0);
  f.setUser({id:'usr-b',displayName:'ب',roleTitle:'انبار'});const other=await(await f.get('?reportId='+report.id)).json();assert.equal(other.focused,null);assert.equal(other.reports.length,0);
 });
 
@@ -182,8 +182,8 @@ test('review rejects invalid scores, drafts, missing reports and stale revisions
  assert.equal((await f.post({action:'review',id:report.id,score:80,expectedReviewRevision:0})).status,500);assert.equal(f.db.prepare('SELECT count(*) n FROM daily_report_reviews').get().n,0);assert.equal(f.db.prepare("SELECT count(*) n FROM audit_events WHERE action='review'").get().n,0);
  f.db.exec('DROP TRIGGER fail_review_notify');assert.equal((await f.post({action:'review',id:report.id,score:80,expectedReviewRevision:0})).status,200);
  assert.equal((await f.post({action:'review',id:report.id,score:50,expectedReviewRevision:0,requestId:'stale-score-0001'})).status,409);assert.equal(f.db.prepare('SELECT score FROM daily_report_reviews').get().score,80);
- f.race(()=>f.db.exec("UPDATE daily_report_reviews SET revision=2,score=90,last_request_id='concurrent-review'"));
- assert.equal((await f.post({action:'review',id:report.id,score:60,expectedReviewRevision:1,requestId:'race-score-0001'})).status,409);assert.equal(f.db.prepare('SELECT score FROM daily_report_reviews').get().score,90);assert.equal(f.db.prepare("SELECT count(*) n FROM audit_events WHERE action='review'").get().n,1);
+
+ assert.equal((await f.post({action:'review',id:report.id,score:60,expectedReviewRevision:1,requestId:'race-score-0001'})).status,409);assert.equal(f.db.prepare('SELECT score FROM daily_report_reviews').get().score,80);assert.equal(f.db.prepare("SELECT count(*) n FROM audit_events WHERE action='review'").get().n,1);
 });
 
 test('review migration and runtime schema agree without changing old report migration',()=>{
@@ -234,7 +234,7 @@ test('approval response retries and discussion retries are idempotent and reject
 });
 test('approval, first response and score roll back together if the notification fails',async()=>{
  const f=fixture(),report=(await(await f.post({})).json()).report;f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'مدیر'});
- f.db.exec("CREATE TRIGGER fail_thread_notify BEFORE INSERT ON user_notifications WHEN NEW.title='امتیاز گزارش روزانه' BEGIN SELECT RAISE(ABORT,'local failure'); END");
+ f.db.exec("CREATE TRIGGER fail_thread_notify BEFORE INSERT ON user_notifications WHEN NEW.dedupe_key LIKE 'daily-report-review:%' BEGIN SELECT RAISE(ABORT,'local failure'); END");
  assert.equal((await f.post({action:'review',id:report.id,score:90,approve:true,reply:'پاسخ',expectedReviewRevision:0,requestId:'approval-atomic-0001'})).status,500);
  for(const table of ['daily_report_reviews','daily_report_approvals','daily_report_messages'])assert.equal(f.db.prepare('SELECT COUNT(*) n FROM '+table).get().n,0);
  f.db.close();
@@ -270,4 +270,37 @@ test('discussion migration matches runtime schema and reply failures roll back t
  assert.equal(f.db.prepare('SELECT COUNT(*) n FROM daily_report_messages').get().n,0);
  assert.equal(f.db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='reply'").get().n,0);
  f.db.close();
+});
+
+
+test('first rating is permanent while later manager messages notify the exact report author',async()=>{
+ const f=fixture(),report=(await(await f.post({})).json()).report;f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'مدیر'});
+ const first={action:'review',id:report.id,score:85,approve:true,reply:'پاسخ اول مدیر',expectedReviewRevision:0,requestId:'fixed-score-0001'};
+ assert.equal((await f.post(first)).status,200);const stored=f.db.prepare('SELECT * FROM daily_report_reviews').get();
+ assert.equal((await f.post({...first,score:90,expectedReviewRevision:1,requestId:'fixed-score-0002'})).status,409);
+ assert.equal((await f.post({...first,expectedReviewRevision:1,reply:'دوباره',requestId:'fixed-score-0003'})).status,409);
+ assert.equal((await f.post(first)).status,200);
+ assert.equal((await f.post({action:'reply',id:report.id,body:'پیگیری بعدی مدیر',requestId:'fixed-followup-0001'})).status,200);
+ assert.deepEqual(f.db.prepare('SELECT * FROM daily_report_reviews').get(),stored);
+ const notifications=f.db.prepare("SELECT * FROM user_notifications WHERE dedupe_key LIKE 'daily-report-review:%' OR dedupe_key LIKE 'daily-report-message:%' ORDER BY created_at,id").all();
+ assert.equal(notifications.length,2);assert.ok(notifications.every(n=>n.user_id==='usr-a'&&n.target_view==='daily-reports'&&n.dedupe_key.includes(report.id)));assert.ok(notifications.every(n=>/پاسخ/.test(n.title)));
+ f.db.close();
+});
+
+test('legacy score can be approved once without modifying the stored score or its audit identity',async()=>{
+ const f=fixture(),report=(await(await f.post({})).json()).report;f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'مدیر'});
+ await f.post({action:'review',id:report.id,score:0,expectedReviewRevision:0,requestId:'legacy-score-0001'});const stored=f.db.prepare('SELECT * FROM daily_report_reviews').get();
+ assert.equal((await f.post({action:'review',id:report.id,score:10,approve:true,expectedReviewRevision:1,requestId:'legacy-approve-bad'})).status,409);
+ const approval={action:'review',id:report.id,score:0,approve:true,reply:'نظر برای امتیاز قبلی',expectedReviewRevision:1,requestId:'legacy-approve-good'};
+ assert.equal((await f.post(approval)).status,200);assert.equal((await f.post(approval)).status,200);assert.equal((await f.post({...approval,requestId:'legacy-second-approval'})).status,409);
+ assert.deepEqual(f.db.prepare('SELECT * FROM daily_report_reviews').get(),stored);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM daily_report_messages').get().n,1);f.db.close();
+});
+
+
+test('a racing first score or legacy approval cannot overwrite a winning evaluation',async()=>{
+ const f=fixture(),report=(await(await f.post({})).json()).report;f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'مدیر'});
+ f.race(()=>f.db.prepare("INSERT INTO daily_report_reviews VALUES(?,40,1,'usr-milad-zamani','مدیر','2026-10-19','other-winner-0001')").run(report.id));
+ assert.equal((await f.post({action:'review',id:report.id,score:90,approve:true,expectedReviewRevision:0,requestId:'first-race-loser-0001'})).status,409);assert.equal(f.db.prepare('SELECT score FROM daily_report_reviews').get().score,40);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM daily_report_approvals').get().n,0);
+ const before=f.db.prepare('SELECT * FROM daily_report_reviews').get();f.race(()=>f.db.prepare("INSERT INTO daily_report_approvals VALUES(?,'usr-milad-zamani','2026-10-19')").run(report.id));
+ assert.equal((await f.post({action:'review',id:report.id,score:40,approve:true,reply:'پاسخ بازنده',expectedReviewRevision:1,requestId:'legacy-race-loser-0001'})).status,409);assert.deepEqual(f.db.prepare('SELECT * FROM daily_report_reviews').get(),before);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM daily_report_messages').get().n,0);f.db.close();
 });

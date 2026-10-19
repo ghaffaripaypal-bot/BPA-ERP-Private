@@ -18,10 +18,21 @@ test('manager approves score and first answer together; staff can reply in the s
   await page.goto(base+'/tests/fixtures/daily-work-reports.html?manager');await page.getByRole('button',{name:/خانم عزیزی.*پیگیری مونتاژ/}).click();
   assert.match(await page.locator('.dr-discussion').innerText(),/پس از تأیید/);assert.equal(await page.locator('[name=reportReply]').count(),0);
   await page.getByLabel('امتیاز گزارش از صفر تا صد',{exact:true}).fill('85');await page.locator('[name=reviewReply]').fill('گزارش خوب بود؛ نتیجهٔ تأمین را پیگیری کنید.');await page.getByRole('button',{name:'تأیید و ارسال پاسخ',exact:true}).click();
-  await page.locator('.dr-thread-message').waitFor();assert.match(await page.locator('.dr-thread-messages').innerText(),/گزارش خوب بود/);assert.equal(await page.evaluate(()=>window.lastPayload.approve),true);assert.equal(await page.evaluate(()=>window.lastPayload.score),85);
+  await page.locator('.dr-thread-message').waitFor();assert.match(await page.locator('.dr-thread-messages').innerText(),/گزارش خوب بود/);assert.equal(await page.evaluate(()=>window.lastPayload.approve),true);assert.equal(await page.evaluate(()=>window.lastPayload.score),85);assert.equal(await page.locator('.dr-score input[type=range]').count(),0);assert.equal(await page.locator('[name=reviewReply]').count(),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);assert.deepEqual(errors,[]);await page.close();
  }
  const page=await browser.newPage({viewport:{width:390,height:844}});await page.goto(base+'/tests/fixtures/daily-work-reports.html?reviewed');await page.locator('.dr-thread-message').waitFor();await page.getByLabel('پاسخ به گزارش',{exact:true}).fill('پیگیری انجام شد و فردا تحویل می‌شود.');await page.getByRole('button',{name:'ارسال پاسخ',exact:true}).click();await page.getByText('پیگیری انجام شد و فردا تحویل می‌شود.',{exact:true}).waitFor();assert.equal(await page.locator('form form').count(),0);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ }finally{await browser.close();}
+});
+
+test('daily report filters fit one compact desktop row and stay usable on mobile',async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true});try{for(const width of [1440,1024,390,320]){const page=await browser.newPage({viewport:{width,height:900}});await page.goto(base+'/tests/fixtures/daily-work-reports.html?manager');await page.locator('.dr-report-filters').waitFor();
+ if(width>1280){assert.ok((await page.locator('.dr-report-filters').boundingBox()).height<=125);assert.ok((await page.locator('.dr-report-filters').boundingBox()).y<=230);}
+ await page.screenshot({path:`output/daily-report-compact-default-${width}.png`});await page.getByRole('combobox',{name:'محدودهٔ تاریخ',exact:true}).selectOption('range');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);assert.ok((await page.getByRole('button',{name:'اعمال فیلتر',exact:true}).boundingBox()).height>=44);await page.screenshot({path:`output/daily-report-compact-${width}.png`});await page.close();}}finally{await browser.close();}
+});
+
+test('a legacy zero score is readonly and can open discussion without being changed',async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true});try{const page=await browser.newPage({viewport:{width:1440,height:1000}});await page.goto(base+'/tests/fixtures/daily-work-reports.html?manager&focus&legacy');await page.locator('[name=reviewReply]').waitFor();assert.equal(await page.locator('.dr-score input[type=range]').count(),0);await page.locator('[name=reviewReply]').fill('پیگیری گزارش قبلی');await page.getByRole('button',{name:'تأیید و ارسال پاسخ',exact:true}).click();await page.getByLabel('پاسخ به گزارش',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.lastPayload.score),0);assert.equal(await page.locator('.dr-score form,.dr-score input[type=range],[name=reviewReply]').count(),0);
  }finally{await browser.close();}
 });
 

@@ -8,7 +8,7 @@ const words=(n:ReactNode):string=>n==null||typeof n==='boolean'?'':typeof n==='s
 const has=(n:Node,predicate:(n:Node)=>boolean):boolean=>predicate(n)||nodes(n.props.children).some(child=>has(child,predicate));
 
 /** Presentation-only sorting. Entry grids, grouped rows and existing server sort controls keep their own order. */
-export function SortableTable({children,...props}:ComponentProps<'table'>){
+export function SortableTable({children,rowLimit,...props}:ComponentProps<'table'>&{rowLimit?:number}){
   const sortId=useId();
   const [chosen,setChosen]=useState<{column:number;direction:number;type?:string}|null>(null);
   const sections=nodes(children),head=sections.find(n=>n.type==='thead'),body=sections.find(n=>n.type==='tbody');
@@ -17,17 +17,19 @@ export function SortableTable({children,...props}:ComponentProps<'table'>){
   const controlled=headers.some(cell=>has(cell,n=>n.type==='button'));
   const grouped=rows.length>1&&rows.some(row=>nodes(row.props.children).some(cell=>(cell.props.colSpan||0)>1));
   const enabled=Boolean(head&&body&&headerRows.length===1&&headers.length&&!editable&&!controlled&&!grouped&&rows.every(row=>row.type==='tr'));
-  if(!enabled)return <table {...props}>{children}</table>;
+  const limitRows=(values:Node[])=>rowLimit===undefined?values:values.slice(0,Math.max(0,rowLimit));
+  if(!enabled)return <table {...props}>{rowLimit===undefined||!body?children:sections.map(section=>section===body?cloneElement(section,{children:limitRows(rows)}):section)}</table>;
   const names=headers.map(words),sort=chosen||defaultTableSort(names);
   const sorted=sort?[...rows].sort((a,b)=>{
     const ac=nodes(a.props.children)[sort.column],bc=nodes(b.props.children)[sort.column];
     return compareTableValues(ac?.props['data-sort-value']??words(ac),bc?.props['data-sort-value']??words(bc),sort);
   }):rows;
+  const visibleRows=limitRows(sorted);
   const nextHead=cloneElement(head!,{children:cloneElement(headerRows[0],{children:headers.map((cell,column)=>{
     const name=names[column],sortable=name&&!/عملیات|اقدام|تاریخچه|پیوست|ویرایش|انتخاب/.test(name);
     if(!sortable)return cell;
     const active=sort?.column===column;
     return cloneElement(cell,{'aria-sort':active?sort.direction===1?'ascending':'descending':'none',children:<button type="button" className="table-sort" onClick={()=>setChosen({column,type:/تاریخ/.test(name)?'date':undefined,direction:active?-sort.direction:/تاریخ/.test(name)?-1:1})}>{cell.props.children}<span aria-hidden="true">{active?sort.direction===1?' ↑':' ↓':' ↕'}</span></button>} as object);
   })})});
-  return <><div className="table-sort-controls no-print"><label htmlFor={sortId}>مرتب‌سازی جدول</label><select id={sortId} value={sort?.column??''} onChange={e=>{const column=Number(e.target.value);setChosen({column,type:/تاریخ/.test(names[column])?'date':undefined,direction:/تاریخ/.test(names[column])?-1:1});}}><option value="" disabled>انتخاب ستون</option>{names.map((name,column)=>name&&!/عملیات|اقدام|تاریخچه|پیوست|ویرایش|انتخاب/.test(name)&&<option key={column} value={column}>{name}</option>)}</select><button type="button" disabled={!sort} onClick={()=>sort&&setChosen({...sort,direction:-sort.direction})}>{sort?.direction===-1?'نزولی ↓':'صعودی ↑'}</button></div><table {...props}>{sections.map((section,i)=>section===head?cloneElement(nextHead,{key:i}):section===body?cloneElement(section,{key:i,children:sorted}):section)}</table></>;
+  return <><div className="table-sort-controls no-print"><label htmlFor={sortId}>مرتب‌سازی جدول</label><select id={sortId} value={sort?.column??''} onChange={e=>{const column=Number(e.target.value);setChosen({column,type:/تاریخ/.test(names[column])?'date':undefined,direction:/تاریخ/.test(names[column])?-1:1});}}><option value="" disabled>انتخاب ستون</option>{names.map((name,column)=>name&&!/عملیات|اقدام|تاریخچه|پیوست|ویرایش|انتخاب/.test(name)&&<option key={column} value={column}>{name}</option>)}</select><button type="button" disabled={!sort} onClick={()=>sort&&setChosen({...sort,direction:-sort.direction})}>{sort?.direction===-1?'نزولی ↓':'صعودی ↑'}</button></div><table {...props}>{sections.map((section,i)=>section===head?cloneElement(nextHead,{key:i}):section===body?cloneElement(section,{key:i,children:visibleRows}):section)}</table></>;
 }
