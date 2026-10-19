@@ -117,7 +117,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.34"
+const APP_VERSION = "0.22.35"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -20134,6 +20134,17 @@ function ProductionDossierView({
 }
 
 function PerformanceReviewView({
+  records,currentUser,onChanged,
+}: {records:ModuleRecord[];currentUser:FactoryUser;onChanged:()=>Promise<void>}) {
+  const [tab,setTab]=useState('reports');
+  if(currentUser.id!=='usr-milad-zamani')return <ProductionPerformanceReviewView records={records} currentUser={currentUser} onChanged={onChanged}/>;
+  return <section><nav className="section-tabs" aria-label="بخش‌های عملکرد پرسنل">
+    <button type="button" className={tab==='reports'?'active':''} aria-pressed={tab==='reports'} onClick={()=>setTab('reports')}>امتیاز گزارش‌های روزانه</button>
+    <button type="button" className={tab==='production'?'active':''} aria-pressed={tab==='production'} onClick={()=>setTab('production')}>راندمان تولید و مونتاژ</button>
+  </nav>{tab==='reports'?<DailyWorkReports user={currentUser} DatePicker={JalaliDatePicker} performanceOnly/>:<ProductionPerformanceReviewView records={records} currentUser={currentUser} onChanged={onChanged}/>}</section>;
+}
+
+function ProductionPerformanceReviewView({
   records,
   currentUser,
   onChanged,
@@ -28823,14 +28834,6 @@ export default function Home() {
           })}
         </nav>
         <div className="sidebar-bottom">
-          <div className="shift-card">
-            <span>شیفت فعال</span>
-            <b>شیفت ۱</b>
-            <small>۰۷:۰۰ — ۱۷:۰۰</small>
-            <i>
-              <b style={{ width: "63%" }} />
-            </i>
-          </div>
           <button className="logout" onClick={() => void logout()}>
             خروج از حساب <span aria-hidden="true">→</span>
           </button>

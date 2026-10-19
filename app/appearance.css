@@ -50,3 +50,5 @@ html[data-bpa-theme=dark] :is(.ghost,.row-edit,.text-button,.select-search-dialo
 html[data-bpa-theme=dark] :is(.error,.field-error){color:#ffb3b6;background:#492c33;border-color:#82545a}
 html[data-bpa-theme=dark] :is(.notification-target-row,.select-search-results>button.selected,.select-search-results>button:hover){background:#304b58;color:#e2f5f8}
 @media print{html[data-bpa-background=true] body::before{display:none}html[data-bpa-theme=dark]{color-scheme:light;--ink:#172b3f;--muted:#536b7a;--paper:white;--canvas:white;--line:#dce6ec}html[data-bpa-theme=dark] body,html[data-bpa-theme=dark] body :is(.panel,.stat-card,.kpi-card,.table-wrap,table,thead,tbody,tr,td,th,input,select,textarea){background:white!important;color:#172b3f!important;border-color:#dce6ec!important}.in-app-notification{display:none}}
+
+html[data-bpa-theme=dark] .chat-minimal .chat-mode-tabs button.active{background:#46413b;color:#fff3e7;box-shadow:none}
