@@ -20,3 +20,35 @@ export function requestStockLabel(item) {
  const name=String(item.itemName||'');
  return /پین پلی.?کربنات/.test(name)?`${name} — پین PC`: /شفت پلی.?کربنات/.test(name)?`${name} — شفت PC`:name;
 }
+
+export const supportActivities=['نظافت','پلیسه‌گیری','تزریق','دمونتاژ کانولا','دمونتاژ ماندرن'];
+export const disassemblyActivity=name=>['دمونتاژ کانولا','دمونتاژ ماندرن'].includes(name);
+export function validateModuleOperation(input,counts) {
+ const moduleName=counts.moduleName,needleType=String(input.needleType||'').trim();
+ if(['ربات سوزن','QC سوزن'].includes(moduleName)){
+  if(!['fire','final'].includes(needleType))throw Error('نوع سوزن را انتخاب کنید: فایر یا محصول نهایی.');
+ }else if(needleType)throw Error('نوع سوزن فقط برای ربات سوزن و QC سوزن است.');
+ const workInstruction=String(input.workInstruction||'').trim();if(workInstruction.length>2000)throw Error('دستورالعمل بیش از حد مجاز است.');
+ const defectRows=input.defectRows??[];
+ if(!Array.isArray(defectRows)||defectRows.some(row=>!['نشتی کانولا','نشتی اولتراسونیک'].includes(row.reason)||!Number.isSafeInteger(row.count)||row.count<=0)||new Set(defectRows.map(row=>row.reason)).size!==defectRows.length||(defectRows.length&&moduleName!=='تست نشتی'))throw Error('ایراد نشتی باید از فهرست انتخاب و بدون تکرار ثبت شود.');
+ const result={needleType,workInstruction,defectRows};
+ if(['مونتاژ فک فلزی','QC مرحلهٔ نهایی'].includes(moduleName)){
+  const jawCondition=String(input.jawCondition||'');if(!['new','disassembled'].includes(jawCondition))throw Error('وضعیت فک فلزی را انتخاب کنید: نو یا دمونتاژی.');result.jawCondition=jawCondition;
+ }
+
+ if(input.leakTests!==undefined){
+  if(moduleName!=='تست نشتی'||!Array.isArray(input.leakTests)||input.leakTests.length!==2||new Set(input.leakTests.map(r=>r.part)).size!==2)throw Error('آمار کانولا و اولتراسونیک را جداگانه تکمیل کنید.');
+  for(const row of input.leakTests){
+   const label=row.part==='canula'?'کانولا':row.part==='ultrasonic'?'اولتراسونیک':'';
+   if(!label||![row.totalCount,row.leakCount].every(n=>Number.isSafeInteger(n)&&n>=0)||row.leakCount>row.totalCount)throw Error(`تعداد نشتی ${label||'قطعه'} نمی‌تواند بیشتر از تعداد کل همان قطعه باشد.`);
+   if((defectRows.find(d=>d.reason==='نشتی '+label)?.count||0)!==row.leakCount)throw Error(`ایراد نشتی ${label} با آمار همان قطعه تطابق ندارد.`);
+  }
+  const total=input.leakTests.reduce((s,r)=>s+r.totalCount,0),leaks=input.leakTests.reduce((s,r)=>s+r.leakCount,0);
+  if(!total||counts.totalCount!==total||counts.healthyCount!==total-leaks||counts.repairPendingCount!==leaks)throw Error('جمع آمار آزمون‌های نشتی با تعداد کل، سالم و تعمیری تطابق ندارد.');
+  result.leakTests=input.leakTests.map(r=>({part:r.part,totalCount:r.totalCount,leakCount:r.leakCount}));
+ }else if(defectRows.some(r=>r.count>counts.totalCount))throw Error('تعداد نشتی از تعداد کل ثبت بیشتر است؛ آمار کانولا و اولتراسونیک را جدا وارد کنید.');
+ if(disassemblyActivity(counts.activityName)){
+  const size=String(input.disassemblySize||'');if(!['5','10','12'].includes(size))throw Error('سایز دمونتاژ را انتخاب کنید: ۵، ۱۰ یا ۱۲.');result.disassemblySize=size;
+ }
+ return result;
+}

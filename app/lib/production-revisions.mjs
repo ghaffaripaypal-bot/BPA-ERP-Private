@@ -1,3 +1,5 @@
+import {validateModuleOperation} from './production-activity.mjs';
+import {helperMinutes} from './module-labor.mjs';
 import {decodeModuleDetails,encodeModuleDetails,validateDetailRows} from './module-context.mjs';
 import {productionDateKey,actualDateError} from './factory-integrity.mjs';
 export class ProductionRevisionError extends Error {constructor(message,status=400){super(message);this.status=status;}}
@@ -24,46 +26,80 @@ export function stockAdjustment(d1,user,item,delta,date,reference,notes,movement
  d1.prepare('UPDATE inventory_items SET current_qty=current_qty+?,last_movement_at=? WHERE id=?').bind(delta,date,item.id),
  d1.prepare(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind('MOV-'+crypto.randomUUID(),movementType,item.warehouse_id,item.id,item.item_name,item.unit,delta,item.lot_number,date,reference,notes,user.id,user.displayName)];
 }
-export async function editModuleRecord(d1,user,input,rebuild,commit) {
+export async function editModuleRecord(d1,user,input,rebuild,commit,resolveContext) {
  const before=await d1.prepare('SELECT * FROM module_records WHERE id=?').bind(String(input.id||'')).first();if(!before)fail('آمار ماژول پیدا نشد.',404);
- const after={...before};
+ const context=resolveContext?await resolveContext(before,input):{};
+ const after={...before,...(context.fields||{})};
+ const identityChanged=['module_name','product_name','activity_type','activity_name','work_order'].some(k=>after[k]!==before[k]);
  for(const [field,key] of Object.entries({total_count:'totalCount',healthy_count:'healthyCount',repair_pending_count:'repairPendingCount',repaired_count:'repairedCount',washing_count:'washingCount',downtime_minutes:'downtimeMinutes'}))after[field]=integer(input,key);
  for(const [field,key] of Object.entries({work_date:'workDate',start_time:'startTime',end_time:'endTime',notes:'notes',downtime_reason:'downtimeReason'}))after[field]=String(input[key]??before[field]).trim();
  const error=actualDateError(after.work_date);if(error)fail(error);
- if(before.activity_type!=='support'&&(after.total_count<=0||after.healthy_count+after.repair_pending_count!==after.total_count||after.repaired_count>after.healthy_count))fail('جمع سالم و تعمیری باید برابر کل باشد؛ اصلاح‌شده زیرمجموعه سالم است.');
+ if(after.activity_type!=='support'&&(after.total_count<=0||after.healthy_count+after.repair_pending_count!==after.total_count||after.repaired_count>after.healthy_count))fail('جمع سالم و تعمیری باید برابر کل باشد؛ اصلاح‌شده زیرمجموعه سالم است.');
  const minutes=time=>/^([01]\d|2[0-3]):[0-5]\d$/.test(time)?Number(time.slice(0,2))*60+Number(time.slice(3)):NaN;
  const start=minutes(after.start_time),end=minutes(after.end_time),elapsed=end>start?end-start:end<start?end+1440-start:0;
  after.actual_minutes=elapsed-after.downtime_minutes;if(!Number.isFinite(start+end)||after.actual_minutes<=0)fail('ساعت شروع، پایان و توقف باید کارکرد مفید مثبت ایجاد کنند.');
  const helperRows=(await d1.prepare('SELECT * FROM module_record_helpers WHERE module_record_id=?').bind(before.id).all()).results;
- if(helperRows.length&&(after.start_time!==before.start_time||after.end_time!==before.end_time))fail('این ثبت نفر کمکی دارد؛ بازه اصلی نباید بدون تطبیق ساعت نفرات کمکی تغییر کند.');
+ let nextHelpers=helperRows;
+ if(input.helpers!==undefined){
+  if(!Array.isArray(input.helpers)||input.helpers.length>20)fail('فهرست نفرات کمکی معتبر نیست.');
+  const seen=new Set([after.operator_user_id]);nextHelpers=[];
+  for(const row of input.helpers){
+   if(!row||seen.has(row.personnelId))fail('اپراتور و نفرات کمکی نباید تکرار شوند.');seen.add(row.personnelId);
+   const person=await d1.prepare('SELECT id,full_name FROM personnel WHERE id=? AND is_active=1').bind(String(row.personnelId||'')).first();
+   if(!person)fail('نفر کمکی را از پرسنل فعال انتخاب کنید.');
+   const next={personnel_id:person.id,name_snapshot:person.full_name,start_time:String(row.startTime||''),end_time:String(row.endTime||''),downtime_minutes:Number(row.downtimeMinutes||0)};
+   try{next.actual_minutes=helperMinutes({startTime:next.start_time,endTime:next.end_time,downtimeMinutes:next.downtime_minutes},{startTime:after.start_time,endTime:after.end_time});}catch(e){fail(e.message);}
+   nextHelpers.push(next);
+  }
+ }else for(const row of nextHelpers){
+  if(row.personnel_id===after.operator_user_id)fail('اپراتور اصلی در نفرات کمکی تکرار شده است.');
+  try{helperMinutes({startTime:row.start_time,endTime:row.end_time,downtimeMinutes:row.downtime_minutes},{startTime:after.start_time,endTime:after.end_time});}catch(e){fail(e.message);}
+ }
+ if(nextHelpers.length){after.performance_min_per_hour=0;after.performance_max_per_hour=0;}
  const oldParts=decodeModuleDetails(before.scrap_details),waste=input.wasteRows??oldParts.waste,returns=input.returnRows??oldParts.returns;
- if(!validateDetailRows(waste)||!validateDetailRows(returns)||waste.some(row=>!oldParts.waste.some(old=>old.part===row.part))||returns.some(row=>!oldParts.returns.some(old=>old.part===row.part)))fail('در ویرایش، قطعات ثبت‌شده را اصلاح کنید؛ قطعه ناشناخته قابل جایگزینی نیست.');
+ if(!validateDetailRows(waste)||!validateDetailRows(returns)||waste.some(row=>!(context.wasteParts||oldParts.waste.map(r=>r.part)).includes(row.part))||returns.some(row=>!(context.returnParts||oldParts.returns.map(r=>r.part)).includes(row.part)))fail('قطعه ضایعات یا مرجوعی باید با محصول و ماژول انتخاب‌شده تطابق داشته باشد.');
  after.scrap_details=encodeModuleDetails(returns,waste);after.scrap_count=waste.reduce((sum,row)=>sum+row.count,0);after.returned_count=returns.reduce((sum,row)=>sum+row.count,0);
- const changedCounts=after.total_count!==before.total_count||after.healthy_count!==before.healthy_count||JSON.stringify(waste)!==JSON.stringify(oldParts.waste);
+ const changedCounts=identityChanged||after.total_count!==before.total_count||after.healthy_count!==before.healthy_count||JSON.stringify(waste)!==JSON.stringify(oldParts.waste);
  after.performance_state=after.performance_max_per_hour>0?'pending_supervisor':'not_applicable';after.supervisor_review_name='';after.supervisor_review_at='';
  if(after.notes.length>5000||after.downtime_reason.length>1000)fail('توضیحات بیش از حد مجاز است.');
  const operationDetails=await d1.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(before.id).first();
  const nextDetails={...JSON.parse(operationDetails?.details_json||'{}')};
  if(input.workInstruction!==undefined){nextDetails.workInstruction=String(input.workInstruction).trim();if(nextDetails.workInstruction.length>2000)fail('دستورالعمل بیش از حد مجاز است.');}
- if(input.defectRows!==undefined){if(before.module_name!=='تست نشتی'||!Array.isArray(input.defectRows)||input.defectRows.some(row=>!['نشتی کانولا','نشتی اولتراسونیک'].includes(row.reason)||!Number.isSafeInteger(row.count)||row.count<=0||row.count>after.total_count)||new Set(input.defectRows.map(row=>row.reason)).size!==input.defectRows.length)fail('ایرادهای نشتی مستقل و تا سقف تعداد کل ثبت شوند.');nextDetails.defectRows=input.defectRows;}
- const statements=revisionStatements(d1,user,'module',{...before,helpers:helperRows,operationDetails:operationDetails?.details_json||'{}'},{...after,helpers:helperRows,operationDetails:JSON.stringify(nextDetails)},input);
+ const operationInput={...nextDetails,...input};
+ // A changed operation starts without unrelated needle/leak metadata.
+ if(after.module_name!==before.module_name){for(const key of ['needleType','defectRows','leakTests','jawCondition'])if(input[key]===undefined)delete operationInput[key];}
+ if(after.module_name!=='تست نشتی')delete operationInput.leakTests;
+ let validated;try{validated=validateModuleOperation(operationInput,{moduleName:after.activity_type==='support'?'':after.module_name,activityName:after.activity_name,totalCount:after.total_count,healthyCount:after.healthy_count,repairPendingCount:after.repair_pending_count});}catch(e){fail(e.message);}
+ for(const key of ['needleType','defectRows','leakTests','disassemblySize','jawCondition'])delete nextDetails[key];Object.assign(nextDetails,validated);
+ const statements=revisionStatements(d1,user,'module',{...before,helpers:helperRows,operationDetails:operationDetails?.details_json||'{}'},{...after,helpers:nextHelpers,operationDetails:JSON.stringify(nextDetails)},input);
  statements.push(d1.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'module',?) ON CONFLICT(record_id) DO UPDATE SET details_json=excluded.details_json").bind(before.id,JSON.stringify(nextDetails)));
+ if(identityChanged){
+  if(await d1.prepare("SELECT 1 FROM qc_inspections WHERE trace_reference=? LIMIT 1").bind('module-record:'+before.id).first())fail('این آمار بازرسی مرتبط دارد؛ تغییر محصول یا ماژول نیازمند اصلاح زنجیرهٔ بازرسی است.',409);
+  statements.push(guard(d1,'NOT EXISTS(SELECT 1 FROM qc_inspections WHERE trace_reference=?)',['module-record:'+before.id]));
+ }
  if(changedCounts){
   const allocated=await d1.prepare('SELECT declared_quantity+legacy_quantity AS qty FROM stapler_output_sources WHERE id=?').bind(before.id).first();
   statements.push(guard(d1,'NOT EXISTS(SELECT 1 FROM stapler_output_sources WHERE id=? AND declared_quantity+legacy_quantity>?)',[before.id,after.healthy_count]));
+  if(identityChanged&&Number(allocated?.qty||0)>0)fail('از این آمار خروج محصول اعلام شده است؛ ابتدا سند خروج مرتبط را اصلاح کنید.',409);
+  if(identityChanged)statements.push(guard(d1,'NOT EXISTS(SELECT 1 FROM stapler_output_sources WHERE id=? AND declared_quantity+legacy_quantity>0)',[before.id]));
   if(Number(allocated?.qty||0)>after.healthy_count)fail('تعداد سالم کمتر از خروج قبلاً اعلام‌شده است؛ ابتدا سند خروج مرتبط را اصلاح کنید.',409);
   const movements=(await d1.prepare(`SELECT i.*,SUM(m.quantity) AS net FROM inventory_movements m JOIN inventory_items i ON i.id=m.item_id WHERE m.reference_no=? GROUP BY i.id`).bind(before.id).all()).results;
   const restored=new Map();
   for(const item of movements){
    if(Number(item.net)<0){restored.set(item.id,-Number(item.net));statements.push(...stockAdjustment(d1,user,item,-Number(item.net),after.work_date,before.id,'برگشت مصرف قبلی برای اصلاح آمار ماژول','production_consume'));}
-   else if(Number(item.net)>0)statements.push(...stockAdjustment(d1,user,item,after.healthy_count-before.healthy_count,after.work_date,before.id,'اصلاح تعداد خروجی ماژول','production_output'));
+   else if(Number(item.net)>0){if(identityChanged)restored.set(item.id,-Number(item.net));statements.push(...stockAdjustment(d1,user,item,identityChanged?-Number(item.net):after.healthy_count-before.healthy_count,after.work_date,before.id,'اصلاح تعداد یا ماژول خروجی','production_output'));}
+  }
+  if(identityChanged)for(const item of movements.filter(r=>Number(r.net)>0)){
+   if(Number(item.current_qty)<Number(item.net)||await d1.prepare('SELECT 1 FROM inventory_movements WHERE item_id=? AND reference_no<>? AND quantity<0 LIMIT 1').bind(item.id,before.id).first())fail('خروجی این آمار مصرف یا منتقل شده است؛ ابتدا سند وابسته باید اصلاح شود.',409);
+   statements.push(guard(d1,'NOT EXISTS(SELECT 1 FROM inventory_movements WHERE item_id=? AND reference_no<>? AND quantity<0)',[item.id,before.id]));
   }
   const consumed=(await d1.prepare('SELECT * FROM assembly_consumptions WHERE workflow_record_id=?').bind(before.id).all()).results;
   for(const row of consumed)statements.push(d1.prepare(`INSERT INTO assembly_consumptions(id,workflow_record_id,production_order_id,cleanroom_request_id,request_line_id,item_name,unit,quantity,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),before.id,row.production_order_id,row.cleanroom_request_id,row.request_line_id,row.item_name,row.unit,-row.quantity,user.id,user.displayName));
   statements.push(...await rebuild(before,after,restored,movements.some(item=>Number(item.net)>0)));
  }
  after.performance_state=after.performance_max_per_hour>0?'pending_supervisor':'not_applicable';after.supervisor_review_name='';after.supervisor_review_at='';
- const keys=['total_count','healthy_count','repair_pending_count','repaired_count','washing_count','downtime_minutes','work_date','start_time','end_time','notes','downtime_reason','actual_minutes','performance_state','supervisor_review_name','supervisor_review_at','scrap_details','scrap_count','returned_count'];
+ const keys=['operator_user_id','operator_name','product_name','module_name','activity_type','activity_name','work_order','shift','performance_min_per_hour','performance_max_per_hour','total_count','healthy_count','repair_pending_count','repaired_count','washing_count','downtime_minutes','work_date','start_time','end_time','notes','downtime_reason','actual_minutes','performance_state','supervisor_review_name','supervisor_review_at','scrap_details','scrap_count','returned_count'];
+ if(input.helpers!==undefined){statements.push(d1.prepare('DELETE FROM module_record_helpers WHERE module_record_id=?').bind(before.id));for(const row of nextHelpers)statements.push(d1.prepare('INSERT INTO module_record_helpers(id,module_record_id,personnel_id,name_snapshot,start_time,end_time,downtime_minutes,actual_minutes,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),before.id,row.personnel_id,row.name_snapshot,row.start_time,row.end_time,row.downtime_minutes,row.actual_minutes,user.id));}
  statements.push(d1.prepare(`UPDATE module_records SET ${keys.map(k=>k+'=?').join(',')} WHERE id=?`).bind(...keys.map(k=>after[k]),before.id));
  await commit(statements,{id:before.id});return before.id;
 }

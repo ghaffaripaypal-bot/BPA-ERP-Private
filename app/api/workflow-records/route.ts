@@ -433,11 +433,15 @@ export async function POST(request: Request) {
       productionOrderId = text("productionOrderId");
       if (!productionOrderId) return Response.json({ error: "فرم تولید باید از یک دستور تولید روزانه باز ثبت شود." }, { status: 400 });
       const order = await d1.prepare(`SELECT order_code as orderCode, plan_id as planId, product_name as productName,
-        bom_revision_id as bomRevisionId, bom_revision_no as bomRevisionNo, target_count as targetCount, work_date as workDate
+        bom_revision_id as bomRevisionId, bom_revision_no as bomRevisionNo, target_count as targetCount, work_date as workDate,responsible_name AS responsibleName
         FROM production_orders WHERE id = ? AND status = 'released' LIMIT 1`).bind(productionOrderId)
-        .first<{ orderCode: string; planId: string; productName: string; bomRevisionId: string; bomRevisionNo: number; targetCount: number;workDate:string }>();
+        .first<{ orderCode: string; planId: string; productName: string; bomRevisionId: string; bomRevisionNo: number; targetCount: number;workDate:string;responsibleName:string }>();
       if (!order || order.planId !== text("planId") || order.productName !== text("productName") || order.bomRevisionId !== bomRevisionId || Number(order.bomRevisionNo) !== bomRevisionNo) {
         return Response.json({ error: "دستور تولید، برنامه، محصول و BOM با یکدیگر تطابق ندارند." }, { status: 400 });
+      }
+      if(user.id==='usr-azizi'&&order.responsibleName!==user.displayName){
+        const supervisor=await d1.prepare("SELECT display_name AS name FROM factory_users WHERE id='usr-yazdan' AND is_active=1").first<{name:string}>();
+        if(!supervisor||order.responsibleName!==supervisor.name)return Response.json({error:'عزیزی فقط خروج دستورهای ابلاغ‌شده به خودش یا یزدان را می‌تواند ثبت کند.'},{status:403});
       }
       // work_date on the order is a schedule, not a lower bound on real work.
       const dateError=actualDateError(text("workDate"));if(dateError)return Response.json({error:dateError},{status:400});

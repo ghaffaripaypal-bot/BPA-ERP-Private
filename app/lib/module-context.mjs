@@ -18,7 +18,7 @@ export function belongsToModule(section, moduleName) {
 export function buildModuleContext(sourceModules = [], productLines = []) {
   if (sourceModules.some(row => row.family === "stapler")) {
     return STAPLER_STAGES.map(stage => ({ family: "stapler", moduleNo: String(stage.order / 10), label: stage.name,
-      title: stage.name, group:['تمیزکاری','بسته بندی','نصب لیبل محصول'].includes(stage.name)?'packaging':'main', parts: [...new Set([...stage.inputs.map(input => input.name), ...(stage.id === "packaging" ? ["هولدر کارتریج استپلر 60P"] : []), ...(stage.name === "QC پوشر" ? STAPLER_STAGES[0].inputs.map(input => input.name) : [])])] }));
+      title: stage.name, group:['تمیزکاری','بسته بندی','نصب لیبل محصول'].includes(stage.name)?'packaging':'main', parts: [...new Set([...stage.inputs.map(input => input.name), ...(stage.id === "packaging" ? ["هولدر کارتریج استپلر 60P"] : []), ...(stage.name === "QC پوشر" ? STAPLER_STAGES[0].inputs.map(input => input.name) : []), ...(["QC سوزن","رکورد سوزن"].includes(stage.name)?STAPLER_STAGES.find(s=>s.id==="needle-robot").inputs.filter(i=>i.kind!=="wip").map(i=>i.name):[]), ...(stage.name==="چاپ قطعات"?["لوله فلزی","کارتریج استپلر","مونتاژ فک فلزی"]:[])])] }));
   }
   // Only merge spelling-equivalent labels. Similar titles/ordinals may be
   // different operations and require an approved route before consolidation.
@@ -43,6 +43,7 @@ export function buildModuleContext(sourceModules = [], productLines = []) {
   return modules.map(row => {
     const matches = productLines.filter(line => belongsToModule(line.section, row.label));
     const parts = (matches.length ? matches.map(line => line.itemName) : row.parts).filter(Boolean);
+    if(family.startsWith('trocar')&&row.label==='چاپ قطعات')parts.push('آپرکپ','التراسونیک بالا');
     if (family.startsWith('trocar') && /بسته.?بندی/.test(normalizeModuleText(row.label))) parts.push('هولدر نگهدارنده');
     return { ...row, group: /بسته.?بندی/.test(normalizeModuleText(row.label))||['تمیزکاری','تیغ و روغن','نصب لیبل محصول'].includes(row.label)?'packaging':'main', parts: [...new Set(parts)] };
   });

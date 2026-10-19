@@ -1,7 +1,8 @@
 "use client";
+import {performanceStandards} from './lib/production-standards.mjs';
 import DetailedAccessEditor from "./components/DetailedAccessEditor";
 import {permissionAllows} from "./lib/access-policy.mjs";
-import {activityProducts,isSharedTrocar,sharedTrocarName,requestStockLabel} from './lib/production-activity.mjs';
+import {supportActivities,disassemblyActivity,activityProducts,isSharedTrocar,sharedTrocarName,requestStockLabel} from './lib/production-activity.mjs';
 import {InjectionStatsEditor} from './sections/InjectionStatsEditor';
 import {ProductionRecordEditor,ProductionEditHistory,PersonnelWorkRecords} from './sections/ProductionEdits';
 import {canBackgroundRefresh,installBackgroundRefresh} from "./lib/background-refresh.mjs";
@@ -116,7 +117,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.28"
+const APP_VERSION = "0.22.29"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -2907,27 +2908,7 @@ type PerformanceStandard = {
   minPerHour: number;
   maxPerHour: number;
 };
-const performanceStandards: PerformanceStandard[] = [
-  { moduleName: "QC قفل", minPerHour: 81, maxPerHour: 91 },
-  { moduleName: "پرچ بغل", minPerHour: 120, maxPerHour: 130 },
-  { moduleName: "پرس کلیپس", minPerHour: 250, maxPerHour: 275 },
-  { moduleName: "مونتاژ کلیپس", minPerHour: 106, maxPerHour: 116 },
-  { moduleName: "چک قفل و پرس لوله", minPerHour: 95, maxPerHour: 105 },
-  { moduleName: "مغزی کانولا", minPerHour: 120, maxPerHour: 175 },
-  { moduleName: "مونتاژ شیر کانولا", minPerHour: 120, maxPerHour: 175 },
-  { moduleName: "پرس لوله و قفل", minPerHour: 95, maxPerHour: 105 },
-  { moduleName: "مونتاژ فک فلزی", minPerHour: 40, maxPerHour: 45 },
-  { moduleName: "هولدر اسلایدر", minPerHour: 75, maxPerHour: 85 },
-  { moduleName: "ماندرن ۲", minPerHour: 42, maxPerHour: 55 },
-  { moduleName: "QC پوشر", minPerHour: 56, maxPerHour: 62 },
-  { moduleName: "QC نهایی", minPerHour: 56, maxPerHour: 62 },
-  { moduleName: "ربات پوشر", minPerHour: 64, maxPerHour: 68 },
-  { moduleName: "QC سوزن", minPerHour: 56, maxPerHour: 62 },
-  { moduleName: "مونتاژ ناخنی", minPerHour: 105, maxPerHour: 115 },
-  { moduleName: "ماندرن ۱", minPerHour: 68, maxPerHour: 81 },
-  { moduleName: "بسته‌بندی تروکار ۱۰ دوقلو", minPerHour: 70, maxPerHour: 85 },
-  { moduleName: "ماژول ۲ ماندرن", minPerHour: 68, maxPerHour: 81 },
-];
+
 
 const qcChecklist = {
   incoming: [
@@ -3959,8 +3940,8 @@ function Dashboard({user,allowedViews,onNavigate,onTask,onNotice,notices}: {
 function OperationDetails({ value }: { value?: string }) {
   let details: Record<string, any> = {};
   try { details = JSON.parse(value || "{}"); } catch { return null; }
-  const labels: Record<string,string> = { counter: "شمارنده", productSize: "سایز / مدل", productionConditions: "شرایط تولید", exitDate: "تاریخ خروج", lotNumber: "لات نامبر", needleType: "نوع سوزن", workInstruction: "دستورالعمل کار" };
-  return <>{Object.entries(labels).filter(([key]) => typeof details?.[key] === "string" && details[key]).map(([key,label]) => <small className="table-subline" key={key}>{label}: {key === "needleType" ? details[key] === "fire" ? "فایر" : "محصول نهایی" : details[key]}</small>)}{Array.isArray(details.defectRows)&&details.defectRows.map((row:any)=><small key={row.reason} className="table-subline">{row.reason}: {formatNumber(row.count)}</small>)}</>;
+  const labels: Record<string,string> = { counter: "شمارنده", productSize: "سایز / مدل", productionConditions: "شرایط تولید", exitDate: "تاریخ خروج", lotNumber: "لات نامبر", needleType: "نوع سوزن", jawCondition:"وضعیت فک فلزی",disassemblySize:"سایز دمونتاژ", workInstruction: "دستورالعمل کار" };
+  return <>{Object.entries(labels).filter(([key]) => typeof details?.[key] === "string" && details[key]).map(([key,label]) => <small className="table-subline" key={key}>{label}: {key === "needleType" ? details[key] === "fire" ? "فایر" : "محصول نهایی" : key==="jawCondition"?details[key]==="new"?"نو":"دمونتاژی":details[key]}</small>)}{Array.isArray(details.leakTests)&&details.leakTests.map((row:any)=><small key={row.part} className="table-subline">{row.part==="canula"?"کانولا":"اولتراسونیک"}: کل {formatNumber(row.totalCount)} · نشتی {formatNumber(row.leakCount)}</small>)}{Array.isArray(details.defectRows)&&details.defectRows.map((row:any)=><small key={row.reason} className="table-subline">{row.reason}: {formatNumber(row.count)}</small>)}</>;
 }
 
 function moduleOptionsForProduct(productName: string) {
@@ -4013,11 +3994,13 @@ export function ModuleForm({
   const moduleProducts = activityProducts(products);
   const [productName, setProductName] = useState(moduleProducts[0]?.name || "");
   const [leakCounts,setLeakCounts]=useState({canula:0,ultrasonic:0});
+  const [leakTotals,setLeakTotals]=useState({canula:0,ultrasonic:0});
+  const [disassemblySize,setDisassemblySize]=useState("");
   const [module, setModule] = useState("");
   const [activityType, setActivityType] = useState<"production" | "support">("production");
   const [activityName, setActivityName] = useState("");
   const [workInstruction, setWorkInstruction] = useState("");
-  const supportActivities = ["نظافت", "پلیسه‌گیری", "تزریق"] as const;
+
   const isSupportActivity = activityType === "support";
   const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
   const [shifts, setShifts] = useState<WorkShift[]>([]);
@@ -4064,6 +4047,7 @@ export function ModuleForm({
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  useEffect(()=>{if(module==='تست نشتی'&&!isSupportActivity){const all=leakTotals.canula+leakTotals.ultrasonic,leaks=leakCounts.canula+leakCounts.ultrasonic;setTotal(all);setHealthy(Math.max(0,all-leaks));setRepairRequired(leaks);}},[module,isSupportActivity,leakTotals,leakCounts]);
   const accountedTotal = healthy + repairRequired;
   const countsBalanced = accountedTotal === total;
   const correctedCountValid = repairedCorrected <= healthy;
@@ -4133,6 +4117,8 @@ export function ModuleForm({
     if(!row.personnelId){reviewIssues.push({target:"module-work",message:`پرسنل نفر کمکی ${index+1} را انتخاب کنید یا ردیف خالی را حذف کنید.`});continue;}
     try{helperMinutes({...row,startTime:row.startTime||startTime,endTime:row.endTime||endTime,downtimeMinutes:row.downtimeMinutes??downtimeMinutes},{startTime,endTime});}catch(reason){reviewIssues.push({target:"module-work",message:`نفر کمکی ${index+1}: ${reason instanceof Error?reason.message:"بازه کار معتبر نیست."}`});}
   }
+  if(isSupportActivity&&disassemblyActivity(activityName)&&!disassemblySize)reviewIssues.push({target:"module-work",message:"سایز قطعهٔ دمونتاژ را انتخاب کنید."});
+  if(!isSupportActivity&&module==='تست نشتی')for(const part of ['canula','ultrasonic'] as const)if(leakCounts[part]>leakTotals[part])reviewIssues.push({target:'module-counts',message:`نشتی ${part==='canula'?'کانولا':'اولتراسونیک'} بیشتر از تعداد کل همان قطعه است.`});
   if(!isSupportActivity){
     if(!countsBalanced)reviewIssues.push({target:"module-counts",message:"جمع سالم و تعمیری باید برابر تعداد کل باشد."});
     if(!correctedCountValid)reviewIssues.push({target:"module-counts",message:"تعمیری اصلاح‌شده زیرمجموعه سالم است و نباید بیشتر از آن باشد."});
@@ -4177,7 +4163,7 @@ export function ModuleForm({
       { part: "", count: 0, reason: "سایر", detail: "" },
     ]);
     setPreviousModuleReturn(0);
-    setWasteRows([]);setLeakCounts({canula:0,ultrasonic:0});
+    setWasteRows([]);setLeakCounts({canula:0,ultrasonic:0});setLeakTotals({canula:0,ultrasonic:0});
   }, [productName, module]);
 
   const saveDraft = (form: HTMLFormElement) => {
@@ -4185,7 +4171,7 @@ export function ModuleForm({
     try { localStorage.setItem(
       `bpa-module-draft-${currentUser.id}`,
       JSON.stringify({
-        version: 4, leakCounts, operatorName, operatorPersonnelId, helpers, startTime, endTime, activityType, activityName, workInstruction,
+        version: 5, leakCounts, leakTotals, disassemblySize, operatorName, operatorPersonnelId, helpers, startTime, endTime, activityType, activityName, workInstruction,
         values,
         productName,
         module,
@@ -4238,6 +4224,7 @@ export function ModuleForm({
       setActivityType(saved.activityType === "support" ? "support" : "production"); setActivityName(String(saved.activityName || ""));
       setWorkInstruction(String(saved.workInstruction || ""));
       setLeakCounts({canula:count(saved.leakCounts?.canula),ultrasonic:count(saved.leakCounts?.ultrasonic)});
+      setLeakTotals({canula:count(saved.leakTotals?.canula),ultrasonic:count(saved.leakTotals?.ultrasonic)});setDisassemblySize(String(saved.disassemblySize||""));
       setReturnRows(Array.isArray(saved.returnRows) ? saved.returnRows : []); setWasteRows(Array.isArray(saved.wasteRows) ? saved.wasteRows : []);
       setInventoryPreview(null);
       window.requestAnimationFrame(() => {
@@ -4296,11 +4283,12 @@ export function ModuleForm({
             (row) => Number(row.count) > 0,
           ),
           wasteRows: isSupportActivity ? [] : wasteRows,
-          needleType: !isSupportActivity && module === "ربات سوزن" ? form.get("needleType") : "",
+          needleType: !isSupportActivity && ["ربات سوزن","QC سوزن"].includes(module) ? form.get("needleType") : "",
           performanceMinPerHour: isSupportActivity || helpers.length ? 0 : performanceStandard?.minPerHour || 0,
           performanceMaxPerHour: isSupportActivity || helpers.length ? 0 : performanceStandard?.maxPerHour || 0,
           notes: form.get("notes"),
-          workInstruction,
+          workInstruction,jawCondition:!isSupportActivity&&["مونتاژ فک فلزی","QC مرحلهٔ نهایی"].includes(module)?form.get("jawCondition"):undefined,disassemblySize:isSupportActivity?disassemblySize:undefined,
+          leakTests:!isSupportActivity&&module==='تست نشتی'?(['canula','ultrasonic'] as const).map(part=>({part,totalCount:leakTotals[part],leakCount:leakCounts[part]})):undefined,
           defectRows: module==='تست نشتی'?[{reason:'نشتی کانولا',count:leakCounts.canula},{reason:'نشتی اولتراسونیک',count:leakCounts.ultrasonic}].filter(row=>row.count>0):[],
         }),
       }, currentUser.id);
@@ -4495,7 +4483,8 @@ export function ModuleForm({
                 {['main','packaging'].map(group=><optgroup key={group} label={group==='packaging'?'ماژول‌های بسته‌بندی':'ماژول‌های اصلی'}>{availableModules.filter(item=>item.group===group).map(row=><option key={row.label} value={row.label}>{row.label}</option>)}</optgroup>)}
               </select>
             </label>
-            {module === "ربات سوزن" && <label>نوع سوزن<select name="needleType" required defaultValue=""><option value="" disabled>انتخاب نوع سوزن</option><option value="fire">فایر</option><option value="final">محصول نهایی</option></select></label>}
+            {["ربات سوزن","QC سوزن"].includes(module) && <label>نوع سوزن<select name="needleType" required defaultValue=""><option value="" disabled>انتخاب نوع سوزن</option><option value="fire">فایر</option><option value="final">محصول نهایی</option></select></label>}
+            {["مونتاژ فک فلزی","QC مرحلهٔ نهایی"].includes(module)&&<label>وضعیت فک فلزی<select name="jawCondition" required defaultValue=""><option value="">انتخاب وضعیت</option><option value="new">نو</option><option value="disassembled">دمونتاژی</option></select></label>}
             <div className="context-strip">
               <span>محصول مرتبط</span><b>{productName || "انتخاب نشده"}</b>
               <span>ماژول‌های قابل انتخاب</span><b>{formatNumber(moduleOptions.length)} مورد</b>
@@ -4504,7 +4493,8 @@ export function ModuleForm({
           {isSupportActivity && <div className="context-strip"><span>ثبت ساعت فعالیت</span><b>{activityName || "انتخاب نشده"}</b><span>خروجی و ضایعات تزریق</span><b>فقط در فرم تخصصی تزریق</b></div>}
 
           {!isSupportActivity && isSharedTrocar(productName) && <p className="form-hint">این انتخاب فقط برای فعالیت مشترک است؛ موجودی و خروج سینگل/دوقلو مستقل می‌مانند. برای بسته‌بندی محصول مشخص را انتخاب کنید.</p>}
-          {!isSupportActivity && module==='تست نشتی' && <section className="panel"><h3>ایرادهای تست نشتی</h3><div className="fields two"><label>نشتی کانولا<IntegerInput value={leakCounts.canula} onValueChange={value=>setLeakCounts(c=>({...c,canula:value}))}/></label><label>نشتی اولتراسونیک<IntegerInput value={leakCounts.ultrasonic} onValueChange={value=>setLeakCounts(c=>({...c,ultrasonic:value}))}/></label></div><p className="form-hint">دو ایراد جدا ثبت می‌شوند و موجودی مستقلی نمی‌سازند.</p></section>}
+          {isSupportActivity&&disassemblyActivity(activityName)&&<label>سایز قطعهٔ دمونتاژ<select name="disassemblySize" required value={disassemblySize} onChange={e=>setDisassemblySize(e.target.value)}><option value="">انتخاب سایز</option>{['5','10','12'].map(size=><option value={size} key={size}>{displayDigits(size)}</option>)}</select></label>}
+          {!isSupportActivity && module==='تست نشتی' && <section className="panel"><h3>آمار مستقل تست نشتی</h3>{(['canula','ultrasonic'] as const).map(part=><div className="fields three" key={part}><label>تعداد کل {part==='canula'?'کانولا':'اولتراسونیک'}<IntegerInput value={leakTotals[part]} onValueChange={value=>setLeakTotals(c=>({...c,[part]:value}))}/></label><label>نشتی {part==='canula'?'کانولا':'اولتراسونیک'}<IntegerInput value={leakCounts[part]} onValueChange={value=>setLeakCounts(c=>({...c,[part]:value}))}/></label><p>سالم: {formatNumber(Math.max(0,leakTotals[part]-leakCounts[part]))}</p></div>)}<p className="form-hint">هر ایراد با تعداد کل همان قطعه کنترل می‌شود؛ آمار پایین جمع آزمون‌هاست و موجودی جدید ایجاد نمی‌کند.</p></section>}
           {!isSupportActivity && STAPLER_STAGES.find(stage => stage.name === module)?.qualityOnly && <p className="form-hint">این عملیات، تعداد انجام‌شده و نفرـساعت را ثبت می‌کند؛ تعداد ثبت‌شده دوباره به موجودی محصول یا ماژول اضافه نمی‌شود.</p>}
           {!isSupportActivity && <>
           <div className="form-section-head separated">
@@ -4517,16 +4507,16 @@ export function ModuleForm({
           <div className="fields four numeric-fields">
             <label htmlFor="module-total-count">
               تعداد کل
-              <IntegerInput id="module-total-count" data-review-target="module-counts" value={total} onValueChange={setTotal} />
+              <IntegerInput id="module-total-count" disabled={module==='تست نشتی'} data-review-target="module-counts" value={total} onValueChange={setTotal} />
             </label>
             <label className="healthy" htmlFor="module-healthy-count">
               تعداد سالم
-              <IntegerInput id="module-healthy-count" value={healthy} onValueChange={setHealthy} />
+              <IntegerInput id="module-healthy-count" disabled={module==='تست نشتی'} value={healthy} onValueChange={setHealthy} />
             </label>
             <label htmlFor="module-repair-count">
               تعداد تعمیری
               <IntegerInput
-                id="module-repair-count"
+                id="module-repair-count" disabled={module==='تست نشتی'}
                 value={repairRequired}
                 onValueChange={setRepairRequired}
               />
@@ -4904,7 +4894,7 @@ export function ModuleForm({
                     <td>{(record.wasteRows || []).length ? record.wasteRows!.map((row, index) => <small className="table-subline" key={index}>{row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</small>) : "—"}</td>
                     <td>{formatNumber(record.actualMinutes)} دقیقه</td>
                     <td>
-                      {userCan(currentUser,'module','edit')?<ProductionRecordEditor record={record} type="module" userId={currentUser.id} onSaved={onSaved} DatePicker={JalaliDatePicker}/>:currentUser.roleTitle.includes("مدیر تولید")||isQaOwner(currentUser)||record.operatorUserId===currentUser.id?<button type="button" className="row-edit" onClick={()=>void requestModuleCorrection(record)}>ثبت اصلاحیه</button>:"—"}
+                      {userCan(currentUser,'module','edit')?<ProductionRecordEditor record={record} type="module" userId={currentUser.id} onSaved={onSaved} DatePicker={JalaliDatePicker} catalog={{products,revisions,bomLines,personnel:assemblyOperators,shifts}}/>:currentUser.roleTitle.includes("مدیر تولید")||isQaOwner(currentUser)||record.operatorUserId===currentUser.id?<button type="button" className="row-edit" onClick={()=>void requestModuleCorrection(record)}>ثبت اصلاحیه</button>:"—"}
                     </td>
                   </tr>
                 ))

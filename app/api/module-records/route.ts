@@ -1,4 +1,5 @@
-import {isSharedTrocar,sharedTrocarName} from '../../lib/production-activity.mjs';
+import {performanceStandards} from '../../lib/production-standards.mjs';
+import {isSharedTrocar,sharedTrocarName,supportActivities,validateModuleOperation} from '../../lib/production-activity.mjs';
 import {ensureProductionRevisions,revisionFields,editModuleRecord,ProductionRevisionError} from '../../lib/production-revisions.mjs';
 import {actualDateError} from '../../lib/factory-integrity.mjs';
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
@@ -175,6 +176,26 @@ async function staplerInventoryStatements(d1: D1Database, params: {
   return statements;
 }
 
+async function moduleRevisionContext(d1:D1Database,before:any,input:any){
+ const next=(key:string,oldKey:string)=>String(input[key]??before[oldKey]??'').trim();
+ const activityType=next('activityType','activity_type'),activityName=activityType==='support'?next('activityName','activity_name'):'';
+ if(!['support','production'].includes(activityType)||activityType==='support'&&!supportActivities.includes(activityName))throw new ProductionRevisionError('نوع یا نام فعالیت معتبر نیست.');
+ const productName=activityType==='support'?'':next('productName','product_name'),moduleName=activityType==='support'?activityName:next('moduleName','module_name');
+ const identityChanged=productName!==before.product_name||moduleName!==before.module_name||activityType!==before.activity_type;
+ const names=isSharedTrocar(productName)?(await d1.prepare('SELECT name FROM products WHERE is_active=1').all<{name:string}>()).results.filter(p=>sharedTrocarName(p.name)===productName).map(p=>p.name):[productName];
+ if(activityType==='production'&&identityChanged){const p=await d1.prepare('SELECT name FROM products WHERE is_active=1 AND name IN(SELECT value FROM json_each(?)) LIMIT 1').bind(JSON.stringify(names)).first();if(!p)throw new ProductionRevisionError('محصول فعال را انتخاب کنید.');}
+ const lines=(await d1.prepare(`SELECT section,item_name AS itemName FROM bom_lines WHERE bom_revision_id IN(SELECT r.id FROM bom_revisions r JOIN products p ON p.id=r.product_id WHERE p.name IN(SELECT value FROM json_each(?)) AND r.id=(SELECT r2.id FROM bom_revisions r2 WHERE r2.product_id=p.id ORDER BY (r2.status='active') DESC,r2.revision_no DESC LIMIT 1))`).bind(JSON.stringify(names)).all<{section:string;itemName:string}>()).results;
+ const modules=buildModuleContext(modulesForProduct(productName),lines),selected=modules.find(m=>m.label===moduleName);
+ if(activityType==='production'&&identityChanged&&!selected)throw new ProductionRevisionError('ماژول باید متعلق به محصول انتخاب‌شده باشد.');
+ let operatorId=String(input.operatorPersonnelId??input.operatorUserId??before.operator_user_id).trim(),operatorName=before.operator_name;
+ if(operatorId!==before.operator_user_id){const p=await d1.prepare('SELECT id,full_name AS name FROM personnel WHERE id=? AND is_active=1').bind(operatorId).first<{id:string;name:string}>();if(!p)throw new ProductionRevisionError('اپراتور جدید را از فهرست پرسنل فعال انتخاب کنید.');operatorId=p.id;operatorName=p.name;}
+ const shift=next('shift','shift');if(shift!==before.shift&&!await d1.prepare('SELECT code FROM work_shifts WHERE is_active=1 AND code=?').bind(shift).first())throw new ProductionRevisionError('شیفت معتبر را انتخاب کنید.');
+ const workOrder=activityType==='support'?'':next('workOrder','work_order');
+ if(workOrder!==before.work_order&&workOrder){const o=await d1.prepare('SELECT product_name AS product FROM production_orders WHERE order_code=? OR id=?').bind(workOrder,workOrder).first<{product:string}>();if(!o||!names.includes(o.product))throw new ProductionRevisionError('دستور تولید باید متعلق به محصول همین آمار باشد.');}
+ const oldParts=decodeModuleDetails(before.scrap_details),standard=performanceStandards.find(r=>r.moduleName===moduleName||r.moduleName===selected?.title||(moduleName==='QC مرحلهٔ نهایی'&&r.moduleName==='QC نهایی'));
+ return {fields:{product_name:productName,module_name:moduleName,activity_type:activityType,activity_name:activityName,operator_user_id:operatorId,operator_name:operatorName,shift,work_order:workOrder,...(identityChanged?{performance_min_per_hour:standard?.minPerHour||0,performance_max_per_hour:standard?.maxPerHour||0}:{})},wasteParts:[...(selected?.parts||[]),...(!identityChanged?oldParts.waste.map(r=>r.part):[])],returnParts:[...moduleReturnParts(moduleName,modules,lines),...(!identityChanged?oldParts.returns.map(r=>r.part):[])]};
+}
+
 async function ensureSchema() {
   const d1 = getD1();
   await d1.batch([
@@ -282,13 +303,16 @@ export async function POST(request: Request) {
       const operation=await beginOperation(d1,request,user.id,'module:update',payload);
       return await operation.run(async()=>{
         const id=await editModuleRecord(d1,user,payload,async(before,after,restored,hasOutput)=>{
-          const stage=STAPLER_STAGES.find(row=>normalizeFa(row.name)===normalizeFa(before.module_name));
+          const stage=STAPLER_STAGES.find(row=>normalizeFa(row.name)===normalizeFa(after.module_name));
+          const identityChanged=before.module_name!==after.module_name||before.product_name!==after.product_name||before.activity_type!==after.activity_type;
+          if(after.activity_type==='support')return [];
           // Legacy activity-only records remain editable. Never manufacture a
           // historical input consumption that the original document did not have.
-          if(!restored.size&&(hasOutput||!stage))return [];
-          if(restored.size&&(!stage||normalizeFa(before.product_name)!==normalizeFa(STAPLER_PRODUCT.name)))throw new ProductionRevisionError('این ثبت قدیمی مسیر مصرف متفاوت دارد؛ پیش از تغییر تعداد، نگاشت مستند مصرف آن باید تطبیق داده شود.',409);
-          return staplerInventoryStatements(d1,{recordId:before.id,moduleName:before.module_name,productName:before.product_name,totalCount:after.total_count,healthyCount:after.healthy_count,workDate:after.work_date,userId:user.id,userName:user.displayName,wasteRows:decodeModuleDetails(after.scrap_details).waste,restored,suppressOutput:hasOutput});
-        }, (statements,result)=>operation.commit(statements,result));
+          if(!restored.size&&!hasOutput)return [];
+          if(!identityChanged&&!stage)return [];
+          if(restored.size&&!identityChanged&&(!stage||normalizeFa(before.product_name)!==normalizeFa(STAPLER_PRODUCT.name)))throw new ProductionRevisionError('این ثبت قدیمی مسیر مصرف متفاوت دارد؛ پیش از تغییر تعداد، نگاشت مستند مصرف آن باید تطبیق داده شود.',409);
+          return staplerInventoryStatements(d1,{recordId:before.id,moduleName:after.module_name,productName:after.product_name,totalCount:after.total_count,healthyCount:after.healthy_count,workDate:after.work_date,userId:user.id,userName:user.displayName,wasteRows:decodeModuleDetails(after.scrap_details).waste,restored,suppressOutput:hasOutput&&!identityChanged});
+        }, (statements,result)=>operation.commit(statements,result), (before,input)=>moduleRevisionContext(d1,before,input));
         return Response.json({id});
       },async result=>Response.json({...result,replayed:true}));
     }
@@ -310,7 +334,7 @@ export async function POST(request: Request) {
     const activityType = text("activityType") || "production";
     const activityName = text("activityName");
     const isSupportActivity = activityType === "support";
-    const allowedSupportActivities = new Set(["نظافت", "پلیسه‌گیری", "تزریق"]);
+    const allowedSupportActivities = new Set(supportActivities);
     if (!["production", "support"].includes(activityType)) return Response.json({ error: "نوع فعالیت معتبر نیست." }, { status: 400 });
     if (isSupportActivity && !allowedSupportActivities.has(activityName)) return Response.json({ error: "فعالیت جانبی را از فهرست رسمی انتخاب کنید." }, { status: 400 });
     const totalCount = number("totalCount");
@@ -417,12 +441,9 @@ export async function POST(request: Request) {
     }
     const selectedContext=buildModuleContext(modulesForProduct(text('productName')),[]);
     if(['تست نشتی','تیغ و روغن','رکورد سوزن','پودر زنی فک فلزی','پودر زنی پوشر و کارتریج','چاپ قطعات','تمیزکاری'].includes(text('moduleName'))&&!selectedContext.some(row=>row.label===text('moduleName')))return Response.json({error:'این ماژول برای محصول انتخاب‌شده تعریف نشده است.'},{status:400});
-    const needleType = text("needleType");
-    const workInstruction = text("workInstruction");
-    const defectRows=payload.defectRows??[];
-    if(!Array.isArray(defectRows)||defectRows.some((row:any)=>!['نشتی کانولا','نشتی اولتراسونیک'].includes(row.reason)||!Number.isSafeInteger(row.count)||row.count<=0||row.count>totalCount)||new Set(defectRows.map((row:any)=>row.reason)).size!==defectRows.length||(defectRows.length&&text('moduleName')!=='تست نشتی'))return Response.json({error:'ایرادهای نشتی باید مستقل، بدون تکرار و تا سقف تعداد کل باشند.'},{status:400});
-    if (text("moduleName") === "ربات سوزن" && !["fire", "final"].includes(needleType)) return Response.json({error:"نوع سوزن را انتخاب کنید: فایر یا محصول نهایی."},{status:400});
-    if (text("moduleName") !== "ربات سوزن" && needleType) return Response.json({error:"نوع سوزن فقط برای ربات سوزن است."},{status:400});
+    let operationDetails;
+    try{operationDetails=validateModuleOperation(payload,{moduleName:isSupportActivity?'':text('moduleName'),activityName,totalCount,healthyCount,repairPendingCount});}
+    catch(error){return Response.json({error:error instanceof Error?error.message:'اطلاعات عملیات معتبر نیست.'},{status:400});}
     const moduleInsert = d1.prepare(`INSERT INTO module_records (
       id, work_date, operator_user_id, operator_name, shift, module_name, product_name, activity_type, activity_name, work_order,
       total_count, healthy_count, repaired_count, repair_pending_count, washing_count, returned_count, scrap_count, start_time, end_time,
@@ -461,7 +482,7 @@ export async function POST(request: Request) {
       recordId: id, moduleName: text("moduleName"), productName: text("productName"), totalCount, healthyCount,
       workDate: text("workDate") || new Date().toISOString().slice(0, 10), userId: user.id, userName: user.displayName, wasteRows,
     });
-    await operation.commit([...(requestKey ? [d1.prepare("INSERT INTO module_request_keys (request_key,payload_hash,user_id,record_id) VALUES (?,?,?,?)").bind(requestKey,payloadHash,user.id,id)] : []), moduleInsert, d1.prepare("INSERT INTO record_operation_details (record_id,record_type,details_json) VALUES (?,'module',?)").bind(id, JSON.stringify({needleType, workInstruction,defectRows})), ...helperRows.map(row => d1.prepare(`INSERT INTO module_record_helpers
+    await operation.commit([...(requestKey ? [d1.prepare("INSERT INTO module_request_keys (request_key,payload_hash,user_id,record_id) VALUES (?,?,?,?)").bind(requestKey,payloadHash,user.id,id)] : []), moduleInsert, d1.prepare("INSERT INTO record_operation_details (record_id,record_type,details_json) VALUES (?,'module',?)").bind(id, JSON.stringify(operationDetails)), ...helperRows.map(row => d1.prepare(`INSERT INTO module_record_helpers
       (id, module_record_id, personnel_id, name_snapshot, start_time, end_time, downtime_minutes, actual_minutes, created_by_user_id)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(crypto.randomUUID(), id, row.personnelId, row.name, row.startTime, row.endTime, row.downtimeMinutes, row.actualMinutes, user.id)), ...inventoryStatements, d1.prepare("DELETE FROM module_inventory_guards")], { id });
 

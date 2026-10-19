@@ -57,7 +57,7 @@ export async function GET(request: Request) {
     const focusId = (new URL(request.url).searchParams.get("focus") || "").slice(0,120);
     const orders = isProductionPlanner(user)
       ? await d1.prepare(`${fields} ORDER BY CASE WHEN id=? THEN 0 ELSE 1 END, work_date DESC, created_at DESC LIMIT 300`).bind(focusId).all()
-      : await d1.prepare(`${fields} WHERE responsible_name = ? AND status = 'released' ORDER BY CASE WHEN id=? THEN 0 ELSE 1 END, work_date DESC, created_at DESC LIMIT 300`).bind(user.displayName,focusId).all();
+      : await d1.prepare(`${fields} WHERE (responsible_name = ? OR (?='usr-azizi' AND responsible_name=(SELECT display_name FROM factory_users WHERE id='usr-yazdan' AND is_active=1))) AND status = 'released' ORDER BY CASE WHEN id=? THEN 0 ELSE 1 END, work_date DESC, created_at DESC LIMIT 300`).bind(user.displayName,user.id,focusId).all();
     const executors = isProductionPlanner(user)
       ? await d1.prepare(`SELECT id, display_name as displayName, role_title as roleTitle, is_active as isActive
           FROM factory_users
