@@ -1,3 +1,4 @@
+import {postDailyReportPenalties} from '../app/lib/daily-report-penalties.mjs';
 import {DAILY_REPORT_RECIPIENT,tehranDay,reportDeadline,factoryWorkday,calendarStart} from '../app/lib/daily-work-report.mjs';
 
 export const dailyReportSchema = [
@@ -58,4 +59,5 @@ export async function runDailyReportDeadlines(db:D1Database,now=new Date()) {
       SELECT 'NM-'||b.report_date,'daily-report-breaches:'||b.report_date,?,'گزارش‌های روزانهٔ ثبت‌نشده در مهلت',b.report_date||' — فهرست دیرکردها را بررسی کنید.','daily-reports',?
       FROM daily_report_breaches b WHERE b.user_id<>? GROUP BY b.report_date`).bind(DAILY_REPORT_RECIPIENT,stamp,DAILY_REPORT_RECIPIENT),
   ]);
+  await postDailyReportPenalties(db,now);
 }

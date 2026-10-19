@@ -34,7 +34,7 @@ export async function GET(request:Request) {
         WHERE u.is_active=1 AND u.id<>? ORDER BY u.display_name`).bind(date,date,date,DAILY_REPORT_RECIPIENT).all<{id:string;isRequired:number;deadlineAt:string;status:string;submittedAt:string}>();
       users=all.results.map(row=>({...row,...effectiveReportDuty(row.id,date,row.isRequired===null?null:row)}));roster=(users as typeof all.results).map(row=>({...row,dutyStatus:reportDutyStatus(row,row)}));
     }
-    return Response.json({userId:user.id,isManager:manager,date,today:tehranDay(),deadlineAt:reportDeadline(date),mine:mine?unpack(mine):null,focused:focused?unpack(focused):null,duty,dutyStatus:reportDutyStatus(duty,mine),reports:rows.results.slice(0,50).map(unpack),nextOffset:rows.results.length>50?offset+50:null,roster,users,penaltyRule:'pending',timezone:'Asia/Tehran'});
+    return Response.json({userId:user.id,isManager:manager,date,today:tehranDay(),deadlineAt:reportDeadline(date),mine:mine?unpack(mine):null,focused:focused?unpack(focused):null,duty,dutyStatus:reportDutyStatus(duty,mine),reports:rows.results.slice(0,50).map(unpack),nextOffset:rows.results.length>50?offset+50:null,roster,users,penaltyRule:'monthly_incremental_200k_100k_toman',timezone:'Asia/Tehran'});
   }catch(error){return failure(error);}
 }
 export async function POST(request:Request) {

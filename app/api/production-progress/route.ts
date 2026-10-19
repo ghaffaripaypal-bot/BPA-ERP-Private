@@ -12,14 +12,14 @@ export async function GET(request:Request) {
       const totals=await d1.prepare(`SELECT p.id AS planId,COALESCE(SUM(w.accepted_count+w.repaired_count),0) AS completed,
         COALESCE(SUM(w.scrap_count),0) AS scrap,
         COALESCE(SUM(CASE WHEN w.work_date=? THEN w.accepted_count+w.repaired_count ELSE 0 END),0) AS todayCompleted
-        FROM production_plans p LEFT JOIN workflow_records w ON w.plan_id=p.id AND w.form_type='production'
+        FROM production_plans p LEFT JOIN workflow_records w ON w.plan_id=p.id AND w.form_type='production' AND w.result<>'cancelled'
         GROUP BY p.id`).bind(todayInTehran()).all();
       return Response.json({planTotals:totals.results,basis:'ثبت تولید روزانهٔ متصل به شناسهٔ برنامه؛ همهٔ سوابق، مستقل از صفحه‌بندی'});
     }
     const orders=await d1.prepare(`SELECT o.id,o.order_code as orderCode,o.plan_code as planCode,o.product_name as productName,
       o.target_count as plannedQty,o.status,o.work_date as workDate,o.responsible_name as responsibleName,
-      COALESCE((SELECT SUM(w.total_count) FROM workflow_records w WHERE w.form_type='production' AND w.work_order_code=o.order_code),0) as producedQty,
-      MAX(o.created_at,COALESCE((SELECT MAX(w.created_at) FROM workflow_records w WHERE w.form_type='production' AND w.work_order_code=o.order_code),''),
+      COALESCE((SELECT SUM(w.total_count) FROM workflow_records w WHERE w.form_type='production' AND w.result<>'cancelled' AND w.work_order_code=o.order_code),0) as producedQty,
+      MAX(o.created_at,COALESCE((SELECT MAX(w.created_at) FROM workflow_records w WHERE w.form_type='production' AND w.result<>'cancelled' AND w.work_order_code=o.order_code),''),
         COALESCE((SELECT MAX(h.created_at) FROM cleanroom_material_request_history h JOIN cleanroom_material_requests r ON r.id=h.request_id WHERE r.production_order_id=o.id),'')) as lastActivity
       FROM production_orders o ORDER BY o.created_at DESC,o.id LIMIT 200`).all();
     const components=await d1.prepare(`SELECT o.id as orderId,b.id as bomLineId,b.item_name as partName,b.item_code as partCode,b.section as moduleName,b.unit,b.quantity as perProductQty,

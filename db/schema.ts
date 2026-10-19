@@ -19,6 +19,13 @@ export const dailyReportReminders = sqliteTable('daily_report_reminders',{
  id:text('id').primaryKey(),userId:text('user_id').notNull(),reportDate:text('report_date').notNull(),kind:text('kind').notNull(),status:text('status').notNull(),attemptedAt:text('attempted_at').notNull(),finishedAt:text('finished_at').notNull().default(''),provider:text('provider').notNull().default(''),reason:text('reason').notNull().default(''),
 },table=>[uniqueIndex('idx_daily_reminders_user_date_kind').on(table.userId,table.reportDate,table.kind)]);
 
+export const dailyReportPenaltyLinks=sqliteTable('daily_report_penalty_links',{
+ userId:text('user_id').primaryKey(),personnelId:text('personnel_id').notNull().unique(),source:text('source').notNull(),createdAt:text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+export const dailyReportPenalties=sqliteTable('daily_report_penalties',{
+ id:text('id').primaryKey(),userId:text('user_id').notNull(),personnelId:text('personnel_id').notNull().default(''),reportDate:text('report_date').notNull(),periodLabel:text('period_label').notNull(),ordinal:integer('ordinal').notNull(),amountRial:integer('amount_rial').notNull(),status:text('status').notNull(),createdAt:text('created_at').notNull(),
+},t=>[uniqueIndex('idx_report_penalties_day').on(t.userId,t.reportDate),uniqueIndex('idx_report_penalties_ordinal').on(t.userId,t.periodLabel,t.ordinal)]);
+
 export const operationRequests = sqliteTable("operation_requests", {
   userId: text("user_id").notNull(),
   scope: text("scope").notNull(),
@@ -153,6 +160,7 @@ export const payrollEntries = sqliteTable("payroll_entries", {
   undertimeMinutes: integer("undertime_minutes").notNull().default(0),
   undertimeAmount: real("undertime_amount").notNull().default(0),
   lunchCost: real("lunch_cost").notNull().default(0),
+  dailyReportFine:real("daily_report_fine").notNull().default(0),
   disciplinaryFine: real("disciplinary_fine").notNull().default(0),
   performanceFine: real("performance_fine").notNull().default(0),
   performanceReward: real("performance_reward").notNull().default(0),

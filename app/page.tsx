@@ -2,9 +2,9 @@
 import {performanceStandards} from './lib/production-standards.mjs';
 import DetailedAccessEditor from "./components/DetailedAccessEditor";
 import {permissionAllows} from "./lib/access-policy.mjs";
-import {supportActivities,disassemblyActivity,activityProducts,isSharedTrocar,sharedTrocarName,requestStockLabel} from './lib/production-activity.mjs';
+import {duplicateProductionOriginal,productionRecordStatus,productionRecordStatusLabels,supportActivities,disassemblyActivity,activityProducts,isSharedTrocar,sharedTrocarName,requestStockLabel} from './lib/production-activity.mjs';
 import {InjectionStatsEditor} from './sections/InjectionStatsEditor';
-import {ProductionRecordEditor,ProductionEditHistory,PersonnelWorkRecords} from './sections/ProductionEdits';
+import {DuplicateProductionCancel,ProductionRecordEditor,ProductionEditHistory,PersonnelWorkRecords} from './sections/ProductionEdits';
 import {canBackgroundRefresh,installBackgroundRefresh} from "./lib/background-refresh.mjs";
 import {committedPurchase,mergeCommittedPurchases,purchaseSnapshotCaughtUp} from "./lib/purchase-committed-state.mjs";
 import {InjectionBatchForm} from './components/InjectionBatchForm';
@@ -117,7 +117,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.30"
+const APP_VERSION = "0.22.31"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
@@ -831,6 +831,7 @@ type PayrollEntry = {
   createdByName: string;
   createdAt: string;
   updatedAt: string;
+  dailyReportFine?:number;
 };
 type AttendanceRecord = {
   id: string;
@@ -1852,6 +1853,7 @@ type WorkflowRecord = {
   createdByName: string;
   createdByUserId?: string;
   createdAt: string;
+  releaseStatus?:string;
 };
 
 type ProductionPersonnel = Pick<
@@ -9510,7 +9512,7 @@ export function FormsView({
           ? `WO-${selectedPlan.planCode}`
           : "—";
   const labels = {
-    production: "اعلام خروج محصول از کلین‌روم",
+    production: "اعلام تولید محصول",
     injection: "تزریق",
     qc: "کنترل کیفیت",
   };
@@ -9535,14 +9537,15 @@ export function FormsView({
   const isManager = currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser);
   const historyFormTypes=currentUser.id==='usr-yazdan'?[...new Set([...allowedFormTypes,'injection' as const])]:allowedFormTypes;
   const visibleRecords = records.filter((record) => historyFormTypes.includes(record.formType));
-  const historyCandidates=visibleRecords.filter(r=>(historyKind==='all'||r.formType===(historyKind==='current'?formType:historyKind)) && (!historyFrom||normalizeJalaliDate(r.workDate)>=historyFrom) && (!historyTo||normalizeJalaliDate(r.workDate)<=historyTo));
+  const [historyStatus,setHistoryStatus]=useState('active');
+  const historyCandidates=visibleRecords.filter(r=>(historyStatus==='all'||(historyStatus==='active'?r.result!=='cancelled':productionRecordStatus(r)===historyStatus))&&(historyKind==='all'||r.formType===(historyKind==='current'?formType:historyKind)) && (!historyFrom||normalizeJalaliDate(r.workDate)>=historyFrom) && (!historyTo||normalizeJalaliDate(r.workDate)<=historyTo));
   const historyProductName=(r:WorkflowRecord)=>r.formType==='injection'?(r.moduleName||r.moldCode||r.productName):r.productName;
   const historyProducts=[...new Set(historyCandidates.map(historyProductName).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'fa'));
   const productHistory=historyProduct?historyCandidates.filter(r=>historyProductName(r)===historyProduct):historyCandidates;
   const normalizedHistoryQuery = normalizeSelectSearch(historyQuery);
   const filteredHistoryRecords = normalizedHistoryQuery ? productHistory.filter(record =>
     [record.workDate, record.workOrderCode, record.productName, record.moduleName,
-      record.machineCode, record.createdByName, record.planCode, record.materialLot]
+      record.machineCode, record.createdByName, record.planCode, record.materialLot,record.notes,record.operationDetails,String(record.totalCount),String(record.acceptedCount),record.id]
       .some(value => normalizeSelectSearch(String(value || "")).includes(normalizedHistoryQuery))) : productHistory;
   const shownHistoryRecords = filteredHistoryRecords.slice(0, historyVisibleCount);
   useEffect(()=>{let gone=false;if(formType==='injection'&&permissionAllows(currentUser,'warehouse:injection'))void fetch('/api/injection-material-requests',{cache:'no-store'}).then(async r=>{if(!r.ok)throw Error('دریافت درخواست‌های تحویل‌شده انجام نشد.');const d=await r.json();if(!gone)setInjectionMaterialRequests(d.requests||[]);}).catch(e=>{if(!gone)setError(e.message);});return()=>{gone=true;};},[formType,currentUser.id]);
@@ -9944,7 +9947,7 @@ export function FormsView({
         <form ref={exitForm} key={`${formType}:${contextRevision}`} className="panel workflow-form" onSubmit={submit}>
           {savedId&&<div role="status" className="module-save-receipt"><strong>فرم ثبت شد · {savedId}</strong>{refreshWarning&&<p>{refreshWarning}</p>}</div>}
           {error&&<div className="form-error" role="alert">{readableError(error)}</div>}
-          {formType==="production"&&<><p className="form-hint">این فرم اعلام خروج محصول است؛ ثبت موفق یعنی ارسال برای بررسی QC، نه تأیید کیفیت. آمار اپراتور و ضایعات در فرم ماژول، و بازرسی در بخش QC ثبت می‌شوند.</p><FormReview issues={exitIssues} formRef={exitForm} busy={saving}/></>}
+          {formType==="production"&&<><p className="form-hint">این فرم اعلام تولید محصول است؛ ثبت موفق یعنی ارسال برای بررسی QC، نه تأیید کیفیت یا خروج فیزیکی انبار. آمار اپراتور و ضایعات در فرم ماژول، و بازرسی در بخش QC ثبت می‌شوند.</p><FormReview issues={exitIssues} formRef={exitForm} busy={saving}/></>}
           <fieldset disabled={saving} className="module-fields">
           <div className="panel-head">
             <div>
@@ -10128,7 +10131,7 @@ export function FormsView({
               <p className="form-hint">
                 {staplerOutput ? "این محصول قبلاً در ماژول بسته‌بندی شده است؛ پس از ثبت خروج فقط یک بچ برای QC نهایی ساخته می‌شود." : "خروجی با Lot این فرم پس از QC وارد بسته‌بندی و سپس انبار محصول نهایی می‌شود."}
               </p>
-              <p className="notice">این فرم فقط اعلام خروج محصول است. اپراتور و ضایعات در آمار ماژول ثبت می‌شوند؛ نمونه‌برداری و نتیجه بازرسی را مسئول QC ثبت می‌کند.</p>
+              <p className="notice">این فرم فقط اعلام تولید محصول است. اپراتور و ضایعات در آمار ماژول ثبت می‌شوند؛ نمونه‌برداری و نتیجه بازرسی را مسئول QC ثبت می‌کند.</p>
             </>
           )}
           {formType === "injection" && (
@@ -10468,7 +10471,7 @@ export function FormsView({
             className={`fields ${formType === "production" ? "three" : "three"} numeric-fields workflow-counts`}
           >
             <label htmlFor="workflow-total-count">
-              {formType === "production" ? "تعداد خروجی محصول" : formType === "qc" ? "تعداد نمونه" : "تعداد کل"}
+              {formType === "production" ? "تعداد تولید محصول" : formType === "qc" ? "تعداد نمونه" : "تعداد کل"}
               <IntegerInput data-review-target="exit-count" id="workflow-total-count" value={total} onValueChange={setTotal} />
             </label>
             {formType !== "production" && (<label className="healthy" htmlFor="workflow-accepted-count">
@@ -10539,7 +10542,7 @@ export function FormsView({
                 saving || !balanced || total <= 0 || !qcReady || !qcDefectsReady
               }
             >
-              {saving ? "در حال ذخیره…" : formType==="production"?"ثبت خروج برای بررسی QC":`ثبت نهایی فرم ${labels[formType]}`}
+              {saving ? "در حال ذخیره…" : formType==="production"?"ثبت تولید برای بررسی QC":`ثبت نهایی فرم ${labels[formType]}`}
             </button>
           </div>
         </form>
@@ -10554,7 +10557,7 @@ export function FormsView({
           </div>
           <span className="badge green">{formatNumber(filteredHistoryRecords.length)} ثبت{historyQuery ? ` از ${formatNumber(visibleRecords.length)}` : ""}</span>
         </div>
-        <div className="fields four history-filters">
+        <div className="fields four history-filters"><label>وضعیت ثبت<select aria-label="وضعیت ثبت" value={historyStatus} onChange={e=>setHistoryStatus(e.target.value)}><option value="active">ثبت‌های فعال</option><option value="all">همه، همراه حذف‌شده‌ها</option>{Object.entries(productionRecordStatusLabels).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label><button className="secondary" type="button" onClick={()=>{setHistoryKind('current');setHistoryProduct('');setHistoryFrom('');setHistoryTo('');setHistoryQuery('');setHistoryStatus('active');}}>پاک‌کردن فیلترها</button>
           <label>نوع سوابق<select aria-label="نوع سوابق" value={historyKind} onChange={e=>{setHistoryKind(e.target.value);setHistoryProduct('');}}><option value="current">فرم انتخاب‌شده</option><option value="all">همه فرم‌های مجاز</option>{historyFormTypes.map(k=><option key={k} value={k}>{labels[k]}</option>)}</select></label>
           <label>محصول / قالب<select aria-label="محصول / قالب" value={historyProduct} onChange={e=>setHistoryProduct(e.target.value)}><option value="">همه محصولات / قالب‌ها</option>{historyProducts.map(name=><option key={name}>{name}</option>)}</select></label>
           <JalaliDatePicker label="سوابق از تاریخ" value={historyFrom} onChange={setHistoryFrom}/>
@@ -10575,7 +10578,7 @@ export function FormsView({
                 <th>خروج اعلام‌شده / قبول QC</th>
                 <th>ضایعات/رد</th>
                 <th>ثبت‌کننده</th>
-                <th>ویرایش / سابقه</th>
+                <th>وضعیت</th><th>ویرایش / حذف / سابقه</th>
               </tr>
             </thead>
             <tbody>
@@ -10607,15 +10610,16 @@ export function FormsView({
                     <td className="red-text">
                       {formatNumber(record.scrapCount + record.rejectedCount)}
                     </td>
-                    <td>{record.createdByName}</td>
+                    <td>{record.createdByName}</td><td><span className="badge blue">{productionRecordStatusLabels[productionRecordStatus(record)]||productionRecordStatus(record)}</span></td>
                     <td>
-                      {record.formType==='injection'?<InjectionStatsEditor record={record} userId={currentUser.id} canEdit={userCan(currentUser,'forms','edit')} onSaved={onChanged} DatePicker={JalaliDatePicker}/>:record.formType==='production'&&userCan(currentUser,'forms','edit')?<ProductionRecordEditor record={record} type="workflow" userId={currentUser.id} onSaved={onChanged} DatePicker={JalaliDatePicker}/>:isManager||record.createdByName===currentUser.displayName?<button type="button" className="row-edit" onClick={()=>void requestCorrection(record)}>ثبت اصلاحیه</button>:"—"}
+                      {record.result==='cancelled'?<ProductionEditHistory record={record}/>:record.formType==='injection'?<InjectionStatsEditor record={record} userId={currentUser.id} canEdit={userCan(currentUser,'forms','edit')} onSaved={onChanged} DatePicker={JalaliDatePicker}/>:record.formType==='production'&&userCan(currentUser,'forms','edit')?<ProductionRecordEditor record={record} type="workflow" userId={currentUser.id} onSaved={onChanged} DatePicker={JalaliDatePicker}/>:isManager||record.createdByName===currentUser.displayName?<button type="button" className="row-edit" onClick={()=>void requestCorrection(record)}>ثبت اصلاحیه</button>:"—"}
+                      {userCan(currentUser,'forms','edit')&&duplicateProductionOriginal(record,visibleRecords)&&<DuplicateProductionCancel record={record} original={duplicateProductionOriginal(record,visibleRecords)} userId={currentUser.id} onSaved={onChanged}/>}
                     </td>
                   </tr>
                 ))
               ) : (
                 <tr>
-                  <td colSpan={10} className="empty-cell">
+                  <td colSpan={11} className="empty-cell">
                     {historyQuery ? "فرمی مطابق جست‌وجو پیدا نشد." : "هنوز فرمی برای این واحد ثبت نشده است."}
                   </td>
                 </tr>
@@ -24415,6 +24419,8 @@ export function PayrollView({
   const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
   const [shifts, setShifts] = useState<WorkShift[]>([]);
   const [entries, setEntries] = useState<PayrollEntry[]>([]);
+  const [dailyReportPenalties,setDailyReportPenalties]=useState<any[]>([]);
+  const [payrollPersonId,setPayrollPersonId]=useState("");
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
   const [attendanceHistory,setAttendanceHistory]=useState<AttendanceRecord[] | null>(null);
   const [attendancePersonId,setAttendancePersonId]=useState('');
@@ -24463,6 +24469,7 @@ export function PayrollView({
   );
   const [selectedShift, setSelectedShift] = useState<WorkShift | null>(null);
   const [selectedEntry, setSelectedEntry] = useState<PayrollEntry | null>(null);
+  useEffect(()=>setPayrollPersonId(selectedEntry?.personnelId||""),[selectedEntry]);
   const [periodLabel, setPeriodLabel] = useState(
     toJalaliString(new Date()).slice(0, 7),
   );
@@ -24520,6 +24527,7 @@ export function PayrollView({
         personnel?: PersonnelRecord[];
         shifts?: WorkShift[];
         payrollEntries?: PayrollEntry[];
+        dailyReportPenalties?:any[];
         attendance?: AttendanceRecord[];
         leaves?: PersonnelLeave[];
         advances?: PayrollAdvance[];
@@ -24533,6 +24541,7 @@ export function PayrollView({
       setPersonnel(sortPersonnel(data.personnel || []));
       setShifts(data.shifts || []);
       setEntries(data.payrollEntries || []);
+      setDailyReportPenalties(data.dailyReportPenalties||[]);
       setAttendance(data.attendance || []);
       setLeaves(data.leaves || []);
       setAdvances(data.advances || []);
@@ -24565,6 +24574,7 @@ export function PayrollView({
         personnel?: PersonnelRecord[];
         shifts?: WorkShift[];
         payrollEntries?: PayrollEntry[];
+        dailyReportPenalties?:any[];
         attendance?: AttendanceRecord[];
         leaves?: PersonnelLeave[];
         advances?: PayrollAdvance[];
@@ -24585,6 +24595,7 @@ export function PayrollView({
       setPersonnel(sortPersonnel(data.personnel || []));
       setShifts(data.shifts || []);
       setEntries(data.payrollEntries || []);
+      setDailyReportPenalties(data.dailyReportPenalties||[]);
       setAttendance(data.attendance || []);
       setLeaves(data.leaves || []);
       setAdvances(data.advances || []);
@@ -24848,6 +24859,7 @@ export function PayrollView({
         کسر_کار_دقیقه: entry.undertimeMinutes,
         هزینه_ناهار: entry.lunchCost,
         جریمه_انضباطی: entry.disciplinaryFine,
+        جریمه_عدم_گزارش_روزانه:entry.dailyReportFine||0,
         جریمه_عملکرد: entry.performanceFine,
         پاداش_عملکرد: entry.performanceReward,
         کسر_مساعده: entry.advanceDeduction,
@@ -26023,6 +26035,7 @@ export function PayrollView({
       )}
       {tab === "payroll" && (
         <>
+          <article className="panel table-panel"><h3>دفتر جرایم گزارش روزانه</h3><p>از ۲۷ مهر ۱۴۰۵؛ مهلت ساعت ۲۰ روز کاری. شمارش ابتدای هر ماه شمسی صفر می‌شود. بار اول ۲۰۰ هزار تومان و هر بار ۱۰۰ هزار تومان بیشتر؛ مبالغ حقوق به ریال محاسبه می‌شوند.</p><div className="table-wrap"><table className="mobile-card-table"><thead><tr><th>ردیف</th><th>کاربر / پرسنل</th><th>روز گزارش</th><th>دوره</th><th>نوبت</th><th>جریمه (تومان)</th><th>وضعیت</th></tr></thead><tbody>{dailyReportPenalties.map((f,i)=><tr key={f.id}><td>{formatNumber(i+1)}</td><td>{f.userName}<small className="table-subline">{f.personnelName||"نیازمند اتصال به پرسنل"}</small></td><td>{displayDigits(toJalaliString(new Date(f.reportDate+'T12:00:00Z')))}</td><td>{f.periodLabel}</td><td>{formatNumber(f.ordinal)}</td><td>{formatNumber(f.amountRial/10)}</td><td>{f.status==='posted'?'ثبت در کسورات دوره':'منتظر اتصال پرسنلی'}</td></tr>)}{!dailyReportPenalties.length&&<tr><td colSpan={7}>هنوز جریمه‌ای ثبت نشده است.</td></tr>}</tbody></table></div></article>
           <form
             key={selectedEntry?.id || "new-payroll"}
             className="panel warehouse-form"
@@ -26057,6 +26070,7 @@ export function PayrollView({
                 <select
                   name="personnelId"
                   defaultValue={selectedEntry?.personnelId || ""}
+                  onChange={e=>setPayrollPersonId(e.target.value)}
                   required
                 >
                   <option value="">انتخاب پرسنل</option>
@@ -26160,8 +26174,9 @@ export function PayrollView({
                   defaultValue={selectedEntry?.lunchCost || 0}
                 />
               </label>
+              <label>جریمهٔ خودکار گزارش روزانه (ریال)<input readOnly value={formatNumber(dailyReportPenalties.filter(f=>f.personnelId===(selectedEntry?.personnelId||payrollPersonId)&&f.periodLabel===(selectedEntry?.periodLabel||periodLabel)).reduce((n,f)=>n+f.amountRial,0))}/><small>از دفتر جرایم همین ماه؛ علاوه بر جریمهٔ دستی در حقوق نهایی کسر می‌شود.</small></label>
               <label>
-                جریمه انضباطی
+                جریمه انضباطی دستی
                 <input
                   name="disciplinaryFine"
                   type="number"
@@ -26326,7 +26341,7 @@ export function PayrollView({
                           </small>
                         </td>
                         <td>{formatNumber(entry.grossPay)}</td>
-                        <td>{formatNumber(entry.totalDeductions)}</td>
+                        <td>{formatNumber(entry.totalDeductions)}<small className="table-subline">جریمه گزارش روزانه: {formatNumber(entry.dailyReportFine||0)} ریال</small></td>
                         <td className="green-text">
                           {formatNumber(entry.netPay)}
                         </td>

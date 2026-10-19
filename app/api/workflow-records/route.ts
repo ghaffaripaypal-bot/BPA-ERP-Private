@@ -1,5 +1,5 @@
 import {editInjectionStats} from '../../lib/injection-stats-revisions.mjs';
-import {ensureProductionRevisions,revisionFields,editProductionOutput,ProductionRevisionError} from '../../lib/production-revisions.mjs';
+import {ensureProductionRevisions,revisionFields,editProductionOutput,cancelDuplicateProduction,ProductionRevisionError} from '../../lib/production-revisions.mjs';
 import {actualDateError} from '../../lib/factory-integrity.mjs';
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
 import { isStaplerPilotProduct, staplerOutputSources, allocateStaplerOutput } from "../../lib/stapler-output.mjs";
@@ -148,7 +148,7 @@ const createProductionChildTablesSql = [
   "CREATE INDEX IF NOT EXISTS idx_production_parameter_inspection_order ON production_inspection_parameter_results(inspection_id, sort_order, created_at)",
 ];
 
-const selectFields = `SELECT ${revisionFields('workflow_records','workflow')}, id, form_type as formType, plan_id as planId,
+const selectFields = `SELECT (SELECT status FROM quality_releases q WHERE q.source_record_id=workflow_records.id AND q.source_type IN ('production','packaging_stapler') LIMIT 1) as releaseStatus, ${revisionFields('workflow_records','workflow')}, id, form_type as formType, plan_id as planId,
   plan_code as planCode, work_order_code as workOrderCode, cleanroom_request_id as cleanroomRequestId,
   injection_material_request_id as injectionMaterialRequestId, product_name as productName,
   bom_revision_id as bomRevisionId, bom_revision_no as bomRevisionNo,
@@ -385,12 +385,17 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = (await request.json()) as Record<string, unknown>;
     if (String(payload.formType ?? "") === "qc") return Response.json({ error: "ثبت QC فقط از بخش فرم‌ها و بازرسی QC انجام می‌شود." }, { status: 400 });
-    await requireRolePermission(user, "forms", payload.action === "update" || payload.action === "delete" ? "edit" : "record");
+    await requireRolePermission(user, "forms", payload.action === "update" || payload.action === "delete" || payload.action === "cancel-duplicate" ? "edit" : "record");
     const text = (key: string) => String(payload[key] ?? "").trim();
     const number = (key: string) => Math.max(0, Number(payload[key]) || 0);
     const integer = (key: string) => Math.trunc(number(key));
     const d1 = await ensureSchema();
     await ensureProductionRevisions(d1);
+    if(payload.action==='cancel-duplicate'){
+      if(!roleAllowsWorkflow(user,'production'))return Response.json({error:'مجوز اصلاح ثبت تولید ندارید.'},{status:403});
+      const operation=await beginOperation(d1,request,user.id,'workflow:cancel-duplicate',payload);
+      return await operation.run(async()=>{const id=await cancelDuplicateProduction(d1,user,payload,(statements:any,result:any)=>operation.commit(statements,result));return Response.json({id});},async result=>Response.json({...result,replayed:true}));
+    }
     if(payload.action==='update'){
       const source=await d1.prepare('SELECT form_type AS formType FROM workflow_records WHERE id=?').bind(text('id')).first<{formType:string}>();
       const injection=source?.formType==='injection';

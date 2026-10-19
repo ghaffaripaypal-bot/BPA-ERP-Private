@@ -1,0 +1,3 @@
+CREATE TABLE IF NOT EXISTS daily_report_penalty_links(user_id TEXT PRIMARY KEY,personnel_id TEXT NOT NULL UNIQUE,source TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS daily_report_penalties(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,personnel_id TEXT NOT NULL DEFAULT '',report_date TEXT NOT NULL,period_label TEXT NOT NULL,ordinal INTEGER NOT NULL,amount_rial INTEGER NOT NULL,status TEXT NOT NULL,created_at TEXT NOT NULL,UNIQUE(user_id,report_date),UNIQUE(user_id,period_label,ordinal));
+ALTER TABLE payroll_entries ADD COLUMN daily_report_fine REAL NOT NULL DEFAULT 0;

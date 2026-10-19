@@ -104,7 +104,7 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
  await commit(statements,{id:before.id});return before.id;
 }
 export async function editProductionOutput(d1,user,input,commit) {
- const before=await d1.prepare("SELECT * FROM workflow_records WHERE id=? AND form_type='production'").bind(String(input.id||'')).first();if(!before)fail('سند خروج محصول پیدا نشد.',404);
+ const before=await d1.prepare("SELECT * FROM workflow_records WHERE id=? AND form_type='production'").bind(String(input.id||'')).first();if(!before)fail('سند تولید پیدا نشد.',404);if(before.result==='cancelled')fail('سند ابطال‌شده قابل ویرایش نیست.',409);
  const details=await d1.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(before.id).first();
  const release=await d1.prepare('SELECT * FROM quality_releases WHERE source_record_id=? AND source_type IN (\'production\',\'packaging_stapler\')').bind(before.id).first();if(!release)fail('بچ خروج مرتبط پیدا نشد؛ سند قدیمی باید تطبیق داده شود.',409);
  const after={...before,total_count:integer(input,'totalCount'),accepted_count:0,repaired_count:input.repairedCount===undefined?before.repaired_count:integer(input,'repairedCount'),notes:String(input.notes??before.notes).trim(),work_date:String(input.workDate??before.work_date).trim()};
@@ -147,4 +147,46 @@ export async function editProductionOutput(d1,user,input,commit) {
 
  statements.push(d1.prepare('UPDATE workflow_records SET total_count=?,accepted_count=?,repaired_count=?,work_date=?,notes=?,result=? WHERE id=?').bind(after.total_count,after.accepted_count,after.repaired_count,after.work_date,after.notes,structural?'pending_qc':before.result,before.id),d1.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'production',?) ON CONFLICT(record_id) DO UPDATE SET details_json=excluded.details_json").bind(before.id,JSON.stringify(nextDetails)));
  await commit(statements,{id:before.id});return before.id;
+}
+
+// A duplicate is cancelled, never erased. Only a pristine QC-pending chain is eligible.
+export async function cancelDuplicateProduction(d1,user,input,commit){
+ const id=String(input.id||''),keepId=String(input.duplicateOfId||'');
+ const before=await d1.prepare("SELECT * FROM workflow_records WHERE id=? AND form_type='production'").bind(id).first();
+ const keep=await d1.prepare("SELECT * FROM workflow_records WHERE id=? AND form_type='production'").bind(keepId).first();
+ if(!before||!keep||id===keepId)fail('سند تکراری و سند اصلی را جدا انتخاب کنید.');
+ if(before.result==='cancelled'||keep.result==='cancelled')fail('یکی از سندها قبلاً ابطال شده است.',409);
+ const details=await d1.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(id).first();
+ const keptDetails=await d1.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(keepId).first();
+ const a=JSON.parse(details?.details_json||'{}'),b=JSON.parse(keptDetails?.details_json||'{}');
+ if(['product_name','work_order_code','work_date','total_count','accepted_count','repaired_count','bom_revision_id'].some(k=>before[k]!==keep[k])||a.lotNumber!==b.lotNumber||a.counter!==b.counter)fail('محصول، دستور، تاریخ، تعداد، BOM، لات و شمارندهٔ دو سند باید یکسان باشند.');
+ const releases=(await d1.prepare('SELECT * FROM quality_releases WHERE source_record_id=?').bind(id).all()).results;
+ if(!releases.length||releases.some(r=>r.status!=='pending_qc'))fail('این سند از مرحلهٔ انتظار QC عبور کرده است؛ ابتدا سند پایین‌دست باید با مجوز اصلاح شود.',409);
+ if(await d1.prepare('SELECT 1 FROM packaging_batches WHERE source_workflow_record_id=? LIMIT 1').bind(id).first())fail('سند بسته‌بندی مرتبط دارد؛ ابطال مستقیم مجاز نیست.',409);
+ const order=await d1.prepare('SELECT * FROM production_orders WHERE order_code=? LIMIT 1').bind(before.work_order_code).first();
+ if(order?.status==='closed'&&(order.completed_date||order.closed_at))fail('دستور به‌صورت رسمی بسته شده؛ پیش از ابطال با مجوز بازگشایی شود.',409);
+ const after={...before,result:'cancelled',total_count:0,accepted_count:0,repaired_count:0,scrap_count:0,rejected_count:0};
+ const nextDetails={...a,cancellation:{duplicateOfId:keepId,originalQuantity:before.total_count,reason:String(input.reason||''),by:user.displayName,at:new Date().toISOString()}};
+ const statements=revisionStatements(d1,user,'workflow',{...before,operationDetails:details?.details_json||'{}',releases},{...after,operationDetails:JSON.stringify(nextDetails)},input);
+ statements.push(guard(d1,"COALESCE((SELECT details_json FROM record_operation_details WHERE record_id=?),'{}')=?",[keepId,keptDetails?.details_json||'{}']));
+ statements.push(guard(d1,'EXISTS(SELECT 1 FROM workflow_records WHERE id=? AND result<>? AND total_count=? AND work_date=? AND work_order_code=?)',[keepId,'cancelled',keep.total_count,keep.work_date,keep.work_order_code]),guard(d1,"EXISTS(SELECT 1 FROM workflow_records WHERE id=? AND result<>? AND total_count=?)",[id,'cancelled',before.total_count]),guard(d1,'NOT EXISTS(SELECT 1 FROM packaging_batches WHERE source_workflow_record_id=?)',[id]));
+ for(const release of releases){
+ if(await d1.prepare('SELECT 1 FROM qc_inspections WHERE source_release_id=? LIMIT 1').bind(release.id).first())fail('سند دارای بازرسی QC است؛ پیش از ابطال، بازرسی مرتبط باید تعیین تکلیف شود.',409);
+ statements.push(guard(d1,"EXISTS(SELECT 1 FROM quality_releases WHERE id=? AND status='pending_qc' AND quantity=?)",[release.id,release.quantity]),guard(d1,'NOT EXISTS(SELECT 1 FROM qc_inspections WHERE source_release_id=?)',[release.id]));
+ statements.push(d1.prepare("UPDATE quality_releases SET quantity=0,status='cancelled' WHERE id=?").bind(release.id));
+ }
+ const movements=(await d1.prepare('SELECT i.*,SUM(m.quantity) AS net FROM inventory_movements m JOIN inventory_items i ON i.id=m.item_id WHERE m.reference_no=? GROUP BY i.id').bind(id).all()).results;
+ if(movements.some(m=>Number(m.net)>0))fail('سند خروجی انبار دارد؛ ابتدا گردش وابسته باید اصلاح شود.',409);
+ for(const item of movements)if(Number(item.net)<0)statements.push(...stockAdjustment(d1,user,item,-Number(item.net),before.work_date,id,'برگشت مصرف سند تولید تکراری','production_consume'));
+ const consumed=(await d1.prepare('SELECT request_line_id,item_name,unit,production_order_id,cleanroom_request_id,SUM(quantity) AS qty FROM assembly_consumptions WHERE workflow_record_id=? GROUP BY request_line_id').bind(id).all()).results;
+ for(const line of consumed)if(Number(line.qty)>0){
+ const item=await d1.prepare('SELECT * FROM inventory_items WHERE id=?').bind('CRASM-'+line.request_line_id).first();
+ if(!item)fail('موجودی رسمی مصرف پیدا نشد؛ تطبیق سند انبار لازم است.',409);
+ if(!movements.some(m=>m.id===item.id&&Number(m.net)<0))statements.push(...stockAdjustment(d1,user,item,Number(line.qty),before.work_date,id,'برگشت مصرف سند تولید تکراری','production_consume'));
+ statements.push(d1.prepare('INSERT INTO assembly_consumptions(id,workflow_record_id,production_order_id,cleanroom_request_id,request_line_id,item_name,unit,quantity,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),id,line.production_order_id,line.cleanroom_request_id,line.request_line_id,line.item_name,line.unit,-Number(line.qty),user.id,user.displayName));
+ }
+ statements.push(d1.prepare('DELETE FROM workflow_module_outputs WHERE workflow_record_id=?').bind(id));
+ statements.push(d1.prepare("UPDATE workflow_records SET result='cancelled',total_count=0,accepted_count=0,repaired_count=0,scrap_count=0,rejected_count=0 WHERE id=?").bind(id),d1.prepare("UPDATE record_operation_details SET details_json=? WHERE record_id=?").bind(JSON.stringify(nextDetails),id));
+ if(order?.status==='closed')statements.push(d1.prepare("UPDATE production_orders SET status='released' WHERE id=? AND completed_date='' AND closed_at='' AND target_count>(SELECT COALESCE(SUM(total_count),0) FROM workflow_records WHERE work_order_code=? AND form_type='production')").bind(order.id,before.work_order_code));
+ await commit(statements,{id,duplicateOfId:keepId});return id;
 }

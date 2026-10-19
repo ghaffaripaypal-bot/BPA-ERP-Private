@@ -1234,3 +1234,13 @@ test('Azizi sees and registers Yazdan open orders without gaining other executor
   Object.assign(user,{id:'OTHER',displayName:'مجری دیگر',roleTitle:'سرپرست تولید'});assert.deepEqual((await(await orders.GET(new Request('http://test.invalid'))).json()).orders.map(o=>o.id),['OTHER']);
  }finally{Object.assign(user,previous);database.close();}
 });
+
+test('payroll save import and repeat save retain authoritative report penalties without trusting client totals or duplicating deductions',async()=>{
+ await setup();const api=await route('payroll');await api.GET(new Request('http://test.invalid/api/payroll'));
+ database.exec("INSERT OR IGNORE INTO factory_users(id,username,display_name,role_title) VALUES('usr-azizi','test-azizi','خانم عزیزی','کمک‌سرپرست تولید');INSERT OR IGNORE INTO personnel(id,personnel_no,full_name) VALUES('PER-HR-005','TEST-HR5','مژگان عزیزی')");
+ const {ensureReportPenaltySchema,postDailyReportPenalties}=await import('../app/lib/daily-report-penalties.mjs');await ensureReportPenaltySchema(d1());
+ database.exec("INSERT INTO daily_report_breaches(id,user_id,report_date,deadline_at,detected_at) VALUES('B','usr-azizi','2026-10-19','2026-10-19T16:30:00Z','test')");await postDailyReportPenalties(d1(),new Date('2026-10-19T18:00:00Z'));
+ const data={action:'save-payroll',personnelId:'PER-HR-005',periodLabel:'1405/07',workDays:30,baseSalary:20000000,disciplinaryFine:100000,dailyReportFine:0,totalDeductions:0,netPay:99999999};
+ for(let i=0;i<2;i++){const r=await post(api,data),d=await r.json();assert.equal(r.status,200,d.error);const row=database.prepare("SELECT * FROM payroll_entries WHERE personnel_id='PER-HR-005'").get();assert.equal(row.daily_report_fine,2000000);assert.equal(row.total_deductions,2100000);assert.equal(row.net_pay,row.gross_pay-2100000);}
+ const r=await post(api,{action:'import-payroll',periodLabel:'1405/07',sourceFile:'local',rows:[{personnelNo:'TEST-HR5',personnelName:'مژگان عزیزی',workDays:30,baseSalary:20000000,disciplinaryFine:100000}]});assert.equal(r.status,200,(await r.json()).error);assert.equal(database.prepare("SELECT daily_report_fine FROM payroll_entries WHERE personnel_id='PER-HR-005'").get().daily_report_fine,2000000);
+});

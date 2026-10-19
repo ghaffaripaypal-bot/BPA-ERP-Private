@@ -52,3 +52,12 @@ export function validateModuleOperation(input,counts) {
  }
  return result;
 }
+
+export function duplicateProductionOriginal(record,records){
+ if(record.formType!=='production'||record.result==='cancelled')return null;
+ const details=r=>{try{return JSON.parse(r.operationDetails||'{}');}catch{return {};}};
+ const a=details(record);
+ return records.find(other=>other.id!==record.id&&other.formType==='production'&&other.result!=='cancelled'&&['productName','workOrderCode','workDate','totalCount','bomRevisionId'].every(k=>other[k]===record[k])&&['lotNumber','counter'].every(k=>details(other)[k]===a[k]))||null;
+}
+export function productionRecordStatus(record){return record.result==='cancelled'?'cancelled':record.releaseStatus||record.result||'pending_qc';}
+export const productionRecordStatusLabels={pending_qc:'منتظر بررسی QC',qc_approved:'تأیید QC؛ منتظر دریافت انبار',qc_rejected:'ردشده توسط QC',received:'دریافت‌شده در انبار',cancelled:'حذف‌شده با حفظ سابقه'};

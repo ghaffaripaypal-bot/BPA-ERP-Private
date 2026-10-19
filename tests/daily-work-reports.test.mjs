@@ -1,3 +1,4 @@
+import * as penalties from '../app/lib/daily-report-penalties.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -14,7 +15,7 @@ function fixture(){
  const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)||null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){return {meta:{changes:db.prepare(sql).run(...args).changes}};},execute(){return {meta:{changes:db.prepare(sql).run(...args).changes}};}};},async batch(stmts){if(hook&&stmts.some(s=>s.sql.startsWith('INSERT INTO daily_work_reports'))){const run=hook;hook=null;run();}db.exec('BEGIN');try{const out=stmts.map(s=>s.execute());db.exec('COMMIT');return out;}catch(e){db.exec('ROLLBACK');throw e;}}};
  const files=new Map();const bucket={async head(key){return files.get(key)||null;},async get(key){const f=files.get(key);return f?{...f,body:'FILE',writeHttpMetadata(h){h.set('Content-Type','application/pdf');}}:null;},async put(key,_body,options){files.set(key,{size:100,...options});}};
  const auth={requireSessionUser:async()=>{if(!user)throw Error('AUTH_REQUIRED');return user;},requireRolePermission:async()=>{if(deny)throw Error('ROLE_PERMISSION_DENIED');},hasRolePermission:async()=>!deny,canCreatePurchaseRequest:()=>true};
- const daily=module('db/daily-work-reports.ts',{'../app/lib/daily-work-report.mjs':helpers});
+ const daily=module('db/daily-work-reports.ts',{'../app/lib/daily-work-report.mjs':helpers,'../app/lib/daily-report-penalties.mjs':penalties});
  const mocks={'cloudflare:workers':{env:{BPA_FILES:bucket}},'../../../db':{getD1:()=>adapter},'../../../db/auth':auth,'../../../db/daily-work-reports':daily,'../../lib/daily-work-report.mjs':helpers,'../../lib/operation-payload.mjs':hashes};
  let smsCalls=[],smsResult={sent:true,provider:'test'};const reminders=module('db/daily-report-reminders.ts',{'./sms':{sendWorkflowSms:async(...args)=>{smsCalls.push(args);return smsResult;}},'./daily-work-reports':daily,'../app/lib/daily-work-report.mjs':helpers});
  const api=module('app/api/daily-reports/route.ts',mocks);
@@ -102,7 +103,7 @@ test('on-time reports remain exempt from a deadline breach',async()=>{
  assert.equal(f.db.prepare('SELECT count(*) n FROM daily_report_breaches').get().n,0);
 });
 test('migration and runtime schema describe the same report tables',()=>{
- const schema=module('db/daily-work-reports.ts',{'../app/lib/daily-work-report.mjs':helpers});
+ const schema=module('db/daily-work-reports.ts',{'../app/lib/daily-work-report.mjs':helpers,'../app/lib/daily-report-penalties.mjs':penalties});
  const migration=readFileSync(new URL('drizzle/0063_daily_work_reports.sql',root),'utf8').trimStart().replace(/^--[^\r\n]*[\r\n]+/,'').replace(/\s+/g,' ').trim();
  assert.equal(schema.dailyReportSchema.join(';\n').concat(';').replace(/\s+/g,' ').trim(),migration);
 });
