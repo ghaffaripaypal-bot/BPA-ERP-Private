@@ -26,6 +26,14 @@ export async function GET(request:Request) {
     const user=await requireSessionUser(request);await requireRolePermission(user,'daily-reports','view');
     const db=getD1();await ensureDailyReportSchema(db);
     const query=new URL(request.url).searchParams,date=query.get('date')||tehranDay();
+    if(query.get('unread')==='1'){
+      const unread=await db.prepare(`SELECT m.report_id AS reportId,COUNT(*) AS count FROM daily_report_messages m
+        JOIN daily_work_reports r ON r.id=m.report_id JOIN daily_report_approvals a ON a.report_id=r.id JOIN daily_report_reviews v ON v.report_id=r.id
+        WHERE r.status='submitted' AND (r.user_id=? OR r.recipient_user_id=?) AND m.sender_user_id<>?
+        AND NOT EXISTS(SELECT 1 FROM daily_report_message_reads x WHERE x.user_id=? AND x.message_id=m.id) GROUP BY m.report_id`)
+        .bind(user.id,user.id===DAILY_REPORT_RECIPIENT?user.id:'',user.id,user.id).all();
+      return Response.json({userId:user.id,unread:unread.results},{headers:{'Cache-Control':'private, no-store'}});
+    }
     if(query.has('discussion')){
       const id=query.get('discussion')||'',report=await discussionReport(db,id,user.id);
       if(!report)return Response.json({error:'گزارش پیدا نشد.'},{status:404});
@@ -69,15 +77,38 @@ export async function GET(request:Request) {
         WHERE u.is_active=1 AND u.id<>? ORDER BY u.display_name`).bind(date,date,date,DAILY_REPORT_RECIPIENT).all<{id:string;isRequired:number;deadlineAt:string;status:string;submittedAt:string}>();
       users=all.results.map(row=>({...row,...effectiveReportDuty(row.id,date,row.isRequired===null?null:row)}));roster=(users as typeof all.results).map(row=>({...row,dutyStatus:reportDutyStatus(row,row)}));
     }
-    return Response.json({userId:user.id,isManager:manager,date,today:tehranDay(),deadlineAt:reportDeadline(date),mine:mine?unpack(mine):null,focused:focused?unpack(focused):null,duty,dutyStatus:reportDutyStatus(duty,mine),reports:rows.results.slice(0,50).map(unpack),nextOffset:rows.results.length>50?offset+50:null,roster,users,authors,performance,penaltyRule:'monthly_incremental_200k_100k_toman',timezone:'Asia/Tehran'});
+    const visibleReports=[...rows.results.slice(0,50),...(mine?[mine]:[]),...(focused?[focused]:[])],reportIds=[...new Set(visibleReports.map(r=>r.id))];
+    const unread=reportIds.length?(await db.prepare(`SELECT m.report_id AS reportId,COUNT(*) AS count FROM daily_report_messages m
+      JOIN daily_report_approvals a ON a.report_id=m.report_id JOIN daily_report_reviews v ON v.report_id=m.report_id
+      WHERE m.report_id IN (${reportIds.map(()=>'?').join(',')}) AND m.sender_user_id<>?
+      AND NOT EXISTS(SELECT 1 FROM daily_report_message_reads x WHERE x.user_id=? AND x.message_id=m.id) GROUP BY m.report_id`).bind(...reportIds,user.id,user.id).all<{reportId:string;count:number}>()).results:[];
+    const unpackUnread=(row:Report)=>({...unpack(row),discussionUnreadCount:unread.find(r=>r.reportId===row.id)?.count||0});
+    return Response.json({userId:user.id,isManager:manager,date,today:tehranDay(),deadlineAt:reportDeadline(date),mine:mine?unpackUnread(mine):null,focused:focused?unpackUnread(focused):null,duty,dutyStatus:reportDutyStatus(duty,mine),reports:rows.results.slice(0,50).map(unpackUnread),nextOffset:rows.results.length>50?offset+50:null,roster,users,authors,performance,penaltyRule:'monthly_incremental_200k_100k_toman',timezone:'Asia/Tehran'});
   }catch(error){return failure(error);}
 }
 export async function POST(request:Request) {
   try {
-    const user=await requireSessionUser(request);await requireRolePermission(user,'daily-reports','record');
+    const user=await requireSessionUser(request);
     const length=Number(request.headers.get('content-length')||0);if(length>100000)return Response.json({error:'حجم درخواست بیش از حد است.'},{status:413});
     const payload=await request.json() as Record<string,unknown>,action=String(payload.action||''),date=String(payload.reportDate||''),now=new Date(),stamp=now.toISOString();
+    await requireRolePermission(user,'daily-reports',action==='read-discussion'?'view':'record');
     const db=getD1();await ensureDailyReportSchema(db);
+    if(action==='read-discussion'){
+      const id=String(payload.id||''),report=await discussionReport(db,id,user.id);
+      if(!report)return Response.json({error:'گزارش پیدا نشد.'},{status:404});
+      if(!report.approved)return Response.json({error:'گفتگو هنوز تأیید نشده است.'},{status:409});
+      const ids=payload.messageIds;
+      if(!Array.isArray(ids)||ids.length>50||ids.some(v=>typeof v!=='string'||!v||v.length>400))return Response.json({error:'پیام‌های خوانده‌شده معتبر نیستند.'},{status:400});
+      if(ids.length)await db.batch([
+        db.prepare(`INSERT OR IGNORE INTO daily_report_message_reads(user_id,message_id,read_at)
+          SELECT ?,m.id,? FROM daily_report_messages m WHERE m.report_id=? AND m.id IN (${ids.map(()=>'?').join(',')}) AND m.sender_user_id<>?`).bind(user.id,stamp,id,...ids,user.id),
+        db.prepare(`UPDATE user_notifications SET is_read=1,read_at=? WHERE user_id=? AND is_read=0 AND dedupe_key IN
+          (SELECT CASE WHEN m.id LIKE 'DRM-REVIEW-%' THEN 'daily-report-review:'||m.report_id||':'||substr(m.id,12) ELSE 'daily-report-message:'||m.report_id||':'||m.id END FROM daily_report_messages m JOIN daily_report_message_reads x ON x.message_id=m.id AND x.user_id=? WHERE m.report_id=? AND m.id IN (${ids.map(()=>'?').join(',')}))`).bind(stamp,user.id,user.id,id,...ids)
+      ]);
+      const unread=await db.prepare(`SELECT COUNT(*) AS count FROM daily_report_messages m WHERE report_id=? AND sender_user_id<>?
+        AND NOT EXISTS(SELECT 1 FROM daily_report_message_reads x WHERE x.user_id=? AND x.message_id=m.id)`).bind(id,user.id,user.id).first<{count:number}>();
+      return Response.json({ok:true,discussionUnreadCount:unread?.count||0});
+    }
     if(action==='reply'){
       const id=String(payload.id||''),report=await discussionReport(db,id,user.id);
       if(!report)return Response.json({error:'گزارش پیدا نشد.'},{status:404});
@@ -89,7 +120,7 @@ export async function POST(request:Request) {
       if(previous)return previous.request_hash===hash?Response.json({ok:true,replayed:true}):Response.json({error:'شناسهٔ تکراری با متن متفاوت است.'},{status:409});
       await db.batch([
         db.prepare(`INSERT OR IGNORE INTO daily_report_messages(id,report_id,sender_user_id,sender_name,body,request_hash,created_at) SELECT ?,r.id,?,?,?,?,? FROM daily_work_reports r JOIN daily_report_approvals a ON a.report_id=r.id JOIN daily_report_reviews v ON v.report_id=r.id WHERE r.id=? AND r.status='submitted' AND (r.user_id=? OR r.recipient_user_id=?)`).bind(messageId,user.id,user.displayName,body,hash,stamp,id,user.id,user.id===DAILY_REPORT_RECIPIENT?user.id:''),
-        db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view,created_at) SELECT ?,?,?,'پاسخ به گزارش روزانه',?,'daily-reports',? FROM daily_report_messages WHERE id=? AND request_hash=?`).bind('N-'+messageId,'daily-report-message:'+id+':'+messageId,user.id===report.recipientUserId?report.userId:report.recipientUserId,report.reportDate+' — پاسخ جدید به گزارش شما',stamp,messageId,hash),
+        db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view,created_at) SELECT ?,?,?,'پاسخ به گزارش روزانه',?,'daily-reports',? FROM daily_report_messages WHERE id=? AND request_hash=?`).bind('N-'+messageId,'daily-report-message:'+id+':'+messageId,user.id===report.recipientUserId?report.userId:report.recipientUserId,report.reportDate+' — '+(user.id===report.recipientUserId?'مدیر':user.displayName)+'؛ پاسخ جدید به گزارش شما',stamp,messageId,hash),
         db.prepare(`INSERT OR IGNORE INTO audit_events(id,area,action,entity_type,entity_id,summary,created_by_user_id,created_by_name,created_at) SELECT ?,'daily-reports','reply','daily-work-report',report_id,'پاسخ در گفتگو گزارش روزانه',?,?,? FROM daily_report_messages WHERE id=? AND request_hash=?`).bind('AUD-'+messageId,user.id,user.displayName,stamp,messageId,hash)
       ]);
       const saved=await db.prepare('SELECT request_hash FROM daily_report_messages WHERE id=?').bind(messageId).first<{request_hash:string}>();

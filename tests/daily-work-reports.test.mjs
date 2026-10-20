@@ -350,3 +350,38 @@ test('band metadata rolls back with approval and cannot be attached by a losing 
 test('band migration agrees with runtime and leaves historical exact reviews untouched',()=>{
  const f=fixture();const migration=readFileSync(new URL('drizzle/0080_daily_report_review_bands.sql',root),'utf8').trim().replace(/;$/,'').replace(/\s+/g,' ');assert.equal(f.daily.dailyReportReviewBandSchema.trim().replace(/\s+/g,' '),migration);f.db.exec(f.daily.dailyReportReviewSchema);f.db.exec("INSERT INTO daily_report_reviews VALUES('legacy',37,1,'manager','مدیر','2026-10-19','original')");f.db.exec(migration);assert.equal(f.db.prepare("SELECT score FROM daily_report_reviews WHERE report_id='legacy'").get().score,37);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM daily_report_review_bands').get().n,0);f.db.close();
 });
+
+
+test('discussion unread receipts belong to one user and report and acknowledge only displayed message IDs',async()=>{
+ const f=fixture(),a=(await(await f.post({})).json()).report;
+ f.setUser({id:'usr-b',displayName:'کاربر ب',roleTitle:'انبار'});const b=(await(await f.post({requestId:'second-report-0001'})).json()).report;
+ f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'مدیر'});
+ for(const [i,r] of [a,b].entries())assert.equal((await f.post({action:'review',id:r.id,score:60,approve:true,reply:'نظر مدیر',expectedReviewRevision:0,requestId:'read-approval-000'+i})).status,200);
+ const add=f.db.prepare("INSERT INTO daily_report_messages VALUES(?,?,?,'همکار','پاسخ','hash','2026-10-19T12:00:00.000Z')");
+ add.run('message-a1',a.id,'usr-a');add.run('message-b1',b.id,'usr-b');
+ const inbox=async()=> (await(await f.get('?mode=inbox&period=all')).json()).reports;
+ let summary=await(await f.get('?unread=1')).json();assert.equal(summary.unread.find(r=>r.reportId===a.id).count,1);
+ let rows=await inbox();assert.equal(rows.find(r=>r.id===a.id).discussionUnreadCount,1);assert.equal(rows.find(r=>r.id===b.id).discussionUnreadCount,1);
+ const page=await(await f.get('?discussion='+a.id)).json();assert.equal((await inbox()).find(r=>r.id===a.id).discussionUnreadCount,1,'fetching alone is not reading');
+ add.run('message-a2',a.id,'usr-a');
+ const read={action:'read-discussion',id:a.id,messageIds:page.messages.map(m=>m.id)};
+ assert.equal((await f.post(read)).status,200);assert.equal((await f.post(read)).status,200);
+ rows=await inbox();assert.equal(rows.find(r=>r.id===a.id).discussionUnreadCount,1,'new message at same timestamp remains unread');assert.equal(rows.find(r=>r.id===b.id).discussionUnreadCount,1);
+ assert.equal((await f.post({action:'read-discussion',id:a.id,messageIds:['message-b1']})).status,200);
+ assert.equal((await inbox()).find(r=>r.id===b.id).discussionUnreadCount,1,'foreign IDs cannot mark another report');
+ f.setUser({id:'usr-b',displayName:'دیگری'});assert.equal((await f.post(read)).status,404);
+ f.setUser({id:'usr-a',displayName:'الف'});assert.equal((await(await f.get()).json()).reports[0].discussionUnreadCount,1,'own replies excluded, manager reply unread');
+ const ownPage=await(await f.get('?discussion='+a.id)).json();assert.equal((await f.post({...read,messageIds:ownPage.messages.map(m=>m.id)})).status,200);
+ assert.equal((await(await f.get()).json()).reports[0].discussionUnreadCount,0);
+ assert.equal(f.db.prepare("SELECT is_read FROM user_notifications WHERE dedupe_key LIKE 'daily-report-review:'||?||':%'").get(a.id).is_read,1,'seeing initial manager reply reads its combined notification');
+ f.setUser({id:helpers.DAILY_REPORT_RECIPIENT,displayName:'مدیر'});assert.equal((await inbox()).find(r=>r.id===a.id).discussionUnreadCount,1,'author reading does not read for manager');
+ f.db.close();
+});
+
+test('unapproved discussion cannot be marked read and receipt migration matches runtime',async()=>{
+ const f=fixture(),r=(await(await f.post({})).json()).report;
+ assert.equal((await f.post({action:'read-discussion',id:r.id,messageIds:['missing']})).status,409);
+ const normalize=s=>s.trim().replace(/;$/,'').replace(/\s+/g,' ');
+ assert.equal(normalize(f.daily.dailyReportReadSchema),normalize(readFileSync(new URL('drizzle/0081_daily_report_message_reads.sql',root),'utf8')));
+ f.db.close();
+});

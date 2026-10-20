@@ -29,11 +29,13 @@ export const dailyReportDiscussionSchema = [
  `CREATE TABLE IF NOT EXISTS daily_report_messages (id TEXT PRIMARY KEY NOT NULL,report_id TEXT NOT NULL,sender_user_id TEXT NOT NULL,sender_name TEXT NOT NULL,body TEXT NOT NULL CHECK(length(body) BETWEEN 1 AND 5000),request_hash TEXT NOT NULL,created_at TEXT NOT NULL)`,
  `CREATE INDEX IF NOT EXISTS idx_daily_report_messages_page ON daily_report_messages(report_id,created_at,id)`,
 ];
+export const dailyReportReadSchema = `CREATE TABLE IF NOT EXISTS daily_report_message_reads (user_id TEXT NOT NULL,message_id TEXT NOT NULL,read_at TEXT NOT NULL,PRIMARY KEY(user_id,message_id))`;
 export async function ensureDailyReportSchema(db:D1Database) {
   await db.batch(dailyReportSchema.map(sql=>db.prepare(sql)));
   await db.prepare(dailyReportReviewSchema).run();
   await db.prepare(dailyReportReviewBandSchema).run();
   await db.batch(dailyReportDiscussionSchema.map(sql=>db.prepare(sql)));
+  await db.prepare(dailyReportReadSchema).run();
   await db.batch([
     db.prepare(`CREATE TABLE IF NOT EXISTS user_notifications(id TEXT PRIMARY KEY NOT NULL,dedupe_key TEXT NOT NULL UNIQUE,user_id TEXT NOT NULL,title TEXT NOT NULL,detail TEXT NOT NULL DEFAULT '',target_view TEXT NOT NULL DEFAULT 'dashboard',is_read INTEGER NOT NULL DEFAULT 0,read_at TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS audit_events(id TEXT PRIMARY KEY NOT NULL,area TEXT NOT NULL,action TEXT NOT NULL,entity_type TEXT NOT NULL,entity_id TEXT NOT NULL DEFAULT '',summary TEXT NOT NULL,before_data TEXT NOT NULL DEFAULT '{}',after_data TEXT NOT NULL DEFAULT '{}',created_by_user_id TEXT NOT NULL,created_by_name TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),

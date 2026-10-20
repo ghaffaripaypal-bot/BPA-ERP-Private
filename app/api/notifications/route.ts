@@ -56,9 +56,24 @@ export async function notificationList(d1: D1Database, user: Awaited<ReturnType<
   const access=new Map<string,Promise<boolean>>();
   const canView=(view:string,action='view')=>{const key=view+':'+action;if(!access.has(key))access.set(key,hasRolePermission(user,view,action as 'view'|'approve'));return access.get(key)!;};
   const pending = [...await pendingCleanroom(d1,user), ...await pendingPurchases(d1,user),...await pendingAssignments(d1,user,canView,await injectionExecutorUserId(d1),isProductionManager(user)||user.roleTitle.includes('سرپرست انبارها'))];
-  const visible=[];for(const row of stored.results)if(await canView(String(row.targetView)))visible.push(row);
+  const reportId=(row:Record<string,unknown>)=>row.targetView==='daily-reports'&&/^daily-report-(review|message):/.test(String(row.dedupeKey))?String(row.dedupeKey).split(':')[1]||'':'';
+  const reportIds=await canView('daily-reports')?[...new Set(stored.results.map(reportId).filter(Boolean))]:[];
+  const reports=new Map<string,{id:string;userId:string;recipientUserId:string;authorName:string;reportDate:string}>();
+  // Bound parameters and enforce participant scope even for legacy or stale stored notices.
+  for(let offset=0;offset<reportIds.length;offset+=80){
+    const ids=reportIds.slice(offset,offset+80);
+    const rows=await d1.prepare(`SELECT id,user_id as userId,recipient_user_id as recipientUserId,author_name as authorName,report_date as reportDate FROM daily_work_reports WHERE id IN (${ids.map(()=>'?').join(',')}) AND status='submitted' AND (user_id=? OR recipient_user_id=?)`).bind(...ids,user.id,user.id).all<{id:string;userId:string;recipientUserId:string;authorName:string;reportDate:string}>();
+    for(const report of rows.results)reports.set(report.id,report);
+  }
+  const visible=[];for(const row of stored.results)if(await canView(String(row.targetView))&&(!reportId(row)||reports.has(reportId(row))))visible.push(row);
+  const reportIdentity=(row:Record<string,unknown>)=>{
+    const report=reports.get(reportId(row));if(!report)return {};
+    const peer=user.id===report.recipientUserId?report.authorName:'مدیر';
+    const date=/^\d{4}-\d{2}-\d{2}$/.test(report.reportDate)?new Intl.DateTimeFormat('fa-IR',{timeZone:'Asia/Tehran'}).format(new Date(report.reportDate+'T12:00:00Z')):report.reportDate;
+    return {title:String(row.dedupeKey).startsWith('daily-report-message:')?`پاسخ ${peer} به گزارش روزانه`:'نتیجهٔ بررسی مدیر',detail:`${peer} · گزارش ${date}`};
+  };
   const saved = await Promise.all(visible.map(async row => ({
-    ...row,
+    ...row,...reportIdentity(row),
     targetRecordType: row.targetView === "transfer" && qualityReleaseIdFromNotificationKey(row.dedupeKey,user.id) ? "quality-release" : "",
     targetRecordId: row.targetView === "purchase"
       ? purchaseRecordIdFromNotificationKey(row.dedupeKey, user.id)
