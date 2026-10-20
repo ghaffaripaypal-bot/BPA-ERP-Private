@@ -15,9 +15,13 @@ test('cleanroom report desktop/mobile shows actual product totals, filters, comp
    assert.match(await page.locator('.report-kpis').innerText(),/۷۴۴/);
    const summary=page.locator('article').filter({has:page.getByRole('heading',{name:'جمع تولید هر محصول',exact:true})});
    assert.doesNotMatch(await summary.innerText(),/استپلر/);
+   assert.doesNotMatch(await page.locator('#report-panel-cleanroom th').allTextContents().then(s=>s.join(' ')),/سالم|اصلاح‌شده|اولین تولید|آخرین تولید|تعداد ثبت/);
+   assert.match(await summary.innerText(),/تعداد روزهای بسته‌بندی/);
+   assert.equal(await page.getByRole('button',{name:'باز کردن تقویم شروع بازه',exact:true}).count(),1);
+   assert.equal(await page.getByRole('button',{name:'باز کردن تقویم پایان بازه',exact:true}).count(),1);
    const download=page.waitForEvent('download');await page.getByRole('button',{name:'اکسل کل بازه',exact:true}).click();
    const file=await download;const book=XLSX.readFile(await file.path(),{cellStyles:true});
-   assert.equal(book.Workbook.Views[0].RTL,true);assert.equal(book.Sheets['جمع تولید هر محصول'].C2.v,744);assert.equal(book.Sheets['جمع تولید هر محصول'].C2.t,'n');
+   assert.equal(book.Workbook.Views[0].RTL,true);assert.equal(book.Sheets['جمع تولید هر محصول'].B2.v,744);assert.equal(book.Sheets['جمع تولید هر محصول'].B2.t,'n');assert.equal(book.Sheets['جمع تولید هر محصول'].C2.v,1);
    assert.equal(XLSX.utils.sheet_to_json(book.Sheets['ریز ثبت‌های تولید']).length,62);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    assert.deepEqual(errors,[]);

@@ -133,7 +133,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.43"
+const APP_VERSION = "0.22.44"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -23252,13 +23252,13 @@ export function ManagementReportsView({
         <button type="button" className="report-filter-toggle secondary no-print" aria-expanded={filtersOpen} onClick={()=>setFiltersOpen(open=>!open)}>فیلترهای گزارش</button>
         <div className="panel report-global-filters no-print">
           <JalaliDatePicker
-            label="از تاریخ"
+            label={tab==='cleanroom'?'شروع بازه':'از تاریخ'}
             name="reportFrom"
             value={draftFrom}
             onChange={setDraftFrom}
           />
           <JalaliDatePicker
-            label="تا تاریخ"
+            label={tab==='cleanroom'?'پایان بازه':'تا تاریخ'}
             name="reportTo"
             value={draftTo}
             onChange={setDraftTo}
@@ -23302,19 +23302,19 @@ export function ManagementReportsView({
       {!pending&&!loadError&&<div role="tabpanel" id={`report-panel-${tab}`} aria-labelledby={`report-tab-${tab}`} tabIndex={0}>
       {tab==='cleanroom'&&<>
         <div className="report-kpis">
-          {card('تولید کلین‌روم',cleanroomReport.quantity,'سالم و اصلاح‌شده در بازه انتخاب‌شده')}
+          {card('تولید کلین‌روم',cleanroomReport.quantity,'تعداد محصول در بازه انتخاب‌شده')}
           {card('محصول تولیدشده',cleanroomReport.groups.length,'تعداد انواع محصول')}
-          {card('ثبت تولید',cleanroomReport.records.length,'بدون ثبت‌های ابطال‌شده')}
+          {card('تعداد روزهای بسته‌بندی',cleanroomReport.packagingDays,'روزهای متفاوت در بازه؛ چند ثبت در یک روز، یک روز')}
         </div>
         <p className="report-scope">مبنای گزارش، تاریخ تولید و تعداد اعلام‌شده در ثبت روزانه محصول است؛ تأیید QC و ورود انبار وضعیت جداگانه دارند. آمار مراحل ماژول در این جمع تکرار نمی‌شود.</p>
         <article className="panel table-panel"><div className="panel-head"><h2>جمع تولید هر محصول</h2></div>
-          <div className="responsive-table"><ReportTable label="جمع تولید هر محصول"><thead><tr><th>محصول</th><th>تعداد تولید</th><th>سالم</th><th>اصلاح‌شده</th><th>تعداد ثبت</th><th>اولین تولید</th><th>آخرین تولید</th></tr></thead><tbody>
-            {cleanroomReport.groups.map(row=><tr key={row.productName}><td><b>{row.productName}</b></td><td><strong>{formatNumber(row.quantity)}</strong></td><td>{formatNumber(row.healthy)}</td><td>{formatNumber(row.repaired)}</td><td>{formatNumber(row.records)}</td><td>{displayDigits(row.firstDate)}</td><td>{displayDigits(row.lastDate)}</td></tr>)}
+          <div className="responsive-table"><ReportTable label="جمع تولید هر محصول"><thead><tr><th>محصول</th><th>تعداد تولید</th><th>تعداد روزهای بسته‌بندی</th></tr></thead><tbody>
+            {cleanroomReport.groups.map(row=><tr key={row.productName}><td><b>{row.productName}</b></td><td><strong>{formatNumber(row.quantity)}</strong></td><td>{formatNumber(row.packagingDays)}</td></tr>)}
           </tbody></ReportTable></div>
         </article>
         <article className="panel table-panel"><div className="panel-head"><h2>ریز ثبت‌های تولید کلین‌روم</h2><p>مرتب‌شده از جدیدترین تاریخ تولید؛ همه ردیف‌های بازه در اکسل می‌آیند.</p></div>
-          <div className="responsive-table"><ReportTable label="ریز ثبت‌های تولید کلین‌روم"><thead><tr><th>تاریخ تولید</th><th>محصول</th><th>تعداد تولید</th><th>سالم</th><th>اصلاح‌شده</th><th>شماره لات</th><th>دستور تولید</th><th>ویرایش</th></tr></thead><tbody>
-            {cleanroomReport.records.map((row:WorkflowRecord)=><tr key={row.id}><td>{displayDigits(normalizeJalaliDate(row.workDate))}</td><td>{row.productName||'نامشخص'}</td><td>{formatNumber(Number(row.acceptedCount||0)+Number(row.repairedCount||0))}</td><td>{formatNumber(row.acceptedCount)}</td><td>{formatNumber(row.repairedCount)}</td><td>{cleanroomProductionLot(row)||'—'}</td><td>{row.workOrderCode||'—'}</td><td>{Number(row.revision)?`ویرایش‌شده (${formatNumber(Number(row.revision))})`:'—'}</td></tr>)}
+          <div className="responsive-table"><ReportTable label="ریز ثبت‌های تولید کلین‌روم"><thead><tr><th>تاریخ تولید</th><th>محصول</th><th>تعداد تولید</th><th>شماره لات</th><th>دستور تولید</th><th>ویرایش</th></tr></thead><tbody>
+            {cleanroomReport.records.map((row:WorkflowRecord)=><tr key={row.id}><td>{displayDigits(normalizeJalaliDate(row.workDate))}</td><td>{row.productName||'نامشخص'}</td><td>{formatNumber(Number(row.acceptedCount||0)+Number(row.repairedCount||0))}</td><td>{cleanroomProductionLot(row)||'—'}</td><td>{row.workOrderCode||'—'}</td><td>{Number(row.revision)?`ویرایش‌شده (${formatNumber(Number(row.revision))})`:'—'}</td></tr>)}
           </tbody></ReportTable></div>
         </article>
       </>}
