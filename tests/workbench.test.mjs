@@ -144,3 +144,14 @@ test('all-role workbench avoids large compound SELECTs and keeps every source in
   assert.equal(result.totalTasks,0);
   assert.equal(state.writes,0);
 });
+
+test('assigned NCR deadlines are ordered before limiting the actionable preview',async()=>{
+  const state=setup();
+  const insert=state.db.prepare("INSERT INTO quality_nonconformities(id,ncr_no,inspection_id,source_release_id,product_name,status,assigned_to_user_id,due_date,created_by_user_id,created_by_name,created_at) VALUES(?,?,'I','R','محصول','rework_assigned','SELF',?,'LOCAL','همکار',?)");
+  for(let i=0;i<6;i++)insert.run('N'+i,'N'+i,'1405/08/01','2026-09-01');
+  insert.run('URGENT','URGENT','۱۴۰۵/۰۷/۰۱','2026-10-01');
+  const result=await loadWorkbench(state.adapter,user('SELF','QC'),can('nonconformities:view'),{now});
+  assert.equal(result.groups[0].tasks[0].id,'URGENT');
+  assert.equal(result.totalTasks,7);assert.equal(state.writes,0);
+  state.db.close();
+});

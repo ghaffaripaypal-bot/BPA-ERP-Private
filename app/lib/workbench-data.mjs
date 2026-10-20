@@ -19,7 +19,7 @@ export async function loadWorkbench(d1, user, can, {executorId=null,globalWareho
   const groups=[],queries=[];
   const add=(id,title,view,section,recordType,from,where,values,fields)=>{
     groups.push({id,title,view,section,recordType});
-    queries.push({sql:`SELECT '${id}' AS groupId,'${view}' AS targetView,'${section}' AS section,'${recordType}' AS targetRecordType,${fields} FROM ${from} WHERE ${where}`,values});
+    queries.push({id,sql:`SELECT '${id}' AS groupId,'${view}' AS targetView,'${section}' AS section,'${recordType}' AS targetRecordType,${fields} FROM ${from} WHERE ${where}`,values});
   };
   const warehouseScope=`(w.keeper_user_id=? OR ?=1 OR EXISTS (SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id=w.id AND a.user_id=? AND a.can_view=1 AND a.can_approve=1))`;
   const warehouseArgs=[user.id,Number(globalWarehouse),user.id];
@@ -81,7 +81,7 @@ export async function loadWorkbench(d1, user, can, {executorId=null,globalWareho
     // One read-only batch still gives counts and preview rows one transaction.
     const countStatements=queries.map(query=>d1.prepare(`SELECT COUNT(*) AS total FROM (${query.sql})`).bind(...query.values));
     const previewQueries=group?[queries[groups.findIndex(item=>item.id===group)]]:queries;
-    const previewStatements=previewQueries.map(query=>d1.prepare(`SELECT * FROM (${query.sql}) ORDER BY createdAt ASC,id ASC LIMIT ? OFFSET ?`).bind(...query.values,group?20:4,group?offset:0));
+    const previewStatements=previewQueries.map(query=>d1.prepare(`SELECT * FROM (${query.sql}) ORDER BY ${query.id==='ncr-rework'?`CASE WHEN ${normalizeDateSql('dueDate')}='' THEN 1 ELSE 0 END,${normalizeDateSql('dueDate')} ASC,`:''}createdAt ASC,id ASC LIMIT ? OFFSET ?`).bind(...query.values,group?20:4,group?offset:0));
     const results=await d1.batch([...countStatements,...previewStatements]);
     counts=results.slice(0,groups.length).map((result,index)=>({groupId:groups[index].id,total:Number(result.results[0]?.total||0)}));
     tasks=results.slice(groups.length).flatMap(result=>result.results);

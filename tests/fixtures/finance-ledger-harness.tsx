@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {FinanceView,useResponsiveTableCards} from '../../app/page';
 import '../../app/globals.css';
 import '../../app/release-theme.css';
+import '../../app/design-system.css';
 
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
 const accounts=[
@@ -10,13 +11,16 @@ const accounts=[
  {id:'B',accountType:'bank',name:'بانک آزمایشی',bankName:'',accountNo:'',cardNo:'',iban:'',openingBalance:50000,isActive:1,balance:50000,revision:'b'},
 ];
 let transactions=Array.from({length:75},(_,index)=>({id:`TX-${index+1}`,accountId:'A',accountName:'تنخواه آزمایشی',transactionDate:'1405/07/03',transactionType:'payment',counterparty:`طرف حساب ${index+1}`,description:index===74?'ردیف قدیمی قابل جست‌وجو':`پرداخت آزمایشی ${index+1}`,category:'آزمایشی',debit:0,credit:1000,referenceNo:`REF-${index+1}`,notes:'',createdByName:'کاربر آزمایشی',createdAt:'2026-09-25',runningBalance:25000+index*1000,invoiceReceived:false,revision:`r-${index+1}`}));
+let draftFailed=false;
 window.fetch=async(input,init)=>{
  if(init?.method==='POST'){
+  if(new URLSearchParams(location.search).has('draft-error')){draftFailed=true;return Response.json({error:'ذخیره انجام نشد؛ داده‌های فرم حفظ شدند.'},{status:409});}
   const p=JSON.parse(String(init.body));if(p.action!=="set-invoice-received")throw Error('Fixture must not save financial amounts');
   if(new URLSearchParams(location.search).has('readonly'))return Response.json({error:'مجوز ندارید'},{status:403});
   if(new URLSearchParams(location.search).has('fail'))return Response.json({error:'خطای آزمایشی؛ فاکتور تغییر نکرد.'},{status:409});
   transactions=transactions.map(row=>row.id===p.id?{...row,invoiceReceived:p.invoiceReceived,revision:row.revision+'-next'}:row);
  }
+ if(draftFailed&&new URLSearchParams(location.search).has('draft-refresh-error'))return Response.json({error:'دریافت دوباره هم ناموفق بود.'},{status:500});
  const accountId=new URL(String(input),location.origin).searchParams.get('accountId');
  return Response.json({categories:[],accounts,transactions:accountId?transactions.filter(row=>row.accountId===accountId):transactions,permissions:{canManage:!new URLSearchParams(location.search).has('readonly'),canRecord:true}});
 };

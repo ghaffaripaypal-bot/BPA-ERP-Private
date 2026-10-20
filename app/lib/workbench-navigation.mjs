@@ -1,3 +1,4 @@
+import {reportDate} from './management-report-filters.mjs';
 export const workbenchStatusLabels={pending:'منتظر تأیید',approved:'آماده اقدام',purchasing:'در حال خرید',purchased:'منتظر ورود انبار',requested:'منتظر اقدام',partially_delivered:'تحویل جزئی',released:'ابلاغ‌شده',pending_approval:'منتظر تأیید',announced:'نیازمند تأیید اجرا',in_progress:'در حال اجرا',pending_supervisor:'منتظر بررسی',rework_assigned:'منتظر اصلاح',dispatched:'ارسال‌شده',qc_approved:'QC تأییدشده',pending_qc:'منتظر QC'};
 export function workbenchDisplayDate(value) {
   const raw=String(value||'').trim().replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
@@ -38,4 +39,18 @@ export function workbenchTarget(task) {
     if(task.section)params.set(view==='injection-plan'?'injection':'section',task.section);
   }
   return `/?${params}`;
+}
+
+// Only NCR due_date is a deadline. Production work_date is a planned start,
+// not evidence that the operator is late. The server remains the scope owner.
+export function workbenchFocus(groups,allowedViews,today){
+ const authorized=groups.filter(group=>allowedViews.has(group.view));
+ const actions=authorized.flatMap(group=>group.tasks.filter(task=>allowedViews.has(task.targetView)).map(task=>{
+  const date=task.dueDate?reportDate(task.dueDate):'';
+  const deadline=group.id==='ncr-rework'&&date;
+  const rank=deadline&&date<today?0:deadline&&date===today?1:2;
+  const timing=deadline?(rank===0?'مهلت گذشته':rank===1?'مهلت امروز':'مهلت اقدام'):date?(group.id==='production-execute'?'تاریخ برنامه':'تاریخ مرتبط'):'';
+  return {task,timing,rank,date};
+ })).sort((a,b)=>a.rank-b.rank||(a.timing.startsWith('مهلت')&&b.timing.startsWith('مهلت')?a.date.localeCompare(b.date):0)||String(a.task.createdAt||'').localeCompare(String(b.task.createdAt||''))||String(a.task.id).localeCompare(String(b.task.id))).slice(0,3);
+ return {total:authorized.reduce((sum,g)=>sum+Math.max(0,Number(g.total)||0),0),actions};
 }

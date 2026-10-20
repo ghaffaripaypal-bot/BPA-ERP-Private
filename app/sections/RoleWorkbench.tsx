@@ -2,7 +2,7 @@
 import {formatNotificationDateTime,sortNotificationsNewestFirst} from '../lib/notification-time.mjs';
 import {readableError} from "../lib/ui-feedback.mjs";
 import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
-import {workbenchShortcuts,workbenchStatusLabels,workbenchDisplayDate} from '../lib/workbench-navigation.mjs';
+import {workbenchShortcuts,workbenchStatusLabels,workbenchDisplayDate,workbenchFocus} from '../lib/workbench-navigation.mjs';
 import '../workbench.css';
 
 export type WorkbenchTask={id:string;groupId:string;label:string;detail:string;status:string;createdAt:string;dueDate:string;targetView:string;section:string;targetRecordType:string};
@@ -65,9 +65,14 @@ export function RoleWorkbench({user,allowedViews,notices,onNavigate,onTask,onNot
   const visibleNotices=sortNotificationsNewestFirst(notices.filter(notice=>allowedViews.has(notice.targetView))).slice(0,4);
   const pending=current?.totalTasks??null;
   const primary=shortcuts[0];
+  const focus=current?workbenchFocus(current.groups,allowedViews,current.range.today):null;
   return <div className="role-home" dir="rtl">
     <section className="role-home-intro"><div><p className="eyebrow">کارپوشهٔ {user.displayName}</p><h1>کارهای من</h1><p className="muted">کارهای باز، ابلاغ‌ها و مسیرهای کاری شما در یک نگاه</p></div><div className="role-home-controls"><button type="button" className="secondary" onClick={()=>void refresh()} disabled={loading} aria-label="به‌روزرسانی کارپوشه">{loading?'در حال دریافت…':'به‌روزرسانی'}</button>{primary&&<button type="button" className="primary" onClick={()=>onNavigate(primary.view,primary.section)}>{primary.label}<span aria-hidden="true">←</span></button>}</div></section>
     {error&&<div className="role-home-error" role="alert"><b>{readableError(error)}</b><span>{current?'اعداد و کارها از آخرین دریافت موفق‌اند؛ ممکن است تغییر کرده باشند.':'اطلاعات دریافت نشده است؛ نبود داده به معنی صفر کار نیست.'}</span><button type="button" className="secondary" onClick={()=>void refresh()} disabled={loading}>تلاش دوباره</button></div>}
+    {focus&&focus.actions.length>0&&<section className="panel role-home-focus" aria-labelledby="workbench-focus-title">
+      <div className="role-home-panel-head"><div><h2 id="workbench-focus-title">اول اقدام کنید</h2><p>{number(focus.total)} کار باز؛ چند اقدام اول برای دسترسی سریع</p></div><a href="#workbench-tasks-title">مشاهده همه کارها ↓</a></div>
+      <div className="role-home-focus-list">{focus.actions.map(({task,timing}: {task:WorkbenchTask;timing:string})=><button type="button" key={`${task.groupId}:${task.id}`} onClick={()=>onTask(task)}><b>{task.label}</b><span>{task.detail}</span><small>{timing?`${timing}: ${displayDate(task.dueDate)}`:workbenchStatusLabels[task.status as keyof typeof workbenchStatusLabels]||task.status}</small></button>)}</div>
+    </section>}
     <div className="role-home-grid">
       <section className="panel role-home-tasks" aria-labelledby="workbench-tasks-title" aria-busy={loading}>
         <div className="role-home-panel-head"><div><p className="eyebrow">منتظر اقدام شما</p><h2 id="workbench-tasks-title">کارهای باز <span className="role-home-count">{pending===null?'در حال دریافت…':number(pending)}</span></h2></div><small>خواندن اعلان، کار را نمی‌بندد.</small></div>

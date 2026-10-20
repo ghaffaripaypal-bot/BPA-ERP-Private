@@ -9,6 +9,7 @@ import {CollectionFilterStatus} from './components/CollectionFilterStatus';
 import './components/collection-filter-status.css';
 import {SortableTable} from './components/SortableTable';
 import {loadReportData} from './lib/management-report-data.mjs';
+import {matchesPurchaseList,purchasePersonKey} from './lib/purchase-list-filters.mjs';
 import {reportRangeError,inReportRange} from './lib/management-report-filters.mjs';
 import {reportLabel,reportTimestamp} from './lib/report-labels.mjs';
 import {ReportTable} from './components/ReportTable';
@@ -133,7 +134,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.44"
+const APP_VERSION = "0.22.45"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -3076,6 +3077,7 @@ function toJalaliString(date: Date) {
 }
 
 function normalizeJalaliDate(value: string) {
+  value=String(value||"").replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
   if(!value)return "";
   if (/^\d{4}-\d{2}-\d{2}/.test(value) && Number(value.slice(0, 4)) > 1500) {
     return toJalaliString(
@@ -3171,8 +3173,8 @@ export function JalaliDatePicker({
   const normalizedDefault = normalizeJalaliDate(
     controlledValue ?? defaultValue,
   );
-  const initial = normalizedDefault.split("/").map(Number);
   const todayValue = toJalaliString(new Date());
+  const initial = (normalizedDefault&&!reportRangeError(normalizedDefault,"")?normalizedDefault:todayValue).split("/").map(Number);
   const [internalValue, setInternalValue] = useState(
     normalizedDefault || todayValue,
   );
@@ -3210,6 +3212,11 @@ export function JalaliDatePicker({
   const [viewMonth, setViewMonth] = useState(
     initial[1] || Number(todayValue.slice(5, 7)),
   );
+  useEffect(()=>{
+    if(!normalizedDefault||reportRangeError(normalizedDefault,""))return;
+    const [year,month]=normalizedDefault.split("/").map(Number);
+    if(year&&month){setViewYear(year);setViewMonth(month);setInternalValue(normalizedDefault);}
+  },[normalizedDefault]);
   const daysInMonth =
     viewMonth <= 6
       ? 31
@@ -3265,8 +3272,11 @@ export function JalaliDatePicker({
           readOnly={!required && !allowTextInput}
           onChange={(event) => { if (required || allowTextInput) setValue(event.target.value.replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))); }}
           pattern={required || allowTextInput ? "[0-9۰-۹]{4}/(0[1-9]|1[0-2]|۰[۱-۹]|۱[۰-۲])/(0[1-9]|[12][0-9]|3[01]|۰[۱-۹]|[۱۲][۰-۹]|۳[۰۱])" : undefined}
-          placeholder={displayDigits(todayValue)}
-          onClick={() => setOpen(!open)}
+          placeholder={required?displayDigits(todayValue):"انتخاب تاریخ"}
+          onClick={() => {
+            if(!open){const date=normalizeJalaliDate(value||todayValue);const [year,month]=(reportRangeError(date,"")?todayValue:date).split("/").map(Number);setViewYear(year);setViewMonth(month);}
+            setOpen(!open);
+          }}
           aria-label={`${label} شمسی`}
         />
         <button
@@ -11005,6 +11015,7 @@ export function WarehouseView({
   onChanged,
   initialMovementType = "in",
   activeSection = "stock",
+  onSectionChange,
 }: {
   currentUser: FactoryUser;
   users: FactoryUser[];
@@ -11024,6 +11035,7 @@ export function WarehouseView({
   }) => void;
   initialMovementType?: "in" | "out" | "return";
   activeSection?: string;
+  onSectionChange?: (section:string)=>void;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   const [movementType, setMovementType] = useState<"in" | "out" | "return">(
@@ -11046,6 +11058,7 @@ export function WarehouseView({
   const [importMap, setImportMap] = useState<Record<string, number>>({});
   const [importing, setImporting] = useState(false);
   const [stockQuery, setStockQuery] = useState("");
+  const [showReorder,setShowReorder]=useState(false);
   const [catalogQuery, setCatalogQuery] = useState("");
   const [stockWarehouseId, setStockWarehouseId] = useState("all");
   const [historyQuery, setHistoryQuery] = useState("");
@@ -12069,6 +12082,7 @@ export function WarehouseView({
           {formatNumber(items.length)} ردیف موجودی (کالا / Lot / انبار)
         </span>
       </div>
+      {activeSection==='stock'&&onSectionChange&&<div className="row-actions warehouse-primary-actions no-print">{[['in','ثبت ورود کالا'],['out','ثبت خروج کالا'],['history','کاردکس و سوابق']].filter(([id])=>permissionAllows(currentUser,'warehouse:'+id,id==='history'?'view':'record')).map(([id,label])=><button key={id} type="button" className="secondary" onClick={()=>onSectionChange(id)}>{label}</button>)}</div>}
       {activeSection === "injection" && <InjectionMaterialRequestsPanel currentUser={currentUser} />}
       {activeSection === "stock" && <div className="warehouse-kpis">
         <article className="panel">
@@ -12971,20 +12985,10 @@ export function WarehouseView({
         </div>
       )}
       {activeSection === "stock" && reorderAlerts.length > 0 && (
-        <article className="panel alert-board">
-          <div className="panel-head">
-            <div>
-              <h3>هشدار نقطه سفارش انبار</h3>
-              <p>
-                این هشدار مستقل از برنامه تولید و فقط بر اساس حداقل موجودی
-                تعریف‌شده هر انبار است.
-              </p>
-            </div>
-            <span className="badge red">
-              {formatNumber(reorderAlerts.length)} قلم
-            </span>
-          </div>
-          <div className="responsive-table">
+        <details className="panel alert-board warehouse-reorder" open={showReorder} onToggle={event=>setShowReorder(event.currentTarget.open)}>
+          <summary>هشدار نقطه سفارش <span className="badge red">{formatNumber(reorderAlerts.length)} قلم</span></summary>
+          <p className="muted">همه انبارهای مجاز؛ هشدار بر اساس حداقل موجودی است و به‌خودی‌خود سفارش یا گردش ایجاد نمی‌کند.</p>
+          {showReorder&&<>          <div className="responsive-table">
             <SortableTable>
               <thead>
                 <tr>
@@ -13021,7 +13025,8 @@ export function WarehouseView({
               </tbody>
             </SortableTable>
           </div>
-        </article>
+</>}
+        </details>
       )}
       {activeSection === "stock" && <article className="panel">
         <div className="panel-head">
@@ -13069,6 +13074,7 @@ export function WarehouseView({
             />
           </label>
         </div>
+        <CollectionFilterStatus resultCount={sortedStockItems.length} loadedCount={new Set(items.map(item=>`${item.warehouseId}:${item.catalogItemId||item.itemName}`)).size} recordLabel="کالا در انبار" active={!!stockQuery||stockWarehouseId!=="all"} onClear={()=>{setStockQuery("");setStockWarehouseId("all");}}/>
       </article>}
       {activeSection === "suggestions" && <article className="panel table-panel warehouse-history">
         <div className="panel-head">
@@ -13133,14 +13139,7 @@ export function WarehouseView({
               اسناد در کاردکس باقی می‌مانند.
             </p>
           </div>
-          <label className="table-search">
-            جست‌وجوی کالا یا کد
-            <input
-              value={stockQuery}
-              onChange={(event) => setStockQuery(event.target.value)}
-              placeholder="نام، کد، بارکد، Lot یا تأمین‌کننده"
-            />
-          </label>
+
         </div>
         <div className="responsive-table">
           <SortableTable>
@@ -16264,8 +16263,19 @@ export function PurchaseView({
     attachmentData: "",
   };
   const [showForm, setShowForm] = useState(initialShowForm);
-  const [requestQuery, setRequestQuery] = useState("");
-  const [requestStatusFilter, setRequestStatusFilter] = useState("all");
+  const purchaseUrlValue=(key:string,fallback="")=>typeof window==="undefined"?fallback:new URLSearchParams(window.location.search).get(key)||fallback;
+  const [requestQuery, setRequestQuery] = useState(()=>purchaseUrlValue("purchaseQ"));
+  const [requestStatusFilter, setRequestStatusFilter] = useState(()=>purchaseUrlValue("purchaseStatus","all"));
+  const [requestPerson,setRequestPerson]=useState(()=>purchaseUrlValue("purchasePerson"));
+  const [requestFrom,setRequestFrom]=useState(()=>purchaseUrlValue("purchaseFrom"));
+  const [requestTo,setRequestTo]=useState(()=>purchaseUrlValue("purchaseTo"));
+  useEffect(()=>{
+    const url=new URL(window.location.href);if(url.searchParams.get("view")!=="purchase")return;
+    for(const [key,value] of Object.entries({purchaseQ:requestQuery,purchaseStatus:requestStatusFilter==="all"?"":requestStatusFilter,purchasePerson:requestPerson,purchaseFrom:requestFrom,purchaseTo:requestTo}))value?url.searchParams.set(key,value):url.searchParams.delete(key);
+    replaceAppLocation(window.history.state,"",url.pathname+url.search+url.hash);
+  },[requestQuery,requestStatusFilter,requestPerson,requestFrom,requestTo]);
+  const requestDateError=reportRangeError(requestFrom,requestTo);
+  const [purchaseFiltersOpen,setPurchaseFiltersOpen]=useState(false);
   const [rows, setRows] = useState<PurchaseItem[]>([{ ...emptyItem }]);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -16348,7 +16358,7 @@ export function PurchaseView({
   };
   const normalizedRequestQuery = normalizeSelectSearch(requestQuery);
   const matchesRequestFilters = (request: PurchaseRequest) =>
-    (requestStatusFilter === "all" || request.status === requestStatusFilter) &&
+    matchesPurchaseList(request,{status:requestStatusFilter,person:requestPerson,from:requestFrom,to:requestTo}) &&
     (!normalizedRequestQuery || normalizeSelectSearch([
       request.requestNo,
       request.subject,
@@ -16722,7 +16732,7 @@ export function PurchaseView({
   const requestById = new Map(allRequests.map(request => [request.id, request]));
   const visibleHistory = displayedHistory.filter(entry => {
     const request = requestById.get(entry.purchaseRequestId);
-    if (requestStatusFilter !== "all" && request?.status !== requestStatusFilter) return false;
+    if (request ? !matchesPurchaseList(request,{status:requestStatusFilter,person:requestPerson,from:requestFrom,to:requestTo}) : (requestStatusFilter!=="all"||requestPerson||requestFrom||requestTo)) return false;
     if (!normalizedRequestQuery) return true;
     return normalizeSelectSearch([
       entry.requestNo,
@@ -16763,7 +16773,7 @@ export function PurchaseView({
           </span>
         </div>
         <div className="responsive-table">
-          <CollectionTable label="سوابق خرید">
+          <CollectionTable label="سوابق خرید" searchable={false} compactMobile>
             <thead>
               <tr>
                 <th>شماره</th><th>تاریخ ثبت</th>
@@ -16824,7 +16834,7 @@ export function PurchaseView({
           </span>
         </div>
         <div className="responsive-table">
-          <CollectionTable label="سوابق خرید">
+          <CollectionTable label="سوابق خرید" searchable={false} compactMobile>
             <thead>
               <tr>
                 <th>زمان</th>
@@ -17233,7 +17243,9 @@ export function PurchaseView({
       )}
       <DataFeedback loading={loading} error={loadError} label="درخواست‌های خرید" onRetry={onRetry} />
       {(!loading || allRequests.length>0) && (!loadError || allRequests.length>0) && (section === "requests" || section === "history") && (
-        <div className="panel purchase-filter-bar" role="search" aria-label="یافتن درخواست خرید">
+        <div className={`panel purchase-filter-bar ${purchaseFiltersOpen?'is-open':''}`} role="search" aria-label="یافتن درخواست خرید">
+          <button type="button" className="secondary purchase-filter-toggle" aria-expanded={purchaseFiltersOpen} onClick={()=>setPurchaseFiltersOpen(open=>!open)}>جست‌وجو و فیلتر درخواست‌ها</button>
+          <div className="purchase-filter-fields">
           <label>
             جست‌وجوی درخواست
             <input type="search" value={requestQuery} onChange={event => setRequestQuery(event.currentTarget.value)} placeholder="شماره، قلم، درخواست‌کننده یا تاریخ" />
@@ -17245,7 +17257,12 @@ export function PurchaseView({
               {Object.entries(labels).filter(([value]) => filterableStatuses.has(value as PurchaseRequest["status"])).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
-          <CollectionFilterStatus resultCount={section==='requests'?visibleRequests.length:visibleArchivedRequests.length} loadedCount={section==='requests'?requests.length:archivedRequests.length} recordLabel={section==='requests'?'درخواست':'درخواست آرشیوی'} active={!!requestQuery.trim()||requestStatusFilter!=='all'} onClear={()=>{setRequestQuery('');setRequestStatusFilter('all');}}/>
+          <label>درخواست‌کننده<select value={requestPerson} onChange={event=>setRequestPerson(event.target.value)}><option value="">همه افراد</option>{Array.from(new Map((section==='requests'?requests:archivedRequests).map(row=>[purchasePersonKey(row),row.requestedByName])).entries()).sort((a,b)=>String(a[1]).localeCompare(String(b[1]),'fa')).map(([id,name])=><option key={id} value={id}>{name||'نامشخص'}</option>)}</select></label>
+          <JalaliDatePicker label="ثبت از تاریخ" value={requestFrom} onChange={setRequestFrom}/>
+          <JalaliDatePicker label="ثبت تا تاریخ" value={requestTo} onChange={setRequestTo}/>
+          {requestDateError&&<p className="feedback error" role="alert">{requestDateError}</p>}
+          </div>
+          <CollectionFilterStatus resultCount={section==='requests'?visibleRequests.length:visibleArchivedRequests.length} loadedCount={section==='requests'?requests.length:archivedRequests.length} recordLabel={section==='requests'?'درخواست':'درخواست آرشیوی'} active={!!requestQuery.trim()||requestStatusFilter!=='all'||!!requestPerson||!!requestFrom||!!requestTo} onClear={()=>{setRequestQuery('');setRequestStatusFilter('all');setRequestPerson('');setRequestFrom('');setRequestTo('');}}/>
         </div>
       )}
       {(!loading || allRequests.length>0) && (!loadError || allRequests.length>0) && section === "requests" && <article className="panel table-panel purchase-table">
@@ -17256,7 +17273,7 @@ export function PurchaseView({
           </div>
         </div>
         <div className="responsive-table">
-          <CollectionTable label="درخواست‌های خرید">
+          <CollectionTable label="درخواست‌های خرید" searchable={false} compactMobile>
             <thead>
               <tr>
                 <th>شماره</th>
@@ -23827,7 +23844,11 @@ export function ManagementReportsView({
 }
 
 export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab?: string; onTabChange?: (tab: string) => void } = {}) {
-  const [ledgerSearch,setLedgerSearch]=useState("");
+  const financeUrlValue=(key:string)=>typeof window==='undefined'?'':new URLSearchParams(window.location.search).get(key)||'';
+  const [ledgerSearch,setLedgerSearch]=useState(()=>financeUrlValue('financeQ'));
+  const [ledgerCategory,setLedgerCategory]=useState(()=>financeUrlValue('financeCategory'));
+  useEffect(()=>{const url=new URL(window.location.href);if(url.searchParams.get('view')!=='finance')return;for(const [key,value]of Object.entries({financeQ:ledgerSearch,financeCategory:ledgerCategory}))value?url.searchParams.set(key,value):url.searchParams.delete(key);replaceAppLocation(window.history.state,'',url.pathname+url.search+url.hash);},[ledgerSearch,ledgerCategory]);
+  const [expandedLedger,setExpandedLedger]=useState<Set<string>>(new Set());
   const [ledgerLimit,setLedgerLimit]=useState(10);
   const [ledgerFrom,setLedgerFrom]=useState("");
   const [ledgerTo,setLedgerTo]=useState("");
@@ -23899,11 +23920,12 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
   }, [selectedId, refresh]);
   const selected = accounts.find(a=>a.id===selectedId);
   const ready = !loading && loadedId===selectedId;
-  const ledger = ready ? transactions.filter(t=>t.accountId===selectedId) : [];
+  // Keep only this account's edit snapshot mounted even if refreshing the list fails.
+  const ledger = ready ? transactions.filter(t=>t.accountId===selectedId) : editingTransaction?.accountId===selectedId ? [editingTransaction] : [];
   const normalizedLedgerSearch=normalizeFinanceSearch(ledgerSearch);
-  const visibleLedger=ledger.filter(row=>normalizeFinanceSearch([row.transactionDate,row.counterparty,row.description,row.category,row.notes,row.referenceNo,row.debit,row.credit].join(" ")).includes(normalizedLedgerSearch));
+  const visibleLedger=ledger.filter(row=>(!ledgerCategory||row.category===ledgerCategory)&&normalizeFinanceSearch([row.transactionDate,row.counterparty,row.description,row.category,row.notes,row.referenceNo,row.debit,row.credit].join(" ")).includes(normalizedLedgerSearch));
   const displayedLedger=visibleLedger.slice(0,ledgerLimit);
-  const chooseAccount = (id:string) => {setSelectedId(id);setLedgerLimit(10);setEditingTransaction(null);setMessage("");};
+  const chooseAccount = (id:string) => {setSelectedId(id);setLedgerLimit(10);setLedgerSearch("");setLedgerCategory("");setExpandedLedger(new Set());setEditingTransaction(null);setMessage("");};
   const mutate = async (payload:Record<string,unknown>) => {
     if (saving) return false;
     setSaving(true);setError("");setMessage("");
@@ -24115,7 +24137,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
     <div inert={deleting || undefined}>
     <div className="welcome-row compact"><div><p className="eyebrow">امور مالی</p><h1>بانک و تنخواه</h1><p className="muted">حساب‌ها، دریافت‌ها و پرداخت‌ها با مانده مستقل و سابقه تغییرات.</p></div></div>
     <WorkspaceSubnav label="بخش مالی" items={auditFinanceTabs.filter(([id]) => id !== "transaction" || loading || permissions.canRecord).map(([id, label]) => ({ id, label }))} active={tab} onChange={value=>{if(!saving&&value!==tab)void requestWorkspaceChange(workspaceRef.current,()=>{setTab(value);setEditingTransaction(null);onTabChange?.(value);});}}/>
-    {error&&<div className="form-error" role="alert">{readableError(error)} <button type="button" disabled={saving} onClick={()=>{setEditingAccount(null);setEditingTransaction(null);setRefresh(n=>n+1);}}>دریافت دوباره فهرست</button></div>}
+    {error&&<div className="form-error" role="alert">{readableError(error)} <button type="button" disabled={saving} onClick={()=>{setRefresh(n=>n+1);}}>دریافت دوباره فهرست</button></div>}
     {message&&<div className="profile-success" role="status">{message}</div>}
     {loading&&<div className="loading-skeleton" role="status" aria-label="در حال دریافت اطلاعات حساب"><b>در حال دریافت اطلاعات حساب…</b><span/><span/><span/></div>}
     {tab==="tehran"&&<>
@@ -24177,14 +24199,14 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
     </>}
     {tab==="transaction"&&permissions.canRecord&&<article className="panel">{transactionForm()}</article>}
     {tab==="ledger"&&<>
-      <article className="panel finance-ledger-heading"><label>انتخاب حساب یا تنخواه<select value={selectedId} disabled={saving || !!editingTransaction} onChange={e=>chooseAccount(e.target.value)}><option value="">انتخاب حساب</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}{a.isActive?"":" (غیرفعال)"}</option>)}</select></label><JalaliDatePicker label="از تاریخ خروجی" value={ledgerFrom} onChange={setLedgerFrom}/><JalaliDatePicker label="تا تاریخ خروجی" value={ledgerTo} onChange={setLedgerTo}/><button className="secondary" type="button" disabled={!ledgerFrom&&!ledgerTo} onClick={()=>{setLedgerFrom('');setLedgerTo('');}}>کل دوره</button><button className="secondary" type="button" disabled={!selected || !ready || saving} onClick={()=>void exportLedger()}>دریافت اکسل دفتر گردش</button><p className="muted">با انتخاب هر دو تاریخ، فقط گردش همان بازه صادر می‌شود و ماندهٔ ابتدای بازه از گردش‌های قبلی محاسبه می‌شود. با «کل دوره»، همهٔ گردش‌های این حساب صادر می‌شوند.</p></article>
-      {selected&&<><h2>گردش و مانده {selected.name}</h2><div className="report-kpis">
+      <article className="panel finance-ledger-heading"><label>انتخاب حساب یا تنخواه<select value={selectedId} disabled={saving || !!editingTransaction} onChange={e=>chooseAccount(e.target.value)}><option value="">انتخاب حساب</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}{a.isActive?"":" (غیرفعال)"}</option>)}</select></label><details className="finance-export-period"><summary>خروجی اکسل حساب و انتخاب دوره</summary><div className="finance-export-fields"><JalaliDatePicker label="از تاریخ خروجی" value={ledgerFrom} onChange={setLedgerFrom}/><JalaliDatePicker label="تا تاریخ خروجی" value={ledgerTo} onChange={setLedgerTo}/><button className="secondary" type="button" disabled={!ledgerFrom&&!ledgerTo} onClick={()=>{setLedgerFrom('');setLedgerTo('');}}>کل دوره</button><button className="secondary" type="button" disabled={!selected || !ready || saving} onClick={()=>void exportLedger()}>دریافت اکسل دفتر گردش</button><p className="muted">با انتخاب هر دو تاریخ، فقط گردش همان بازه صادر می‌شود و ماندهٔ ابتدای بازه از گردش‌های قبلی محاسبه می‌شود. با «کل دوره»، همهٔ گردش‌های این حساب صادر می‌شوند.</p></div></details></article>
+      {selected&&<><h2>گردش و مانده {selected.name}</h2><p className="muted">مانده و جمع‌های زیر مربوط به کل حساب‌اند.</p><div className="report-kpis">
         {[["موجودی فعلی",selected.balance],["مانده آغازین",selected.openingBalance],["جمع دریافت",ledger.reduce((n,r)=>n+Number(r.debit),0)],["جمع پرداخت",ledger.reduce((n,r)=>n+Number(r.credit),0)]].map(([label,amount])=><article className="panel" key={String(label)}><span>{label}</span><strong className={ready&&Number(amount)<0?"red-text":undefined}>{ready?formatNumber(Number(amount)):"…"}</strong><small>ریال{ready&&Number(amount)<0?" · مانده منفی":""}</small></article>)}
       </div></>}
-      <label>جست‌وجو در گردش حساب<input type="search" value={ledgerSearch} onChange={e=>{setLedgerSearch(e.target.value);setLedgerLimit(10);setEditingTransaction(null);}} placeholder="شرح، طرف حساب، دسته، تاریخ یا شماره سند"/></label><p className="muted">{ready ? <>نمایش {formatNumber(displayedLedger.length)} ردیف از {formatNumber(visibleLedger.length)} نتیجهٔ جست‌وجو و {formatNumber(ledger.length)} گردش این حساب؛ مانده و خروجی اکسل مربوط به کل حساب هستند.</> : "در حال دریافت گردش این حساب…"}</p>
+      <div className="panel finance-ledger-filters" role="search" aria-label="فیلتر گردش حساب"><label>جست‌وجو در گردش حساب<input type="search" value={ledgerSearch} disabled={!!editingTransaction} onChange={e=>{setLedgerSearch(e.target.value);setLedgerLimit(10);}} placeholder="شرح، طرف حساب، دسته، تاریخ یا شماره سند"/></label><label>دسته‌بندی<select value={ledgerCategory} disabled={!!editingTransaction} onChange={event=>{setLedgerCategory(event.target.value);setLedgerLimit(10);}}><option value="">همه دسته‌ها</option>{Array.from(new Set(ledger.map(row=>row.category))).filter(Boolean).sort((a,b)=>a.localeCompare(b,'fa')).map(category=><option key={category}>{category}</option>)}</select></label><button type="button" className="secondary" disabled={!!editingTransaction||(!ledgerSearch&&!ledgerCategory)} onClick={()=>{setLedgerSearch("");setLedgerCategory("");setLedgerLimit(10);}}>پاک‌کردن فیلترها</button><p className="muted">{ready ? <>نمایش {formatNumber(displayedLedger.length)} ردیف از {formatNumber(visibleLedger.length)} نتیجهٔ جست‌وجو و {formatNumber(ledger.length)} گردش این حساب؛ مانده مربوط به کل حساب است؛ اکسل بر اساس دورهٔ بخش خروجی ساخته می‌شود و تابع جست‌وجوی جدول نیست.</> : "در حال دریافت گردش این حساب…"}</p><div className="finance-filter-totals" role="status" aria-busy={!ready}>{ready?<><b>جمع نتایج فیلتر</b><span>{formatNumber(visibleLedger.length)} گردش</span><span>دریافت: {formatNumber(visibleLedger.reduce((sum,row)=>sum+Number(row.debit),0))} ریال</span><span>پرداخت: {formatNumber(visibleLedger.reduce((sum,row)=>sum+Number(row.credit),0))} ریال</span></>:<span>جمع نتایج تا دریافت موفق فهرست در دسترس نیست.</span>}</div>{editingTransaction&&<p className="muted">ابتدا اصلاح گردش را ذخیره کنید یا انصراف دهید؛ فیلترها هنگام ویرایش ثابت می‌مانند. هنگام دریافت دوباره، ارقام قبلی تا پایان دریافت نمایش داده می‌شوند.</p>}</div>
       <article className="panel table-panel"><div className="panel-head"><div><h3>دفتر گردش حساب{selected?` ${selected.name}`:""}</h3><p>جدیدترین گردش در بالا است؛ مانده هر ردیف پس از همان گردش محاسبه شده است. همه مبالغ به ریال.</p></div></div><div className="responsive-table"><SortableTable className="mobile-card-table finance-ledger-table">
         <thead><tr><th>ردیف</th><th>تاریخ</th><th>طرف حساب</th><th>شرح / دسته</th><th>دریافت</th><th>پرداخت</th><th>مانده</th><th>سند / ثبت‌کننده</th><th>تحویل فاکتور</th><th>عملیات</th></tr></thead>
-        <tbody>{displayedLedger.map((row,index)=><Fragment key={row.id}><tr><td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="تاریخ">{displayDigits(row.transactionDate)}</td><td data-label="طرف حساب">{row.counterparty || "—"}</td><td data-label="شرح / دسته"><b>{row.description}</b>{row.isOfficialInvoice&&<small className="badge blue">فاکتور رسمی</small>}<small className="table-subline">{row.category}</small>{row.notes&&<small className="table-subline">{row.notes}</small>}</td><td data-label="دریافت" className="green-text">{formatNumber(row.debit)}</td><td data-label="پرداخت" className="red-text">{formatNumber(row.credit)}</td><td data-label="مانده" className={Number(row.runningBalance)<0?"red-text":undefined}>{formatNumber(row.runningBalance)}</td><td data-label="سند / ثبت‌کننده">{row.referenceNo || "—"}<small className="table-subline">{row.createdByName}</small></td><td data-label="تحویل فاکتور"><label className="finance-invoice-received"><input type="checkbox" checked={Boolean(row.invoiceReceived)} disabled={!permissions.canManage || saving || deleting || !!editingTransaction} aria-label={`فاکتور دریافت شد؛ ${row.description}؛ ${row.referenceNo || row.id}`} onChange={e=>void mutate({action:"set-invoice-received",id:row.id,expectedRevision:row.revision,invoiceReceived:e.target.checked})}/><span>فاکتور دریافت شد</span></label>{!row.invoiceReceived&&<small className="table-subline">بدون فاکتور</small>}</td><td data-label="عملیات">{permissions.canManage?<div className="finance-row-actions"><button className="secondary" type="button" aria-label={`ویرایش گردش ${row.description}`} disabled={saving} onClick={()=>setEditingTransaction(row)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving || deleting} aria-label={`حذف گردش ${row.description}`} onClick={()=>void deleteRecord(row,false)}>حذف</button></div>:"فقط مشاهده"}</td></tr>{editingTransaction?.id===row.id&&<tr className="finance-edit-row"><td colSpan={10}>{transactionForm(editingTransaction)}</td></tr>}</Fragment>)}
+        <tbody>{displayedLedger.map((row,index)=><Fragment key={row.id}><tr className={expandedLedger.has(row.id)?"finance-row-expanded":""}><td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="تاریخ">{displayDigits(row.transactionDate)}</td><td data-label="طرف حساب">{row.counterparty || "—"}</td><td data-label="شرح / دسته"><b>{row.description}</b>{row.isOfficialInvoice&&<small className="badge blue">فاکتور رسمی</small>}<small className="table-subline">{row.category}</small>{row.notes&&<small className="table-subline">{row.notes}</small>}</td><td data-label="دریافت" className="green-text">{formatNumber(row.debit)}</td><td data-label="پرداخت" className="red-text">{formatNumber(row.credit)}</td><td data-label="مانده" className={Number(row.runningBalance)<0?"red-text":undefined}>{formatNumber(row.runningBalance)}</td><td data-label="سند / ثبت‌کننده">{row.referenceNo || "—"}<small className="table-subline">{row.createdByName}</small></td><td data-label="تحویل فاکتور"><label className="finance-invoice-received"><input type="checkbox" checked={Boolean(row.invoiceReceived)} disabled={!permissions.canManage || saving || deleting || !!editingTransaction} aria-label={`فاکتور دریافت شد؛ ${row.description}؛ ${row.referenceNo || row.id}`} onChange={e=>void mutate({action:"set-invoice-received",id:row.id,expectedRevision:row.revision,invoiceReceived:e.target.checked})}/><span>فاکتور دریافت شد</span></label>{!row.invoiceReceived&&<small className="table-subline">بدون فاکتور</small>}</td><td data-label="عملیات">{permissions.canManage?<div className="finance-row-actions"><button className="secondary" type="button" aria-label={`ویرایش گردش ${row.description}`} disabled={saving} onClick={()=>setEditingTransaction(row)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving || deleting} aria-label={`حذف گردش ${row.description}`} onClick={()=>void deleteRecord(row,false)}>حذف</button></div>:"فقط مشاهده"}<button type="button" className="secondary finance-row-toggle" aria-expanded={expandedLedger.has(row.id)} aria-label={`جزئیات گردش ${row.description}`} onClick={()=>setExpandedLedger(previous=>{const next=new Set(previous);next.has(row.id)?next.delete(row.id):next.add(row.id);return next;})}>{expandedLedger.has(row.id)?"بستن جزئیات":"جزئیات بیشتر"}</button></td></tr>{editingTransaction?.id===row.id&&<tr className="finance-edit-row"><td colSpan={10}>{transactionForm(editingTransaction)}</td></tr>}</Fragment>)}
         {!visibleLedger.length&&<tr><td colSpan={10} className="empty-cell">{loading?"در حال دریافت گردش…":!ready?"اطلاعات حساب دریافت نشد.":selected?(ledger.length?"گردشی مطابق جست‌وجو پیدا نشد.":"برای این حساب هنوز گردشی ثبت نشده است."):"حساب یا تنخواه را انتخاب کنید."}</td></tr>}</tbody>
       </SortableTable></div>{displayedLedger.length<visibleLedger.length&&<div className="finance-ledger-more"><button className="secondary" type="button" onClick={()=>setLedgerLimit(limit=>limit+10)}>نمایش ۱۰ گردش دیگر</button></div>}</article>
     </>}
@@ -28381,6 +28403,7 @@ export default function Home() {
         {!permissionAllows(currentUser,"warehouse:"+warehouseSection) ? <div className="panel"><p role="alert">دسترسی این بخش برای شما فعال نیست. از بخش‌های مجاز بالا انتخاب کنید.</p></div> : (warehouses.length > 0 || (!warehouseLoading && !warehouseLoadError)) && <WarehouseView
           key={warehouseSection}
           activeSection={warehouseSection}
+          onSectionChange={section=>void navigateTo("warehouse",true,section)}
           initialMovementType={
             warehouseSection === "out"
               ? "out"
