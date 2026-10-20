@@ -13,6 +13,10 @@ window.fetch=async(input,init={})=>{
  if(params.has('error'))return Response.json({error:'دریافت داده آزمایشی رد شد.'},{status:403});
  const plan={id:'P1',planCode:'AP1',productName:'محصول الف',targetCount:50,startDate:'1405/07/01',dueDate:'1405/07/30',status:'active'};
  if(url.pathname==='/api/production-plans')return Response.json({plans:[plan]});
+ if(url.pathname==='/api/workflow-records'&&tab==='cleanroom'){
+  const all=[...Array.from({length:125},(_,i)=>({id:'C'+i,planId:i%2?'P1':'OLD-PLAN',productName:i%2?'تروکار ۱۰':'استپلر',formType:'production',workDate:'1405/07/21',acceptedCount:10,repairedCount:2,operationDetails:JSON.stringify({lotNumber:'LOT-'+i}),result:'pending_qc'})),{id:'VOID',productName:'تروکار ۱۰',formType:'production',workDate:'1405/07/21',acceptedCount:496,result:'cancelled'},{id:'INJ',formType:'injection',workDate:'1405/07/21',acceptedCount:999}];
+  const offset=url.searchParams.has('cursor')?100:0;return Response.json({records:all.slice(offset,offset+100),nextCursor:offset?null:'cleanroom-page2'});
+ }
  if(url.pathname==='/api/workflow-records')return Response.json({records:[{id:'W1',planId:'P1',productName:'محصول الف',formType:'production',workDate:'1405/07/21',acceptedCount:20,repairedCount:2,scrapCount:3,result:'passed'}],nextCursor:null});
  if(url.pathname==='/api/production-progress')return Response.json({orders:[],totalOrders:0,limit:200,unassigned:[]});
  if(url.pathname==='/api/module-records')return Response.json({records:Array.from({length:73},(_,i)=>({id:'M'+i,operatorName:'پرسنل '+i,productName:i%2?'محصول الف':'محصول ب',workDate:'1405/07/21',actualMinutes:120,healthyCount:10,performanceMinPerHour:3,performanceMaxPerHour:6,performanceState:'pending_supervisor'})),nextCursor:null});

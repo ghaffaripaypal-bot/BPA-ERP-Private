@@ -73,6 +73,7 @@ import { PersonnelPicker } from "./sections/PersonnelPicker";
 import { helperMinutes, moduleLaborMinutes, moduleParticipants, laborSummary } from "./lib/module-labor.mjs";
 import { definitionRequest } from "./lib/qc-definition-request.mjs";
 import { displayDigits, reportFilterSummary } from "./lib/display-format.mjs";
+import {cleanroomProductionReport,cleanroomReportSheets,cleanroomProductionLot} from './lib/cleanroom-production-report.mjs';
 import { STAPLER_STAGES } from "./lib/stapler-pilot.mjs";
 import { roleAllowsView } from "./lib/role-policy.mjs";
 import { isQaOwner, QA_ROLE_TITLE } from "./lib/qa-role.mjs";
@@ -132,7 +133,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.42"
+const APP_VERSION = "0.22.43"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -22824,6 +22825,7 @@ function ReportsView({
 }
 
 type ManagementReportTab =
+  | "cleanroom"
   | "production"
   | "injection"
   | "quality"
@@ -22833,7 +22835,7 @@ type ManagementReportTab =
   | "audit";
 
 export function ManagementReportsView({
-  initialTab = "production",
+  initialTab = "cleanroom",
 }: {
   records: ModuleRecord[];
   plans: ProductionPlanRecord[];
@@ -22845,7 +22847,7 @@ export function ManagementReportsView({
   initialTab?: ManagementReportTab;
 }) {
   const boot=typeof window==='undefined'?new URLSearchParams():new URLSearchParams(window.location.search);
-  const [tab, setTab] = useState<ManagementReportTab>(()=>["production","injection","quality","inventory","performance","labor","audit"].includes(boot.get("report")||"")?boot.get("report") as ManagementReportTab:initialTab);
+  const [tab, setTab] = useState<ManagementReportTab>(()=>["cleanroom","production","injection","quality","inventory","performance","labor","audit"].includes(boot.get("report")||"")?boot.get("report") as ManagementReportTab:initialTab);
   const [fromDate, setFromDate] = useState(reportRangeError(boot.get('from'),boot.get('to'))?'':boot.get('from')||'');
   const [toDate, setToDate] = useState(reportRangeError(boot.get("from"),boot.get("to"))?"":boot.get("to")||"");
   const [draftFrom,setDraftFrom]=useState(fromDate),[draftTo,setDraftTo]=useState(toDate);
@@ -22874,6 +22876,7 @@ export function ManagementReportsView({
 
   const tabs: Array<{ id: ManagementReportTab; label: string; hint: string }> =
     [
+      {id:"cleanroom",label:"تولید کلین‌روم",hint:"تعداد واقعی هر محصول در بازه"},
       {
         id: "production",
         label: "برنامه و تولید",
@@ -22937,6 +22940,7 @@ export function ManagementReportsView({
   const people = Array.from(
     new Set(records.map((row) => row.operatorName).filter(Boolean)),
   ).sort((a, b) => a.localeCompare(b, "fa"));
+  const cleanroomReport=cleanroomProductionReport(workflowRecords,{from:fromDate,to:toDate,product});
   const filteredWorkflow = workflowRecords.filter(
     (row) =>
       row.result !== "cancelled" && inRange(row.workDate || row.createdAt) &&
@@ -23027,6 +23031,16 @@ export function ManagementReportsView({
   });
   const exportRows = async () => {
     const XLSX = await loadXlsx();
+    if(tab==='cleanroom'){
+      const book=XLSX.utils.book_new();
+      for(const sheet of cleanroomReportSheets(cleanroomReport,{from:fromDate,to:toDate,product})){
+        const worksheet=XLSX.utils.aoa_to_sheet(sheet.rows);
+        for(const key of Object.keys(worksheet))if(!key.startsWith('!')&&worksheet[key].t==='n')worksheet[key].z='#,##0';
+        XLSX.utils.book_append_sheet(book,worksheet,sheet.name);
+      }
+      await writeRtlWorkbook(book,`BPA-cleanroom-${toJalaliString(new Date()).replaceAll('/','-')}.xlsx`);
+      return;
+    }
     const rows: (string | number)[][] =
       tab === "production"
         ? [
@@ -23190,7 +23204,7 @@ export function ManagementReportsView({
     <section className="management-reports" data-report={tab}>
       <div className="welcome-row compact">
         <div>
-          <p className="eyebrow">هفت کارپوشه مدیریتی · داده زنده سامانه</p>
+          <p className="eyebrow">گزارش‌های مدیریتی · داده زنده سامانه</p>
           <h1>گزارش‌های مدیریتی BPA</h1>
           <p className="muted">
             هر گزارش صفحه و خروجی مستقل دارد؛ اعداد فقط از ثبت‌های واقعی تولید،
@@ -23257,7 +23271,7 @@ export function ManagementReportsView({
                 onChange={(event) => {setProduct(event.target.value);updateLocation(tab,fromDate,toDate,event.target.value);}}
               >
                 <option value="">همه محصولات</option>
-                {products.map((name) => (
+                {(tab==='cleanroom'?Array.from(new Set(workflowRecords.filter(row=>row.formType==='production'&&row.result!=='cancelled').map(row=>row.productName).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'fa')):products).map((name) => (
                   <option key={name}>{name}</option>
                 ))}
               </select>
@@ -23286,6 +23300,24 @@ export function ManagementReportsView({
       {loadError&&<p className="form-error" role="alert">{loadError}</p>}
       {pending&&<div className="panel report-loading" role="status">در حال دریافت تمام داده‌های گزارش؛ لطفاً صبر کنید…</div>}
       {!pending&&!loadError&&<div role="tabpanel" id={`report-panel-${tab}`} aria-labelledby={`report-tab-${tab}`} tabIndex={0}>
+      {tab==='cleanroom'&&<>
+        <div className="report-kpis">
+          {card('تولید کلین‌روم',cleanroomReport.quantity,'سالم و اصلاح‌شده در بازه انتخاب‌شده')}
+          {card('محصول تولیدشده',cleanroomReport.groups.length,'تعداد انواع محصول')}
+          {card('ثبت تولید',cleanroomReport.records.length,'بدون ثبت‌های ابطال‌شده')}
+        </div>
+        <p className="report-scope">مبنای گزارش، تاریخ تولید و تعداد اعلام‌شده در ثبت روزانه محصول است؛ تأیید QC و ورود انبار وضعیت جداگانه دارند. آمار مراحل ماژول در این جمع تکرار نمی‌شود.</p>
+        <article className="panel table-panel"><div className="panel-head"><h2>جمع تولید هر محصول</h2></div>
+          <div className="responsive-table"><ReportTable label="جمع تولید هر محصول"><thead><tr><th>محصول</th><th>تعداد تولید</th><th>سالم</th><th>اصلاح‌شده</th><th>تعداد ثبت</th><th>اولین تولید</th><th>آخرین تولید</th></tr></thead><tbody>
+            {cleanroomReport.groups.map(row=><tr key={row.productName}><td><b>{row.productName}</b></td><td><strong>{formatNumber(row.quantity)}</strong></td><td>{formatNumber(row.healthy)}</td><td>{formatNumber(row.repaired)}</td><td>{formatNumber(row.records)}</td><td>{displayDigits(row.firstDate)}</td><td>{displayDigits(row.lastDate)}</td></tr>)}
+          </tbody></ReportTable></div>
+        </article>
+        <article className="panel table-panel"><div className="panel-head"><h2>ریز ثبت‌های تولید کلین‌روم</h2><p>مرتب‌شده از جدیدترین تاریخ تولید؛ همه ردیف‌های بازه در اکسل می‌آیند.</p></div>
+          <div className="responsive-table"><ReportTable label="ریز ثبت‌های تولید کلین‌روم"><thead><tr><th>تاریخ تولید</th><th>محصول</th><th>تعداد تولید</th><th>سالم</th><th>اصلاح‌شده</th><th>شماره لات</th><th>دستور تولید</th><th>ویرایش</th></tr></thead><tbody>
+            {cleanroomReport.records.map((row:WorkflowRecord)=><tr key={row.id}><td>{displayDigits(normalizeJalaliDate(row.workDate))}</td><td>{row.productName||'نامشخص'}</td><td>{formatNumber(Number(row.acceptedCount||0)+Number(row.repairedCount||0))}</td><td>{formatNumber(row.acceptedCount)}</td><td>{formatNumber(row.repairedCount)}</td><td>{cleanroomProductionLot(row)||'—'}</td><td>{row.workOrderCode||'—'}</td><td>{Number(row.revision)?`ویرایش‌شده (${formatNumber(Number(row.revision))})`:'—'}</td></tr>)}
+          </tbody></ReportTable></div>
+        </article>
+      </>}
       {tab === "production" && (
         <>
           <div className="report-kpis">
@@ -26900,7 +26932,7 @@ export default function Home() {
   const [cleanroomFocusAttempt, setCleanroomFocusAttempt] = useState(0);
   const [focusedPurchase, setFocusedPurchase] = useState<{ request: PurchaseRequest; history: PurchaseHistory[] } | null>(null);
   const [reportSection, setReportSection] =
-    useState<ManagementReportTab>("production");
+    useState<ManagementReportTab>("cleanroom");
   const [chatSection, setChatSection] = useState<ChatMode>("direct");
   const [chatNotificationFocus,setChatNotificationFocus]=useState({id:'',token:0});
   const [currentUser, setCurrentUser] = useState<FactoryUser | null>(null);
@@ -27986,7 +28018,7 @@ export default function Home() {
       setReleaseFocusId("");
       setCleanroomFocusId("");
       setFocusedPurchase(null);
-      setReportSection("production");
+      setReportSection("cleanroom");
       setChatSection("direct");
       setMenuOpen(false);
       setNotificationsOpen(false);

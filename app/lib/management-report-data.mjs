@@ -1,5 +1,6 @@
 // Report reads retain the permissions and record scope of each operational API.
 const sources={
+ cleanroom:[{path:'/api/workflow-records',fields:{records:'workflowRecords'},paged:true}],
  production:[{path:'/api/production-plans',fields:{plans:'plans'}},{path:'/api/workflow-records',fields:{records:'workflowRecords'},paged:true}],
  injection:[{path:'/api/workflow-records',fields:{records:'workflowRecords'},paged:true},{path:'/api/injection-material-requests',fields:{requests:'injectionRequests'},paged:true}],
  quality:[{path:'/api/qc-inspections',fields:{inspections:'inspections'},paged:true},{path:'/api/nonconformities',fields:{ncrs:'ncrs'},paged:true}],

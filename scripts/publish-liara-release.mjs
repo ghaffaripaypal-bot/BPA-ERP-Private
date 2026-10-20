@@ -54,7 +54,7 @@ if(process.env.CI==='true'){
  const authFile=path.join(os.homedir(),'.liara-auth.json');try{await fs.access(authFile);throw Error('Unexpected existing CI Liara authentication file');}catch(e){if(e.code!=='ENOENT')throw e;}
  await fs.writeFile(authFile,JSON.stringify({accounts:{[account]:{api_token:token}}}),{mode:0o600});
 }
-await run(process.execPath,[path.join(root,'deployment/liara-tools/node_modules/@liara/cli/bin/run.js'),'deploy','--account',account,'--app',liaraApp,'--platform','docker','--path',stage,'--port','3000','--disks','erp-production:/app/data','--disks','erp-data:/app/backup-volume','--build-location','germany','--no-app-logs','--message','Verified code-only ERP release '+artifact.version]);
+await run(process.execPath,[path.join(root,'deployment/liara-tools/node_modules/@liara/cli/bin/run.js'),'deploy','--account',account,'--app',liaraApp,'--platform','docker','--path',stage,'--port','3000','--disks','erp-production:/app/data','--disks','erp-data:/app/backup-volume','--build-location','iran','--no-app-logs','--message','Verified code-only ERP release '+artifact.version]);
 const hashes={};for(const name of ['server.mjs','jobs.mjs','drive-backups.mjs','routes.mjs','application-jobs.mjs','private-config.json','public/index.html'])hashes[name]=createHash('sha256').update(await fs.readFile(path.join(stage,name))).digest('hex');
 let matched=false;
 for(let n=0;n<30;n++){

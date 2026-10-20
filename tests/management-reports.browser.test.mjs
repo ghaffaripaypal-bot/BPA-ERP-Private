@@ -3,7 +3,7 @@ import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
 import XLSX from 'xlsx-js-style';
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright').catch(async error=>{if(!process.env.USERPROFILE)throw error;return import(pathToFileURL(join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs')).href);});
-const base='http://127.0.0.1:4173/tests/fixtures/management-reports.html';
+const base=(process.env.BPA_REPORT_PREVIEW||'http://127.0.0.1:4173')+'/tests/fixtures/management-reports.html';
 test('direct report waits for complete data, never invents zero after failure',async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});try{
   const page=await browser.newPage();await page.goto(base);await page.getByText('۲۲',{exact:true}).first().waitFor();
