@@ -1,7 +1,8 @@
 "use client";
 import {useEffect,useRef,useState,type CSSProperties} from 'react';
+import {formatNotificationDateTime,sortNotificationsNewestFirst} from '../lib/notification-time.mjs';
 type Notice={id:string;title:string;detail:string;isRead:number|boolean;createdAt:string};
-export function NotificationCenter({open,onToggle,onClose,notices,onRead,onReadAll,formatDate}:{open:boolean;onToggle:()=>void;onClose:()=>void;notices:Notice[];onRead:(notice:Notice)=>void;onReadAll:()=>void;formatDate:(value:string)=>string}) {
+export function NotificationCenter({open,onToggle,onClose,notices,onRead,onReadAll}:{open:boolean;onToggle:()=>void;onClose:()=>void;notices:Notice[];onRead:(notice:Notice)=>void;onReadAll:()=>void;formatDate?:(value:string)=>string}) {
   const root=useRef<HTMLDivElement>(null),toggle=useRef<HTMLButtonElement>(null);
   const [panelTop,setPanelTop]=useState(70);
   const [panelLeft,setPanelLeft]=useState(10);
@@ -35,7 +36,7 @@ export function NotificationCenter({open,onToggle,onClose,notices,onRead,onReadA
     {open&&<section id="notifications-panel" className="notification-popover" aria-label="اعلان‌های من" style={{'--notification-top':`${panelTop}px`,'--notification-left':`${panelLeft}px`} as CSSProperties}>
       <div className="notification-head"><div><strong>اعلان‌های من</strong><span>{unread.toLocaleString('fa-IR')} خوانده‌نشده از {notices.length.toLocaleString('fa-IR')}</span></div><button type="button" className="notification-close" aria-label="بستن اعلان‌ها" onClick={()=>{onClose();toggle.current?.focus();}}>×</button></div>
       {unread>0&&<button type="button" className="notification-read-all" onClick={onReadAll}>علامت‌گذاری همه به‌عنوان خوانده‌شده</button>}
-      <div className="notification-list">{notices.length?notices.map(notice=><button type="button" className={`notification-item ${notice.isRead?'read':'unread'}`} key={notice.id} onClick={()=>onRead(notice)}><b>{notice.title}</b><small>{notice.detail}</small><i>{notice.isRead?'خوانده‌شده':'جدید'} · {formatDate(notice.createdAt)}</i></button>):<p className="notification-empty">اعلانی برای نمایش وجود ندارد.</p>}</div>
+      <div className="notification-list">{notices.length?sortNotificationsNewestFirst(notices).map(notice=><button type="button" className={`notification-item ${notice.isRead?'read':'unread'}`} key={notice.id} onClick={()=>onRead(notice)}><b>{notice.title}</b><small>{notice.detail}</small><i>{notice.isRead?'خوانده‌شده':'جدید'} · {formatNotificationDateTime(notice.createdAt)}</i></button>):<p className="notification-empty">اعلانی برای نمایش وجود ندارد.</p>}</div>
     </section>}
   </div>;
 }

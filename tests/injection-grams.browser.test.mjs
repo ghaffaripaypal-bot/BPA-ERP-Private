@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdir} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
+const base='http://127.0.0.1:4185';
+await mkdir(new URL('../output/injection-grams/',import.meta.url),{recursive:true});
+for(const width of [1440,390])test('actual injection form gram conversion and selectable machine/mold '+width,async()=>{
+ const browser=await chromium.launch({headless:true,channel:'msedge'});
+ try{const page=await browser.newPage({viewport:{width,height:900}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(base+'/tests/fixtures/injection-grams.html');await page.getByLabel('درخواست مواد تحویل‌شده').selectOption('MAT-1');
+ assert.equal(await page.getByText('مرجع فرم',{exact:true}).count(),0);
+ assert.equal(await page.getByLabel('دستگاه',{exact:true}).inputValue(),'دستگاه قدیمی');
+ await page.getByLabel('دستگاه',{exact:true}).selectOption('INJ-2');await page.getByLabel('قالب',{exact:true}).selectOption('MOLD-2');
+ await page.getByLabel('مصرف ماده (گرم)',{exact:true}).fill('2500.125');await page.getByLabel('راهگاه (گرم)',{exact:true}).fill('125');
+ assert.equal(await page.locator('input[name="materialKg"]').inputValue(),'2.500125');assert.equal(await page.locator('input[name="runnerScrapKg"]').inputValue(),'0.125');
+ assert.equal(await page.getByLabel('دستگاه',{exact:true}).inputValue(),'INJ-2');assert.equal(await page.getByLabel('قالب',{exact:true}).inputValue(),'MOLD-2');
+ await page.getByLabel('مصرف ماده (گرم)',{exact:true}).fill('8000.001');assert.equal(await page.getByLabel('مصرف ماده (گرم)',{exact:true}).evaluate(input=>input.validity.rangeOverflow),true);
+ await page.getByLabel('مصرف ماده (گرم)',{exact:true}).fill('8000');assert.equal(await page.getByLabel('مصرف ماده (گرم)',{exact:true}).evaluate(input=>input.validity.valid),true);
+ await page.locator('.workflow-form select').filter({has:page.locator('option[value="1"]')}).selectOption('1');
+ await page.locator('input[name="outputLotNumber"]').fill('LOT-LOCAL');await page.getByLabel('تعداد کل',{exact:true}).fill('10');await page.getByLabel('تعداد سالم',{exact:true}).fill('10');
+ await page.getByRole('button',{name:'ثبت نهایی فرم تزریق',exact:true}).click();await page.getByText('فرم ثبت شد · WF-LOCAL',{exact:true}).waitFor();
+ assert.equal(await page.getByLabel('مصرف ماده (گرم)',{exact:true}).inputValue(),'');
+ await page.getByLabel('مصرف ماده (گرم)',{exact:true}).fill('500');await page.getByLabel('راهگاه (گرم)',{exact:true}).fill('25');await page.getByLabel('تعداد کل',{exact:true}).fill('5');await page.getByLabel('تعداد سالم',{exact:true}).fill('5');
+ await page.getByRole('button',{name:'ثبت نهایی فرم تزریق',exact:true}).click();await page.getByText('خطای آزمایشی؛ داده حفظ شود',{exact:true}).waitFor();
+ assert.equal(await page.getByLabel('مصرف ماده (گرم)',{exact:true}).inputValue(),'500');assert.equal(await page.getByLabel('راهگاه (گرم)',{exact:true}).inputValue(),'25');
+ const sent=await page.evaluate(()=>window.__injectionPayloads);assert.equal(sent[0].materialKg,'8');assert.equal(sent[1].materialKg,'0.5');assert.equal(JSON.parse(sent[1].inspectionDetails).injection.runnerScrapKg,'0.025');
+ assert.deepEqual(errors,[]);await page.screenshot({path:fileURLToPath(new URL('../output/injection-grams/form-'+width+'.png',import.meta.url)),fullPage:true});
+ }finally{await browser.close();}
+});

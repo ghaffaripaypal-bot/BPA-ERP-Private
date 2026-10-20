@@ -17,6 +17,7 @@ import {performanceStandards} from './lib/production-standards.mjs';
 import DetailedAccessEditor from "./components/DetailedAccessEditor";
 import {permissionAllows} from "./lib/access-policy.mjs";
 import {duplicateProductionOriginal,productionRecordStatus,productionRecordStatusLabels,supportActivities,disassemblyActivity,activityProducts,isSharedTrocar,sharedTrocarName,requestStockLabel} from './lib/production-activity.mjs';
+import {GramWeightField,InjectionMachineMoldFields} from "./components/InjectionEntryFields";
 import {InjectionStatsEditor} from './sections/InjectionStatsEditor';
 import {DuplicateProductionCancel,ProductionRecordEditor,ProductionEditHistory,PersonnelWorkRecords} from './sections/ProductionEdits';
 import {canBackgroundRefresh,installBackgroundRefresh} from "./lib/background-refresh.mjs";
@@ -131,7 +132,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.41"
+const APP_VERSION = "0.22.42"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -9342,6 +9343,7 @@ export function FormsView({
     InjectionMaterialRequest[]
   >([]);
   const [injectionOutputItemName, setInjectionOutputItemName] = useState("");
+  const [injectionWeightReset, setInjectionWeightReset] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [savedId, setSavedId] = useState("");
@@ -9801,6 +9803,7 @@ export function FormsView({
       };
       if (!response.ok) throw new Error(data.error || "ثبت فرم انجام نشد.");
       setSavedId(data.record?.id || "ثبت جدید");
+      if(formType === "injection") setInjectionWeightReset(value=>value+1);
       if (staplerOutput) setSourceRefresh(v=>v+1);
       setTotal(0);
       setAccepted(0);
@@ -9955,18 +9958,7 @@ export function FormsView({
                   تعریف محصول در Product Master به‌تنهایی مجوز ثبت تولید نیست.
                 </small>
               </label>
-            ) : formType === "injection" ? (
-              <label>
-                مرجع فرم
-                <input
-                  value={
-                    selectedInjectionRequest?.requestNo ||
-                    "از بخش درخواست مواد انتخاب کنید"
-                  }
-                  readOnly
-                />
-              </label>
-            ) : (
+            ) : formType === "injection" ? null : (
               <label>
                 محصول / ردیف برنامه
                 <select
@@ -10100,22 +10092,7 @@ export function FormsView({
                     ))}
                   </select>
                 </label>
-                <label>
-                  دستگاه
-                  <input
-                    name="machineCode"
-                    value={selectedInjectionRequest?.machineCode || ""}
-                    readOnly
-                  />
-                </label>
-                <label>
-                  قالب
-                  <input
-                    name="moldCode"
-                    value={selectedInjectionRequest?.moldCode || ""}
-                    readOnly
-                  />
-                </label>
+                <InjectionMachineMoldFields requestId={injectionMaterialRequestId} machineCode={selectedInjectionRequest?.machineCode || ""} moldCode={selectedInjectionRequest?.moldCode || ""}/>
               </div>
               <div className="fields four">
                 <label>
@@ -10141,64 +10118,14 @@ export function FormsView({
                   سیکل تزریق (ثانیه)
                   <input name="cycleSeconds" type="number" min="0" step="0.1" />
                 </label>
-                <label>
-                  مصرف ماده (kg)
-                  <input
-                    name="materialKg"
-                    type="number"
-                    min="0.001"
-                    max={
-                      selectedInjectionRequest
-                        ? selectedInjectionRequest.deliveredKg -
-                          selectedInjectionRequest.consumedKg
-                        : undefined
-                    }
-                    step="0.001"
-                    required
-                  />
-                </label>
+                <GramWeightField key={`material-${injectionMaterialRequestId}-${injectionWeightReset}`} name="materialKg" label="مصرف ماده" required maxKg={selectedInjectionRequest ? selectedInjectionRequest.deliveredKg-selectedInjectionRequest.consumedKg : undefined}/>
               </div>
               <div className="fields three">
-                <label>
-                  ضایعات قطعه (kg)
-                  <input
-                    name="scrapPartWeightKg"
-                    type="number"
-                    min="0"
-                    step="0.001"
-                  />
-                </label>
-                <label>
-                  راهگاه (kg)
-                  <input
-                    name="runnerScrapKg"
-                    type="number"
-                    min="0"
-                    step="0.001"
-                  />
-                </label>
-                <label>
-                  کلوخه (kg)
-                  <input name="clumpKg" type="number" min="0" step="0.001" />
-                </label>
-                <label>
-                  مواد برگشتی (kg)
-                  <input
-                    name="returnedMaterialKg"
-                    type="number"
-                    min="0"
-                    step="0.001"
-                  />
-                </label>
-                <label>
-                  پلی‌استایرن (kg)
-                  <input
-                    name="polystyreneKg"
-                    type="number"
-                    min="0"
-                    step="0.001"
-                  />
-                </label>
+                <GramWeightField key={`scrap-${injectionWeightReset}`} name="scrapPartWeightKg" label="ضایعات قطعه"/>
+                <GramWeightField key={`runner-${injectionWeightReset}`} name="runnerScrapKg" label="راهگاه"/>
+                <GramWeightField key={`clump-${injectionWeightReset}`} name="clumpKg" label="کلوخه"/>
+                <GramWeightField key={`returned-${injectionWeightReset}`} name="returnedMaterialKg" label="مواد برگشتی"/>
+                <GramWeightField key={`ps-${injectionWeightReset}`} name="polystyreneKg" label="پلی‌استایرن"/>
                 <label>
                   هدف تزریق
                   <input
