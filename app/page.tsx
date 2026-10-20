@@ -134,7 +134,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.45"
+const APP_VERSION = "0.22.46"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -19998,26 +19998,31 @@ function ProductionDossierView({
   );
 }
 
-function PerformanceReviewView({
-  records,currentUser,onChanged,
-}: {records:ModuleRecord[];currentUser:FactoryUser;onChanged:()=>Promise<void>}) {
-  const [tab,setTab]=useState('reports');
-  if(currentUser.id!=='usr-milad-zamani')return <ProductionPerformanceReviewView records={records} currentUser={currentUser} onChanged={onChanged}/>;
+export function PerformanceReviewView({
+  records,currentUser,onChanged,focusRecordId="",
+}: {records:ModuleRecord[];currentUser:FactoryUser;onChanged:()=>Promise<void>;focusRecordId?:string}) {
+  const [tab,setTab]=useState(focusRecordId?'production':'reports');
+  useEffect(()=>{if(focusRecordId)setTab('production');},[focusRecordId]);
+  if(currentUser.id!=='usr-milad-zamani')return <ProductionPerformanceReviewView focusRecordId={focusRecordId} records={records} currentUser={currentUser} onChanged={onChanged}/>;
   return <section><nav className="section-tabs" aria-label="بخش‌های عملکرد پرسنل">
     <button type="button" className={tab==='reports'?'active':''} aria-pressed={tab==='reports'} onClick={()=>setTab('reports')}>امتیاز گزارش‌های روزانه</button>
     <button type="button" className={tab==='production'?'active':''} aria-pressed={tab==='production'} onClick={()=>setTab('production')}>راندمان تولید و مونتاژ</button>
-  </nav>{tab==='reports'?<DailyWorkReports user={currentUser} DatePicker={JalaliDatePicker} performanceOnly/>:<ProductionPerformanceReviewView records={records} currentUser={currentUser} onChanged={onChanged}/>}</section>;
+  </nav>{tab==='reports'?<DailyWorkReports user={currentUser} DatePicker={JalaliDatePicker} performanceOnly/>:<ProductionPerformanceReviewView focusRecordId={focusRecordId} records={records} currentUser={currentUser} onChanged={onChanged}/>}</section>;
 }
 
 export function ProductionPerformanceReviewView({
   records,
   currentUser,
   onChanged,
+  focusRecordId="",
 }: {
   records: ModuleRecord[];
   currentUser: FactoryUser;
   onChanged: () => Promise<void>;
+  focusRecordId?:string;
 }) {
+  const [focusedReview,setFocusedReview]=useState(focusRecordId);
+  useEffect(()=>setFocusedReview(focusRecordId),[focusRecordId]);
   const [reviewFrom,setReviewFrom]=useState(''),[reviewTo,setReviewTo]=useState('');
   const [reviewPerson,setReviewPerson]=useState(''),[reviewStatus,setReviewStatus]=useState('');
   const reviewRangeError=reportRangeError(reviewFrom,reviewTo);
@@ -20028,7 +20033,7 @@ export function ProductionPerformanceReviewView({
     currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser) ||
     currentUser.roleTitle.includes("سرپرست تولید");
   const performanceRecords = records.filter(
-    (record) => Number(record.performanceMaxPerHour) > 0 && (!reviewPerson||record.operatorName===reviewPerson) && (!reviewStatus||record.performanceState===reviewStatus) && inReportRange(record.workDate,reviewFrom,reviewTo),
+    (record) => (!focusedReview||record.id===focusedReview) && Number(record.performanceMaxPerHour) > 0 && (!reviewPerson||record.operatorName===reviewPerson) && (!reviewStatus||record.performanceState===reviewStatus) && inReportRange(record.workDate,reviewFrom,reviewTo),
   );
   const pendingCount = performanceRecords.filter(
     (record) => record.performanceState === "pending_supervisor",
@@ -20123,6 +20128,7 @@ export function ProductionPerformanceReviewView({
         </div>
         <span className="revision-chip">تأیید انسانی الزامی</span>
       </div>
+      {focusedReview&&<div className="panel" role="status">نمایش فقط رکورد ارجاع‌شده از کارهای من؛ جمع‌ها مربوط به همین رکوردند. <button type="button" className="secondary" onClick={()=>setFocusedReview("")}>نمایش همهٔ عملکردها</button></div>}
       <div className="panel report-review-filters no-print">
         <JalaliDatePicker label="از تاریخ عملکرد" name="reviewFrom" value={reviewFrom} onChange={setReviewFrom}/>
         <JalaliDatePicker label="تا تاریخ عملکرد" name="reviewTo" value={reviewTo} onChange={setReviewTo}/>
@@ -28636,6 +28642,7 @@ export default function Home() {
     "lot-traceability": <LotTraceabilityView />,
     performance: (
       <PerformanceReviewView
+        focusRecordId={workbenchFocus.view==="performance"?workbenchFocus.id:""}
         records={records}
         currentUser={currentUser}
         onChanged={refreshRecords}
