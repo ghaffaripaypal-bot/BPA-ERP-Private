@@ -7,8 +7,13 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 
 const sourceUrl=new URL('../app/components/SortableTable.tsx',import.meta.url);
-const require=createRequire(sourceUrl),exports={};
-new Function('require','exports',ts.transpileModule(readFileSync(sourceUrl,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText)(require,exports);
+function loadTs(url){
+ const localRequire=createRequire(url),exports={};
+ const require=name=>name==='./useWorkbookRows'?loadTs(new URL('./useWorkbookRows.ts',url)):localRequire(name);
+ new Function('require','exports',ts.transpileModule(readFileSync(url,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText)(require,exports);
+ return exports;
+}
+const exports=loadTs(sourceUrl);
 const h=React.createElement;
 const records=Array.from({length:100},(_,index)=>({id:index+1,date:new Date(Date.UTC(2026,0,index+1)).toISOString().slice(0,10)}));
 function render({rowLimit,mode}={}){

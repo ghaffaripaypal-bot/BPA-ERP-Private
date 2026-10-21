@@ -580,10 +580,8 @@ test("exports every workbook and printable report in Persian RTL without flashin
   ]);
   const compactCss = css.replace(/\s+/g, "");
   assert.match(page, /import\("xlsx-js-style"\)/);
-  assert.match(page, /Workbook\.Views = \[\s*\{[\s\S]*RTL: true/);
-  assert.match(page, /name: "Vazir"/);
-  assert.match(page, /readingOrder: 2/);
-  assert.equal((page.match(/XLSX\.writeFile\(/g) || []).length, 1);
+  assert.match(page, /downloadErpWorkbook/);
+  assert.equal((page.match(/XLSX\.writeFile\(/g) || []).length, 0);
   assert.ok((page.match(/writeRtlWorkbook\(/g) || []).length >= 14);
   assert.match(compactCss, /@font-face\{font-family:"BPA-Vazir";src:url\("\/fonts\/Vazir\.ttf\?v=1"\)/);
   assert.match(compactCss, /input\[type="number"\],input\[type="time"\],input\[inputmode="numeric"\],\[dir="ltr"\]\{direction:ltr;unicode-bidi:isolate;\}/);

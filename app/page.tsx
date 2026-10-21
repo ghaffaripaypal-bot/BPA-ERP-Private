@@ -1,4 +1,5 @@
 "use client";
+import {downloadErpWorkbook} from './lib/erp-workbook.mjs';
 import {InjectionPlanCards} from "./components/InjectionPlanCards";
 import {injectionProgramWindow} from "./lib/injection-program-window.mjs";
 import "./injection-workspace.css";
@@ -134,7 +135,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.46"
+const APP_VERSION = "0.22.47"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -143,63 +144,21 @@ let XLSX: typeof import("xlsx-js-style");
 const loadXlsx = async () => XLSX || (XLSX = await import("xlsx-js-style"));
 
 async function writeRtlWorkbook(workbook: WorkBook, fileName: string) {
-  const XLSX = await loadXlsx();
-  workbook.Workbook = workbook.Workbook || {};
-  workbook.Workbook.Views = [
-    { ...(workbook.Workbook.Views?.[0] || {}), RTL: true },
-  ];
-  for (const sheetName of workbook.SheetNames) {
-    const sheet = workbook.Sheets[sheetName];
-    if (!sheet?.["!ref"]) continue;
-    const range = XLSX.utils.decode_range(sheet["!ref"]);
-    const widths: number[] = [];
-    for (let row = range.s.r; row <= range.e.r; row += 1) {
-      for (let column = range.s.c; column <= range.e.c; column += 1) {
-        const cell = sheet[XLSX.utils.encode_cell({ r: row, c: column })];
-        if (!cell) continue;
-        const header = row === range.s.r;
-        cell.s = {
-          ...(cell.s || {}),
-          font: {
-            ...(cell.s?.font || {}),
-            name: "Vazir",
-            sz: header ? 11 : 10,
-            bold: header,
-          },
-          alignment: {
-            ...(cell.s?.alignment || {}),
-            horizontal: "right",
-            vertical: "center",
-            readingOrder: 2,
-            wrapText: true,
-          },
-          ...(header
-            ? { fill: { patternType: "solid", fgColor: { rgb: "DCEAF5" } } }
-            : {}),
-        };
-        widths[column] = Math.max(
-          widths[column] || 0,
-          String(cell.v ?? "").length,
-        );
-      }
-    }
-    sheet["!cols"] = widths.map((width) => ({
-      wch: Math.min(38, Math.max(12, width + 3)),
-    }));
-    sheet["!rows"] = [{ hpt: 26 }];
-  }
-  await XLSX.writeFile(workbook, fileName);
+  await downloadErpWorkbook(await loadXlsx(),workbook,fileName);
 }
 
-async function exportVisibleTablesToExcel(viewLabel: string) {
+export async function exportVisibleTablesToExcel(viewLabel: string) {
   const tables = Array.from(
     document.querySelectorAll<HTMLTableElement>(".content table"),
   ).filter((table) => table.getClientRects().length > 0);
   if (!tables.length) return 0;
   const XLSX = await loadXlsx();
   const workbook = XLSX.utils.book_new();
+  const models=new Map<HTMLTableElement,{headings:string[];rows:unknown[][]}>();
+  document.dispatchEvent(new CustomEvent('bpa:collect-workbook',{detail:models}));
   tables.forEach((table, index) => {
-    const sheet = XLSX.utils.table_to_sheet(table, { raw: true });
+    const model=models.get(table);
+    const sheet = model?XLSX.utils.aoa_to_sheet([model.headings,...model.rows]):XLSX.utils.table_to_sheet(table, { raw: true });
     XLSX.utils.book_append_sheet(workbook, sheet, `جدول ${index + 1}`);
   });
   const safeLabel = viewLabel.replace(/[\\/:*?"<>|]/g, "-").trim() || "report";
@@ -17774,7 +17733,7 @@ export function UserAdminView({
   );
 }
 
-function ProfileView({
+export function ProfileView({
   currentUser,
   onChanged,
   onNavigate,
@@ -17912,7 +17871,7 @@ function ProfileView({
   };
 
   return (
-    <section>
+    <section className="profile-workspace">
       {Boolean(currentUser.mustChangePin) && (
         <div className="notice">
           <div className="pulse" />
@@ -17934,7 +17893,9 @@ function ProfileView({
         </div>
         <span className="revision-chip">{currentUser.roleTitle}</span>
       </div>
-      {isQaOwner(currentUser) && <AuditRouteDirectory allowedViews={userVisibleViews(currentUser)} onNavigate={onNavigate} />}
+
+      <nav className="profile-section-nav" aria-label="بخش‌های حساب کاربری">{[['account','اطلاعات و رمز'],['appearance','ظاهر'],['notifications','اعلان‌ها'],['security','امنیت ورود']].map(([id,label])=><button type="button" className="secondary" key={id} aria-label={`بازکردن ${label}`} aria-controls={`profile-${id}`} onClick={()=>{const section=document.getElementById(`profile-${id}`) as HTMLDetailsElement|null;if(section){section.open=true;section.querySelector('summary')?.focus();section.scrollIntoView({block:'start'});}}}>{label}</button>)}</nav>
+      <details className="profile-section" id="profile-account" open><summary>اطلاعات حساب، عکس و رمز عبور</summary>
       <article className="panel profile-photo-panel">
         <div>
           <UserAvatar
@@ -17963,11 +17924,6 @@ function ProfileView({
           />
         </label>
       </article>
-      <AppearanceSettings />
-      <PushPreferences />
-      <LoginMethods />
-      <SecondFactorSettings />
-      <div className="profile-layout">
         <form className="panel profile-form" onSubmit={saveProfile}>
           <div className="panel-head">
             <div>
@@ -17985,7 +17941,7 @@ function ProfileView({
                 minLength={3}
                 maxLength={32}
                 pattern="[a-z0-9][a-z0-9._-]{2,31}"
-                autoComplete="username"
+                name="username" autoComplete="username"
                 spellCheck={false}
                 placeholder="مثال: zamani"
               />
@@ -18025,7 +17981,7 @@ function ProfileView({
               <input
                 type="password"
                 style={{ textAlign: "right" }}
-                value={currentPin}
+                name="currentPin" autoComplete="current-password" value={currentPin}
                 onChange={(event) => setCurrentPin(event.target.value)}
               />
             </label>
@@ -18035,7 +17991,7 @@ function ProfileView({
                 type="password"
                 style={{ textAlign: "right" }}
                 minLength={6}
-                value={newPin}
+                name="newPin" autoComplete="new-password" value={newPin}
                 onChange={(event) => setNewPin(event.target.value)}
               />
             </label>
@@ -18045,20 +18001,23 @@ function ProfileView({
                 type="password"
                 style={{ textAlign: "right" }}
                 minLength={6}
-                value={confirmPin}
+                name="confirmPin" autoComplete="new-password" value={confirmPin}
                 onChange={(event) => setConfirmPin(event.target.value)}
               />
             </label>
           </div>
-          {error && <div className="form-error">{readableError(error)}</div>}
-          {message && <div className="profile-success">{message}</div>}
+          {error && <div className="form-error" role="alert">{readableError(error)}</div>}
+          {message && <div className="profile-success" role="status">{message}</div>}
           <div className="form-actions">
             <button className="primary" type="submit" disabled={saving}>
               {saving ? "در حال ذخیره…" : "ذخیره تغییرات"}
             </button>
           </div>
-        </form>
-        {canManageApi && (
+        </form>      </details>
+      <details className="profile-section" id="profile-appearance"><summary>ظاهر و پس‌زمینه</summary><AppearanceSettings /></details>
+      <details className="profile-section" id="profile-notifications"><summary>اعلان‌ها و دستگاه‌های من</summary><PushPreferences /></details>
+      <details className="profile-section" id="profile-security"><summary>روش ورود و تأیید دومرحله‌ای</summary><LoginMethods /><SecondFactorSettings /></details>
+        {canManageApi && (<details className="profile-section" id="profile-connections"><summary>اتصال‌های نرم‌افزاری</summary>
           <article className="panel api-panel">
             <div className="panel-head">
               <div>
@@ -18139,8 +18098,8 @@ function ProfileView({
               )}
             </div>
           </article>
-        )}
-      </div>
+</details>)}
+      {isQaOwner(currentUser)&&<details className="profile-section" id="profile-audit"><summary>نقشه دسترسی و ابزارهای مدیر</summary><AuditRouteDirectory allowedViews={userVisibleViews(currentUser)} onNavigate={onNavigate}/></details>}
       {dialogNode}
     </section>
   );
@@ -22498,7 +22457,7 @@ function ReportsView({
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(
       workbook,
-      XLSX.utils.aoa_to_sheet(rows),
+      Object.assign(XLSX.utils.aoa_to_sheet(rows),{"!bpaHeaderRow":rows.findIndex(row=>row[0]==="ماژول")}),
       "گزارش مدیریتی",
     );
     await writeRtlWorkbook(
@@ -23991,7 +23950,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
       const xlsx=await loadXlsx(),r=expenseReport;
       const sheet=xlsx.utils.aoa_to_sheet([['گزارش هزینه و دریافت','ریال'],['از تاریخ',r.from,'تا تاریخ',r.to],['حساب‌ها',r.accounts.map(a=>a.name).join('، '),'دسته',r.categoryFilter||'همه'],['جمع هزینه',r.totalExpense,'جمع دریافت',r.totalReceipt],['ردیف','دسته‌بندی','پرداخت (ریال)','دریافت (ریال)','تعداد تراکنش'],...r.categories.map((c,index)=>[index+1,c.category,c.expense,c.receipt,c.transactionCount])]);
       for(const address of ['B4','D4',...r.categories.flatMap((_,index)=>[`C${index+6}`,`D${index+6}`])]){const cell=sheet[address];if(cell?.t==='n'){cell.z='#,##0';cell.s={...cell.s,numFmt:'#,##0'};}}
-      const book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,sheet,'گزارش هزینه');await writeRtlWorkbook(book,'گزارش-هزینه-و-دریافت.xlsx');
+      sheet['!bpaHeaderRow']=4;const book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,sheet,'گزارش هزینه');await writeRtlWorkbook(book,'گزارش-هزینه-و-دریافت.xlsx');
     }catch{setError('خروجی اکسل آماده نشد.');}
   };
   const saveFinanceCategory=async(event:FormEvent<HTMLFormElement>)=>{
@@ -24027,7 +23986,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
         ...period.rows.map((r,index)=>[index+1,r.transactionDate,r.counterparty,r.description,r.category,r.debit,r.credit,r.runningBalance,r.referenceNo,r.notes,r.createdByName,r.invoiceReceived?"فاکتور دریافت شد":"(بدون فاکتور)"])
       ]);
       for(const address of ['B2','D2',...period.rows.flatMap((_,index)=>[`F${index+4}`,`G${index+4}`,`H${index+4}`])]){const cell=sheet[address];if(cell?.t==='n'){cell.z='#,##0';cell.s={...cell.s,numFmt:'#,##0'};}}
-      const book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,sheet,"دفتر گردش حساب");
+      sheet["!bpaHeaderRow"]=2;const book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,sheet,"دفتر گردش حساب");
       const rangeLabel=ledgerFrom?`-${ledgerFrom.replaceAll('/','-')}-تا-${ledgerTo.replaceAll('/','-')}`:'';
       await writeRtlWorkbook(book,`گردش-${selected.name.replace(/[\\/:*?"<>|]/g,"-")}${rangeLabel}.xlsx`);
     } catch(cause) {setError(cause instanceof Error?cause.message:"ساخت خروجی اکسل انجام نشد؛ دوباره تلاش کنید.");}
@@ -24108,7 +24067,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
       const xlsx=await loadXlsx(),rows=invoiceSelection.rows;
       const sheet=xlsx.utils.aoa_to_sheet([["فاکتور رسمی","واحد مبالغ: ریال","از تاریخ",invoiceFrom||"همه","تا تاریخ",invoiceTo||"همه"],["جمع پرداخت",rows.reduce((sum,row)=>sum+row.credit,0),"جمع دریافت",rows.reduce((sum,row)=>sum+row.debit,0)],["ردیف","تاریخ","محل ثبت / حساب","طرف حساب","شرح ردیف","دریافت (ریال)","پرداخت (ریال)","شماره سند","توضیحات","ثبت‌کننده"],...rows.map((row,index)=>[index+1,row.transactionDate,row.accountName,row.counterparty,row.description,row.debit,row.credit,row.referenceNo,row.notes,row.createdByName])]);
       for(const address of ['B2','D2',...rows.flatMap((_,index)=>[`F${index+4}`,`G${index+4}`])]){const cell=sheet[address];if(cell?.t==='n'){cell.z='#,##0';cell.s={...cell.s,numFmt:'#,##0'};}}
-      const book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,sheet,"فاکتور رسمی");await writeRtlWorkbook(book,"فاکتور-رسمی.xlsx");
+      sheet["!bpaHeaderRow"]=2;const book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,sheet,"فاکتور رسمی");await writeRtlWorkbook(book,"فاکتور-رسمی.xlsx");
     }catch{setError("خروجی اکسل فاکتورهای رسمی آماده نشد.");}
   };
   const categories=categoryRows.filter(c=>c.isActive).map(c=>c.name);

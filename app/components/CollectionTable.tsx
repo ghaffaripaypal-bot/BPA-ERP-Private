@@ -1,5 +1,7 @@
 "use client";
-import { Children, cloneElement, isValidElement, useEffect, useId, useState, type ReactElement, type ReactNode } from 'react';
+import {useWorkbookRows} from './useWorkbookRows';
+import {downloadErpWorkbook} from '../lib/erp-workbook.mjs';
+import { Children, cloneElement, isValidElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import {flushSync} from 'react-dom';
 import {tableWindow,spreadsheetCell,defaultTableSort} from '../lib/ui-feedback.mjs';
 
@@ -22,6 +24,7 @@ type Element = ReactElement<{children?: ReactNode; colSpan?: number; className?:
 /** Read-only collections only: never paginate a form whose rows are submitted together. */
 export function CollectionTable({children, label = 'فهرست', onExport,initialQuery='',loading=false,error='',compactMobile=false,pageSize=25,searchable=true}: {children: ReactNode; label?: string; onExport?: () => void;initialQuery?:string;loading?:boolean;error?:string;compactMobile?:boolean;pageSize?:number;searchable?:boolean}) {
   const id = useId();
+  const tableRef=useRef<HTMLTableElement>(null);
   const [query, setQuery] = useState(initialQuery);
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState<{column: number; direction: number;type?:string} | null>(null);
@@ -50,6 +53,7 @@ export function CollectionTable({children, label = 'فهرست', onExport,initia
   };
   const activeSort=sort||defaultTableSort(headings.map(text));
   const windowed = tableWindow(model, query, activeSort, page, Math.max(1, Math.min(100, Math.floor(pageSize) || 25))) as {matched: typeof model; visible: typeof model; page: number; pageCount: number};
+  useWorkbookRows(tableRef,{headings:headings.map(text),rows:windowed.matched.map(row=>row.cells)});
   const exportRows = async () => {
     setExportError('');
     try {
@@ -64,7 +68,7 @@ export function CollectionTable({children, label = 'فهرست', onExport,initia
       }
       const book = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(book,sheet,'فهرست');
       book.Workbook = {Views: [{RTL:true}]};
-      XLSX.writeFile(book,`${label.replace(/[\\/:*?"<>|]/g,'-')}.xlsx`);
+      await downloadErpWorkbook(XLSX,book,`${label.replace(/[\\/:*?"<>|]/g,'-')}.xlsx`);
     } catch {setExportError('دریافت اکسل انجام نشد؛ دوباره تلاش کنید.');}
   };
   if(loading||error)return null;
@@ -77,7 +81,7 @@ export function CollectionTable({children, label = 'فهرست', onExport,initia
     </div>
     <div className="table-sort-controls no-print"><label htmlFor={`${id}-sort`}>مرتب‌سازی {label}</label><select id={`${id}-sort`} value={activeSort?.column??''} onChange={e=>{const column=Number(e.target.value),name=text(headings[column]);setSort({column,type:/تاریخ/.test(name)?'date':undefined,direction:/تاریخ/.test(name)?-1:1});setPage(1);}}><option value="" disabled>انتخاب ستون</option>{headings.map((cell,column)=>{const name=text(cell);return name&&!/عملیات|اقدام|تاریخچه|پیوست/.test(name)?<option key={column} value={column}>{name}</option>:null;})}</select><button type="button" disabled={!activeSort} onClick={()=>{if(activeSort)setSort({...activeSort,direction:-activeSort.direction});setPage(1);}}>{activeSort?.direction===-1?'نزولی ↓':'صعودی ↑'}</button></div>
     {exportError && <p className="form-error" role="alert">{exportError}</p>}
-    <table className="mobile-card-table" aria-label={label}>
+    <table ref={tableRef} className="mobile-card-table" aria-label={label}>
       {head && <thead><tr>{headings.map((cell, column) => {
         const name = text(cell);
         const sortable = name && !/عملیات|اقدام|تاریخچه|پیوست/.test(name);
