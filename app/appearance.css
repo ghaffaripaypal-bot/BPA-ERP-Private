@@ -58,3 +58,4 @@ html[data-bpa-theme=dark] .workflow-link-strip{background:#273848;border-color:v
 html[data-bpa-theme=dark] .management-reports .report-filter-panel .row-actions>button:not(.secondary){background:#26768c;color:white}
 html[data-bpa-theme=dark] .profile-workspace .backup-file{background:#26768c;color:white}
 html[data-bpa-theme=dark] .content .secondary:is(:hover,:focus-visible){background:#304b58;color:#dcf6fa;border-color:#85cbd6}
+html[data-bpa-theme=dark] .warehouse-stock-pagination :is(span,small){color:var(--muted)}
