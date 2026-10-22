@@ -216,7 +216,7 @@ function Harness() {
       </div>
       <FormsView
         plans={(new URLSearchParams(location.search).has("withoutPlans") ? [] : plans) as FormsViewProps["plans"]}
-        productionOrders={productionOrders as FormsViewProps["productionOrders"]}
+        productionOrders={(new URLSearchParams(location.search).has("availability") ? productionOrders.slice(0,1) : productionOrders) as FormsViewProps["productionOrders"]}
         cleanroomRequests={[]}
         currentUser={{
           id: "user-harness",

@@ -1,4 +1,5 @@
 "use client";
+import {productionEntryAvailability} from "./lib/production-entry-availability.mjs";
 import {canReadMonthlyPlan} from './lib/monthly-plan-policy.mjs';
 import {PackagingReceiptPanel, type PackagingPendingReceipt} from './components/PackagingReceiptPanel';
 import {InjectionMaterialDeliveryDialog} from "./components/InjectionMaterialDeliveryDialog";
@@ -142,7 +143,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.52"
+const APP_VERSION = "0.22.53"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -9313,6 +9314,7 @@ export function FormsView({
   onChanged: () => Promise<void>;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
+  const entryAvailability = productionEntryAvailability(products, productionOrders);
   const exitForm=useRef<HTMLFormElement>(null);
   const [workspacePane,setWorkspacePane]=useState("entry");
   const [contextRevision,setContextRevision]=useState(0);
@@ -9976,9 +9978,9 @@ export function FormsView({
                   data-form-context="true" data-review-target="exit-order" value={selectedOrder?.id || ""}
                   onChange={event=>void changeFormSelect(event,selectedOrder?.id||"",value=>{clearExitEntry();setSelectedOrderId(value);})}
                 >
-                  {productionOrders
-                    .filter((order) => order.status === "released")
-                    .map((order) => (
+                  {entryAvailability.availableOrders.length === 0 && <option value="">دستور تولید ابلاغ‌شده‌ای در دسترس نیست</option>}
+                  {entryAvailability.availableOrders
+                    .map((order: ProductionOrder) => (
                       <option value={order.id} key={order.id}>
                         {order.orderCode} · {order.productName} · Lot{" "}
                         {order.lotNumber || "—"}
@@ -9989,6 +9991,15 @@ export function FormsView({
                   فقط دستورهای «ابلاغ‌شده» برای ثبت عملیاتی نمایش داده می‌شوند؛
                   تعریف محصول در Product Master به‌تنهایی مجوز ثبت تولید نیست.
                 </small>
+                {entryAvailability.unavailableProducts.length > 0 && (
+                  <details className="form-hint" data-production-unavailable="true">
+                    <summary>محصولات بدون دستور تولید باز ({formatNumber(entryAvailability.unavailableProducts.length)})</summary>
+                    <p>این محصولات در کاتالوگ فعال‌اند؛ برای ثبت تولید، عبدلی باید دستور تولید را صادر و ابلاغ کند.</p>
+                    <ul>{entryAvailability.unavailableProducts.map((product: CatalogProduct) => (
+                      <li key={product.id}>{product.name} · {product.code} — دستور تولید باز ندارد</li>
+                    ))}</ul>
+                  </details>
+                )}
               </label>
             ) : formType === "injection" ? null : (
               <label>
