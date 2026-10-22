@@ -142,7 +142,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.51"
+const APP_VERSION = "0.22.52"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -1188,10 +1188,14 @@ type CatalogProduct = {
   family: string;
   variant: string;
   bomStatus: "ready" | "needs_source" | "needs_review";
+  canCreateRevision?: boolean;
+  requiresManagementChange?: boolean;
   isActive: number | boolean;
   createdAt: string;
 };
 type BomRevision = {
+  isUsed?: boolean;
+  canEdit?: boolean;
   id: string;
   productId: string;
   revisionNo: number;
@@ -1592,6 +1596,7 @@ type ProductionPlanRecord = {
 };
 
 type ProductionOrder = {
+  canChangeBom?: boolean;
   actualStartDate?:string;
   actualLastDate?:string;
   id: string;
@@ -5370,7 +5375,7 @@ function ProductionPlan({
                 activePlans.map((plan) => {
                   const overdue = plan.dueDate < toJalaliString(new Date());
                   return (
-                    <tr key={plan.id}>
+                    <tr key={plan.id} data-workbench-record={plan.id} tabIndex={-1}>
                       <td>
                         <b>{plan.planBatchCode || plan.planCode}</b>
                         <small className="table-subline">
@@ -5469,7 +5474,7 @@ function ProductionPlan({
               <tbody>
                 {archivedPlans.length ? (
                   archivedPlans.map((plan) => (
-                    <tr key={plan.id}>
+                    <tr key={plan.id} data-workbench-record={plan.id} tabIndex={-1}>
                       <td>
                         <b>{plan.planBatchCode || plan.planCode}</b>
                         <small className="table-subline">
@@ -5549,7 +5554,7 @@ const bomRows = [
   ["لیبل ۴ تکه", "بسته‌بندی ثانویه", "—", "۱", "عدد"],
 ] as const;
 
-function ProductionOrdersView({
+export function ProductionOrdersView({
   loading=false, loadError="", onRetry,
   currentUser,
   users,
@@ -5658,6 +5663,20 @@ function ProductionOrdersView({
     } finally {
       setSaving(false);
     }
+  };
+  const changeOrderBom = async (order: ProductionOrder) => {
+    if (!order.canChangeBom || currentUser.id !== "usr-milad-zamani") return;
+    const oldRevision = revisions.find(row => row.id === order.bomRevisionId);
+    const next = revisions.filter(row => row.productId === oldRevision?.productId && row.status === "active" && row.id !== order.bomRevisionId);
+    if (next.length !== 1) {setError("ابتدا نسخهٔ جدید و فعال BOM همین محصول را با علت تأیید مدیر بسازید؛ سپس دستور شروع‌نشده را به آن متصل کنید.");return;}
+    const values = await openDialog({title:"استثنای تغییر BOM دستور شروع‌نشده",description:`${order.orderCode} از نسخه ${order.bomRevisionNo} به ${next[0].bomName || `نسخه ${next[0].revisionNo}`} منتقل می‌شود؛ تعداد، تاریخ و سوابق تولید تغییر نمی‌کنند.`,confirmLabel:"تأیید مدیر و تغییر نسخه",fields:[{name:"changeReason",label:"علت استثنا",required:true,type:"textarea"}]});
+    if (!values?.changeReason.trim()) return;
+    setError("");setMessage("");
+    try {
+      const response=await fetch("/api/production-orders",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"change-bom",id:order.id,bomRevisionId:next[0].id,expectedBomRevisionId:order.bomRevisionId,changeReason:values.changeReason.trim()})});
+      const data=await response.json() as {error?:string};if(!response.ok)throw Error(data.error || "تغییر نسخه انجام نشد.");
+      setMessage("نسخهٔ دستور با تأیید مدیر و ثبت علت در تاریخچه تغییر کرد.");await onChanged();
+    } catch(error){setError(error instanceof Error?error.message:"تغییر نسخه انجام نشد.");}
   };
   const closeOrder = async (id: string) => {
     const values = await openDialog({
@@ -5818,6 +5837,7 @@ function ProductionOrdersView({
           </div>
         </form>
       )}
+      {!canCreate && <OperationFeedback error={error} message={message} />}
       <article className="panel table-panel">
         <div className="panel-head">
           <div>
@@ -5888,6 +5908,7 @@ function ProductionOrdersView({
                       <td>
                         {order.status === "released" ? (
                           <div className="row-actions">
+                            {order.canChangeBom && currentUser.id === "usr-milad-zamani" && <button type="button" className="secondary" onClick={()=>void changeOrderBom(order)}>استثنای تغییر BOM</button>}
                             {onOpenProduction && <button type="button" className="secondary" onClick={() => onOpenProduction(order.id)}>بازکردن فرم تولید</button>}
                             {canClose ? (
                               <button
@@ -6131,7 +6152,9 @@ export function CleanroomRequestsView({
   onChanged,
   focusRequestId,
   focusToken,
+  canDeliver: deliveryAllowed = false,
 }: {
+  canDeliver?: boolean;
   currentUser: FactoryUser;
   products: CatalogProduct[];
   revisions: BomRevision[];
@@ -6233,9 +6256,7 @@ export function CleanroomRequestsView({
   const canCreate = userCan(currentUser,"cleanroom-requests","record") && (/سرپرست تولید|کمک.?سرپرست تولید/.test(
     currentUser.roleTitle,
   ) || isQaOwner(currentUser));
-  const canDeliver = userCan(currentUser,"cleanroom-requests","approve") && (
-    currentUser.roleTitle.includes("انبار کلین‌روم") ||
-    currentUser.roleTitle.includes("سرپرست انبارها") || isQaOwner(currentUser));
+  const canDeliver = deliveryAllowed && userCan(currentUser,"cleanroom-requests","approve");
   const canCancel=userCan(currentUser,'cleanroom-requests','approve')&&(isQaOwner(currentUser)||/مدیر تولید|مدیر کل|ادمین سیستم/.test(currentUser.roleTitle));
   const cancelRemainder=async(request:CleanroomMaterialRequest)=>{
     if(operationBusy.current)return;
@@ -7999,7 +8020,7 @@ function LegacyBomView({
 }
 
 /* eslint-enable @typescript-eslint/no-unused-vars */
-function BomView({
+export function BomView({
   currentUser,
   products,
   revisions,
@@ -8051,6 +8072,8 @@ function BomView({
     productRevisions.find((revision) => revision.id === selectedRevisionId) ||
     productRevisions.find((revision) => revision.status === "active") ||
     productRevisions[0];
+  const canEditRevision = isManager && activeRevision?.canEdit === true;
+  const canCreateRevision = isManager && selectedProduct?.canCreateRevision === true;
   const rows = lines.filter(
     (line) =>
       line.bomRevisionId === activeRevision?.id &&
@@ -8121,7 +8144,7 @@ function BomView({
     }
   };
   const addRevision = async () => {
-    if (!selectedProduct) return;
+    if (!selectedProduct || !canCreateRevision) return;
     const values = await openDialog({
       title: "ایجاد BOM جدید",
       description: activeRevision
@@ -8129,6 +8152,7 @@ function BomView({
         : `نسخه جدید و خالی برای «${selectedProduct.name}» ساخته می‌شود.`,
       confirmLabel: "ایجاد BOM",
       fields: [
+        ...(selectedProduct.requiresManagementChange ? [{name:"changeReason",label:"علت استثنای تغییر BOM با تأیید مدیر",required:true,type:"textarea" as const}] : []),
         {
           name: "bomName",
           label: "نام BOM",
@@ -8153,6 +8177,7 @@ function BomView({
         bomName: values.bomName.trim(),
         sourceName: "",
         notes: values.notes,
+        changeReason: values.changeReason || "",
       });
       const createdRevision = data.revisions
         ?.filter((revision) => revision.productId === selectedProduct.id)
@@ -8170,7 +8195,7 @@ function BomView({
     }
   };
   const editRevision = async () => {
-    if (!activeRevision) return;
+    if (!activeRevision || !canEditRevision) return;
     const values = await openDialog({
       title: "ویرایش مشخصات BOM",
       description:
@@ -8207,7 +8232,7 @@ function BomView({
     }
   };
   const deleteRevision = async () => {
-    if (!activeRevision) return;
+    if (!activeRevision || !canEditRevision) return;
     const confirmed = await openDialog({
       title: "حذف BOM",
       description: `BOM «${activeRevision.bomName || activeRevision.revisionNo}» و ردیف‌های آن حذف می‌شود. سوابق تولید ثبت‌شده تغییر نمی‌کنند.`,
@@ -8275,7 +8300,7 @@ function BomView({
   };
   const addLine = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!activeRevision) return;
+    if (!activeRevision || !canEditRevision) return;
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     try {
@@ -8404,7 +8429,7 @@ function BomView({
           </h1>
           <p className="muted">
             هر نسخه مستقل نگهداری می‌شود؛ حذف، فقط تنظیمات کاتالوگ را پاک می‌کند
-            و سوابق ثبت‌شده باقی می‌ماند.
+            و نسخه‌های استفاده‌شده قفل و سوابق ثبت‌شده محفوظ‌اند.
           </p>
         </div>
         <span className="revision-chip">
@@ -8512,12 +8537,12 @@ function BomView({
                   type="button"
                   className="primary"
                   onClick={() => void addRevision()}
-                  disabled={!selectedProduct}
+                  disabled={!canCreateRevision}
                 >
                   ＋ BOM جدید
                 </button>
               )}
-              {isManager && activeRevision && (
+              {canEditRevision && activeRevision && (
                 <button type="button" className="secondary" onClick={() => {
                   const form = document.getElementById("bom-add-line");
                   form?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -8551,7 +8576,7 @@ function BomView({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
-              {isManager && activeRevision && (
+              {canEditRevision && activeRevision && (
                 <>
                   <button
                     type="button"
@@ -8571,6 +8596,7 @@ function BomView({
               )}
             </div>
           </div>
+          {activeRevision?.isUsed && <p className="inline-notice" role="status">این نسخه در برنامه یا تولید استفاده شده و قفل است؛ سوابق تغییر نمی‌کنند. استثنای مدیر فقط با نسخهٔ جدید و ثبت علت انجام می‌شود.</p>}
           <div className="responsive-table">
             <SortableTable className="mobile-card-table bom-lines-table">
               <thead>
@@ -8580,7 +8606,7 @@ function BomView({
                   <th>کد یکتای کالا / گرید</th>
                   <th>کالای مرکزی انبار</th>
                   <th>مقدار مصرف</th>
-                  {isManager && <th>عملیات</th>}
+                  {canEditRevision && <th>عملیات</th>}
                 </tr>
               </thead>
               <tbody>
@@ -8599,7 +8625,7 @@ function BomView({
                           {row.itemCode || "—"}
                         </td>
                         <td data-label="کالای مرکزی انبار">
-                          {isManager ? (
+                          {canEditRevision ? (
                             <div className="bom-catalog-picker">
                               <button
                                 type="button"
@@ -8681,7 +8707,7 @@ function BomView({
                         <td data-label="مقدار مصرف">
                           {displayDigits(row.quantity)} {linked?.baseUnit || row.unit}
                         </td>
-                        {isManager && (
+                        {canEditRevision && (
                           <td data-label="عملیات">
                             <button
                               type="button"
@@ -8704,7 +8730,7 @@ function BomView({
                   })
                 ) : (
                   <tr>
-                    <td colSpan={isManager ? 6 : 5} className="empty-cell">
+                    <td colSpan={canEditRevision ? 6 : 5} className="empty-cell">
                       برای این محصول BOM آماده نیست.
                     </td>
                   </tr>
@@ -8712,7 +8738,7 @@ function BomView({
               </tbody>
             </SortableTable>
           </div>
-          {isManager && activeRevision && (
+          {canEditRevision && activeRevision && (
             <form
               id="bom-add-line"
               key={`add-line-${activeRevision.id}`}
@@ -8851,8 +8877,8 @@ function BomView({
               <button
                 className="row-delete"
                 type="button"
+                disabled={!selectedProduct || Boolean(selectedProduct.requiresManagementChange)}
                 onClick={() => void deleteProduct()}
-                disabled={!selectedProduct}
               >
                 حذف کامل محصول
               </button>
@@ -27117,6 +27143,7 @@ export default function Home() {
   const [productionOrders, setProductionOrders] = useState<ProductionOrder[]>(
     [],
   );
+  const [cleanroomCanDeliver,setCleanroomCanDeliver] = useState(false);
   const [cleanroomRequests, setCleanroomRequests] = useState<
     CleanroomMaterialRequest[]
   >([]);
@@ -27377,12 +27404,14 @@ export default function Home() {
       let cursor: string | null = null;
       let historyCursor: string | null = null;
       let stock: CleanroomStockItem[] = [];
+      let canDeliver = false;
       do {
         const params = new URLSearchParams({pageSize:"100"});
         if (cursor) params.set("cursor",cursor);
         const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")(`/api/cleanroom-material-requests?${params}`, {cache:"no-store"});
-        const data = await response.json() as {requests?:CleanroomMaterialRequest[];history?:CleanroomRequestHistory[];stock?:CleanroomStockItem[];nextCursor?:string|null;historyNextCursor?:string|null;error?:string};
+        const data = await response.json() as {requests?:CleanroomMaterialRequest[];history?:CleanroomRequestHistory[];stock?:CleanroomStockItem[];canDeliver?:boolean;nextCursor?:string|null;historyNextCursor?:string|null;error?:string};
         if (!response.ok) throw new Error(data.error || "دریافت درخواست‌های کلین‌روم انجام نشد.");
+        canDeliver = data.canDeliver === true;
         allRequests.push(...(data.requests || []));
         if (!allHistory.length && !cursor) {allHistory.push(...(data.history || []));historyCursor=data.historyNextCursor || null;stock=data.stock || [];}
         cursor = data.nextCursor || null;
@@ -27401,7 +27430,7 @@ export default function Home() {
       }
       if(background && !canBackgroundRefresh(document))return;
       if (generation === cleanroomRefreshGeneration.current) {
-        setCleanroomRequests(allRequests);setCleanroomRequestHistory(allHistory);setCleanroomStock(stock);
+        setCleanroomCanDeliver(canDeliver);setCleanroomRequests(allRequests);setCleanroomRequestHistory(allHistory);setCleanroomStock(stock);
         setCleanroomLoadedAt(new Date().toLocaleString("fa-IR"));setCleanroomLoadError("");
       }
     } catch (error) { if (generation === cleanroomRefreshGeneration.current) setCleanroomLoadError(error instanceof Error ? error.message : "ارتباط با سرور برقرار نشد؛ فهرست ممکن است قدیمی باشد."); }
@@ -28142,6 +28171,7 @@ export default function Home() {
     if (notification.targetView === "purchase" && view === "purchase" && hasUnsavedFormChanges && !(await confirmDiscardUnsavedChanges())) return;
     if (!(await navigateTo(notification.targetView, false))) return;
     setNewNotification(null);
+    if(notification.targetView==='plan'&&notification.targetRecordId)setWorkbenchFocus(current=>({view:'plan',id:notification.targetRecordId!,token:current.token+1}));
     if(notification.targetView==='chat'&&notification.targetRecordId)setChatNotificationFocus(current=>({id:notification.targetRecordId!,token:current.token+1}));
     if(notification.targetView==='daily-reports'&&notification.targetRecordId)setWorkbenchFocus(current=>({view:'daily-reports',id:notification.targetRecordId!,token:current.token+1}));
     if(notification.targetView==='injection-plan')setInjectionSection(currentUser.id==='usr-yazdan'?'approval':'schedule');
@@ -28465,6 +28495,7 @@ export default function Home() {
         loading={cleanroomLoading}
         loadError={cleanroomLoadError}
         loadedAt={cleanroomLoadedAt}
+        canDeliver={cleanroomCanDeliver}
         focusRequestId={cleanroomFocusId}
         focusToken={cleanroomFocusAttempt}
         onChanged={async () => {

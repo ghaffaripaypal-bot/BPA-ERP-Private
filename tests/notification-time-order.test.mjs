@@ -17,7 +17,7 @@ async function fixture() {
  let writes=0;
  const adapter={prepare(sql){let args=[];return {bind(...values){assert.ok(values.length<=100);args=values;return this;},async all(){return{results:db.prepare(sql).all(...args)};},async first(){return db.prepare(sql).get(...args)||null;},async run(){writes++;return db.prepare(sql).run(...args);}};},async batch(statements){return Promise.all(statements.map(s=>s.run()));}};
  const user={id:'usr-milad-zamani',roleTitle:'مدیر'};
- const mocks={'../../../db':{getD1:()=>adapter},'../../../db/runtime-schema':{getRuntimeD1:()=>adapter},'../../../db/auth':{isProductionManager:()=>false,requireSessionUser:async()=>user,hasRolePermission:async(_u,view)=>['purchase','cleanroom-requests'].includes(view)},'../../lib/notification-target.mjs':targets,'../../lib/assigned-notifications.mjs':{pendingAssignments:async()=>[]},'../../lib/injection-workflow-policy.mjs':{injectionExecutorUserId:async()=>''}};
+ const mocks={'../../lib/cleanroom-custody.mjs':{activeCleanroomCustody:async()=>({id:'w',keeperUserId:user.id})},'../../../db':{getD1:()=>adapter},'../../../db/runtime-schema':{getRuntimeD1:()=>adapter},'../../../db/auth':{isProductionManager:()=>false,requireSessionUser:async()=>user,hasRolePermission:async(_u,view)=>['purchase','cleanroom-requests'].includes(view)},'../../lib/notification-target.mjs':targets,'../../lib/assigned-notifications.mjs':{pendingAssignments:async()=>[]},'../../lib/injection-workflow-policy.mjs':{injectionExecutorUserId:async()=>''}};
  const source=ts.transpileModule(readFileSync(new URL('../app/api/notifications/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,m={exports:{}};
  // Resolve pure shared helpers while keeping authentication/database boundaries local.
  for(const match of source.matchAll(/require\("(\.\.\/\.\.\/lib\/[^\"]+\.mjs)"\)/g))if(!(match[1] in mocks))mocks[match[1]]=await import(new URL(match[1],new URL('../app/api/notifications/route.ts',import.meta.url)));
@@ -46,7 +46,7 @@ for(const action of ['read','read-all'])test(action+' preserves original event t
  const ids=action==='read'?['PURCHASE-ACTION:p:usr-milad-zamani','CR-ACTION:cr:usr-milad-zamani']:[null];
  for(const id of ids){const response=await f.api.POST(new Request('http://local/api/notifications',{method:'POST',body:JSON.stringify({action,id})}));assert.equal(response.status,200,await response.clone().text());}
  assert.equal(f.db.prepare("SELECT created_at FROM user_notifications WHERE target_view='purchase'").get().created_at,'2026-10-19T10:00:00Z');assert.equal(f.db.prepare("SELECT created_at FROM user_notifications WHERE target_view='cleanroom-requests'").get().created_at,'2026-10-18 09:30:00');
- const rows=await f.api.notificationList(f.adapter,f.user);assert.equal(rows.length,2);assert.ok(rows.every(r=>r.isRead===1));
+ const rows=await f.api.notificationList(f.adapter,f.user);assert.equal(rows.length,2);assert.ok(rows.every(r=>r.isRead===1));assert.equal(rows.find(r=>r.targetView==='cleanroom-requests').targetRecordId,'cr');
  }finally{f.db.close();}
 });
 import {pendingAssignments} from '../app/lib/assigned-notifications.mjs';

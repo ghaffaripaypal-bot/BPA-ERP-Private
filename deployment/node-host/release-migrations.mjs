@@ -1,0 +1,42 @@
+import {readFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+
+// Deliberately bounded: older database upgrades remain owned by server.mjs.
+export const releaseMigrations=Object.freeze([
+ {id:'0086-bom-revision-locks',file:'0086_bom_revision_locks.sql',mode:'additive'},
+ {id:'0087-cleanroom-vahedi-custody',file:'0087_cleanroom_vahedi_custody.sql',mode:'publisher'},
+]);
+const defaultDirectory=new URL('./release-migrations/',import.meta.url);
+async function apply(database,migrations,sqlDirectory=defaultDirectory){
+ database.exec('CREATE TABLE IF NOT EXISTS host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
+ const applied=[];
+ for(const migration of migrations){
+  const file=sqlDirectory instanceof URL?new URL(migration.file,sqlDirectory):resolve(sqlDirectory,migration.file);
+  // Read before acquiring the writer lock; all SQL below runs synchronously.
+  const sql=await readFile(file,'utf8');
+  database.exec('BEGIN IMMEDIATE');
+  try{
+   if(!database.prepare('SELECT 1 FROM host_schema_updates WHERE id=?').get(migration.id)){
+    // Execute the entire migration without intervening SQL. In particular,
+    // 0087's audit consumes changes() from the immediately preceding UPDATE.
+    database.exec(sql);
+    if(migration.id==='0087-cleanroom-vahedi-custody'&&!database.prepare(`SELECT 1 FROM warehouses w JOIN factory_users u ON u.id=w.keeper_user_id
+      WHERE w.code='WH-CLEAN' AND w.is_active=1 AND u.id='usr-vahedi' AND u.is_active=1
+      AND EXISTS(SELECT 1 FROM user_permission_overrides o WHERE o.user_id=u.id AND o.view_id='transfer' AND o.can_view=1 AND o.can_approve=1)`).get())throw Error('RELEASE_CUSTODY_POSTCONDITION_FAILED');
+    database.prepare('INSERT INTO host_schema_updates(id) VALUES(?)').run(migration.id);
+    applied.push(migration.id);
+   }
+   database.exec('COMMIT');
+  }catch(error){database.exec('ROLLBACK');throw error;}
+ }
+ return {applied};
+}
+export async function applyAdditiveReleaseMigrations(database,{sqlDirectory}={}){
+ return apply(database,releaseMigrations.filter(m=>m.mode==='additive'),sqlDirectory);
+}
+export async function applyPublisherReleaseMigrations(database,{sqlDirectory,environment,productionEnabled,backupVerified}={}){
+ if(environment!=='liara-production')throw Error('RELEASE_MIGRATIONS_PRODUCTION_REQUIRED');
+ if(productionEnabled!=='0')throw Error('RELEASE_MIGRATIONS_MAINTENANCE_REQUIRED');
+ if(backupVerified!==true)throw Error('RELEASE_MIGRATIONS_VERIFIED_BACKUP_REQUIRED');
+ return apply(database,releaseMigrations,sqlDirectory);
+}

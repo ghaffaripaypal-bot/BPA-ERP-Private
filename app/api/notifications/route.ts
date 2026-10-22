@@ -1,8 +1,10 @@
+import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
+import {activeCleanroomCustody} from "../../lib/cleanroom-custody.mjs";
 import {sortNotificationsNewestFirst} from "../../lib/notification-time.mjs";
 import { getD1 } from "../../../db";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { isProductionManager, requireSessionUser, hasRolePermission } from "../../../db/auth";
-import { purchaseRecordIdFromNotificationKey, transferRecordIdFromNotificationKey, cleanroomRequestIdFromNotificationKey, qualityReleaseIdFromNotificationKey,assignmentRecordIdFromNotificationKey } from "../../lib/notification-target.mjs";
+import { monthlyPlanRecordIdFromNotificationKey, purchaseRecordIdFromNotificationKey, transferRecordIdFromNotificationKey, cleanroomRequestIdFromNotificationKey, qualityReleaseIdFromNotificationKey,assignmentRecordIdFromNotificationKey } from "../../lib/notification-target.mjs";
 import {pendingAssignments} from "../../lib/assigned-notifications.mjs";
 import {injectionExecutorUserId} from "../../lib/injection-workflow-policy.mjs";
 
@@ -29,11 +31,12 @@ async function ensureSchema() {
 
 async function pendingCleanroom(d1: D1Database, user: Awaited<ReturnType<typeof requireSessionUser>>) {
   if (!await hasRolePermission(user,"cleanroom-requests","view") || !await hasRolePermission(user,"cleanroom-requests","approve")) return [];
+  const custody=await activeCleanroomCustody(d1);
+  if(!custody || custody.keeperUserId!==user.id)return [];
   const rows = await d1.prepare(`SELECT r.id, r.request_no as requestNo, r.requested_by_name as requestedByName, r.created_at as createdAt
-    FROM cleanroom_material_requests r JOIN warehouses w ON w.id=r.cleanroom_warehouse_id
-    WHERE r.status IN ('requested','partially_delivered') AND w.is_active=1
-    AND (w.keeper_user_id=? OR ?=1 OR EXISTS (SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id=w.id AND a.user_id=? AND a.can_approve=1))
-    ORDER BY julianday(r.created_at) DESC, r.id DESC LIMIT 100`).bind(user.id, user.roleTitle.includes("سرپرست انبارها")?1:0, user.id).all<{id:string;requestNo:string;requestedByName:string;createdAt:string}>();
+    FROM cleanroom_material_requests r
+    WHERE r.status IN ('requested','partially_delivered') AND r.cleanroom_warehouse_id=?
+    ORDER BY julianday(r.created_at) DESC, r.id DESC LIMIT 100`).bind(custody.id).all<{id:string;requestNo:string;requestedByName:string;createdAt:string}>();
   return rows.results.map(row=>({id:`CR-ACTION:${row.id}:${user.id}`, title:"درخواست قطعات منتظر تحویل", detail:`${row.requestNo} · ${row.requestedByName}`, targetView:"cleanroom-requests",targetRecordId:row.id,isRead:0,readAt:"",createdAt:row.createdAt,requestKey:`cleanroom-request:${row.id}`}));
 }
 
@@ -49,6 +52,27 @@ async function pendingPurchases(d1: D1Database, user: Awaited<ReturnType<typeof 
     isRead:0,readAt:"",createdAt:row.createdAt,requestKey:`purchase-approve-${row.id}-${user.id}`}));
 }
 
+// Recovery is a read-only projection for programs saved before durable handoff existed.
+async function pendingMonthlyPlans(d1: D1Database, user: Awaited<ReturnType<typeof requireSessionUser>>) {
+  if(user.id!=='usr-abdoli'||!canReadMonthlyPlan(user)||!await hasRolePermission(user,'plan','view'))return [];
+  const rows=await d1.prepare(`WITH programs AS (
+    SELECT COALESCE(NULLIF(plan_batch_code,''),id) as batchKey,MIN(id) as planId,
+      MAX(plan_batch_code) as batchCode,MAX(plan_month) as planMonth,MIN(created_at) as createdAt
+    FROM production_plans GROUP BY COALESCE(NULLIF(plan_batch_code,''),id)
+    HAVING SUM(CASE WHEN status='active' THEN 0 ELSE 1 END)=0
+  ) SELECT * FROM programs g WHERE NOT EXISTS (
+    SELECT 1 FROM production_plans p JOIN production_orders o ON o.plan_id=p.id
+    WHERE COALESCE(NULLIF(p.plan_batch_code,''),p.id)=g.batchKey AND o.status<>'cancelled'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM production_plans p JOIN user_notifications n
+      ON n.dedupe_key='monthly-plan:'||p.id||':usr-abdoli' AND n.user_id='usr-abdoli'
+    WHERE COALESCE(NULLIF(p.plan_batch_code,''),p.id)=g.batchKey
+  ) ORDER BY julianday(createdAt) DESC,planId DESC LIMIT 100`).all<{planId:string;batchCode:string;planMonth:string;createdAt:string}>();
+  return rows.results.map(row=>({id:`MONTHLY-PLAN-ACTION:${row.planId}:usr-abdoli`,title:'برنامهٔ ماهانه برای صدور دستور تولید',
+    detail:`برنامهٔ ${row.batchCode||row.planId} · ${row.planMonth}: تعدادها را بر اساس BOM تفکیک و دستورهای تولید را صادر کنید.`,
+    targetView:'plan',targetRecordId:row.planId,isRead:0,readAt:'',createdAt:row.createdAt,requestKey:`monthly-plan:${row.planId}:usr-abdoli`}));
+}
+
 export async function notificationList(d1: D1Database, user: Awaited<ReturnType<typeof requireSessionUser>>) {
   const stored = await d1.prepare(`SELECT id, dedupe_key as dedupeKey, title, detail, target_view as targetView, is_read as isRead,
     read_at as readAt, created_at as createdAt FROM user_notifications WHERE user_id = ?
@@ -56,7 +80,7 @@ export async function notificationList(d1: D1Database, user: Awaited<ReturnType<
     ORDER BY julianday(created_at) DESC, id DESC LIMIT 100`).bind(user.id,user.id).all<Record<string,unknown>>();
   const access=new Map<string,Promise<boolean>>();
   const canView=(view:string,action='view')=>{const key=view+':'+action;if(!access.has(key))access.set(key,hasRolePermission(user,view,action as 'view'|'approve'));return access.get(key)!;};
-  const pending = [...await pendingCleanroom(d1,user), ...await pendingPurchases(d1,user),...await pendingAssignments(d1,user,canView,await injectionExecutorUserId(d1),isProductionManager(user)||user.roleTitle.includes('سرپرست انبارها'))];
+  const pending = [...await pendingMonthlyPlans(d1,user),...await pendingCleanroom(d1,user), ...await pendingPurchases(d1,user),...await pendingAssignments(d1,user,canView,await injectionExecutorUserId(d1),isProductionManager(user)||user.roleTitle.includes('سرپرست انبارها'))];
   const reportId=(row:Record<string,unknown>)=>row.targetView==='daily-reports'&&/^daily-report-(review|message):/.test(String(row.dedupeKey))?String(row.dedupeKey).split(':')[1]||'':'';
   const reportIds=await canView('daily-reports')?[...new Set(stored.results.map(reportId).filter(Boolean))]:[];
   const reports=new Map<string,{id:string;userId:string;recipientUserId:string;authorName:string;reportDate:string}>();
@@ -66,7 +90,20 @@ export async function notificationList(d1: D1Database, user: Awaited<ReturnType<
     const rows=await d1.prepare(`SELECT id,user_id as userId,recipient_user_id as recipientUserId,author_name as authorName,report_date as reportDate FROM daily_work_reports WHERE id IN (${ids.map(()=>'?').join(',')}) AND status='submitted' AND (user_id=? OR recipient_user_id=?)`).bind(...ids,user.id,user.id).all<{id:string;userId:string;recipientUserId:string;authorName:string;reportDate:string}>();
     for(const report of rows.results)reports.set(report.id,report);
   }
-  const visible=[];for(const row of stored.results)if(await canView(String(row.targetView))&&(!reportId(row)||reports.has(reportId(row))))visible.push(row);
+  const cleanroomActions=stored.results.filter(row=>row.targetView==='cleanroom-requests'&&/^(?:cleanroom-request:|CR-ACTION:)/.test(String(row.dedupeKey)));
+  const cleanroomCustody=cleanroomActions.length?await activeCleanroomCustody(d1):null;
+  const visible=[];
+  for(const row of stored.results){
+    if(row.targetView==='plan'&&!canReadMonthlyPlan(user))continue;
+    if(cleanroomActions.includes(row)){
+      if(!cleanroomCustody||cleanroomCustody.keeperUserId!==user.id||!await canView('cleanroom-requests','approve'))continue;
+      const key=String(row.dedupeKey);
+      const requestId=key.startsWith('cleanroom-request:')?cleanroomRequestIdFromNotificationKey(key):key.slice('CR-ACTION:'.length,-(`:${user.id}`).length);
+      const request=await d1.prepare("SELECT id FROM cleanroom_material_requests WHERE id=? AND cleanroom_warehouse_id=? AND status IN ('requested','partially_delivered')").bind(requestId,cleanroomCustody.id).first();
+      if(!request)continue;
+    }
+    if(await canView(String(row.targetView))&&(!reportId(row)||reports.has(reportId(row))))visible.push(row);
+  }
   const reportIdentity=(row:Record<string,unknown>)=>{
     const report=reports.get(reportId(row));if(!report)return {};
     const peer=user.id===report.recipientUserId?report.authorName:'مدیر';
@@ -76,12 +113,12 @@ export async function notificationList(d1: D1Database, user: Awaited<ReturnType<
   const saved = await Promise.all(visible.map(async row => ({
     ...row,...reportIdentity(row),
     targetRecordType: row.targetView === "transfer" && qualityReleaseIdFromNotificationKey(row.dedupeKey,user.id) ? "quality-release" : "",
-    targetRecordId: row.targetView === "purchase"
+    targetRecordId: row.targetView === "plan" ? monthlyPlanRecordIdFromNotificationKey(row.dedupeKey,user.id) : row.targetView === "purchase"
       ? purchaseRecordIdFromNotificationKey(row.dedupeKey, user.id)
       : row.targetView === "transfer"
         ? transferRecordIdFromNotificationKey(row.dedupeKey, user.id) || qualityReleaseIdFromNotificationKey(row.dedupeKey,user.id)
         : row.targetView === "cleanroom-requests"
-          ? cleanroomRequestIdFromNotificationKey(row.dedupeKey) || (
+          ? cleanroomRequestIdFromNotificationKey(row.dedupeKey) || (String(row.dedupeKey).startsWith("CR-ACTION:")&&String(row.dedupeKey).endsWith(`:${user.id}`)?String(row.dedupeKey).slice("CR-ACTION:".length,-(`:${user.id}`).length):"") || (
             String(row.dedupeKey || "").startsWith("cleanroom-delivery:")
               ? (await d1.prepare("SELECT request_id as requestId FROM cleanroom_material_request_history WHERE id = ?")
                   .bind(String(row.dedupeKey).slice("cleanroom-delivery:".length)).first<{requestId:string}>())?.requestId || ""
@@ -107,11 +144,16 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const d1 = await ensureSchema();
-    if (payload.action === "read-all" || (payload.action === "read" && /^(?:(CR|PURCHASE)-ACTION:|ASSIGNMENT:)/.test(String(payload.id || "")))) {
+    if (payload.action === "read-all" || (payload.action === "read" && /^(?:(CR|PURCHASE|MONTHLY-PLAN)-ACTION:|ASSIGNMENT:)/.test(String(payload.id || "")))) {
       const pending = await pendingCleanroom(d1,user);
       for (const row of pending.filter(row=>payload.action === "read-all" || row.id===payload.id)) {
         await d1.prepare(`INSERT OR IGNORE INTO user_notifications (id,dedupe_key,user_id,title,detail,target_view,is_read,read_at,created_at)
           VALUES (?,?,?,?,?,'cleanroom-requests',1,CURRENT_TIMESTAMP,?)`).bind(row.id,row.id,user.id,row.title,row.detail,row.createdAt).run();
+      }
+      const monthlyPlans=await pendingMonthlyPlans(d1,user);
+      for(const row of monthlyPlans.filter(row=>payload.action==='read-all'||row.id===payload.id)){
+        await d1.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view,is_read,read_at,created_at)
+          VALUES(?,?,?,?,?,'plan',1,CURRENT_TIMESTAMP,?)`).bind(row.id,row.requestKey,user.id,row.title,row.detail,row.createdAt).run();
       }
       const purchases = await pendingPurchases(d1,user);
       for (const row of purchases.filter(row=>payload.action === "read-all" || row.id===payload.id)) {

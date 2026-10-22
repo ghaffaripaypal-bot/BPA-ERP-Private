@@ -1,4 +1,4 @@
-// Normal releases only. No seed, database reset, migration, DNS or source rollback.
+// Normal releases only. Bounded migrations run after backup in maintenance.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -8,6 +8,7 @@ import {spawn} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {liaraToken,liaraApi,liaraApp} from './lib/liara-api.mjs';
 import {liaraMaintenanceCommand} from './lib/liara-maintenance-command.mjs';
+import {releaseMigrations} from '../deployment/node-host/release-migrations.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url)),output=path.join(root,'output/liara-migration');
 const active=JSON.parse(await fs.readFile(path.join(root,'deployment/active-platform.json'),'utf8'));
 if(active.platform!=='liara'||active.app!==liaraApp||active.origin!=='https://erp.evotecmed.com'||active.cutoverAccepted!==true)throw Error('Accepted Liara production required; initial migration is a separate operation');
@@ -55,13 +56,19 @@ if(process.env.CI==='true'){
  await fs.writeFile(authFile,JSON.stringify({accounts:{[account]:{api_token:token}}}),{mode:0o600});
 }
 await run(process.execPath,[path.join(root,'deployment/liara-tools/node_modules/@liara/cli/bin/run.js'),'deploy','--account',account,'--app',liaraApp,'--platform','docker','--path',stage,'--port','3000','--disks','erp-production:/app/data','--disks','erp-data:/app/backup-volume','--build-location','iran','--no-app-logs','--message','Verified code-only ERP release '+artifact.version]);
-const hashes={};for(const name of ['server.mjs','jobs.mjs','drive-backups.mjs','routes.mjs','application-jobs.mjs','private-config.json','public/index.html'])hashes[name]=createHash('sha256').update(await fs.readFile(path.join(stage,name))).digest('hex');
+const hashes={};for(const name of ['server.mjs','jobs.mjs','drive-backups.mjs','routes.mjs','application-jobs.mjs','private-config.json','public/index.html','release-migrations.mjs',...releaseMigrations.map(m=>'release-migrations/'+m.file)])hashes[name]=createHash('sha256').update(await fs.readFile(path.join(stage,name))).digest('hex');
 let matched=false;
 for(let n=0;n<30;n++){
  try{const result=await remote(`(async()=>{const fs=require('node:fs/promises'),c=require('node:crypto');if(process.env.BPA_PRODUCTION_ENABLED!=='0')throw Error('Maintenance required');const expected=${JSON.stringify(hashes)};for(const [name,hash]of Object.entries(expected))if(c.createHash('sha256').update(await fs.readFile('/app/'+name)).digest('hex')!==hash)throw Error('Artifact mismatch');console.log('BPA_RELEASE_RESULT '+JSON.stringify({matched:true}));})().catch(()=>{process.exitCode=1;});`);if(result.matched){matched=true;break;}}catch{}
  await new Promise(r=>setTimeout(r,2000));
 }
 if(!matched)throw Error('Actual running container did not match artifact; maintenance retained');
-await wait(503);await setEnabled('1');await wait(401);
+await wait(503);
+// The new host is verified and requests are drained. Apply custody only here,
+// never on ordinary startup. A failed migration retains maintenance.
+const migrations=await remote(`(async()=>{if(process.getuid()===0){process.setgroups([]);process.setgid(1000);process.setuid(1000);}const {SqliteBinding}=await import('/app/sqlite.mjs'),{applyPublisherReleaseMigrations}=await import('/app/release-migrations.mjs');const db=new SqliteBinding('/app/data/runtime/erp.sqlite');try{const result=await applyPublisherReleaseMigrations(db.database,{environment:process.env.BPA_ENVIRONMENT,productionEnabled:process.env.BPA_PRODUCTION_ENABLED,backupVerified:${backup.restored===true}});const required=${JSON.stringify(releaseMigrations.map(m=>m.id))};for(const id of required)if(!db.database.prepare('SELECT 1 FROM host_schema_updates WHERE id=?').get(id))throw Error('Release migration missing');console.log('BPA_RELEASE_RESULT '+JSON.stringify({...result,verified:true}));}finally{db.close();}})().catch(()=>{process.exitCode=1;});`);
+if(migrations.verified!==true)throw Error('Release migrations not confirmed; maintenance retained');
+await fs.writeFile(path.join(output,'code-release-migrations.json'),JSON.stringify({version:artifact.version,...migrations,backup:backup.key,at:new Date().toISOString()},null,2));
+await setEnabled('1');await wait(401);
 await fs.writeFile(receipt,JSON.stringify({version:artifact.version,active:true,codeOnly:true,backup:backup.key,at:new Date().toISOString()},null,2));
 console.log(JSON.stringify({version:artifact.version,active:true,codeOnly:true,backupVerified:true}));

@@ -1063,6 +1063,11 @@ export const masterDefinitions = sqliteTable("master_definitions", {
   createdAt:text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),updatedAt:text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, table=>[uniqueIndex("idx_master_definitions_category_code").on(table.category,table.code)]);
 
+export const bomRevisionLocks = sqliteTable("bom_revision_locks", {
+  bomRevisionId: text("bom_revision_id").primaryKey().notNull(),
+  firstUsedAt: text("first_used_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
 export const bomRevisions = sqliteTable("bom_revisions", {
   id: text("id").primaryKey(),
   productId: text("product_id").notNull(),

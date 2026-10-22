@@ -1,3 +1,4 @@
+import {releaseMigrations} from '../deployment/node-host/release-migrations.mjs';
 // Refresh runtime and public artifacts without changing the copy's gate or persistent data.
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -6,7 +7,9 @@ import {createRequire} from 'node:module';
 const root=fileURLToPath(new URL('../',import.meta.url)),context=path.join(root,'output/liara-migration/copy-context');
 const config=JSON.parse(await fs.readFile(path.join(context,'private-config.json'),'utf8'));
 if(config.origin!=='https://bpa-erp-copy-20261015.liara.run')throw Error('Only the protected copy may be refreshed');
-for(const name of ['start.mjs','server.mjs','http.mjs','avatar.mjs','environment.mjs','sqlite.mjs','files.mjs','barrier.mjs','backup.mjs','scheduler.mjs','cloud-backups.mjs','disk-backups.mjs','jobs.mjs','package.json','package-lock.json','Dockerfile'])await fs.copyFile(path.join(root,'deployment/node-host',name),path.join(context,name));
+for(const name of ['start.mjs','server.mjs','release-migrations.mjs','http.mjs','avatar.mjs','environment.mjs','sqlite.mjs','files.mjs','barrier.mjs','backup.mjs','scheduler.mjs','cloud-backups.mjs','disk-backups.mjs','jobs.mjs','package.json','package-lock.json','Dockerfile'])await fs.copyFile(path.join(root,'deployment/node-host',name),path.join(context,name));
+await fs.mkdir(path.join(context,'release-migrations'),{recursive:true});
+for(const migration of releaseMigrations)await fs.copyFile(path.join(root,'drizzle',migration.file),path.join(context,'release-migrations',migration.file));
 await fs.cp(path.join(root,'dist/client'),path.join(context,'public'),{recursive:true});
 const require=createRequire(import.meta.url),esbuild=require(require.resolve('esbuild',{paths:[path.dirname(require.resolve('wrangler/package.json'))]}));
 const entries=[];async function visit(directory){for(const item of await fs.readdir(directory,{withFileTypes:true})){const file=path.join(directory,item.name);if(item.isDirectory())await visit(file);else if(item.name==='route.ts')entries.push(file);}}await visit(path.join(root,'app/api'));entries.sort();

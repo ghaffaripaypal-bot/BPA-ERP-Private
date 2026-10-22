@@ -50,3 +50,9 @@ export function assignmentRecordIdFromNotificationKey(dedupeKey,userId) {
   if(key.startsWith('injection:'))return key.split(':')[2]||'';
   return '';
 }
+
+export function monthlyPlanRecordIdFromNotificationKey(dedupeKey, userId) {
+  if (userId !== 'usr-abdoli') return '';
+  const match = /^monthly-plan:([^:]+):usr-abdoli$/.exec(String(dedupeKey || ''));
+  return match?.[1] || '';
+}

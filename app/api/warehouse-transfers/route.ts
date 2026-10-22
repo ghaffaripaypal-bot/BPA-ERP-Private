@@ -90,7 +90,7 @@ export async function GET(request: Request) {
     }
     const requestedSize = Number(url.searchParams.get("pageSize") || 100);
     const pageSize = Number.isInteger(requestedSize) ? Math.max(20,Math.min(requestedSize,200)) : 100;
-    const d1 = await ensureSchema();
+    const d1 = getD1();
     return Response.json({...await pagedVisibleTransfers(d1,user,cursor,pageSize), permissions: await transferCapabilities(d1, user) });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });

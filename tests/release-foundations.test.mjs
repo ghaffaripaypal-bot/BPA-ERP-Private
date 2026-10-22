@@ -46,7 +46,7 @@ async function route(name) {
   source=source.replaceAll('"../../../db/files"',JSON.stringify(moduleUrl('export const storePrivateAttachment=async(c,n,t,d)=>{if(d.includes("FORBIDDEN"))throw Error("FILE_REFERENCE_FORBIDDEN");return d;};')));
   source=source.replaceAll('"../../../db/sms"',JSON.stringify(moduleUrl('export const sendWorkflowSms=async()=>{globalThis.__releaseTest.smsCalls++;if(globalThis.__releaseTest.smsThrows)throw Error("SMS_NETWORK");return {sent:false,reason:"Test only"};};export const workflowSmsDateTime=()=>"1405/06/21";')));
   source=source.replaceAll('"cloudflare:workers"',JSON.stringify(moduleUrl('export const env={get BPA_FILES(){return globalThis.__releaseTest.files;}};')));
-  const warehouseAccess = moduleUrl(ts.transpileModule(readFileSync(new URL('db/warehouse-access.ts', root),'utf8').replace('"./auth"',JSON.stringify(auth)), { compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022} }).outputText);
+  const warehouseAccess = moduleUrl(ts.transpileModule(readFileSync(new URL('db/warehouse-access.ts', root),'utf8').replace('"./auth"',JSON.stringify(auth)).replace('"../app/lib/cleanroom-custody.mjs"',JSON.stringify(new URL('app/lib/cleanroom-custody.mjs',root).href)), { compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022} }).outputText);
   source = source.replaceAll('"../../../db/warehouse-access"', JSON.stringify(warehouseAccess)).replaceAll('"../../../db"', JSON.stringify(moduleUrl('export const getD1 = () => globalThis.__releaseTest.adapter;')))
     .replaceAll('"../../../db/runtime-schema"', JSON.stringify(moduleUrl('export const getRuntimeD1 = () => globalThis.__releaseTest.adapter;')))
     .replaceAll('"../../../db/auth"', JSON.stringify(auth))
@@ -168,7 +168,7 @@ test('transfer history pages all authorized rows before cursor filtering and rej
   assert.equal((await api.GET(new Request('http://localhost/api/warehouse-transfers'))).status,403);
 });
 test('cleanroom request and event pages preserve old documents and their lines',async()=>{
-  setup();stock();const api=await route('cleanroom-material-requests');await api.GET(new Request('http://localhost/api/cleanroom-material-requests'));
+  setup();stock();seedCleanroomCustody();const api=await route('cleanroom-material-requests');await api.GET(new Request('http://localhost/api/cleanroom-material-requests'));
   const insertRequest=db.prepare(`INSERT INTO cleanroom_material_requests(id,request_no,production_order_id,order_code,product_name,bom_revision_id,bom_revision_no,cleanroom_warehouse_id,needed_date,requested_by_user_id,requested_by_name,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`);
   const insertLine=db.prepare(`INSERT INTO cleanroom_material_request_lines(id,request_id,bom_line_id,item_name,unit,requested_qty) VALUES(?,?,?,?,?,?)`);
   const insertEvent=db.prepare(`INSERT INTO cleanroom_material_request_history(id,request_id,action,created_by_user_id,created_by_name,created_at) VALUES(?,?,?,?,?,?)`);
@@ -188,11 +188,14 @@ test('cleanroom request and event pages preserve old documents and their lines',
   assert.equal(requests.length,320);assert.equal(new Set(requests.map(row=>row.id)).size,320);assert.equal(requests.find(row=>row.id==='CRQ-319')?.lines[0]?.itemName,'قطعه 319');
   assert.equal(history.length,540);assert.equal(new Set(history.map(row=>row.id)).size,540);
   const noticeInsert=db.prepare("INSERT INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view) VALUES(?,?,?,?,?,'cleanroom-requests')");
-  noticeInsert.run('NOTICE-CRQ','cleanroom-request:CRQ-319',user.id,'درخواست','CR-319');
+  noticeInsert.run('NOTICE-CRQ','cleanroom-request:CRQ-319','usr-vahedi','درخواست','CR-319');
   noticeInsert.run('NOTICE-DELIVERY','cleanroom-delivery:EVENT-539',user.id,'تحویل','CR-219');
+  const requesterId=user.id;actAsCleanroomKeeper();
   const notices=(await(await(await route('notifications')).GET(new Request('http://localhost/api/notifications'))).json()).notifications;
   assert.equal(notices.find(row=>row.id==='NOTICE-CRQ')?.targetRecordId,'CRQ-319');
-  assert.equal(notices.find(row=>row.id==='NOTICE-DELIVERY')?.targetRecordId,'CRQ-219');
+  user.id=requesterId;user.roleTitle='مدیر تولید';
+  const requesterNotices=(await(await(await route('notifications')).GET(new Request('http://localhost/api/notifications'))).json()).notifications;
+  assert.equal(requesterNotices.find(row=>row.id==='NOTICE-DELIVERY')?.targetRecordId,'CRQ-219');
   assert.equal((await api.GET(new Request('http://localhost/api/cleanroom-material-requests?cursor=bad'))).status,400);
 });
 test('quality release pages keep old authorized batches and notification targets',async()=>{
@@ -257,14 +260,14 @@ test('manual warehouse out rechecks reservations created during its preflight', 
   assert.equal(response.status,409,JSON.stringify(await response.json()));
   assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='TEST-STOCK'").get().q,10);
 });
-async function packagingFixture() {
+async function packagingFixture(quantity="1") {
   setup(); stock(10); user.roleTitle='مسئول بسته‌بندی';
   db.exec(`UPDATE warehouses SET code='WH-PACK' WHERE id='TEST-RAW'; UPDATE warehouses SET code='WH-FIN' WHERE id='TEST-DST';
     UPDATE inventory_items SET item_name='محصول آزمایشی',unit='عدد',lot_number='TEST-LOT' WHERE id='TEST-STOCK';
     INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty) VALUES('TEST-PACK','TEST-RAW','جعبه آزمایشی','عدد',10);
     INSERT INTO products(id,code,name,family,variant) VALUES('P-TEST','P-TEST','محصول آزمایشی','آزمایشی','آزمایشی');
     INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('B-TEST','P-TEST',1,'active');
-    INSERT INTO bom_lines(id,bom_revision_id,section,item_name,quantity,unit) VALUES('BL-1','B-TEST','بسته‌بندی','جعبه آزمایشی','1','عدد'),('BL-2','B-TEST','بسته‌بندی','جعبه آزمایشی','1','عدد');
+    INSERT INTO bom_lines(id,bom_revision_id,section,item_name,quantity,unit) VALUES('BL-1','B-TEST','بسته‌بندی','جعبه آزمایشی','${quantity}','عدد'),('BL-2','B-TEST','بسته‌بندی','جعبه آزمایشی','${quantity}','عدد');
     INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,product_name,work_date,created_by_user_id,created_by_name,bom_revision_id,bom_revision_no)
     VALUES('WF-PACK','production','','','','محصول آزمایشی','1405/06/20','RELEASE-TEST','آزمایشی','B-TEST',1);
     INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,unit,quantity,lot_number,status,created_by_user_id,created_by_name)
@@ -272,8 +275,7 @@ async function packagingFixture() {
   return route('packaging-batches');
 }
 test('packaging sums repeated stock usage before any deduction', async () => {
-  const api=await packagingFixture();
-  db.exec("UPDATE bom_lines SET quantity='6/5' WHERE id IN ('BL-1','BL-2')");
+  const api=await packagingFixture("6/5");
   const payload={sourceReleaseId:'Q-PACK',packagingDate:'1405/06/20',finalLot:'TEST-FINAL',packedQty:5,consumptions:[{bomLineId:'BL-1',inventoryItemId:'TEST-PACK',quantity:6},{bomLineId:'BL-2',inventoryItemId:'TEST-PACK',quantity:6}]};
   const response=await post(api,payload); assert.equal(response.status,409,JSON.stringify(await response.json()));
   assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='TEST-STOCK'").get().q,10);
@@ -282,8 +284,7 @@ test('packaging sums repeated stock usage before any deduction', async () => {
   assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
 });
 test('packaging rechecks consumed source quantity even if warehouse stock was replenished', async () => {
-  const api=await packagingFixture();
-  db.exec("UPDATE bom_lines SET quantity='1/6' WHERE id IN ('BL-1','BL-2')");
+  const api=await packagingFixture("1/6");
   const payload={sourceReleaseId:'Q-PACK',packagingDate:'1405/06/20',finalLot:'TEST-FINAL',packedQty:6,consumptions:[{bomLineId:'BL-1',inventoryItemId:'TEST-PACK',quantity:1},{bomLineId:'BL-2',inventoryItemId:'TEST-PACK',quantity:1}]};
   beforeBatch=async()=> { const winner=await post(api,payload); assert.equal(winner.status,201,JSON.stringify(await winner.json())); db.exec("UPDATE inventory_items SET current_qty=10 WHERE id='TEST-STOCK'"); };
   const response=await post(api,payload); assert.equal(response.status,409,JSON.stringify(await response.json()));
@@ -475,8 +476,7 @@ test('a late failure rolls back both stock and request claim so the same key can
 });
 
 test('packaging retry does not consume parts or produce another final QC batch',async()=>{
-  const api=await packagingFixture(),key='packaging-retry-0001';
-  db.exec("UPDATE bom_lines SET quantity='1/5' WHERE id IN ('BL-1','BL-2')");
+  const api=await packagingFixture("1/5"),key='packaging-retry-0001';
   const payload={sourceReleaseId:'Q-PACK',packagingDate:'1405/06/20',finalLot:'TEST-FINAL',packedQty:10,consumptions:[{bomLineId:'BL-1',inventoryItemId:'TEST-PACK',quantity:2},{bomLineId:'BL-2',inventoryItemId:'TEST-PACK',quantity:2}]};
   assert.equal((await post(api,payload,key)).status,201);
   const counts=()=>[db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,db.prepare('SELECT COUNT(*) n FROM quality_releases').get().n,db.prepare("SELECT current_qty n FROM inventory_items WHERE id='TEST-PACK'").get().n];
@@ -809,7 +809,7 @@ test('a monthly plan cannot be reduced below its allocated production orders', a
 
 async function transferOperationFixture(qc=false) {
   setup();stock(100);
-  if(qc)db.exec("UPDATE warehouses SET code='WH-CLEAN' WHERE id='TEST-DST'");
+  if(qc)seedCleanroomCustody('TEST-DST');
   db.exec("UPDATE inventory_items SET lot_number='LOT-TRANSFER' WHERE id='TEST-STOCK'");
   const api=await route('warehouse-transfers');
   const payload={action:'create',sourceWarehouseId:'TEST-RAW',targetWarehouseId:'TEST-DST',itemId:'TEST-STOCK',quantity:10,movementDate:'1405/06/21'};
@@ -840,7 +840,7 @@ test('transfer dispatch and receipt retries preserve quantity, Lot and one movem
 });
 test('opposing concurrent transfer QC decisions have one winner; pending QC cannot be received',async()=>{
  const {api,payload}=await transferOperationFixture(true);const id=(await(await post(api,payload)).json()).documentId;
- await post(api,{action:'dispatch',id});assert.equal((await post(api,{action:'receive',id})).status,400);
+ await post(api,{action:'dispatch',id});const reviewer={id:user.id,roleTitle:user.roleTitle};actAsCleanroomKeeper();assert.equal((await post(api,{action:'receive',id})).status,400);Object.assign(user,reviewer);
  const approve={action:'qc-approve',id},key=crypto.randomUUID();
  beforeBatch=async()=>assert.equal((await post(api,approve,key)).status,200);
  assert.equal((await post(api,{action:'qc-reject',id,comment:'رد هم‌زمان'})).status,409);
@@ -855,9 +855,14 @@ test('revoked transfer role and warehouse scope deny replay before returning a r
  assert.equal((await post(api,payload,key)).status,403);
  assert.equal(db.prepare('SELECT COUNT(*) n FROM warehouse_transfers').get().n,1);
 });
+function seedCleanroomCustody(warehouseId='TEST-RAW'){
+ db.exec("INSERT OR IGNORE INTO factory_users(id,username,display_name,role_title,is_active) VALUES('usr-vahedi','fixture-vahedi','آزمایش محلی','مسئول انبار کلین‌روم',1)");
+ db.prepare("UPDATE warehouses SET code='WH-CLEAN',warehouse_type='cleanroom',keeper_user_id='usr-vahedi',keeper_name='آزمایش محلی' WHERE id=?").run(warehouseId);
+}
+function actAsCleanroomKeeper(){user.id='usr-vahedi';user.roleTitle='مسئول انبار کلین‌روم';}
 async function cleanroomOperationFixture(){
- setup();stock(100);user.roleTitle='سرپرست تولید';
- db.exec("UPDATE warehouses SET code='WH-CLEAN',warehouse_type='cleanroom',keeper_user_id='RELEASE-TEST' WHERE id='TEST-RAW';UPDATE warehouses SET code='WH-ASSEMBLY' WHERE id='TEST-DST';UPDATE inventory_items SET lot_number='LOT-CLEAN' WHERE id='TEST-STOCK'");
+ setup();stock(100);seedCleanroomCustody();user.roleTitle='سرپرست تولید';
+ db.exec("UPDATE warehouses SET code='WH-CLEAN',warehouse_type='cleanroom',keeper_user_id='usr-vahedi' WHERE id='TEST-RAW';UPDATE warehouses SET code='WH-ASSEMBLY' WHERE id='TEST-DST';UPDATE inventory_items SET lot_number='LOT-CLEAN' WHERE id='TEST-STOCK'");
  const api=await route('cleanroom-material-requests'),create={action:'create',neededDate:'1405/06/21',lines:[{inventoryItemId:'TEST-STOCK'}]};
  return {api,create};
 }
@@ -871,7 +876,7 @@ test('cleanroom creation with a lost response creates one request, history and n
  assert.equal(db.prepare('SELECT COUNT(*) n FROM stock_reservations').get().n,0);
 });
 test('legacy partial cleanroom delivery retry never applies its quantity twice',async()=>{
- const {api,create}=await cleanroomOperationFixture();const created=await(await post(api,create)).json();const id=created.documentId,line=created.requests.find(r=>r.id===id).lines[0];
+ const {api,create}=await cleanroomOperationFixture();const created=await(await post(api,create)).json();const id=created.documentId,line=created.requests.find(r=>r.id===id).lines[0];actAsCleanroomKeeper();
  db.exec('UPDATE cleanroom_material_request_lines SET requested_qty=30');
  const delivery={action:'deliver',requestId:id,deliveryDate:'1405/06/21',fulfillments:[{lineId:line.id,inventoryItemId:'TEST-STOCK',quantity:7}]},key=crypto.randomUUID();
  beforeBatch=async()=>assert.equal((await post(api,delivery,key)).status,200);
@@ -885,7 +890,7 @@ test('legacy partial cleanroom delivery retry never applies its quantity twice',
  assert.deepEqual({...db.prepare("SELECT current_qty,lot_number FROM inventory_items WHERE warehouse_id='TEST-DST'").get()},{current_qty:7,lot_number:'LOT-CLEAN'});
 });
 test('notification failure rolls back delivery, stock, history and receipt together',async()=>{
- const {api,create}=await cleanroomOperationFixture();const result=await(await post(api,create)).json();const row=result.requests[0];
+ const {api,create}=await cleanroomOperationFixture();const result=await(await post(api,create)).json();const row=result.requests[0];actAsCleanroomKeeper();
  const body={action:'deliver',requestId:row.id,deliveryDate:'1405/06/21',fulfillments:[{lineId:row.lines[0].id,inventoryItemId:'TEST-STOCK',quantity:7}]};
  db.exec("CREATE TRIGGER test_notification_failure BEFORE INSERT ON user_notifications BEGIN SELECT RAISE(ABORT,'notification failure'); END");
  assert.equal((await post(api,body)).status,500);
@@ -896,7 +901,7 @@ test('notification failure rolls back delivery, stock, history and receipt toget
  assert.equal(db.prepare('SELECT COUNT(*) n FROM cleanroom_material_request_history').get().n,1);
 });
 test('cancelled delivery cannot arrive late; recovery cancellation uses approve and QC permissions',async()=>{
- const {api,create}=await cleanroomOperationFixture();const row=(await(await post(api,create)).json()).requests[0];
+ const {api,create}=await cleanroomOperationFixture();const row=(await(await post(api,create)).json()).requests[0];actAsCleanroomKeeper();
  const body={action:'deliver',requestId:row.id,deliveryDate:'1405/06/21',fulfillments:[{lineId:row.lines[0].id,inventoryItemId:'TEST-STOCK',quantity:7}]};
  const identity={scope:'cleanroom:deliver',requestKey:crypto.randomUUID(),payloadHash:await payloadHash(body)},recovery=await route('operation-requests');
  globalThis.__releaseTest.denied.add('cleanroom-requests:approve');assert.equal((await post(recovery,identity)).status,403);
@@ -1584,7 +1589,7 @@ test('plan progress sums the full linked history beyond display limits without b
 });
 
 test('cleanroom remaining cancellation is manager-only, replay-safe and leaves inventory and deliveries intact',async()=>{
- setup();stock();db.exec(`UPDATE warehouses SET code='WH-CLEAN',warehouse_type='cleanroom' WHERE id='TEST-RAW';
+ setup();stock();seedCleanroomCustody();db.exec(`UPDATE warehouses SET code='WH-CLEAN',warehouse_type='cleanroom' WHERE id='TEST-RAW';
  INSERT INTO cleanroom_material_requests(id,request_no,production_order_id,order_code,product_name,bom_revision_id,bom_revision_no,cleanroom_warehouse_id,status,needed_date,requested_by_user_id,requested_by_name)
  VALUES('R','CR-TEST','','','آزمایشی','',0,'TEST-RAW','partially_delivered','1405/06/01','RELEASE-TEST','آزمایشی');
  INSERT INTO cleanroom_material_request_lines(id,request_id,bom_line_id,item_name,unit,requested_qty,delivered_qty) VALUES('L','R','','آزمایشی','عدد',10,4);`);

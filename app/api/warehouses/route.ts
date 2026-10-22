@@ -1,3 +1,4 @@
+import { activeCleanroomCustody, canManageCleanroomCustody } from "../../lib/cleanroom-custody.mjs";
 import {ledgerSignedSql,todayInTehran} from '../../lib/factory-integrity.mjs';
 import { getD1 } from "../../../db";
 import { stockTransactionGuard, isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
@@ -138,15 +139,19 @@ async function ensureSchema() {
   await d1.prepare("CREATE INDEX IF NOT EXISTS idx_inventory_items_catalog_warehouse ON inventory_items(catalog_item_id, warehouse_id)").run();
   const count = await d1.prepare("SELECT count(*) as total FROM warehouses").first<{ total: number }>();
   if (!Number(count?.total)) {
-    await d1.batch(defaultWarehouses.map(([code, name, type]) => d1.prepare(`INSERT INTO warehouses
+    await d1.batch(defaultWarehouses.filter(([code]) => code !== "WH-CLEAN").map(([code, name, type]) => d1.prepare(`INSERT INTO warehouses
       (id, code, name, warehouse_type, keeper_user_id, keeper_name, created_by_user_id)
       VALUES (?, ?, ?, ?, 'usr-ghavamzadeh', 'خانم قوام‌زاده', 'system')`)
       .bind(`WHS-${code}`, code, name, type)));
   }
-  await d1.batch(defaultWarehouses.map(([code, name, type]) => d1.prepare(`INSERT OR IGNORE INTO warehouses
+  await d1.batch(defaultWarehouses.filter(([code]) => code !== "WH-CLEAN").map(([code, name, type]) => d1.prepare(`INSERT OR IGNORE INTO warehouses
     (id, code, name, warehouse_type, keeper_user_id, keeper_name, created_by_user_id)
     VALUES (?, ?, ?, ?, 'usr-ghavamzadeh', 'خانم قوام‌زاده', 'system')`)
     .bind(`WHS-${code}`, code, name, type)));
+  await d1.prepare(`INSERT OR IGNORE INTO warehouses
+    (id,code,name,warehouse_type,keeper_user_id,keeper_name,created_by_user_id)
+    SELECT 'WHS-WH-CLEAN','WH-CLEAN','انبار کلین‌روم','cleanroom',id,display_name,'system'
+    FROM factory_users WHERE id='usr-vahedi' AND is_active=1`).run();
   await d1.prepare(`INSERT OR IGNORE INTO warehouses
     (id, code, name, warehouse_type, keeper_user_id, keeper_name, created_by_user_id)
     VALUES ('WHS-WH-ASSEMBLY', 'WH-ASSEMBLY', 'انبار مونتاژ', 'assembly', 'usr-yazdan', 'آقای یزدان', 'system')`).run();
@@ -270,11 +275,14 @@ export async function GET(request: Request) {
     if(url.searchParams.get('report')==='1')return Response.json({items:data.items,warehouses:data.warehouses});
     const ownAccess = await accessFor(d1, user);
     const roleRecord = await hasRolePermission(user, "warehouse", "record");
-    const recordWarehouseIds = data.warehouses.filter((warehouse) => roleRecord && (isWarehouseManager(user) || warehouse.keeperUserId === user.id || ownAccess.some((access) => access.warehouseId === warehouse.id && Number(access.canView) && Number(access.canRecord)))).map((warehouse) => warehouse.id);
+    const custody = await activeCleanroomCustody(d1);
+    const recordWarehouseIds = data.warehouses.filter((warehouse) => roleRecord && Number(warehouse.isActive) && (warehouse.code === 'WH-CLEAN'
+      ? custody?.id === warehouse.id && custody?.keeperUserId === user.id
+      : isWarehouseManager(user) || warehouse.keeperUserId === user.id || ownAccess.some((access) => access.warehouseId === warehouse.id && Number(access.canView) && Number(access.canRecord)))).map((warehouse) => warehouse.id);
     const canMove = recordWarehouseIds.length > 0;
     const canManage = isWarehouseManager(user) && await hasRolePermission(user, "warehouse", "edit");
     const canCreate = isWarehouseManager(user) && roleRecord;
-    return Response.json({ ...data, permissions: { canManage, canCreate, canImport: canCreate, canMove, recordWarehouseIds, access: ownAccess } });
+    return Response.json({ ...data, permissions: { canManage, canCreate, canImport: canCreate || Boolean(roleRecord && custody?.keeperUserId === user.id), canMove, recordWarehouseIds, access: ownAccess } });
   } catch (error) {
     if(error instanceof Error && error.message==='ROLE_PERMISSION_DENIED')return Response.json({error:'دسترسی این بخش انبار برای شما فعال نیست.'},{status:403});
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
@@ -371,6 +379,8 @@ export async function POST(request: Request) {
       const name = text(payload, "name");
       if (!code || !name) return Response.json({ error: "کد و نام انبار الزامی است." }, { status: 400 });
       const keeper = await person(d1, text(payload, "keeperUserId"));
+      const prior = action === 'update-warehouse' ? await d1.prepare("SELECT code FROM warehouses WHERE id=?").bind(text(payload,'id')).first<{code:string}>() : null;
+      if ((code === 'WH-CLEAN' || prior?.code === 'WH-CLEAN') && (code !== 'WH-CLEAN' || keeper.id !== 'usr-vahedi')) return Response.json({error:"هویت انبار کلین‌روم و مسئولیت واحدی طبق تصمیم مدیر محفوظ است."},{status:409});
       if (action === "update-warehouse") {
         const id = text(payload, "id");
         if (!id) return Response.json({ error: "شناسه انبار الزامی است." }, { status: 400 });
@@ -437,13 +447,13 @@ export async function POST(request: Request) {
       if (!warehouseId || !["in", "out", "return"].includes(movementType) || !qty || qty <= 0 || (!itemName && !requestedItemId && !requestedCatalogItemId) || !date) {
         return Response.json({ error: "نوع گردش، انبار، کالا، مقدار و تاریخ الزامی است." }, { status: 400 });
       }
-      const warehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE id = ? AND is_active = 1").bind(warehouseId).first<{ id: string; keeperUserId: string; keeperName: string }>();
+      const warehouse = await d1.prepare("SELECT id, code, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE id = ? AND is_active = 1").bind(warehouseId).first<{ id: string; code: string; keeperUserId: string; keeperName: string }>();
       if (!warehouse) return Response.json({ error: "انبار فعال پیدا نشد." }, { status: 404 });
       const warehouseType=await d1.prepare("SELECT warehouse_type AS type FROM warehouses WHERE id=?").bind(warehouseId).first<{type:string}>();
       if(warehouseType?.type==='finished' && movementType!=='out')return Response.json({error:"ورود محصول نهایی از مسیر دریافت بچ تأییدشدهٔ QC انجام می‌شود؛ ورود عمومی مجاز نیست."},{status:400});
       const ownAccess = await accessFor(d1, user);
       const access = ownAccess.find((item) => item.warehouseId === warehouseId);
-      if (!isWarehouseManager(user) && warehouse.keeperUserId !== user.id && !(Number(access?.canView) && Number(access?.canRecord))) return Response.json({ error: "برای ثبت گردش در این انبار دسترسی ندارید." }, { status: 403 });
+      if (warehouse.code === "WH-CLEAN" ? !await canManageCleanroomCustody(d1,user,warehouseId) : !isWarehouseManager(user) && warehouse.keeperUserId !== user.id && !(Number(access?.canView) && Number(access?.canRecord))) return Response.json({ error: "برای ثبت گردش در این انبار دسترسی ندارید." }, { status: 403 });
       let lot = text(payload, "lotNumber");
       const requestedCatalog = requestedCatalogItemId ? await d1.prepare("SELECT id, name, category, base_unit as baseUnit FROM inventory_catalog WHERE id = ? AND is_active = 1").bind(requestedCatalogItemId).first<{ id: string; name: string; category: string; baseUnit: string }>() : null;
       if (requestedCatalog) { itemName = requestedCatalog.name; unit = requestedCatalog.baseUnit; }
@@ -499,14 +509,14 @@ export async function POST(request: Request) {
     }
 
     if (action === "import-initial") {
-      if (!isWarehouseManager(user)) return Response.json({ error: "ورود اولیه از Excel فقط برای سرپرست انبارها و مدیر تولید فعال است." }, { status: 403 });
       const warehouseId = text(payload, "warehouseId");
       const rows = Array.isArray(payload.rows) ? payload.rows : [];
       const movementDate = text(payload, "movementDate");
       if (!warehouseId || !movementDate || !rows.length) return Response.json({ error: "انبار، تاریخ و حداقل یک ردیف معتبر الزامی است." }, { status: 400 });
       if (rows.length > 1000) return Response.json({ error: "در هر ورود اولیه حداکثر ۱۰۰۰ ردیف قابل ثبت است." }, { status: 400 });
-      const warehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE id = ? AND is_active = 1").bind(warehouseId).first<{ id: string; keeperUserId: string; keeperName: string }>();
+      const warehouse = await d1.prepare("SELECT id, code, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE id = ? AND is_active = 1").bind(warehouseId).first<{ id: string; code: string; keeperUserId: string; keeperName: string }>();
       if (!warehouse) return Response.json({ error: "انبار فعال پیدا نشد." }, { status: 404 });
+      if (warehouse.code === 'WH-CLEAN' ? !await canManageCleanroomCustody(d1,user,warehouseId) : !isWarehouseManager(user)) return Response.json({error:"مجوز ورود اولیه در این انبار فعال نیست."},{status:403});
       const existing = await d1.prepare("SELECT count(*) as total FROM inventory_items WHERE warehouse_id = ?").bind(warehouseId).first<{ total: number }>();
       if (Number(existing?.total)) return Response.json({ error: "برای این انبار قبلاً موجودی ثبت شده است. برای جلوگیری از دوباره‌کاری، ورودهای بعدی را از فرم «ورود کالا» ثبت کنید." }, { status: 400 });
       const referenceNo = `EXCEL-INITIAL-${Date.now()}`;

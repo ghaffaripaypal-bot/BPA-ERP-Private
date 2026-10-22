@@ -1,3 +1,4 @@
+import { activeCleanroomCustody } from "../../lib/cleanroom-custody.mjs";
 import { cleanroomMatches } from "../../lib/cleanroom-matching.mjs";
 import { getD1 } from "../../../db";
 import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
@@ -168,11 +169,6 @@ async function historyPage(d1: D1Database, cursor: PageCursor | null, pageSize: 
   return {history, historyNextCursor: result.results.length > pageSize && last ? JSON.stringify([last.createdAt, last.id]) : null};
 }
 
-async function cleanroomWarehouse(d1: D1Database) {
-  return d1.prepare(`SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName
-    FROM warehouses WHERE is_active = 1 AND (code = 'WH-CLEAN' OR warehouse_type = 'cleanroom')
-    ORDER BY CASE WHEN code = 'WH-CLEAN' THEN 0 ELSE 1 END LIMIT 1`).first<{ id: string; keeperUserId: string; keeperName: string }>();
-}
 
 function notificationStatements(d1: D1Database, userId: string, key: string, title: string, detail: string) {
   if (!userId) return [];
@@ -184,22 +180,22 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     await requireRolePermission(user,"cleanroom-requests","view");
-    if (!canView(user)) return Response.json({ error: "مشاهده درخواست‌های کلین‌روم برای نقش شما فعال نیست." }, { status: 403 });
+    const d1 = getD1();
+    const cleanroom = await activeCleanroomCustody(d1);
+    if (!canView(user) && cleanroom?.keeperUserId !== user.id) return Response.json({ error: "مشاهده درخواست‌های کلین‌روم برای نقش شما فعال نیست." }, { status: 403 });
     const url = new URL(request.url);
     const pageType = url.searchParams.get("pageType") || "requests";
     if (!['requests','history'].includes(pageType)) return Response.json({error:"نوع صفحهٔ درخواست نامعتبر است."},{status:400});
     const cursor = parsePageCursor(url.searchParams.get("cursor"));
     const requestedSize = Number(url.searchParams.get("pageSize") || 100);
     const pageSize = Number.isInteger(requestedSize) ? Math.max(20, Math.min(requestedSize, 200)) : 100;
-    const d1 = await ensureSchema();
     if (pageType === "history") return Response.json(await historyPage(d1, cursor, pageSize));
-    const cleanroom = await cleanroomWarehouse(d1);
     const stock = cleanroom
       ? await d1.prepare(`SELECT id, item_name as itemName, unit, lot_number as lotNumber,
           current_qty as currentQty, (SELECT code FROM inventory_catalog WHERE id = inventory_items.catalog_item_id) as catalogCode FROM inventory_items
           WHERE warehouse_id = ? AND current_qty > 0 ORDER BY item_name, lot_number`).bind(cleanroom.id).all()
       : { results: [] };
-    return Response.json({ ...(await requestPage(d1,cursor,pageSize)), ...(cursor ? {history:[],historyNextCursor:null} : await historyPage(d1,null,pageSize)), stock: stock.results });
+    return Response.json({ ...(await requestPage(d1,cursor,pageSize)), ...(cursor ? {history:[],historyNextCursor:null} : await historyPage(d1,null,pageSize)), stock: stock.results, canDeliver: Boolean(cleanroom && cleanroom.keeperUserId === user.id) });
   } catch (error) {
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : error instanceof Error && error.message === "ROLE_PERMISSION_DENIED" ? 403 : error instanceof Error && error.message === "INVALID_CURSOR" ? 400 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت درخواست‌های کلین‌روم انجام نشد." }, { status });
@@ -215,13 +211,12 @@ export async function POST(request: Request) {
     await requireRolePermission(user, "cleanroom-requests", action === "create" ? "record" : "approve");
     if(action==='cancel'&&!isProductionManager(user)&&!isQaOwner(user))return Response.json({error:'لغو مانده فقط برای مدیر مجاز فعال است.'},{status:403});
     const d1 = await ensureSchema();
-    const cleanroom = await cleanroomWarehouse(d1);
+    const cleanroom = await activeCleanroomCustody(d1);
     if (!cleanroom) return Response.json({ error: "انبار کلین‌روم فعال تعریف نشده است." }, { status: 400 });
 
     if(action==="create" && !isProductionSupervisor(user))return Response.json({error:"ثبت درخواست قطعه فقط برای سرپرست یا کمک‌سرپرست تولید فعال است."},{status:403});
     if(action==="deliver"){
-      const access=await d1.prepare("SELECT can_approve as canApprove FROM warehouse_user_access WHERE warehouse_id = ? AND user_id = ? LIMIT 1").bind(cleanroom.id,user.id).first<{canApprove:number}>();
-      if(!(cleanroom.keeperUserId===user.id||user.roleTitle.includes("سرپرست انبارها")||Boolean(access?.canApprove)||isQaOwner(user)))return Response.json({error:"ثبت تحویل فقط برای مسئول یا تأییدکننده انبار کلین‌روم فعال است."},{status:403});
+      if(cleanroom.keeperUserId !== user.id)return Response.json({error:"ثبت تحویل فقط برای مسئول یا تأییدکننده انبار کلین‌روم فعال است."},{status:403});
     }
     const operation=await beginOperation(d1,request,user.id,`cleanroom:${action}`,payload);
     const respond=async(id:string)=>Response.json({documentId:id,...await loadRequests(d1)});
@@ -304,10 +299,10 @@ export async function POST(request: Request) {
       const requestId = String(payload.requestId || "").trim();
       if(!String(payload.deliveryDate||"").trim())return Response.json({error:"تاریخ تحویل الزامی است."},{status:400});
       const fulfillments = Array.isArray(payload.fulfillments) ? payload.fulfillments as FulfillmentInput[] : [];
-      const current = await d1.prepare(`${requestFields} WHERE r.id = ?`).bind(requestId).first<{ id: string; requestNo: string; status: string; requestedByUserId: string; requestedByName: string; productName: string;productionOrderStatus:string }>();
+      const current = await d1.prepare(`${requestFields} WHERE r.id = ?`).bind(requestId).first<{ id: string; requestNo: string; status: string; requestedByUserId: string; requestedByName: string; productName: string;productionOrderStatus:string;cleanroomWarehouseId:string }>();
       if (!current) return Response.json({ error: "درخواست پیدا نشد." }, { status: 404 });
-      const access = await d1.prepare("SELECT can_approve as canApprove FROM warehouse_user_access WHERE warehouse_id = ? AND user_id = ? LIMIT 1").bind(cleanroom.id, user.id).first<{ canApprove: number }>();
-      const canDeliver = cleanroom.keeperUserId === user.id || user.roleTitle.includes("سرپرست انبارها") || Boolean(access?.canApprove) || isQaOwner(user);
+      if (current.cleanroomWarehouseId !== cleanroom.id) return Response.json({error:"انبار درخواست با انبار کلین‌روم فعال یکسان نیست؛ برای حفظ سابقه تحویل ثبت نشد."},{status:409});
+      const canDeliver = cleanroom.keeperUserId === user.id;
       if (!canDeliver) return Response.json({ error: "ثبت تحویل فقط برای مسئول یا تأییدکننده انبار کلین‌روم فعال است." }, { status: 403 });
       if (!["requested", "partially_delivered"].includes(current.status)) return Response.json({ error: "این درخواست قابل تحویل نیست." }, { status: 400 });
       const closedParent=['closed','cancelled'].includes(current.productionOrderStatus);

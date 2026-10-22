@@ -69,7 +69,7 @@ function Harness() {
         releases,focusTransferId,focusReleaseId,onChanged:async()=>{}} as unknown as Parameters<typeof TransfersView>[0])} />
     </> : section==='cleanroom-history' ? <>
       <button type="button" data-focus-cleanroom onClick={()=>setFocusCleanroomId('CRQ-319')}>بازکردن درخواست اعلان</button>
-      <CleanroomRequestsView {...({currentUser:user,products:[],revisions:[],bomLines:[],orders:[],cleanroomStock:[],requests:cleanroomRequests,
+      <CleanroomRequestsView {...({canDeliver:true,currentUser:user,products:[],revisions:[],bomLines:[],orders:[],cleanroomStock:[],requests:cleanroomRequests,
         history:cleanroomHistory,focusRequestId:focusCleanroomId,onChanged:async()=>{}} as unknown as Parameters<typeof CleanroomRequestsView>[0])} />
     </> : <div className={`warehouse-workspace warehouse-mode-${section}`}>
       <WarehouseView key={section} activeSection={section} {...({ currentUser: user, users: [user], warehouses, items, catalogItems,

@@ -1,3 +1,4 @@
+import {releaseMigrations} from '../deployment/node-host/release-migrations.mjs';
 // Fresh production is prepared only from a frozen, verified final export, never from the tested copy disk.
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -13,8 +14,10 @@ requireFinalSnapshot(verified,frozen);
 const copy=path.join(output,'copy-context'),version=JSON.parse(await fs.readFile(path.join(root,'package.json'),'utf8')).version;
 if(JSON.parse(await fs.readFile(path.join(copy,'private-config.json'),'utf8')).version!==version)throw Error('Compile current API and application jobs before preparing production');
 await fs.mkdir(context,{mode:0o700});
-const runtime=['start.mjs','server.mjs','http.mjs','avatar.mjs','environment.mjs','sqlite.mjs','files.mjs','barrier.mjs','backup.mjs','scheduler.mjs','cloud-backups.mjs','disk-backups.mjs','drive-backups.mjs','jobs.mjs','push.mjs','push-schema.mjs','package.json','package-lock.json','Dockerfile'];
+const runtime=['start.mjs','server.mjs','release-migrations.mjs','http.mjs','avatar.mjs','environment.mjs','sqlite.mjs','files.mjs','barrier.mjs','backup.mjs','scheduler.mjs','cloud-backups.mjs','disk-backups.mjs','drive-backups.mjs','jobs.mjs','push.mjs','push-schema.mjs','package.json','package-lock.json','Dockerfile'];
 for(const name of runtime)await fs.copyFile(path.join(root,'deployment/node-host',name),path.join(context,name));
+await fs.mkdir(path.join(context,'release-migrations'),{recursive:true});
+for(const migration of releaseMigrations)await fs.copyFile(path.join(root,'drizzle',migration.file),path.join(context,'release-migrations',migration.file));
 for(const name of ['routes.mjs','application-jobs.mjs'])await fs.copyFile(path.join(copy,name),path.join(context,name));
 await fs.cp(path.join(root,'dist/client'),path.join(context,'public'),{recursive:true});
 await fs.mkdir(path.join(context,'seed'));

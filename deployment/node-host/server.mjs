@@ -9,6 +9,7 @@ import {createHost} from './http.mjs';
 import {OperationBarrier} from './barrier.mjs';
 import {DurableScheduler} from './scheduler.mjs';
 import {pushSchema} from './push-schema.mjs';
+import {applyAdditiveReleaseMigrations} from './release-migrations.mjs';
 const root=path.dirname(fileURLToPath(import.meta.url));
 const environment=process.env.BPA_ENVIRONMENT;
 if(!['liara-copy','liara-production'].includes(environment))throw Error('Explicit host environment required');
@@ -93,6 +94,9 @@ DB.database.transaction(()=>{
   delivery_request_key:"TEXT NOT NULL DEFAULT ''",delivery_user_id:"TEXT NOT NULL DEFAULT ''",delivery_original_kg:'REAL',
  }))if(!injectionColumns.has(name))DB.database.exec(`ALTER TABLE injection_material_requests ADD COLUMN ${name} ${definition}`);
 }).immediate();
+// Historical BOM locks are additive; custody is deliberately publisher-only,
+// after a verified backup and a drained production maintenance interval.
+await applyAdditiveReleaseMigrations(DB.database);
 // Additive factory changes; no historical production or warehouse rows are rewritten.
 DB.database.transaction(()=>{
  const add=(table,name,definition)=>{if(!DB.database.prepare(`PRAGMA table_info(${table})`).all().some(c=>c.name===name))DB.database.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`);};

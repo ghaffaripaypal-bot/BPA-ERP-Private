@@ -1,3 +1,4 @@
+import {createMonthlyPlanWithNotification,monthlyPlanRecipientError} from "../../lib/monthly-plan-notification.mjs";
 import {canReadMonthlyPlan,canManageMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import {normalizeTextSql} from '../../lib/production-period.mjs';
 import {planCalendarIssue} from '../../lib/factory-integrity.mjs';
@@ -36,6 +37,11 @@ async function ensureSchema() {
   await d1.batch([
     d1.prepare(createTableSql),
     d1.prepare(createDateIndexSql),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS user_notifications (
+      id TEXT PRIMARY KEY NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL,
+      title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', target_view TEXT NOT NULL DEFAULT 'dashboard',
+      is_read INTEGER NOT NULL DEFAULT 0, read_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
   ]);
   const columns = await d1.prepare("PRAGMA table_info(production_plans)").all<{ name: string }>();
   if (!columns.results.some((column) => column.name === "plan_batch_code")) {
@@ -184,13 +190,13 @@ export async function POST(request: Request) {
       }));
       if (preparedLines.some((line) => !line.productName || line.targetCount <= 0)) return Response.json({ error: "برای همه ردیف‌ها محصول و تعداد هدف را وارد کنید." }, { status: 400 });
       const createdIds = preparedLines.map((_, index) => `PLAN-${Date.now()}-${index + 1}-${crypto.randomUUID().slice(0, 5).toUpperCase()}`);
-      await d1.batch(preparedLines.map((line, index) => d1.prepare(`INSERT INTO production_plans (
+      await createMonthlyPlanWithNotification(d1, preparedLines.map((line, index) => d1.prepare(`INSERT INTO production_plans (
         id, plan_code, plan_batch_code, plan_month, product_name, bom_revision_id, bom_revision_no, target_count, start_date, due_date,
         lot_number, priority, status, notes, created_by_user_id, created_by_name
       ) VALUES (?, ?, ?, ?, ?, '', 0, ?, ?, ?, '', ?, 'active', ?, ?, ?)`).bind(
         createdIds[index], `${batchCode}-${String(index + 1).padStart(2, "0")}`, batchCode, text("planMonth"), line.productName,
         line.targetCount, text("startDate"), text("dueDate"), line.priority, text("notes"), user.id, user.displayName,
-      )));
+      )), {planId:createdIds[0],batchCode,planMonth:text("planMonth")});
       const plans = await d1.prepare(`${selectFields} WHERE plan_batch_code = ? ORDER BY plan_code`).bind(batchCode).all();
       return Response.json({ plans: plans.results, batchCode }, { status: 201 });
     }
@@ -213,7 +219,7 @@ export async function POST(request: Request) {
     const id = `PLAN-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
     const batchCode = await nextBatchCode(d1, monthlyPlanCode(text("planMonth")));
     const planCode = `${batchCode}-01`;
-    await d1.prepare(`INSERT INTO production_plans (
+    await createMonthlyPlanWithNotification(d1, [d1.prepare(`INSERT INTO production_plans (
       id, plan_code, plan_batch_code, plan_month, product_name, bom_revision_id, bom_revision_no, target_count, start_date, due_date,
       lot_number, priority, status, notes, created_by_user_id, created_by_name
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`).bind(
@@ -232,11 +238,12 @@ export async function POST(request: Request) {
       text("notes"),
       user.id,
       user.displayName,
-    ).run();
+    )], {planId:id,batchCode,planMonth:text("planMonth")});
 
     const plan = await d1.prepare(`${selectFields} WHERE id = ?`).bind(id).first();
     return Response.json({ plan }, { status: 201 });
   } catch (error) {
+    if(error instanceof Error && error.message===monthlyPlanRecipientError)return Response.json({error:error.message},{status:409});
     if(error instanceof Error&&/^(?:ROLE_)?PERMISSION_DENIED$/.test(error.message))return Response.json({error:'مجوز این تغییر برنامه برای نقش شما فعال نیست.'},{status:403});
     if(error instanceof Error&&/PLAN_MONTH_CONFLICT|malformed JSON/.test(error.message))return Response.json({error:'اطلاعات برنامه هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
