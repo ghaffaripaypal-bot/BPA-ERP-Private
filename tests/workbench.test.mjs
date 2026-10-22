@@ -155,3 +155,39 @@ test('assigned NCR deadlines are ordered before limiting the actionable preview'
   assert.equal(result.totalTasks,7);assert.equal(state.writes,0);
   state.db.close();
 });
+
+test('cleanroom workbench actions belong only to exact active Vahedi custody and explicit approval',async()=>{
+ const state=setup();
+ try{
+  state.db.exec(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-vahedi','fixture-vahedi','واحدی','برنامه‌ریزی');
+   INSERT INTO warehouses(id,code,name,keeper_user_id) VALUES('WC','WH-CLEAN','کلین‌روم','usr-vahedi'),('OTHER','OTHER-CLEAN','دیگر','usr-vahedi');
+   INSERT INTO warehouse_user_access(id,warehouse_id,user_id,can_view,can_approve) VALUES('OLD','WC','usr-ghavamzadeh',1,1);`);
+  const insert=state.db.prepare(`INSERT INTO cleanroom_material_requests(id,request_no,production_order_id,order_code,product_name,bom_revision_id,bom_revision_no,cleanroom_warehouse_id,needed_date,requested_by_user_id,requested_by_name) VALUES(?,?,'','','محصول','',0,?,'1405/07/10','supervisor','سرپرست')`);
+  insert.run('CR','CR','WC');insert.run('FOREIGN','FOREIGN','OTHER');
+  const permissions=can('cleanroom-requests:view','cleanroom-requests:approve');
+  const load=(actor,permission=permissions)=>loadWorkbench(state.adapter,actor,permission,{now,qaOwner:true,globalWarehouse:true});
+  assert.equal((await load(user('usr-ghavamzadeh','سرپرست انبارها'))).totalTasks,0);
+  assert.equal((await load(user('usr-milad-zamani','مدیر تولید'))).totalTasks,0);
+  assert.equal((await load(user('usr-vahedi'),can('cleanroom-requests:view'))).totalTasks,0);
+  let result=await load(user('usr-vahedi'));assert.equal(result.totalTasks,1);assert.equal(result.groups[0].tasks[0].id,'CR');
+  state.db.exec("UPDATE factory_users SET is_active=0 WHERE id='usr-vahedi'");assert.equal((await load(user('usr-vahedi'))).totalTasks,0);
+  state.db.exec("UPDATE factory_users SET is_active=1 WHERE id='usr-vahedi';UPDATE warehouses SET is_active=0 WHERE id='WC'");assert.equal((await load(user('usr-vahedi'))).totalTasks,0);
+  state.db.exec("UPDATE warehouses SET is_active=1,keeper_user_id='usr-ghavamzadeh' WHERE id='WC'");assert.equal((await load(user('usr-vahedi'))).totalTasks,0);assert.equal((await load(user('usr-ghavamzadeh','سرپرست انبارها'))).totalTasks,0);
+  assert.equal(state.writes,0);
+ }finally{state.db.close();}
+});
+
+test('cleanroom warehouse workbench receipt and dispatch reject global keeper bypass without changing other warehouses',async()=>{
+ const state=setup();try{
+ state.db.exec(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-vahedi','fixture-vahedi','واحدی','برنامه‌ریزی');
+ INSERT INTO warehouses(id,code,name,keeper_user_id) VALUES('WC','WH-CLEAN','کلین‌روم','usr-vahedi'),('RAW','WH-RAW','مواد','usr-ghavamzadeh');
+ INSERT INTO warehouse_transfers(id,transfer_no,source_warehouse_id,target_warehouse_id,item_id,item_name,unit,quantity,requested_by_user_id,requested_by_name,status,qc_status) VALUES('OUT','OUT','WC','RAW','I','قطعه','عدد',2,'S','سرپرست','requested','approved'),('IN','IN','RAW','WC','I','قطعه','عدد',2,'S','سرپرست','dispatched','approved'),('RAW-OUT','RAW-OUT','RAW','WC','I','قطعه','عدد',2,'S','سرپرست','requested','approved');
+ INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,unit,quantity,status,created_by_user_id,created_by_name) VALUES('Q-C','Q-C','production','S','WC','قطعه','عدد',2,'qc_approved','S','تست'),('Q-R','Q-R','production','S','RAW','قطعه','عدد',2,'qc_approved','S','تست');`);
+ const inspect=async(id,permission=can('transfer:view','transfer:approve'))=>loadWorkbench(state.adapter,user(id,'سرپرست انبارها'),permission,{now,globalWarehouse:true,qaOwner:true});
+ let result=await inspect('usr-ghavamzadeh');assert.equal(result.totalTasks,2);assert.deepEqual(result.groups.flatMap(g=>g.tasks.map(t=>t.id)).sort(),['Q-R','RAW-OUT']);
+ result=await inspect('usr-vahedi');assert.equal(result.totalTasks,5);
+ assert.equal((await inspect('usr-vahedi',can('transfer:view'))).totalTasks,0);
+ state.db.exec("UPDATE factory_users SET is_active=0 WHERE id='usr-vahedi'");assert.equal((await inspect('usr-vahedi')).totalTasks,2);
+ assert.equal(state.writes,0);
+ }finally{state.db.close();}
+});

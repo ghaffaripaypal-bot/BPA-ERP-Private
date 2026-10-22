@@ -1,3 +1,4 @@
+import {activeCleanroomCustody} from "./cleanroom-custody.mjs";
 import {openStateSql} from './factory-integrity.mjs';
 import {normalizeDateSql, productionPeriod, productionMonthForDate} from './production-period.mjs';
 
@@ -16,24 +17,27 @@ export function workbenchPeriod(mode = 'today', now = new Date()) {
 export async function loadWorkbench(d1, user, can, {executorId=null,globalWarehouse=false,qaOwner=false,period='today',group='',offset=0,now=new Date()}={}) {
   const range=workbenchPeriod(period,now);
   const tables=new Set((await d1.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()).results.map(row=>row.name));
+  const custody=tables.has('warehouses')&&tables.has('factory_users')?await activeCleanroomCustody(d1):null;
   const groups=[],queries=[];
   const add=(id,title,view,section,recordType,from,where,values,fields)=>{
     groups.push({id,title,view,section,recordType});
     queries.push({id,sql:`SELECT '${id}' AS groupId,'${view}' AS targetView,'${section}' AS section,'${recordType}' AS targetRecordType,${fields} FROM ${from} WHERE ${where}`,values});
   };
-  const warehouseScope=`(w.keeper_user_id=? OR ?=1 OR EXISTS (SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id=w.id AND a.user_id=? AND a.can_view=1 AND a.can_approve=1))`;
-  const warehouseArgs=[user.id,Number(globalWarehouse),user.id];
+  const warehouseScope=`((w.code='WH-CLEAN' AND w.id=? AND ?='usr-vahedi') OR (w.code<>'WH-CLEAN' AND (w.keeper_user_id=? OR ?=1 OR EXISTS (SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id=w.id AND a.user_id=? AND a.can_view=1 AND a.can_approve=1))))`;
+  const warehouseArgs=[custody?.id||'',user.id,user.id,Number(globalWarehouse),user.id];
   if(tables.has('purchase_requests')&&can('purchase')) {
     const fields=`p.id,p.request_no AS label,p.subject||' · '||p.requested_by_name AS detail,p.status,p.created_at AS createdAt,'' AS dueDate`;
     if(user.id==='usr-milad-zamani'&&can('purchase','approve')) add('purchase-approve','خریدهای منتظر تأیید','purchase','','','purchase_requests p',"p.status='pending'",[],fields);
     if(user.id==='usr-saghian'&&can('purchase','record')) add('purchase-buy','اقدام خرید','purchase','','','purchase_requests p',"p.status IN ('approved','purchasing')",[],fields);
     if(user.id==='usr-ghavamzadeh'&&can('purchase','record')) add('purchase-receive','خریدهای منتظر ورود به انبار','purchase','','','purchase_requests p',"p.status='purchased'",[],fields);
   }
-  if(tables.has('cleanroom_material_requests')&&tables.has('warehouses')&&can('cleanroom-requests')&&can('cleanroom-requests','approve')) {
+  if(tables.has('cleanroom_material_requests')&&tables.has('warehouses')&&tables.has('factory_users')&&can('cleanroom-requests')&&can('cleanroom-requests','approve')) {
+    if(custody?.keeperUserId===user.id) {
     add('cleanroom-deliver','تحویل قطعات کلین‌روم','cleanroom-requests','','','cleanroom_material_requests r JOIN warehouses w ON w.id=r.cleanroom_warehouse_id',
-      `${openStateSql('cleanroom','r.status')} AND w.is_active=1 AND (w.keeper_user_id=? OR ?=1 OR EXISTS (SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id=w.id AND a.user_id=? AND a.can_approve=1))`,
-      [user.id,Number(qaOwner||user.roleTitle.includes('سرپرست انبارها')),user.id],
+      `${openStateSql('cleanroom','r.status')} AND w.id=?`,
+      [custody.id],
       `r.id,r.request_no AS label,r.requested_by_name||' · '||w.name AS detail,r.status,r.created_at AS createdAt,r.needed_date AS dueDate`);
+    }
   }
   if(tables.has('production_orders')&&can('work-orders')&&can('work-orders','record')) {
     add('production-execute','دستورهای اجرایی من','work-orders','','','production_orders p',
