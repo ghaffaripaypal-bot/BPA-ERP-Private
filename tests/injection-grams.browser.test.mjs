@@ -8,7 +8,7 @@ await mkdir(new URL('../output/injection-grams/',import.meta.url),{recursive:tru
 for(const width of [1440,390])test('actual injection form gram conversion and selectable machine/mold '+width,async()=>{
  const browser=await chromium.launch({headless:true,channel:'msedge'});
  try{const page=await browser.newPage({viewport:{width,height:900}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto(base+'/tests/fixtures/injection-grams.html');await page.getByLabel('درخواست مواد تحویل‌شده').selectOption('MAT-1');
+ await page.goto(base+'/tests/fixtures/injection-grams.html');await page.getByLabel('مواد تحویل‌گرفته‌شده از انبار',{exact:true}).selectOption('MAT-1');
  assert.equal(await page.getByText('مرجع فرم',{exact:true}).count(),0);
  assert.equal(await page.getByLabel('دستگاه',{exact:true}).inputValue(),'دستگاه قدیمی');
  await page.getByLabel('دستگاه',{exact:true}).selectOption('INJ-2');await page.getByLabel('قالب',{exact:true}).selectOption('MOLD-2');

@@ -1,6 +1,7 @@
 "use client";
 import {InjectionMaterialDeliveryDialog} from "./components/InjectionMaterialDeliveryDialog";
 import {resolveOutboundLot} from "./lib/outbound-lot-selection.mjs";
+import {withStaplerPackagingRequirements} from "./lib/stapler-packaging-rules.mjs";
 import {calculatePackagingConsumption,packagingMaterialKind} from './lib/packaging-consumption.mjs';
 import {downloadErpWorkbook} from './lib/erp-workbook.mjs';
 import {InjectionPlanCards} from "./components/InjectionPlanCards";
@@ -23,6 +24,7 @@ import DetailedAccessEditor from "./components/DetailedAccessEditor";
 import {permissionAllows} from "./lib/access-policy.mjs";
 import {duplicateProductionOriginal,productionRecordStatus,productionRecordStatusLabels,supportActivities,disassemblyActivity,activityProducts,isSharedTrocar,sharedTrocarName,requestStockLabel} from './lib/production-activity.mjs';
 import {GramWeightField,InjectionMachineMoldFields} from "./components/InjectionEntryFields";
+import {InjectionColorDescriptions,InjectionStopsEditor,InjectionDailySummary} from "./components/InjectionDailyFields";
 import {InjectionStatsEditor} from './sections/InjectionStatsEditor';
 import {DuplicateProductionCancel,ProductionRecordEditor,ProductionEditHistory,PersonnelWorkRecords} from './sections/ProductionEdits';
 import {canBackgroundRefresh,installBackgroundRefresh} from "./lib/background-refresh.mjs";
@@ -138,7 +140,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.49"
+const APP_VERSION = "0.22.50"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -972,6 +974,7 @@ type InventoryItem = {
   reorderQty: number;
   lastMovementAt: string;
 };
+type PackagingStockItem = Pick<InventoryItem, "id" | "warehouseId" | "catalogItemId" | "itemName" | "unit" | "lotNumber" | "currentQty">;
 type CleanroomStockItem = Pick<InventoryItem, "id" | "itemName" | "unit" | "lotNumber" | "currentQty"> & { catalogCode?: string };
 
 type InventoryCatalogItem = {
@@ -1656,6 +1659,8 @@ type CleanroomRequestHistory = {
 };
 type PackagingSource = {
   id: string;
+  productId?:string;
+  productCode?:string;
   releaseNo: string;
   sourceWorkflowRecordId: string;
   productName: string;
@@ -3875,7 +3880,7 @@ function OperationDetails({ value }: { value?: string }) {
   let details: Record<string, any> = {};
   try { details = JSON.parse(value || "{}"); } catch { return null; }
   const labels: Record<string,string> = { counter: "شمارنده", productSize: "سایز / مدل", productionConditions: "شرایط تولید", exitDate: "تاریخ خروج", lotNumber: "لات نامبر", needleType: "نوع سوزن", jawCondition:"وضعیت فک فلزی",disassemblySize:"سایز دمونتاژ", workInstruction: "دستورالعمل کار" };
-  return <>{Object.entries(labels).filter(([key]) => typeof details?.[key] === "string" && details[key]).map(([key,label]) => <small className="table-subline" key={key}>{label}: {key === "needleType" ? details[key] === "fire" ? "فایر" : "محصول نهایی" : key==="jawCondition"?details[key]==="new"?"نو":"دمونتاژی":details[key]}</small>)}{Array.isArray(details.leakTests)&&details.leakTests.map((row:any)=><small key={row.part} className="table-subline">{row.part==="canula"?"کانولا":"اولتراسونیک"}: کل {formatNumber(row.totalCount)} · نشتی {formatNumber(row.leakCount)}</small>)}{Array.isArray(details.defectRows)&&details.defectRows.map((row:any)=><small key={row.reason} className="table-subline">{row.reason}: {formatNumber(row.count)}</small>)}</>;
+  return <><InjectionDailySummary value={details.injection}/>{Object.entries(labels).filter(([key]) => typeof details?.[key] === "string" && details[key]).map(([key,label]) => <small className="table-subline" key={key}>{label}: {key === "needleType" ? details[key] === "fire" ? "فایر" : "محصول نهایی" : key==="jawCondition"?details[key]==="new"?"نو":"دمونتاژی":details[key]}</small>)}{Array.isArray(details.leakTests)&&details.leakTests.map((row:any)=><small key={row.part} className="table-subline">{row.part==="canula"?"کانولا":"اولتراسونیک"}: کل {formatNumber(row.totalCount)} · نشتی {formatNumber(row.leakCount)}</small>)}{Array.isArray(details.defectRows)&&details.defectRows.map((row:any)=><small key={row.reason} className="table-subline">{row.reason}: {formatNumber(row.count)}</small>)}</>;
 }
 
 function moduleOptionsForProduct(productName: string) {
@@ -6705,6 +6710,7 @@ function isPackagingBomLine(line: BomLine) {
 }
 
 export function PackagingView({
+  packagingStockItems,
   currentUser,
   sources,
   batches,
@@ -6715,6 +6721,7 @@ export function PackagingView({
 }: {
   currentUser: FactoryUser;
   sources: PackagingSource[];
+  packagingStockItems?: PackagingStockItem[];
   batches: PackagingBatch[];
   bomLines: BomLine[];
   warehouses: Warehouse[];
@@ -6738,18 +6745,14 @@ export function PackagingView({
   const selectedSource = availableSources.find(
     (source) => source.id === sourceId,
   );
-  const packagingLines = bomLines.filter(
-    (line) =>
-      line.bomRevisionId === selectedSource?.bomRevisionId &&
-      isPackagingBomLine(line),
-  );
-  const automaticConsumption=(()=>{try{return {...calculatePackagingConsumption(packagingLines,packedQty),error:''};}catch(e){return {quantities:{} as Record<string,number>,boxConsumedQty:0,cartonConsumedQty:0,error:e instanceof Error?e.message:'ضریب مصرف معتبر نیست.'};}})();
+  const packagingRequirements=(()=>{try{return {lines:withStaplerPackagingRequirements(selectedSource||{},bomLines.filter(line=>line.bomRevisionId===selectedSource?.bomRevisionId)),error:''};}catch(e){return {lines:[],error:e instanceof Error?e.message:'ضریب بسته‌بندی معتبر نیست.'};}})();
+  const packagingLines=packagingRequirements.lines.map(line=>({...line,bomRevisionId:selectedSource?.bomRevisionId||'',notes:'notes' in line?String(line.notes||''):''})).filter(isPackagingBomLine);
+  const automaticConsumption=(()=>{try{if(packagingRequirements.error)throw new Error(packagingRequirements.error);return {...calculatePackagingConsumption(packagingLines,packedQty),error:''};}catch(e){return {quantities:{} as Record<string,number>,boxConsumedQty:0,cartonConsumedQty:0,error:e instanceof Error?e.message:'ضریب مصرف معتبر نیست.'};}})();
   const packagingWarehouse = warehouses.find(
     (warehouse) => warehouse.code === "WH-PACK",
   );
-  const packagingItems = inventoryItems.filter(
+  const packagingItems = (packagingStockItems ?? inventoryItems.filter(item=>item.warehouseId===packagingWarehouse?.id)).filter(
     (item) =>
-      item.warehouseId === packagingWarehouse?.id &&
       item.id !== selectedSource?.sourceInventoryItemId &&
       Number(item.currentQty) > 0,
   );
@@ -6986,11 +6989,12 @@ export function PackagingView({
               <input name="cartonScrapQty" type="number" min="0" />
             </label>
           </div>
+          {selectedSource?.productCode==='STP-60P' && <p className="form-hint">هر جعبه ۶ محصول و هر کارتن ۲۰ جعبه، برابر ۱۲۰ محصول دارد. در ردیف جعبه، فقط یکی از انواع C یا AZ مصرف‌شده را انتخاب کنید.</p>}
           {automaticConsumption.error && <p className="form-error" role="alert">{automaticConsumption.error}</p>}
           {selectedSource && ['box','carton'].some(kind=>!packagingLines.some(line=>packagingMaterialKind(line)===kind)) && <p className="form-hint" role="status">ضریب {['box','carton'].filter(kind=>!packagingLines.some(line=>packagingMaterialKind(line)===kind)).map(kind=>kind==='box'?'جعبه':'کارتن').join(' و ')} در BOM این محصول تعریف نشده است؛ صفر نمایش‌داده‌شده به معنی بی‌نیازی محصول نیست و ضریب حدس زده نمی‌شود.</p>}
           {selectedSource && (
             <div className="responsive-table">
-              <SortableTable>
+              <SortableTable className="mobile-card-table">
                 <thead>
                   <tr>
                     <th>گروه</th>
@@ -7009,17 +7013,17 @@ export function PackagingView({
                       };
                       return (
                         <tr key={line.id}>
-                          <td>{line.section}</td>
-                          <td>
+                          <td data-label="گروه">{line.section}</td>
+                          <td data-label="قلم بسته‌بندی">
                             <b>{line.itemName}</b>
                             <small className="table-subline">
-                              {line.itemCode || "بدون کد"}
+                              {line.ruleSource ? "نوع واقعی را از موجودی انتخاب کنید" : line.itemCode || "بدون کد"}
                             </small>
                           </td>
-                          <td>
+                          <td data-label="مصرف استاندارد">
                             {line.quantity} {line.unit}
                           </td>
-                          <td>
+                          <td data-label="نوع و موجودی واقعی">
                             <select
                               value={row.inventoryItemId}
                               onChange={(event) =>
@@ -7034,7 +7038,7 @@ export function PackagingView({
                               required
                             >
                               <option value="">انتخاب موجودی</option>
-                              {packagingItems.map((item) => (
+                              {packagingItems.filter(item=>!line.allowedCatalogIds || line.allowedCatalogIds.includes(item.catalogItemId)).map((item) => (
                                 <option key={item.id} value={item.id}>
                                   {item.itemName} · Lot {item.lotNumber || "—"}{" "}
                                   · مانده {formatNumber(item.currentQty)}{" "}
@@ -7043,7 +7047,7 @@ export function PackagingView({
                               ))}
                             </select>
                           </td>
-                          <td>
+                          <td data-label="مصرف واقعی">
                             <input
                               className="table-input"
                               type="number"
@@ -9329,6 +9333,7 @@ export function FormsView({
   const [injectionMaterialRequests, setInjectionMaterialRequests] = useState<
     InjectionMaterialRequest[]
   >([]);
+  const [injectionRequestSearch,setInjectionRequestSearch]=useState("");
   const [injectionOutputItemName, setInjectionOutputItemName] = useState("");
   const [injectionWeightReset, setInjectionWeightReset] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -9442,6 +9447,8 @@ export function FormsView({
       ["delivered", "in_use"].includes(row.status) &&
       Number(row.deliveredKg) > Number(row.consumedKg),
   );
+  const injectionRequestNeedle=normalizeSelectSearch(injectionRequestSearch);
+  const searchedInjectionRequests=usableInjectionRequests.filter(row=>row.id===injectionMaterialRequestId || !injectionRequestNeedle || normalizeSelectSearch([row.requestNo,row.materialName,row.materialLot,row.machineCode,row.moldCode,row.partName].join(' ')).includes(injectionRequestNeedle));
   const selectedInjectionRequest = usableInjectionRequests.find(
     (row) => row.id === injectionMaterialRequestId,
   );
@@ -9728,8 +9735,9 @@ export function FormsView({
           injectionMaterialRequestId,
           materialName:
             selectedInjectionRequest?.materialName || form.get("materialName"),
-          colorName:
-            selectedInjectionRequest?.colorName || form.get("colorName"),
+          colorName:form.get("colorName"),
+          masterbatchName:form.get("masterbatchName"),
+          machineStops:formType==='injection'?JSON.parse(String(form.get('machineStops')||'[]')):undefined,
           materialLot:
             selectedInjectionRequest?.materialLot || form.get("materialLot"),
           counter: form.get("counter"),
@@ -10054,10 +10062,12 @@ export function FormsView({
           )}
           {formType === "injection" && (
             <>
+              <p className="form-hint">مصرف این فرم از یکی از حواله‌های واقعاً تحویل‌شدهٔ انبار کسر می‌شود. نام ماده، Lot، دستگاه یا قالب را جست‌وجو کنید و حوالهٔ درست را انتخاب کنید.</p>
+              <label>جست‌وجوی مواد تحویل‌گرفته‌شده<input type="search" aria-label="جست‌وجوی مواد تحویل‌گرفته‌شده" value={injectionRequestSearch} onChange={event=>setInjectionRequestSearch(event.target.value)} placeholder="نام ماده، Lot، شماره حواله، دستگاه یا قالب"/></label>
               <div className="fields three">
                 <label>
-                  درخواست مواد تحویل‌شده
-                  <select
+                  مواد تحویل‌گرفته‌شده از انبار
+                  <select aria-label="مواد تحویل‌گرفته‌شده از انبار"
                     value={injectionMaterialRequestId}
                     onChange={(event) => {
                       const id = event.target.value;
@@ -10069,12 +10079,12 @@ export function FormsView({
                     }}
                     required
                   >
-                    <option value="">انتخاب درخواست</option>
-                    {usableInjectionRequests.map((row) => (
+                    <option value="">انتخاب حوالهٔ تحویل‌شده</option>
+                    {searchedInjectionRequests.map((row) => (
                       <option key={row.id} value={row.id}>
                         {row.requestNo} · {row.materialName} · Lot{" "}
                         {row.materialLot || "—"} · مانده{" "}
-                        {formatNumber(row.deliveredKg - row.consumedKg)} kg
+                        {formatNumber(row.deliveredKg - row.consumedKg)} کیلوگرم
                       </option>
                     ))}
                   </select>
@@ -10094,19 +10104,13 @@ export function FormsView({
                   />
                 </label>
                 <label>
-                  رنگ / مستربچ
-                  <input
-                    name="colorName"
-                    value={selectedInjectionRequest?.colorName || "بدون رنگ"}
-                    readOnly
-                  />
-                </label>
-                <label>
                   سیکل تزریق (ثانیه)
                   <input name="cycleSeconds" type="number" min="0" step="0.1" />
                 </label>
                 <GramWeightField key={`material-${injectionMaterialRequestId}-${injectionWeightReset}`} name="materialKg" label="مصرف ماده" required maxKg={selectedInjectionRequest ? selectedInjectionRequest.deliveredKg-selectedInjectionRequest.consumedKg : undefined}/>
               </div>
+              <InjectionColorDescriptions key={`descriptions-${injectionMaterialRequestId}-${injectionWeightReset}`} colorName={selectedInjectionRequest?.colorName||''} masterbatchName={selectedInjectionRequest?.deliveredColorName||''}/>
+              <InjectionStopsEditor key={`stops-${injectionWeightReset}`}/>
               <div className="fields three">
                 <GramWeightField key={`scrap-${injectionWeightReset}`} name="scrapPartWeightKg" label="ضایعات قطعه"/>
                 <GramWeightField key={`runner-${injectionWeightReset}`} name="runnerScrapKg" label="راهگاه"/>
@@ -27146,6 +27150,7 @@ export default function Home() {
   const [releaseLoading, setReleaseLoading] = useState(true);
   const [releaseLoadError, setReleaseLoadError] = useState("");
   const releaseRefreshGeneration = useRef(0);
+  const [packagingStockItems,setPackagingStockItems]=useState<PackagingStockItem[]>([]);
   const [packagingSources, setPackagingSources] = useState<PackagingSource[]>(
     [],
   );
@@ -27589,10 +27594,12 @@ export default function Home() {
     });
     const data = (await response.json()) as {
       sources?: PackagingSource[];
+      packagingItems?: PackagingStockItem[];
       batches?: PackagingBatch[];
     };
     if(background && !canBackgroundRefresh(document))return;
       if (response.ok) {
+      setPackagingStockItems(data.packagingItems ?? []);
       setPackagingSources(data.sources ?? []);
       setPackagingBatches(data.batches ?? []);
     }
@@ -28454,6 +28461,7 @@ export default function Home() {
       <PackagingView
         currentUser={currentUser}
         sources={packagingSources}
+        packagingStockItems={packagingStockItems}
         batches={packagingBatches}
         bomLines={bomLines}
         warehouses={warehouses}

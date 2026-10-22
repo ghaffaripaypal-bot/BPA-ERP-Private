@@ -11,6 +11,12 @@ export async function ensureProductionRevisions(d1) {
 const fail=(message,status=400)=>{throw new ProductionRevisionError(message,status);};
 const integer=(input,key)=>{const n=Number(input[key]);if(!['number','string'].includes(typeof input[key])||!String(input[key]??'').trim()||!Number.isSafeInteger(n)||n<0)fail('تعدادها باید عدد صحیح نامنفی باشند.');return n;};
 const guard=(d1,condition,args=[])=>d1.prepare(`SELECT CASE WHEN ${condition} THEN 1 ELSE json('PRODUCTION_REVISION_CONFLICT') END`).bind(...args);
+// A quality decision may change while lifecycle status remains unchanged (for
+// example QC on a received grace-period batch). Fence the whole decision.
+export function qualityReleaseRevisionGuard(d1,release){
+ const fields=['status','quantity','lot_number','qc_by_user_id','qc_by_name','qc_at','qc_comment',...(Object.hasOwn(release,'qc_status')?['qc_status']:[])];
+ return guard(d1,`EXISTS(SELECT 1 FROM quality_releases WHERE id=? AND ${fields.map(field=>`${field}=?`).join(' AND ')})`,[release.id,...fields.map(field=>release[field])]);
+}
 export function revisionStatements(d1,user,type,before,after,input) {
  const revision=Number(input.expectedRevision);
  if(!Number.isSafeInteger(revision)||revision<0)fail('نسخه سابقه معتبر نیست؛ فهرست را تازه کنید.',409);
@@ -119,7 +125,7 @@ export async function editProductionOutput(d1,user,input,commit) {
  const nextDetails={...oldDetails,lotNumber:lot,counter:String(input.counter??oldDetails.counter??'').trim(),productionConditions:String(input.productionConditions??oldDetails.productionConditions??'').trim()};
  const statements=revisionStatements(d1,user,'workflow',{...before,inspectionIds,invalidatedInspectionIds:structural?inspectionIds:[],outputLot:release.lot_number,release,operationDetails:details?.details_json||'{}'},{...after,outputLot:lot,operationDetails:JSON.stringify(nextDetails)},input);
  if(order){const hasCompletion=Object.hasOwn(order,'completed_date');statements.push(guard(d1,`EXISTS(SELECT 1 FROM production_orders WHERE id=? AND status=? ${hasCompletion?'AND completed_date=?':''})`,[order.id,order.status,...(hasCompletion?[order.completed_date]:[])]));}
- statements.push(guard(d1,'EXISTS(SELECT 1 FROM quality_releases WHERE id=? AND status=? AND quantity=? AND lot_number=?)',[release.id,release.status,release.quantity,release.lot_number]));
+ statements.push(qualityReleaseRevisionGuard(d1,release));
  if(structural){
   statements.push(guard(d1,'NOT EXISTS(SELECT 1 FROM packaging_batches WHERE source_workflow_record_id=?)',[before.id]));
   const openNcr=await d1.prepare("SELECT id FROM quality_nonconformities WHERE source_release_id=? AND status NOT LIKE 'closed_%' LIMIT 1").bind(release.id).first();if(openNcr)fail('این بچ پرونده عدم انطباق باز دارد؛ ابتدا QC باید آن را تعیین تکلیف کند.',409);
@@ -140,7 +146,7 @@ export async function editProductionOutput(d1,user,input,commit) {
    if(!movements.length)fail('سند دریافت انبار این بچ پیدا نشد؛ اصلاح موجودی نیازمند تطبیق سند است.',409);
    for(const item of movements)if(Number(item.net)>0)statements.push(...stockAdjustment(d1,user,item,-Number(item.net),after.work_date,release.release_no,'برگشت دریافت بچ اصلاح‌شده؛ منتظر کنترل کیفیت مجدد'));
   }
-  statements.push(d1.prepare("UPDATE quality_releases SET quantity=?,lot_number=?,status='pending_qc',qc_by_user_id='',qc_by_name='',qc_at='',received_by_user_id='',received_by_name='',received_at='' WHERE id=?").bind(after.total_count,lot,release.id));
+  statements.push(d1.prepare(`UPDATE quality_releases SET quantity=?,lot_number=?,status='pending_qc'${Object.hasOwn(release,'qc_status')?",qc_status='pending_qc'":''},qc_by_user_id='',qc_by_name='',qc_at='',qc_comment='',received_by_user_id='',received_by_name='',received_at='' WHERE id=?`).bind(after.total_count,lot,release.id));
   statements.push(d1.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view) SELECT ?||id,?||id,id,'خروج محصول اصلاح شد؛ کنترل مجدد لازم است',?,'qc-inspections' FROM factory_users WHERE is_active=1 AND (role_title LIKE '%کیفیت%' OR id=?)`).bind('NTF-'+crypto.randomUUID(),`output-edit:${crypto.randomUUID()}:`,release.release_no+' · '+lot,release.received_by_user_id));
  }
  if(String(input.counter??'').length>120||String(input.productionConditions??'').length>500||after.notes.length>5000)fail('طول شمارنده، شرایط یا توضیحات بیشتر از حد مجاز است.');

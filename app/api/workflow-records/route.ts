@@ -1,4 +1,5 @@
 import {editInjectionStats} from '../../lib/injection-stats-revisions.mjs';
+import {injectionOperationDetails} from '../../lib/injection-daily-details.mjs';
 import {ensureProductionRevisions,revisionFields,editProductionOutput,cancelDuplicateProduction,ProductionRevisionError} from '../../lib/production-revisions.mjs';
 import {actualDateError} from '../../lib/factory-integrity.mjs';
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
@@ -600,6 +601,8 @@ export async function POST(request: Request) {
     const id = `WF-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
     const actualMaterialName = injectionMaterial?.itemName || text("materialName");
     const actualMaterialLot = injectionMaterial?.lotNumber || text("materialLot");
+    const injectionDetails = formType === 'injection' ? {...injectionOperationDetails(payload),
+      materialRequestId:injectionMaterialRequestId,outputItemName:text('outputItemName'),outputLotNumber} : null;
     const statements: D1PreparedStatement[] = [d1.prepare(`INSERT INTO workflow_records (
       id, form_type, plan_id, plan_code, work_order_code, cleanroom_request_id, injection_material_request_id, product_name, bom_revision_id, bom_revision_no, work_date, shift,
       module_name, machine_code, mold_code, material_name, color_name, material_lot, qc_stage,
@@ -609,7 +612,7 @@ export async function POST(request: Request) {
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
       id, formType, text("planId"), text("planCode"), actualWorkOrderCode, cleanroomRequestId, injectionMaterialRequestId, text("productName") || "تروکار 10D", bomRevisionId, bomRevisionNo,
       text("workDate"), shiftCode, text("moduleName"), text("machineCode"), text("moldCode"),
-      actualMaterialName, text("colorName"), actualMaterialLot, text("qcStage"), integer("plannedCount"), totalCount,
+      actualMaterialName, injectionDetails?.injection.colorName ?? text("colorName"), actualMaterialLot, text("qcStage"), integer("plannedCount"), totalCount,
       acceptedCount, repairedCount, scrapCount, rejectedCount, number("cycleSeconds"), number("materialKg"),
       text("startTime"), text("endTime"), formType === "production" ? "pending_qc" : text("result"), formType === "production" ? "[]" : text("inspectionDetails") || "[]",
       "", "", text("notes"), user.id, user.displayName,
@@ -639,6 +642,9 @@ export async function POST(request: Request) {
       }
     }
     if (formType === "injection" && injectionMaterial) {
+      // The existing discriminator accepts workflow production records; the
+      // JSON.injection namespace carries the injection-specific evidence.
+      statements.push(d1.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'production',?)").bind(id,JSON.stringify(injectionDetails)));
       statements.push(d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_material_requests WHERE id=? AND status IN ('delivered','in_use') AND delivered_kg-consumed_kg>=?) THEN 1 ELSE json('INJECTION_MATERIAL_CONFLICT') END").bind(injectionMaterialRequestId,number('materialKg')));
       statements.push(
         d1.prepare(`UPDATE injection_material_requests SET consumed_kg = consumed_kg + ?,
