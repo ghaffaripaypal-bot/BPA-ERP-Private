@@ -3,15 +3,20 @@ import {PayrollView} from '../../app/page';
 import {personnelSummary} from '../../app/lib/personnel-summary.mjs';
 import {advanceRevision} from '../../app/lib/payroll-advance.mjs';
 import {hoursToMinutes,leaveRevision} from '../../app/lib/payroll-leave.mjs';
+import {canManageAllLeaves,canAccessLeavePerson,scopeLeaveResponse} from '../../app/lib/leave-access.mjs';
 import '../../app/globals.css';
 import '../../app/release-theme.css';
 import '../../app/design-system.css';
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
 const leaveOnly=new URLSearchParams(location.search).has('leaveOnly');
 const canEdit=!new URLSearchParams(location.search).has('readonly');
+const actorMode=new URLSearchParams(location.search).get('actor')||'employee';
+const actor={id:actorMode==='manager'?'usr-milad-zamani':actorMode==='rostami'?'usr-0a582200-0':actorMode==='unlinked'?'unlinked':'employee'};
+const access={all:canManageAllLeaves(actor),personnelId:actorMode==='employee'?'P1':'',canEdit:canEdit&&actorMode!=='unlinked'};
 const personnel=[{id:'P10',personnelNo:'10',fullName:'نفر ده',isActive:1},{id:'P2',personnelNo:'2',fullName:'نفر دو',isActive:1},{id:'P1',personnelNo:'1',fullName:'نفر یک',isActive:1}].map(p=>({...p,department:'مونتاژ',jobTitle:'اپراتور',defaultShiftId:'SHIFT-1'}));
 if(new URLSearchParams(location.search).has('directoryCases'))personnel.push(...Array.from({length:48},(_,i)=>({...personnel[0],id:`DIR-${i}`,personnelNo:String(100+i),fullName:i===47?'نفر هدف قدیمی':`نفر ساختگی ${i}`})));
 let leaves:any[]=[{id:'L1',personnelId:'P1',personnelName:'نفر یک',leaveCategory:'annual',leaveType:'hourly',leaveDate:'1405/07/01',leaveEndDate:'1405/07/01',durationDays:1,coveredDates:'["1405/07/01"]',startTime:'08:00',endTime:'17:00',minutes:540,notes:'ثبت آزمایشی',status:'registered',createdByName:'ثبت‌کننده دیگر',createdAt:'2026-10-05'}];
+if(new URLSearchParams(location.search).has('privacyCases'))leaves.push({...leaves[0],id:'L-FOREIGN',personnelId:'P2',personnelName:'نفر دو',notes:'توضیح خصوصی دیگری'});
 let advances:any[]=[{id:'A1',advanceNo:'MS-14050701-TEST',personnelId:'P1',personnelName:'نفر یک',requestDate:'1405/07/01',amount:1000000,installmentCount:2,installmentAmount:500000,firstDeductionPeriod:'1405/07',status:'active',notes:'مساعده اولیه',createdByName:'آزمون محلی',createdAt:'2026-10-06',updatedAt:'2026-10-06'}];
 if(new URLSearchParams(location.search).has('searchCases')){
  personnel.push({...personnel[0],id:'P-SEARCH',personnelNo:'۱۲۳',fullName:'علی  قوام زاده جدید'});
@@ -24,18 +29,23 @@ if(new URLSearchParams(location.search).has('recorderCases')){
 }
 let opening:any={asOfDate:'1405/06/01',usedDays:3,usedMinutes:30,notes:'مبنای نمونه'};
 let lastPayload:any=null;
-const data=()=>({personnel,shifts:[],payrollEntries:[],attendance:[],leaves:leaves.map(row=>({...row,revision:leaveRevision(row)})),advances:leaveOnly?[]:advances.map(row=>({...row,revision:advanceRevision(row)})),importBatches:[],permissions:{canManage:!leaveOnly,canRecord:true,canEditPersonnel:!leaveOnly&&canEdit,canEditLeaves:canEdit}});
+const data=()=>({...scopeLeaveResponse({personnel,shifts:[],payrollEntries:[],attendance:[],leaves:leaves.map(row=>({...row,revision:leaveRevision(row)})),advances:leaveOnly?[]:advances.map(row=>({...row,revision:advanceRevision(row)})),importBatches:[]},access,leaveOnly),permissions:{canManage:!leaveOnly,canRecord:leaveOnly?access.canEdit:true,canEditPersonnel:!leaveOnly&&canEdit,canEditLeaves:access.canEdit}});
 window.fetch=async(input,init={})=>{
  const url=new URL(String(input),location.origin),p=init.method==='POST'?JSON.parse(String(init.body)):null;
  if(p){lastPayload=p;document.querySelector('#last-payload')!.textContent=JSON.stringify(lastPayload,null,2);}
  if(url.pathname==='/api/master-definitions')return Response.json({definitions:[]});
  if(url.pathname==='/api/personnel-summary'){
-   if(p){opening={asOfDate:p.asOfDate,usedDays:Number(p.usedDays),usedMinutes:hoursToMinutes(p.usedHours),notes:p.notes};return Response.json({ok:true});}
+   if(p){if(!access.canEdit||!canAccessLeavePerson(access,p.personnelId))return Response.json({error:'دسترسی ندارید.'},{status:403});opening={asOfDate:p.asOfDate,usedDays:Number(p.usedDays),usedMinutes:hoursToMinutes(p.usedHours),notes:p.notes};return Response.json({ok:true});}
    const id=url.searchParams.get('personnelId')||'',from=url.searchParams.get('from')||'',to=url.searchParams.get('to')||'';
-   return Response.json({person:personnel.find(p=>p.id===id),...personnelSummary(leaves.filter(row=>row.personnelId===id),[],opening,from,to),openingRevision:JSON.stringify(opening),canEdit});
+   if(!canAccessLeavePerson(access,id))return Response.json({person:personnel.find(p=>p.id===id),from,to,advances:{active:123456},canViewLeaves:false,canEdit:false});
+   return Response.json({person:personnel.find(p=>p.id===id),...personnelSummary(leaves.filter(row=>row.personnelId===id),[],opening,from,to),openingRevision:JSON.stringify(opening),canViewLeaves:true,canEdit:access.canEdit});
  }
  if(url.pathname==='/api/payroll'){
    if(p){
+    if(['save-leave','update-leave','cancel-leave'].includes(p.action)){
+      const before=leaves.find(row=>row.id===p.id);
+      if(!access.canEdit||(before&&!canAccessLeavePerson(access,before.personnelId))||(p.action!=='cancel-leave'&&!canAccessLeavePerson(access,p.personnelId)))return Response.json({error:'دسترسی ندارید.'},{status:403});
+    }
     if(p.action==='cancel-leave')leaves=leaves.map(row=>row.id===p.id?{...row,status:'cancelled'}:row);
     else if(['save-leave','update-leave'].includes(p.action)){
      const person=personnel.find(person=>person.id===p.personnelId)!;

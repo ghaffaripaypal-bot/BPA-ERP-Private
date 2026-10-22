@@ -1,0 +1,25 @@
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {InjectionMaterialRequestsPanel,MaterialNeedsWorkspace,WarehouseView} from '../../app/page';
+import '../../app/globals.css';
+import '../../app/release-theme.css';
+if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
+const mode=new URL(location.href).searchParams.get('mode')||'injection';
+const user={id:'usr-ghavamzadeh',username:'local',displayName:'قوام‌زاده آزمایشی',roleTitle:'انبار مواد اولیه',isActive:1,permissions:['warehouse','warehouse:injection','warehouse:out','material-needs'].map(viewId=>({viewId,canView:1,canRecord:1,canEdit:0,canApprove:1}))};
+const warehouses=[{id:'raw',code:'WH-RAW',name:'انبار آزمون',warehouseType:'raw',isActive:1,keeperUserId:user.id,keeperName:user.displayName}];
+const items=[{id:'stock-a',warehouseId:'raw',catalogItemId:'cat',itemName:'قطعه آزمون',unit:'عدد',lotNumber:'LOT-A',currentQty:10,minQty:0,reorderQty:0},{id:'stock-b',warehouseId:'raw',catalogItemId:'cat',itemName:'قطعه آزمون',unit:'عدد',lotNumber:'LOT-B',currentQty:25,minQty:0,reorderQty:0}];
+const catalogItems=[{id:'cat',code:'REAL-CODE',name:'قطعه آزمون',baseUnit:'عدد',isActive:1,onHandQty:35,reservedQty:0,availableQty:35}];
+const request={id:'req',requestNo:'MR-TEST',requestDate:'1405/07/30',machineCode:'M',moldCode:'MOLD',partName:'قطعه',materialItemId:'material',materialName:'مواد آزمون',materialLot:'MAT-LOT',requestedKg:5,approvedKg:5,deliveredKg:0,consumedKg:0,colorName:'رنگ درخواستی',colorWeightKg:0.8,colorPercent:0,dryingTemperature:0,dryingDurationMinutes:0,status:'approved'};
+const history={...request,id:'old',requestNo:'MR-OLD',status:'delivered',deliveredKg:3,deliveredColorGrams:null};
+const materials=[{id:'material',itemName:'مواد آزمون',lotNumber:'MAT-LOT',unit:'کیلوگرم',currentQty:50},{id:'color',itemName:'رنگ واقعی',lotNumber:'COLOR-LOT',unit:'گرم',currentQty:500}];
+const calls:{url:string;method:string;payload?:any;key?:string}[]=[];(window as any).__warehouseCalls=calls;
+let deliveryCount=0,mrpCount=0;
+window.fetch=async(input,init)=>{const url=String(input),method=init?.method||'GET',payload=init?.body?JSON.parse(String(init.body)):undefined,key=new Headers(init?.headers).get('Idempotency-Key')||'';calls.push({url,method,payload,key});
+ if(url.includes('master-definitions'))return Response.json({definitions:[]});
+ if(url==='/api/injection-material-requests'&&method==='POST'){deliveryCount++;Object.assign(request,{status:'delivered',deliveredKg:Number(payload.deliveredKg),deliveredColorGrams:Number(payload.deliveredColorGrams),deliveredColorItemId:payload.colorItemId,deliveredColorName:'رنگ واقعی',deliveredColorLot:'COLOR-LOT'});if(deliveryCount===1)throw Error('قطع ارتباط آزمایشی پس از ثبت؛ دوباره تلاش کنید.');return Response.json({requests:[request,history],materials},{status:200,headers:{'Idempotency-Key':key,'Idempotency-Status':'replayed'}});}
+ if(url==='/api/injection-material-requests')return Response.json({requests:[request,history],materials});
+ if(url==='/api/material-needs'){mrpCount++;if(mrpCount===1)return Response.json({error:'دریافت آزمایشی ناموفق؛ تلاش مجدد کنید.'},{status:503});return Response.json({plans:[{id:'plan',planCode:'PLAN-TEST',productName:'محصول آزمون',targetCount:100,status:'active'}],products:[{id:'prod',code:'PROD-TEST',name:'محصول آزمون',isActive:1}],revisions:[{id:'rev',productId:'prod',revisionNo:1,status:'active'}],lines:[{id:'line',bomRevisionId:'rev',section:'بخش',itemName:'قطعه آزمون',itemCode:'REAL-CODE',catalogItemId:'cat',quantity:'2',unit:'عدد'}],items,catalogItems,stockScope:'permitted-active-warehouses'});}
+ if(url==='/api/warehouses'&&method==='POST')return Response.json({warehouses,items,catalogItems,movements:[]});
+ return Response.json({error:'مسیر خارج از دامنهٔ آزمون: '+url},{status:403});
+};
+createRoot(document.getElementById('root')!).render(<main dir="rtl" className="content">{mode==='injection'?<InjectionMaterialRequestsPanel {...{currentUser:user} as any}/>:mode==='mrp'?<MaterialNeedsWorkspace canCreatePurchase={false} onOpenPurchase={()=>{}}/>:<WarehouseView {...{currentUser:user,users:[user],warehouses,items,catalogItems,movements:[],workflowRecords:[],accesses:[],permissions:{canManage:false,canMove:true,recordWarehouseIds:['raw']},initialMovementType:'out',activeSection:'out',onChanged:()=>{}} as any}/>}</main>);

@@ -2,20 +2,29 @@ import {getD1} from "../../../db";
 import {requireSessionUser,requireRolePermission,hasRolePermission} from "../../../db/auth";
 import {personnelSummary,validSummaryDate as validDate} from "../../lib/personnel-summary.mjs";
 import {hoursToMinutes} from "../../lib/payroll-leave.mjs";
+import {resolveLeaveAccess,canAccessLeavePerson} from "../../lib/leave-access.mjs";
 export async function GET(request:Request){try{
  const user=await requireSessionUser(request);await requireRolePermission(user,'payroll','view');const db=getD1(),q=new URL(request.url).searchParams;
  const id=q.get('personnelId')||'',from=q.get('from')||'',to=q.get('to')||'';
  if(!validDate(from)||!validDate(to)||from>to)return Response.json({error:'بازه تاریخ شمسی معتبر وارد کنید.'},{status:400});
  const person=await db.prepare('SELECT id,full_name as fullName FROM personnel WHERE id=?').bind(id).first();if(!person)return Response.json({error:'پرسنل پیدا نشد.'},{status:404});
+ const access=await resolveLeaveAccess(db,user,await hasRolePermission(user,'payroll','edit'));
+ const canViewLeaves=canAccessLeavePerson(access,id);
+ if(!canViewLeaves){
+  const advances=await db.prepare('SELECT request_date as requestDate,amount,status FROM payroll_advances WHERE personnel_id=? AND request_date BETWEEN ? AND ?').bind(id,from,to).all();
+  return Response.json({person,from,to,advances:personnelSummary([],advances.results,null,from,to).advances,canViewLeaves:false,canEdit:false});
+ }
  const leaves=await db.prepare(`SELECT leave_type as leaveType,leave_category as leaveCategory,leave_date as leaveDate,covered_dates as coveredDates,minutes,status FROM personnel_leaves WHERE personnel_id=? AND leave_date<=?`).bind(id,to).all();
  const advances=await db.prepare('SELECT request_date as requestDate,amount,status FROM payroll_advances WHERE personnel_id=? AND request_date BETWEEN ? AND ?').bind(id,from,to).all();
  const rawOpening=await db.prepare('SELECT * FROM personnel_leave_openings WHERE personnel_id=?').bind(id).first();
  const opening=rawOpening?{asOfDate:rawOpening.as_of_date,usedDays:rawOpening.used_days,usedMinutes:rawOpening.used_minutes,notes:rawOpening.notes}:null;
- return Response.json({person,...personnelSummary(leaves.results,advances.results,opening,from,to),openingRevision:JSON.stringify(rawOpening),canEdit:await hasRolePermission(user,'payroll','edit')});
+ return Response.json({person,...personnelSummary(leaves.results,advances.results,opening,from,to),openingRevision:JSON.stringify(rawOpening),canViewLeaves:true,canEdit:access.canEdit});
 }catch(e){const msg=e instanceof Error?e.message:'';return Response.json({error:msg==='ROLE_PERMISSION_DENIED'?'مجوز مشاهده حقوق ندارید.':'دریافت گزارش انجام نشد.'},{status:msg==='AUTH_REQUIRED'?401:msg==='ROLE_PERMISSION_DENIED'?403:500});}}
 export async function POST(request:Request){try{
  const user=await requireSessionUser(request);await requireRolePermission(user,'payroll','edit');const p=await request.json() as Record<string,unknown>,db=getD1();
  const id=String(p.personnelId||''),date=String(p.asOfDate||''),days=Number(p.usedDays),minutes="usedHours" in p?hoursToMinutes(p.usedHours):Number(p.usedMinutes);
+ const access=await resolveLeaveAccess(db,user,true);
+ if(!access.canEdit||!canAccessLeavePerson(access,id))return Response.json({error:'دسترسی ویرایش مبنای مرخصی این پرسنل فعال نیست.'},{status:403});
  if(!['number','string'].includes(typeof p.usedDays)||!['number','string'].includes(typeof ('usedHours' in p?p.usedHours:p.usedMinutes))||!String(p.usedDays).trim()||!String(("usedHours" in p?p.usedHours:p.usedMinutes)??"").trim()||!validDate(date)||!Number.isFinite(days)||days<0||minutes===null||!Number.isSafeInteger(minutes)||minutes<0||typeof p.usedDays==='boolean'||typeof p.usedMinutes==='boolean')return Response.json({error:'تاریخ مبنا و مصرف غیرمنفی معتبر وارد کنید.'},{status:400});
  if(!await db.prepare('SELECT id FROM personnel WHERE id=?').bind(id).first())return Response.json({error:'پرسنل پیدا نشد.'},{status:404});
  const before=await db.prepare('SELECT * FROM personnel_leave_openings WHERE personnel_id=?').bind(id).first();

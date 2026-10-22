@@ -1,4 +1,5 @@
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
+import {qcStockMovementGuard,qcMovementErrorResponse} from '../../lib/qc-receipt-policy.mjs';
 import { getD1 } from "../../../db";
 import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser, hasRolePermission } from "../../../db/auth";
 import { stockTransactionGuard, isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
@@ -114,6 +115,7 @@ export async function POST(request: Request) {
     const vehiclePlate = String(payload.vehiclePlate || "").trim();
     const notes = String(payload.notes || "").trim();
     await operation.commit([
+      await qcStockMovementGuard(d1,item.itemName,item.lotNumber),
       stockTransactionGuard(d1, item.id, warehouseId, quantity),
       d1.prepare(`INSERT INTO sterile_dispatches (id, dispatch_no, warehouse_id, inventory_item_id,
         item_name, unit, quantity, lot_number, dispatch_date, dispatch_time, destination_name,
@@ -138,6 +140,7 @@ export async function POST(request: Request) {
     }, async () => Response.json({...await loadData(d1,warehouseId),permissions:{canCreate:access.canCreate},replayed:true},{status:201}));
   } catch (error) {
     const operationError = operationErrorResponse(error); if (operationError) return operationError;
+    const qcError=qcMovementErrorResponse(error);if(qcError)return qcError;
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     if (isStockTransactionConflict(error)) return Response.json({ error: "موجودی هم‌زمان تغییر کرده است؛ فهرست را تازه کنید و مقدار خروج را بررسی کنید." }, { status: 409 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز ثبت خروج استریل برای نقش شما فعال نیست." }, { status: 403 });

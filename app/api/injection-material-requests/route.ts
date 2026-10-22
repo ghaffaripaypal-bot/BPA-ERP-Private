@@ -1,10 +1,11 @@
+import { deliverInjectionMaterial, stockQuantity, shiftMass } from "../../lib/injection-material-delivery.mjs";
 import { getD1 } from "../../../db";
 import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 
 const fields = `SELECT id, request_no as requestNo, request_date as requestDate, machine_code as machineCode,
   mold_code as moldCode, part_name as partName, material_item_id as materialItemId, material_name as materialName,
   material_lot as materialLot, requested_kg as requestedKg, approved_kg as approvedKg, delivered_kg as deliveredKg,
-  consumed_kg as consumedKg, color_type as colorType, color_name as colorName, color_code as colorCode,
+  consumed_kg as consumedKg, delivered_color_grams as deliveredColorGrams, delivered_color_item_id as deliveredColorItemId, delivered_color_name as deliveredColorName, delivered_color_lot as deliveredColorLot, delivery_request_key as deliveryRequestKey, delivery_user_id as deliveryUserId, delivery_original_kg as deliveryOriginalKg, color_type as colorType, color_name as colorName, color_code as colorCode,
   color_weight_kg as colorWeightKg, color_percent as colorPercent, drying_temperature as dryingTemperature, drying_duration_minutes as dryingDurationMinutes,
   status, notes, requested_by_name as requestedByName, approved_by_name as approvedByName, approved_at as approvedAt,
   delivered_by_name as deliveredByName, delivered_at as deliveredAt, created_at as createdAt FROM injection_material_requests`;
@@ -75,37 +76,27 @@ export async function POST(request: Request) {
         const approvedKg = amount(payload, "approvedKg") || Number(current.requestedKg);
         await d1.prepare("UPDATE injection_material_requests SET approved_kg = ?, status = 'approved', approved_by_name = ?, approved_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'requested'").bind(approvedKg, user.displayName, id).run();
       } else if (action === "deliver") {
-        const deliveredKg = amount(payload, "deliveredKg") || Number(current.approvedKg);
-        const stock = await d1.prepare("SELECT current_qty as currentQty, warehouse_id as warehouseId, unit FROM inventory_items WHERE id = ?").bind(String(current.materialItemId)).first<{ currentQty: number; warehouseId: string; unit: string }>();
-        if (!stock || deliveredKg <= 0 || deliveredKg > Number(current.approvedKg) || deliveredKg > Number(stock.currentQty)) return Response.json({ error: "وزن تحویلی از مقدار تأییدشده یا موجودی بیشتر است." }, { status: 400 });
-        await d1.batch([
-          d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM injection_material_requests r JOIN inventory_items i ON i.id = r.material_item_id
-            WHERE r.id = ? AND r.status = 'approved' AND r.approved_kg >= ? AND i.current_qty >= ?)
-            THEN 1 ELSE json('INJECTION_DELIVERY_CONFLICT') END`).bind(id, deliveredKg, deliveredKg),
-          d1.prepare("UPDATE injection_material_requests SET delivered_kg = ?, status = 'delivered', delivered_by_name = ?, delivered_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'approved'").bind(deliveredKg, user.displayName, id),
-          d1.prepare("UPDATE inventory_items SET current_qty = current_qty - ?, last_movement_at = ? WHERE id = ?").bind(deliveredKg, String(current.requestDate), String(current.materialItemId)),
-          d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity,
-            lot_number, movement_date, requester_name, deliverer_name, keeper_name, reference_no, notes,
-            created_by_user_id, created_by_name) VALUES (?, 'out', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-            .bind(`MOV-${crypto.randomUUID()}`, stock.warehouseId, String(current.materialItemId), String(current.materialName), stock.unit,
-              deliveredKg, String(current.materialLot), String(current.requestDate), String(current.requestedByName), user.displayName,
-              user.displayName, String(current.requestNo), "تحویل مواد برای برنامه تزریق", user.id, user.displayName),
-        ]);
+        const key = request.headers.get("Idempotency-Key")?.trim() || "";
+        if (key.length > 200) return Response.json({error:"کلید ثبت معتبر نیست."},{status:400});
+        const replayed = await deliverInjectionMaterial(d1, current, payload, user, key);
+        return Response.json(await data(d1), {status: replayed ? 200 : 201, headers: {"Idempotency-Key":key,"Idempotency-Status":replayed?"replayed":"committed"}});
       } else if (action === "return-remainder") {
         const remainder = Math.max(0, Number(current.deliveredKg) - Number(current.consumedKg));
         if (!remainder) return Response.json({ error: "باقیمانده‌ای برای برگشت وجود ندارد." }, { status: 400 });
         const stock = await d1.prepare("SELECT warehouse_id as warehouseId, unit FROM inventory_items WHERE id = ?").bind(String(current.materialItemId)).first<{ warehouseId: string; unit: string }>();
         if (!stock) return Response.json({ error: "ردیف موجودی ماده پیدا نشد." }, { status: 400 });
+        // Old deliveries used stock-unit quantities directly; preserve their original accounting.
+        const returnQty = current.deliveryOriginalKg == null ? remainder : stockQuantity(shiftMass(remainder, 3), stock.unit);
         await d1.batch([
           d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM injection_material_requests WHERE id = ? AND status = 'delivered'
             AND delivered_kg - consumed_kg = ?) THEN 1 ELSE json('INJECTION_RETURN_CONFLICT') END`).bind(id, remainder),
           d1.prepare("UPDATE injection_material_requests SET delivered_kg = consumed_kg, status = 'closed' WHERE id = ?").bind(id),
-          d1.prepare("UPDATE inventory_items SET current_qty = current_qty + ?, last_movement_at = ? WHERE id = ?").bind(remainder, String(current.requestDate), String(current.materialItemId)),
+          d1.prepare("UPDATE inventory_items SET current_qty = current_qty + ?, last_movement_at = ? WHERE id = ?").bind(returnQty, String(current.requestDate), String(current.materialItemId)),
           d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity,
             lot_number, movement_date, requester_name, deliverer_name, keeper_name, reference_no, notes,
             created_by_user_id, created_by_name) VALUES (?, 'return', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
             .bind(`MOV-${crypto.randomUUID()}`, stock.warehouseId, String(current.materialItemId), String(current.materialName), stock.unit,
-              remainder, String(current.materialLot), String(current.requestDate), String(current.requestedByName), user.displayName,
+              returnQty, String(current.materialLot), String(current.requestDate), String(current.requestedByName), user.displayName,
               user.displayName, String(current.requestNo), "برگشت باقیمانده مواد نو تزریق", user.id, user.displayName),
         ]);
       } else return Response.json({ error: "عملیات درخواست مواد شناخته نشد." }, { status: 400 });
@@ -114,6 +105,7 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     const message = error instanceof Error ? error.message : "ثبت درخواست مواد انجام نشد.";
+    if (message.startsWith("INJECTION_INPUT:")) return Response.json({error:message.slice("INJECTION_INPUT:".length)},{status:400});
     if (/malformed JSON|INJECTION_.*CONFLICT/i.test(message)) return Response.json({ error: "وضعیت درخواست یا موجودی تغییر کرده است؛ اطلاعات را تازه‌سازی کنید. هیچ تغییر ناقصی ثبت نشد." }, { status: 409 });
     return Response.json({ error: message }, { status: message === "ROLE_PERMISSION_DENIED" ? 403 : 500 });
   }

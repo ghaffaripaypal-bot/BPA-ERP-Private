@@ -1,6 +1,7 @@
 import {ledgerSignedSql,todayInTehran} from '../../lib/factory-integrity.mjs';
 import { getD1 } from "../../../db";
 import { stockTransactionGuard, isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
+import {qcStockMovementGuard,qcMovementErrorResponse} from '../../lib/qc-receipt-policy.mjs';
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { writeAudit } from "../../../db/audit";
 import { AuthUser, hasRolePermission, requireRolePermission, isProductionManager, requireSessionUser } from "../../../db/auth";
@@ -451,6 +452,7 @@ export async function POST(request: Request) {
         : requestedCatalogItemId
           ? await d1.prepare(`${selectItems} WHERE warehouse_id = ? AND catalog_item_id = ? AND lot_number = ? AND supplier = ? LIMIT 1`).bind(warehouseId, requestedCatalogItemId, lot, text(payload, "supplier")).first<{ id: string; catalogItemId: string; itemName: string; lotNumber: string; currentQty: number; unit: string }>()
           : await d1.prepare(`${selectItems} WHERE warehouse_id = ? AND item_name = ? AND lot_number = ? AND supplier = ? LIMIT 1`).bind(warehouseId, itemName, lot, text(payload, "supplier")).first<{ id: string; catalogItemId: string; itemName: string; lotNumber: string; currentQty: number; unit: string }>();
+      if (movementType === "out" && item && lot && lot !== item.lotNumber) return Response.json({error:"Lot واردشده با موجودی انتخاب‌شده تطابق ندارد؛ ردیف موجودی همان Lot را انتخاب کنید."},{status:409});
       if (requestedItemId && item) { itemName = item.itemName; lot = item.lotNumber; unit = item.unit; }
       if (movementType === "out") {
         if (!item || Number(item.currentQty) < qty) return Response.json({ error: "موجودی این کالا برای خروج کافی نیست." }, { status: 400 });
@@ -476,6 +478,7 @@ export async function POST(request: Request) {
       const delta = movementType === "out" ? -qty : qty;
       const movementId = `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
       await d1.batch([
+        ...(movementType === 'out' ? [await qcStockMovementGuard(d1,itemName,lot)] : []),
         stockTransactionGuard(d1, item.id, warehouseId, movementType === "out" ? qty : 0),
         ...(movementType === "out" ? [d1.prepare(`SELECT CASE WHEN
           (SELECT COALESCE(SUM(current_qty), 0) FROM inventory_items WHERE warehouse_id = ? AND item_name = ?) -
@@ -550,6 +553,7 @@ export async function POST(request: Request) {
 
     return Response.json({ error: "عملیات انبار شناخته نشد." }, { status: 400 });
   } catch (error) {
+    const qcError=qcMovementErrorResponse(error);if(qcError)return qcError;
     if(error instanceof Error&&/LEDGER_BASELINE_CONFLICT|malformed JSON/.test(error.message))return Response.json({error:"ماندهٔ کاردکس هم‌زمان تغییر کرده است؛ دوباره بررسی کنید."},{status:409});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات انبار برای نقش شما فعال نیست." }, { status: 403 });

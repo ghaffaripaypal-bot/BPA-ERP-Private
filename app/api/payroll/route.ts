@@ -10,7 +10,14 @@ import { sortPersonnel, leaveBalance, leaveRevision, LEAVE_DAY_MINUTES } from ".
 import { advanceRevision } from "../../lib/payroll-advance.mjs";
 import { parseIntegerInput } from "../../lib/integer-input.mjs";
 
+import { resolveLeaveAccess, canAccessLeavePerson, scopeLeaveResponse, payrollLeaveWriteValues, attendanceLeaveWriteValues, isPrivateLeaveStatus } from "../../lib/leave-access.mjs";
+
 const personnelSeeds = authoritativePersonnel;
+const privateAttendanceStatusSql=["مرخصی","استعلاجی","استحقاقی","تشویقی","غیبت","leave","sick","absence"].map(value=>`lower(attendance_records.status) LIKE '%${value}%'`).join(" OR ");
+
+async function leaveAccess(d1: D1Database, user: Awaited<ReturnType<typeof requireSessionUser>>) {
+  return resolveLeaveAccess(d1, user, await hasRolePermission(user,"leave","record") || await hasRolePermission(user,"payroll","record") || await hasRolePermission(user,"payroll","edit"));
+}
 
 function number(payload: Record<string, unknown>, key: string) {
   return Math.max(0, Number(payload[key]) || 0);
@@ -220,7 +227,7 @@ async function ensureSchema() {
   return d1;
 }
 
-async function responseData(d1: D1Database, includePayroll: boolean) {
+async function responseData(d1: D1Database, includePayroll: boolean, access: Awaited<ReturnType<typeof leaveAccess>>) {
   const [personnel, shifts] = await Promise.all([
     d1.prepare(`SELECT id, personnel_no as personnelNo, full_name as fullName, department, job_title as jobTitle,
       mobile, employment_start_date as employmentStartDate, marital_status as maritalStatus,
@@ -278,11 +285,11 @@ async function responseData(d1: D1Database, includePayroll: boolean) {
     const balance=leaveBalance(row.leaveDays,row.leaveMinutes);
     return {...row,leaveDays:balance.days,leaveMinutes:balance.totalMinutes%LEAVE_DAY_MINUTES};
   });
-  return { dailyReportPenalties:includePayroll?await reportPenaltyData(d1):[],personnel: normalizedPersonnel, shifts: shifts.results, payrollEntries: normalizedPayroll,
-    attendance: attendance.results, leaves: leaves.results.map(row=>({...row,revision:leaveRevision(row)})), advances: advances.results.map(row=>({...row,revision:advanceRevision(row)})), importBatches: importBatches.results };
+  return scopeLeaveResponse({ dailyReportPenalties:includePayroll?await reportPenaltyData(d1):[],personnel: normalizedPersonnel, shifts: shifts.results, payrollEntries: normalizedPayroll,
+    attendance: attendance.results, leaves: leaves.results.map(row=>({...row,revision:leaveRevision(row)})), advances: advances.results.map(row=>({...row,revision:advanceRevision(row)})), importBatches: importBatches.results }, access);
 }
 
-async function responseLeaveData(d1: D1Database) {
+async function responseLeaveData(d1: D1Database, access: Awaited<ReturnType<typeof leaveAccess>>) {
   const personnel=await d1.prepare(`SELECT id,personnel_no as personnelNo,full_name as fullName,is_active as isActive
     FROM personnel WHERE is_active=1`).all();
   const leaves=await d1.prepare(`SELECT id,personnel_id as personnelId,personnel_name as personnelName,
@@ -290,8 +297,8 @@ async function responseLeaveData(d1: D1Database) {
     COALESCE(NULLIF(leave_end_date,''),leave_date) as leaveEndDate,duration_days as durationDays,covered_dates as coveredDates,
     start_time as startTime,end_time as endTime,minutes,notes,status,created_by_name as createdByName,created_at as createdAt
     FROM personnel_leaves ORDER BY leave_date DESC,created_at DESC,id`).all();
-  return {personnel:sortPersonnel(personnel.results),leaves:leaves.results.map(row=>({...row,revision:leaveRevision(row)})),
-    permissions:{canManage:false,canRecord:true,canEditPersonnel:false,canEditLeaves:true}};
+  return {...scopeLeaveResponse({personnel:sortPersonnel(personnel.results),leaves:leaves.results.map(row=>({...row,revision:leaveRevision(row)})),
+    }, access, true), permissions:{canManage:false,canRecord:access.canEdit,canEditPersonnel:false,canEditLeaves:access.canEdit}};
 }
 
 export async function GET(request: Request) {
@@ -303,7 +310,8 @@ export async function GET(request: Request) {
     }
     if(new URL(request.url).searchParams.get("scope")==="leaves"){
       if(!await hasRolePermission(user,"leave","record")&&!await hasRolePermission(user,"payroll","record"))return Response.json({error:"دسترسی ثبت مرخصی برای این حساب فعال نیست."},{status:403});
-      return Response.json({...await responseLeaveData(await ensureSchema()),canRecordWork:canRecordPersonnelWork(user)});
+      const d1=await ensureSchema();
+      return Response.json({...await responseLeaveData(d1,await leaveAccess(d1,user)),canRecordWork:canRecordPersonnelWork(user)});
     }
     const d1 = await ensureSchema();
     const includePayroll = await hasRolePermission(user, "payroll", "view");
@@ -312,7 +320,8 @@ export async function GET(request: Request) {
       || await hasRolePermission(user, "forms", "view");
     if (!canUseOperationalDirectory) return Response.json({ error: "دسترسی مشاهده فهرست عملیاتی پرسنل برای این نقش فعال نیست." }, { status: 403 });
     const canEditPersonnel = await hasRolePermission(user, "payroll", "edit");
-    return Response.json({ ...(await responseData(d1, includePayroll)), permissions: { canManage: includePayroll, canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel, canEditLeaves: canEditPersonnel || await hasRolePermission(user,"payroll","record") } });
+    const access=await leaveAccess(d1,user);
+    return Response.json({ ...(await responseData(d1, includePayroll, access)), permissions: { canManage: includePayroll, canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel, canEditLeaves: access.canEdit } });
   } catch (error) {
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت اطلاعات پرسنل و حقوق انجام نشد." }, { status });
@@ -334,6 +343,7 @@ export async function POST(request: Request) {
     const leaveGrant=leaveAction&&((action==="save-leave"?await hasRolePermission(user,"payroll","record"):payrollLeaveAccess)||await hasRolePermission(user,"leave","record"));
     if(!leaveGrant)await requireRolePermission(user, "payroll", action === "update-advance" || action === "save-personnel" || action === "archive-personnel" || action === "restore-personnel" || action === "update-leave" || action === "cancel-leave" ? "edit" : "record");
     const d1 = await ensureSchema();
+    const access=await leaveAccess(d1,user);
     let operationSummary: Record<string, unknown> | undefined;
 
     if (action === "save-personnel") {
@@ -384,6 +394,7 @@ export async function POST(request: Request) {
         leave_type as leaveType,leave_category as leaveCategory,leave_date as leaveDate,COALESCE(NULLIF(leave_end_date,''),leave_date) as leaveEndDate,
         duration_days as durationDays,covered_dates as coveredDates,start_time as startTime,end_time as endTime,minutes,notes,status,
         created_by_name as createdByName,created_at as createdAt,created_by_user_id as createdByUserId FROM personnel_leaves WHERE id=?`).bind(id).first<any>();
+      if(!access.canEdit || (before && !canAccessLeavePerson(access,before.personnelId)) || (action!=="cancel-leave" && !canAccessLeavePerson(access,text(payload,"personnelId"))))return Response.json({error:"دسترسی مرخصی این پرسنل فعال نیست."},{status:403});
       if(action!=="save-leave"&&!before)return Response.json({error:"سابقه مرخصی پیدا نشد."},{status:404});
       if(before&&(before.status!=="registered"||text(payload,"expectedRevision")!==leaveRevision(before)))return Response.json({error:"سابقه تغییر کرده یا حذف شده است؛ فهرست را تازه کنید."},{status:409});
       const statements: D1PreparedStatement[]=[];
@@ -472,23 +483,29 @@ export async function POST(request: Request) {
       if (!rows.length) return Response.json({ error: "ردیف معتبری از فایل حضور‌وغیاب پیدا نشد." }, { status: 400 });
       const personnel = await d1.prepare("SELECT id, personnel_no as personnelNo, full_name as fullName, agreed_salary as agreedSalary, service_route as serviceRoute FROM personnel").all<{ id: string; personnelNo: string; fullName: string; agreedSalary:number; serviceRoute:string }>();
       const unmatched = new Set<string>(); let matchedRows = 0;
-      const statements = rows.filter((row) => String(row.workDate || "").trim()).map((row) => {
+      const statements: D1PreparedStatement[]=[];
+      for(const row of rows.filter((row) => String(row.workDate || "").trim())) {
         const deviceCode = String(row.deviceCode || row.personnelName || "").trim();
         const person = findPersonnelIdentityMatch(personnel.results, deviceCode, row.personnelName);
+        const before=await d1.prepare("SELECT personnel_id,status,hourly_leave_minutes FROM attendance_records WHERE device_code=? AND work_date=?").bind(deviceCode,String(row.workDate || "")).first<Record<string,unknown>>();
+        if(before && before.personnel_id!==(person?.id||"") && (Number(before.hourly_leave_minutes)>0||isPrivateLeaveStatus(before.status)) && (!canAccessLeavePerson(access,String(before.personnel_id))||!canAccessLeavePerson(access,person?.id||"")))return Response.json({error:"دسترسی تغییر هویت سابقهٔ خصوصی مرخصی فعال نیست."},{status:403});
+        const leaveValues=attendanceLeaveWriteValues(access,person?.id||"",row,before);
+        const canWriteLeaves=canAccessLeavePerson(access,person?.id||"");
+        if(!access.all)statements.push(d1.prepare(`SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM attendance_records WHERE device_code=? AND work_date=? AND personnel_id!=? AND (hourly_leave_minutes>0 OR ${privateAttendanceStatusSql})) THEN 1 ELSE json('LEAVE_CONFLICT') END`).bind(deviceCode,String(row.workDate || ""),person?.id||""));
         if (person) matchedRows += 1; else unmatched.add(String(row.personnelName || deviceCode || "ردیف بدون شناسه"));
-        return d1.prepare(`INSERT INTO attendance_records (id, personnel_id, personnel_name, device_code, work_date, weekday, status, first_in, last_out,
+        statements.push(d1.prepare(`INSERT INTO attendance_records (id, personnel_id, personnel_name, device_code, work_date, weekday, status, first_in, last_out,
           worked_minutes, overtime_minutes, undertime_minutes, delay_minutes, early_leave_minutes, hourly_leave_minutes, source_file, created_by_user_id, created_by_name)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(device_code, work_date) DO UPDATE SET personnel_id=excluded.personnel_id, personnel_name=excluded.personnel_name,
-          weekday=excluded.weekday, status=excluded.status, first_in=excluded.first_in, last_out=excluded.last_out,
+          weekday=excluded.weekday, status=${canWriteLeaves?"excluded.status":isPrivateLeaveStatus(row.status)?"attendance_records.status":`CASE WHEN ${privateAttendanceStatusSql} THEN attendance_records.status ELSE excluded.status END`}, first_in=excluded.first_in, last_out=excluded.last_out,
           worked_minutes=excluded.worked_minutes, overtime_minutes=excluded.overtime_minutes, undertime_minutes=excluded.undertime_minutes,
-          delay_minutes=excluded.delay_minutes, early_leave_minutes=excluded.early_leave_minutes, hourly_leave_minutes=excluded.hourly_leave_minutes,
+          delay_minutes=excluded.delay_minutes, early_leave_minutes=excluded.early_leave_minutes, hourly_leave_minutes=${canWriteLeaves?"excluded.hourly_leave_minutes":"attendance_records.hourly_leave_minutes"},
           source_file=excluded.source_file, created_by_user_id=excluded.created_by_user_id, created_by_name=excluded.created_by_name`)
           .bind(`ATT-${crypto.randomUUID()}`, person?.id || "", person?.fullName || String(row.personnelName || `شناسه ${deviceCode}`), deviceCode,
-            String(row.workDate || ""), String(row.weekday || ""), String(row.status || ""), String(row.firstIn || ""), String(row.lastOut || ""),
+            String(row.workDate || ""), String(row.weekday || ""), String(leaveValues.status || ""), String(row.firstIn || ""), String(row.lastOut || ""),
             integer(row, "workedMinutes"), integer(row, "overtimeMinutes"), integer(row, "undertimeMinutes"), integer(row, "delayMinutes"),
-            integer(row, "earlyLeaveMinutes"), integer(row, "hourlyLeaveMinutes"), text(payload, "sourceFile"), user.id, user.displayName);
-      });
+            integer(row, "earlyLeaveMinutes"), integer(leaveValues, "hourlyLeaveMinutes"), text(payload, "sourceFile"), user.id, user.displayName));
+      }
       for (let index = 0; index < statements.length; index += 80) await d1.batch(statements.slice(index, index + 80));
       const batchId = `IMP-${crypto.randomUUID()}`; const unmatchedRows = statements.length - matchedRows;
       await d1.prepare(`INSERT INTO payroll_import_batches (id, import_type, period_label, source_file, total_rows, matched_rows,
@@ -509,6 +526,8 @@ export async function POST(request: Request) {
         const person = findPersonnelIdentityMatch(personnel.results, row.personnelNo, row.personnelName) as typeof personnel.results[number] | undefined;
         if (!person) { unmatched.add(String(row.personnelName || row.personnelNo || "ردیف بدون شناسه")); continue; }
         matchedRows += 1;
+        const privateBefore=canAccessLeavePerson(access,person.id)?null:await d1.prepare("SELECT reported_leave_days,reported_leave_minutes,total_leave_used_text FROM payroll_entries WHERE period_label=? AND personnel_id=?").bind(periodLabel,person.id).first();
+        const leaveValues=payrollLeaveWriteValues(access,person.id,row,privateBefore);
         const calculated = payrollTotalsForPerson(row, person, periodLabel);
         const automatic=await reportPenaltyAmount(d1,person.id,periodLabel);
         const grossPay=calculated.grossPay,totalDeductions=calculated.totalDeductions+automatic,netPay=calculated.netPay-automatic;
@@ -531,8 +550,8 @@ export async function POST(request: Request) {
           other_earnings, other_deductions, service_driver_cost, gross_pay, total_deductions, net_pay, notes,
           created_by_user_id, created_by_name,daily_report_fine) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(period_label, personnel_id) DO UPDATE SET daily_report_fine=excluded.daily_report_fine, personnel_name=excluded.personnel_name, work_days=excluded.work_days,
-          reported_leave_days=excluded.reported_leave_days, reported_leave_minutes=excluded.reported_leave_minutes,
-          total_leave_used_text=excluded.total_leave_used_text,
+          reported_leave_days=${canAccessLeavePerson(access,person.id)?"excluded.reported_leave_days":"payroll_entries.reported_leave_days"}, reported_leave_minutes=${canAccessLeavePerson(access,person.id)?"excluded.reported_leave_minutes":"payroll_entries.reported_leave_minutes"},
+          total_leave_used_text=${canAccessLeavePerson(access,person.id)?"excluded.total_leave_used_text":"payroll_entries.total_leave_used_text"},
           base_salary=excluded.base_salary, overtime_minutes=excluded.overtime_minutes, overtime_amount=excluded.overtime_amount,
           undertime_minutes=excluded.undertime_minutes, undertime_amount=excluded.undertime_amount, lunch_cost=excluded.lunch_cost,
           disciplinary_fine=excluded.disciplinary_fine, performance_fine=excluded.performance_fine, performance_reward=excluded.performance_reward,
@@ -542,7 +561,7 @@ export async function POST(request: Request) {
           gross_pay=excluded.gross_pay, total_deductions=excluded.total_deductions, net_pay=excluded.net_pay,
           notes=excluded.notes, updated_at=CURRENT_TIMESTAMP`)
           .bind(`PAY-${crypto.randomUUID()}`, periodLabel, person.id, person.fullName, number(row, "workDays"),
-            number(row, "reportedLeaveDays"), integer(row, "reportedLeaveMinutes"), String(row.totalLeaveUsedText || ""), calculated.baseSalary,
+            number(leaveValues, "reportedLeaveDays"), integer(leaveValues, "reportedLeaveMinutes"), String(leaveValues.totalLeaveUsedText || ""), calculated.baseSalary,
             integer(row, "overtimeMinutes"), number(row, "overtimeAmount"), integer(row, "undertimeMinutes"), number(row, "undertimeAmount"),
             number(row, "lunchCost"), number(row, "disciplinaryFine"), number(row, "performanceFine"), number(row, "performanceReward"), number(row, "advanceDeduction"),
             integer(row, "advanceSequence"), number(row, "insuranceDeduction"), number(row, "taxDeduction"), number(row, "otherEarnings"),
@@ -568,6 +587,9 @@ export async function POST(request: Request) {
       const automatic=await reportPenaltyAmount(d1,person.id,periodLabel);
         const grossPay=calculated.grossPay,totalDeductions=calculated.totalDeductions+automatic,netPay=calculated.netPay-automatic;
       const before = await d1.prepare("SELECT * FROM payroll_entries WHERE period_label = ? AND personnel_id = ?").bind(periodLabel, personnelId).first();
+      // Foreign private leave values are immutable through salary operations,
+      // including forged explicit inputs and creation of a new payroll period.
+      const leaveValues=payrollLeaveWriteValues(access,personnelId,payload,before);
       const existingId = before ? String((before as Record<string, unknown>).id) : id;
       const payrollWrite=d1.prepare(`INSERT INTO payroll_entries (id, period_label, personnel_id, personnel_name, work_days,
         reported_leave_days, reported_leave_minutes, total_leave_used_text, base_salary,
@@ -576,8 +598,8 @@ export async function POST(request: Request) {
         other_earnings, other_deductions, service_driver_cost, gross_pay, total_deductions, net_pay, notes,
         created_by_user_id, created_by_name,daily_report_fine) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(period_label, personnel_id) DO UPDATE SET daily_report_fine=excluded.daily_report_fine, personnel_name = excluded.personnel_name, work_days = excluded.work_days,
-        reported_leave_days = excluded.reported_leave_days, reported_leave_minutes = excluded.reported_leave_minutes,
-        total_leave_used_text = excluded.total_leave_used_text,
+        reported_leave_days = ${canAccessLeavePerson(access,personnelId)?"excluded.reported_leave_days":"payroll_entries.reported_leave_days"}, reported_leave_minutes = ${canAccessLeavePerson(access,personnelId)?"excluded.reported_leave_minutes":"payroll_entries.reported_leave_minutes"},
+        total_leave_used_text = ${canAccessLeavePerson(access,personnelId)?"excluded.total_leave_used_text":"payroll_entries.total_leave_used_text"},
         base_salary = excluded.base_salary, overtime_minutes = excluded.overtime_minutes, overtime_amount = excluded.overtime_amount,
         undertime_minutes = excluded.undertime_minutes, undertime_amount = excluded.undertime_amount, lunch_cost = excluded.lunch_cost,
         disciplinary_fine = excluded.disciplinary_fine, performance_fine = excluded.performance_fine, performance_reward = excluded.performance_reward,
@@ -588,19 +610,19 @@ export async function POST(request: Request) {
         total_deductions = excluded.total_deductions, net_pay = excluded.net_pay, notes = excluded.notes,
         updated_at = CURRENT_TIMESTAMP`)
         .bind(existingId, periodLabel, personnelId, person.fullName, number(payload, "workDays"),
-          number(payload, "reportedLeaveDays"), integer(payload, "reportedLeaveMinutes"), text(payload, "totalLeaveUsedText"), calculated.baseSalary,
+          number(leaveValues, "reportedLeaveDays"), integer(leaveValues, "reportedLeaveMinutes"), text(leaveValues, "totalLeaveUsedText"), calculated.baseSalary,
           integer(payload, "overtimeMinutes"), number(payload, "overtimeAmount"), integer(payload, "undertimeMinutes"), number(payload, "undertimeAmount"),
           number(payload, "lunchCost"), number(payload, "disciplinaryFine"), number(payload, "performanceFine"), number(payload, "performanceReward"), number(payload, "advanceDeduction"),
           integer(payload, "advanceSequence"), number(payload, "insuranceDeduction"), number(payload, "taxDeduction"), number(payload, "otherEarnings"),
           number(payload, "otherDeductions"), calculated.serviceCost, grossPay, totalDeductions, netPay,
           text(payload, "notes"), user.id, user.displayName,automatic);
       await d1.batch([reportPenaltyFence(d1,personnelId,periodLabel,automatic),payrollWrite]);
-      await writeAudit(user, { area: "payroll", action: before ? "update_payroll" : "create_payroll", entityType: "payroll_entry", entityId: existingId, summary: `حقوق ${person.fullName} برای ${periodLabel} ذخیره شد`, before, after: { ...payload,dailyReportFine:automatic, grossPay, totalDeductions, netPay } });
+      await writeAudit(user, { area: "payroll", action: before ? "update_payroll" : "create_payroll", entityType: "payroll_entry", entityId: existingId, summary: `حقوق ${person.fullName} برای ${periodLabel} ذخیره شد`, before, after: { ...leaveValues,dailyReportFine:automatic, grossPay, totalDeductions, netPay } });
     } else return Response.json({ error: "عملیات حقوق و پرسنل شناخته نشد." }, { status: 400 });
 
     const includePayroll=await hasRolePermission(user,"payroll","view");
-    if(!includePayroll||new URL(request.url).searchParams.get("scope")==="leaves")return Response.json({...await responseLeaveData(d1),operationSummary});
-    return Response.json({ ...(await responseData(d1, true)), permissions: { canManage: includePayroll, canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel: await hasRolePermission(user,"payroll","edit"), canEditLeaves: payrollLeaveAccess }, operationSummary });
+    if(!includePayroll||new URL(request.url).searchParams.get("scope")==="leaves")return Response.json({...await responseLeaveData(d1,access),operationSummary});
+    return Response.json({ ...(await responseData(d1, true,access)), permissions: { canManage: includePayroll, canRecord: await hasRolePermission(user,"payroll","record"), canEditPersonnel: await hasRolePermission(user,"payroll","edit"), canEditLeaves: access.canEdit }, operationSummary });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     const status = message === "AUTH_REQUIRED" ? 401 : message === "ROLE_PERMISSION_DENIED" ? 403 : (message.includes("LEAVE_CONFLICT")||message.includes("ADVANCE_CONFLICT")||message.includes("REPORT_FINE_CONFLICT")||message.includes("malformed JSON")) ? 409 : 500;

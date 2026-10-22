@@ -268,6 +268,7 @@ async function packagingFixture() {
 }
 test('packaging sums repeated stock usage before any deduction', async () => {
   const api=await packagingFixture();
+  db.exec("UPDATE bom_lines SET quantity='6/5' WHERE id IN ('BL-1','BL-2')");
   const payload={sourceReleaseId:'Q-PACK',packagingDate:'1405/06/20',finalLot:'TEST-FINAL',packedQty:5,consumptions:[{bomLineId:'BL-1',inventoryItemId:'TEST-PACK',quantity:6},{bomLineId:'BL-2',inventoryItemId:'TEST-PACK',quantity:6}]};
   const response=await post(api,payload); assert.equal(response.status,409,JSON.stringify(await response.json()));
   assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='TEST-STOCK'").get().q,10);
@@ -277,6 +278,7 @@ test('packaging sums repeated stock usage before any deduction', async () => {
 });
 test('packaging rechecks consumed source quantity even if warehouse stock was replenished', async () => {
   const api=await packagingFixture();
+  db.exec("UPDATE bom_lines SET quantity='1/6' WHERE id IN ('BL-1','BL-2')");
   const payload={sourceReleaseId:'Q-PACK',packagingDate:'1405/06/20',finalLot:'TEST-FINAL',packedQty:6,consumptions:[{bomLineId:'BL-1',inventoryItemId:'TEST-PACK',quantity:1},{bomLineId:'BL-2',inventoryItemId:'TEST-PACK',quantity:1}]};
   beforeBatch=async()=> { const winner=await post(api,payload); assert.equal(winner.status,201,JSON.stringify(await winner.json())); db.exec("UPDATE inventory_items SET current_qty=10 WHERE id='TEST-STOCK'"); };
   const response=await post(api,payload); assert.equal(response.status,409,JSON.stringify(await response.json()));
@@ -469,6 +471,7 @@ test('a late failure rolls back both stock and request claim so the same key can
 
 test('packaging retry does not consume parts or produce another final QC batch',async()=>{
   const api=await packagingFixture(),key='packaging-retry-0001';
+  db.exec("UPDATE bom_lines SET quantity='1/5' WHERE id IN ('BL-1','BL-2')");
   const payload={sourceReleaseId:'Q-PACK',packagingDate:'1405/06/20',finalLot:'TEST-FINAL',packedQty:10,consumptions:[{bomLineId:'BL-1',inventoryItemId:'TEST-PACK',quantity:2},{bomLineId:'BL-2',inventoryItemId:'TEST-PACK',quantity:2}]};
   assert.equal((await post(api,payload,key)).status,201);
   const counts=()=>[db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,db.prepare('SELECT COUNT(*) n FROM quality_releases').get().n,db.prepare("SELECT current_qty n FROM inventory_items WHERE id='TEST-PACK'").get().n];
@@ -687,15 +690,17 @@ test('daily form history pages beyond 200 and filters permissions before paging'
   assert.equal((await api.GET(new Request('http://test.invalid/api/workflow-records?pageSize=100'))).status,403);
 });
 test('injection delivery retry changes stock and movement once', async () => {
-  const api = await injection();
-  assert.equal((await post(api, { action: 'deliver', id: 'TEST-IMR', deliveredKg: 10 })).status, 201);
-  assert.equal((await post(api, { action: 'deliver', id: 'TEST-IMR', deliveredKg: 10 })).status, 409);
+  const api = await injection(), key='injection-delivery-retry-0001';
+  const payload={action:'deliver',id:'TEST-IMR',deliveredKg:10,deliveredColorGrams:0,colorItemId:''};
+  assert.equal((await post(api,payload,key)).status,201);
+  assert.equal((await post(api,payload,key)).status,200);
+  assert.equal((await post(api,{...payload,deliveredKg:9},key)).status,409);
   assert.equal(db.prepare("SELECT current_qty FROM inventory_items WHERE id='TEST-STOCK'").get().current_qty, 90);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n, 1);
 });
 test('stock changing between preflight and batch aborts the whole delivery', async () => {
   const api = await injection(); beforeBatch = () => db.exec("UPDATE inventory_items SET current_qty=5 WHERE id='TEST-STOCK'");
-  assert.equal((await post(api, { action: 'deliver', id: 'TEST-IMR', deliveredKg: 10 })).status, 409);
+  assert.equal((await post(api, { action: 'deliver', id: 'TEST-IMR', deliveredKg: 10, deliveredColorGrams:0, colorItemId:'' })).status, 409);
   assert.equal(db.prepare("SELECT status FROM injection_material_requests WHERE id='TEST-IMR'").get().status, 'approved');
   assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n, 0);
   assert.equal(db.prepare("SELECT current_qty FROM inventory_items WHERE id='TEST-STOCK'").get().current_qty, 5);
@@ -740,7 +745,7 @@ test('QC warehouse receipt is atomic and does not merge a different unit', async
   assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,1);
 });
 test('catalog cardex respects warehouse scope and treats signed production use as outgoing', async () => {
-  const injectionApi = await injection(); await post(injectionApi,{action:'deliver',id:'TEST-IMR',deliveredKg:10});
+  const injectionApi = await injection(); await post(injectionApi,{action:'deliver',id:'TEST-IMR',deliveredKg:10,deliveredColorGrams:0,colorItemId:''});
   db.exec(`INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('TEST-CAT','TEST-CAT','آزمایشی','کیلوگرم');
     UPDATE inventory_items SET catalog_item_id='TEST-CAT' WHERE id='TEST-STOCK';
     UPDATE inventory_movements SET movement_type='production_consume',quantity=-10`);
@@ -1231,7 +1236,7 @@ test('purchase stays committed when SMS transport throws after commit',async()=>
 });
 
 test('personnel summary enforces read and edit permissions and validates opening balances',async()=>{
- setup();db.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PS-TEST','PS-TEST','پرسنل آزمایشی')");const api=await route('personnel-summary');
+ setup();user.id='usr-milad-zamani';db.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PS-TEST','PS-TEST','پرسنل آزمایشی')");const api=await route('personnel-summary');
  const request=()=>new Request('http://localhost/api/personnel-summary?personnelId=PS-TEST&from=1405/07/01&to=1405/07/30');
  globalThis.__releaseTest.denied.add('payroll:view');assert.equal((await api.GET(request())).status,403);globalThis.__releaseTest.denied.clear();
  globalThis.__releaseTest.denied.add('payroll:edit');let body=await(await api.GET(request())).json();assert.equal(body.canEdit,false);
@@ -1245,7 +1250,7 @@ test('personnel summary enforces read and edit permissions and validates opening
  body=await(await api.GET(request())).json();assert.equal(body.cumulativeAnnual.days,10);
 });
 test('opening and audit roll back together and concurrent updates cannot overwrite a newer baseline',async()=>{
- setup();db.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PS-TEST','PS-TEST','پرسنل آزمایشی')");const api=await route('personnel-summary');
+ setup();user.id='usr-milad-zamani';db.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PS-TEST','PS-TEST','پرسنل آزمایشی')");const api=await route('personnel-summary');
  const payload={personnelId:'PS-TEST',asOfDate:'1405/06/31',usedDays:8,usedMinutes:30,expectedRevision:'null'};
  db.exec("CREATE TRIGGER fail_opening_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'TEST_AUDIT_FAILURE'); END");
  assert.equal((await post(api,payload)).status,500);assert.equal(db.prepare('SELECT COUNT(*) n FROM personnel_leave_openings').get().n,0);
@@ -1255,7 +1260,7 @@ test('opening and audit roll back together and concurrent updates cannot overwri
 });
 
 test('payroll saves all leave categories, preserves monthly annual consumption and denies view-only writes',async()=>{
- setup();db.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PS-TEST','PS-TEST','پرسنل آزمایشی')");const api=await route('payroll');
+ setup();user.id='usr-milad-zamani';db.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PS-TEST','PS-TEST','پرسنل آزمایشی')");const api=await route('payroll');
  const payload={action:'save-leave',personnelId:'PS-TEST',leaveType:'daily',leaveDate:'1405/07/01',leaveEndDate:'1405/07/01'};
  globalThis.__releaseTest.denied.add('payroll:record');assert.equal((await post(api,payload)).status,403);const view=await(await api.GET(new Request('http://localhost/api/payroll'))).json();assert.equal(view.permissions.canRecord,false);globalThis.__releaseTest.denied.clear();
  for(const [index,category] of ['annual','sick','incentive','absence'].entries()){
@@ -1369,20 +1374,20 @@ test('buyer and keeper can recover and cancel their own creation while other wor
 
 
 test('payroll personnel list sorts numerically and baseline totals exclude leave already covered by the baseline',async()=>{
- setup();db.exec("INSERT INTO personnel(id,personnel_no,full_name,is_active) VALUES('PS10','10','اول',1),('PS2','۲','دوم',0),('PS1','1','سوم',1)");
+ setup();user.id='usr-milad-zamani';db.exec("INSERT INTO personnel(id,personnel_no,full_name,is_active) VALUES('PS10','10','اول',1),('PS2','۲','دوم',0),('PS1','1','سوم',1)");
  const api=await route('payroll');
  db.exec("INSERT INTO personnel_leave_openings(personnel_id,as_of_date,used_days,used_minutes,updated_by) VALUES('PS1','1405/06/01',4,540,'TEST'); INSERT INTO personnel_leaves(id,personnel_id,personnel_name,leave_type,leave_date,created_by_user_id,created_by_name) VALUES('OLD','PS1','سوم','daily','1405/05/31','TEST','TEST')");
  const body=await(await api.GET(new Request('http://localhost/api/payroll'))).json();assert.deepEqual(body.personnel.map(p=>p.id),['PS1','PS2','PS10']);assert.equal(body.personnel[0].leaveUsedDaysTo14050601,5);assert.equal(body.personnel[0].leaveUsedMinutesTo14050601,0);
 });
 test('baseline accepts hours, preserves old minute clients and reports annual consumption instead of zero',async()=>{
- setup();db.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PS1','1','آزمایشی')");const api=await route('personnel-summary'),req=()=>new Request('http://localhost/api/personnel-summary?personnelId=PS1&from=1405/07/01&to=1405/07/30');
+ setup();user.id='usr-milad-zamani';db.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PS1','1','آزمایشی')");const api=await route('personnel-summary'),req=()=>new Request('http://localhost/api/personnel-summary?personnelId=PS1&from=1405/07/01&to=1405/07/30');
  const payload={personnelId:'PS1',asOfDate:'1405/06/01',usedDays:3,usedHours:'۱۸:۳۰',expectedRevision:'null'};
  assert.equal((await post(api,payload)).status,200);let body=await(await api.GET(req())).json();assert.deepEqual(body.cumulativeAnnual,{days:5,minutes:30});assert.deepEqual(body.annualBreakdown.opening,{days:3,minutes:1110});assert.equal(db.prepare('SELECT used_minutes n FROM personnel_leave_openings').get().n,1110);
  for(const invalid of ['',true,'1:60','0.001',-1])assert.equal((await post(api,{...payload,usedHours:invalid,expectedRevision:body.openingRevision})).status,400);
  assert.equal((await post(api,{personnelId:'PS1',asOfDate:'1405/06/01',usedDays:2,usedMinutes:60,expectedRevision:body.openingRevision})).status,200);body=await(await api.GET(req())).json();assert.deepEqual(body.cumulativeAnnual,{days:2,minutes:60});
 });
 test('leave edits and removals update reports, keep audit and deny view-only users and stale changes',async()=>{
- setup();db.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PS1','1','آزمایشی')");const api=await route('payroll'),summary=await route('personnel-summary'),req=()=>new Request('http://localhost/api/personnel-summary?personnelId=PS1&from=1405/07/01&to=1405/07/30');
+ setup();user.id='usr-milad-zamani';db.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PS1','1','آزمایشی')");const api=await route('payroll'),summary=await route('personnel-summary'),req=()=>new Request('http://localhost/api/personnel-summary?personnelId=PS1&from=1405/07/01&to=1405/07/30');
  const payload={action:'save-leave',personnelId:'PS1',leaveCategory:'annual',leaveType:'hourly',leaveDate:'1405/07/01',startTime:'08:00',endTime:'17:00'};
  let response=await post(api,payload);assert.equal(response.status,200);let row=(await response.json()).leaves[0];assert.equal((await(await summary.GET(req())).json()).cumulativeAnnual.days,1);
  const edit={...payload,action:'update-leave',id:row.id,expectedRevision:row.revision,endTime:'10:00'};
@@ -1396,7 +1401,7 @@ test('leave edits and removals update reports, keep audit and deny view-only use
  assert.equal((await post(api,{...edit,expectedRevision:row.revision})).status,409);
 });
 test('leave creation edits and deletion roll back on audit failure and concurrent changes are rejected atomically',async()=>{
- setup();db.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PS1','1','آزمایشی')");const api=await route('payroll'),payload={action:'save-leave',personnelId:'PS1',leaveType:'daily',leaveDate:'1405/07/01'};
+ setup();user.id='usr-milad-zamani';db.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PS1','1','آزمایشی')");const api=await route('payroll'),payload={action:'save-leave',personnelId:'PS1',leaveType:'daily',leaveDate:'1405/07/01'};
  const fail=()=>db.exec("CREATE TRIGGER fail_leave_audit BEFORE INSERT ON audit_events WHEN NEW.entity_type='personnel_leave' BEGIN SELECT RAISE(ABORT,'TEST_AUDIT_FAILURE'); END");
  fail();assert.equal((await post(api,payload)).status,500);assert.equal(db.prepare('SELECT COUNT(*) n FROM personnel_leaves').get().n,0);db.exec('DROP TRIGGER fail_leave_audit');
  let row=(await(await post(api,payload)).json()).leaves[0];fail();
@@ -1407,13 +1412,14 @@ test('leave creation edits and deletion roll back on audit failure and concurren
 });
 
 
-test('approved leave accounts share all leave records without exposing payroll',async()=>{
+test('approved leave accounts access only own mapped personnel without exposing payroll',async()=>{
  for(const actor of ['usr-abdoli','usr-karimi','usr-azizi','usr-ghavamzadeh','usr-yazdan']){
   setup();user.id=actor;
   for(const view of ['payroll','module','forms'])for(const action of ['view','record','edit','approve'])globalThis.__releaseTest.denied.add(view+':'+action);
   const api=await route('payroll'),req=()=>new Request('http://localhost/api/payroll?scope=leaves');
-  assert.equal((await api.GET(req())).status,200);
-  db.exec("INSERT INTO personnel(id,personnel_no,full_name,agreed_salary,bank_name,mobile,is_active) VALUES('PS1','1','Active',1000000,'PRIVATE-BANK','PRIVATE-PHONE',1),('OLD','2','Inactive',1,'','',0); INSERT INTO personnel_leaves(id,personnel_id,personnel_name,leave_type,leave_date,created_by_user_id,created_by_name) VALUES('OTHER-LEAVE','PS1','Active','daily','1405/06/10','OTHER','OTHER')");
+  const unlinked=await(await api.GET(req())).json();assert.deepEqual(unlinked.personnel,[]);assert.deepEqual(unlinked.leaves,[]);assert.equal(unlinked.permissions.canEditLeaves,false);
+  db.exec("INSERT INTO personnel(id,personnel_no,full_name,agreed_salary,bank_name,mobile,is_active) VALUES('PS1','1','Active',1000000,'PRIVATE-BANK','PRIVATE-PHONE',1),('OLD','2','Inactive',1,'','',0),('FOREIGN','3','Foreign private',1,'PRIVATE','',1); INSERT INTO personnel_leaves(id,personnel_id,personnel_name,leave_type,leave_date,created_by_user_id,created_by_name) VALUES('OTHER-LEAVE','PS1','Active','daily','1405/06/10','OTHER','OTHER'),('FOREIGN-LEAVE','FOREIGN','Foreign private','daily','1405/06/10','OTHER','OTHER')");
+  db.prepare("INSERT INTO daily_report_penalty_links(user_id,personnel_id,source) VALUES(?,'PS1','owner-confirmed-test')").run(actor);
   let response=await api.GET(req());assert.equal(response.status,200);let body=await response.json();
   assert.deepEqual(Object.keys(body.personnel[0]).sort(),['fullName','id','isActive','personnelNo']);assert.equal(body.personnel.length,1);assert.equal(body.leaves.length,1);assert.equal(body.leaves[0].id,"OTHER-LEAVE");assert.deepEqual(body.permissions,{canManage:false,canRecord:true,canEditPersonnel:false,canEditLeaves:true});
   assert.equal((await api.GET(new Request('http://localhost/api/payroll'))).status,403);
@@ -1430,11 +1436,15 @@ test('approved leave accounts share all leave records without exposing payroll',
   assert.equal((await post(api,{action:'cancel-leave',id:row.id,expectedRevision:updated.revision,reason:''})).status,400);
   assert.equal((await post(api,{action:'cancel-leave',id:row.id,expectedRevision:updated.revision,reason:'Wrong entry'})).status,200);
   assert.equal(db.prepare('SELECT status FROM personnel_leaves WHERE id=?').get(row.id).status,'cancelled');
+  assert.equal(body.leaves.some(row=>row.personnelId==='FOREIGN'),false);
+  const privateSnapshot=JSON.stringify(db.prepare("SELECT * FROM personnel_leaves WHERE personnel_id='FOREIGN'").all()),auditCount=db.prepare('SELECT COUNT(*) n FROM audit_events').get().n;
+  for(const deniedPayload of [{...payload,personnelId:'FOREIGN'},{...payload,personnelId:'FOREIGN',action:'update-leave',id:'FOREIGN-LEAVE',expectedRevision:'not-disclosed'},{action:'cancel-leave',id:'FOREIGN-LEAVE',expectedRevision:'not-disclosed',reason:'Not authorized'}])assert.equal((await post(api,deniedPayload)).status,403);
+  assert.equal(JSON.stringify(db.prepare("SELECT * FROM personnel_leaves WHERE personnel_id='FOREIGN'").all()),privateSnapshot);assert.equal(db.prepare('SELECT COUNT(*) n FROM audit_events').get().n,auditCount);
   let shared=(await(await api.GET(req())).json()).leaves.find(r=>r.id==='OTHER-LEAVE');
   let sharedResponse=await post(api,{...payload,action:'update-leave',id:shared.id,expectedRevision:shared.revision,leaveDate:'1405/06/11',notes:'Shared correction'});assert.equal(sharedResponse.status,200);
   shared=(await sharedResponse.json()).leaves.find(r=>r.id==='OTHER-LEAVE');
   assert.equal((await post(api,{action:'cancel-leave',id:shared.id,expectedRevision:shared.revision,reason:'Shared cancellation'})).status,200);
-  assert.equal((await post(api,{...payload,personnelId:'OLD',leaveDate:'1405/07/02'})).status,400);
+  assert.equal((await post(api,{...payload,personnelId:'OLD',leaveDate:'1405/07/02'})).status,403);
   assert.equal((await post(api,{...payload,leaveCategory:'sick',leaveType:'hourly',leaveDate:'1405/07/02',startTime:'09:00',endTime:'10:00'})).status,200);
   assert.equal((await post(api,{...payload,leaveCategory:'incentive',leaveDate:'1405/07/03'})).status,200);
   assert.equal((await(await route('personnel-summary')).GET(new Request('http://localhost/api/personnel-summary?personnelId=PS1&from=1405/07/01&to=1405/07/30'))).status,403);
@@ -1450,9 +1460,9 @@ test('unapproved accounts cannot enter the leave-only API by changing the scope'
 });
 
 
-test('payroll record-only accounts can edit and cancel leave without editing personnel or salary',async()=>{
+test('payroll record-only accounts can edit and cancel only own mapped leave without editing personnel',async()=>{
  setup();user.id='PAYROLL-RECORDER';globalThis.__releaseTest.denied.add('payroll:edit');
- db.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PS1','1','Test')");
+ db.exec("INSERT INTO personnel(id,personnel_no,full_name) VALUES('PS1','1','Test'); INSERT INTO daily_report_penalty_links(user_id,personnel_id,source) VALUES('PAYROLL-RECORDER','PS1','owner-confirmed-test')");
  const api=await route('payroll');const payload={action:'save-leave',personnelId:'PS1',leaveCategory:'absence',leaveType:'daily',leaveDate:'1405/07/01'};
  let response=await post(api,payload),body=await response.json();assert.equal(response.status,200);
  assert.equal(body.permissions.canEditLeaves,true);assert.equal(body.permissions.canEditPersonnel,false);
@@ -1602,7 +1612,14 @@ test('daily injection material request derives the part from a real mold and kee
  const r=await post({...request,partName:'نام جعلی نباید ذخیره شود'});assert.equal(r.status,201,await r.clone().text());const saved=db.prepare("SELECT * FROM injection_material_requests").get();assert.equal(saved.part_name,'قالب آزمایشی');assert.equal(saved.drying_duration_minutes,210);assert.equal(saved.drying_temperature,80);
  const before=db.prepare("SELECT current_qty AS n FROM inventory_items WHERE id='TEST-STOCK'").get().n;
  assert.equal((await post({action:'approve',id:saved.id,approvedKg:10})).status,201);assert.equal((await post({action:'approve',id:saved.id,approvedKg:5})).status,409);
- assert.equal((await post({action:'deliver',id:saved.id,deliveredKg:10})).status,201);assert.equal(db.prepare("SELECT current_qty AS n FROM inventory_items WHERE id='TEST-STOCK'").get().n,before-10);
- assert.equal((await post({action:'deliver',id:saved.id,deliveredKg:10})).status,409);
+ assert.equal((await post({action:'deliver',id:saved.id,deliveredKg:10,deliveredColorGrams:0,colorItemId:''})).status,201);assert.equal(db.prepare("SELECT current_qty AS n FROM inventory_items WHERE id='TEST-STOCK'").get().n,before-10);
+ assert.equal((await post({action:'deliver',id:saved.id,deliveredKg:10,deliveredColorGrams:0,colorItemId:''})).status,409);
  assert.equal(db.prepare('SELECT count(*) AS n FROM inventory_movements').get().n,1);
+});
+
+
+test('typed outbound Lot cannot withdraw a different selected stock row',async()=>{
+ setup();stock(10);db.exec("UPDATE inventory_items SET lot_number='LOT-A' WHERE id='TEST-STOCK'");const api=await route('warehouses');const payload={action:'record-movement',warehouseId:'TEST-RAW',itemId:'TEST-STOCK',movementType:'out',quantity:2,movementDate:'1405/06/20',lotNumber:'LOT-B'};
+ assert.equal((await post(api,payload)).status,409);assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='TEST-STOCK'").get().q,10);assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+ assert.equal((await post(api,{...payload,lotNumber:'LOT-A'})).status,201);assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='TEST-STOCK'").get().q,8);
 });

@@ -11,6 +11,7 @@ import * as stops from '../app/lib/qc-stops.mjs';
 import * as trace from '../app/lib/qc-trace-forms.mjs';
 import * as reports from '../app/lib/qc-product-report.mjs';
 import * as policies from '../app/lib/qc-incoming-policy.mjs';
+import * as receiptPolicies from '../app/lib/qc-receipt-policy.mjs';
 import sources from '../app/data/qc-source-templates.json' with {type:'json'};
 
 async function fixture(view=1){
@@ -19,6 +20,7 @@ async function fixture(view=1){
  const db={prepare(){const q={bind(){return q;},async all(){reads++;return {results:[]};},async first(){reads++;return null;},async run(){writes++;throw Error('UNEXPECTED_WRITE');}};return q;},async batch(){writes++;throw Error('UNEXPECTED_BATCH');}};
  const auth={requireSessionUser:async()=>user,requireRolePermission:async(u,id,action)=>{if(!permissionAllows(u,id,action))throw Error('ROLE_PERMISSION_DENIED');},hasRolePermission:async(u,id,action)=>permissionAllows(u,id,action),isProductionManager:()=>false};
  const mocks={'../../../db/runtime-schema':{getRuntimeD1:()=>db},'../../../db/auth':auth,'../../lib/qa-role.mjs':qa,'../../lib/qc-visits.mjs':visits,'../../lib/qc-workspace.mjs':workspace,'../../lib/qc-stops.mjs':stops,'../../lib/qc-trace-forms.mjs':trace,'../../lib/qc-product-report.mjs':reports,'../../lib/qc-incoming-policy.mjs':policies,'../../data/qc-source-templates.json':{default:sources},'../../lib/qc-workspace-data.mjs':{qcLookups:async()=>({catalog:[],products:[],modules:[],parts:[],stock:[],definitions:[]})},'../../../db/qc-definitions':{QcDefinitionError:class extends Error{}}};
+ mocks['../../lib/qc-receipt-policy.mjs']=receiptPolicies;
  const routes={};
  for(const name of ['qc-inspections','qc-trace-forms','qc-product-reports','qc-incoming-policies']){
   const source=await readFile(new URL(`../app/api/${name}/route.ts`,import.meta.url),'utf8'),module={exports:{}};

@@ -1,4 +1,7 @@
 "use client";
+import {InjectionMaterialDeliveryDialog} from "./components/InjectionMaterialDeliveryDialog";
+import {resolveOutboundLot} from "./lib/outbound-lot-selection.mjs";
+import {calculatePackagingConsumption,packagingMaterialKind} from './lib/packaging-consumption.mjs';
 import {downloadErpWorkbook} from './lib/erp-workbook.mjs';
 import {InjectionPlanCards} from "./components/InjectionPlanCards";
 import {injectionProgramWindow} from "./lib/injection-program-window.mjs";
@@ -135,7 +138,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.48"
+const APP_VERSION = "0.22.49"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -1297,6 +1300,8 @@ type QualityRelease = {
   quantity: number;
   lotNumber: string;
   status: "pending_qc" | "qc_approved" | "qc_rejected" | "received" | "voided";
+  qcStatus?: string;
+  qcGracePolicy?: {active:boolean;startsAt:string|null;expiresAt:string|null};
   qcByName: string;
   qcComment: string;
   qcAt: string;
@@ -1541,6 +1546,10 @@ type InjectionMaterialRequest = {
   requestedKg: number;
   approvedKg: number;
   deliveredKg: number;
+  deliveredColorGrams?: number | null;
+  deliveredColorItemId?: string;
+  deliveredColorName?: string;
+  deliveredColorLot?: string;
   consumedKg: number;
   colorType: string;
   colorName: string;
@@ -1672,6 +1681,7 @@ type PackagingConsumption = {
   quantity: number;
 };
 type PackagingBatch = {
+  returnedToAssemblyQty?: number;
   id: string;
   batchNo: string;
   sourceReleaseId: string;
@@ -6694,7 +6704,7 @@ function isPackagingBomLine(line: BomLine) {
   );
 }
 
-function PackagingView({
+export function PackagingView({
   currentUser,
   sources,
   batches,
@@ -6717,7 +6727,7 @@ function PackagingView({
   );
   const [sourceId, setSourceId] = useState("");
   const [packedQty, setPackedQty] = useState(0);
-  const [scrapQty, setScrapQty] = useState(0);
+  const [returnedToAssemblyQty, setReturnedToAssemblyQty] = useState(0);
   const [draft, setDraft] = useState<
     Record<string, { inventoryItemId: string; quantity: string }>
   >({});
@@ -6733,6 +6743,7 @@ function PackagingView({
       line.bomRevisionId === selectedSource?.bomRevisionId &&
       isPackagingBomLine(line),
   );
+  const automaticConsumption=(()=>{try{return {...calculatePackagingConsumption(packagingLines,packedQty),error:''};}catch(e){return {quantities:{} as Record<string,number>,boxConsumedQty:0,cartonConsumedQty:0,error:e instanceof Error?e.message:'ضریب مصرف معتبر نیست.'};}})();
   const packagingWarehouse = warehouses.find(
     (warehouse) => warehouse.code === "WH-PACK",
   );
@@ -6754,7 +6765,7 @@ function PackagingView({
   const chooseSource = (id: string) => {
     setSourceId(id);
     setPackedQty(0);
-    setScrapQty(0);
+    setReturnedToAssemblyQty(0);
     setDraft({});
     setError("");
   };
@@ -6784,6 +6795,7 @@ function PackagingView({
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     try {
+      if(automaticConsumption.error)throw Error(automaticConsumption.error);
       const response = await operationFetch("/api/packaging-batches", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -6798,7 +6810,7 @@ function PackagingView({
           cartonConsumedQty: form.get("cartonConsumedQty"),
           cartonScrapQty: form.get("cartonScrapQty"),
           packedQty,
-          scrapQty,
+          returnedToAssemblyQty,
           notes: form.get("notes"),
           consumptions: packagingLines.map((line) => ({
             bomLineId: line.id,
@@ -6813,7 +6825,7 @@ function PackagingView({
       setMessage("بچ بسته‌بندی ثبت شد و خروجی برای QC نهایی ارسال گردید.");
       setSourceId("");
       setPackedQty(0);
-      setScrapQty(0);
+      setReturnedToAssemblyQty(0);
       setDraft({});
       await onChanged();
     } catch (submitError) {
@@ -6851,7 +6863,7 @@ function PackagingView({
       </div>
       <OperationRecovery endpoint="/api/packaging-batches" userId={currentUser.id} canCancel={canCreate} onResolved={async(result)=>{
         setError("");
-        if(result.status==="committed"){setSourceId("");setPackedQty(0);setScrapQty(0);setDraft({});}
+        if(result.status==="committed"){setSourceId("");setPackedQty(0);setReturnedToAssemblyQty(0);setDraft({});}
         await onChanged();
       }} />
       {canCreate && (
@@ -6860,20 +6872,19 @@ function PackagingView({
             <div>
               <h3>بچ بسته‌بندی جدید</h3>
               <p>
-                منبع فقط بچ مونتاژی است که QC شده و وارد انبار بسته‌بندی شده
-                باشد.
+                محصول و Lot مونتاژشده‌ای را انتخاب کنید که واقعاً تحویل انبار بسته‌بندی شده است. وضعیت QC و مهلت موقت انبار جداگانه کنترل می‌شود.
               </p>
             </div>
           </div>
           <div className="fields four">
             <label>
-              بچ مونتاژ دریافت‌شده
-              <select
+              محصول مونتاژشده تحویل‌گرفته‌شده برای بسته‌بندی
+              <select aria-label="محصول مونتاژشده تحویل‌گرفته‌شده برای بسته‌بندی"
                 value={sourceId}
                 onChange={(event) => chooseSource(event.target.value)}
                 required
               >
-                <option value="">انتخاب بچ</option>
+                <option value="">انتخاب محصول و Lot دریافت‌شده</option>
                 {availableSources.map((source) => (
                   <option key={source.id} value={source.id}>
                     {source.releaseNo} · {source.productName} · Lot{" "}
@@ -6891,8 +6902,9 @@ function PackagingView({
               defaultValue={toJalaliString(new Date())}
             />
             <label>
-              کانتر بسته‌بندی
+              شماره شمارنده بسته‌بندی (اختیاری)
               <input name="packagingCounter" />
+              <small>اگر شمارنده دستگاه ندارید، خالی بگذارید؛ تعداد محصول در فیلد تعداد بسته‌بندی‌شده وارد می‌شود.</small>
             </label>
             <label>
               Lot محصول نهایی
@@ -6936,13 +6948,13 @@ function PackagingView({
               />
             </label>
             <label>
-              ضایعات بسته‌بندی
-              <input
+              مرجوعی بسته‌بندی به مونتاژ
+              <input name="returnedToAssemblyQty"
                 type="number"
                 min="0"
-                value={scrapQty || ""}
+                value={returnedToAssemblyQty || ""}
                 onChange={(event) =>
-                  setScrapQty(Math.max(0, Number(event.target.value)))
+                  setReturnedToAssemblyQty(Math.max(0, Number(event.target.value)))
                 }
               />
             </label>
@@ -6959,7 +6971,7 @@ function PackagingView({
           <div className="fields four">
             <label>
               جعبه مصرفی
-              <input name="boxConsumedQty" type="number" min="0" />
+              <input name="boxConsumedQty" type="number" min="0" value={automaticConsumption.boxConsumedQty} readOnly />
             </label>
             <label>
               ضایعات جعبه
@@ -6967,13 +6979,15 @@ function PackagingView({
             </label>
             <label>
               کارتن مصرفی
-              <input name="cartonConsumedQty" type="number" min="0" />
+              <input name="cartonConsumedQty" type="number" min="0" value={automaticConsumption.cartonConsumedQty} readOnly />
             </label>
             <label>
               ضایعات کارتن
               <input name="cartonScrapQty" type="number" min="0" />
             </label>
           </div>
+          {automaticConsumption.error && <p className="form-error" role="alert">{automaticConsumption.error}</p>}
+          {selectedSource && ['box','carton'].some(kind=>!packagingLines.some(line=>packagingMaterialKind(line)===kind)) && <p className="form-hint" role="status">ضریب {['box','carton'].filter(kind=>!packagingLines.some(line=>packagingMaterialKind(line)===kind)).map(kind=>kind==='box'?'جعبه':'کارتن').join(' و ')} در BOM این محصول تعریف نشده است؛ صفر نمایش‌داده‌شده به معنی بی‌نیازی محصول نیست و ضریب حدس زده نمی‌شود.</p>}
           {selectedSource && (
             <div className="responsive-table">
               <SortableTable>
@@ -7035,7 +7049,8 @@ function PackagingView({
                               type="number"
                               min="0.001"
                               step="0.001"
-                              value={row.quantity}
+                              value={automaticConsumption.quantities[line.id] ?? row.quantity}
+                              readOnly={Boolean(packagingMaterialKind(line))}
                               onChange={(event) =>
                                 setDraft((all) => ({
                                   ...all,
@@ -7104,7 +7119,7 @@ function PackagingView({
               value={authenticityBatchId}
               onChange={(event) => setAuthenticityBatchId(event.target.value)}
             >
-              <option value="">انتخاب بچ</option>
+              <option value="">انتخاب محصول و Lot دریافت‌شده</option>
               {batches.map((batch) => (
                 <option value={batch.id} key={batch.id}>
                   {batch.batchNo} · {batch.productName} · Lot {batch.finalLot}
@@ -7175,7 +7190,7 @@ function PackagingView({
                 <th>بچ</th>
                 <th>محصول / BOM</th>
                 <th>Lot اولیه → نهایی</th>
-                <th>سالم / ضایعات</th>
+                <th>بسته‌بندی / مرجوعی</th>
                 <th>اقلام مصرفی</th>
                 <th>ثبت‌کننده</th>
                 <th>وضعیت</th>
@@ -7203,7 +7218,8 @@ function PackagingView({
                     <td className="green-text">
                       {formatNumber(batch.packedQty)}
                       <small className="table-subline red-text">
-                        ضایعات: {formatNumber(batch.scrapQty)}
+                        مرجوعی مونتاژ: {formatNumber(batch.returnedToAssemblyQty || 0)}
+                        {batch.scrapQty>0 && ` · ضایعات قدیمی: ${formatNumber(batch.scrapQty)}`}
                       </small>
                     </td>
                     <td>
@@ -8842,7 +8858,7 @@ function BomView({
   );
 }
 
-function InjectionMaterialRequestsPanel({
+export function InjectionMaterialRequestsPanel({
   currentUser,
   compact = false,
   onUpdated,
@@ -8858,6 +8874,7 @@ function InjectionMaterialRequestsPanel({
   const colorDefinitions = activeDefinitions("color");
   const [requests, setRequests] = useState<InjectionMaterialRequest[]>([]);
   const [materials, setMaterials] = useState<InjectionMaterial[]>([]);
+  const [deliveryRow,setDeliveryRow]=useState<InjectionMaterialRequest|null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const canCreate =
@@ -8930,12 +8947,9 @@ function InjectionMaterialRequestsPanel({
     row: InjectionMaterialRequest,
     action: "approve" | "deliver" | "return-remainder",
   ) => {
+    if(action==="deliver"){setDeliveryRow(row);return;}
     const suggested =
-      action === "approve"
-        ? row.requestedKg
-        : action === "deliver"
-          ? row.approvedKg
-          : row.deliveredKg - row.consumedKg;
+      action === "approve" ? row.requestedKg : row.deliveredKg - row.consumedKg;
     let entered = suggested;
     if (action !== "return-remainder") {
       const values = await openDialog({
@@ -9006,6 +9020,7 @@ function InjectionMaterialRequestsPanel({
           {formatNumber(requests.length)} درخواست
         </span>
       </div>
+      {deliveryRow&&<InjectionMaterialDeliveryDialog key={deliveryRow.id} row={deliveryRow} materials={materials} userId={currentUser.id} onClose={()=>setDeliveryRow(null)} onCommitted={load}/>}
       {canCreate && (
         <form className="warehouse-form" onSubmit={submit}>
           <div className="fields four">
@@ -9160,6 +9175,8 @@ function InjectionMaterialRequestsPanel({
                   </td>
                   <td>
                     {row.colorType || "—"} {row.colorName || ""}
+                    <small className="table-subline">رنگ تحویلی: {row.deliveredColorGrams==null?"نامشخص":`${formatNumber(row.deliveredColorGrams)} گرم`}</small>
+                    {row.deliveredColorItemId&&<small className="table-subline">{row.deliveredColorName} · Lot {row.deliveredColorLot||"—"}</small>}
                     <small className="table-subline">
                       {row.colorPercent ? `${row.colorPercent}%` : ""}
                     </small>
@@ -10481,7 +10498,28 @@ export function FormsView({
   );
 }
 
-function MaterialNeedsView({
+type MaterialNeedsSnapshot={plans:ProductionPlanRecord[];products:CatalogProduct[];revisions:BomRevision[];lines:BomLine[];items:InventoryItem[];catalogItems:InventoryCatalogItem[]};
+export function MaterialNeedsWorkspace({canCreatePurchase,onOpenPurchase}:{canCreatePurchase:boolean;onOpenPurchase:()=>void}){
+  const [snapshot,setSnapshot]=useState<MaterialNeedsSnapshot|null>(null);
+  const [loading,setLoading]=useState(true),[error,setError]=useState("");
+  const generation=useRef(0);
+  const refresh=useCallback(async(background=false)=>{
+    const token=++generation.current;if(!background)setLoading(true);setError("");
+    try{const response=await deadlineFetch(fetch,20000,"دریافت کسری مواد طول کشید؛ دوباره تلاش کنید.")("/api/material-needs",{cache:"no-store"});
+      const data=await response.json() as MaterialNeedsSnapshot&{error?:string};
+      if(!response.ok)throw Error(data.error||"دریافت کسری مواد انجام نشد.");
+      if(![data.plans,data.products,data.revisions,data.lines,data.items,data.catalogItems].every(Array.isArray))throw Error("اطلاعات کسری مواد کامل دریافت نشد؛ دوباره تلاش کنید.");
+      if(token===generation.current)setSnapshot(data);
+    }catch(e){if(token===generation.current)setError(e instanceof Error?e.message:"دریافت کسری مواد انجام نشد.");}
+    finally{if(token===generation.current)setLoading(false);}
+  },[]);
+  useEffect(()=>{void refresh();const release=installBackgroundRefresh({browser:window,document,refresh:()=>refresh(true)});return()=>{generation.current++;release();};},[refresh]);
+  return <><p className="context-strip">مبنای موجودی: موجودی انبارهای مجاز و فعال شما</p>
+    {error&&<button type="button" className="secondary" onClick={()=>void refresh()}>تلاش مجدد دریافت کسری مواد</button>}
+    <MaterialNeedsView plans={snapshot?.plans??[]} products={snapshot?.products??[]} revisions={snapshot?.revisions??[]} lines={snapshot?.lines??[]} items={snapshot?.items??[]} catalogItems={snapshot?.catalogItems??[]} loading={loading} loadError={error} canCreatePurchase={canCreatePurchase} onOpenPurchase={onOpenPurchase}/></>;
+}
+
+export function MaterialNeedsView({
   plans,
   loading = false,
   loadError = "",
@@ -10504,37 +10542,9 @@ function MaterialNeedsView({
   onOpenPurchase: () => void;
   canCreatePurchase: boolean;
 }) {
-  const [liveItems, setLiveItems] = useState<InventoryItem[] | null>(null);
-  const [liveCatalogItems, setLiveCatalogItems] = useState<
-    InventoryCatalogItem[] | null
-  >(null);
   const [selectedPlanId, setSelectedPlanId] = useState("all");
-  useEffect(() => {
-    let active = true;
-    void fetch("/api/warehouses", { cache: "no-store" })
-      .then(async (response) => ({
-        ok: response.ok,
-        data: (await response.json()) as {
-          items?: InventoryItem[];
-          catalogItems?: InventoryCatalogItem[];
-        },
-      }))
-      .then(({ ok, data }) => {
-        if (active && ok) {
-          if (Array.isArray(data.items)) setLiveItems(data.items);
-          if (Array.isArray(data.catalogItems))
-            setLiveCatalogItems(data.catalogItems);
-        }
-      })
-      .catch(() => {
-        /* The normal application inventory remains available as fallback. */
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-  const availableItems = liveItems ?? items;
-  const availableCatalogItems = liveCatalogItems ?? catalogItems;
+  const availableItems=items;
+  const availableCatalogItems=catalogItems;
   const activePlans = plans.filter((plan) => plan.status === "active");
   const filteredPlans =
     selectedPlanId === "all"
@@ -10621,7 +10631,7 @@ function MaterialNeedsView({
         <article className="panel">
           <span>وضعیت موجودی</span>
           <strong>{shortageCount ? "نیازمند اقدام" : "کافی"}</strong>
-          <small>موجودی همه انبارها تجمیع شده است</small>
+          <small>موجودی انبارهای مجاز تجمیع شده است</small>
         </article>
       </div>}
       <article className="panel table-panel">
@@ -11003,6 +11013,7 @@ export function WarehouseView({
   const movementFormRef=useRef<HTMLFormElement>(null);
   const movementBusy=useRef(false);
   const [movementItemId,setMovementItemId]=useState("");
+  const [outboundLot,setOutboundLot]=useState("");
   const [movementQuantity,setMovementQuantity]=useState("");
   const [selectedWarehouseId, setSelectedWarehouseId] = useState("");
   const [centralItemPickerOpen, setCentralItemPickerOpen] = useState(false);
@@ -11578,13 +11589,17 @@ export function WarehouseView({
     setMessage("حداقل موجودی و سفارش پیشنهادی ذخیره شد.");
   };
 
-  const selectedMovementItem=stockForMovement.find(item=>item.id===movementItemId);
-  const movementIssues=warehouseFormReview({warehouses:recordWarehouses,sourceId:selectedWarehouseId,items:movementType==="out"?stockForMovement:activeCentralItems,itemId:movementType==="out"?movementItemId:selectedCentralItemId,quantity:movementQuantity,stock:movementType==="out"});
-  const clearMovement=()=>{setMovementItemId("");setMovementQuantity("");setSelectedCentralItemId("");setCentralItemPickerOpen(false);setCentralItemPickerQuery("");};
+  const originalMovementItem=stockForMovement.find(item=>item.id===movementItemId);
+  let selectedMovementItem:InventoryItem|undefined=originalMovementItem;
+  let lotResolutionError="";
+  if(movementType==="out"&&originalMovementItem){try{selectedMovementItem=resolveOutboundLot(stockForMovement,originalMovementItem,outboundLot);}catch(e){selectedMovementItem=undefined;lotResolutionError=e instanceof Error?e.message:"Lot معتبر را انتخاب کنید.";}}
+  const movementIssues=warehouseFormReview({warehouses:recordWarehouses,sourceId:selectedWarehouseId,items:movementType==="out"?stockForMovement:activeCentralItems,itemId:movementType==="out"?selectedMovementItem?.id:selectedCentralItemId,quantity:movementQuantity,stock:movementType==="out"});
+  const clearMovement=()=>{setMovementItemId("");setOutboundLot("");setMovementQuantity("");setSelectedCentralItemId("");setCentralItemPickerOpen(false);setCentralItemPickerQuery("");};
   const changeMovementType=(value:"in"|"out"|"return")=>{if(value!==movementType)void requestFormContextChange(movementFormRef.current,()=>{clearMovement();setMovementType(value);});};
   const submitMovement = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if(movementBusy.current)return;
+    if(movementType==="out"&&lotResolutionError){setMovementError(lotResolutionError);movementFormRef.current?.querySelector<HTMLInputElement>('input[name="lotNumber"]')?.focus();return;}
     if(movementIssues.length){focusReviewTarget(movementFormRef.current,movementIssues[0].target);return;}
     movementBusy.current=true;
     const formElement = event.currentTarget;
@@ -11600,14 +11615,14 @@ export function WarehouseView({
           action: "record-movement",
           movementType,
           warehouseId: form.get("warehouseId"),
-          itemId: form.get("itemId"),
+          itemId: movementType==="out"?selectedMovementItem?.id:form.get("itemId"),
           catalogItemId: form.get("catalogItemId"),
           itemName: form.get("itemName"),
           itemCategory: form.get("itemCategory"),
           quantity: warehouseQuantity(movementQuantity),
           unit: form.get("unit"),
           supplier: movementType === "out" ? "" : form.get("supplier"),
-          lotNumber: form.get("lotNumber"),
+          lotNumber: movementType==="out"?selectedMovementItem?.lotNumber:form.get("lotNumber"),
           movementDate: form.get("movementDate"),
           requesterName: form.get("requesterName"),
           delivererName: form.get("delivererName"),
@@ -12764,7 +12779,7 @@ export function WarehouseView({
             <label>
               {movementType === "out" ? "کالا / Lot موجود" : "کالای مرکزی"}
               {movementType === "out" ? (
-                <select name="itemId" required data-review-target="item" data-form-context="true" data-searchable-select="true" value={movementItemId} onChange={event=>void changeFormSelect(event,movementItemId,value=>{setMovementItemId(value);setMovementQuantity("");})}>
+                <select name="itemId" required data-review-target="item" data-form-context="true" data-searchable-select="true" value={movementItemId} onChange={event=>void changeFormSelect(event,movementItemId,value=>{setMovementItemId(value);setOutboundLot(stockForMovement.find(i=>i.id===value)?.lotNumber||"");setMovementQuantity("");})}>
                   <option value="">انتخاب کالا</option>
                   {stockForMovement.map((item) => (
                     <option key={item.id} value={item.id}>
@@ -12856,16 +12871,17 @@ export function WarehouseView({
               Lot
               <input
                 name="lotNumber"
-                {...(movementType==="out" ? {value:selectedMovementItem?.lotNumber || "—"} : {})}
+                {...(movementType==="out" ? {value:outboundLot,onChange:(event:React.ChangeEvent<HTMLInputElement>)=>{setOutboundLot(event.target.value);setMovementError("");},onBlur:()=>{if(selectedMovementItem){setMovementItemId(selectedMovementItem.id);setOutboundLot(selectedMovementItem.lotNumber);}}} : {})}
                 key={movementType}
-                disabled={movementType === "out"}
+                list={movementType==="out"?"outbound-stock-lots":undefined}
                 placeholder={
                   movementType === "out"
-                    ? "از کالا خوانده می‌شود"
+                    ? "Lot موجود را تایپ کنید"
                     : "Lot (در صورت وجود)"
                 }
               />
             </label>
+            {movementType==="out"&&<datalist id="outbound-stock-lots">{stockForMovement.filter(i=>originalMovementItem?.catalogItemId?i.catalogItemId===originalMovementItem.catalogItemId:i.id===originalMovementItem?.id).map(i=><option key={i.id} value={i.lotNumber}>{i.currentQty} {i.unit}</option>)}</datalist>}
             {movementType !== "out" && (
               <label>
                 تأمین‌کننده
@@ -14113,7 +14129,7 @@ export function QcInspectionsView({
             <div className="fields three">
               <label>
                 بچ منتظر کنترل
-                <select
+                <select aria-label="بچ منتظر کنترل"
                   value={releaseId}
                   onChange={(event) => {
                     setReleaseId(event.target.value);
@@ -14134,8 +14150,8 @@ export function QcInspectionsView({
                 </select>
               </label>
               <label>
-                قالب متناسب
-                <select
+                چک‌لیست کنترل کیفیت
+                <select aria-label="چک‌لیست کنترل کیفیت" disabled={!selectedRelease || eligibleTemplates.length===0}
                   value={templateId}
                   onChange={(event) => {
                     setTemplateId(event.target.value);
@@ -14143,7 +14159,7 @@ export function QcInspectionsView({
                   }}
                   required
                 >
-                  <option value="">انتخاب قالب</option>
+                  <option value="">{!selectedRelease ? "ابتدا بچ را انتخاب کنید" : eligibleTemplates.length ? "انتخاب چک‌لیست تأییدشده" : "چک‌لیست تأییدشده متناسب موجود نیست"}</option>
                   {eligibleTemplates.map((template) => (
                     <option key={template.id} value={template.id}>
                       {template.name}
@@ -14542,8 +14558,8 @@ export function QcInspectionsView({
             </label>
           )}
           {!qcSelectionReady && !catalogLoading && !catalogError && <p className="form-hint" role="status">ابتدا {mode === "release" ? "بچ منتظر کنترل" : mode === "incoming" ? "قطعهٔ ورودی" : independentStage === "in_process" ? "محصول و ماژول" : "محصول"} را انتخاب کنید تا قالب و معیارهای مرتبط نمایش داده شوند.</p>}
-          {qcSelectionReady && eligibleTemplates.length === 0 && !catalogLoading && !catalogError && <p className="form-error" role="status">قالب کنترل تأییدشده برای این انتخاب در دسترس نیست. محصول و ماژول را بررسی کنید؛ مسئول QC باید قالب معتبر را تعریف یا فعال کند. ثبت تا آن زمان بسته است.</p>}
-          {qcSelectionReady && eligibleTemplates.length === 0 && !loading && !catalogLoading && <details className="qc-readiness"><summary>وضعیت تعریف و تأیید قالب‌ها</summary><p>قالب اولیه، غیرفعال یا فاقد نگاشت دقیق محصول و مرحله، برای ثبت عملیاتی قابل استفاده نیست.</p>{templates.filter(row => row.stage === (mode === "incoming" ? "incoming" : mode === "release" ? releaseStage : independentStage)).map(row => <p key={row.id}><b>{row.name}</b> — {!row.isActive ? "غیرفعال" : !isOperationalQcTemplate(row) ? "نیازمند تأیید رسمی و آمادگی ERP" : !eligibleTemplates.some(item => item.id === row.id) ? "نگاشت محصول یا مرحله تطابق ندارد" : "آماده"}</p>)}</details>}
+          {qcSelectionReady && eligibleTemplates.length === 0 && !catalogLoading && !catalogError && <p className="form-error" role="status">چک‌لیست تأییدشدهٔ متناسب با محصول و مرحلهٔ این ثبت موجود نیست؛ این گزینه «قالب تزریق» نیست. مسئول QC باید چک‌لیست همان محصول و مرحله را بررسی و تأیید کند. چک‌لیست نهاییِ بسته‌بندی جایگزین کنترل مونتاژ نمی‌شود؛ ثبت QC تا آماده‌شدن چک‌لیست معتبر بسته است.</p>}
+          {qcSelectionReady && eligibleTemplates.length === 0 && !loading && !catalogLoading && <details className="qc-readiness"><summary>وضعیت تعریف و تأیید قالب‌ها</summary><p>قالب اولیه، غیرفعال یا فاقد نگاشت دقیق محصول و مرحله، برای ثبت عملیاتی قابل استفاده نیست.</p>{templates.filter(row => row.stage === (mode === "incoming" ? "incoming" : mode === "release" ? releaseStage : independentStage) && (mode!=="release" || !selectedRelease || row.productPattern==="*" || selectedRelease.itemName.includes(row.productPattern))).map(row => <p key={row.id}><b>{row.name}</b> — {!row.isActive ? "غیرفعال" : !isOperationalQcTemplate(row) ? "نیازمند تأیید رسمی و آمادگی ERP" : !eligibleTemplates.some(item => item.id === row.id) ? "نگاشت محصول یا مرحله تطابق ندارد" : "آماده"}</p>)}</details>}
           {selectedTemplate && (
             <div className="responsive-table qc-checklist">
               <SortableTable>
@@ -15555,6 +15571,7 @@ export function TransfersView({
   focusReleaseId?: string;
   releaseFocusToken?: number;
 }) {
+  const displayedGrace=releases.find(row=>row.qcGracePolicy)?.qcGracePolicy;
   const formRef=useRef<HTMLFormElement>(null);
   const [receiptDates,setReceiptDates]=useState<Record<string,string>>({});
   const operationBusy=useRef(false);
@@ -15703,15 +15720,15 @@ export function TransfersView({
         action: "receive",
         receiptDate:receiptDates[release.id]||toJalaliString(new Date()),
         id: release.id,
-        comment: "دریافت پس از بازرسی تخصصی QC",
+        comment: release.status === "pending_qc" ? "دریافت در مهلت موقت؛ تأیید QC همچنان الزامی است" : "دریافت پس از بازرسی تخصصی QC",
       }),
     });
-    const data = (await response.json()) as { error?: string };
+    const data = (await response.json()) as { error?: string; reinspectionOnly?: boolean };
     if (!response.ok) {
       setError(data.error || "ثبت ورود بچ انجام نشد.");
       return;
     }
-    setMessage("دریافت بچ و ورود به انبار ثبت شد.");
+    setMessage(data.reinspectionOnly ? "نتیجهٔ بازرسی مجدد ثبت شد؛ موجودی دوباره افزایش نیافت. تعیین تکلیف Lot مردود همچنان لازم است." : "دریافت بچ و ورود به انبار ثبت شد.");
     const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
     }catch(error){setError(error instanceof Error?error.message:"ثبت ورود بچ انجام نشد.");}
     finally{operationBusy.current=false;setSaving(false);}
@@ -15735,8 +15752,7 @@ export function TransfersView({
           <p className="eyebrow">حواله، QC و تأیید دریافت مقصد</p>
           <h1>انتقال بین انبارها</h1>
           <p className="muted">
-            در مسیرهای کلین‌روم، بسته‌بندی و محصول نهایی، ورود مقصد فقط پس از
-            تأیید QC فعال می‌شود و Lot در تمام مسیر حفظ می‌گردد.
+            ورود مقصد با تأیید QC انجام می‌شود. فقط در مهلت موقت اعلام‌شده، بچ منتظر تأیید قابل دریافت است؛ بچ مردود یا قرنطینه مسدود می‌ماند و Lot حفظ می‌شود.
           </p>
         </div>
         <span className="revision-chip">چرخه کنترل‌شده</span>
@@ -15868,6 +15884,7 @@ export function TransfersView({
         </fieldset>
       </form>}
       <article className="panel table-panel quality-release-table">
+        {displayedGrace?.active && displayedGrace.expiresAt && <p className="notice" role="status">مهلت موقت دریافتِ بچ منتظر QC تا {new Date(displayedGrace.expiresAt).toLocaleString('fa-IR',{timeZone:'Asia/Tehran'})} فعال است. بچ مردود یا قرنطینه همچنان مسدود است؛ پس از این زمان، کنترل انتظار QC خودکار بازمی‌گردد.</p>}
         {releaseLoadError && <div className="form-error" role="alert">{readableError(releaseLoadError)}{onRetryReleases&&<button type="button" onClick={()=>void onRetryReleases()}>تلاش دوباره</button>}</div>}
         {releaseLoading && <p role="status">در حال دریافت بچ‌های مجاز…</p>}
         {focusReleaseId && !releaseLoading && !releaseLoadError && !releases.some(row=>row.id===focusReleaseId) && <p className="notice" role="status">بچ مرتبط با اعلان در فهرست مجاز پیدا نشد؛ ممکن است وضعیت یا دسترسی آن تغییر کرده باشد.</p>}
@@ -15880,7 +15897,7 @@ export function TransfersView({
             <h3>بچ‌های خروجی تولید و QC</h3>
             <p>
               تعیین نتیجه فقط در منوی «کنترل کیفیت تخصصی» انجام می‌شود؛ اینجا
-              انبار مقصد فقط بچ تأییدشده را دریافت می‌کند.
+              انبار مقصد با تأیید کیفیت یا در مهلت موقتِ اعلام‌شده دریافت می‌کند؛ دریافت به معنی تأیید QC نیست.
             </p>
           </div>
           <span className="badge amber">
@@ -15907,6 +15924,8 @@ export function TransfersView({
             <tbody>
               {filteredReleases.length ? (
                 filteredReleases.slice(0,releaseVisibleCount).map((release) => {
+                  const grace=release.qcGracePolicy;
+                  const pendingGrace=release.status==="pending_qc" && (!release.qcStatus || release.qcStatus==="pending_qc") && ["production","packaging","packaging_stapler","module_stapler_packaging"].includes(release.sourceType) && grace?.active && Boolean(grace.expiresAt && Date.parse(grace.expiresAt)>Date.now());
                   const canReceiveRelease =
                     permissions.approveWarehouseIds.includes(release.targetWarehouseId);
                   return (
@@ -15944,7 +15963,7 @@ export function TransfersView({
                               ? "تأیید QC؛ آماده دریافت"
                               : release.status === "qc_rejected"
                                 ? "رد QC"
-                                : release.status === "voided" ? "باطل‌شده پس از اصلاح آمار" : "وارد انبار شد"}
+                                : release.status === "voided" ? "باطل‌شده پس از اصلاح آمار" : release.qcStatus === "pending_qc" ? "وارد انبار؛ تأیید QC باقی است" : release.qcStatus === "qc_rejected" ? "وارد انبار؛ رد QC و توقف گردش" : "وارد انبار شد"}
                         </span>
                       </td>
                       <td>
@@ -15958,15 +15977,15 @@ export function TransfersView({
                           {release.status === "pending_qc" && (
                             <span className="muted">منتظر چک‌لیست QC</span>
                           )}
-                          {release.status === "qc_approved" &&
+                          {(release.status === "qc_approved" || pendingGrace) &&
                             canReceiveRelease && (
                               <><JalaliDatePicker label="تاریخ خروج / ورود انبار" value={receiptDates[release.id]||toJalaliString(new Date())} onChange={date=>setReceiptDates(all=>({...all,[release.id]:date}))}/><button
                                 type="button"
                                 className="row-edit"
                                 disabled={saving} onClick={() => void receiveRelease(release)}
                               >
-                                ثبت ورود انبار
-                              </button></>
+                                {pendingGrace ? "دریافت با مهلت موقت QC" : "ثبت ورود انبار"}
+                              </button>{pendingGrace && <small role="status">این دریافت تأیید QC نیست. مهلت تا {new Date(grace!.expiresAt!).toLocaleString("fa-IR",{timeZone:"Asia/Tehran"})}؛ پس از آن گردش موجودی تأییدنشده متوقف می‌شود.</small>}</>
                             )}
                         </div>
                       </td>
@@ -24327,6 +24346,7 @@ export function PayrollView({
   const [tab, setTab] = useState<PayrollTab|"shifts"|"work">(leaveOnly?"leaves":initialTab);
   useEffect(() => { setTab(leaveOnly?"leaves":initialTab); }, [initialTab,leaveOnly]);
   const [personnel, setPersonnel] = useState<PersonnelRecord[]>([]);
+  const [leavePersonnel,setLeavePersonnel]=useState<PersonnelRecord[]>([]);
   const [shifts, setShifts] = useState<WorkShift[]>([]);
   const [entries, setEntries] = useState<PayrollEntry[]>([]);
   const [dailyReportPenalties,setDailyReportPenalties]=useState<any[]>([]);
@@ -24380,6 +24400,7 @@ export function PayrollView({
   const openPersonnelEditor=(person:PersonnelRecord|null)=>void requestFormContextChange(personnelForm.current,()=>{setSelectedPerson(person);if(personnelEditor.current)personnelEditor.current.open=true;requestAnimationFrame(()=>{personnelEditor.current?.scrollIntoView({block:"start",behavior:"smooth"});personnelForm.current?.querySelector<HTMLInputElement>("input")?.focus({preventScroll:true});});});
   const [selectedShift, setSelectedShift] = useState<WorkShift | null>(null);
   const [selectedEntry, setSelectedEntry] = useState<PayrollEntry | null>(null);
+  const canViewPayrollLeave=leavePersonnel.some(person=>person.id===payrollPersonId);
   useEffect(()=>setPayrollPersonId(selectedEntry?.personnelId||""),[selectedEntry]);
   const [periodLabel, setPeriodLabel] = useState(
     toJalaliString(new Date()).slice(0, 7),
@@ -24436,6 +24457,7 @@ export function PayrollView({
       const data = (await response.json()) as {
         canRecordWork?:boolean;
         personnel?: PersonnelRecord[];
+        leavePersonnel?: PersonnelRecord[];
         shifts?: WorkShift[];
         payrollEntries?: PayrollEntry[];
         dailyReportPenalties?:any[];
@@ -24450,6 +24472,7 @@ export function PayrollView({
         throw new Error(data.error || "دریافت اطلاعات حقوق انجام نشد.");
       setCanRecordWork(Boolean(data.canRecordWork));
       setPersonnel(sortPersonnel(data.personnel || []));
+      setLeavePersonnel(sortPersonnel(data.leavePersonnel || []));
       setShifts(data.shifts || []);
       setEntries(data.payrollEntries || []);
       setDailyReportPenalties(data.dailyReportPenalties||[]);
@@ -24483,6 +24506,7 @@ export function PayrollView({
       });
       const data = (await response.json()) as {
         personnel?: PersonnelRecord[];
+        leavePersonnel?: PersonnelRecord[];
         shifts?: WorkShift[];
         payrollEntries?: PayrollEntry[];
         dailyReportPenalties?:any[];
@@ -24490,6 +24514,7 @@ export function PayrollView({
         leaves?: PersonnelLeave[];
         advances?: PayrollAdvance[];
         importBatches?: PayrollImportBatch[];
+        permissions?: { canManage:boolean; canRecord:boolean; canEditPersonnel:boolean; canEditLeaves:boolean };
         operationSummary?: {
           type?: string;
           totalRows?: number;
@@ -24504,6 +24529,7 @@ export function PayrollView({
       };
       if (!response.ok) throw new Error(data.error || "ذخیره انجام نشد.");
       setPersonnel(sortPersonnel(data.personnel || []));
+      setLeavePersonnel(sortPersonnel(data.leavePersonnel || []));
       setShifts(data.shifts || []);
       setEntries(data.payrollEntries || []);
       setDailyReportPenalties(data.dailyReportPenalties||[]);
@@ -24511,6 +24537,7 @@ export function PayrollView({
       setLeaves(data.leaves || []);
       setAdvances(data.advances || []);
       setImportBatches(data.importBatches || []);
+      if(data.permissions)setPermissions(data.permissions);
       setMessage("اطلاعات با سابقه ممیزی ذخیره شد.");
       return data.operationSummary;
     } finally {
@@ -24662,9 +24689,7 @@ export function PayrollView({
         periodLabel: form.get("periodLabel"),
         personnelId: form.get("personnelId"),
         workDays: form.get("workDays"),
-        reportedLeaveDays: form.get("reportedLeaveDays"),
-        reportedLeaveMinutes: form.get("reportedLeaveMinutes"),
-        totalLeaveUsedText: form.get("totalLeaveUsedText"),
+        ...(canViewPayrollLeave?{reportedLeaveDays:form.get("reportedLeaveDays"),reportedLeaveMinutes:form.get("reportedLeaveMinutes"),totalLeaveUsedText:form.get("totalLeaveUsedText")}:{}),
         baseSalary: form.get("baseSalary"),
         overtimeMinutes: form.get("overtimeMinutes"),
         overtimeAmount: form.get("overtimeAmount"),
@@ -24760,11 +24785,11 @@ export function PayrollView({
         شماره_شبا: person?.iban || "",
         نام_صاحب_حساب: person?.accountHolderName || "",
         روز_کارکرد_ثبت_شده: entry.workDays,
-        استحقاقی_روزانه: entry.leaveDays || 0,
-        استحقاقی_ساعتی_دقیقه: entry.leaveMinutes || 0,
-        مرخصی_گزارش_فایل_روز: entry.reportedLeaveDays || 0,
-        مرخصی_گزارش_فایل_دقیقه: entry.reportedLeaveMinutes || 0,
-        کل_مرخصی_استفاده_شده: entry.totalLeaveUsedText || "",
+        استحقاقی_روزانه: typeof entry.leaveDays!=="undefined"?entry.leaveDays:"دسترسی ندارید",
+        استحقاقی_ساعتی_دقیقه: typeof entry.leaveMinutes!=="undefined"?entry.leaveMinutes:"دسترسی ندارید",
+        مرخصی_گزارش_فایل_روز: typeof entry.reportedLeaveDays!=="undefined"?entry.reportedLeaveDays:"دسترسی ندارید",
+        مرخصی_گزارش_فایل_دقیقه: typeof entry.reportedLeaveMinutes!=="undefined"?entry.reportedLeaveMinutes:"دسترسی ندارید",
+        کل_مرخصی_استفاده_شده: typeof entry.totalLeaveUsedText!=="undefined"?entry.totalLeaveUsedText:"دسترسی ندارید",
         کارکرد_ثبت_شده: Number(recordedWorkDays(entry).toFixed(3)),
         اضافه_کار_دقیقه: entry.overtimeMinutes,
         کسر_کار_دقیقه: entry.undertimeMinutes,
@@ -24798,9 +24823,9 @@ export function PayrollView({
       اضافه_کار_دستگاه_دقیقه: row.attendanceOvertime,
       کسرکار_حقوق_دقیقه: row.payrollUndertime,
       کسرکار_دستگاه_دقیقه: row.attendanceUndertime,
-      مرخصی_حقوق_دقیقه: row.reportedLeaveMinutes,
-      مرخصی_دستگاه_دقیقه: row.attendanceLeaveMinutes,
-      مرخصی_ثبت_سامانه_دقیقه: row.registeredLeaveMinutes,
+      مرخصی_حقوق_دقیقه: row.canViewLeave?row.reportedLeaveMinutes:"دسترسی ندارید",
+      مرخصی_دستگاه_دقیقه: row.canViewLeave?row.attendanceLeaveMinutes:"دسترسی ندارید",
+      مرخصی_ثبت_سامانه_دقیقه: row.canViewLeave?row.registeredLeaveMinutes:"دسترسی ندارید",
       نتیجه: row.status === "matched" ? "تطبیق" : row.status === "attendance-only" ? "فقط در فایل دستگاه" : row.status === "attendance-missing" ? "فایل دستگاه وارد نشده" : `مغایرت: ${row.differences.join("، ")}`,
     }));
     XLSX.utils.book_append_sheet(
@@ -25129,6 +25154,7 @@ export function PayrollView({
     );
     const keys = new Set([...payrollByPerson.keys(), ...attendanceByPerson.keys()]);
     return [...keys].map((key) => {
+      const canViewLeave=leavePersonnel.some(person=>person.id===key);
       const payroll = payrollByPerson.get(key);
       const device = attendanceByPerson.get(key);
       const reportedLeaveMinutes = Number(payroll?.reportedLeaveDays || 0) * LEAVE_DAY_MINUTES + Number(payroll?.reportedLeaveMinutes || 0);
@@ -25137,7 +25163,7 @@ export function PayrollView({
       if (payroll && device) {
         if (Math.abs(Number(payroll.overtimeMinutes || 0) - device.overtimeMinutes) > 1) differences.push("اضافه‌کار");
         if (Math.abs(Number(payroll.undertimeMinutes || 0) - device.undertimeMinutes) > 1) differences.push("کسرکار");
-        if (Math.abs(reportedLeaveMinutes - device.attendanceLeaveMinutes) > 1) differences.push("مرخصی");
+        if (canViewLeave && Math.abs(reportedLeaveMinutes - device.attendanceLeaveMinutes) > 1) differences.push("مرخصی");
       }
       const status = !payroll
         ? "attendance-only"
@@ -25156,6 +25182,7 @@ export function PayrollView({
         attendanceOvertime: device?.overtimeMinutes || 0,
         payrollUndertime: Number(payroll?.undertimeMinutes || 0),
         attendanceUndertime: device?.undertimeMinutes || 0,
+        canViewLeave,
         reportedLeaveMinutes,
         registeredLeaveMinutes: registeredMinutes,
         attendanceLeaveMinutes: device?.attendanceLeaveMinutes || 0,
@@ -25166,7 +25193,7 @@ export function PayrollView({
       const weight = (status: string) => status === "mismatch" ? 0 : status.includes("missing") ? 1 : 2;
       return weight(left.status) - weight(right.status) || left.personnelName.localeCompare(right.personnelName, "fa");
     });
-  }, [attendance, entries, leaves, periodLabel]);
+  }, [attendance, entries, leaves, leavePersonnel, periodLabel]);
   const reconciliationMismatchCount = reconciliationRows.filter((row) =>
     row.status === "mismatch" || row.status === "attendance-missing",
   ).length;
@@ -25318,8 +25345,8 @@ export function PayrollView({
                       <td>{formatNumber(row.payrollOvertime)} / {formatNumber(row.attendanceOvertime)} دقیقه</td>
                       <td>{formatNumber(row.payrollUndertime)} / {formatNumber(row.attendanceUndertime)} دقیقه</td>
                       <td>
-                        {formatNumber(row.reportedLeaveMinutes)} / {formatNumber(row.attendanceLeaveMinutes)} دقیقه
-                        {row.registeredLeaveMinutes > 0 && <small className="table-subline">ثبت سامانه: {formatNumber(row.registeredLeaveMinutes)} دقیقه</small>}
+                        {row.canViewLeave?<>{formatNumber(row.reportedLeaveMinutes)} / {formatNumber(row.attendanceLeaveMinutes)} دقیقه
+                        {row.registeredLeaveMinutes > 0 && <small className="table-subline">ثبت سامانه: {formatNumber(row.registeredLeaveMinutes)} دقیقه</small>}</>:"دسترسی ندارید"}
                       </td>
                       <td>
                         <span className={`reconciliation-status ${row.status}`}>
@@ -25365,10 +25392,10 @@ export function PayrollView({
       {(tab === "leaves" || tab === "absences") && (
         <div className="personnel-workspace">
           <form id="payroll-leave-form" key={`${tab}-${selectedLeave?.id||"new"}`} className="panel warehouse-form" onSubmit={saveLeave}>
-            <fieldset disabled={saving || (selectedLeave?!permissions.canEditLeaves:!permissions.canRecord)}><legend>{selectedLeave?"ویرایش سابقه":tab==="absences"?"غیبت":"مرخصی"}</legend>
+            <fieldset disabled={saving || !permissions.canEditLeaves}><legend>{selectedLeave?"ویرایش سابقه":tab==="absences"?"غیبت":"مرخصی"}</legend>
             <div className="panel-head"><div><h3>{selectedLeave?"ویرایش مرخصی / غیبت":tab==="absences"?"ثبت غیبت پرسنل":"ثبت مرخصی پرسنل"}</h3><p>{tab === "absences" ? "غیبت روزانه یا ساعتی در کارکرد ثبت می‌شود؛ از سهمیهٔ مرخصی استحقاقی کم نمی‌شود. مبلغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شود." : "مرخصی روزانه یک روز یا یک بازه است؛ مرخصی ساعتی با شروع و پایان ثبت می‌شود. هر ۹ ساعت، یک روز مصرف استحقاقی محسوب می‌شود."}</p></div></div>
             <div className="fields four">
-              <label>پرسنل<select name="personnelId" data-searchable-select="true" required defaultValue={selectedLeave?.personnelId||""}><option value="">انتخاب پرسنل</option>{personnel.filter(person=>Boolean(person.isActive)||person.id===selectedLeave?.personnelId).map(person=><option key={person.id} value={person.id}>{person.personnelNo} · {person.fullName}</option>)}</select></label>
+              <label>پرسنل<select name="personnelId" data-searchable-select="true" required defaultValue={selectedLeave?.personnelId||""}><option value="">انتخاب پرسنل</option>{leavePersonnel.filter(person=>Boolean(person.isActive)||person.id===selectedLeave?.personnelId).map(person=><option key={person.id} value={person.id}>{person.personnelNo} · {person.fullName}</option>)}</select></label>
               <label>واحد ثبت مرخصی / غیبت<select name="leaveType" value={leaveType} onChange={event=>setLeaveType(event.target.value as "daily"|"hourly")}><option value="daily">روزانه</option><option value="hourly">ساعتی</option></select></label>
               {tab!=="absences"&&<label>نوع مرخصی<select name="leaveCategory" defaultValue={selectedLeave?.leaveCategory||"annual"}><option value="annual">استحقاقی — کسر از سهمیه</option><option value="sick">استعلاجی — بدون کسر</option><option value="incentive">تشویقی — بدون کسر</option></select></label>}
               <JalaliDatePicker label={leaveType==="daily"?"از تاریخ":"تاریخ مرخصی"} name="leaveDate" value={leaveStartDate} onChange={value=>{setLeaveStartDate(value);if(leaveType==="hourly"||leaveEndDate<value)setLeaveEndDate(value);}}/>
@@ -25379,7 +25406,7 @@ export function PayrollView({
             <div className="form-actions"><button className="primary" disabled={saving}>{selectedLeave?"ذخیره ویرایش":tab==="absences"?"ثبت غیبت":"ثبت مرخصی"}</button>{selectedLeave&&<button type="button" className="secondary" onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>{setSelectedLeave(null);setLeaveType("daily");setLeaveStartDate(todayJalali);setLeaveEndDate(todayJalali);})}>انصراف از ویرایش</button>}</div>
           </fieldset></form>
           <article className="panel table-panel payroll-leave-history">
-            <div className="panel-head"><div><h3>{tab==="absences"?"سوابق غیبت":"مرخصی‌های ثبت‌شده"}</h3><p>{leaveOnly?"سوابق همهٔ پرسنل، با نام ثبت‌کننده، مشترک نمایش داده می‌شوند و قابل ویرایش یا حذف با ثبت علت هستند.":"ویرایش و حذف، گزارش مصرف را به‌روز می‌کنند؛ مبالغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شوند."}</p></div><span className="badge blue">{formatNumber(filteredLeaves.length)} سابقه</span></div>
+            <div className="panel-head"><div><h3>{tab==="absences"?"سوابق غیبت":"مرخصی‌های ثبت‌شده"}</h3><p>{leaveOnly?"فقط سوابق مجاز این حساب نمایش داده می‌شوند؛ ویرایش و حذف با حفظ سابقه و ثبت علت انجام می‌شود.":"ویرایش و حذف، گزارش مصرف را به‌روز می‌کنند؛ مبالغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شوند."}</p></div><span className="badge blue">{formatNumber(filteredLeaves.length)} سابقه</span></div>
             <div className="fields"><label>{tab==='absences'?'جست‌وجوی سوابق غیبت':'جست‌وجوی سوابق مرخصی'}<input type="search" value={leaveQuery} onChange={e=>setLeaveQuery(e.target.value)} placeholder={tab==='absences'?'نام، شماره پرسنلی، تاریخ یا نوع غیبت':'نام، شماره پرسنلی، تاریخ یا نوع مرخصی'}/></label><label><input type="checkbox" checked={showCancelledLeaves} onChange={e=>setShowCancelledLeaves(e.target.checked)}/>نمایش سوابق حذف‌شده</label></div>
             <CollectionFilterStatus resultCount={filteredLeaves.length} loadedCount={leaves.filter(leave=>tab==='absences'?leave.leaveCategory==='absence':leave.leaveCategory!=='absence').length} recordLabel={tab==='absences'?'سابقهٔ غیبت':'سابقهٔ مرخصی'} active={!!leaveQuery.trim()||showCancelledLeaves} onClear={()=>{setLeaveQuery('');setShowCancelledLeaves(false);}}/>
             <div className="responsive-table"><CollectionTable label={tab==="absences"?"سوابق غیبت":"سوابق مرخصی"} pageSize={20} compactMobile searchable={false}><thead><tr><th>ردیف</th><th>بازه</th><th>پرسنل</th><th>نوع</th><th>ساعت</th><th>مدت</th><th>توضیحات</th><th>ثبت‌کننده / وضعیت</th><th>عملیات</th></tr></thead><tbody>
@@ -25520,7 +25547,7 @@ export function PayrollView({
                             {row.deviceCode}
                           </small>
                         </td>
-                        <td>{row.status}</td>
+                        <td>{typeof row.status==="undefined"?"دسترسی ندارید":row.status}</td>
                         <td>
                           {row.firstIn || "—"} / {row.lastOut || "—"}
                         </td>
@@ -25790,7 +25817,7 @@ export function PayrollView({
                         </small>
                       </td>
                       <td>
-                        {leaveBalanceLabel(person.leaveUsedDaysTo14050601,person.leaveUsedMinutesTo14050601)}
+                        {typeof person.leaveUsedDaysTo14050601==="number"?leaveBalanceLabel(person.leaveUsedDaysTo14050601,person.leaveUsedMinutesTo14050601):"دسترسی ندارید"}
                       </td>
                       <td>
                         {person.bankName || "—"}
@@ -26007,7 +26034,7 @@ export function PayrollView({
                   defaultValue={selectedEntry?.workDays || 0}
                 />
               </label>
-              <label>
+              {canViewPayrollLeave?<><label>
                 مرخصی فایل (روز)
                 <input
                   name="reportedLeaveDays"
@@ -26033,7 +26060,7 @@ export function PayrollView({
                   defaultValue={selectedEntry?.totalLeaveUsedText || ""}
                   placeholder="مثلاً ۱۴ روز + ۳ ساعت"
                 />
-              </label>
+              </label></>:<p className="muted">به اطلاعات مرخصی این پرسنل دسترسی ندارید.</p>}
               <label>
                 حقوق پایه
                 <input
@@ -26240,10 +26267,10 @@ export function PayrollView({
                           </small>
                         </td>
                         <td>
-                          {formatNumber(entry.leaveDays || 0)} روز
+                          {typeof entry.leaveDays==="number"?<>{formatNumber(entry.leaveDays)} روز
                           <small className="table-subline">
                             {leaveBalanceLabel(0,entry.leaveMinutes)}
-                          </small>
+                          </small></>:"دسترسی ندارید"}
                         </td>
                         <td>{formatNumber(entry.overtimeMinutes)} دقیقه</td>
                         <td>{formatNumber(entry.undertimeMinutes)} دقیقه</td>
@@ -27544,9 +27571,9 @@ export default function Home() {
         const params = new URLSearchParams({pageSize:"100"});
         if (cursor) params.set("cursor",cursor);
         const response = await deadlineFetch(fetch,20000,"دریافت اطلاعات بیش از حد طول کشید؛ اطلاعات قبلی حفظ شد. دوباره تلاش کنید.")(`/api/quality-releases?${params}`, {cache:"no-store"});
-        const data = await response.json() as {releases?:QualityRelease[];nextCursor?:string|null;error?:string};
+        const data = await response.json() as {releases?:QualityRelease[];nextCursor?:string|null;qcGracePolicy?:QualityRelease["qcGracePolicy"];error?:string};
         if (!response.ok) throw new Error(data.error || "دریافت بچ‌های خروجی انجام نشد.");
-        all.push(...(data.releases || []));cursor=data.nextCursor || null;
+        all.push(...(data.releases || []).map(row=>({...row,qcGracePolicy:data.qcGracePolicy})));cursor=data.nextCursor || null;
         if (cursor && seen.has(cursor)) throw new Error("بارگیری بچ‌ها کامل نشد؛ دوباره تلاش کنید.");
         if (cursor) seen.add(cursor);
       } while (cursor);
@@ -27645,9 +27672,10 @@ export default function Home() {
   const retryPlanning = () => {void refreshPlans();void refreshWarehouses();void refreshCatalog();void refreshProductionOrders();void refreshWorkflowRecords();void refreshInjectionWeeklyPlans();};
   const retryAlerts = () => {void refreshWarehouses();void refreshCatalog();void refreshProductionOrders();void refreshPurchaseRequests();void refreshQualityReleases();};
   const isReportView=view==='reports';
+  const isMaterialNeedsView=view==='material-needs';
   useEffect(() => {
     if (loggedIn && currentUser && !currentUser.mustChangePin) {
-      if(isReportView){void refreshNotifications();return;}
+      if(isReportView||isMaterialNeedsView){void refreshNotifications();return;}
       // ورود فقط داده‌های لازم برای نمای کلی را می‌گیرد؛ داده‌های عملیاتی سنگین هنگام بازشدن همان بخش دریافت می‌شوند.
       void Promise.all([
         refreshPlans(),
@@ -27662,17 +27690,18 @@ export default function Home() {
     refreshPlans,
     refreshWarehouses,
     isReportView,
+    isMaterialNeedsView,
   ]);
 
   useEffect(() => {
     if (!loggedIn || !currentUser || currentUser.mustChangePin) return;
     const deferred = window.setTimeout(() => {
+      if (view === "material-needs") return; // The scoped workspace owns all MRP inputs.
       if (view === "qc-inspections") void refreshCatalog();
       if (["module", "performance"].includes(view) && userVisibleViews(currentUser).has("module")) void refreshRecords();
       if (
         [
           "ppc",
-          "material-needs",
           "plan",
           "work-orders",
           "production-dossier",
@@ -27742,7 +27771,7 @@ export default function Home() {
   useEffect(() => {
     if (
       loggedIn &&
-      (view === "ppc" || view === "material-needs" || view === "bom")
+      (view === "ppc" || view === "bom")
     )
       void refreshWarehouses();
   }, [loggedIn, refreshWarehouses, view]);
@@ -27751,10 +27780,10 @@ export default function Home() {
     if (!loggedIn || !currentUser || currentUser.mustChangePin) return;
     const refreshVisibleData = async () => {
       if (document.visibilityState !== "visible") return;
+      if (view === "material-needs") return; // Scoped MRP refresh runs inside its workspace.
       if (
         [
           "ppc",
-          "material-needs",
           "plan",
           "work-orders",
           "production-dossier",
@@ -28337,20 +28366,7 @@ export default function Home() {
     ),
     "master-definitions": <MasterDefinitionsView currentUser={currentUser} />,
     "material-needs": (
-      <MaterialNeedsView
-        loading={plansLoading || catalogLoading || warehouseLoading}
-        loadError={plansLoadError || catalogLoadError || warehouseLoadError}
-        plans={plans}
-        products={catalogProducts}
-        revisions={bomRevisions}
-        lines={bomLines}
-        items={inventoryItems}
-        catalogItems={inventoryCatalogItems}
-          canCreatePurchase={
-            userCan(currentUser, "purchase", "record")
-          }
-          onOpenPurchase={() => void openPurchaseRequest()}
-      />
+      <MaterialNeedsWorkspace canCreatePurchase={userCan(currentUser,"purchase","record")} onOpenPurchase={()=>void openPurchaseRequest()}/>
     ),
     warehouse: (
       <div className={`warehouse-workspace warehouse-mode-${warehouseSection}`}>

@@ -28,7 +28,7 @@ test('compact leave history retains edit, cancellation reason and absence regist
   await page.waitForFunction(()=>JSON.parse(document.querySelector('#last-payload').textContent).action==='update-leave');
   await history.getByRole('button',{name:/حذف مرخصی/}).click();await page.getByRole('textbox',{name:'دلیل حذف'}).fill('ثبت تکراری در آزمون');await page.getByRole('button',{name:'حذف از محاسبات',exact:true}).click();
   await page.waitForFunction(()=>JSON.parse(document.querySelector('#last-payload').textContent).action==='cancel-leave');
-  await page.getByRole('tab',{name:'ثبت غیبت',exact:true}).click();await page.locator('#payroll-leave-form select[name=personnelId]').selectOption('P2');await page.getByRole('button',{name:'ثبت غیبت',exact:true}).click();
+  await page.getByRole('tab',{name:'ثبت غیبت',exact:true}).click();await page.locator('#payroll-leave-form select[name=personnelId]').selectOption('P1');await page.getByRole('button',{name:'ثبت غیبت',exact:true}).click();
   await page.waitForFunction(()=>{const p=JSON.parse(document.querySelector('#last-payload').textContent);return p.action==='save-leave'&&p.leaveCategory==='absence';});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);assert.deepEqual(errors,[]);await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:`output/uiux-p1-preview/task5-leave-${width}.png`,fullPage:true});await page.close();
  }}finally{await browser.close();}

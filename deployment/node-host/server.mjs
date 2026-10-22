@@ -86,6 +86,22 @@ COMMIT;`);
 DB.database.transaction(()=>{
  if(!DB.database.prepare('PRAGMA table_info(injection_material_requests)').all().some(c=>c.name==='drying_duration_minutes'))
   DB.database.exec('ALTER TABLE injection_material_requests ADD COLUMN drying_duration_minutes INTEGER NOT NULL DEFAULT 0 CHECK(drying_duration_minutes>=0)');
+ const injectionColumns=new Set(DB.database.prepare('PRAGMA table_info(injection_material_requests)').all().map(c=>c.name));
+ for(const [name,definition] of Object.entries({
+  delivered_color_grams:'REAL CHECK(delivered_color_grams>=0)',
+  delivered_color_item_id:"TEXT NOT NULL DEFAULT ''",delivered_color_name:"TEXT NOT NULL DEFAULT ''",delivered_color_lot:"TEXT NOT NULL DEFAULT ''",
+  delivery_request_key:"TEXT NOT NULL DEFAULT ''",delivery_user_id:"TEXT NOT NULL DEFAULT ''",delivery_original_kg:'REAL',
+ }))if(!injectionColumns.has(name))DB.database.exec(`ALTER TABLE injection_material_requests ADD COLUMN ${name} ${definition}`);
+}).immediate();
+// Additive factory changes; no historical production or warehouse rows are rewritten.
+DB.database.transaction(()=>{
+ const add=(table,name,definition)=>{if(!DB.database.prepare(`PRAGMA table_info(${table})`).all().some(c=>c.name===name))DB.database.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`);};
+ add('packaging_batches','returned_to_assembly_qty','INTEGER NOT NULL DEFAULT 0');
+ add('quality_releases','qc_status',"TEXT NOT NULL DEFAULT ''");
+ DB.database.exec("CREATE TABLE IF NOT EXISTS qc_receipt_policies(id TEXT PRIMARY KEY NOT NULL,starts_at TEXT NOT NULL,expires_at TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
+ // One-time owner-authorized activation, only on the enabled production host.
+ // INSERT OR IGNORE means restarts and future releases cannot renew the window.
+ if(activated)DB.database.prepare("INSERT OR IGNORE INTO qc_receipt_policies(id,starts_at,expires_at) VALUES('finished-products-7-days',strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now','+7 days'))").run();
 }).immediate();
 Object.assign(env,{DB,BPA_FILES,BPA_ENVIRONMENT:environment});
 // Domain-separated HKDF in the MFA service derives its own encryption key.

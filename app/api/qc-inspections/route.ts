@@ -7,6 +7,7 @@ import { handleQcDefinition, QcDefinitionError } from "../../../db/qc-definition
 import { AuthUser, hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { isQcInspector } from "../../lib/qa-role.mjs";
 import {readIncomingPolicies} from '../../lib/qc-incoming-policy.mjs';
+import {ensureQcReceiptSchema,readQcGracePolicy,effectiveQcStatusSql,pendingQcSql,hasQcStatusColumn} from '../../lib/qc-receipt-policy.mjs';
 
 const OFFICIAL_CONTROLLED_CURRENT = "Official Controlled Current";
 
@@ -57,6 +58,7 @@ async function loadHistoryPage(d1: D1Database, stage: string, cursorAt: string, 
 }
 
 async function loadData(d1: D1Database) {
+  const hasQcStatus=await hasQcStatusColumn(d1);
   const [templates, items, releases, inspections, results, personnel, visits] = await Promise.all([
     d1.prepare(`SELECT id, name, stage, product_pattern as productPattern, module_pattern as modulePattern, source_type as sourceType,
       governance_status as governanceStatus, erp_ready as ready, product_id as productId, product_family as productFamily,
@@ -74,12 +76,12 @@ async function loadData(d1: D1Database) {
       ORDER BY template_id, sort_order`).all<Record<string, unknown>>(),
     d1.prepare(`SELECT q.id, q.release_no as releaseNo, q.source_type as sourceType, q.item_name as itemName,
       COALESCE(m.module_name, w.module_name, '') as moduleName, COALESCE(p.id, '') as productId, COALESCE(p.family, '') as productFamily,
-      q.unit, q.quantity, q.lot_number as lotNumber, q.status, q.created_by_name as createdByName,
+      q.unit, q.quantity, q.lot_number as lotNumber, q.status, ${effectiveQcStatusSql('q',hasQcStatus)} as qcStatus, q.created_by_name as createdByName,
       q.created_at as createdAt FROM quality_releases q
       LEFT JOIN workflow_records w ON w.id = q.source_record_id
       LEFT JOIN module_records m ON m.id = q.source_record_id
       LEFT JOIN products p ON p.name = COALESCE(m.product_name, w.product_name) AND p.is_active = 1
-      WHERE q.status = 'pending_qc' ORDER BY q.created_at`).all<Record<string, unknown>>(),
+      WHERE ${pendingQcSql('q',hasQcStatus)} ORDER BY q.created_at`).all<Record<string, unknown>>(),
     d1.prepare(`SELECT id, inspection_no as inspectionNo, template_id as templateId, template_name as templateName,
       stage, source_release_id as sourceReleaseId, product_name as productName, lot_number as lotNumber,
       inventory_item_id as inventoryItemId, source_mold as sourceMold, repair_qty as repairQty,
@@ -114,6 +116,7 @@ async function loadData(d1: D1Database) {
     referenceItems = references.results.map((row: { name: string }) => row.name).filter(Boolean);
   } catch { referenceItems = []; }
   return {
+    qcGracePolicy:await readQcGracePolicy(d1),
     moduleSources: (await d1.prepare(`SELECT m.id, m.product_name as productName, p.id as productId,
       m.module_name as moduleName, m.work_date as workDate, m.operator_name as operatorName,
       m.total_count as totalCount, m.healthy_count as healthyCount, m.repaired_count as repairedCount, m.repair_pending_count as repairPendingCount FROM module_records m JOIN products p ON p.name = m.product_name
@@ -187,6 +190,7 @@ export async function POST(request: Request) {
     const templateActions = ["import-source-template", "link-source-catalog", "create-template", "save-template-mapping", "update-template", "set-template-active", "delete-template", "add-template-item", "update-template-item", "delete-template-item", "clone-template", "approve-template"];
     await requireRolePermission(user, "qc-inspections", action === "approve-template" ? "approve" : templateActions.includes(action) ? "edit" : "record");
     const d1 = getRuntimeD1();
+    await ensureQcReceiptSchema(d1);
     if (templateActions.includes(action)) {
       if (action === "approve-template") await requireRolePermission(user, "qc-inspections", "edit");
       if (!canManage(user)) return Response.json({ error: "تعریف قالب QC فقط برای سرپرست QC و مدیر تولید فعال است." }, { status: 403 });
@@ -241,15 +245,15 @@ export async function POST(request: Request) {
     if (action === "inspect-release") {
       sourceReleaseId = text(payload, "sourceReleaseId");
       const release = await d1.prepare(`SELECT q.id, q.source_type as sourceType, q.item_name as itemName, q.unit, q.quantity,
-        q.lot_number as lotNumber, q.status, COALESCE(m.module_name, w.module_name, '') as moduleName,
+        q.lot_number as lotNumber, q.status, ${effectiveQcStatusSql('q')} as qcStatus, COALESCE(m.module_name, w.module_name, '') as moduleName,
         COALESCE(p.id, '') as productId, COALESCE(p.name, '') as productMasterName, COALESCE(p.family, '') as productFamily
         FROM quality_releases q
         LEFT JOIN workflow_records w ON w.id = q.source_record_id
         LEFT JOIN module_records m ON m.id = q.source_record_id
       LEFT JOIN products p ON p.name = COALESCE(m.product_name, w.product_name) AND p.is_active = 1
         WHERE q.id = ?`).bind(sourceReleaseId)
-        .first<{ id: string; sourceType: string; itemName: string; unit: string; quantity: number; lotNumber: string; status: string; moduleName: string; productId: string; productMasterName: string; productFamily: string }>();
-      if (!release || release.status !== "pending_qc") return Response.json({ error: "بچ در انتظار QC پیدا نشد یا قبلاً تعیین تکلیف شده است." }, { status: 400 });
+        .first<{ id: string; sourceType: string; itemName: string; unit: string; quantity: number; lotNumber: string; status: string; qcStatus:string; moduleName: string; productId: string; productMasterName: string; productFamily: string }>();
+      if (!release || release.qcStatus !== "pending_qc" || !['pending_qc','received'].includes(release.status)) return Response.json({ error: "بچ در انتظار QC پیدا نشد یا قبلاً تعیین تکلیف شده است." }, { status: 400 });
       productName = release.itemName; lotNumber = release.lotNumber; receivedQty = Number(release.quantity); sourceType = release.sourceType === "module_stapler_packaging" ? "packaging" : release.sourceType; unit = release.unit; moduleName = release.moduleName; partName = release.itemName;
       if (release.productId) authoritativeProduct = { id: release.productId, name: release.productMasterName, family: release.productFamily };
       if (!templateMatches(template, releaseStage(sourceType), sourceType, productName, moduleName)) return Response.json({ error: "قالب انتخابی با نوع بچ، محصول یا ماژول تطابق ندارد." }, { status: 400 });
@@ -384,10 +388,10 @@ export async function POST(request: Request) {
     for (const row of normalized) statements.push(d1.prepare(`INSERT INTO qc_inspection_results (id, inspection_id,
       template_item_id, criterion, specification, result_value, status, notes, visit_no) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(`QIR-${crypto.randomUUID().slice(0, 10)}`, inspectionId, row.item.id, row.item.criterion, row.item.specification, row.value, row.status, row.notes, row.visitNo ?? null));
-    if(sourceReleaseId)statements.unshift(d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM quality_releases WHERE id=? AND status='pending_qc' AND quantity=? AND lot_number=?) THEN 1 ELSE json('QC_SOURCE_CHANGED') END").bind(sourceReleaseId,receivedQty,lotNumber));
-    if (sourceReleaseId && (overall === "fail" || finalizeRelease)) statements.push(d1.prepare(`UPDATE quality_releases SET status = ?, qc_by_user_id = ?,
-      qc_by_name = ?, qc_comment = ?, qc_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending_qc'`)
-      .bind(overall === "pass" ? "qc_approved" : "qc_rejected", user.id, user.displayName,
+    if(sourceReleaseId)statements.unshift(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM quality_releases q WHERE q.id=? AND ${pendingQcSql('q')} AND q.quantity=? AND q.lot_number=?) THEN 1 ELSE json('QC_SOURCE_CHANGED') END`).bind(sourceReleaseId,receivedQty,lotNumber));
+    if (sourceReleaseId && (overall === "fail" || finalizeRelease)) statements.push(d1.prepare(`UPDATE quality_releases SET status = CASE WHEN status='received' THEN status ELSE ? END, qc_status=?, qc_by_user_id = ?,
+      qc_by_name = ?, qc_comment = ?, qc_at = CURRENT_TIMESTAMP WHERE id = ? AND (status='pending_qc' OR (status='received' AND qc_status='pending_qc'))`)
+      .bind(overall === "pass" ? "qc_approved" : "qc_rejected",overall === "pass" ? "qc_approved" : "qc_rejected", user.id, user.displayName,
         `${inspectionNo} · ${String(template.name)}${notes ? ` · ${notes}` : ""}`, sourceReleaseId));
     const existingNcr = sourceReleaseId ? await d1.prepare(`SELECT id, ncr_no as ncrNo FROM quality_nonconformities
       WHERE followup_release_id = ? LIMIT 1`).bind(sourceReleaseId).first<{ id: string; ncrNo: string }>() : null;

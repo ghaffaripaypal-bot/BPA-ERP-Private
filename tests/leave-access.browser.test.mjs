@@ -5,16 +5,17 @@ import {fileURLToPath} from 'node:url';
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
 const base=process.env.BPA_REPORT_PREVIEW||'http://127.0.0.1:63337';
 if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(base))throw Error('Local preview only');
-const output=fileURLToPath(new URL('../docs/releases/0.22.2/evidence/',import.meta.url));
+const output=fileURLToPath(new URL('../output/warehouse-qc-20261022/',import.meta.url));
 await mkdir(output,{recursive:true});
 
 test('leave-only accounts can edit, cancel and record absence on desktop and mobile',async()=>{
- const browser=await chromium.launch({headless:true});
+ const browser=await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'chrome'}:{})});
  try{for(const [name,width,height] of [['desktop',1440,1100],['mobile',390,844]]){
   const page=await browser.newPage({viewport:{width,height}}),errors=[];
   page.on('pageerror',error=>errors.push(error.message));
-  await page.goto(base+'/tests/fixtures/payroll-leave.html?leaveOnly');
-  await page.getByRole('button',{name:'ویرایش مرخصی نفر یک 1405/07/01',exact:true}).waitFor();
+  await page.goto(base+'/tests/fixtures/payroll-leave.html?leaveOnly',{waitUntil:'commit',timeout:90000});
+  await page.getByRole('button',{name:'ویرایش مرخصی نفر یک 1405/07/01',exact:true,includeHidden:true}).waitFor({state:'attached'});
+  if(width===390)await page.locator('.payroll-leave-history').getByRole('button',{name:'نمایش جزئیات'}).first().click();
   assert.equal(await page.getByRole('tab').count(),2);
   await page.getByRole('button',{name:'ویرایش مرخصی نفر یک 1405/07/01',exact:true}).click();
   await page.locator('#payroll-leave-form input[name=notes]').fill('اصلاح توسط ثبت‌کننده');
@@ -26,13 +27,14 @@ test('leave-only accounts can edit, cancel and record absence on desktop and mob
   await page.waitForFunction(()=>JSON.parse(document.querySelector('#last-payload').textContent).action==='cancel-leave');
   await page.getByRole('button',{name:'ویرایش مرخصی نفر یک 1405/07/01',exact:true}).waitFor({state:'detached'});
   await page.getByRole('tab',{name:'ثبت غیبت',exact:true}).click();
-  await page.locator('#payroll-leave-form select[name=personnelId]').selectOption('P2');
+  await page.locator('#payroll-leave-form select[name=personnelId]').selectOption('P1');
   await page.locator('#payroll-leave-form input[name=notes]').fill('غیبت آزمون محلی');
   await page.getByRole('button',{name:'ثبت غیبت',exact:true}).click();
   await page.waitForFunction(()=>{const p=JSON.parse(document.querySelector('#last-payload').textContent);return p.action==='save-leave'&&p.leaveCategory==='absence';});
-  await page.locator('.payroll-leave-history').getByText('غیبت آزمون محلی',{exact:true}).waitFor();
+  await page.locator('.payroll-leave-history').getByText('غیبت آزمون محلی',{exact:true}).waitFor({state:'attached'});
   const history=page.locator('.payroll-leave-history');
-  await history.getByRole('button',{name:/ویرایش مرخصی نفر دو/}).click();
+  if(width===390)await history.getByRole('button',{name:'نمایش جزئیات'}).first().click();
+  await history.getByRole('button',{name:/ویرایش مرخصی نفر یک/}).click();
   await page.locator('#payroll-leave-form input[name=notes]').fill('غیبت اصلاح‌شده');
   await page.getByRole('button',{name:'ذخیره ویرایش',exact:true}).click();
   await page.waitForFunction(()=>{const p=JSON.parse(document.querySelector('#last-payload').textContent);return p.action==='update-leave'&&p.leaveCategory==='absence';});

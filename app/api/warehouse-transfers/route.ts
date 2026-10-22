@@ -2,6 +2,7 @@ import { warehouseActionScope, transferCapabilities } from "../../../db/warehous
 import { getD1 } from "../../../db";
 import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser, hasRolePermission } from "../../../db/auth";
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
+import {qcStockMovementGuard,qcPendingTransferGuard,readQcGracePolicy,qcMovementErrorResponse} from '../../lib/qc-receipt-policy.mjs';
 
 const transferFields = `SELECT t.id, t.transfer_no as transferNo, t.status, t.source_warehouse_id as sourceWarehouseId,
   t.target_warehouse_id as targetWarehouseId, t.item_id as itemId, t.item_name as itemName, t.unit, t.quantity,
@@ -140,11 +141,11 @@ export async function POST(request: Request) {
       const movementDate = text(payload, "movementDate") || new Intl.DateTimeFormat("fa-IR-u-ca-persian", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()).replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)));
       if (action === "qc-approve" || action === "qc-reject") {
         if (!await hasRolePermission(user, "qc-inspections", "approve")) return Response.json({ error: "تأیید کنترل کیفیت فقط برای کاربران QC فعال است." }, { status: 403 });
-        if (current.status !== "dispatched" || current.qcStatus !== "pending") return Response.json({ error: "این حواله در وضعیت انتظار QC نیست." }, { status: 400 });
+        if (!['dispatched','received'].includes(current.status) || current.qcStatus !== "pending") return Response.json({ error: "این حواله در وضعیت انتظار QC نیست." }, { status: 400 });
         const comment = text(payload, "comment");
         if (action === "qc-reject" && !comment) return Response.json({ error: "علت رد QC را ثبت کنید." }, { status: 400 });
         await operation.commit([
-          d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM warehouse_transfers WHERE id=? AND status='dispatched' AND qc_status='pending') THEN 1 ELSE json('TRANSFER_QC_CONFLICT') END`).bind(id),
+          d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM warehouse_transfers WHERE id=? AND status IN ('dispatched','received') AND qc_status='pending') THEN 1 ELSE json('TRANSFER_QC_CONFLICT') END`).bind(id),
           d1.prepare("UPDATE warehouse_transfers SET qc_status = ?, qc_by_user_id = ?, qc_by_name = ?, qc_comment = ?, qc_at = CURRENT_TIMESTAMP WHERE id = ?")
           .bind(action === "qc-approve" ? "approved" : "rejected", user.id, user.displayName, comment, id)
         ],{id});
@@ -155,6 +156,7 @@ export async function POST(request: Request) {
         const item = await d1.prepare("SELECT id, current_qty as currentQty FROM inventory_items WHERE id = ? AND warehouse_id = ?").bind(current.itemId, current.sourceWarehouseId).first<{ id: string; currentQty: number }>();
         if (!item || Number(item.currentQty) < Number(current.quantity)) return Response.json({ error: "موجودی مبدا برای ارسال این حواله کافی نیست." }, { status: 400 });
         await operation.commit([
+          await qcStockMovementGuard(d1,current.itemName,current.lotNumber),
           d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM warehouse_transfers t JOIN inventory_items i ON i.id = t.item_id
             WHERE t.id = ? AND t.status = 'requested' AND i.warehouse_id = t.source_warehouse_id AND i.current_qty >= t.quantity)
             THEN 1 ELSE json('TRANSFER_DISPATCH_CONFLICT') END`).bind(id),
@@ -167,13 +169,17 @@ export async function POST(request: Request) {
         const target = await warehouse(d1, current.targetWarehouseId);
         if (!await hasWarehouseAccess(d1, user, current.targetWarehouseId, true)) return Response.json({ error: "تأیید دریافت فقط برای انباردار مقصد یا کاربر تأییدکننده این انبار فعال است." }, { status: 403 });
         if (current.status !== "dispatched") return Response.json({ error: "فقط حواله ارسال شده قابل تایید دریافت است." }, { status: 400 });
-        if (current.qcStatus === "pending") return Response.json({ error: "این حواله هنوز توسط QC تأیید نشده است." }, { status: 400 });
+        const graceTransfer=current.qcStatus==='pending' && (await readQcGracePolicy(d1)).active;
+        if (current.qcStatus === "pending" && !graceTransfer) return Response.json({ error: "این حواله هنوز توسط QC تأیید نشده یا مهلت هفت‌روزه پایان یافته است." }, { status: 400 });
         if (current.qcStatus === "rejected") return Response.json({ error: "این حواله توسط QC رد شده و قابل ورود به انبار مقصد نیست." }, { status: 400 });
         const sourceItem = await d1.prepare("SELECT catalog_item_id as catalogItemId FROM inventory_items WHERE id = ?").bind(current.itemId).first<{ catalogItemId: string | null }>();
         const existing = await d1.prepare("SELECT id FROM inventory_items WHERE warehouse_id = ? AND item_name = ? AND lot_number = ? AND unit = ? AND COALESCE(catalog_item_id, '') = ? LIMIT 1").bind(current.targetWarehouseId, current.itemName, current.lotNumber, current.unit, sourceItem?.catalogItemId || "").first<{ id: string }>();
         const itemId = existing?.id || `ITEM-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
-        const statements: D1PreparedStatement[] = [d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM warehouse_transfers WHERE id = ? AND status = 'dispatched'
-          AND qc_status IN ('approved', 'not_required')) THEN 1 ELSE json('TRANSFER_RECEIVE_CONFLICT') END`).bind(id)];
+        const statements: D1PreparedStatement[] = [
+          await qcStockMovementGuard(d1,current.itemName,current.lotNumber),
+          ...(graceTransfer ? [await qcPendingTransferGuard(d1,current.itemName,current.lotNumber)] : []),
+          d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM warehouse_transfers WHERE id = ? AND status = 'dispatched'
+          AND qc_status IN ('approved', 'not_required'${graceTransfer?",'pending'":''})) THEN 1 ELSE json('TRANSFER_RECEIVE_CONFLICT') END`).bind(id)];
         if (!existing) statements.push(d1.prepare(`INSERT INTO inventory_items (id, warehouse_id, item_name, item_category, unit, supplier, lot_number, current_qty, min_qty, last_movement_at, catalog_item_id)
           VALUES (?, ?, ?, 'transfer', ?, ?, ?, 0, 0, ?, ?)`).bind(itemId, current.targetWarehouseId, current.itemName, current.unit, current.supplier, current.lotNumber, movementDate, sourceItem?.catalogItemId || ""));
         statements.push(
@@ -189,6 +195,7 @@ export async function POST(request: Request) {
     },async({id}: {id:string})=>respond(id));
   } catch (error) {
     const operationResponse=operationErrorResponse(error);if(operationResponse)return operationResponse;
+    const qcError=qcMovementErrorResponse(error);if(qcError)return qcError;
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات انتقال برای نقش شما فعال نیست." }, { status: 403 });
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
