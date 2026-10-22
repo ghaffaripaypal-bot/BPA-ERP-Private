@@ -1,5 +1,6 @@
 "use client";
 import {AssemblyOpeningStock} from "./components/AssemblyOpeningStock";
+import {ComponentProcessing} from "./components/ComponentProcessing";
 import {productionEntryAvailability} from "./lib/production-entry-availability.mjs";
 import {canReadMonthlyPlan} from './lib/monthly-plan-policy.mjs';
 import {PackagingReceiptPanel, type PackagingPendingReceipt} from './components/PackagingReceiptPanel';
@@ -144,7 +145,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.54"
+const APP_VERSION = "0.22.55"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -4026,7 +4027,10 @@ export function ModuleForm({
     const revisionIds=new Set([...ids].map(id=>revisions.filter(r=>r.productId===id).sort((a,b)=>Number(b.status==='active')-Number(a.status==='active')||b.revisionNo-a.revisionNo)[0]?.id));
     return bomLines.filter(line=>revisionIds.has(line.bomRevisionId));
   }, [bomLines, activeRevision?.id,productName,products,revisions]);
-  const availableModules = useMemo(() => buildModuleContext(modulesForProduct(productName), productModuleLines).filter(row=>!isSharedTrocar(productName)||!/بسته.?بندی/.test(row.label)), [productName, productModuleLines]);
+  const [flowOptions,setFlowOptions]=useState<{active:boolean;routes:Array<{label:string;title:string;group:string;parts:string[]}>}>({active:false,routes:[]});
+  const [flowError,setFlowError]=useState('');
+  useEffect(()=>{let cancelled=false;setFlowError('');setFlowOptions({active:false,routes:[]});if(!productName||isSupportActivity)return;fetch('/api/module-records?optionsFor='+encodeURIComponent(productName),{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||'دریافت مسیر ماژول انجام نشد.');if(!cancelled)setFlowOptions(d);}).catch(e=>{if(!cancelled)setFlowError(e.message);});return()=>{cancelled=true;};},[productName,isSupportActivity]);
+  const availableModules = useMemo(() => (flowOptions.active?flowOptions.routes:buildModuleContext(modulesForProduct(productName), productModuleLines)).filter(row=>!isSharedTrocar(productName)||!/بسته.?بندی/.test(row.label)), [productName, productModuleLines,flowOptions]);
   const moduleOptions = useMemo(() => availableModules.map(row => row.label), [availableModules]);
   const previousSources = useMemo(() => previousModuleSources(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
   const previousParts = useMemo(() => moduleReturnParts(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
@@ -4061,6 +4065,7 @@ export function ModuleForm({
           : "داخل بازه";
 
   const reviewIssues:FormIssue[]=[];
+  if(flowError&&!isSupportActivity)reviewIssues.push({target:'module-work',message:flowError});
   if(personnelLoading)reviewIssues.push({target:"module-work",message:"منتظر دریافت فهرست پرسنل و شیفت‌ها بمانید."});
   if(personnelLoadError)reviewIssues.push({target:"module-work",message:personnelLoadError});
   if(!operatorName)reviewIssues.push({target:"module-work",message:"پرسنل اصلی را انتخاب کنید."});
@@ -4308,6 +4313,7 @@ export function ModuleForm({
   if (!canRecord) return (
     <section className="form-page module-readonly">
       <AssemblyOpeningStock />
+      <ComponentProcessing />
       <OperationRecovery endpoint="/api/module-records" userId={currentUser.id} canCancel={false} onResolved={onSaved} />
       <div className="welcome-row compact"><div><p className="eyebrow">ثبت آمار ماژول · فقط مشاهده</p><h1>گزارش آمار ماژول</h1><p className="muted">نقش شما اجازهٔ مشاهده دارد؛ برای ثبت یا اصلاح، سطح «ثبت» یا «ویرایش» این بخش را در مدیریت نقش‌ها فعال کنید.</p></div><span className="draft-chip">● فقط مشاهده</span></div>
       <div className="notice"><div className="pulse" /><span>فرم ثبت برای این نقش بسته است و هیچ درخواست ثبتی از این صفحه ارسال نمی‌شود.</span></div>
@@ -4318,6 +4324,7 @@ export function ModuleForm({
   return (
     <section className="form-page">
       <AssemblyOpeningStock />
+      <ComponentProcessing />
       <div className="welcome-row compact">
         <div>
           <p className="eyebrow">فرم روزانه اپراتور</p>
@@ -4706,7 +4713,7 @@ export function ModuleForm({
             </div>)}
             <button type="button" className="add-row" onClick={() => setWasteRows(all => [...all, { part: "", count: 0, reason: "", detail: "" }])}>افزودن ردیف ضایعات</button>
           </section>}
-          {!isSupportActivity && availableModules.some(row => STAPLER_STAGES.some(stage => stage.name === row.label)) && <section className="inventory-preview" aria-label="پیش‌نمایش اثر ثبت">
+          {!isSupportActivity && (flowOptions.active||availableModules.some(row => STAPLER_STAGES.some(stage => stage.name === row.label))) && <section className="inventory-preview" aria-label="پیش‌نمایش اثر ثبت">
             <button type="button" className="secondary" disabled={previewLoading || total <= 0} onClick={() => void previewInventory()}>{previewLoading ? "در حال محاسبه…" : "بررسی مصرف و موجودی پیش از ثبت"}</button>
             <p className="form-hint">این بررسی موجودی را رزرو نمی‌کند؛ هنگام ثبت دوباره کنترل می‌شود.</p>
             {inventoryPreview?.key === previewKey && <>
@@ -9385,7 +9392,8 @@ export function FormsView({
     productionOrders.find(
       (order) => order.id === selectedOrderId && order.status === "released",
     ) || productionOrders.find((order) => order.status === "released");
-  const staplerOutput = formType === "production" && isStaplerPilotProduct(selectedOrder?.productName || "");
+  const [readyFlowActive,setReadyFlowActive]=useState(false);
+  const staplerOutput = formType === "production" && (isStaplerPilotProduct(selectedOrder?.productName || "")||readyFlowActive);
   const [sourceModuleId, setSourceModuleId] = useState("");
   const [outputSources, setOutputSources] = useState<Array<{id:string;workDate:string;remainingQty:number}>>([]);
   const [sourceLoading, setSourceLoading] = useState(false);
@@ -9411,12 +9419,12 @@ export function FormsView({
   const [sourceRefresh, setSourceRefresh] = useState(0);
   useEffect(() => {
     let cancelled=false;setSourceModuleId("");setOutputSources([]);setSourceError("");
-    if (!staplerOutput) { setSourceLoading(false); return; }
+    if (formType!=="production"||!selectedOrder?.productName) { setReadyFlowActive(false);setSourceLoading(false); return; }
     setSourceLoading(true);
     const params = new URLSearchParams({action:"module-output-sources",productName:selectedOrder?.productName || "",workOrder:selectedOrder?.orderCode || ""});
-    fetch(`/api/workflow-records?${params}`,{cache:"no-store"}).then(async response=>{const data=await response.json();if(!response.ok)throw Error(data.error || "دریافت خروجی ماژول انجام نشد.");if(!cancelled)setOutputSources(data.sources || []);}).catch(error=>{if(!cancelled)setSourceError(error.message);}).finally(()=>{if(!cancelled)setSourceLoading(false);});
+    fetch(`/api/workflow-records?${params}`,{cache:"no-store"}).then(async response=>{const data=await response.json();if(!response.ok)throw Error(data.error || "دریافت خروجی ماژول انجام نشد.");if(!cancelled){setReadyFlowActive(Boolean(data.active));setOutputSources(data.sources || []);}}).catch(error=>{if(!cancelled)setSourceError(error.message);}).finally(()=>{if(!cancelled)setSourceLoading(false);});
     return ()=>{cancelled=true;};
-  },[staplerOutput,selectedOrder?.id,selectedOrder?.productName,selectedOrder?.orderCode,sourceRefresh]);
+  },[formType,selectedOrder?.id,selectedOrder?.productName,selectedOrder?.orderCode,sourceRefresh]);
   const selectedOutputSource=outputSources.find(row=>row.id===sourceModuleId);
   const selectedPlan =
     formType === "production" && selectedOrder
@@ -9482,7 +9490,7 @@ export function FormsView({
     ],
   );
   const packingWarehouse = outputWarehouses.find(
-    (warehouse) => warehouse.code === (staplerOutput ? "WH-FP" : "WH-PACK"),
+    (warehouse) => warehouse.code === (isStaplerPilotProduct(selectedOrder?.productName||"") ? "WH-FP" : "WH-PACK"),
   );
   const usableInjectionRequests = injectionMaterialRequests.filter(
     (row) =>
@@ -10100,13 +10108,13 @@ export function FormsView({
                 <label>
                   مسیر تحویل
                   <input
-                    value={staplerOutput ? `QC نهایی → ${packingWarehouse?.name || "انبار محصول نهایی"}` : `QC → ${packingWarehouse?.name || "انبار بسته‌بندی"} → انبار محصول نهایی`}
+                    value={isStaplerPilotProduct(selectedOrder?.productName||"") ? `QC نهایی → ${packingWarehouse?.name || "انبار محصول نهایی"}` : `QC → ${packingWarehouse?.name || "انبار بسته‌بندی"} → انبار محصول نهایی`}
                     disabled
                   />
                 </label>
               </div>
               <p className="form-hint">
-                {staplerOutput ? "این محصول قبلاً در ماژول بسته‌بندی شده است؛ پس از ثبت خروج فقط یک بچ برای QC نهایی ساخته می‌شود." : "خروجی با Lot این فرم پس از QC وارد بسته‌بندی و سپس انبار محصول نهایی می‌شود."}
+                {isStaplerPilotProduct(selectedOrder?.productName||"") ? "این محصول قبلاً در ماژول بسته‌بندی شده است؛ پس از ثبت خروج فقط یک بچ برای QC نهایی ساخته می‌شود." : "خروجی با Lot این فرم پس از QC وارد بسته‌بندی و سپس انبار محصول نهایی می‌شود."}
               </p>
               <p className="notice">این فرم فقط اعلام تولید محصول است. اپراتور و ضایعات در آمار ماژول ثبت می‌شوند؛ نمونه‌برداری و نتیجه بازرسی را مسئول QC ثبت می‌کند.</p>
             </>
@@ -15807,6 +15815,7 @@ export function TransfersView({
   ] as const;
   return (
     <section>
+      <ComponentProcessing />
       <div className="welcome-row compact">
         <div>
           <p className="eyebrow">حواله، QC و تأیید دریافت مقصد</p>

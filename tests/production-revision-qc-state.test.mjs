@@ -18,3 +18,10 @@ for(const type of ['injection','production']){
  test(type+' concurrent quality decision cannot be erased by a quantity revision',async()=>{for(const column of ['qc_status','qc_at']){const f=fixture(type);try{f.hook(()=>f.sql.exec(column==='qc_status'?"UPDATE quality_releases SET qc_status='qc_rejected'":"UPDATE quality_releases SET qc_at='2026-10-22 10:00:00'"));await assert.rejects(f.edit({}),/PRODUCTION_REVISION_CONFLICT|malformed JSON/);assert.equal(f.sql.prepare('SELECT total_count FROM workflow_records').get().total_count,10);assert.equal(f.sql.prepare('SELECT count(*) n FROM production_record_revisions').get().n,0);assert.equal(f.sql.prepare('SELECT count(*) n FROM audit_events').get().n,0);assert.equal(f.sql.prepare('SELECT quantity FROM quality_releases').get().quantity,10);}finally{f.sql.close();}}});
 }
 test('zeroed injection release is voided without retaining an old approved QC result',async()=>{const f=fixture('injection');try{await f.edit({totalCount:12,acceptedCount:0,scrapCount:12});const row=f.sql.prepare("SELECT status,qc_status FROM quality_releases WHERE id='REL'").get();assert.equal(row.status,'voided');assert.equal(row.qc_status,'');assert.equal(f.sql.prepare(`SELECT count(*) n FROM quality_releases q WHERE q.id='REL' AND ${pendingQcSql('q')}`).get().n,0);}finally{f.sql.close();}});
+
+test('editing a declaration adjusts completed-module allocation and stock together without raw replay',async()=>{
+ const f=fixture('production');try{
+ f.sql.exec("INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty) VALUES('READY','DEST','محصول کامل','عدد',5);INSERT INTO assembly_ready_allocations(workflow_id,module_id,item_id,quantity) VALUES('WF','PACK','READY',10)");
+ await f.edit({});assert.equal(f.sql.prepare("SELECT current_qty FROM inventory_items WHERE id='READY'").get().current_qty,3);assert.equal(f.sql.prepare("SELECT quantity FROM assembly_ready_allocations WHERE workflow_id='WF'").get().quantity,12);
+ }finally{f.sql.close();}
+});

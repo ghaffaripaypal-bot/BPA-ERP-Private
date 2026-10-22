@@ -12,8 +12,8 @@ test('leak test checks each component denominator and preserves independent coun
 test('approved needle scrap, printing parts and final QC are offered without new WIP outputs',()=>{
  const m=buildModuleContext([{family:'stapler'}],[]);for(const name of ['QC سوزن','رکورد سوزن'])assert.equal(m.find(r=>r.label===name).parts.filter(p=>p.includes('منگنه')).length,3);
  const stage=STAPLER_STAGES.find(r=>r.name==='QC مرحلهٔ نهایی');assert.equal(stage.output,'');assert.equal(stage.qualityOnly,true);assert.equal(m.filter(r=>r.label==='QC مرحلهٔ نهایی').length,1);
- assert.deepEqual(buildModuleContext([{family:'trocar1012',label:'ماژول ۱',parts:[]}],[]).find(r=>r.label==='چاپ قطعات').parts,['آپرکپ','التراسونیک بالا']);
- assert.deepEqual(buildModuleContext([{family:'clip',label:'ماژول ۱',parts:[]}],[]).find(r=>r.label==='چاپ قطعات').parts,[]);
+ assert.deepEqual(buildModuleContext([{family:'trocar1012',label:'ماژول ۱',parts:[]}],[]).find(r=>r.label==='چاپ قطعات').parts,['آپرکپ','التراسونیک بالا','درب کانولا سایز 5']);
+ assert.equal(buildModuleContext([{family:'clip',label:'ماژول ۱',parts:[]}],[]).some(r=>r.label==='چاپ قطعات'),false);
  for(const jawCondition of ['new','disassembled'])assert.equal(validateModuleOperation({jawCondition},{moduleName:'QC مرحلهٔ نهایی'}).jawCondition,jawCondition);
  assert.throws(()=>validateModuleOperation({},{moduleName:'مونتاژ فک فلزی'}),/فک/);
 });

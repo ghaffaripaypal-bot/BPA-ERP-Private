@@ -1307,3 +1307,13 @@ test('cleanroom preparation adjusts legacy quantity, omits undelivered rows with
  assert.equal(database.prepare("SELECT title FROM user_notifications WHERE dedupe_key LIKE 'cleanroom-delivery:%' AND detail=?").get(omittedOnly.requestNo).title,'اقلام درخواست پیش از تحویل کنار گذاشته شدند');
  }finally{user.roleTitle=role;user.id=oldId;beforeCleanroomBatch=null;database.close();}
 });
+
+test('module declaration never borrows the source of another work order from a forged payload code',async()=>{
+ await setup();try{
+ database.exec(`INSERT INTO warehouses(id,code,name) VALUES('AS','WH-ASSEMBLY','مونتاژ'),('PACK','WH-PACK','بسته‌بندی');INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name) VALUES('ORDER-A','WO-A','PLAN-A','PLAN-A','هموکلیپس Large','B-CLIP',1,'1405/07/25',100,'Test','TEST','Test');
+ INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name) VALUES('V','H','1405/07/29','آزمون کپی','TEST','Test');INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,unit,stock_status) VALUES('V','READY','clips','بسته بندی لارج','ready','عدد','linked'),('V','RAW','clips','قطعه','raw','عدد','linked');INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row) VALUES('V','READY','RAW',1,1);
+ INSERT INTO module_records(id,work_date,operator_name,module_name,product_name,work_order,total_count,healthy_count,start_time,end_time,actual_minutes) VALUES('PACK-B','1405/07/23','Test','بسته بندی لارج','هموکلیپس Large','WO-B',2,2,'08:00','09:00',60);INSERT INTO assembly_record_routes(record_id,version_id,entity_key) VALUES('PACK-B','V','READY');INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty) VALUES('ASMOUT-PACK-B','AS','بسته بندی لارج','عدد',2);`);
+ const body={formType:'production',productionOrderId:'ORDER-A',workOrderCode:'WO-B',sourceModuleId:'PACK-B',planId:'PLAN-A',planCode:'PLAN-A',productName:'هموکلیپس Large',bomRevisionId:'B-CLIP',bomRevisionNo:1,workDate:'1405/07/23',totalCount:1,acceptedCount:1,repairedCount:0,scrapCount:0,rejectedCount:0,outputWarehouseId:'PACK',outputLotNumber:'COPY-LOT'};
+ const r=await post(await route('workflow-records'),body);assert.equal(r.status,409,await r.clone().text());assert.equal(database.prepare("SELECT current_qty FROM inventory_items WHERE id='ASMOUT-PACK-B'").get().current_qty,2);assert.equal(database.prepare('SELECT COUNT(*) n FROM workflow_records').get().n,0);
+ }finally{database.close();}
+});

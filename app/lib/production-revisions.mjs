@@ -84,7 +84,15 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
   statements.push(guard(d1,'NOT EXISTS(SELECT 1 FROM qc_inspections WHERE trace_reference=?)',['module-record:'+before.id]));
  }
  if(changedCounts){
-  const allocated=await d1.prepare('SELECT declared_quantity+legacy_quantity AS qty FROM stapler_output_sources WHERE id=?').bind(before.id).first();
+  if(await d1.prepare("SELECT 1 FROM sqlite_master WHERE name='assembly_module_washes'").first()){
+   if(await d1.prepare("SELECT 1 FROM assembly_module_washes WHERE item_id='ASMOUT-'||?").bind(before.id).first())fail('این ماژول شست‌وشوی ثبت‌شده دارد؛ اصلاح تعداد یا هویت نیازمند تعیین تکلیف سند شست‌وشو و مرحله بعد است.',409);
+   statements.push(guard(d1,"NOT EXISTS(SELECT 1 FROM assembly_module_washes WHERE item_id='ASMOUT-'||?)",[before.id]));
+  }
+  const allocated=await d1.prepare('SELECT declared_quantity+legacy_quantity AS qty FROM stapler_output_sources WHERE id=?').bind(before.id).first()||{qty:0};
+  if(await d1.prepare("SELECT 1 FROM sqlite_master WHERE name='assembly_ready_allocations'").first()){
+   const ready=await d1.prepare('SELECT COALESCE(SUM(quantity),0) qty FROM assembly_ready_allocations WHERE module_id=?').bind(before.id).first();allocated.qty=Math.max(Number(allocated.qty||0),Number(ready?.qty||0));
+   statements.push(guard(d1,'(SELECT COALESCE(SUM(quantity),0) FROM assembly_ready_allocations WHERE module_id=?)<=?',[before.id,identityChanged?0:after.healthy_count]));
+  }
   statements.push(guard(d1,'NOT EXISTS(SELECT 1 FROM stapler_output_sources WHERE id=? AND declared_quantity+legacy_quantity>?)',[before.id,after.healthy_count]));
   if(identityChanged&&Number(allocated?.qty||0)>0)fail('از این آمار خروج محصول اعلام شده است؛ ابتدا سند خروج مرتبط را اصلاح کنید.',409);
   if(identityChanged)statements.push(guard(d1,'NOT EXISTS(SELECT 1 FROM stapler_output_sources WHERE id=? AND declared_quantity+legacy_quantity>0)',[before.id]));
@@ -131,6 +139,12 @@ export async function editProductionOutput(d1,user,input,commit) {
   const openNcr=await d1.prepare("SELECT id FROM quality_nonconformities WHERE source_release_id=? AND status NOT LIKE 'closed_%' LIMIT 1").bind(release.id).first();if(openNcr)fail('این بچ پرونده عدم انطباق باز دارد؛ ابتدا QC باید آن را تعیین تکلیف کند.',409);
   statements.push(guard(d1,"NOT EXISTS(SELECT 1 FROM quality_nonconformities WHERE source_release_id=? AND status NOT LIKE 'closed_%')",[release.id]));
   const packed=await d1.prepare('SELECT id FROM packaging_batches WHERE source_workflow_record_id=? LIMIT 1').bind(before.id).first();if(packed)fail('این خروج به بسته‌بندی بعدی متصل است؛ ابتدا سند بسته‌بندی مرتبط را تعیین تکلیف کنید تا Lot و موجودی پایین‌دست خراب نشود.',409);
+  if(await d1.prepare("SELECT 1 FROM sqlite_master WHERE name='assembly_ready_allocations'").first()){
+   const allocation=await d1.prepare('SELECT * FROM assembly_ready_allocations WHERE workflow_id=?').bind(before.id).first();
+   if(allocation){const item=await d1.prepare('SELECT * FROM inventory_items WHERE id=?').bind(allocation.item_id).first();if(!item)fail('موجودی منبع تولید پیدا نشد.',409);
+    statements.push(guard(d1,'EXISTS(SELECT 1 FROM assembly_ready_allocations WHERE workflow_id=? AND quantity=?)',[before.id,allocation.quantity]),...stockAdjustment(d1,user,item,Number(allocation.quantity)-after.total_count,after.work_date,before.id,'اصلاح مصرف خروجی کامل ماژول','production_consume'),d1.prepare('UPDATE assembly_ready_allocations SET quantity=? WHERE workflow_id=?').bind(after.total_count,before.id));
+   }
+  }
   const source=await d1.prepare('SELECT module_record_id,quantity FROM workflow_module_outputs WHERE workflow_record_id=?').bind(before.id).first();
   if(source){statements.push(d1.prepare('DELETE FROM workflow_module_outputs WHERE workflow_record_id=?').bind(before.id),d1.prepare('INSERT INTO workflow_module_outputs(workflow_record_id,module_record_id,quantity) VALUES(?,?,?)').bind(before.id,source.module_record_id,after.total_count));}
   const consumes=(await d1.prepare('SELECT request_line_id,item_name,unit,production_order_id,cleanroom_request_id,SUM(quantity) AS qty FROM assembly_consumptions WHERE workflow_record_id=? GROUP BY request_line_id').bind(before.id).all()).results;
@@ -191,6 +205,7 @@ export async function cancelDuplicateProduction(d1,user,input,commit){
  if(!movements.some(m=>m.id===item.id&&Number(m.net)<0))statements.push(...stockAdjustment(d1,user,item,Number(line.qty),before.work_date,id,'برگشت مصرف سند تولید تکراری','production_consume'));
  statements.push(d1.prepare('INSERT INTO assembly_consumptions(id,workflow_record_id,production_order_id,cleanroom_request_id,request_line_id,item_name,unit,quantity,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),id,line.production_order_id,line.cleanroom_request_id,line.request_line_id,line.item_name,line.unit,-Number(line.qty),user.id,user.displayName));
  }
+ if(await d1.prepare("SELECT 1 FROM sqlite_master WHERE name='assembly_ready_allocations'").first())statements.push(d1.prepare('DELETE FROM assembly_ready_allocations WHERE workflow_id=?').bind(id));
  statements.push(d1.prepare('DELETE FROM workflow_module_outputs WHERE workflow_record_id=?').bind(id));
  statements.push(d1.prepare("UPDATE workflow_records SET result='cancelled',total_count=0,accepted_count=0,repaired_count=0,scrap_count=0,rejected_count=0 WHERE id=?").bind(id),d1.prepare("UPDATE record_operation_details SET details_json=? WHERE record_id=?").bind(JSON.stringify(nextDetails),id));
  if(order?.status==='closed')statements.push(d1.prepare("UPDATE production_orders SET status='released' WHERE id=? AND completed_date='' AND closed_at='' AND target_count>(SELECT COALESCE(SUM(total_count),0) FROM workflow_records WHERE work_order_code=? AND form_type='production')").bind(order.id,before.work_order_code));

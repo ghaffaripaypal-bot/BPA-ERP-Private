@@ -1,6 +1,6 @@
-# Node 24.21.0 bookworm-slim; Docker Official Images mirror.
-# Manifest and linux/amd64 digest verified identical to docker.io/library/node.
-FROM public.ecr.aws/docker/library/node@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20
+# Node 24.21.0 bookworm-slim, pinned official image.
+# Same immutable digest as the previous ECR mirror; avoid its download rate limit.
+FROM docker.io/library/node@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20
 WORKDIR /app
 COPY package.json package-lock.json ./
 # Version 13 ships N-API binaries; verify the actual Linux binary in the build.

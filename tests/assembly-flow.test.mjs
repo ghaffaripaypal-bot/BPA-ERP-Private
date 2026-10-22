@@ -1,0 +1,79 @@
+import {washClipModule} from '../app/lib/assembly-module-wash.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import {DatabaseSync} from 'node:sqlite';import {readFileSync,readdirSync} from 'node:fs';
+import {importAssemblyFlow,assemblyConversionStatements,assemblyRouteOptions,assemblyReadySources,allocateAssemblyReady} from '../app/lib/assembly-flow.mjs';
+let sql;const owner={id:'usr-milad-zamani',displayName:'مدیر'};
+const db={prepare(q){let a=[];return{bind(...v){a=v;return this},async first(){return sql.prepare(q).get(...a)||null},async all(){return{results:sql.prepare(q).all(...a)}},async run(){return sql.prepare(q).run(...a)}}},async batch(ss){sql.exec('BEGIN IMMEDIATE');try{for(const s of ss)await s.run();sql.exec('COMMIT')}catch(e){sql.exec('ROLLBACK');throw e}}};
+function fixture(){sql?.close();sql=new DatabaseSync(':memory:');for(const f of readdirSync(new URL('../drizzle/',import.meta.url)).filter(f=>/^\d{4}_.*\.sql$/.test(f)).sort())sql.exec(readFileSync(new URL('../drizzle/'+f,import.meta.url),'utf8'));sql.exec("INSERT INTO warehouses(id,code,name) VALUES('A','WH-ASSEMBLY','مونتاژ'),('C','WH-CLEAN','کلین‌روم');INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('P','PART','قطعه نمونه','عدد');INSERT INTO inventory_items(id,warehouse_id,item_name,unit,catalog_item_id,current_qty) VALUES('OLD','A','قطعه نمونه','عدد','P',17),('CR','C','قطعه نمونه','عدد','P',99);INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,movement_date,created_by_user_id,created_by_name) VALUES('AFTER','production_consume','A','OLD','قطعه نمونه','عدد',-2,'1405/07/30','usr-yazdan','یزدان');");return {cutoff:'1405/07/29',rows:[{itemKey:'trocar:قطعه نمونه',family:'trocar',name:'قطعه نمونه',quantity:20},{itemKey:'trocar:ماندرن سایز 5',family:'trocar',name:'ماندرن سایز 5',quantity:3},{itemKey:'trocar:بسته بندی سایز 5 سینگل',family:'trocar',name:'بسته بندی سایز 5 سینگل',quantity:0}],recipes:[{family:'trocar',parent:'ماندرن سایز 5',component:'قطعه نمونه',quantity:2,sourceRow:2},{family:'trocar',parent:'بسته بندی سایز 5 سینگل',component:'ماندرن سایز 5',quantity:1,sourceRow:3}],codeMap:{'trocar:قطعه نمونه':'PART'},reason:'آزمون نسخه و مبنای مصوب مدیر'};}
+const params={recordId:'MOD-NEW',productName:'تروکار 5',moduleName:'ماندرن سایز 5',totalCount:2,healthyCount:2,workDate:'1405/07/30',userId:'usr-yazdan',userName:'یزدان',wasteRows:[]};
+test('opening is reconciled once with later deltas; module conversion consumes assembly only and creates completed WIP',async()=>{
+ const m=fixture();await importAssemblyFlow(db,m,owner);assert.equal((await importAssemblyFlow(db,m,owner)).replayed,true);
+ assert.equal(sql.prepare("SELECT SUM(current_qty) n FROM inventory_items WHERE warehouse_id='A' AND catalog_item_id='P'").get().n,18);
+ const ss=await assemblyConversionStatements(db,params);await db.batch(ss);
+ assert.equal(sql.prepare("SELECT SUM(current_qty) n FROM inventory_items WHERE warehouse_id='A' AND catalog_item_id='P'").get().n,14);
+ assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='CR'").get().current_qty,99);
+ assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='ASMOUT-MOD-NEW'").get().current_qty,2);
+ assert.equal((await assemblyRouteOptions(db,'تروکار 5')).routes.some(r=>r.label==='ماندرن سایز 5'),true);
+});
+test('insufficient stock rolls back all inputs and output; prior modules offset physical parts without consuming raw twice',async()=>{
+ const m=fixture();await importAssemblyFlow(db,m,owner);
+ await assert.rejects(assemblyConversionStatements(db,{...params,totalCount:50,healthyCount:50}),/موجودی/);
+ assert.equal(sql.prepare("SELECT SUM(current_qty) n FROM inventory_items WHERE warehouse_id='A' AND catalog_item_id='P'").get().n,18);
+ await db.batch(await assemblyConversionStatements(db,{...params,recordId:'PACK',productName:'تروکار 5 سینگل',moduleName:'بسته بندی سایز 5 سینگل',totalCount:2,healthyCount:2}));
+ assert.equal(sql.prepare("SELECT SUM(current_qty) n FROM inventory_items WHERE warehouse_id='A' AND catalog_item_id='P'").get().n,18);
+ const ready=sql.prepare("SELECT current_qty FROM inventory_items WHERE id='ASMOUT-PACK'").get();assert.equal(ready.current_qty,2);
+});
+test('unsupported units fail closed and no artificial master code is created',async()=>{
+ const m=fixture();sql.exec("UPDATE inventory_catalog SET base_unit='رول' WHERE id='P'");await importAssemblyFlow(db,m,owner);await assert.rejects(assemblyConversionStatements(db,params),/واحد/);
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM inventory_catalog').get().n,1);
+});
+
+test('invalid counts and graph cycles are rejected before any stock mutation',async()=>{
+ let m=fixture();await importAssemblyFlow(db,m,owner);
+ for(const bad of [{totalCount:-1,healthyCount:0},{totalCount:2,healthyCount:3},{totalCount:NaN},{totalCount:2.5},{wasteRows:[{part:'قطعه نمونه',count:-3}]}])await assert.rejects(assemblyConversionStatements(db,{...params,...bad}),/تعداد|ضایعات/);
+ m=fixture();m.recipes.push({family:'trocar',parent:'قطعه نمونه',component:'ماندرن سایز 5',quantity:1,sourceRow:9});await assert.rejects(importAssemblyFlow(db,m,owner),/چرخه/);assert.equal(sql.prepare('SELECT COUNT(*) n FROM assembly_flow_versions').get().n,0);
+});
+test('a concurrent module consumption cannot overdraw and duplicate output rolls back its second consumption',async()=>{
+ const m=fixture();await importAssemblyFlow(db,m,owner);
+ const first=await assemblyConversionStatements(db,{...params,totalCount:6,healthyCount:6});const second=await assemblyConversionStatements(db,{...params,recordId:'SECOND',totalCount:6,healthyCount:6});
+ await db.batch(first);await assert.rejects(db.batch(second));assert.equal(sql.prepare("SELECT SUM(current_qty) n FROM inventory_items WHERE warehouse_id='A' AND catalog_item_id='P'").get().n,6);
+ await assert.rejects(db.batch(await assemblyConversionStatements(db,params)));assert.equal(sql.prepare("SELECT SUM(current_qty) n FROM inventory_items WHERE warehouse_id='A' AND catalog_item_id='P'").get().n,6);
+});
+
+test('assembly list separates clip sizes and rejects an unrelated trocar size',async()=>{
+ const m=fixture();m.recipes.push({family:'clips',parent:'پرس کلیپس M',component:'کلیپس M',quantity:1,sourceRow:20},{family:'clips',parent:'پرس کلیپس XL',component:'کلیپس XL',quantity:1,sourceRow:21});await importAssemblyFlow(db,m,owner);
+ const routes=(await assemblyRouteOptions(db,'کلیپس XL')).routes;assert.equal(routes.some(r=>r.label==='پرس کلیپس M'),false);assert.equal(routes.some(r=>r.label==='پرس کلیپس XL'),true);
+ assert.equal((await assemblyRouteOptions(db,'تروکار 10')).routes.some(r=>r.label==='ماندرن سایز 5'),false);
+});
+
+test('production declaration consumes only completed ready stock and cannot reuse its balance',async()=>{
+ const m=fixture();await importAssemblyFlow(db,m,owner);await db.batch(await assemblyConversionStatements(db,{...params,recordId:'PACK',productName:'تروکار 5 سینگل',moduleName:'بسته بندی سایز 5 سینگل',totalCount:2,healthyCount:2}));
+ sql.exec("INSERT INTO module_records(id,work_date,operator_name,module_name,product_name,work_order,total_count,healthy_count,start_time,end_time,actual_minutes) VALUES('PACK','1405/07/30','تست','بسته بندی سایز 5 سینگل','تروکار 5 سینگل','WO',2,2,'08:00','09:00',60)");
+ assert.equal((await assemblyReadySources(db,'تروکار 5 سینگل','WO')).sources[0].remainingQty,2);
+ await db.batch(await allocateAssemblyReady(db,{workflowId:'DECL',moduleId:'PACK',productName:'تروکار 5 سینگل',workOrder:'WO',quantity:2,workDate:'1405/07/30',userId:owner.id,userName:'مدیر'}));
+ assert.equal((await assemblyReadySources(db,'تروکار 5 سینگل','WO')).sources.length,0);assert.equal(sql.prepare("SELECT SUM(current_qty) n FROM inventory_items WHERE warehouse_id='A' AND catalog_item_id='P'").get().n,18);
+ await assert.rejects(db.batch(await allocateAssemblyReady(db,{workflowId:'DECL2',moduleId:'PACK',productName:'تروکار 5 سینگل',workOrder:'WO',quantity:1,workDate:'1405/07/30',userId:owner.id,userName:'مدیر'}))); 
+});
+
+test('real Persian and English clip names stay in their own size',async()=>{const m=fixture();m.recipes.push({family:'clips',parent:'ماژول مونتاژ لارج',component:'کلیپس لارج',quantity:1,sourceRow:20},{family:'clips',parent:'ماژول مونتاژ ایکس لارج',component:'کلیپس ایکس لارج',quantity:1,sourceRow:21});await importAssemblyFlow(db,m,owner);const r=(await assemblyRouteOptions(db,'هموکلیپس XLarge')).routes;assert.equal(r.length,1);assert.equal(r[0].label,'ماژول مونتاژ ایکس لارج');});
+
+test('ready routes cannot relabel double steel packaging as a single PC product',async()=>{const m=fixture();m.recipes.push({family:'trocar',parent:'بسته بندی سایز 5 دوقلو استیل',component:'ماندرن سایز 5',quantity:2,sourceRow:30});await importAssemblyFlow(db,m,owner);const r=(await assemblyRouteOptions(db,'تروکار 5 سینگل')).routes;assert.equal(r.some(r=>r.label==='بسته بندی سایز 5 دوقلو استیل'),false);assert.equal(r.some(r=>r.label==='بسته بندی سایز 5 سینگل'),true);await assert.rejects(assemblyConversionStatements(db,{...params,productName:'تروکار 5 سینگل',moduleName:'بسته بندی سایز 5 دوقلو استیل'}),/مسیر/);});
+
+test('stale source allocation cannot cross a concurrent work-order identity change',async()=>{
+ const m=fixture();await importAssemblyFlow(db,m,owner);await db.batch(await assemblyConversionStatements(db,{...params,recordId:'PACK',productName:'تروکار 5 سینگل',moduleName:'بسته بندی سایز 5 سینگل',totalCount:2,healthyCount:2}));sql.exec("INSERT INTO module_records(id,work_date,operator_name,module_name,product_name,work_order,total_count,healthy_count,start_time,end_time,actual_minutes) VALUES('PACK','1405/07/30','تست','بسته بندی سایز 5 سینگل','تروکار 5 سینگل','WO-A',2,2,'08:00','09:00',60)");
+ const statements=await allocateAssemblyReady(db,{workflowId:'DECL',moduleId:'PACK',productName:'تروکار 5 سینگل',workOrder:'WO-A',quantity:2,workDate:'1405/07/30',userId:owner.id,userName:'مدیر'});sql.exec("UPDATE module_records SET work_order='WO-B' WHERE id='PACK'");await assert.rejects(db.batch(statements));assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='ASMOUT-PACK'").get().current_qty,2);assert.equal(sql.prepare('SELECT COUNT(*) n FROM assembly_ready_allocations').get().n,0);
+});
+
+test('prepared component consumption cannot consume stock renamed into another part',async()=>{const m=fixture();await importAssemblyFlow(db,m,owner);const ss=await assemblyConversionStatements(db,params);sql.exec("UPDATE inventory_items SET item_name='قطعه دیگر' WHERE catalog_item_id='P' AND warehouse_id='A'");await assert.rejects(db.batch(ss));assert.equal(sql.prepare("SELECT COUNT(*) n FROM inventory_items WHERE id='ASMOUT-MOD-NEW'").get().n,0);});
+
+test('new pressed clip output must be washed before glue; historic opening modules stay usable',async()=>{const m=fixture();m.rows.push({itemKey:'clips:قطعه کلیپس',family:'clips',name:'قطعه کلیپس',quantity:10});m.recipes.push({family:'clips',parent:'ماژول مونتاژ لارج',component:'قطعه کلیپس',quantity:1,sourceRow:20},{family:'clips',parent:'ماژول چسب لارج',component:'ماژول مونتاژ لارج',quantity:1,sourceRow:21});m.codeMap['clips:قطعه کلیپس']='PART';await importAssemblyFlow(db,m,owner);await db.batch(await assemblyConversionStatements(db,{...params,productName:'هموکلیپس Large',moduleName:'ماژول مونتاژ لارج',recordId:'CLIP',totalCount:2,healthyCount:2}));await assert.rejects(assemblyConversionStatements(db,{...params,productName:'هموکلیپس Large',moduleName:'ماژول چسب لارج',recordId:'GLUE',totalCount:1,healthyCount:1}),/شست/);});
+
+test('pressed clip wash keeps scrap history and unlocks only the actual good stock',async()=>{
+ const m=fixture();m.rows.push({itemKey:'clips:قطعه کلیپس',family:'clips',name:'قطعه کلیپس',quantity:10});m.recipes.push({family:'clips',parent:'ماژول مونتاژ لارج',component:'قطعه کلیپس',quantity:1,sourceRow:20},{family:'clips',parent:'ماژول چسب لارج',component:'ماژول مونتاژ لارج',quantity:1,sourceRow:21});m.codeMap['clips:قطعه کلیپس']='PART';await importAssemblyFlow(db,m,owner);await db.batch(await assemblyConversionStatements(db,{...params,productName:'هموکلیپس Large',moduleName:'ماژول مونتاژ لارج',recordId:'CLIP',totalCount:2,healthyCount:2}));
+ sql.exec("INSERT INTO module_records(id,work_date,operator_name,module_name,product_name,work_order,total_count,healthy_count,start_time,end_time,actual_minutes) VALUES('CLIP','1405/07/30','تست','ماژول مونتاژ لارج','هموکلیپس Large','WO',2,2,'08:00','09:00',60)");
+ const input={id:'WASH-CLIP',itemId:'ASMOUT-CLIP',good:1,scrap:1,workDate:'1405/07/30',reason:'یک قطعه آسیب در شستشو'};await assert.rejects(washClipModule(db,input,{id:'usr-arefnia'}),/دسترسی/);await washClipModule(db,input,owner);assert.equal((await washClipModule(db,input,owner)).replayed,true);assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='ASMOUT-CLIP'").get().current_qty,1);
+ await db.batch(await assemblyConversionStatements(db,{...params,productName:'هموکلیپس Large',moduleName:'ماژول چسب لارج',recordId:'GLUE',totalCount:1,healthyCount:1}));assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='ASMOUT-GLUE'").get().current_qty,1);assert.equal(sql.prepare('SELECT COUNT(*) n FROM assembly_module_washes').get().n,1);
+});
+
+test('only explicit source-backed masters can be added; old master rows remain untouched',async()=>{const m=fixture();m.approvedMasters=[{code:'EL001',name:'لیبل اصالت سایز 5',unit:'عدد',source:'https://bpa.anbaronline.ir/Product/Edit/214'}];m.codeMap['trocar:قطعه نمونه']='EL001';await importAssemblyFlow(db,m,owner);assert.equal(sql.prepare("SELECT base_unit FROM inventory_catalog WHERE code='EL001'").get()?.base_unit,'عدد');assert.equal(sql.prepare("SELECT name FROM inventory_catalog WHERE code='PART'").get().name,'قطعه نمونه');assert.equal(sql.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='import_master'").get().n,1);});
+
+test('master import refuses a conflicting existing unit and cannot overwrite it',async()=>{const m=fixture();sql.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('EL','EL001','لیبل اصالت سایز 5','رول')");m.approvedMasters=[{code:'EL001',name:'لیبل اصالت سایز 5',unit:'عدد',source:'https://bpa.anbaronline.ir/Product/Edit/214'}];await assert.rejects(importAssemblyFlow(db,m,owner),/مغایرت/);assert.equal(sql.prepare("SELECT base_unit FROM inventory_catalog WHERE id='EL'").get().base_unit,'رول');assert.equal(sql.prepare('SELECT COUNT(*) n FROM assembly_flow_versions').get().n,0);});

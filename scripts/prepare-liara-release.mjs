@@ -1,3 +1,4 @@
+import {execFileSync} from 'node:child_process';
 // Code-only releases: fresh context, no factory seed, credentials or disk data.
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -21,5 +22,5 @@ const shared={bundle:true,format:'esm',platform:'node',target:'node22',define:{'
 const imports=entries.map((file,i)=>`import * as r${i} from ${JSON.stringify(file)};`).join('\n'),mapping=entries.map((file,i)=>`${JSON.stringify('/'+path.relative(path.join(root,'app'),path.dirname(file)).split(path.sep).join('/'))}:r${i}`).join(',');
 await esbuild.build({...shared,stdin:{contents:imports+'\nexport const routes={'+mapping+'};',resolveDir:root,sourcefile:'liara-release-routes.mjs'},outfile:path.join(stage,'routes.mjs')});
 await esbuild.build({...shared,stdin:{contents:"import {runDailyBackup,monitorBackup} from './db/backups.ts';import {runDailyReportDeadlines} from './db/daily-work-reports.ts';import {runDailyReportReminders} from './db/daily-report-reminders.ts';import {runPushCycle} from './db/push-job.ts';export const applicationJobs={runDailyBackup,monitorBackup,runDailyReportDeadlines,runDailyReportReminders,runPushCycle};",resolveDir:root,sourcefile:'liara-release-jobs.mjs'},outfile:path.join(stage,'application-jobs.mjs')});
-await fs.writeFile(path.join(output,'code-release.json'),JSON.stringify({stage:path.basename(stage),version,containsSeed:false,releaseMigrations:releaseMigrations.map(m=>m.id),origin:active.origin,app:active.app,at:new Date().toISOString()},null,2));
+await fs.writeFile(path.join(output,'code-release.json'),JSON.stringify({stage:path.basename(stage),version,commit:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8',windowsHide:true}).trim(),containsSeed:false,releaseMigrations:releaseMigrations.map(m=>m.id),origin:active.origin,app:active.app,at:new Date().toISOString()},null,2));
 console.log(JSON.stringify({version,containsSeed:false,routes:entries.length}));

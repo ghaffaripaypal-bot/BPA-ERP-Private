@@ -1,11 +1,14 @@
 import {productionDateKey,actualDateError} from '../../lib/factory-integrity.mjs';
 import {ensureQcReceiptSchema,readQcGracePolicy,effectiveQcStatusSql,pendingQcSql,qcReceiptAllowedSql,hasQcStatusColumn} from '../../lib/qc-receipt-policy.mjs';
 import { warehouseActionScope } from "../../../db/warehouse-access";
+import {processingReceipt} from '../../lib/component-processing-ledger.mjs';
 import { getD1 } from "../../../db";
 import { hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 
 function releaseFields(hasQcStatus=true){return `SELECT q.id, q.release_no as releaseNo, CASE WHEN q.source_type LIKE 'injection%' THEN 'injection' WHEN q.source_type LIKE 'packaging%' THEN 'packaging' ELSE 'production' END as sourceType, q.source_type as rawSourceType, q.source_record_id as sourceRecordId,
-  q.target_warehouse_id as targetWarehouseId, q.item_name as itemName, q.unit, q.quantity, q.lot_number as lotNumber,
+  q.target_warehouse_id as targetWarehouseId, q.item_name as itemName, q.unit,
+  CASE WHEN q.status='received' THEN COALESCE((SELECT r.received_quantity FROM component_processing_receipts r WHERE r.release_id=q.id),q.quantity) ELSE q.quantity END AS quantity,
+  q.quantity AS declaredQuantity,COALESCE((SELECT r.scrap_quantity FROM component_processing_receipts r WHERE r.release_id=q.id),0) AS processingScrap,q.lot_number as lotNumber,
   q.status, ${effectiveQcStatusSql('q',hasQcStatus)} as qcStatus, q.qc_by_name as qcByName, q.qc_comment as qcComment, q.qc_at as qcAt,
   q.received_by_name as receivedByName, q.received_at as receivedAt, q.created_by_user_id as createdByUserId,
   q.created_by_name as createdByName, q.created_at as createdAt, w.name as targetWarehouseName, w.keeper_user_id as targetKeeperUserId
@@ -24,6 +27,7 @@ async function ensureSchema() {
       created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_quality_releases_status_created ON quality_releases(status, created_at DESC)"),
+    d1.prepare(`CREATE TABLE IF NOT EXISTS component_processing_receipts (release_id TEXT PRIMARY KEY REFERENCES quality_releases(id),declared_quantity REAL NOT NULL,received_quantity REAL NOT NULL CHECK(received_quantity>=0),scrap_quantity REAL NOT NULL CHECK(scrap_quantity>=0),actor_id TEXT NOT NULL,actor_name TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,CHECK(abs(declared_quantity-received_quantity-scrap_quantity)<0.000001))`),
     d1.prepare(`CREATE TABLE IF NOT EXISTS qc_inspections (
       id TEXT PRIMARY KEY NOT NULL, inspection_no TEXT NOT NULL UNIQUE, template_id TEXT NOT NULL, template_name TEXT NOT NULL,
       stage TEXT NOT NULL, source_release_id TEXT NOT NULL DEFAULT '', product_name TEXT NOT NULL, lot_number TEXT NOT NULL DEFAULT '',
@@ -148,6 +152,9 @@ export async function POST(request: Request) {
         ]);
         return Response.json({release:await d1.prepare(`${fields} WHERE q.id=?`).bind(id).first(),reinspectionOnly:true});
       }
+      let processing;
+      try{processing=await processingReceipt(d1,id);}catch(e){return Response.json({error:e instanceof Error?e.message:'عملیات پیش از ورود کامل نیست.'},{status:409});}
+      const receiptQuantity=processing.quantity??current.quantity;
       const catalogs = await d1.prepare("SELECT id FROM inventory_catalog WHERE name = ? AND base_unit = ? AND is_active = 1 LIMIT 2").bind(current.itemName, current.unit).all<{ id: string }>();
       if (catalogs.results.length > 1) return Response.json({ error: "نگاشت کالای این بچ چندمعناست؛ ابتدا شناسنامه کالای مرجع را مشخص کنید." }, { status: 409 });
       const catalogId = catalogs.results[0]?.id || "";
@@ -163,17 +170,20 @@ export async function POST(request: Request) {
       if(followup && !followup.originalId)statements.push(d1.prepare(`SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM inventory_items WHERE item_name=? AND lot_number=? AND current_qty>0)
         AND EXISTS(SELECT 1 FROM quality_nonconformities n WHERE n.id=? AND n.followup_release_id=? AND NOT EXISTS(SELECT 1 FROM quality_releases original WHERE original.id=n.source_release_id))
         THEN 1 ELSE json('QUALITY_RECEIVE_CONFLICT') END`).bind(current.itemName,current.lotNumber,followup.id,id));
-      if (!existing) statements.push(d1.prepare(`INSERT INTO inventory_items (id, warehouse_id, item_name, item_category, unit, lot_number, current_qty, min_qty, reorder_qty, last_movement_at, catalog_item_id)
+      if (!existing&&receiptQuantity>0) statements.push(d1.prepare(`INSERT INTO inventory_items (id, warehouse_id, item_name, item_category, unit, lot_number, current_qty, min_qty, reorder_qty, last_movement_at, catalog_item_id)
         VALUES (?, ?, ?, 'qc_release', ?, ?, 0, 0, 0, ?, ?)`).bind(itemId, current.targetWarehouseId, current.itemName, current.unit, current.lotNumber, date, catalogId));
-      statements.push(
-        d1.prepare("UPDATE inventory_items SET current_qty = current_qty + ?, last_movement_at = ? WHERE id = ?").bind(current.quantity, date, itemId),
+      if(receiptQuantity>0)statements.push(
+        d1.prepare("UPDATE inventory_items SET current_qty = current_qty + ?, last_movement_at = ? WHERE id = ?").bind(receiptQuantity, date, itemId),
         d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, lot_number, movement_date,
           requester_user_id, requester_name, deliverer_user_id, deliverer_name, keeper_user_id, keeper_name, reference_no, notes, created_by_user_id, created_by_name)
           VALUES (?, 'in', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
-          `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`, current.targetWarehouseId, itemId, current.itemName, current.unit, current.quantity, current.lotNumber, date,
+          `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`, current.targetWarehouseId, itemId, current.itemName, current.unit, receiptQuantity, current.lotNumber, date,
           current.createdByUserId, current.createdByName, current.createdByUserId, current.createdByName, user.id, user.displayName,
-          current.releaseNo, `${graceReceipt?'دریافت در مهلت هفت‌روزه؛ همچنان در انتظار QC':'ورود پس از تأیید QC'}${comment ? `؛ ${comment}` : ""}`, user.id, user.displayName,
+          current.releaseNo, `${graceReceipt?'دریافت در مهلت هفت‌روزه؛ همچنان در انتظار QC':'ورود پس از تأیید QC'}${processing.scrap?`؛ ضایعات ثبت‌شدهٔ عملیات پیش از ورود: ${processing.scrap}`:''}${comment ? `؛ ${comment}` : ""}`, user.id, user.displayName,
         ),
+      );
+      if(!processing.inactive&&!processing.grandfathered)statements.push(d1.prepare('INSERT INTO component_processing_receipts(release_id,declared_quantity,received_quantity,scrap_quantity,actor_id,actor_name) VALUES(?,?,?,?,?,?)').bind(id,current.quantity,receiptQuantity,processing.scrap||0,user.id,user.displayName));
+      statements.push(
         d1.prepare("UPDATE quality_releases SET qc_status=CASE WHEN status='pending_qc' THEN 'pending_qc' ELSE 'qc_approved' END,status = 'received', received_by_user_id = ?, received_by_name = ?, received_at = CURRENT_TIMESTAMP WHERE id = ?").bind(user.id, user.displayName, id),
       );
       if (current.rawSourceType === "ncr_disposal") statements.push(

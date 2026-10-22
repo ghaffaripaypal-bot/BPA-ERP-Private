@@ -52,3 +52,5 @@ test('identical retry committed between initial receipt read and version read re
  assert.equal((await countAssemblyStock(interleaved,payload,user)).replayed,true);
  assert.equal(sql.prepare('SELECT COUNT(*) n FROM assembly_stock_events').get().n,1);
 });
+
+test('reference count cannot diverge silently after physical inventory is activated',async()=>{const input=fixture();await importAssemblyOpening(db,input,user);sql.exec("CREATE TABLE assembly_flow_versions(id TEXT);INSERT INTO assembly_flow_versions VALUES('ACTIVE')");await assert.rejects(countAssemblyStock(db,{id:'COUNT-LIVE',itemKey:input.rows[0].itemKey,expectedVersion:0,quantity:5,reason:'شمارش تست',workDate:'1405/07/30'},user),/OPERATIONAL/);assert.equal(sql.prepare('SELECT COUNT(*) n FROM assembly_stock_events').get().n,0);});

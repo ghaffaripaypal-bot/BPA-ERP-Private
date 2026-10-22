@@ -6,6 +6,7 @@ type Row={item_key:string;family:string;name:string;raw_quantity:number;opening_
 const familyNames:Record<string,string>={trocar:'تروکار',stapler:'استپلر',clips:'کلیپس'};
 const number=(n:number)=>new Intl.NumberFormat('fa-IR',{maximumFractionDigits:6}).format(n);
 export function AssemblyOpeningStock(){
+ const [operationallyLinked,setOperationallyLinked]=useState(false);
  const [open,setOpen]=useState(false),[rows,setRows]=useState<Row[]>([]),[canCount,setCanCount]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[reload,setReload]=useState(0);
  const [search,setSearch]=useState(''),[family,setFamily]=useState(''),[limit,setLimit]=useState(20),[editing,setEditing]=useState<Row|null>(null),[quantity,setQuantity]=useState(''),[reason,setReason]=useState(''),[requestId,setRequestId]=useState(''),[saving,setSaving]=useState(false);
  const [history,setHistory]=useState<Array<{id:string;before_quantity:number;after_quantity:number;actor_name:string;reason:string;work_date:string}>>([]),[historyLoading,setHistoryLoading]=useState(false);
@@ -14,7 +15,7 @@ export function AssemblyOpeningStock(){
   catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:'سابقه دریافت نشد.');}finally{if(!controller.signal.aborted)setHistoryLoading(false);}})();return()=>controller.abort();
  },[editing]);
  useEffect(()=>{if(!open)return;const controller=new AbortController();setLoading(true);setError('');
-  void(async()=>{try{const r=await fetch('/api/assembly-opening',{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(20000)])}),data=await r.json();if(!r.ok)throw Error(data.error);if(!controller.signal.aborted){setRows(data.rows);setCanCount(data.canCount===true);}}
+  void(async()=>{try{const r=await fetch('/api/assembly-opening',{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(20000)])}),data=await r.json();if(!r.ok)throw Error(data.error);if(!controller.signal.aborted){setRows(data.rows);setCanCount(data.canCount===true);setOperationallyLinked(Boolean(data.operationallyLinked));}}
    catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:'دریافت مبنا انجام نشد.');}finally{if(!controller.signal.aborted)setLoading(false);}})();return()=>controller.abort();
  },[open,reload]);
  const filtered=rows.filter(r=>(!family||r.family===family)&&(!search||`${r.name} ${r.source_file}`.includes(search)));
@@ -25,6 +26,7 @@ export function AssemblyOpeningStock(){
  return <article className="panel assembly-opening-panel" dir="rtl">
   <div className="panel-head"><div><h3>مبنای موجودی مونتاژ و انبارگردانی</h3><p>ماندهٔ موقت پایان ۲۹ مهر ۱۴۰۵ از فایل‌های مدیر</p></div><button type="button" className="secondary" aria-expanded={open} onClick={()=>setOpen(v=>!v)}>{open?'بستن مبنا':'مشاهدهٔ موجودی مبنا'}</button></div>
   {open&&<>
+   {operationallyLinked&&<p className="info-note">این دفتر، مرجع پایان ۲۹ مهر است. موجودی جاری و شمارش اصلاحی را در انبار مونتاژ ببینید؛ مصرف‌های جدید این اعداد مرجع را بازنویسی نمی‌کنند.</p>}
    <p className="notice">این دفتر، مبنای موقت و اصلاح‌های شمارش است؛ هنوز به مصرف و خروجی ثبت ماژول متصل نیست. آن را موجودی لحظه‌ای قابل مصرف تلقی نکنید. ثبت‌های عملیاتی قبلی تغییر نمی‌کنند.</p>
    <div className="fields two"><label>خانواده<select value={family} onChange={e=>{setFamily(e.target.value);setLimit(20);}}><option value="">همه</option>{Object.entries(familyNames).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label><label>جست‌وجوی قطعه یا ماژول<input value={search} onChange={e=>{setSearch(e.target.value);setLimit(20);}} /></label></div>
    <button type="button" className="secondary" disabled={loading} onClick={()=>setReload(n=>n+1)}>تازه‌سازی مبنا</button>

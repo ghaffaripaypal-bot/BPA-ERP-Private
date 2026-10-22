@@ -1,0 +1,11 @@
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs/promises';
+test('operators can complete wash then laser on mobile and desktop with visible loss history',async()=>{
+ const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright'),browser=await chromium.launch({headless:true,channel:process.env.BPA_BROWSER_CHANNEL||'msedge'});await fs.mkdir('output/component-processing-preview',{recursive:true});
+ try{for(const width of [1440,390]){const p=await browser.newPage({viewport:{width,height:950}});const errors=[];p.on('pageerror',e=>errors.push(e.message));await p.goto((process.env.BPA_FIXTURE_ORIGIN||'http://127.0.0.1:4185')+'/tests/fixtures/component-processing.html');
+ await p.getByRole('button',{name:'عملیات و دستورالعمل قطعات',exact:true}).click();await p.getByLabel('بچ قطعه برای عملیات',{exact:true}).selectOption('Q');await p.getByLabel('عملیات',{exact:true}).selectOption('wash');
+ await p.getByLabel('تعداد سالم پس از عملیات',{exact:true}).fill('8');await p.getByLabel('تعداد ضایعات همین مرحله',{exact:true}).fill('2');await p.getByLabel('توضیح عملیات / علت ضایعات',{exact:true}).fill('دو قطعه در شست‌وشو آسیب دید');await p.getByRole('button',{name:'ثبت عملیات و سابقه',exact:true}).click();
+ await p.getByText(/شست‌وشو · سالم 8 · ضایعات 2/).waitFor();await p.getByLabel('عملیات',{exact:true}).selectOption('laser');await p.getByLabel('توضیح عملیات / علت ضایعات',{exact:true}).fill('لیزر هشت قطعه سالم تکمیل شد');await p.getByRole('button',{name:'ثبت عملیات و سابقه',exact:true}).click();await p.getByText(/لیزر · سالم 8 · ضایعات 0/).waitFor();
+ await p.getByLabel('بچ کلیپس پرس‌شده',{exact:true}).selectOption('CLIP');await p.getByLabel('کلیپس سالم پس از شست‌وشو',{exact:true}).fill('1');await p.getByLabel('ضایعات شست‌وشوی کلیپس',{exact:true}).fill('1');await p.getByLabel('شرح شست‌وشوی کلیپس و علت ضایعات',{exact:true}).fill('یک قطعه آسیب دیده در شست‌وشو');await p.getByRole('button',{name:'ثبت شست‌وشوی کلیپس',exact:true}).click();await p.getByText('شست‌وشوی کلیپس پرس‌شده و ضایعات آن ثبت شد.',{exact:true}).waitFor();
+ assert.deepEqual(errors,[]);assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2));await p.screenshot({path:`output/component-processing-preview/${width}.png`});await p.close();}
+ }finally{await browser.close();}
+});

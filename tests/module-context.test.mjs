@@ -2,6 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildModuleContext, previousModuleSources, belongsToModule, qualityYield, decodeModuleDetails, encodeModuleDetails, validateDetailRows, updateDetailRow } from "../app/lib/module-context.mjs";
 
+test('owner printing parts replace legacy list and clips have no printing operation',()=>{
+ const stapler=buildModuleContext([{family:'stapler',label:'legacy',parts:[]}]);
+ assert.deepEqual(stapler.find(r=>r.label==='چاپ قطعات').parts,['محافظ شفت کوچک','محافظ شفت بزرگ','قفل استپلر']);
+ assert.equal(buildModuleContext([{family:'clip',label:'مونتاژ',parts:[]}]).some(r=>r.label==='چاپ قطعات'),false);
+ const trocar=buildModuleContext([{family:'trocar-dual',label:'ماژول — سایز 5',parts:[]}]);
+ assert.ok(trocar.find(r=>r.label==='چاپ قطعات').parts.includes('درب کانولا سایز 5'));
+});
+
 const lines = [
   { section: "ماژول مونتاژ Large", itemName: "کارتریج Large" },
   { section: "ماژول چسب Large", itemName: "ماژول مونتاژ Large" },

@@ -1,3 +1,4 @@
+import {assemblyConversionStatements,assemblyRouteOptions,mergeAssemblyContext} from '../../lib/assembly-flow.mjs';
 import {performanceStandards} from '../../lib/production-standards.mjs';
 import {isSharedTrocar,sharedTrocarName,supportActivities,validateModuleOperation} from '../../lib/production-activity.mjs';
 import {ensureProductionRevisions,revisionFields,editModuleRecord,ProductionRevisionError} from '../../lib/production-revisions.mjs';
@@ -68,6 +69,7 @@ async function staplerInventoryStatements(d1: D1Database, params: {
   recordId: string; moduleName: string; productName: string; totalCount: number; healthyCount: number;
   workDate: string; userId: string; userName: string; wasteRows: Array<{part: string; count: number}>; preview?: InventoryPreview; restored?: Map<string,number>; suppressOutput?: boolean;
 }) {
+  const flow=await assemblyConversionStatements(d1,params);if(flow!==null)return flow;
   if (normalizeFa(params.productName) !== normalizeFa(STAPLER_PRODUCT.name)) return [] as D1PreparedStatement[];
   const stage = STAPLER_STAGES.find((candidate) => normalizeFa(params.moduleName) === normalizeFa(candidate.name));
   if (!stage) throw new Error("ماژول انتخاب‌شده در Routing تأییدشدهٔ استپلر 60P تعریف نشده است.");
@@ -185,7 +187,8 @@ async function moduleRevisionContext(d1:D1Database,before:any,input:any){
  const names=isSharedTrocar(productName)?(await d1.prepare('SELECT name FROM products WHERE is_active=1').all<{name:string}>()).results.filter(p=>sharedTrocarName(p.name)===productName).map(p=>p.name):[productName];
  if(activityType==='production'&&identityChanged){const p=await d1.prepare('SELECT name FROM products WHERE is_active=1 AND name IN(SELECT value FROM json_each(?)) LIMIT 1').bind(JSON.stringify(names)).first();if(!p)throw new ProductionRevisionError('محصول فعال را انتخاب کنید.');}
  const lines=(await d1.prepare(`SELECT section,item_name AS itemName FROM bom_lines WHERE bom_revision_id IN(SELECT r.id FROM bom_revisions r JOIN products p ON p.id=r.product_id WHERE p.name IN(SELECT value FROM json_each(?)) AND r.id=(SELECT r2.id FROM bom_revisions r2 WHERE r2.product_id=p.id ORDER BY (r2.status='active') DESC,r2.revision_no DESC LIMIT 1))`).bind(JSON.stringify(names)).all<{section:string;itemName:string}>()).results;
- const modules=buildModuleContext(modulesForProduct(productName),lines),selected=modules.find(m=>m.label===moduleName);
+ const flow=await assemblyRouteOptions(d1,productName);
+ const modules=mergeAssemblyContext(flow,buildModuleContext(modulesForProduct(productName),lines)),selected=modules.find((m:any)=>m.label===moduleName);
  if(activityType==='production'&&identityChanged&&!selected)throw new ProductionRevisionError('ماژول باید متعلق به محصول انتخاب‌شده باشد.');
  let operatorId=String(input.operatorPersonnelId??input.operatorUserId??before.operator_user_id).trim(),operatorName=before.operator_name;
  if(operatorId!==before.operator_user_id){const p=await d1.prepare('SELECT id,full_name AS name FROM personnel WHERE id=? AND is_active=1').bind(operatorId).first<{id:string;name:string}>();if(!p)throw new ProductionRevisionError('اپراتور جدید را از فهرست پرسنل فعال انتخاب کنید.');operatorId=p.id;operatorName=p.name;}
@@ -232,6 +235,8 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     await requireRolePermission(user, "module", "view");
     const d1 = await ensureSchema();
+    const optionsFor=new URL(request.url).searchParams.get('optionsFor');
+    if(optionsFor){const flow=await assemblyRouteOptions(d1,optionsFor);return Response.json({...flow,routes:mergeAssemblyContext(flow,buildModuleContext(modulesForProduct(optionsFor),[]))});}
     let cursor: string[] = [];
     const rawCursor = new URL(request.url).searchParams.get("cursor");
     if (rawCursor) {
@@ -309,6 +314,8 @@ export async function POST(request: Request) {
           // Legacy activity-only records remain editable. Never manufacture a
           // historical input consumption that the original document did not have.
           if(!restored.size&&!hasOutput)return [];
+          const routed=await d1.prepare("SELECT 1 FROM sqlite_master WHERE name='assembly_record_routes'").first()&&await d1.prepare('SELECT 1 FROM assembly_record_routes WHERE record_id=?').bind(before.id).first();
+          if(routed)return staplerInventoryStatements(d1,{recordId:before.id,moduleName:after.module_name,productName:after.product_name,totalCount:after.total_count,healthyCount:after.healthy_count,workDate:after.work_date,userId:user.id,userName:user.displayName,wasteRows:decodeModuleDetails(after.scrap_details).waste,restored,suppressOutput:hasOutput&&!identityChanged});
           if(!identityChanged&&!stage)return [];
           if(restored.size&&!identityChanged&&(!stage||normalizeFa(before.product_name)!==normalizeFa(STAPLER_PRODUCT.name)))throw new ProductionRevisionError('این ثبت قدیمی مسیر مصرف متفاوت دارد؛ پیش از تغییر تعداد، نگاشت مستند مصرف آن باید تطبیق داده شود.',409);
           return staplerInventoryStatements(d1,{recordId:before.id,moduleName:after.module_name,productName:after.product_name,totalCount:after.total_count,healthyCount:after.healthy_count,workDate:after.work_date,userId:user.id,userName:user.displayName,wasteRows:decodeModuleDetails(after.scrap_details).waste,restored,suppressOutput:hasOutput&&!identityChanged});
@@ -319,7 +326,7 @@ export async function POST(request: Request) {
     await requireRolePermission(user, "module", "record");
     if (payload.action === "preview-inventory") {
       const preview: InventoryPreview = { inputs: [], output: "", outputQty: 0, destination: "", issues: [] };
-      if (normalizeFa(String(payload.productName || "")) !== normalizeFa(STAPLER_PRODUCT.name)) return Response.json({ error: "پیش‌نمایش مصرف خودکار فعلاً برای استپلر 60P فعال است." }, { status: 400 });
+      if (!(await assemblyRouteOptions(getD1(),String(payload.productName||""))).active && normalizeFa(String(payload.productName || "")) !== normalizeFa(STAPLER_PRODUCT.name)) return Response.json({ error: "پیش‌نمایش مصرف خودکار فعلاً برای استپلر 60P فعال است." }, { status: 400 });
       if (!Number.isSafeInteger(payload.totalCount) || Number(payload.totalCount) <= 0 || !Number.isSafeInteger(payload.healthyCount) || Number(payload.healthyCount) < 0 || Number(payload.healthyCount) > Number(payload.totalCount) || !validateDetailRows(payload.wasteRows ?? [])) return Response.json({ error: "تعداد کل، سالم و ردیف‌های ضایعات را تکمیل کنید." }, { status: 400 });
       try {
         // Prepare the exact save plan without executing any statement/schema write.
@@ -432,8 +439,9 @@ export async function POST(request: Request) {
       const lines = await d1.prepare(`SELECT section, item_name as itemName FROM bom_lines WHERE bom_revision_id IN (
         SELECT r.id FROM bom_revisions r JOIN products p ON p.id=r.product_id WHERE p.name IN(SELECT value FROM json_each(?))
         AND r.id=(SELECT r2.id FROM bom_revisions r2 WHERE r2.product_id=p.id ORDER BY (r2.status='active') DESC,r2.revision_no DESC LIMIT 1))`).bind(JSON.stringify(names)).all<{section:string;itemName:string}>();
-      const modules = buildModuleContext(modulesForProduct(text("productName")), lines.results);
-      const ownParts = modules.find(row => row.label === text("moduleName"))?.parts || [];
+      const flow=await assemblyRouteOptions(d1,text('productName'));
+      const modules = mergeAssemblyContext(flow,buildModuleContext(modulesForProduct(text("productName")), lines.results));
+      const ownParts = modules.find((row:any) => row.label === text("moduleName"))?.parts || [];
       const previousParts = moduleReturnParts(text("moduleName"), modules, lines.results);
       if (wasteRows.some(row => !ownParts.includes(row.part)) || previousModuleReturnDetails.some(row => !previousParts.includes(row.part))) {
         return Response.json({ error: "قطعه ضایعات یا مرجوعی با محصول و مسیر ماژول انتخاب‌شده تطابق ندارد؛ ارتباط مراحل در BOM را بررسی کنید." }, { status: 400 });

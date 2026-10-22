@@ -4,10 +4,28 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import ts from 'typescript';
 import {ensureQcReceiptSchema,readQcGracePolicy,qcStockMovementGuard} from '../app/lib/qc-receipt-policy.mjs';
+import {recordProcessing} from '../app/lib/component-processing-ledger.mjs';
 
 const root=new URL('../',import.meta.url),url=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
 let db,hook,deny=false,writes=0;
 const user={id:'QC-GRACE-TEST',displayName:'آزمون محلی',roleTitle:'سرپرست QC'};
+
+test('new cleanroom receipt waits for processing, then receives only good parts with preserved declared count and no duplicate stock',async()=>{
+ const api=await fixture('injection','qc_approved');const oldId=user.id;
+ try{
+ db.exec(`INSERT OR IGNORE INTO factory_users(id,username,display_name,role_title,is_active) VALUES('usr-vahedi','fixture-vahedi','واحدی','انبار',1);
+ INSERT INTO warehouses(id,code,name,keeper_user_id,is_active) VALUES('C','WH-CLEAN','کلین‌روم','usr-vahedi',1);
+ INSERT INTO inventory_catalog(id,code,name,base_unit,is_active) VALUES('CAT-P','ET014','آپرکپ سایز 5','عدد',1);
+ UPDATE component_processing_policy SET activated_at='2000-01-01';
+ UPDATE quality_releases SET target_warehouse_id='C',item_name='آپرکپ سایز 5',qc_status='qc_approved' WHERE id='Q';`);
+ user.id='usr-vahedi';let r=await receive(api);assert.equal(r.status,409,await r.clone().text());assert.match((await r.json()).error,/تکمیل/);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+ await recordProcessing(adapter,{id:'PRINT-LOCAL',releaseId:'Q',stage:'print',expectedVersion:0,good:8,scrap:2,context:{},reason:'دو قطعه چاپ مخدوش شد',workDate:'1405/07/30'},{id:'usr-yazdan',displayName:'یزدان'});
+ r=await receive(api);assert.equal(r.status,200,await r.clone().text());const body=await r.json();assert.equal(body.release.quantity,8);assert.equal(body.release.declaredQuantity,10);assert.equal(body.release.processingScrap,2);
+ assert.equal(db.prepare('SELECT current_qty q FROM inventory_items').get().q,8);assert.equal(db.prepare('SELECT quantity FROM quality_releases').get().quantity,10);
+ assert.equal((await receive(api)).status,200);assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,1);
+ }finally{user.id=oldId;}
+});
 const adapter={prepare(sql){let args=[];return {sql,bind(...a){args=a;return this;},async first(){return db.prepare(sql).get(...args)||null;},async all(){return {results:db.prepare(sql).all(...args)};},run(){writes++;return {meta:{changes:db.prepare(sql).run(...args).changes}};}};},async batch(ss){if(hook&&ss.some(s=>/QUALITY_RECEIVE_CONFLICT|QC_MOVEMENT_BLOCKED|QC_SOURCE_CHANGED/.test(s.sql))){const fn=hook;hook=null;await fn();}db.exec('BEGIN');try{const out=[];for(const s of ss)out.push(/^\s*(SELECT|PRAGMA)/.test(s.sql)?await s.all():s.run());db.exec('COMMIT');return out;}catch(e){db.exec('ROLLBACK');throw e;}}};
 globalThis.__qcGrace={adapter,user,permission(){if(deny)throw Error('ROLE_PERMISSION_DENIED');}};
 async function fixture(type='packaging',status='pending_qc'){

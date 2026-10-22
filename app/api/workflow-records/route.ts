@@ -1,3 +1,4 @@
+import {assemblyReadySources,allocateAssemblyReady} from '../../lib/assembly-flow.mjs';
 import {editInjectionStats} from '../../lib/injection-stats-revisions.mjs';
 import {injectionOperationDetails} from '../../lib/injection-daily-details.mjs';
 import {ensureProductionRevisions,revisionFields,editProductionOutput,cancelDuplicateProduction,ProductionRevisionError} from '../../lib/production-revisions.mjs';
@@ -269,7 +270,7 @@ export async function GET(request: Request) {
       const result = await d1.prepare(`SELECT id,code,name FROM warehouses WHERE is_active=1 AND code IN (${codes.map(()=>"?").join(",")}) ORDER BY code`).bind(...codes).all();
       return Response.json({ warehouses: result.results });
     }
-    if (url.searchParams.get("action") === "module-output-sources") return Response.json({ sources: await staplerOutputSources(d1, url.searchParams.get("productName") || "", url.searchParams.get("workOrder") || "") });
+    if (url.searchParams.get("action") === "module-output-sources") {const product=url.searchParams.get('productName')||'',order=url.searchParams.get('workOrder')||'';const flow=await assemblyReadySources(d1,product,order);return Response.json({active:flow.active,sources:flow.active?flow.sources:await staplerOutputSources(d1,product,order)});}
     const cursorText = url.searchParams.get("cursor");
     let cursor: [string, string] | null = null;
     if (cursorText) {
@@ -418,7 +419,7 @@ export async function POST(request: Request) {
     const formType = text("formType");
     const staplerOutput = formType === "production" && isStaplerPilotProduct(text("productName"));
     const sourceModuleId = text("sourceModuleId");
-    if (!staplerOutput && sourceModuleId) return Response.json({error:"منبع خروج ماژول فقط برای استپلر 60P تعریف شده است."},{status:400});
+
     if (!['production', 'injection', 'qc'].includes(formType) || (formType !== "injection" && !text("planId")) || !text("workDate")) {
       return Response.json({ error: "نوع فرم و تاریخ الزامی است؛ برنامه تولید برای مونتاژ و QC لازم است." }, { status: 400 });
     }
@@ -455,6 +456,9 @@ export async function POST(request: Request) {
       actualWorkOrderCode = order.orderCode;
       productionOrderTarget = Number(order.targetCount);
     }
+    const readyFlow=formType==='production'?await assemblyReadySources(d1,text('productName'),actualWorkOrderCode):{active:false,sources:[]};
+    const moduleOutput=staplerOutput||readyFlow.active;
+    if(!moduleOutput&&sourceModuleId)return Response.json({error:'منبع خروج ماژول برای این محصول فعال نیست.'},{status:400});
     const countInputs = [
       payload.totalCount,
       payload.acceptedCount,
@@ -526,9 +530,9 @@ export async function POST(request: Request) {
     if (formType !== "production" && (wasteRows.length || inspections.length)) return Response.json({error:"بازرسی را از فرم تخصصی QC ثبت کنید."},{status:400});
 
 
-    if (staplerOutput) {
+    if (moduleOutput) {
       if (text("cleanroomRequestId")) return Response.json({error:"مصرف قطعات استپلر در ماژول ثبت شده است؛ خروج محصول دوباره درخواست قطعه را مصرف نمی‌کند."},{status:400});
-      const sources = await staplerOutputSources(d1, text("productName"), actualWorkOrderCode);
+      const sources = readyFlow.active?readyFlow.sources:await staplerOutputSources(d1, text("productName"), actualWorkOrderCode);
       if (!sourceModuleId || !sources.some((row: { id: string; remainingQty: number }) => row.id === sourceModuleId && Number(row.remainingQty) >= totalCount)) return Response.json({error:"خروجی بسته‌بندی ماژول را با مانده کافی انتخاب کنید؛ منبع قبلاً خارج‌شده قابل ثبت دوباره نیست."},{status:409});
     }
 
@@ -618,7 +622,8 @@ export async function POST(request: Request) {
       "", "", text("notes"), user.id, user.displayName,
     )];
     if (formType === "production") {
-      if (staplerOutput) statements.push(allocateStaplerOutput(d1, id, sourceModuleId, totalCount));
+      if(readyFlow.active)statements.push(...await allocateAssemblyReady(d1,{workflowId:id,moduleId:sourceModuleId,productName:text('productName'),workOrder:actualWorkOrderCode,quantity:totalCount,workDate:text('workDate'),userId:user.id,userName:user.displayName}));
+      else if (staplerOutput) statements.push(allocateStaplerOutput(d1, id, sourceModuleId, totalCount));
       statements.push(d1.prepare("INSERT INTO record_operation_details (record_id,record_type,details_json) VALUES (?,'production',?)").bind(id,JSON.stringify(productionDetails)));
       for (const line of assemblyRequestLines) {
         const consumptionQty = Math.round((totalCount * (Number(line.requestedQty) > 0 ? Number(line.requestedQty) / productionOrderTarget : Number(line.perProductQty))) * 1000) / 1000;

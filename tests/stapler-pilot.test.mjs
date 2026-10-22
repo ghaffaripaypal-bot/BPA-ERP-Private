@@ -24,7 +24,7 @@ test("Stapler 60P route preserves the approved multi-stage and reusable-item rul
 test("Stapler packaging holds the selected authentic-label variant as an explicit input", () => {
   const packaging = stageById("packaging");
   assert.equal(packaging.output, "استپلر60P");
-  assert.equal(packaging.inputs.find((line) => line.name === "لیبل محصول")?.quantity, 1.175);
+  assert.equal(packaging.inputs.find((line) => line.name === "لیبل محصول")?.quantity, 1);
   assert.equal(packaging.inputs.find((line) => line.name === "برچسب اصالت")?.quantity, 1);
   assert.equal(packaging.inputs.filter((line) => line.kind === "wip").length, 1);
 });

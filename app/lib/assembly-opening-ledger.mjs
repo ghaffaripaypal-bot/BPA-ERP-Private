@@ -27,6 +27,7 @@ export async function importAssemblyOpening(db,input,user){
 }
 export async function countAssemblyStock(db,input,user){
  owner(user);
+ if(await db.prepare("SELECT 1 FROM sqlite_master WHERE name='assembly_flow_versions'").first()&&await db.prepare('SELECT 1 FROM assembly_flow_versions LIMIT 1').first())throw Error('ASSEMBLY_OPERATIONAL_COUNT_REQUIRED');
  if(!input||!required(input.id,100)||!required(input.itemKey)||!Number.isSafeInteger(input.expectedVersion)||input.expectedVersion<0||!finite(input.quantity)||input.quantity<0||!required(input.reason,1000)||input.reason.trim().length<5||productionDateKey(input.workDate)!==input.workDate||actualDateError(input.workDate))throw Error('ASSEMBLY_COUNT_INVALID');
  const matches=event=>event&&event.item_key===input.itemKey&&event.expected_version===input.expectedVersion&&event.after_quantity===input.quantity&&event.reason===input.reason.trim()&&event.work_date===input.workDate&&event.actor_id===user.id;
  const replay=await db.prepare('SELECT * FROM assembly_stock_events WHERE id=?').bind(input.id).first();
