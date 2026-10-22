@@ -24,7 +24,7 @@ test('real host bootstrap loads bundled migration SQL twice without changing cus
  try{
   for(const file of await fs.readdir(host))if(file.endsWith('.mjs'))await fs.copyFile(path.join(host,file),path.join(stage,file));
   await fs.mkdir(path.join(stage,'release-migrations'));
-  for(const file of ['0086_bom_revision_locks.sql','0087_cleanroom_vahedi_custody.sql'])await fs.copyFile(new URL(file,sqlDirectory),path.join(stage,'release-migrations',file));
+  for(const file of ['0086_bom_revision_locks.sql','0087_cleanroom_vahedi_custody.sql','0088_assembly_opening.sql'])await fs.copyFile(new URL(file,sqlDirectory),path.join(stage,'release-migrations',file));
   const runtime=path.join(stage,'data/runtime');await fs.mkdir(runtime,{recursive:true});
   const db=fixture();db.exec(`VACUUM INTO '${path.join(runtime,'erp.sqlite').replaceAll("'","''")}'`);db.close();
   await fs.writeFile(path.join(runtime,'initialized'),'liara-copy\n');

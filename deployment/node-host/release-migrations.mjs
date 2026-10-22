@@ -5,6 +5,7 @@ import {resolve} from 'node:path';
 export const releaseMigrations=Object.freeze([
  {id:'0086-bom-revision-locks',file:'0086_bom_revision_locks.sql',mode:'additive'},
  {id:'0087-cleanroom-vahedi-custody',file:'0087_cleanroom_vahedi_custody.sql',mode:'publisher'},
+ {id:'0088-assembly-opening',file:'0088_assembly_opening.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 async function apply(database,migrations,sqlDirectory=defaultDirectory){

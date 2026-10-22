@@ -1,4 +1,5 @@
 "use client";
+import {AssemblyOpeningStock} from "./components/AssemblyOpeningStock";
 import {productionEntryAvailability} from "./lib/production-entry-availability.mjs";
 import {canReadMonthlyPlan} from './lib/monthly-plan-policy.mjs';
 import {PackagingReceiptPanel, type PackagingPendingReceipt} from './components/PackagingReceiptPanel';
@@ -143,7 +144,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.53"
+const APP_VERSION = "0.22.54"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -4306,6 +4307,7 @@ export function ModuleForm({
 
   if (!canRecord) return (
     <section className="form-page module-readonly">
+      <AssemblyOpeningStock />
       <OperationRecovery endpoint="/api/module-records" userId={currentUser.id} canCancel={false} onResolved={onSaved} />
       <div className="welcome-row compact"><div><p className="eyebrow">ثبت آمار ماژول · فقط مشاهده</p><h1>گزارش آمار ماژول</h1><p className="muted">نقش شما اجازهٔ مشاهده دارد؛ برای ثبت یا اصلاح، سطح «ثبت» یا «ویرایش» این بخش را در مدیریت نقش‌ها فعال کنید.</p></div><span className="draft-chip">● فقط مشاهده</span></div>
       <div className="notice"><div className="pulse" /><span>فرم ثبت برای این نقش بسته است و هیچ درخواست ثبتی از این صفحه ارسال نمی‌شود.</span></div>
@@ -4315,6 +4317,7 @@ export function ModuleForm({
   );
   return (
     <section className="form-page">
+      <AssemblyOpeningStock />
       <div className="welcome-row compact">
         <div>
           <p className="eyebrow">فرم روزانه اپراتور</p>

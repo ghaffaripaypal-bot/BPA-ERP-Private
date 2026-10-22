@@ -68,13 +68,14 @@ test("updates capture primitive values without retaining a DOM event or changing
   assert.equal(rows[0].part, "A");
 });
 
-test("Stapler previous returns follow explicit WIP graph including fire output alias", () => {
+test("Stapler previous returns follow physical WIP graph without treating fire QC as packaging input", () => {
   const modules = buildModuleContext([{ family: "stapler", label: "legacy", parts: [] }], []);
   for (const [stage, count] of [["ربات سوزن", 1], ["مونتاژ هولدر فلزی محصول نهایی", 1], ["مونتاژ هولدر فلزی فایر", 1], ["مونتاژ فک فلزی", 4], ["پرچ بغل", 1]]) {
     assert.equal(previousModuleSources(stage, modules, []).length, count, stage);
   }
   const packaging = modules.find(row => row.label === "بسته بندی");
-  assert.ok(previousModuleSources(packaging.label, modules, []).some(row => row.label === "مونتاژ هولدر فلزی فایر"));
+  assert.equal(previousModuleSources(packaging.label, modules, []).some(row => row.label === "مونتاژ هولدر فلزی فایر"),false);
+  assert.ok(previousModuleSources(packaging.label, modules, []).some(row => row.label === "پرچ نهایی هولدر و فک فلزی"));
   assert.deepEqual(previousModuleSources("ربات پوشر", modules, []), []);
 });
 
