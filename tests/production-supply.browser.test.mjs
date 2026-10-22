@@ -7,7 +7,8 @@ for(const width of[1440,390])test('exact supply, reserve and independent injecti
  await page.getByRole('button',{name:'بازمحاسبه و رزرو',exact:true}).click();await page.getByText('رزرو دستور ثبت شد؛ موجودی فیزیکی کم نشده است.',{exact:true}).waitFor();
  await page.getByRole('button',{name:'ساخت پیش‌نویس تزریق',exact:true}).click();await page.getByLabel('دستگاه',{exact:true}).selectOption('دستگاه واقعی');
  for(let index=0;index<2;index++){if(index)await page.getByRole('button',{name:'افزودن قطعه',exact:true}).click();const row=page.locator('fieldset').nth(index);
- await row.getByLabel('کسری دستور / قطعه',{exact:true}).selectOption(index?'O1|C2':'O1|C');await row.getByLabel('قالب این قطعه',{exact:true}).selectOption('MOLD');await row.getByLabel('مواد',{exact:true}).selectOption('ABS');
+ assert.equal(await row.getByLabel('کسری دستور / قطعه',{exact:true}).locator('option[value="O1|PACK"]').count(),0,'packaging must not be an injection option');
+ await row.getByLabel('کسری دستور / قطعه',{exact:true}).selectOption(index?'O1|C2':'O1|C');await row.getByLabel('قالب این قطعه',{exact:true}).selectOption(index?'TM02':'TM01');assert.equal(await row.getByLabel('قالب این قطعه',{exact:true}).locator('option').count(),2,'only compatible mold plus placeholder');await row.getByLabel('مواد',{exact:true}).selectOption('ABS');
  await row.locator(`input[name="start-${index}"]`).fill(index?'1405/08/04':'1405/08/01');await row.locator(`input[name="end-${index}"]`).fill(index?'1405/08/06':'1405/08/03');}
  await page.screenshot({path:fileURLToPath(new URL('../output/production-supply-preview/draft-'+width+'.png',import.meta.url)),fullPage:true});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'page must fit mobile');

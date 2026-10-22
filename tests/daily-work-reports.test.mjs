@@ -10,6 +10,7 @@ import * as helpers from '../app/lib/daily-work-report.mjs';
 import * as hashes from '../app/lib/operation-payload.mjs';
 // Keep API submission tests independent of the real clock passing 20:00 Tehran.
 const FixtureDate=class extends Date {constructor(...args){super(...(args.length?args:[new Date().toISOString().slice(0,10)+'T09:00:00.000Z']));}static now(){return new FixtureDate().getTime();}};
+const fixtureHelpers={...helpers,tehranDay:(now=new FixtureDate())=>helpers.tehranDay(now)};
 const root=new URL('../',import.meta.url);
 function module(path,mocks){const source=ts.transpileModule(readFileSync(new URL(path,root),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;const m={exports:{}};vm.runInNewContext(source,{module:m,exports:m.exports,require:id=>{if(!(id in mocks))throw Error('Unexpected import '+id);return mocks[id];},crypto,Request,Response,Headers,Date:FixtureDate,URL,Error,console,TextEncoder,Uint8Array});return m.exports;}
 function fixture(){
@@ -18,12 +19,12 @@ function fixture(){
  const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)||null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){return {meta:{changes:db.prepare(sql).run(...args).changes}};},execute(){return {meta:{changes:db.prepare(sql).run(...args).changes}};}};},async batch(stmts){if(hook&&stmts.some(s=>/^INSERT(?: OR IGNORE)? INTO (daily_work_reports|daily_report_reviews|daily_report_review_receipts)/.test(s.sql))){const run=hook;hook=null;run();}db.exec('BEGIN');try{const out=stmts.map(s=>s.execute());db.exec('COMMIT');return out;}catch(e){db.exec('ROLLBACK');throw e;}}};
  const files=new Map();const bucket={async head(key){return files.get(key)||null;},async get(key){const f=files.get(key);return f?{...f,body:'FILE',writeHttpMetadata(h){h.set('Content-Type','application/pdf');}}:null;},async put(key,_body,options){files.set(key,{size:100,...options});}};
  const auth={requireSessionUser:async()=>{if(!user)throw Error('AUTH_REQUIRED');return user;},requireRolePermission:async()=>{if(deny)throw Error('ROLE_PERMISSION_DENIED');},hasRolePermission:async()=>!deny,canCreatePurchaseRequest:()=>true};
- const daily=module('db/daily-work-reports.ts',{'../app/lib/daily-work-report.mjs':helpers,'../app/lib/daily-report-penalties.mjs':penalties});
- const mocks={'../../lib/report-performance.mjs':performance,'cloudflare:workers':{env:{BPA_FILES:bucket}},'../../../db':{getD1:()=>adapter},'../../../db/auth':auth,'../../../db/daily-work-reports':daily,'../../lib/daily-work-report.mjs':helpers,'../../lib/operation-payload.mjs':hashes};
- let smsCalls=[],smsResult={sent:true,provider:'test'};const reminders=module('db/daily-report-reminders.ts',{'./sms':{sendWorkflowSms:async(...args)=>{smsCalls.push(args);return smsResult;}},'./daily-work-reports':daily,'../app/lib/daily-work-report.mjs':helpers});
+ const daily=module('db/daily-work-reports.ts',{'../app/lib/daily-work-report.mjs':fixtureHelpers,'../app/lib/daily-report-penalties.mjs':penalties});
+ const mocks={'../../lib/report-performance.mjs':performance,'cloudflare:workers':{env:{BPA_FILES:bucket}},'../../../db':{getD1:()=>adapter},'../../../db/auth':auth,'../../../db/daily-work-reports':daily,'../../lib/daily-work-report.mjs':fixtureHelpers,'../../lib/operation-payload.mjs':hashes};
+ let smsCalls=[],smsResult={sent:true,provider:'test'};const reminders=module('db/daily-report-reminders.ts',{'./sms':{sendWorkflowSms:async(...args)=>{smsCalls.push(args);return smsResult;}},'./daily-work-reports':daily,'../app/lib/daily-work-report.mjs':fixtureHelpers});
  const api=module('app/api/daily-reports/route.ts',mocks);
  const fileApi=module('app/api/files/route.ts',{...mocks,'../../../db/purchase-access':{purchaseReadScope:async()=>({sql:'1',args:[]})},'../../lib/appearance.mjs':{ownsBackground:()=>false}});
- const today=helpers.tehranDay(),base={reportDate:today,title:'عنوان',body:'شرح واقعی آزمایشی محلی',attachments:[],revision:0,requestId:'request-000001',action:'submit'};
+ const today=helpers.tehranDay(new FixtureDate()),base={reportDate:today,title:'عنوان',body:'شرح واقعی آزمایشی محلی',attachments:[],revision:0,requestId:'request-000001',action:'submit'};
  const request=(body)=>new Request('http://test/api/daily-reports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  return {db,adapter,daily,reminders,smsCalls,setSmsResult:r=>{smsResult=r;},api,fileApi,files,today,base,post:body=>api.POST(request({...base,...body})),get:query=>api.GET(new Request('http://test/api/daily-reports'+(query||''))),setUser:value=>{user=value;},deny:()=>{deny=true;},race:run=>{hook=run;}};
 }
@@ -115,7 +116,7 @@ test('on-time reports remain exempt from a deadline breach',async()=>{
  assert.equal(f.db.prepare('SELECT count(*) n FROM daily_report_breaches').get().n,0);
 });
 test('migration and runtime schema describe the same report tables',()=>{
- const schema=module('db/daily-work-reports.ts',{'../app/lib/daily-work-report.mjs':helpers,'../app/lib/daily-report-penalties.mjs':penalties});
+ const schema=module('db/daily-work-reports.ts',{'../app/lib/daily-work-report.mjs':fixtureHelpers,'../app/lib/daily-report-penalties.mjs':penalties});
  const migration=readFileSync(new URL('drizzle/0063_daily_work_reports.sql',root),'utf8').trimStart().replace(/^--[^\r\n]*[\r\n]+/,'').replace(/\s+/g,' ').trim();
  assert.equal(schema.dailyReportSchema.join(';\n').concat(';').replace(/\s+/g,' ').trim(),migration);
 });
@@ -198,7 +199,7 @@ test('review rejects invalid scores, drafts, missing reports and stale revisions
 });
 
 test('review migration and runtime schema agree without changing old report migration',()=>{
- const d=module('db/daily-work-reports.ts',{'../app/lib/daily-work-report.mjs':helpers,'../app/lib/daily-report-penalties.mjs':penalties});
+ const d=module('db/daily-work-reports.ts',{'../app/lib/daily-work-report.mjs':fixtureHelpers,'../app/lib/daily-report-penalties.mjs':penalties});
  assert.equal(d.dailyReportReviewSchema.trim().replace(/\s+/g,' '),readFileSync(new URL('drizzle/0076_daily_report_reviews.sql',root),'utf8').trim().replace(/;$/,'').replace(/\s+/g,' '));
 });
 
