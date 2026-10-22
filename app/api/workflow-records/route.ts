@@ -1,5 +1,6 @@
 import {assemblyReadySources,allocateAssemblyReady} from '../../lib/assembly-flow.mjs';
 import {editInjectionStats} from '../../lib/injection-stats-revisions.mjs';
+import {injectionExecutionGuardStatements,InjectionSupplyError} from '../../lib/injection-supply.mjs';
 import {injectionOperationDetails} from '../../lib/injection-daily-details.mjs';
 import {ensureProductionRevisions,revisionFields,editProductionOutput,cancelDuplicateProduction,ProductionRevisionError} from '../../lib/production-revisions.mjs';
 import {actualDateError} from '../../lib/factory-integrity.mjs';
@@ -650,6 +651,7 @@ export async function POST(request: Request) {
       // The existing discriminator accepts workflow production records; the
       // JSON.injection namespace carries the injection-specific evidence.
       statements.push(d1.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'production',?)").bind(id,JSON.stringify(injectionDetails)));
+      statements.unshift(...await injectionExecutionGuardStatements(d1,injectionMaterialRequestId,text('outputItemName')));
       statements.push(d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_material_requests WHERE id=? AND status IN ('delivered','in_use') AND delivered_kg-consumed_kg>=?) THEN 1 ELSE json('INJECTION_MATERIAL_CONFLICT') END").bind(injectionMaterialRequestId,number('materialKg')));
       statements.push(
         d1.prepare(`UPDATE injection_material_requests SET consumed_kg = consumed_kg + ?,
@@ -690,7 +692,7 @@ export async function POST(request: Request) {
     return Response.json({ record: created }, { status: 201 });
     }, async result => Response.json({record:await readCreatedWorkflow(d1,result.id),replayed:true},{status:201}));
   } catch (error) {
-    if(error instanceof ProductionRevisionError)return Response.json({error:error.message},{status:error.status});
+    if(error instanceof ProductionRevisionError||error instanceof InjectionSupplyError)return Response.json({error:error.message},{status:error.status});
     if(error instanceof Error&&error.message.includes('INJECTION_MATERIAL_CONFLICT'))return Response.json({error:'ماندهٔ مواد هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});
     if(error instanceof Error&&/PRODUCTION_REVISION_CONFLICT|malformed JSON/.test(error.message))return Response.json({error:'سابقه، بچ یا موجودی هم‌زمان تغییر کرده است؛ فهرست را تازه کنید. ویرایش ذخیره نشد.'},{status:409});
     const operationError = operationErrorResponse(error); if (operationError) return operationError;

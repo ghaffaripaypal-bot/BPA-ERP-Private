@@ -1,0 +1,85 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {setup} from './helpers/production-supply-db.mjs';
+import {assemblyConversionStatements} from '../app/lib/assembly-flow.mjs';
+const engine=await import('../app/lib/production-supply.mjs').catch(()=>null);
+const owner={id:'usr-abdoli',displayName:'عبدلی'};
+test('issued exact BOM reserves stock once without physical deduction; a second order only gets free balance',async()=>{
+ assert.ok(engine,'Production supply engine must exist');const{sql,db}=setup();
+ const p=await engine.reserveOrderStatements(db,'O1',owner);await db.batch(p.statements);
+ assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='S'").get().current_qty,100);
+ assert.equal(sql.prepare("SELECT SUM(quantity-fulfilled_qty) qty FROM stock_reservations WHERE source_id='O1' AND status='active'").get().qty,80);
+ const other=await engine.supplyForOrder(db,'O2');assert.equal(other.lines[0].required,50);assert.equal(other.lines[0].allocated,20);assert.equal(other.lines[0].shortage,30);
+ await db.batch((await engine.reserveOrderStatements(db,'O1',owner)).statements);
+ assert.equal(sql.prepare("SELECT SUM(quantity-fulfilled_qty) qty FROM stock_reservations WHERE source_id='O1' AND status='active'").get().qty,80);
+ sql.close();
+});
+test('race between projection and commit rolls back all holds and audit',async()=>{
+ assert.ok(engine);const{sql,db}=setup();const a=await engine.reserveOrderStatements(db,'O1',owner),b=await engine.reserveOrderStatements(db,'O2',owner);await db.batch(a.statements);
+ await assert.rejects(()=>db.batch(b.statements),/RESERVATION|JSON|malformed/i);
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM stock_reservations WHERE source_id='O2'").get().n,0);sql.close();
+});
+test('reserved quantity is protected; actual consumption and compensation keep own reservation trace',async()=>{
+ assert.ok(engine);const{sql,db}=setup();await db.batch((await engine.reserveOrderStatements(db,'O1',owner)).statements);
+ assert.throws(()=>sql.prepare("UPDATE inventory_items SET current_qty=10 WHERE id='S'").run(),/RESERVATION/);
+ const take=await engine.takeReservedStockStatements(db,{itemId:'S',orderId:'O1',quantity:30,recordId:'M1',user:owner});
+ await db.batch([...take,db.prepare("UPDATE inventory_items SET current_qty=current_qty-30 WHERE id='S'")]);
+ assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='S'").get().current_qty,70);
+ await db.batch([db.prepare("UPDATE inventory_items SET current_qty=current_qty+30 WHERE id='S'"),...await engine.undoReservationUsageStatements(db,'M1',owner)]);
+ assert.equal(sql.prepare("SELECT SUM(quantity-fulfilled_qty) q FROM stock_reservations WHERE source_id='O1' AND status='active'").get().q,80);
+ await db.batch(await engine.releaseOrderStatements(db,'O1',owner,'لغو دستور آزمایشی'));
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM stock_reservations WHERE source_id='O1' AND status='active'").get().n,0);assert.ok(sql.prepare('SELECT COUNT(*) n FROM audit_events').get().n>=2);sql.close();
+});
+test('module content offsets exact raw needs once; remaining production uses issued revision not current active BOM',async()=>{
+ assert.ok(engine);const{sql,db}=setup();sql.exec(`INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name) VALUES('V','H','1405/07/29','مرجع آزمون','manager','مدیر');
+ INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,catalog_id,catalog_code,unit,stock_status) VALUES
+ ('V','raw','trocar','قطعه واقعی','raw','C','ET-REAL','عدد','linked'),('V','mod','trocar','ماژول سایز 10','module','','','عدد','linked');
+ INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row) VALUES('V','mod','raw',1,1);
+ INSERT INTO inventory_items(id,warehouse_id,item_name,item_category,unit,current_qty) VALUES('MOD','assembly','ماژول سایز 10','assembly_module','عدد',30);
+ INSERT INTO assembly_flow_stock_entities(item_id,version_id,entity_key) VALUES('MOD','V','mod');
+ INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,product_name,bom_revision_id,work_date,total_count,created_by_user_id,created_by_name) VALUES('W','production','PLAN','PLAN','DT1','تروکار 10 دوقلو','R1','1405/07/30',10,'x','x');`);
+ const r=await engine.supplyForOrder(db,'O1');assert.equal(r.remainingTarget,70);assert.equal(r.bomRevisionId,'R1');assert.equal(r.lines[0].required,70);assert.equal(r.lines[0].moduleOffset,30);assert.equal(r.lines[0].rawRequired,40);assert.equal(r.allocations.find(x=>x.itemId==='MOD').quantity,30);sql.close();
+});
+test('bad units are visible issues, and unrelated stock or uncertain module content never removes a shortage',async()=>{
+ assert.ok(engine);const{sql,db}=setup({badUnit:true});const r=await engine.supplyForOrder(db,'O1');assert.equal(r.lines.length,0);assert.equal(r.issues.length,1);assert.equal(r.complete,false);sql.close();
+});
+test('an ambiguous duplicate BOM line prevents a partial quantity being represented as the full need',async()=>{
+ const{sql,db}=setup({badUnit:true,ambiguousDuplicate:true});const r=await engine.supplyForOrder(db,'O1');assert.equal(r.complete,false);assert.equal(r.lines.length,0);sql.close();
+});
+test('catalogue unit changes invalidate a prepared reservation',async()=>{
+ const{sql,db}=setup(),prepared=await engine.reserveOrderStatements(db,'O1',owner);sql.exec("UPDATE inventory_catalog SET base_unit='رول' WHERE id='C'");await assert.rejects(()=>db.batch(prepared.statements));assert.equal(sql.prepare('SELECT COUNT(*) n FROM stock_reservations').get().n,0);sql.close();
+});
+test('actual cleanroom delivery moves own hold to assembly, without allowing delivery of another order reservation',async()=>{
+ assert.ok(engine);const{sql,db}=setup();await db.batch((await engine.reserveOrderStatements(db,'O1',owner)).statements);
+ sql.exec("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,current_qty) VALUES('DEST','assembly','C','قطعه واقعی','عدد',30)");
+ const moved=await engine.transferReservedStockStatements(db,{orderId:'O1',itemId:'S',destinationId:'DEST',quantity:30,recordId:'CR1',user:owner,warehouseId:'assembly',itemName:'قطعه واقعی',catalogItemId:'C',unit:'عدد'});
+ await db.batch([...moved,db.prepare("UPDATE inventory_items SET current_qty=current_qty-30 WHERE id='S'")]);
+ const r=await engine.supplyForOrder(db,'O2');assert.equal(r.lines[0].allocated,20);assert.equal(r.lines[0].shortage,30);
+ assert.throws(()=>sql.exec("UPDATE inventory_items SET current_qty=0 WHERE id='DEST'"),/RESERVATION/);sql.close();
+});
+test('raw assembly opening rows remain consumable even with explicit flow identity',async()=>{
+ assert.ok(engine);const{sql,db}=setup();sql.exec(`INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name) VALUES('V','H','1405/07/29','مرجع آزمون','manager','مدیر');INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,catalog_id,catalog_code,unit,stock_status) VALUES('V','raw','trocar','قطعه واقعی','raw','C','ET-REAL','عدد','linked');UPDATE inventory_items SET warehouse_id='assembly' WHERE id='S';INSERT INTO assembly_flow_stock_entities(item_id,version_id,entity_key) VALUES('S','V','raw');`);
+ const r=await engine.supplyForOrder(db,'O1');assert.equal(r.lines[0].allocated,80);sql.close();
+});
+test('module conversion spends own reservation and carries the remaining hold into its actual output',async()=>{
+ assert.ok(engine);const{sql,db}=setup();sql.exec(`UPDATE inventory_items SET warehouse_id='assembly' WHERE id='S';INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name) VALUES('V','H','1405/07/29','مرجع آزمون','manager','مدیر');INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,catalog_id,catalog_code,unit,stock_status) VALUES('V','raw','trocar','قطعه واقعی','raw','C','ET-REAL','عدد','linked'),('V','mod','trocar','ماژول سایز 10','module','','','عدد','linked');INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row) VALUES('V','mod','raw',1,1);`);
+ await db.batch((await engine.reserveOrderStatements(db,'O1',owner)).statements);
+ const p={recordId:'M1',moduleName:'ماژول سایز 10',productName:'تروکار 10 دوقلو',workOrder:'DT1',workDate:'1405/07/30',totalCount:10,healthyCount:10,userId:owner.id,userName:owner.displayName,wasteRows:[]};
+ await db.batch(await assemblyConversionStatements(db,p));
+ assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='S'").get().current_qty,90);assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='ASMOUT-M1'").get().current_qty,10);
+ assert.equal(sql.prepare("SELECT SUM(r.quantity-r.fulfilled_qty) q FROM stock_reservations r JOIN production_stock_allocations a ON a.reservation_id=r.id WHERE a.item_id='ASMOUT-M1' AND r.status='active'").get().q,10);
+ await assert.rejects(()=>assemblyConversionStatements(db,{...p,recordId:'M2',workOrder:'DT2',totalCount:30,healthyCount:30}),/موجودی|رزرو/);sql.close();
+});
+test('net projection allocates free inventory across unreserved orders once, and a filter cannot reassign earlier demand',async()=>{
+ assert.ok(engine?.productionSupplyProjection,'Issued-order net projection is required');const{sql,db}=setup();
+ const r=await engine.productionSupplyProjection(db);assert.equal(r.orders[0].lines[0].shortage,0);assert.equal(r.orders[1].lines[0].shortage,30);assert.equal(r.rows[0].required,130);assert.equal(r.rows[0].shortage,30);assert.equal(r.rows[0].stock,100);
+ const selected=await engine.productionSupplyProjection(db,{orderId:'O2'});assert.equal(selected.rows[0].shortage,30);sql.close();
+});
+test('re-reservation after production then editing the module returns only its consumed share, not the cancelled old hold',async()=>{
+ const{sql,db}=setup();sql.exec(`UPDATE inventory_items SET warehouse_id='assembly' WHERE id='S';INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name) VALUES('V','H','1405/07/29','مرجع آزمون','manager','مدیر');INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,catalog_id,catalog_code,unit,stock_status) VALUES('V','raw','trocar','قطعه واقعی','raw','C','ET-REAL','عدد','linked'),('V','mod','trocar','ماژول سایز 10','module','','','عدد','linked');INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row) VALUES('V','mod','raw',1,1);`);
+ await db.batch((await engine.reserveOrderStatements(db,'O1',owner)).statements);
+ const p={recordId:'M1',moduleName:'ماژول سایز 10',productName:'تروکار 10 دوقلو',workOrder:'DT1',workDate:'1405/07/30',totalCount:10,healthyCount:10,userId:owner.id,userName:owner.displayName,wasteRows:[]};await db.batch(await assemblyConversionStatements(db,p));await db.batch((await engine.reserveOrderStatements(db,'O1',owner)).statements);
+ const next=await assemblyConversionStatements(db,{...p,totalCount:80,healthyCount:80,restored:new Map([['S',10],['ASMOUT-M1',-10]])});
+ await db.batch([...await engine.undoReservationUsageStatements(db,'M1',owner,'outputs'),db.prepare("UPDATE inventory_items SET current_qty=0 WHERE id='ASMOUT-M1'"),db.prepare("UPDATE inventory_items SET current_qty=current_qty+10 WHERE id='S'"),...await engine.undoReservationUsageStatements(db,'M1',owner,'inputs'),...next]);
+ assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='S'").get().current_qty,20);assert.equal(sql.prepare("SELECT SUM(quantity-fulfilled_qty) q FROM stock_reservations WHERE source_id='O1' AND status='active'").get().q,80);sql.close();
+});

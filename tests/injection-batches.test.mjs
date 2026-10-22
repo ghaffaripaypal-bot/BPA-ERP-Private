@@ -169,9 +169,10 @@ test('pending approvals stay visible after the planned dates and complete batche
  assert.deepEqual(injectionPlansForTab(plans,'archive','1405/07/27').map(p=>p.id),['old-done']);
 });
 
-test('Abdoli can read pending planning rows without becoming a creator, approver or executor',async()=>{
+test('Abdoli reads plans but cannot create an unlinked plan, approve or execute',async()=>{
  setup();const handler=await api();await post(handler,body());user={id:'usr-abdoli',roleTitle:'مسئول برنامه‌ریزی',displayName:'عبدلی'};
  const r=await handler.GET(new Request('http://test.invalid/api/injection-weekly-plans'));assert.equal(r.status,200);const plans=(await r.json()).plans;assert.equal(plans.length,2);
- for(const action of ['create-batch','approve-batch','start'])assert.equal((await post(handler,action==='create-batch'?body():{id:plans[0].id,action})).status,403);
+ assert.equal((await post(handler,body())).status,400);
+ for(const action of ['approve-batch','start'])assert.equal((await post(handler,{id:plans[0].id,action})).status,403);
  assert.equal(db.prepare("SELECT count(*) AS n FROM injection_weekly_plans WHERE status='pending_approval'").get().n,2);
 });

@@ -1,6 +1,7 @@
 import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import {productionSupplyProjection} from '../../lib/production-supply.mjs';
 
 // A read projection for MRP. This does not grant access to production planning,
 // warehouse movements, personnel, suppliers, notes, or document editing.
@@ -33,7 +34,9 @@ export async function GET(request: Request) {
     ]);
     const issuedOrders = parentPlanVisible ? [] : (await d1.prepare(`SELECT id,order_code AS orderCode,product_name AS productName,bom_revision_id AS bomRevisionId,bom_revision_no AS bomRevisionNo,target_count AS targetCount,status
       FROM production_orders WHERE status='released' ORDER BY created_at DESC,id`).all()).results;
-    return Response.json({ parentPlanVisible, issuedOrders, plans: plans.results, products: products.results, revisions: revisions.results,
+    const permitted=manager||user.id==='usr-abdoli'?null:(await d1.prepare(`SELECT w.id FROM warehouses w WHERE ${stockScope}`).bind(Number(manager),user.id,user.id).all<{id:string}>()).results.map(r=>r.id);
+    const supplyProjection=await productionSupplyProjection(d1,{warehouseIds:permitted});
+    return Response.json({ parentPlanVisible,actorId:user.id, issuedOrders,supplyOrders:supplyProjection.orders.map(({allocations,...row})=>row),supplyIssues:supplyProjection.issues,canReserve:parentPlanVisible, plans: plans.results, products: products.results, revisions: revisions.results,
       lines: lines.results, items: items.results,
       catalogItems: catalog.results.map(row => ({...row,
         onHandQty:items.results.filter(item=>item.catalogItemId===row.id).reduce((sum,item)=>sum+Number(item.currentQty||0),0),

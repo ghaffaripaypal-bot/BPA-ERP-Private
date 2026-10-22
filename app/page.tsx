@@ -1,4 +1,6 @@
 "use client";
+import {ProductionSupplyPanel} from './components/ProductionSupplyPanel';
+import {summarizeSupply} from './lib/production-supply-summary.mjs';
 import {AssemblyOpeningStock} from "./components/AssemblyOpeningStock";
 import {ComponentProcessing} from "./components/ComponentProcessing";
 import {productionEntryAvailability} from "./lib/production-entry-availability.mjs";
@@ -145,7 +147,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.55"
+const APP_VERSION = "0.22.56"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -1546,6 +1548,8 @@ type InjectionMaterial = {
   supplier: string;
 };
 type InjectionMaterialRequest = {
+  programRowId?:string;
+  expectedOutputName?:string;
   id: string;
   requestNo: string;
   requestDate: string;
@@ -5849,6 +5853,7 @@ export function ProductionOrdersView({
         </form>
       )}
       {!canCreate && <OperationFeedback error={error} message={message} />}
+      {canCreate && <ProductionSupplyPanel DatePicker={JalaliDatePicker} key={orders.map(o=>o.id+o.status).join(',')}/> }
       <article className="panel table-panel">
         <div className="panel-head">
           <div>
@@ -8926,6 +8931,7 @@ export function InjectionMaterialRequestsPanel({
   const colorDefinitions = activeDefinitions("color");
   const [requests, setRequests] = useState<InjectionMaterialRequest[]>([]);
   const [materials, setMaterials] = useState<InjectionMaterial[]>([]);
+  const [programOptions,setProgramOptions]=useState<any[]>([]);
   const [deliveryRow,setDeliveryRow]=useState<InjectionMaterialRequest|null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -8943,6 +8949,7 @@ export function InjectionMaterialRequestsPanel({
     });
     const data = (await response.json()) as {
       requests?: InjectionMaterialRequest[];
+      programOptions?:any[];
       materials?: InjectionMaterial[];
       error?: string;
     };
@@ -8952,6 +8959,7 @@ export function InjectionMaterialRequestsPanel({
     }
     setRequests(data.requests || []);
     setMaterials(data.materials || []);
+    setProgramOptions(data.programOptions||[]);
     onUpdated?.(data.requests || []);
   }, [onUpdated]);
   useEffect(() => {
@@ -8969,6 +8977,7 @@ export function InjectionMaterialRequestsPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "create",
+          programRowId:form.get("programRowId"),
           requestDate: form.get("requestDate"),
           machineCode: form.get("machineCode"),
           moldCode: form.get("moldCode"),
@@ -9075,6 +9084,7 @@ export function InjectionMaterialRequestsPanel({
       {deliveryRow&&<InjectionMaterialDeliveryDialog key={deliveryRow.id} row={deliveryRow} materials={materials} userId={currentUser.id} onClose={()=>setDeliveryRow(null)} onCommitted={load}/>}
       {canCreate && (
         <form className="warehouse-form" onSubmit={submit}>
+          <label>ردیف برنامهٔ تأییدشدهٔ تزریق<select name="programRowId" onChange={e=>{const p=programOptions.find(p=>p.id===e.target.value),f=e.currentTarget.form;if(p&&f){const machine=f.elements.namedItem("machineCode") as HTMLSelectElement|null,mold=f.elements.namedItem("moldCode") as HTMLSelectElement|null;if(machine)machine.value=p.machineCode;if(mold)mold.value=p.moldCode;}}}><option value="">انتخاب برنامه؛ درخواست قدیمیِ مستقل فقط بدون برنامهٔ متصل مجاز است</option>{programOptions.map(p=><option key={p.id} value={p.id}>{p.machineCode} · {p.partName} · {p.startDate} تا {p.endDate}</option>)}</select></label>
           <div className="fields four">
             <JalaliDatePicker
               label="تاریخ درخواست"
@@ -9211,7 +9221,7 @@ export function InjectionMaterialRequestsPanel({
                   </td>
                   <td>
                     {row.machineCode}
-                    <small className="table-subline">{row.moldCode} · {moldDefinitions.find(m=>m.code===row.moldCode)?.name||row.partName}</small>
+                    <small className="table-subline">{row.moldCode} · {moldDefinitions.find(m=>m.code===row.moldCode)?.name||row.partName}{row.programRowId?" · متصل به برنامهٔ تزریق":""}</small>
                   </td>
                   <td>{row.dryingDurationMinutes?`${formatNumber(row.dryingDurationMinutes/60)} ساعت`:"ثبت نشده"}<small className="table-subline">{formatNumber(row.dryingTemperature)} °C</small></td>
                   <td>
@@ -10134,7 +10144,7 @@ export function FormsView({
                       const row = usableInjectionRequests.find(
                         (item) => item.id === id,
                       );
-                      if (row) setInjectionOutputItemName(row.partName);
+                      if (row) setInjectionOutputItemName(row.expectedOutputName || row.partName);
                     }}
                     required
                   >
@@ -10563,25 +10573,7 @@ export function FormsView({
 
 type IssuedMaterialOrder={id:string;orderCode?:string;productName:string;targetCount:number;status:string;bomRevisionId?:string;bomRevisionNo?:number};
 type MaterialNeedsSnapshot={parentPlanVisible?:boolean;issuedOrders?:IssuedMaterialOrder[];plans:ProductionPlanRecord[];products:CatalogProduct[];revisions:BomRevision[];lines:BomLine[];items:InventoryItem[];catalogItems:InventoryCatalogItem[]};
-export function MaterialNeedsWorkspace({canCreatePurchase,onOpenPurchase}:{canCreatePurchase:boolean;onOpenPurchase:()=>void}){
-  const [snapshot,setSnapshot]=useState<MaterialNeedsSnapshot|null>(null);
-  const [loading,setLoading]=useState(true),[error,setError]=useState("");
-  const generation=useRef(0);
-  const refresh=useCallback(async(background=false)=>{
-    const token=++generation.current;if(!background)setLoading(true);setError("");
-    try{const response=await deadlineFetch(fetch,20000,"دریافت کسری مواد طول کشید؛ دوباره تلاش کنید.")("/api/material-needs",{cache:"no-store"});
-      const data=await response.json() as MaterialNeedsSnapshot&{error?:string};
-      if(!response.ok)throw Error(data.error||"دریافت کسری مواد انجام نشد.");
-      if(![data.plans,data.products,data.revisions,data.lines,data.items,data.catalogItems].every(Array.isArray))throw Error("اطلاعات کسری مواد کامل دریافت نشد؛ دوباره تلاش کنید.");
-      if(token===generation.current)setSnapshot(data);
-    }catch(e){if(token===generation.current)setError(e instanceof Error?e.message:"دریافت کسری مواد انجام نشد.");}
-    finally{if(token===generation.current)setLoading(false);}
-  },[]);
-  useEffect(()=>{void refresh();const release=installBackgroundRefresh({browser:window,document,refresh:()=>refresh(true)});return()=>{generation.current++;release();};},[refresh]);
-  return <><p className="context-strip">مبنای موجودی: موجودی انبارهای مجاز و فعال شما</p>
-    {error&&<button type="button" className="secondary" onClick={()=>void refresh()}>تلاش مجدد دریافت کسری مواد</button>}
-    <MaterialNeedsView parentPlanVisible={snapshot?.parentPlanVisible!==false} issuedOrders={snapshot?.issuedOrders??[]} plans={snapshot?.plans??[]} products={snapshot?.products??[]} revisions={snapshot?.revisions??[]} lines={snapshot?.lines??[]} items={snapshot?.items??[]} catalogItems={snapshot?.catalogItems??[]} loading={loading} loadError={error} canCreatePurchase={canCreatePurchase} onOpenPurchase={onOpenPurchase}/></>;
-}
+export function MaterialNeedsWorkspace({canCreatePurchase,onOpenPurchase}:{canCreatePurchase:boolean;onOpenPurchase:()=>void}){return <ProductionSupplyPanel DatePicker={JalaliDatePicker} canCreatePurchase={canCreatePurchase} onOpenPurchase={onOpenPurchase}/>;}
 
 export function MaterialNeedsView({
   parentPlanVisible = true,
@@ -18236,7 +18228,7 @@ export function InjectionWeeklyView({
   const [error, setError] = useState("");
   const [success,setSuccess]=useState("");
   const canAnnounce =
-    userCan(currentUser,'injection-plan','record') && (currentUser.id === "usr-vahedi" ||
+    userCan(currentUser,'injection-plan','record') && (["usr-vahedi","usr-abdoli"].includes(currentUser.id) ||
     currentUser.roleTitle.includes("مدیر تولید") || isQaOwner(currentUser));
   const canApprove = (currentUser.id==='usr-yazdan' || isQaOwner(currentUser)) && userCan(currentUser,'injection-plan','approve');
   const canExecute = (isInjectionExecutor(currentUser) || isQaOwner(currentUser)) && userCan(currentUser,'injection-plan','record');
@@ -18484,7 +18476,8 @@ export function InjectionWeeklyView({
       {canApprove&&pendingCount>0&&injectionTab!=='approval'&&<div className="notice approval-cta"><b>{formatNumber(pendingCount)} برنامه منتظر تأیید شماست؛ برنامه‌های با تاریخ گذشته هم نیازمند تصمیم‌اند.</b><button className="primary" type="button" onClick={()=>onTabChange('approval')}>بررسی و تأیید برنامه‌های تزریق</button></div>}
       {success&&<p className="notice" role="status">{success}</p>}
       {error&&!editing&&<div className="form-error" role="alert">{readableError(error)}</div>}
-      {canAnnounce && injectionTab==='schedule' && !editing && <InjectionBatchForm userId={currentUser.id} machines={machines} molds={activeMolds} materials={activeMaterials} colors={activeColors} busy={saving} setBusy={setSaving} onChanged={onChanged} onSaved={plans=>setCommittedPlans(rows=>[...rows,...plans as InjectionWeeklyPlan[]])} DatePicker={JalaliDatePicker} defaultDate={today}/>}
+      {canAnnounce && currentUser.id!=='usr-abdoli' && injectionTab==='schedule' && !editing && <InjectionBatchForm userId={currentUser.id} machines={machines} molds={activeMolds} materials={activeMaterials} colors={activeColors} busy={saving} setBusy={setSaving} onChanged={onChanged} onSaved={plans=>setCommittedPlans(rows=>[...rows,...plans as InjectionWeeklyPlan[]])} DatePicker={JalaliDatePicker} defaultDate={today}/>}
+      {currentUser.id==='usr-abdoli' && injectionTab==='schedule' && !editing && <p className="info-note">پیش‌نویس جدید را از <a href="/?view=material-needs">کسری واقعی مواد</a> بسازید؛ سپس آن را اینجا بررسی و برای یزدان ارسال کنید.</p>}
       {canAnnounce && injectionTab === "schedule" && editing && (
         <details className="injection-create panel" open={Boolean(editing)}><summary>{editing ? "ویرایش برنامهٔ تزریق" : "＋ برنامهٔ جدید تزریق"}</summary><form
           key={editing?.id || "new-injection-plan"}
@@ -19070,26 +19063,12 @@ export function PpcView({
   const totalOpenOrders = orders.filter(
     (order) => order.status === "released",
   ).length;
-  const allMaterialNeeds = calculateMaterialNeeds(
-    activePlans,
-    products,
-    revisions,
-    lines,
-    availableItems,
-    availableCatalogItems,
-  );
-  const filteredMrpPlans =
-    mrpPlanFilter === "all"
-      ? activePlans
-      : activePlans.filter((plan) => plan.id === mrpPlanFilter);
-  const materialNeeds = calculateMaterialNeeds(
-    filteredMrpPlans,
-    products,
-    revisions,
-    lines,
-    availableItems,
-    availableCatalogItems,
-  );
+  const [supplyOrders,setSupplyOrders]=useState<any[]|null>(null);
+  const [supplyError,setSupplyError]=useState('');
+  useEffect(()=>{const c=new AbortController();void(async()=>{try{const r=await fetch('/api/material-needs',{cache:'no-store',signal:c.signal}),d=await r.json();if(!r.ok||!Array.isArray(d.supplyOrders))throw Error(d.error||'محاسبهٔ تأمین دریافت نشد.');setSupplyOrders(d.supplyOrders);setSupplyError('');}catch(e){if(!c.signal.aborted)setSupplyError(e instanceof Error?e.message:'دریافت انجام نشد.');}})();return()=>c.abort();},[orders]);
+  const allMaterialNeeds=summarizeSupply(supplyOrders||[]);
+  if(!supplyOrders||supplyError)allMaterialNeeds.issues.push({lineId:'',itemName:'تأمین',reason:supplyError||'در حال دریافت نیاز واقعی دستورها…'});
+  const materialNeeds=summarizeSupply((supplyOrders||[]).filter(o=>mrpPlanFilter==='all'||o.planId===mrpPlanFilter));
   const materialRows = allMaterialNeeds.filter((row) => row.shortage > 0);
   const plansWithoutBom = activePlans.filter((plan) => {
     const product = catalogProductForPlan(products, plan.productName);
@@ -19372,91 +19351,8 @@ export function PpcView({
           </div>
         </article>
       )}
-      {tab === "mrp" && !effectiveLoading && !effectiveError && (
-        <article className="panel table-panel">
-          <div className="panel-head">
-            <div>
-              <h3>نیاز مواد MRP از BOM فعال</h3>
-              <p>
-                پیش‌فرض، تجمیع همه برنامه‌های فعال است؛ با فیلتر زیر می‌توانید
-                نیاز یک برنامه را جداگانه ببینید.
-              </p>
-            </div>
-            <button
-              type="button"
-              className="row-edit"
-              onClick={() => onNavigate("material-needs")}
-            >
-              باز کردن ریز MRP
-            </button>
-          </div>
-          <div className="fields two">
-            <label>
-              برنامه مورد بررسی
-              <select
-                value={mrpPlanFilter}
-                onChange={(event) => setMrpPlanFilter(event.target.value)}
-              >
-                <option value="all">تجمیع همه برنامه‌های فعال</option>
-                {activePlans.map((plan) => (
-                  <option key={plan.id} value={plan.id}>
-                    {plan.planCode} · {plan.productName} ·{" "}
-                    {formatNumber(plan.targetCount)} عدد
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="form-hint">
-              {mrpPlanFilter === "all"
-                ? `${formatNumber(activePlans.length)} برنامه فعال در محاسبه هستند.`
-                : "نیاز و کسری فقط برای برنامه انتخاب‌شده محاسبه می‌شود."}
-            </div>
-          </div>
-          <div className="responsive-table">
-            <SortableTable>
-              <thead>
-                <tr>
-                  <th>محصول</th>
-                  <th>قلم BOM</th>
-                  <th>نیاز برنامه</th>
-                  <th>موجودی</th>
-                  <th>وضعیت</th>
-                </tr>
-              </thead>
-              <tbody>
-                {materialNeeds.length ? (
-                  materialNeeds.slice(0, 120).map((row, index) => (
-                    <tr key={`${row.plan.id}-${row.line.id}-${index}`}>
-                      <td>{row.plan.productName}</td>
-                      <td>
-                        <b>{row.line.itemName}</b>
-                        <small className="table-subline">{row.line.unit}</small>
-                      </td>
-                      <td>{formatNumber(row.needed)}</td>
-                      <td>{formatNumber(row.onHand)}</td>
-                      <td>
-                        <span
-                          className={`status ${row.shortage ? "pending" : "done"}`}
-                        >
-                          {row.shortage
-                            ? `${formatNumber(row.shortage)} کسری`
-                            : "کافی"}
-                        </span>
-                      </td>
-                    </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td colSpan={5} className="empty-cell">
-                      برای محاسبه، برنامه فعال و BOM دارای مقدار مصرف لازم است.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </SortableTable>
-          </div>
-        </article>
-      )}
+      {tab === "mrp" && !effectiveLoading && !effectiveError && <ProductionSupplyPanel DatePicker={JalaliDatePicker}/>}
+
     </section>
   );
 }

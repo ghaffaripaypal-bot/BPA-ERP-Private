@@ -24,7 +24,7 @@ test('real host bootstrap loads bundled migration SQL twice without changing cus
  try{
   for(const file of await fs.readdir(host))if(file.endsWith('.mjs'))await fs.copyFile(path.join(host,file),path.join(stage,file));
   await fs.mkdir(path.join(stage,'release-migrations'));
-  for(const file of ['0086_bom_revision_locks.sql','0087_cleanroom_vahedi_custody.sql','0088_assembly_opening.sql','0089_component_processing.sql','0090_assembly_flow.sql'])await fs.copyFile(new URL(file,sqlDirectory),path.join(stage,'release-migrations',file));
+  for(const {file} of (await runner()).releaseMigrations)await fs.copyFile(new URL(file,sqlDirectory),path.join(stage,'release-migrations',file));
   const runtime=path.join(stage,'data/runtime');await fs.mkdir(runtime,{recursive:true});
   const db=fixture();db.exec(`VACUUM INTO '${path.join(runtime,'erp.sqlite').replaceAll("'","''")}'`);db.close();
   await fs.writeFile(path.join(runtime,'initialized'),'liara-copy\n');
@@ -42,5 +42,5 @@ test('real host bootstrap loads bundled migration SQL twice without changing cus
   assert.equal(actual.prepare("SELECT keeper_user_id FROM warehouses WHERE id='WC'").get().keeper_user_id,'usr-ghavamzadeh');
   assert.equal(actual.prepare("SELECT quantity FROM bom_lines WHERE id='L'").get().quantity,'1');
   actual.exec("DELETE FROM production_plans WHERE id='PLAN'");assert.throws(()=>actual.exec("DELETE FROM bom_lines WHERE id='L'"),/BOM_REVISION_USED/);actual.close();
- }finally{if(child){const exit=once(child,'exit');child.kill();await exit;}await fs.rm(stage,{recursive:true,force:true})}
+ }finally{if(child&&child.exitCode===null&&child.signalCode===null){const exit=once(child,'exit');child.kill();await exit;}await fs.rm(stage,{recursive:true,force:true})}
 });

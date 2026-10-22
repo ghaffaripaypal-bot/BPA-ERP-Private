@@ -21,6 +21,6 @@ export function orderUnstartedSql(alias='o'){
  AND NOT EXISTS(SELECT 1 FROM module_records m WHERE m.work_order IN (${alias}.order_code,${alias}.id))
  AND NOT EXISTS(SELECT 1 FROM cleanroom_material_requests c WHERE c.production_order_id=${alias}.id)
  AND NOT EXISTS(SELECT 1 FROM assembly_consumptions a WHERE a.production_order_id=${alias}.id)
- AND NOT EXISTS(SELECT 1 FROM stock_reservations s WHERE s.source_id IN (${alias}.id,${alias}.order_code))
+ AND NOT EXISTS(SELECT 1 FROM stock_reservations s WHERE s.source_id IN (${alias}.id,${alias}.order_code) AND (s.source_type<>'production_order' OR s.fulfilled_qty<>0))
  AND NOT EXISTS(SELECT 1 FROM inventory_movements i WHERE i.reference_no IN (${alias}.id,${alias}.order_code))`;
 }

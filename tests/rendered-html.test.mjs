@@ -475,7 +475,8 @@ test("adds PPC planning control and lets the planner revise active plans with au
   assert.match(page, /canCreatePlan/);
   assert.match(page, /if \(!permission\) return false/);
   assert.match(page, /برنامه بدون BOM فعال/);
-  assert.match(page, /نیاز مواد MRP از BOM فعال/);
+  assert.match(page, /ProductionSupplyPanel/);
+  assert.match(await readFile(new URL('../app/components/ProductionSupplyPanel.tsx',import.meta.url),'utf8'), /نسخهٔ BOM ابلاغ‌شده/);
   assert.match(page, /خردکردن و ابلاغ تولید/);
   assert.match(page, /Number\("۸ عدد"\) صفر می‌شد/);
 });

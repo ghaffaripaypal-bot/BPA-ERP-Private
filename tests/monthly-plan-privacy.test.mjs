@@ -10,7 +10,7 @@ async function load(name){
  source=source.replace(/"\.\.\/_lib"/g,JSON.stringify(data(`export const apiUser=async()=>globalThis.__monthlyPrivacy.user;export const apiJson=(data,status=200)=>Response.json(data,{status});export const options=()=>new Response(null,{status:204});`)));
  source=source.replace(/"cloudflare:workers"/g,JSON.stringify(data('export const env={};'))).replace(/["'](?:\.\.\/)+db\/backups["']/g,JSON.stringify(data('export const backupRecordCount=()=>0; export const createBackupSnapshot=async()=>({}); export const listBackupTables=async()=>[]; export const listStoredBackups=async()=>[]; export const retainLatestBackups=async()=>{};export const storeBackup=async()=>""; export const readBackupHealth=async()=>({});')));
  const auth=data(`export const requireSessionUser=async()=>globalThis.__monthlyPrivacy.user; export const hasRolePermission=async()=>true; export const requireRolePermission=async()=>{}; export const isProductionPlanner=()=>true; export const canViewProductionData=()=>true; export const isProductionManager=()=>true;`);
- const db=data(`export const getD1=()=>({prepare(sql){globalThis.__monthlyPrivacy.queries.push(sql);return {bind(){return this},async all(){return {results:globalThis.__monthlyPrivacy.rows?.(sql)||[]}},async first(){return null},async run(){return {meta:{changes:0}}}}},async batch(){return []}}); export const getRuntimeD1=getD1;`);
+ const db=data(`export const getD1=()=>({prepare(sql){globalThis.__monthlyPrivacy.queries.push(sql);return {bind(){return this},async all(){return {results:globalThis.__monthlyPrivacy.rows?.(sql)||[]}},async first(){return globalThis.__monthlyPrivacy.first?.(sql)||null},async run(){return {meta:{changes:0}}}}},async batch(){return []}}); export const getRuntimeD1=getD1;`);
  source=source.replace(/["'](?:\.\.\/)+db(?:\/runtime-schema)?["']/g,JSON.stringify(db)).replace(/["'](?:\.\.\/)+db\/auth["']/g,JSON.stringify(auth)).replace(/["'](?:\.\.\/)+db\/audit["']/g,JSON.stringify(data('export const writeAudit=async()=>{};')));
  source=source.replace(/["']((?:\.\.\/)+lib\/[^"']+\.mjs)["']/g,(_,rel)=>JSON.stringify(new URL(rel,new URL(`app/api/${name}/route.ts`,root)).href));
  return import(data(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));
@@ -31,11 +31,13 @@ test('ordinary progress parent summary denied before query',async()=>{
 
 test('material needs reveals issued orders and stock only without querying monthly parents',async()=>{
  const route=await load('material-needs');globalThis.__monthlyPrivacy.user.id='usr-ghavamzadeh';globalThis.__monthlyPrivacy.queries=[];
- globalThis.__monthlyPrivacy.rows=sql=>sql.includes('FROM production_orders')?[{id:'ORDER-issued',productName:'device',targetCount:40,status:'released'}]:[];
+ globalThis.__monthlyPrivacy.rows=sql=>sql.includes('FROM production_orders')?[{id:'ORDER-issued',productName:'device',bomRevisionId:'R',bomRevisionNo:1,targetCount:40,status:'released'}]:[];
+ globalThis.__monthlyPrivacy.first=sql=>sql.includes('FROM production_orders')?{id:'ORDER-issued',productName:'device',bomRevisionId:'R',bomRevisionNo:1,targetCount:40,status:'released'}:sql.includes('FROM bom_revisions')?{revision_no:1}:null;
  const response=await route.GET(new Request('http://test/api'));assert.equal(response.status,200);const body=await response.json();
  assert.deepEqual(body.plans,[]);assert.equal(body.parentPlanVisible,false);assert.equal(body.issuedOrders[0].targetCount,40);
  assert.ok(!globalThis.__monthlyPrivacy.queries.some(sql=>sql.includes('FROM production_plans')));
  delete globalThis.__monthlyPrivacy.rows;
+ delete globalThis.__monthlyPrivacy.first;
 });
 test('monthly closing cannot expose saved snapshots to other granted accounts',async()=>{
  const route=await load('monthly-closing');globalThis.__monthlyPrivacy.user.id='usr-ghavamzadeh';globalThis.__monthlyPrivacy.queries=[];

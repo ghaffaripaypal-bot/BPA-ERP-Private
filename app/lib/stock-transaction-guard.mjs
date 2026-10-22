@@ -6,5 +6,5 @@ export function stockTransactionGuard(d1, itemId, warehouseId, quantity) {
 }
 
 export function isStockTransactionConflict(error) {
-  return /STOCK_TRANSACTION_CONFLICT|COUNT_TRANSACTION_CONFLICT|PACKAGING_TRANSACTION_CONFLICT|malformed JSON/i.test(error instanceof Error ? error.message : String(error));
+  return /STOCK_TRANSACTION_CONFLICT|COUNT_TRANSACTION_CONFLICT|PACKAGING_TRANSACTION_CONFLICT|PRODUCTION_RESERVATION|malformed JSON/i.test(error instanceof Error ? error.message : String(error));
 }

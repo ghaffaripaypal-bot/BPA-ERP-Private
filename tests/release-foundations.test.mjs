@@ -793,6 +793,10 @@ test('used catalog base unit cannot silently reinterpret stock', async () => {
   const response=await post(api,{action:'update-catalog-item',id:'TEST-CAT',code:'TEST-CAT',name:'آزمایشی',baseUnit:'عدد'});
   assert.equal(response.status,409); assert.equal(db.prepare("SELECT unit FROM inventory_items WHERE id='TEST-STOCK'").get().unit,'کیلوگرم');
 });
+test('reserved catalog rename is rejected atomically without catalogue-stock drift',async()=>{
+ setup();stock();db.exec(`INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('TEST-CAT','TEST-CAT','آزمایشی','کیلوگرم');UPDATE inventory_items SET catalog_item_id='TEST-CAT' WHERE id='TEST-STOCK';INSERT INTO stock_reservations(id,warehouse_id,catalog_item_id,item_name,source_type,source_id,source_line_id,quantity,created_by_user_id,created_by_name) VALUES('TEST-R','TEST-RAW','TEST-CAT','آزمایشی','production_order','O','L',5,'RELEASE-TEST','آزمایش');INSERT INTO production_stock_allocations(reservation_id,item_id,bom_revision_id,kind,unit) VALUES('TEST-R','TEST-STOCK','R','raw','کیلوگرم');`);
+ const response=await post(await route('warehouses'),{action:'update-catalog-item',id:'TEST-CAT',code:'TEST-CAT',name:'نام جدید',baseUnit:'کیلوگرم'});assert.equal(response.status,409);assert.equal(db.prepare("SELECT name FROM inventory_catalog WHERE id='TEST-CAT'").get().name,'آزمایشی');assert.notEqual(db.prepare("SELECT item_name FROM inventory_items WHERE id='TEST-STOCK'").get().item_name,'نام جدید');
+});
 test('a monthly plan cannot be reduced below its allocated production orders', async () => {
   setup();user.id='usr-milad-zamani';
   db.exec(`INSERT INTO production_plans(id,plan_code,plan_month,product_name,target_count,start_date,due_date,created_by_user_id,created_by_name)

@@ -347,11 +347,14 @@ export async function POST(request: Request) {
           const used = await d1.prepare("SELECT 1 FROM inventory_items WHERE catalog_item_id = ? LIMIT 1").bind(id).first();
           if (used) return Response.json({ error: "واحد پایه کالای دارای سابقه انبار قابل تغییر مستقیم نیست؛ تبدیل واحد باید با سند تبدیل و ضریب معتبر انجام شود." }, { status: 409 });
         }
-        await d1.prepare(`UPDATE inventory_catalog SET code = ?, name = ?, category = ?, base_unit = ?, barcode = ?, description = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
-          .bind(code, name, text(payload, "category"), text(payload, "baseUnit") || "عدد", text(payload, "barcode"), text(payload, "description"), id).run();
-        await d1.prepare("UPDATE inventory_items SET item_name = ?, item_category = ?, unit = ?, barcode = CASE WHEN ? <> '' THEN ? ELSE barcode END WHERE catalog_item_id = ?")
-          .bind(name, text(payload, "category"), text(payload, "baseUnit") || "عدد", text(payload, "barcode"), text(payload, "barcode"), id).run();
-        await writeAudit(user, { area: "inventory", action, entityType: "inventory_catalog", entityId: id, summary: `شناسنامه کالا «${name}» ویرایش شد`, before, after: payload });
+        await d1.batch([
+          d1.prepare(`UPDATE inventory_catalog SET code = ?, name = ?, category = ?, base_unit = ?, barcode = ?, description = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
+            .bind(code, name, text(payload, "category"), text(payload, "baseUnit") || "عدد", text(payload, "barcode"), text(payload, "description"), id),
+          d1.prepare("UPDATE inventory_items SET item_name = ?, item_category = ?, unit = ?, barcode = CASE WHEN ? <> '' THEN ? ELSE barcode END WHERE catalog_item_id = ?")
+            .bind(name, text(payload, "category"), text(payload, "baseUnit") || "عدد", text(payload, "barcode"), text(payload, "barcode"), id),
+          d1.prepare("INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name) VALUES(?,'inventory',?,'inventory_catalog',?,?,?,?,?,?)")
+            .bind(`AUD-${crypto.randomUUID()}`,action,id,`شناسنامه کالا «${name}» ویرایش شد`,JSON.stringify(before),JSON.stringify(payload),user.id,user.displayName),
+        ]);
       } else {
         const before = await d1.prepare("SELECT id, name, is_active as isActive FROM inventory_catalog WHERE id = ?").bind(id).first<{ id: string; name: string; isActive: number }>();
         if (!before) return Response.json({ error: "شناسنامه کالا پیدا نشد." }, { status: 404 });

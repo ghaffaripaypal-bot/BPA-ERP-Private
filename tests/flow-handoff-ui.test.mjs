@@ -11,7 +11,7 @@ async function components(){
  const functions=names.map(name=>file.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text===name).getText(file)).join('\n');
  const prefix=`import React,{useState,useMemo,useEffect,useRef} from ${JSON.stringify(new URL('node_modules/react/index.js',root).href)};
  const useMasterDefinitions=()=>({active:()=>[]});const useActionDialog=()=>({openDialog:async()=>null,dialogNode:null});const userCan=()=>true;const isQaOwner=u=>u.id==='usr-milad-zamani';const formatNumber=String;const normalizeSelectSearch=s=>String(s||'');const bomReadiness=()=>[];const catalogProductForPlan=(p)=>p[0];const displayDigits=String;const normalizeJalaliDate=String;const toJalaliString=()=> '1405/08/01';const formUnitOptions=[];const formatDate=String;const formatNotificationDate=String;
- const Null=()=>null;const DataFeedback=Null,OperationFeedback=Null,OperationRecovery=Null,BomCalculationWarning=Null,IntegerInput=Null,JalaliDatePicker=Null,CollectionTable=({children})=>React.createElement('table',null,children),SortableTable=CollectionTable;
+ const Null=()=>null;const ProductionSupplyPanel=Null,DataFeedback=Null,OperationFeedback=Null,OperationRecovery=Null,BomCalculationWarning=Null,IntegerInput=Null,JalaliDatePicker=Null,CollectionTable=({children})=>React.createElement('table',null,children),SortableTable=CollectionTable;
  `;
  const source=prefix+functions+'\nexport{'+names.join(',')+'};';
  return import('data:text/javascript;base64,'+Buffer.from(ts.transpileModule(source,{fileName:'page.tsx',compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React}}).outputText).toString('base64'));
