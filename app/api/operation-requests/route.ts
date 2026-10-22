@@ -11,6 +11,11 @@ async function handle(request: Request, cancel: boolean) {
     const definition = operationScopeDefinition(scope);
     if (!definition || !/^[a-zA-Z0-9-]{16,80}$/.test(key) || !/^[a-f0-9]{64}$/.test(hash)) return Response.json({error:'شناسه درخواست معتبر نیست.'},{status:400});
     await requireRolePermission(user, definition.view, 'view');
+    if(scope==='packaging:receive'){
+      if(user.id!=='usr-danesh')throw new Error('ROLE_PERMISSION_DENIED');
+      await requireRolePermission(user,'packaging','record');
+      await requireRolePermission(user,'packaging:batches','record');
+    }
     if (cancel) {
       if (definition.view === 'purchase') {
         const action = scope.slice('purchase:'.length);

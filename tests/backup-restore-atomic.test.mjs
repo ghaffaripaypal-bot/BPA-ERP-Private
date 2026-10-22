@@ -81,9 +81,10 @@ async function apiFixture() {
   let source=readFileSync(new URL('app/api/admin/backups/route.ts',root),'utf8')
     .replaceAll('"cloudflare:workers"',JSON.stringify(moduleUrl('export const env = { get BPA_FILES(){return globalThis.__backupRouteTest.files;} };')))
     .replaceAll('"../../../../db"',JSON.stringify(moduleUrl('export const getD1=()=>globalThis.__backupRouteTest.d1;')))
-    .replaceAll('"../../../../db/auth"',JSON.stringify(moduleUrl('export const requireSessionUser=async()=>({id:"TEST",displayName:"test"});export const hasRolePermission=async()=>true;')))
+    .replaceAll('"../../../../db/auth"',JSON.stringify(moduleUrl('export const requireSessionUser=async()=>({id:"usr-milad-zamani",displayName:"test"});export const hasRolePermission=async()=>true;')))
     .replaceAll('"../../../../db/audit"',JSON.stringify(moduleUrl('export const writeAudit=async()=>{};')))
     .replaceAll('"../../../../db/backups"',JSON.stringify(engineUrl))
+    .replaceAll('"../../../lib/monthly-plan-policy.mjs"',JSON.stringify(new URL('app/lib/monthly-plan-policy.mjs',root).href))
     .replaceAll('"../../../lib/backup-restore-plan.mjs"',JSON.stringify(new URL('app/lib/backup-restore-plan.mjs',root).href));
   return {api:await import(moduleUrl(compile(source))),d1,objects,corrupt(){corruptRead=true;}};
 }

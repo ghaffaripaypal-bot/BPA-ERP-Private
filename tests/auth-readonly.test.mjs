@@ -1,3 +1,4 @@
+import * as monthlyPlanPolicy from '../app/lib/monthly-plan-policy.mjs';
 import * as accessPolicy from '../app/lib/access-policy.mjs';
 import { DatabaseSync } from "node:sqlite";
 import { roleAllowsView } from "../app/lib/role-policy.mjs";
@@ -38,6 +39,7 @@ async function loadTypeScriptModule(relativePath, mocks) {
     module,
     exports: module.exports,
     require(specifier) {
+      if(specifier==='../app/lib/monthly-plan-policy.mjs')return monthlyPlanPolicy;
       if (specifier==='../app/lib/access-policy.mjs')return accessPolicy;
       if (Object.hasOwn(mocks, specifier)) return mocks[specifier];
       throw new Error("Unexpected import while loading " + relativePath + ": " + specifier);

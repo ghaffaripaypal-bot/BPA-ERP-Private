@@ -1,3 +1,4 @@
+import {canReadMonthlyPlan,canManageMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import {normalizeTextSql} from '../../lib/production-period.mjs';
 import {planCalendarIssue} from '../../lib/factory-integrity.mjs';
 import {productionPeriod} from '../../lib/production-period.mjs';
@@ -90,7 +91,7 @@ async function nextBatchCode(d1: D1Database, baseCode: string) {
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    if (!roleAllowsView(user.roleTitle, "plan") || !canViewProductionData(user)) return Response.json({ error: "مشاهده برنامه تولید برای نقش شما فعال نیست." }, { status: 403 });
+    if (!canReadMonthlyPlan(user) || !roleAllowsView(user.roleTitle, "plan") || !canViewProductionData(user)) return Response.json({ error: "مشاهده برنامه تولید برای نقش شما فعال نیست." }, { status: 403 });
     const d1 = getRuntimeD1();
     const plans = await d1.prepare(`${selectFields} ORDER BY created_at DESC`).all();
     return Response.json({ plans: plans.results.map(p=>({...p,calendarIssue:planCalendarIssue(p)})) });
@@ -107,6 +108,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
+    if (!canManageMonthlyPlan(user)) return Response.json({error:"ثبت و اصلاح برنامه ماهانه فقط برای میلاد زمانی مجاز است."},{status:403});
     const payload = (await request.json()) as Record<string, unknown>;
     const action = String(payload.action ?? "");
     await requireRolePermission(user, "plan", ["update","close","correct-batch-month"].includes(action) ? "edit" : "record");

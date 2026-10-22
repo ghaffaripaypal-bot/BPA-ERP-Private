@@ -1,3 +1,4 @@
+import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import {progressFilter} from '../../lib/management-report-filters.mjs';
 import {getD1} from "../../../db";
 import {hasRolePermission,requireSessionUser} from "../../../db/auth";
@@ -10,6 +11,7 @@ export async function GET(request:Request) {
     if(!await hasRolePermission(user,'ppc','view') && !await hasRolePermission(user,'reports','view')&&!await hasRolePermission(user,'progress','view'))return Response.json({error:'مجوز گزارش پیشرفت ندارید.'},{status:403});
     const d1=getD1();
     if(new URL(request.url).searchParams.get('summary')==='plans'){
+      if(!canReadMonthlyPlan(user))return Response.json({error:'دسترسی برنامه ماهانه فعال نیست.'},{status:403});
       const totals=await d1.prepare(`SELECT p.id AS planId,COALESCE(SUM(w.accepted_count+w.repaired_count),0) AS completed,
         COALESCE(SUM(w.scrap_count),0) AS scrap,
         COALESCE(SUM(CASE WHEN w.work_date=? THEN w.accepted_count+w.repaired_count ELSE 0 END),0) AS todayCompleted
@@ -20,7 +22,7 @@ export async function GET(request:Request) {
     let filter,orderFilter;
     try{filter=progressFilter(new URL(request.url).searchParams);orderFilter=progressFilter(new URL(request.url).searchParams,'o.');}
     catch(error){return Response.json({error:error instanceof Error?error.message:'بازه معتبر نیست.'},{status:400});}
-    const orders=await d1.prepare(`SELECT o.id,o.order_code as orderCode,o.plan_code as planCode,o.product_name as productName,
+    const orders=await d1.prepare(`SELECT o.id,o.order_code as orderCode,${canReadMonthlyPlan(user)?"o.plan_code":"''"} as planCode,o.product_name as productName,
       o.target_count as plannedQty,o.status,o.work_date as workDate,o.responsible_name as responsibleName,
       COALESCE((SELECT SUM(w.total_count) FROM workflow_records w WHERE w.form_type='production' AND w.result<>'cancelled' AND w.work_order_code=o.order_code),0) as producedQty,
       MAX(o.created_at,COALESCE((SELECT MAX(w.created_at) FROM workflow_records w WHERE w.form_type='production' AND w.result<>'cancelled' AND w.work_order_code=o.order_code),''),

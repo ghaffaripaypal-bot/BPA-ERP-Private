@@ -1,3 +1,4 @@
+import * as monthlyPlanPolicy from '../app/lib/monthly-plan-policy.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
@@ -13,7 +14,7 @@ async function load(file,mocks){
  const module={exports:{}};
  const source=await readFile(new URL('../'+file,import.meta.url),'utf8');
  const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
- vm.runInNewContext(code,{module,exports:module.exports,require:key=>{if(!(key in mocks))throw Error('Unexpected import '+key);return mocks[key];},crypto,TextEncoder,Uint8Array,Request,Response,Headers,URL,Date,Error,console});return module.exports;
+ vm.runInNewContext(code,{module,exports:module.exports,require:key=>{if(key==='../app/lib/monthly-plan-policy.mjs')return monthlyPlanPolicy;if(!(key in mocks))throw Error('Unexpected import '+key);return mocks[key];},crypto,TextEncoder,Uint8Array,Request,Response,Headers,URL,Date,Error,console});return module.exports;
 }
 async function fixture(){
  const sql=new DatabaseSync(':memory:');

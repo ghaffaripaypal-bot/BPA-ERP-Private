@@ -1,3 +1,4 @@
+import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import { getD1 } from "../../../db";
 import { requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { traceEvidenceGaps } from "../../lib/definition-readiness.mjs";
@@ -20,7 +21,7 @@ export async function GET(request: Request) {
       ["quality_releases", "lot_number", "created_at"],
       ["packaging_batches", "final_lot", "created_at"],
       ["sterile_dispatches", "lot_number", "created_at"],
-      ["production_plans", "lot_number", "created_at"],
+      ...(canReadMonthlyPlan(user) ? [["production_plans", "lot_number", "created_at"]] : []),
       ["production_orders", "lot_number", "created_at"],
       ["inventory_movements", "lot_number", "created_at"],
       ["qc_inspections", "lot_number", "inspected_at"],
@@ -52,11 +53,11 @@ export async function GET(request: Request) {
       target_count as targetCount, status, created_by_name as createdByName FROM production_orders
       WHERE lot_number IN (${marks}) ORDER BY work_date`).bind(JSON.stringify(lots)).all<Record<string, unknown>>();
     const [plans, releases, movements, dispatches, finishedItems, qcInspections] = await Promise.all([
-      d1.prepare(`SELECT id, plan_code as planCode, product_name as productName, bom_revision_no as bomRevisionNo,
+      canReadMonthlyPlan(user) ? d1.prepare(`SELECT id, plan_code as planCode, product_name as productName, bom_revision_no as bomRevisionNo,
         target_count as targetCount, start_date as startDate, due_date as dueDate, lot_number as lotNumber,
         status, created_by_name as createdByName, created_at as createdAt FROM production_plans
         WHERE lot_number IN (${marks}) OR id IN (SELECT plan_id FROM production_orders WHERE lot_number IN (${marks}))
-        ORDER BY created_at`).bind(JSON.stringify(lots), JSON.stringify(lots)).all<Record<string, unknown>>(),
+        ORDER BY created_at`).bind(JSON.stringify(lots), JSON.stringify(lots)).all<Record<string, unknown>>() : Promise.resolve({results:[] as Record<string,unknown>[]}),
       d1.prepare(`SELECT id, release_no as releaseNo, source_type as sourceType, source_record_id as sourceRecordId,
         item_name as itemName, unit, quantity, lot_number as lotNumber, status, qc_by_name as qcByName,
         qc_comment as qcComment, qc_at as qcAt, received_by_name as receivedByName, received_at as receivedAt,

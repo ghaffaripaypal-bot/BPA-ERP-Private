@@ -1,3 +1,4 @@
+import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 
@@ -8,14 +9,15 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     await requireRolePermission(user, "material-needs", "view");
     const d1 = getRuntimeD1();
+    const parentPlanVisible = canReadMonthlyPlan(user);
     const bomColumns = await d1.prepare("PRAGMA table_info(bom_lines)").all<{name:string}>();
     const catalogColumn = bomColumns.results.some(column=>column.name==='catalog_item_id') ? 'catalog_item_id' : "''";
     const manager = isProductionManager(user) || user.roleTitle.includes("سرپرست انبارها");
     const stockScope = `w.is_active=1 AND (?=1 OR w.keeper_user_id=? OR EXISTS (
       SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id=w.id AND a.user_id=? AND a.can_view=1))`;
     const [plans, products, revisions, lines, items, catalog] = await Promise.all([
-      d1.prepare(`SELECT id,plan_code AS planCode,product_name AS productName,target_count AS targetCount,status
-        FROM production_plans WHERE status='active' ORDER BY plan_code,id`).all(),
+      parentPlanVisible ? d1.prepare(`SELECT id,plan_code AS planCode,product_name AS productName,target_count AS targetCount,status
+        FROM production_plans WHERE status='active' ORDER BY plan_code,id`).all() : Promise.resolve({results:[]}),
       d1.prepare(`SELECT id,code,name,family,variant,bom_status AS bomStatus,is_active AS isActive
         FROM products ORDER BY code,id`).all(),
       d1.prepare(`SELECT id,product_id AS productId,revision_no AS revisionNo,status
@@ -29,7 +31,9 @@ export async function GET(request: Request) {
       d1.prepare(`SELECT id,code,name,category,base_unit AS baseUnit,is_active AS isActive
         FROM inventory_catalog ORDER BY code,id`).all<{id:string;code:string;name:string;category:string;baseUnit:string;isActive:number}>(),
     ]);
-    return Response.json({ plans: plans.results, products: products.results, revisions: revisions.results,
+    const issuedOrders = parentPlanVisible ? [] : (await d1.prepare(`SELECT id,order_code AS orderCode,product_name AS productName,bom_revision_id AS bomRevisionId,bom_revision_no AS bomRevisionNo,target_count AS targetCount,status
+      FROM production_orders WHERE status='released' ORDER BY created_at DESC,id`).all()).results;
+    return Response.json({ parentPlanVisible, issuedOrders, plans: plans.results, products: products.results, revisions: revisions.results,
       lines: lines.results, items: items.results,
       catalogItems: catalog.results.map(row => ({...row,
         onHandQty:items.results.filter(item=>item.catalogItemId===row.id).reduce((sum,item)=>sum+Number(item.currentQty||0),0),

@@ -1,3 +1,4 @@
+import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import {productionDateKey,orderCompletionDateError} from '../../lib/factory-integrity.mjs';
 import { getD1 } from "../../../db";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
@@ -110,7 +111,7 @@ export async function POST(request: Request) {
       return Response.json({ ok: true });
     }
     await requireRolePermission(user, "work-orders", "record");
-    if (!isProductionPlanner(user)) return Response.json({ error: "خردکردن برنامه و صدور دستور فقط برای مسئول برنامه‌ریزی PPC فعال است." }, { status: 403 });
+    if (!canReadMonthlyPlan(user) || !isProductionPlanner(user)) return Response.json({ error: "خردکردن برنامه و صدور دستور فقط برای مسئول برنامه‌ریزی PPC فعال است." }, { status: 403 });
     const planId = String(payload.planId ?? "").trim();
     const bomRevisionId = String(payload.bomRevisionId ?? "").trim();
     const workDate = String(payload.workDate ?? "").trim();

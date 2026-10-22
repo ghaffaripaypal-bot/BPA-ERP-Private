@@ -1,3 +1,4 @@
+import {canReadMonthlyPlan,canManageMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import { productionPeriod, periodHasEnded, normalizeTextSql, latinDigits, sameProductionMonth, productionMonthForDate, jalaliMonths } from "../../lib/production-period.mjs";
 import { buildMonthlyProductionReport as buildReport } from "../../lib/monthly-production-report.mjs";
 import { getD1 } from "../../../db";
@@ -35,17 +36,17 @@ async function responseData(d1: D1Database, user: Awaited<ReturnType<typeof requ
   } else if(selectedMonth){
     report=await buildReport(d1,selectedMonth);
   }
-  return { months: availableMonths, selectedMonth, report, reportError, closings: closings.results, history: history.results, permissions: { canClose: await hasRolePermission(user, "monthly-closing", "approve") } };
+  return { months: availableMonths, selectedMonth, report, reportError, closings: closings.results, history: history.results, permissions: { canClose: canManageMonthlyPlan(user) && await hasRolePermission(user, "monthly-closing", "approve") } };
 }
 
 export async function GET(request: Request) {
-  try { const user = await requireSessionUser(request); if (!await hasRolePermission(user, "monthly-closing", "view")) return Response.json({ error: "دسترسی گزارش ماهانه فعال نیست." }, { status: 403 }); const url = new URL(request.url); const d1 = getD1(); return Response.json(await responseData(d1, user, url.searchParams.get("month") || "")); }
+  try { const user = await requireSessionUser(request); if (!canReadMonthlyPlan(user)) return Response.json({error:"دسترسی گزارش برنامه ماهانه فعال نیست."},{status:403}); if (!await hasRolePermission(user, "monthly-closing", "view")) return Response.json({ error: "دسترسی گزارش ماهانه فعال نیست." }, { status: 403 }); const url = new URL(request.url); const d1 = getD1(); return Response.json(await responseData(d1, user, url.searchParams.get("month") || "")); }
   catch (error) { return Response.json({ error: error instanceof Error && error.message === "AUTH_REQUIRED" ? "ابتدا وارد سامانه شوید." : "دریافت گزارش بستن ماه انجام نشد." }, { status: error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500 }); }
 }
 
 export async function POST(request: Request) {
   try {
-    const user = await requireSessionUser(request); if (!await hasRolePermission(user, "monthly-closing", "approve")) return Response.json({ error: "مجوز بستن یا بازگشایی ماه برای نقش شما فعال نیست." }, { status: 403 });
+    const user = await requireSessionUser(request); if (!canManageMonthlyPlan(user)) return Response.json({error:"دسترسی گزارش برنامه ماهانه فعال نیست."},{status:403}); if (!await hasRolePermission(user, "monthly-closing", "approve")) return Response.json({ error: "مجوز بستن یا بازگشایی ماه برای نقش شما فعال نیست." }, { status: 403 });
     const payload = await request.json() as Record<string, unknown>; const action = value(payload, "action"); const planMonth = value(payload, "planMonth"); const d1 = getD1();
     if (!planMonth) return Response.json({ error: "ماه برنامه مشخص نشده است." }, { status: 400 });
     const existing = await d1.prepare(`SELECT id, status FROM monthly_closings WHERE ${normalizeTextSql('plan_month')} = ?`).bind(latinDigits(planMonth).trim()).first<{ id: string; status: string }>();

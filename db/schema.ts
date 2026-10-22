@@ -461,6 +461,16 @@ export const packagingBatches = sqliteTable("packaging_batches", {
   index("idx_packaging_batches_status_created").on(table.status, table.createdAt),
 ]);
 
+export const packagingReceipts = sqliteTable("packaging_receipts", {
+  sourceReleaseId: text("source_release_id").primaryKey(),
+  declaredQty: integer("declared_qty").notNull(),
+  receivedQty: integer("received_qty").notNull(),
+  discrepancyReason: text("discrepancy_reason").notNull().default(""),
+  receivedByUserId: text("received_by_user_id").notNull(),
+  receivedByName: text("received_by_name").notNull(),
+  receivedAt: text("received_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
 export const packagingConsumptions = sqliteTable("packaging_consumptions", {
   id: text("id").primaryKey(),
   packagingBatchId: text("packaging_batch_id").notNull(),

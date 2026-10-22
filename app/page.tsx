@@ -1,4 +1,6 @@
 "use client";
+import {canReadMonthlyPlan} from './lib/monthly-plan-policy.mjs';
+import {PackagingReceiptPanel, type PackagingPendingReceipt} from './components/PackagingReceiptPanel';
 import {InjectionMaterialDeliveryDialog} from "./components/InjectionMaterialDeliveryDialog";
 import {resolveOutboundLot} from "./lib/outbound-lot-selection.mjs";
 import {withStaplerPackagingRequirements} from "./lib/stapler-packaging-rules.mjs";
@@ -140,7 +142,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.50"
+const APP_VERSION = "0.22.51"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -1658,6 +1660,10 @@ type CleanroomRequestHistory = {
   createdAt: string;
 };
 type PackagingSource = {
+  declaredQty?:number;
+  receivedQty?:number|null;
+  discrepancyReason?:string;
+  receivedByName?:string;
   id: string;
   productId?:string;
   productCode?:string;
@@ -2305,7 +2311,7 @@ function userVisibleViews(user: FactoryUser): Set<View> {
   if (user.permissions?.length) {
     const views = new Set(
       user.permissions
-        .filter((permission) => Boolean(permission.canView) && roleAllowsView(user.roleTitle, permission.viewId))
+        .filter((permission) => Boolean(permission.canView) && roleAllowsView(user.roleTitle, permission.viewId) && (permission.viewId!=="plan" || canReadMonthlyPlan(user)))
         .map((permission) => permission.viewId as View),
     );
     views.add("dashboard");
@@ -2421,6 +2427,7 @@ function userCan(
   viewId: View,
   action: "record" | "edit" | "approve",
 ) {
+  if(viewId==="plan" && !canReadMonthlyPlan(user))return false;
   if(viewId==="injection-materials")return permissionAllows(user,"warehouse:injection",action);
   if (!roleAllowsView(user.roleTitle, viewId)) return false;
   const permission = user.permissions?.find((row) => row.viewId === viewId);
@@ -6710,6 +6717,7 @@ function isPackagingBomLine(line: BomLine) {
 }
 
 export function PackagingView({
+  pendingReceipts = [],
   packagingStockItems,
   currentUser,
   sources,
@@ -6721,6 +6729,7 @@ export function PackagingView({
 }: {
   currentUser: FactoryUser;
   sources: PackagingSource[];
+  pendingReceipts?:PackagingPendingReceipt[];
   packagingStockItems?: PackagingStockItem[];
   batches: PackagingBatch[];
   bomLines: BomLine[];
@@ -6864,6 +6873,7 @@ export function PackagingView({
           {canCreate ? "ثبت خانم دانش" : "مشاهده مدیریتی"}
         </span>
       </div>
+      <PackagingReceiptPanel currentUser={currentUser} receipts={pendingReceipts} history={sources} onChanged={onChanged}/>
       <OperationRecovery endpoint="/api/packaging-batches" userId={currentUser.id} canCancel={canCreate} onResolved={async(result)=>{
         setError("");
         if(result.status==="committed"){setSourceId("");setPackedQty(0);setReturnedToAssemblyQty(0);setDraft({});}
@@ -7081,6 +7091,7 @@ export function PackagingView({
               </SortableTable>
             </div>
           )}
+          {selectedSource?.receivedQty!=null&&<p className="notice full-field">اعلام تولید: {formatNumber(selectedSource.declaredQty??selectedSource.quantity)}؛ دریافت شمارش‌شده: {formatNumber(selectedSource.receivedQty)}؛ تحویل‌گیرنده: {selectedSource.receivedByName||"—"}{selectedSource.discrepancyReason?`؛ علت مغایرت: ${selectedSource.discrepancyReason}`:""}</p>}
           <label className="full-field note-field">
             توضیحات
             <textarea
@@ -10502,7 +10513,8 @@ export function FormsView({
   );
 }
 
-type MaterialNeedsSnapshot={plans:ProductionPlanRecord[];products:CatalogProduct[];revisions:BomRevision[];lines:BomLine[];items:InventoryItem[];catalogItems:InventoryCatalogItem[]};
+type IssuedMaterialOrder={id:string;orderCode?:string;productName:string;targetCount:number;status:string;bomRevisionId?:string;bomRevisionNo?:number};
+type MaterialNeedsSnapshot={parentPlanVisible?:boolean;issuedOrders?:IssuedMaterialOrder[];plans:ProductionPlanRecord[];products:CatalogProduct[];revisions:BomRevision[];lines:BomLine[];items:InventoryItem[];catalogItems:InventoryCatalogItem[]};
 export function MaterialNeedsWorkspace({canCreatePurchase,onOpenPurchase}:{canCreatePurchase:boolean;onOpenPurchase:()=>void}){
   const [snapshot,setSnapshot]=useState<MaterialNeedsSnapshot|null>(null);
   const [loading,setLoading]=useState(true),[error,setError]=useState("");
@@ -10520,10 +10532,12 @@ export function MaterialNeedsWorkspace({canCreatePurchase,onOpenPurchase}:{canCr
   useEffect(()=>{void refresh();const release=installBackgroundRefresh({browser:window,document,refresh:()=>refresh(true)});return()=>{generation.current++;release();};},[refresh]);
   return <><p className="context-strip">مبنای موجودی: موجودی انبارهای مجاز و فعال شما</p>
     {error&&<button type="button" className="secondary" onClick={()=>void refresh()}>تلاش مجدد دریافت کسری مواد</button>}
-    <MaterialNeedsView plans={snapshot?.plans??[]} products={snapshot?.products??[]} revisions={snapshot?.revisions??[]} lines={snapshot?.lines??[]} items={snapshot?.items??[]} catalogItems={snapshot?.catalogItems??[]} loading={loading} loadError={error} canCreatePurchase={canCreatePurchase} onOpenPurchase={onOpenPurchase}/></>;
+    <MaterialNeedsView parentPlanVisible={snapshot?.parentPlanVisible!==false} issuedOrders={snapshot?.issuedOrders??[]} plans={snapshot?.plans??[]} products={snapshot?.products??[]} revisions={snapshot?.revisions??[]} lines={snapshot?.lines??[]} items={snapshot?.items??[]} catalogItems={snapshot?.catalogItems??[]} loading={loading} loadError={error} canCreatePurchase={canCreatePurchase} onOpenPurchase={onOpenPurchase}/></>;
 }
 
 export function MaterialNeedsView({
+  parentPlanVisible = true,
+  issuedOrders = [],
   plans,
   loading = false,
   loadError = "",
@@ -10535,6 +10549,8 @@ export function MaterialNeedsView({
   onOpenPurchase,
   canCreatePurchase,
 }: {
+  parentPlanVisible?:boolean;
+  issuedOrders?:IssuedMaterialOrder[];
   plans: ProductionPlanRecord[];
   loading?: boolean;
   loadError?: string;
@@ -10549,7 +10565,8 @@ export function MaterialNeedsView({
   const [selectedPlanId, setSelectedPlanId] = useState("all");
   const availableItems=items;
   const availableCatalogItems=catalogItems;
-  const activePlans = plans.filter((plan) => plan.status === "active");
+  const effectivePlans:ProductionPlanRecord[]=parentPlanVisible?plans:issuedOrders.map(order=>({id:order.id,planCode:order.orderCode||order.id,planBatchCode:"",planMonth:"",productName:order.productName,bomRevisionId:order.bomRevisionId||"",bomRevisionNo:order.bomRevisionNo||0,targetCount:order.targetCount,startDate:"",dueDate:"",lotNumber:"",priority:"normal",status:"active",notes:"",createdByUserId:"",createdByName:"",createdAt:""}));
+  const activePlans = effectivePlans.filter((plan) => plan.status === "active");
   const filteredPlans =
     selectedPlanId === "all"
       ? activePlans
@@ -10569,11 +10586,10 @@ export function MaterialNeedsView({
     <section>
       <div className="welcome-row compact">
         <div>
-          <p className="eyebrow">BOM فعال × برنامه‌های ماهانه × موجودی انبار</p>
+          <p className="eyebrow">{parentPlanVisible?"BOM فعال × برنامه‌های ماهانه × موجودی انبار":"نیاز دستورهای ابلاغ‌شده × موجودی انبار مجاز"}</p>
           <h1>کسری مواد و پیشنهاد خرید</h1>
           <p className="muted">
-            نمای پیش‌فرض، نیاز تجمیعی همه برنامه‌های فعال است. برای بررسی یک
-            برنامه، آن را از فیلتر انتخاب کنید.
+            {parentPlanVisible?"نمای پیش‌فرض، نیاز تجمیعی همه برنامه‌های فعال است. برای بررسی یک برنامه، آن را از فیلتر انتخاب کنید.":"این بخش فقط نیاز دستورهای ابلاغ‌شده را نشان می‌دهد؛ برنامهٔ ماهانه و هدف‌های ابلاغ‌نشده نمایش داده نمی‌شوند."}
           </p>
         </div>
         {canCreatePurchase && (
@@ -10585,12 +10601,12 @@ export function MaterialNeedsView({
       <article className="panel">
         <div className="fields two">
           <label>
-            مبنای محاسبه MRP
+            {parentPlanVisible?"مبنای محاسبه MRP":"مبنای نیاز دستورهای ابلاغ‌شده"}
             <select
               value={selectedPlanId}
               onChange={(event) => setSelectedPlanId(event.target.value)}
             >
-              <option value="all">تجمیع همه برنامه‌های فعال</option>
+              <option value="all">{parentPlanVisible?"تجمیع همه برنامه‌های فعال":"همهٔ دستورهای ابلاغ‌شده"}</option>
               {activePlans.map((plan) => (
                 <option key={plan.id} value={plan.id}>
                   {plan.planCode} · {plan.productName} ·{" "}
@@ -10601,8 +10617,8 @@ export function MaterialNeedsView({
           </label>
           <div className="form-hint">
             {selectedPlanId === "all"
-              ? `${formatNumber(activePlans.length)} برنامه فعال در محاسبه هستند.`
-              : "نیاز و کسری فقط برای برنامه انتخاب‌شده محاسبه می‌شود."}
+              ? `${formatNumber(activePlans.length)} ${parentPlanVisible?"برنامه فعال":"دستور ابلاغ‌شده"} در محاسبه هستند.`
+              : parentPlanVisible?"نیاز و کسری فقط برای برنامه انتخاب‌شده محاسبه می‌شود.":"نیاز و کسری فقط برای دستور انتخاب‌شده محاسبه می‌شود."}
           </div>
         </div>
       </article>
@@ -10610,12 +10626,12 @@ export function MaterialNeedsView({
       {!loading&&!loadError&&<BomCalculationWarning productIds={filteredPlans.map(p=>catalogProductForPlan(products,p.productName)?.id||"")} revisions={revisions} lines={lines} catalogItems={availableCatalogItems}/>}
       {!loading && !loadError && <div className="report-kpis">
         <article className="panel">
-          <span>برنامه در محاسبه</span>
+          <span>{parentPlanVisible?"برنامه در محاسبه":"دستور در محاسبه"}</span>
           <strong>{formatNumber(filteredPlans.length)}</strong>
           <small>
             {selectedPlanId === "all"
-              ? "تجمیع برنامه‌های فعال"
-              : "فیلتر برنامه انتخاب‌شده"}
+              ? (parentPlanVisible?"تجمیع برنامه‌های فعال":"تجمیع دستورهای ابلاغ‌شده")
+              : (parentPlanVisible?"فیلتر برنامه انتخاب‌شده":"فیلتر دستور انتخاب‌شده")}
           </small>
         </article>
         <article className="panel">
@@ -10653,7 +10669,7 @@ export function MaterialNeedsView({
             <thead>
               <tr>
                 <th>قلم</th>
-                <th>برنامه‌های مرتبط</th>
+                <th>{parentPlanVisible?"برنامه‌های مرتبط":"دستورهای مرتبط"}</th>
                 <th>نیاز برنامه</th>
                 <th>موجودی ثبت‌شده</th>
                 <th>کسری / مازاد</th>
@@ -10684,7 +10700,7 @@ export function MaterialNeedsView({
               ) : (
                 <tr>
                   <td colSpan={5} className="empty-cell">
-                    برای محاسبه، برنامه فعال و BOM دارای مقدار مصرف لازم است.
+                    {parentPlanVisible?"برای محاسبه، برنامه فعال و BOM دارای مقدار مصرف لازم است.":"دستور ابلاغ‌شده با BOM معتبر برای محاسبه پیدا نشد."}
                   </td>
                 </tr>
               )}
@@ -27150,6 +27166,7 @@ export default function Home() {
   const [releaseLoading, setReleaseLoading] = useState(true);
   const [releaseLoadError, setReleaseLoadError] = useState("");
   const releaseRefreshGeneration = useRef(0);
+  const [packagingPendingReceipts,setPackagingPendingReceipts]=useState<PackagingPendingReceipt[]>([]);
   const [packagingStockItems,setPackagingStockItems]=useState<PackagingStockItem[]>([]);
   const [packagingSources, setPackagingSources] = useState<PackagingSource[]>(
     [],
@@ -27307,7 +27324,7 @@ export default function Home() {
   }, []);
 
   const refreshPlans = useCallback(async (background = false) => {
-    if (currentUser && !roleAllowsView(currentUser.roleTitle, "plan")) { setPlans([]); setPlansLoadError(""); if(!background)setPlansLoading(false); return; }
+    if (currentUser && (!canReadMonthlyPlan(currentUser) || !roleAllowsView(currentUser.roleTitle, "plan"))) { setPlans([]); setPlansLoadError(""); if(!background)setPlansLoading(false); return; }
     if(!background)setPlansLoading(true);
     setPlansLoadError("");
     try {
@@ -27594,11 +27611,13 @@ export default function Home() {
     });
     const data = (await response.json()) as {
       sources?: PackagingSource[];
+      pendingReceipts?:PackagingPendingReceipt[];
       packagingItems?: PackagingStockItem[];
       batches?: PackagingBatch[];
     };
     if(background && !canBackgroundRefresh(document))return;
       if (response.ok) {
+      setPackagingPendingReceipts(data.pendingReceipts ?? []);
       setPackagingStockItems(data.packagingItems ?? []);
       setPackagingSources(data.sources ?? []);
       setPackagingBatches(data.batches ?? []);
@@ -28462,6 +28481,7 @@ export default function Home() {
         currentUser={currentUser}
         sources={packagingSources}
         packagingStockItems={packagingStockItems}
+        pendingReceipts={packagingPendingReceipts}
         batches={packagingBatches}
         bomLines={bomLines}
         warehouses={warehouses}

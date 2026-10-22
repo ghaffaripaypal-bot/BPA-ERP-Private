@@ -1,3 +1,4 @@
+import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import { getD1 } from "../../../db";
 import { AuthUser, isProductionManager, requireSessionUser } from "../../../db/auth";
 
@@ -30,7 +31,7 @@ export async function GET(request: Request) {
     const orders = await d1.prepare(`SELECT o.id, o.order_code as orderCode, o.plan_id as planId,
       o.product_name as productName, o.bom_revision_id as bomRevisionId, o.bom_revision_no as bomRevisionNo,
       o.work_date as workDate, o.target_count as targetCount, o.responsible_name as responsibleName, o.status,
-      p.plan_month as planMonth FROM production_orders o LEFT JOIN production_plans p ON p.id = o.plan_id
+      ${canReadMonthlyPlan(user) ? "p.plan_month" : "''"} as planMonth FROM production_orders o LEFT JOIN production_plans p ON p.id = o.plan_id
       ORDER BY o.work_date DESC, o.created_at DESC LIMIT 300`).all<Record<string, unknown>>();
     const requestedId = url.searchParams.get("orderId") || "";
     const selectedId = requestedId && orders.results.some((row) => String(row.id) === requestedId) ? requestedId : String(orders.results[0]?.id || "");
@@ -38,7 +39,7 @@ export async function GET(request: Request) {
     const order = await d1.prepare(`SELECT o.id, o.order_code as orderCode, o.plan_id as planId,
       o.product_name as productName, o.bom_revision_id as bomRevisionId, o.bom_revision_no as bomRevisionNo,
       o.work_date as workDate, o.target_count as targetCount, o.responsible_name as responsibleName, o.status,
-      p.plan_month as planMonth FROM production_orders o LEFT JOIN production_plans p ON p.id = o.plan_id WHERE o.id = ?`)
+      ${canReadMonthlyPlan(user) ? "p.plan_month" : "''"} as planMonth FROM production_orders o LEFT JOIN production_plans p ON p.id = o.plan_id WHERE o.id = ?`)
       .bind(selectedId).first<{ id: string; orderCode: string; planId: string; productName: string; bomRevisionId: string; bomRevisionNo: number; workDate: string; targetCount: number; responsibleName: string; status: string; planMonth: string }>();
     if (!order) return Response.json({ error: "دستور تولید پیدا نشد." }, { status: 404 });
 

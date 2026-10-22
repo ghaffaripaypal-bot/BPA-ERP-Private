@@ -1,6 +1,6 @@
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
 import { calculatePackagingConsumption, PackagingInputError, packagingUnit, packagingMaterialKind } from "../../lib/packaging-consumption.mjs";
-import {qcStockMovementGuard,qcMovementErrorResponse} from '../../lib/qc-receipt-policy.mjs';
+import {qcStockMovementGuard,qcMovementErrorResponse,ensureQcReceiptSchema,qcReceiptAllowedSql,effectiveQcStatusSql} from '../../lib/qc-receipt-policy.mjs';
 import {withStaplerPackagingRequirements,STAPLER_PACKAGING_RULE_SOURCE} from '../../lib/stapler-packaging-rules.mjs';
 import { getD1 } from "../../../db";
 import { stockTransactionGuard, isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
@@ -54,10 +54,12 @@ async function ensureSchema() {
   ] as const;
   const missing = additions.filter(([name]) => !columns.results.some((column) => column.name === name));
   if (missing.length) await d1.batch(missing.map(([, sql]) => d1.prepare(sql)));
+  await ensureQcReceiptSchema(d1);
+  await d1.prepare(`CREATE TABLE IF NOT EXISTS packaging_receipts (source_release_id TEXT PRIMARY KEY NOT NULL, declared_qty INTEGER NOT NULL, received_qty INTEGER NOT NULL, discrepancy_reason TEXT NOT NULL DEFAULT '', received_by_user_id TEXT NOT NULL, received_by_name TEXT NOT NULL, received_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).run();
   return d1;
 }
 
-async function loadData(d1: D1Database) {
+async function loadData(d1: D1Database, canReceive=false) {
   // Packaging operators need actual choices for their own workflow even when
   // general warehouse stock navigation is denied. This projection grants no
   // warehouse operation or visibility outside the active packaging warehouse.
@@ -69,7 +71,7 @@ async function loadData(d1: D1Database) {
     WHERE w.code='WH-PACK' AND w.is_active=1 AND (COALESCE(i.catalog_item_id,'')='' OR c.is_active=1)
     ORDER BY i.item_name,i.lot_number,i.id`).all();
   const sources = await d1.prepare(`SELECT q.id, q.release_no as releaseNo, q.source_record_id as sourceWorkflowRecordId,
-    q.item_name as productName, q.quantity, q.lot_number as lotNumber, q.received_at as receivedAt,
+    q.item_name as productName, q.quantity, q.quantity as declaredQty, (SELECT received_qty FROM packaging_receipts WHERE source_release_id=q.id) as receivedQty, (SELECT discrepancy_reason FROM packaging_receipts WHERE source_release_id=q.id) as discrepancyReason, q.received_by_name as receivedByName, q.lot_number as lotNumber, q.received_at as receivedAt,
     w.id as warehouseId, w.name as warehouseName,
     wf.bom_revision_id as bomRevisionId, wf.bom_revision_no as bomRevisionNo,
     sourceProduct.id as productId,sourceProduct.code as productCode,
@@ -77,7 +79,7 @@ async function loadData(d1: D1Database) {
       AND i.item_name = q.item_name AND i.lot_number = q.lot_number LIMIT 1) as sourceInventoryItemId,
     COALESCE((SELECT i.current_qty FROM inventory_items i WHERE i.warehouse_id = q.target_warehouse_id
       AND i.item_name = q.item_name AND i.lot_number = q.lot_number LIMIT 1), 0) as currentQty,
-    q.quantity - COALESCE((SELECT SUM(pb.packed_qty + pb.scrap_qty + pb.returned_to_assembly_qty) FROM packaging_batches pb WHERE pb.source_release_id = q.id), 0) as remainingReleaseQty
+    COALESCE((SELECT received_qty FROM packaging_receipts WHERE source_release_id=q.id),q.quantity) - COALESCE((SELECT SUM(pb.packed_qty + pb.scrap_qty + pb.returned_to_assembly_qty) FROM packaging_batches pb WHERE pb.source_release_id = q.id), 0) as remainingReleaseQty
     FROM quality_releases q JOIN warehouses w ON w.id = q.target_warehouse_id
     JOIN workflow_records wf ON wf.id = q.source_record_id
     LEFT JOIN bom_revisions sourceBom ON sourceBom.id=wf.bom_revision_id LEFT JOIN products sourceProduct ON sourceProduct.id=sourceBom.product_id
@@ -99,7 +101,8 @@ async function loadData(d1: D1Database) {
     FROM packaging_consumptions ORDER BY created_at`).all<Record<string, unknown>>();
   const grouped = new Map<string, Record<string, unknown>[]>();
   for (const row of consumptions.results) grouped.set(String(row.packagingBatchId), [...(grouped.get(String(row.packagingBatchId)) || []), row]);
-  return { packagingItems:packagingItems.results, sources: sources.results, batches: batches.results.map((batch) => ({ ...batch, consumptions: grouped.get(String(batch.id)) || [] })) };
+  const pendingReceipts=await d1.prepare(`SELECT q.id,q.release_no as releaseNo,q.item_name as productName,q.quantity as declaredQty,q.lot_number as lotNumber,q.created_at as createdAt,wf.bom_revision_id as bomRevisionId,wf.bom_revision_no as bomRevisionNo,${effectiveQcStatusSql('q')} as qcStatus,CASE WHEN ${qcReceiptAllowedSql('q')} THEN 1 ELSE 0 END as canReceive FROM quality_releases q JOIN warehouses w ON w.id=q.target_warehouse_id JOIN workflow_records wf ON wf.id=q.source_record_id WHERE q.source_type='production' AND q.status<>'received' AND w.code='WH-PACK' AND w.is_active=1 ORDER BY q.created_at DESC`).all();
+  return { pendingReceipts:pendingReceipts.results.map((row:Record<string,unknown>)=>({...row,canReceive:canReceive && Boolean(row.canReceive)})), packagingItems:packagingItems.results, sources: sources.results, batches: batches.results.map((batch) => ({ ...batch, consumptions: grouped.get(String(batch.id)) || [] })) };
 }
 
 export async function GET(request: Request) {
@@ -107,7 +110,7 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     if (!await hasRolePermission(user, "packaging", "view")) return Response.json({ error: "مشاهده بچ‌های بسته‌بندی برای نقش شما فعال نیست." }, { status: 403 });
     const d1 = await ensureSchema();
-    return Response.json(await loadData(d1));
+    return Response.json(await loadData(d1,user.id==='usr-danesh' && await hasRolePermission(user,'packaging','record') && await hasRolePermission(user,'packaging:batches','record')));
   } catch (error) {
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : "دریافت بچ‌های بسته‌بندی انجام نشد." }, { status });
@@ -120,6 +123,7 @@ export async function POST(request: Request) {
     await requireRolePermission(user, "packaging", "record");
     await requireRolePermission(user, "packaging:batches", "record");
     const payload = await request.json() as Record<string, unknown>;
+    if(payload.action==='receive')return await receivePackaging(request,user,payload);
     const sourceReleaseId = String(payload.sourceReleaseId || "").trim();
     const packagingDate = String(payload.packagingDate || "").trim();
     const finalLot = String(payload.finalLot || "").trim();
@@ -140,12 +144,12 @@ export async function POST(request: Request) {
     const operation = await beginOperation(d1, request, user.id, "packaging:create", payload);
     return await operation.run(async () => {
     const source = await d1.prepare(`SELECT q.id, q.release_no as releaseNo, q.source_record_id as sourceWorkflowRecordId,
-      q.item_name as productName, q.quantity, q.lot_number as sourceLot, q.target_warehouse_id as warehouseId,
+      q.item_name as productName, q.quantity, q.quantity as declaredQty, (SELECT received_qty FROM packaging_receipts WHERE source_release_id=q.id) as receivedQty, (SELECT discrepancy_reason FROM packaging_receipts WHERE source_release_id=q.id) as discrepancyReason, q.received_by_name as receivedByName, q.lot_number as sourceLot, q.target_warehouse_id as warehouseId,
       wf.bom_revision_id as bomRevisionId, wf.bom_revision_no as bomRevisionNo,
       sourceProduct.id as productId,sourceProduct.code as productCode,
       (SELECT i.id FROM inventory_items i WHERE i.warehouse_id = q.target_warehouse_id AND i.item_name = q.item_name AND i.lot_number = q.lot_number LIMIT 1) as sourceInventoryItemId,
       COALESCE((SELECT i.current_qty FROM inventory_items i WHERE i.warehouse_id = q.target_warehouse_id AND i.item_name = q.item_name AND i.lot_number = q.lot_number LIMIT 1), 0) as currentQty,
-      q.quantity - COALESCE((SELECT SUM(pb.packed_qty + pb.scrap_qty + pb.returned_to_assembly_qty) FROM packaging_batches pb WHERE pb.source_release_id = q.id), 0) as remainingReleaseQty
+      COALESCE((SELECT received_qty FROM packaging_receipts WHERE source_release_id=q.id),q.quantity) - COALESCE((SELECT SUM(pb.packed_qty + pb.scrap_qty + pb.returned_to_assembly_qty) FROM packaging_batches pb WHERE pb.source_release_id = q.id), 0) as remainingReleaseQty
       FROM quality_releases q JOIN warehouses w ON w.id = q.target_warehouse_id
       JOIN workflow_records wf ON wf.id = q.source_record_id
       LEFT JOIN bom_revisions sourceBom ON sourceBom.id=wf.bom_revision_id LEFT JOIN products sourceProduct ON sourceProduct.id=sourceBom.product_id
@@ -156,7 +160,9 @@ export async function POST(request: Request) {
     if (!source?.sourceInventoryItemId || inputQty > Number(source.currentQty) || inputQty > Number(source.remainingReleaseQty)) return Response.json({ error: "موجودی یا مانده بچ مونتاژ برای این تعداد بسته‌بندی کافی نیست." }, { status: 400 });
     const sourceItem = await d1.prepare("SELECT unit,catalog_item_id as catalogItemId FROM inventory_items WHERE id=?").bind(source.sourceInventoryItemId).first<{unit:string;catalogItemId:string}>();
     if (!sourceItem || packagingUnit(sourceItem.unit) !== 'عدد') return Response.json({error:"واحد محصول مبدأ برای ثبت تعداد بسته‌بندی و مرجوعی باید عدد باشد."},{status:400});
-    const finalWarehouse = await d1.prepare("SELECT id FROM warehouses WHERE code = 'WH-FIN' AND is_active = 1 LIMIT 1").first<{ id: string }>();
+    const destinations=await d1.prepare("SELECT id,code FROM warehouses WHERE is_active=1 AND (code IN ('WH-FP','WH-FIN') OR warehouse_type='finished')").all<{id:string;code:string}>();
+    const explicit=destinations.results.find(row=>row.code==='WH-FP');
+    const finalWarehouse=explicit || (destinations.results.length===1?destinations.results[0]:null);
     if (!finalWarehouse) return Response.json({ error: "انبار محصول نهایی فعال تعریف نشده است." }, { status: 400 });
     const assemblyWarehouse = returnedToAssemblyQty > 0 ? await d1.prepare("SELECT id FROM warehouses WHERE code = 'WH-ASSEMBLY' AND is_active = 1 LIMIT 1").first<{ id: string }>() : null;
     if (returnedToAssemblyQty > 0 && !assemblyWarehouse) return Response.json({error:"انبار مونتاژ فعال برای دریافت مرجوعی تعریف نشده است."},{status:400});
@@ -204,11 +210,12 @@ export async function POST(request: Request) {
     const id = `PKB-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
     const batchNo = `PK-${String(Date.now()).slice(-9)}`;
     const statements: D1PreparedStatement[] = [
+      d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM warehouses WHERE id=? AND is_active=1 AND (code IN ('WH-FP','WH-FIN') OR warehouse_type='finished')) THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`).bind(finalWarehouse.id),
       await qcStockMovementGuard(d1,source.productName,source.sourceLot),
       ...(requiredPackagingLines.some(line=>line.ruleSource===STAPLER_PACKAGING_RULE_SOURCE)?[d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM workflow_records wf JOIN bom_revisions b ON b.id=wf.bom_revision_id JOIN products p ON p.id=b.product_id
         WHERE wf.id=? AND b.id=? AND p.id=? AND p.code='STP-60P') THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`).bind(source.sourceWorkflowRecordId,source.bomRevisionId,source.productId)]:[]),
       d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM quality_releases q WHERE q.id = ? AND q.status = 'received'
-        AND q.quantity >= ? + COALESCE((SELECT SUM(b.packed_qty + b.scrap_qty + b.returned_to_assembly_qty) FROM packaging_batches b WHERE b.source_release_id = q.id), 0))
+        AND COALESCE((SELECT received_qty FROM packaging_receipts WHERE source_release_id=q.id),q.quantity) >= ? + COALESCE((SELECT SUM(b.packed_qty + b.scrap_qty + b.returned_to_assembly_qty) FROM packaging_batches b WHERE b.source_release_id = q.id), 0))
         THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`).bind(source.id, inputQty),
       ...[...requiredStock].map(([itemId, required]) => stockTransactionGuard(d1, itemId, source.warehouseId, required)),
       d1.prepare(`INSERT INTO packaging_batches (id, batch_no, source_release_id, source_workflow_record_id,
@@ -274,10 +281,11 @@ export async function POST(request: Request) {
       );
     }
     await operation.commit(statements, { id });
-    return Response.json(await loadData(d1), { status: 201 });
-    }, async () => Response.json({...await loadData(d1),replayed:true},{status:201}));
+    return Response.json(await loadData(d1,user.id==='usr-danesh'), { status: 201 });
+    }, async () => Response.json({...await loadData(d1,user.id==='usr-danesh'),replayed:true},{status:201}));
   } catch (error) {
     if (error instanceof PackagingInputError) return Response.json({error:error.message},{status:400});
+    if(error instanceof Error && /PACKAGING_RECEIVE_CONFLICT|UNIQUE constraint failed: packaging_receipts/.test(error.message))return Response.json({error:'این بچ قبلاً دریافت شده یا اطلاعات آن هم‌زمان تغییر کرده است.'},{status:409});
     const qcError=qcMovementErrorResponse(error);if(qcError)return qcError;
     const operationError = operationErrorResponse(error); if (operationError) return operationError;
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
@@ -286,4 +294,37 @@ export async function POST(request: Request) {
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : error instanceof Error ? error.message : "ثبت بچ بسته‌بندی انجام نشد." }, { status });
   }
+}
+async function receivePackaging(request:Request,user:{id:string;displayName:string},payload:Record<string,unknown>){
+  if(user.id!=='usr-danesh')return Response.json({error:'دریافت شمارش‌شده فقط برای مسئول بسته‌بندی دانش فعال است.'},{status:403});
+  const id=String(payload.sourceReleaseId||'').trim(),qty=payload.receivedQty,reason=String(payload.discrepancyReason||'').trim();
+  if(!['number','string'].includes(typeof qty) || String(qty).trim()===''  || !Number.isSafeInteger(Number(qty)) || Number(qty)<0)return Response.json({error:'تعداد واقعی دریافت باید عدد صحیح نامنفی باشد.'},{status:400});
+  const receivedQty=Number(qty),d1=await ensureSchema();
+  const operation=await beginOperation(d1,request,user.id,'packaging:receive',payload);
+  return operation.run(async()=>{
+    const q=await d1.prepare(`SELECT q.*,w.code as warehouseCode FROM quality_releases q JOIN warehouses w ON w.id=q.target_warehouse_id JOIN workflow_records wf ON wf.id=q.source_record_id WHERE q.id=? AND q.source_type='production' AND w.code='WH-PACK' AND w.is_active=1`).bind(id).first<Record<string,any>>();
+    if(!q)return Response.json({error:'بچ تولید برای انبار بسته‌بندی معتبر نیست.'},{status:400});
+    if(q.status==='received')return Response.json({error:'این بچ قبلاً دریافت شده است.'},{status:409});
+    if(receivedQty>Number(q.quantity))return Response.json({error:'تعداد واقعی از اعلام تولید بیشتر است؛ ابتدا سند تولید اصلاح شود.'},{status:400});
+    if(receivedQty!==Number(q.quantity)&&!reason)return Response.json({error:'علت رفع مغایرت شمارش با تحویل‌دهنده الزامی است.'},{status:400});
+    const allowed=await d1.prepare(`SELECT id FROM quality_releases q WHERE q.id=? AND ${qcReceiptAllowedSql('q')}`).bind(id).first();
+    if(!allowed)return Response.json({error:'وضعیت QC اجازه دریافت این بچ را نمی‌دهد.'},{status:400});
+    const catalogs=await d1.prepare('SELECT id FROM inventory_catalog WHERE name=? AND base_unit=? AND is_active=1').bind(q.item_name,q.unit).all<{id:string}>();
+    if(catalogs.results.length>1)return Response.json({error:'نگاشت کالای مرجع این بچ چندمعناست.'},{status:409});
+    const catalogId=catalogs.results[0]?.id||'';
+    const existing=await d1.prepare('SELECT id,unit,catalog_item_id FROM inventory_items WHERE warehouse_id=? AND item_name=? AND lot_number=?').bind(q.target_warehouse_id,q.item_name,q.lot_number).all<Record<string,any>>();
+    if(existing.results.length>1 || existing.results.some(i=>i.unit!==q.unit || (i.catalog_item_id||'')!==catalogId))return Response.json({error:'هویت موجودی محصول و Lot چندمعناست.'},{status:409});
+    if(q.unit!=='عدد')return Response.json({error:'واحد محصول برای شمارش باید عدد باشد.'},{status:400});
+    const itemId=existing.results[0]?.id||`ITEM-${crypto.randomUUID()}`,date=new Intl.DateTimeFormat('fa-IR-u-ca-persian',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()).replace(/[۰-۹]/g,digit=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
+    const statements=[d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM quality_releases q JOIN warehouses w ON w.id=q.target_warehouse_id JOIN workflow_records wf ON wf.id=q.source_record_id WHERE q.id=? AND q.source_type='production' AND q.quantity=? AND q.item_name=? AND q.lot_number=? AND q.unit=? AND q.target_warehouse_id=? AND w.code='WH-PACK' AND w.is_active=1 AND ${qcReceiptAllowedSql('q')}) AND NOT EXISTS(SELECT 1 FROM packaging_receipts WHERE source_release_id=?) THEN 1 ELSE json('PACKAGING_RECEIVE_CONFLICT') END`).bind(id,q.quantity,q.item_name,q.lot_number,q.unit,q.target_warehouse_id,id),
+      d1.prepare(`INSERT INTO packaging_receipts(source_release_id,declared_qty,received_qty,discrepancy_reason,received_by_user_id,received_by_name) VALUES(?,?,?,?,?,?)`).bind(id,q.quantity,receivedQty,reason,user.id,user.displayName)];
+    statements.push(d1.prepare(`SELECT CASE WHEN (SELECT COUNT(*) FROM inventory_catalog WHERE name=? AND base_unit=? AND is_active=1)=? AND (?='' OR EXISTS(SELECT 1 FROM inventory_catalog WHERE id=? AND name=? AND base_unit=? AND is_active=1)) THEN 1 ELSE json('PACKAGING_RECEIVE_CONFLICT') END`).bind(q.item_name,q.unit,catalogs.results.length,catalogId,catalogId,q.item_name,q.unit));
+    statements.push(d1.prepare(`SELECT CASE WHEN (SELECT COUNT(*) FROM inventory_items WHERE warehouse_id=? AND item_name=? AND lot_number=?)=? AND NOT EXISTS(SELECT 1 FROM inventory_items WHERE warehouse_id=? AND item_name=? AND lot_number=? AND (id<>? OR unit<>? OR COALESCE(catalog_item_id,'')<>?)) THEN 1 ELSE json('PACKAGING_RECEIVE_CONFLICT') END`).bind(q.target_warehouse_id,q.item_name,q.lot_number,existing.results.length,q.target_warehouse_id,q.item_name,q.lot_number,itemId,q.unit,catalogId));
+    if(!existing.results.length)statements.push(d1.prepare(`INSERT INTO inventory_items(id,warehouse_id,item_name,unit,lot_number,current_qty,last_movement_at,catalog_item_id) VALUES(?,?,?,?,?,0,?,?)`).bind(itemId,q.target_warehouse_id,q.item_name,q.unit,q.lot_number,date,catalogId));
+    statements.push(d1.prepare('UPDATE inventory_items SET current_qty=current_qty+?,last_movement_at=? WHERE id=?').bind(receivedQty,date,itemId),
+      d1.prepare(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,'in',?,?,?,?,?,?,?,?,?,?,?)`).bind(`MOV-${crypto.randomUUID()}`,q.target_warehouse_id,itemId,q.item_name,q.unit,receivedQty,q.lot_number,date,q.release_no,`دریافت شمارش‌شده؛ اعلام ${q.quantity}؛ دریافت ${receivedQty}؛ ${reason}`,user.id,user.displayName),
+      d1.prepare(`UPDATE quality_releases SET qc_status=CASE WHEN status='pending_qc' THEN 'pending_qc' ELSE 'qc_approved' END,status='received',received_by_user_id=?,received_by_name=?,received_at=CURRENT_TIMESTAMP WHERE id=?`).bind(user.id,user.displayName,id));
+    await operation.commit(statements,{id});
+    return Response.json(await loadData(d1,user.id==='usr-danesh'),{status:201});
+  },async()=>Response.json({...await loadData(d1,user.id==='usr-danesh'),replayed:true},{status:201}));
 }

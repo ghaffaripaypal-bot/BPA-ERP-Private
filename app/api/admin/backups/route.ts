@@ -1,3 +1,4 @@
+import {canReadMonthlyPlan,canManageMonthlyPlan} from "../../../lib/monthly-plan-policy.mjs";
 import { env } from "cloudflare:workers";
 import { getD1 } from "../../../../db";
 import { writeAudit } from "../../../../db/audit";
@@ -115,6 +116,7 @@ async function handleBackupTransfer(request: Request, action: string, requestedK
   try {
     const user = await requireSessionUser(request);
     if (!await hasRolePermission(user, "backup", "view")) return Response.json({ error: "دسترسی پشتیبان‌گیری برای نقش شما فعال نیست." }, { status: 403 });
+    if(["stored","export"].includes(action) && !canReadMonthlyPlan(user)) return Response.json({error:"دسترسی به پشتیبان کامل برنامه ماهانه مجاز نیست."},{status:403});
     const d1 = await ensureSchema();
     if (!action) {
       const files = (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES;
@@ -169,6 +171,7 @@ export async function POST(request: Request) {
     if (["export", "stored"].includes(String(payload.action))) return handleBackupTransfer(request, String(payload.action), String(payload.key || ""));
     const user = await requireSessionUser(request);
     if (!await hasRolePermission(user, "backup", "approve")) return Response.json({ error: "اجازه بازیابی نسخه پشتیبان برای نقش شما فعال نیست." }, { status: 403 });
+    if(!canManageMonthlyPlan(user)) return Response.json({error:"بازیابی داده برنامه ماهانه فقط برای میلاد زمانی مجاز است."},{status:403});
     if (String(payload.action || "") !== "restore") return Response.json({ error: "عملیات معتبر نیست." }, { status: 400 });
     if (String(payload.confirmation || "").trim() !== "بازیابی BPA") return Response.json({ error: "عبارت تأیید دقیق وارد نشده است." }, { status: 400 });
     const backup = payload.backup as { system?: string; format?: string; schemaVersion?: number; data?: Record<string, unknown[]> } | undefined;

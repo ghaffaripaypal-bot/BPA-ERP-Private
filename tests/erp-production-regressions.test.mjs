@@ -358,7 +358,8 @@ test('stapler packaging records consume parts once and wait for a production dec
     assert.equal(database.prepare('SELECT COUNT(*) n FROM quality_releases').get().n,0);
     assert.equal(database.prepare('SELECT remaining_quantity n FROM stapler_output_sources').get().n,10);
     assert.equal(database.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,stage.inputs.length);
-    const monthly=await route('monthly-closing');const report=await(await monthly.GET(new Request('http://test.invalid?month='+encodeURIComponent('شهریور 1405')))).json();
+    const priorMonthlyUserId=user.id;user.id='usr-milad-zamani';
+    const monthly=await route('monthly-closing');const report=await(await monthly.GET(new Request('http://test.invalid?month='+encodeURIComponent('شهریور 1405')))).json();user.id=priorMonthlyUserId;
     assert.equal(report.report.blockers.pendingOutput,1);
     assert.equal(report.report.materials.length,stage.inputs.length,'imported assembly stock still appears in monthly consumption without a cleanroom request');
     const used=database.prepare("SELECT -SUM(quantity) n FROM inventory_movements WHERE movement_type='production_consume'").get().n;
@@ -1145,7 +1146,8 @@ test('stapler module edits compensate real inputs and WIP without duplicate net 
   const saved=await post(api,edit);assert.equal(saved.status,200,await saved.clone().text());assert.equal(database.prepare("SELECT current_qty n FROM inventory_items WHERE id='I0'").get().n,700);
   assert.equal(database.prepare("SELECT -SUM(quantity) n FROM inventory_movements WHERE item_id='I0' AND movement_type='production_consume'").get().n,300);
   assert.equal(database.prepare("SELECT current_qty n FROM inventory_items WHERE catalog_item_id='CAT-WIP-STP-PUSHER'").get().n,18);
-  const monthly=await(await(await route('monthly-closing')).GET(new Request('http://test.invalid?month='+encodeURIComponent('شهریور 1405')))).json();
+  const priorMonthlyUserId=user.id;user.id='usr-milad-zamani';
+  const monthly=await(await(await route('monthly-closing')).GET(new Request('http://test.invalid?month='+encodeURIComponent('شهریور 1405')))).json();user.id=priorMonthlyUserId;
   assert.equal(monthly.report.materials.find(row=>row.itemName===stage.inputs[0].name).quantity,300,'monthly report uses net corrected consumption');
   const lot=database.prepare("SELECT lot_number FROM inventory_items WHERE catalog_item_id='CAT-WIP-STP-PUSHER'").get().lot_number;
   const traceResponse=await(await route('lot-traceability')).GET(new Request('http://test.invalid?lot='+encodeURIComponent(lot)));assert.equal(traceResponse.status,200,await traceResponse.clone().text());const trace=await traceResponse.json();assert.equal(trace.trace.inputs.assemblyParts.find(row=>row.itemName===stage.inputs[0].name).quantity,300);

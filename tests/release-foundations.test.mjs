@@ -110,12 +110,17 @@ test('a custom warehouse role can record only in the explicitly granted warehous
   assert.equal((await post(api,payload)).status,403);
 });
 
-test('custom packaging and month-closing grants do not depend on job-title spelling',async()=>{
+test('custom packaging grants ignore title spelling while monthly closing remains account-bound',async()=>{
   const api=await packagingFixture();globalThis.__releaseTest.manager=false;user.roleTitle='نقش سفارشی آزمون';
   assert.equal((await api.GET(new Request('http://localhost/api/test'))).status,200);
   const r=await post(api,{sourceReleaseId:'Q-PACK',packagingDate:'1405/06/20',finalLot:'CUSTOM-LOT',packedQty:2,consumptions:[{bomLineId:'BL-1',inventoryItemId:'TEST-PACK',quantity:2},{bomLineId:'BL-2',inventoryItemId:'TEST-PACK',quantity:2}]});
   assert.equal(r.status,201,await r.text());
-  const monthly=await route('monthly-closing');const data=await(await monthly.GET(new Request('http://localhost/api/test'))).json();assert.equal(data.permissions.canClose,true);
+  const monthly=await route('monthly-closing');
+  assert.equal((await monthly.GET(new Request('http://localhost/api/test'))).status,403,'custom broad grants cannot bypass monthly account policy');
+  assert.equal((await post(monthly,{action:'close',planMonth:'مرداد 1405'})).status,403);
+  user.id='usr-abdoli';const readOnly=await(await monthly.GET(new Request('http://localhost/api/test'))).json();assert.equal(readOnly.permissions.canClose,false);
+  assert.equal((await post(monthly,{action:'close',planMonth:'مرداد 1405'})).status,403);
+  user.id='usr-milad-zamani';const data=await(await monthly.GET(new Request('http://localhost/api/test'))).json();assert.equal(data.permissions.canClose,true);
   globalThis.__releaseTest.denied.add('monthly-closing:approve');
   assert.equal((await post(monthly,{action:'close',planMonth:'مرداد 1405'})).status,403);
 });
@@ -388,7 +393,7 @@ test('legacy final stock without Lot remains selectable with an explicit warning
 });
 
 test('correcting a plan batch month preserves identifiers and targets and commits one audit; stale requests write nothing',async()=>{
-  setup();
+  setup();user.id='usr-milad-zamani';
   db.exec(`INSERT INTO production_plans(id,plan_code,plan_batch_code,plan_month,product_name,target_count,start_date,due_date,created_by_user_id,created_by_name)
     VALUES ('MONTH-A','AP0506-3-01','AP0506-3','شهریور ۱۴۰۵','تروکار',100,'1405/07/01','1405/07/25','RELEASE-TEST','آزمایشی'),
     ('MONTH-B','AP0506-3-02','AP0506-3','شهریور ۱۴۰۵','کلیپس',50,'1405/07/01','1405/07/25','RELEASE-TEST','آزمایشی')`);
@@ -505,7 +510,7 @@ test('integer entry accepts both Persian digit sets without changing decimal mea
 });
 
 function monthlyFixture() {
-  setup();stock();
+  setup();stock();user.id='usr-milad-zamani';
   db.exec(`INSERT INTO production_plans(id,plan_code,plan_month,product_name,target_count,start_date,due_date,status,created_by_user_id,created_by_name)
     VALUES('MONTH-PLAN','MONTH-PLAN','مرداد 1405','محصول آزمون',10,'1405/05/01','1405/05/31','draft','RELEASE-TEST','آزمون'),
     ('MONTH-OLD','MONTH-OLD','مرداد 1405','محصول دیگر',0,'1405/05/01','1405/05/31','closed','RELEASE-TEST','آزمون');
@@ -789,7 +794,7 @@ test('used catalog base unit cannot silently reinterpret stock', async () => {
   assert.equal(response.status,409); assert.equal(db.prepare("SELECT unit FROM inventory_items WHERE id='TEST-STOCK'").get().unit,'کیلوگرم');
 });
 test('a monthly plan cannot be reduced below its allocated production orders', async () => {
-  setup();
+  setup();user.id='usr-milad-zamani';
   db.exec(`INSERT INTO production_plans(id,plan_code,plan_month,product_name,target_count,start_date,due_date,created_by_user_id,created_by_name)
     VALUES('TEST-PLAN','TEST-PLAN','1405/06','آزمایشی',100,'1405/06/01','1405/06/31','RELEASE-TEST','آزمایشی');
     INSERT INTO production_orders(id,order_code,plan_id,plan_code,product_name,bom_revision_id,bom_revision_no,work_date,target_count,responsible_name,created_by_user_id,created_by_name)
@@ -1568,7 +1573,7 @@ test('order closing requires linked real production and resolved supply, audits 
 });
 
 test('plan progress sums the full linked history beyond display limits without borrowing another plan output',async()=>{
- setup();db.exec(`INSERT INTO production_plans(id,plan_code,plan_month,product_name,target_count,start_date,due_date,created_by_user_id,created_by_name)
+ setup();user.id='usr-milad-zamani';db.exec(`INSERT INTO production_plans(id,plan_code,plan_month,product_name,target_count,start_date,due_date,created_by_user_id,created_by_name)
  VALUES('SUM-P','SUM-P','مهر 1405','آزمایشی',144,'1405/07/01','1405/07/25','RELEASE-TEST','آزمایشی')`);
  const ins=db.prepare(`INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,product_name,work_date,created_by_user_id,created_by_name,accepted_count,repaired_count,scrap_count) VALUES(?,'production',?,'','','آزمایشی','1405/07/01','RELEASE-TEST','آزمایشی',1,1,1)`);
  for(let n=0;n<320;n++)ins.run('SUM-'+n,'SUM-P');ins.run('UNLINKED','');

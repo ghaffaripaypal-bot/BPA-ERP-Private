@@ -1,3 +1,4 @@
+import {monthlyPlanPermission} from "../app/lib/monthly-plan-policy.mjs";
 import {accessParent, permissionAllows, resolveAccess} from "../app/lib/access-policy.mjs";
 import { getRuntimeD1 } from "./runtime-schema";
 import { writeAudit } from "./audit";
@@ -61,6 +62,7 @@ export async function permissionsForRole(roleTitle: string) {
 }
 
 export async function hasRolePermission(user: AuthUser, viewId: string, action: PermissionAction = "view") {
+  if (accessParent(viewId) === "plan" && !monthlyPlanPermission(user,action)) return false;
   if (user.accessResolved) return permissionAllows(user,viewId,action);
   const permissions = await permissionsForUser(user,user.permissions?.length ? user.permissions : undefined);
   return permissionAllows({...user,permissions},viewId,action);
@@ -91,7 +93,7 @@ export async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'
   const overrides=includeOverrides?(await getRuntimeD1().prepare(`SELECT view_id as viewId,can_view as canView,can_record as canRecord,can_edit as canEdit,can_approve as canApprove FROM user_permission_overrides WHERE user_id=?`).bind(user.id).all<RolePermission>()).results:[];
   const result=resolveAccess(user.roleTitle,base,overrides) as RolePermission[];
   // Configurable permissions never reassign the approved purchase workflow.
-  return result.map(row=>row.viewId==='purchase' && user.id!=='usr-milad-zamani'?{...row,canApprove:0}:row.viewId==='injection-plan'&&user.id==='usr-vahedi'?{...row,canEdit:0}:row);
+  return result.map(row=>accessParent(row.viewId)==='plan'?{...row,canView:monthlyPlanPermission(user)?row.canView:0,canRecord:monthlyPlanPermission(user,'record')?row.canRecord:0,canEdit:monthlyPlanPermission(user,'edit')?row.canEdit:0,canApprove:monthlyPlanPermission(user,'approve')?row.canApprove:0}:row.viewId==='purchase' && user.id!=='usr-milad-zamani'?{...row,canApprove:0}:row.viewId==='injection-plan'&&user.id==='usr-vahedi'?{...row,canEdit:0}:row);
 }
 
 export async function requireRolePermission(user: AuthUser, viewId: string, action: PermissionAction = "view") {
