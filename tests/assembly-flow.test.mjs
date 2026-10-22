@@ -27,6 +27,29 @@ test('unsupported units fail closed and no artificial master code is created',as
  assert.equal(sql.prepare('SELECT COUNT(*) n FROM inventory_catalog').get().n,1);
 });
 
+test('owner-approved label roll consumes recorded stock once while preserving the frozen route',async()=>{
+ const m=fixture();sql.exec("UPDATE inventory_catalog SET code='EL009',base_unit='رول' WHERE id='P';UPDATE inventory_items SET unit='رول' WHERE catalog_item_id='P'");m.codeMap['trocar:قطعه نمونه']='EL009';
+ await importAssemblyFlow(db,m,owner);
+ const before=sql.prepare("SELECT * FROM assembly_flow_entities WHERE entity_key='trocar:قطعه نمونه'").get();
+ assert.equal(before.stock_status,'unit_or_code_missing');
+ await db.batch(await assemblyConversionStatements(db,params));
+ assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='OLD'").get().current_qty,13);
+ assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='ASMOUT-MOD-NEW'").get().current_qty,2);
+ assert.deepEqual(sql.prepare("SELECT * FROM assembly_flow_entities WHERE entity_key='trocar:قطعه نمونه'").get(),before);
+ assert.equal(sql.prepare("SELECT base_unit FROM inventory_catalog WHERE id='P'").get().base_unit,'رول');
+ assert.match(sql.prepare("SELECT notes FROM inventory_movements WHERE reference_no='MOD-NEW' AND quantity<0").get().notes,/تأیید مدیر/);
+});
+
+test('an approved label catalogue change before commit rolls back consumption and output',async()=>{
+ const m=fixture();sql.exec("UPDATE inventory_catalog SET code='EL012',base_unit='رول' WHERE id='P';UPDATE inventory_items SET unit='رول' WHERE catalog_item_id='P'");m.codeMap['trocar:قطعه نمونه']='EL012';
+ await importAssemblyFlow(db,m,owner);
+ const prepared=await assemblyConversionStatements(db,params),before=sql.prepare("SELECT current_qty FROM inventory_items WHERE id='OLD'").get().current_qty;
+ sql.exec("UPDATE inventory_catalog SET code='EL022' WHERE id='P'");
+ await assert.rejects(db.batch(prepared));
+ assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='OLD'").get().current_qty,before);
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM inventory_items WHERE id='ASMOUT-MOD-NEW'").get().n,0);
+});
+
 test('invalid counts and graph cycles are rejected before any stock mutation',async()=>{
  let m=fixture();await importAssemblyFlow(db,m,owner);
  for(const bad of [{totalCount:-1,healthyCount:0},{totalCount:2,healthyCount:3},{totalCount:NaN},{totalCount:2.5},{wasteRows:[{part:'قطعه نمونه',count:-3}]}])await assert.rejects(assemblyConversionStatements(db,{...params,...bad}),/تعداد|ضایعات/);

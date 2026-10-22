@@ -1,0 +1,14 @@
+// Explicit owner answer on 1405/08/01: one label per recorded roll unit for
+// these two codes. This does not rename stock units or rewrite frozen BOMs.
+export const bomUnitApprovals=Object.freeze([
+ Object.freeze({code:'EL009',from:'عدد',to:'رول',factor:1,source:'تأیید مدیر ۱۴۰۵/۰۸/۰۱؛ پاسخ ۱ برای ضریب هر رول'}),
+ Object.freeze({code:'EL012',from:'عدد',to:'رول',factor:1,source:'تأیید مدیر ۱۴۰۵/۰۸/۰۱؛ پاسخ ۱ برای ضریب هر رول'}),
+]);
+export function approvedBomUnitConversion(code,from,to){
+ return bomUnitApprovals.find(rule=>rule.code===String(code||'').toUpperCase()&&rule.from===from&&rule.to===to)||null;
+}
+export function resolveApprovedAssemblyUnit(entity,catalog){
+ const approval=catalog?.is_active&&entity.kind==='raw'&&entity.catalog_id===catalog.id&&entity.catalog_code===catalog.code
+  &&entity.stock_status==='unit_or_code_missing'?approvedBomUnitConversion(catalog.code,'عدد',catalog.base_unit):null;
+ return approval?{...entity,unit:approval.to,stock_status:'linked',unitApproval:approval}:entity;
+}

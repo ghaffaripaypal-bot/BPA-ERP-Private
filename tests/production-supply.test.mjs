@@ -43,6 +43,22 @@ test('module content offsets exact raw needs once; remaining production uses iss
 test('bad units are visible issues, and unrelated stock or uncertain module content never removes a shortage',async()=>{
  assert.ok(engine);const{sql,db}=setup({badUnit:true});const r=await engine.supplyForOrder(db,'O1');assert.equal(r.lines.length,0);assert.equal(r.issues.length,1);assert.equal(r.complete,false);sql.close();
 });
+
+test('approved label units offset and reserve completed module contents in the same stock unit',async()=>{
+ const{sql,db}=setup({itemCode:'EL012',bomQuantity:'1 عدد'});
+ sql.exec(`UPDATE inventory_catalog SET base_unit='رول' WHERE id='C';UPDATE inventory_items SET unit='رول' WHERE id='S';
+ INSERT INTO assembly_flow_versions(id,manifest_hash,cutoff,reason,actor_id,actor_name) VALUES('V','H','1405/07/29','مرجع آزمون','manager','مدیر');
+ INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,catalog_id,catalog_code,unit,stock_status) VALUES
+ ('V','raw','trocar','لیبل چهار تکه','raw','C','EL012','رول','unit_or_code_missing'),('V','mod','trocar','ماژول سایز 10','module','','','عدد','linked');
+ INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row) VALUES('V','mod','raw',1,1);
+ INSERT INTO inventory_items(id,warehouse_id,item_name,item_category,unit,current_qty) VALUES('MOD','assembly','ماژول سایز 10','assembly_module','عدد',30);
+ INSERT INTO assembly_flow_stock_entities(item_id,version_id,entity_key) VALUES('MOD','V','mod');`);
+ const r=await engine.reserveOrderStatements(db,'O1',owner);await db.batch(r.statements);
+ assert.equal(r.projection.lines[0].unit,'رول');assert.equal(r.projection.lines[0].required,80);assert.equal(r.projection.lines[0].moduleOffset,30);assert.equal(r.projection.lines[0].rawRequired,50);
+ assert.equal(sql.prepare("SELECT SUM(r.quantity-r.fulfilled_qty) n FROM stock_reservations r JOIN production_stock_allocations a ON a.reservation_id=r.id WHERE a.item_id='S' AND r.status='active'").get().n,50);
+ assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='S'").get().current_qty,100);
+ sql.close();
+});
 test('an ambiguous duplicate BOM line prevents a partial quantity being represented as the full need',async()=>{
  const{sql,db}=setup({badUnit:true,ambiguousDuplicate:true});const r=await engine.supplyForOrder(db,'O1');assert.equal(r.complete,false);assert.equal(r.lines.length,0);sql.close();
 });

@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {safeBomAmount} from '../app/lib/bom-amount.mjs';
 import {IDLE_SESSION_MS,idleExpired,watchIdleSession} from '../app/lib/idle-session.mjs';
-test('MRP refuses contradictory grams/kg, formulas and units without guessing or changing the BOM',()=>{
+test('MRP refuses conflicting explicit units and formulas while supporting exact SI mass without changing the BOM',()=>{
  const catalog=[{id:'PC',baseUnit:'کیلوگرم'}];
  const row={catalogItemId:'PC',quantity:'68.06 گرم',unit:'کیلوگرم'},before=JSON.stringify(row);
  assert.equal(safeBomAmount(row,catalog).valid,false);
- assert.equal(safeBomAmount({...row,quantity:'71.36',unit:'گرم'},catalog).valid,false);
+ assert.equal(safeBomAmount({...row,quantity:'71.36',unit:'گرم'},catalog).amount,0.07136);
  assert.equal(safeBomAmount({...row,quantity:'۰٫۰۶۸۰۶ کیلوگرم'},catalog).amount,0.06806);
  assert.equal(safeBomAmount({quantity:'۱/۴۰۰ رول',unit:'رول'},[]).amount,1/400);
  for(const quantity of ['۱/۰','NaN','-2','1 تا 3','حدود 4','1+2'])assert.equal(safeBomAmount({...row,quantity},catalog).valid,false,quantity);
