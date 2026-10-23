@@ -5,6 +5,7 @@ if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fix
 const orders=[{id:'O1',orderCode:'DT1',productName:'تروکار ۱۰ دوقلو',bomRevisionId:'R1',bomRevisionNo:1,remainingTarget:100,issues:[{itemName:'مرجع بی‌کد',reason:'هویت کالا نامشخص است.'}],lines:[{catalogItemId:'C',itemCode:'ET-REAL',itemName:'قطعه واقعی',unit:'عدد',required:100,moduleOffset:20,rawRequired:80,allocated:30,shortage:50,lineIds:['L1']},{catalogItemId:'C2',itemCode:'ET-SECOND',itemName:'قطعه دوم',unit:'عدد',required:100,moduleOffset:0,rawRequired:100,allocated:40,shortage:60,lineIds:['L2']}]}];
 orders[0].lines.forEach((line:any,index)=>{line.injection={status:'eligible',molds:[{id:index?'TM02':'TM01',code:index?'TM02':'TM01',name:index?'U':'آپرکپ'}],reason:''};});
 orders[0].lines.push({catalogItemId:'PACK',itemCode:'EP023',itemName:'کارتن مادر',unit:'عدد',required:2,moduleOffset:0,rawRequired:2,allocated:0,shortage:2,lineIds:['PACK']} as any);
+orders[0].lines.push({catalogItemId:'ROLL',itemCode:'EL022',itemName:'لیبل پنج‌ونیم در پنج',unit:'رول',required:0.00022,moduleOffset:0,rawRequired:0.00022,allocated:0,shortage:0.00022,lineIds:['ROLL']} as any);
 const calls:any[]=[];(window as any).__supplyCalls=calls;
 window.fetch=async(input,init)=>{const url=String(input),payload=init?.body?JSON.parse(String(init.body)):null,method=init?.method||'GET';calls.push({url,method,payload,key:new Headers(init?.headers).get('Idempotency-Key')});
  if(url==='/api/material-needs')return Response.json({supplyOrders:orders,canReserve:true,actorId:'usr-abdoli'});

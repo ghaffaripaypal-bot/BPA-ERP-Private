@@ -2,7 +2,7 @@
 import {useCallback,useEffect,useState,type ComponentType} from 'react';
 import {InjectionSupplyDraft} from './InjectionSupplyDraft';
 import {summarizeSupply} from '../lib/production-supply-summary.mjs';
-const number=(n:number)=>new Intl.NumberFormat('fa-IR',{maximumFractionDigits:3}).format(n);
+import {formatStockQuantity as number} from '../lib/stock-quantity.mjs';
 export function ProductionSupplyPanel({canCreatePurchase=false,onOpenPurchase,DatePicker}:{canCreatePurchase?:boolean;onOpenPurchase?:()=>void;DatePicker?:ComponentType<any>}){
  const[orders,setOrders]=useState<any[]>([]),[canReserve,setCanReserve]=useState(false),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[selected,setSelected]=useState('all'),[search,setSearch]=useState(''),[shortageOnly,setShortageOnly]=useState(false),[cancelId,setCancelId]=useState(''),[reason,setReason]=useState('');
  const[userId,setUserId]=useState('');

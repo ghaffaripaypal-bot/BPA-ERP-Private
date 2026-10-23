@@ -1,7 +1,7 @@
 import {safeBomAmount} from './bom-amount.mjs';
 import {assemblyRouteOptions} from './assembly-flow.mjs';
 import {summarizeSupply} from './production-supply-summary.mjs';
-import {resolveApprovedAssemblyUnit} from './bom-unit-approvals.mjs';
+import {resolveApprovedAssemblyIdentity} from './assembly-source-approvals.mjs';
 const tolerance=1e-7;
 const all=async(db,q,...args)=>(await db.prepare(q).bind(...args).all()).results;
 const guard=db=>db.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json('PRODUCTION_RESERVATION_CONFLICT') END");
@@ -53,8 +53,8 @@ export async function supplyForOrder(db,value,supplyOptions={}){
  const options=await assemblyRouteOptions(db,order.productName),allowed=new Set(options.routes.map(r=>r.entityKey));
  if(options.active){
   const rawCatalog=await all(db,'SELECT id,code,base_unit,is_active FROM inventory_catalog');
-  const entities=(await all(db,'SELECT * FROM assembly_flow_entities WHERE version_id=?',options.versionId)).map(e=>resolveApprovedAssemblyUnit(e,rawCatalog.find(c=>c.id===e.catalog_id))),edges=await all(db,'SELECT * FROM assembly_flow_inputs WHERE version_id=?',options.versionId),byKey=new Map(entities.map(e=>[e.entity_key,e]));
-  function contents(key,seen=new Set()){if(seen.has(key))return null;const e=byKey.get(key);if(!e||e.stock_status!=='linked')return null;if(e.kind==='qc')return new Map();if(e.kind==='raw')return (e.unit==='عدد'||e.unitApproval)&&e.catalog_id?new Map([[e.catalog_id,1]]):null;const children=edges.filter(r=>r.parent_key===key);if(!children.length)return null;const out=new Map();for(const r of children){const sub=contents(r.component_key,new Set([...seen,key]));if(!sub)return null;for(const[c,q]of sub)out.set(c,(out.get(c)||0)+q*Number(r.quantity));}return out;}
+  const entities=(await all(db,'SELECT * FROM assembly_flow_entities WHERE version_id=?',options.versionId)).map(e=>resolveApprovedAssemblyIdentity(e,rawCatalog)),edges=await all(db,'SELECT * FROM assembly_flow_inputs WHERE version_id=?',options.versionId),byKey=new Map(entities.map(e=>[e.entity_key,e]));
+  function contents(key,seen=new Set()){if(seen.has(key))return null;const e=byKey.get(key);if(!e||e.stock_status!=='linked')return null;if(e.kind==='qc')return new Map();if(e.kind==='raw')return (e.unit==='عدد'||e.unitApproval)&&e.catalog_id?new Map([[e.catalog_id,e.unitApproval?.factor||1]]):null;const children=edges.filter(r=>r.parent_key===key);if(!children.length)return null;const out=new Map();for(const r of children){const sub=contents(r.component_key,new Set([...seen,key]));if(!sub)return null;for(const[c,q]of sub)out.set(c,(out.get(c)||0)+q*Number(r.quantity));}return out;}
   const washed=new Set((await all(db,'SELECT item_id FROM assembly_module_washes')).map(r=>r.item_id));
   const modules=stocks.filter(s=>s.warehouse_code==='WH-ASSEMBLY'&&allowed.has(s.entity_key)&&s.available>0&&byKey.get(s.entity_key)?.kind==='module'&&(!s.source_work_order||[order.id,order.orderCode].includes(s.source_work_order))&&(!(byKey.get(s.entity_key)?.family==='clips'&&/^ماژول مونتاژ/.test(s.item_name)&&s.id.startsWith('ASMOUT-'))||washed.has(s.id))).map(s=>({...s,contents:contents(s.entity_key)})).filter(s=>s.contents?.size&&[...s.contents].every(([c])=>grouped.has(c))).sort((a,b)=>[...b.contents.values()].reduce((n,q)=>n+q,0)-[...a.contents.values()].reduce((n,q)=>n+q,0)||a.id.localeCompare(b.id));
   for(const s of modules){const capacity=Math.min(...[...s.contents].map(([c,q])=>(grouped.get(c).required-grouped.get(c).moduleOffset)/q)),qty=Math.min(Math.floor(s.available+tolerance),Math.max(0,Math.floor(capacity+tolerance)));if(!qty)continue;

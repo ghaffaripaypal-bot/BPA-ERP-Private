@@ -31,3 +31,13 @@ test('inactive, renamed or duplicated mold and invalid base unit cannot be selec
  assert.equal(injectionEligibility({...item('ET014'),isActive:0},definitions).molds.length,0);
  assert.equal(injectionEligibility({...item('ET014'),baseUnit:'رول'},definitions).molds.length,0);
 });
+
+test('owner-confirmed covers and mold outputs are eligible while unresolved masters remain held',()=>{
+ const approved={CM03:['EC007'],CM06:['EC008'],CM09:['EC009'],CM13:['ETC004'],CM15:['ETC005'],SM07:['ES025'],SM08:['ES024'],TM10:['ET039','ET040','ET041'],TM11:['ET035'],TM20:['ET046','ET047','ET048'],TOM01:['EOT003']};
+ for(const [mold,codes]of Object.entries(approved))for(const code of codes){
+  const result=injectionEligibility(item(code),definitions);assert.equal(result.status,'eligible',code);assert.deepEqual(result.molds.map(x=>x.code),[mold]);
+ }
+ assert.equal(injectionMoldCatalog.some(x=>['CM11','JM07'].includes(x.code)),false,'unregistered cover S and deferred JNJ conflict remain held');
+ for(const code of ['ES008','EO603'])assert.equal(injectionEligibility(item(code),definitions).status,'unmapped','lock and oil are not the confirmed protector or counted part');
+ for(const mold of ['TM10','TM20'])assert.equal(Object.hasOwn(injectionMoldCatalog.find(x=>x.code===mold)||{},'yieldRatio'),false,'multiple outputs do not imply output ratios');
+});

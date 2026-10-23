@@ -3,6 +3,8 @@
 export const bomUnitApprovals=Object.freeze([
  Object.freeze({code:'EL009',from:'عدد',to:'رول',factor:1,source:'تأیید مدیر ۱۴۰۵/۰۸/۰۱؛ پاسخ ۱ برای ضریب هر رول'}),
  Object.freeze({code:'EL012',from:'عدد',to:'رول',factor:1,source:'تأیید مدیر ۱۴۰۵/۰۸/۰۱؛ پاسخ ۱ برای ضریب هر رول'}),
+ Object.freeze({code:'EL022',from:'عدد',to:'رول',factor:1/5000,source:'تأیید مدیر ۱۴۰۵/۰۸/۰۱؛ هر رول لیبل پنج‌ونیم در پنج ۵۰۰۰ عدد'}),
+ Object.freeze({code:'EC013',from:'عدد',to:'رول',factor:1/10000,source:'تأیید مدیر ۱۴۰۵/۰۸/۰۱؛ هر رول چسب کلیپس ۱۰۰۰۰ عدد و مصرف دانه‌ای در خط'}),
 ]);
 export function approvedBomUnitConversion(code,from,to){
  return bomUnitApprovals.find(rule=>rule.code===String(code||'').toUpperCase()&&rule.from===from&&rule.to===to)||null;

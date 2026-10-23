@@ -25,13 +25,13 @@ test('an incomplete fraction or expression is never mistaken for an embedded uni
  }
 });
 
-test('only the two owner-approved label codes convert count demand into their recorded roll unit',()=>{
+test('the earlier two owner-approved label codes retain their recorded one-to-one roll unit',()=>{
  for(const code of ['EL009','EL012']){
   const result=safeBomAmount({catalogItemId:'LABEL',quantity:'2 عدد',unit:''},[{id:'LABEL',code,baseUnit:'رول'}]);
   assert.equal(result.valid,true);assert.equal(result.amount,2);
   assert.equal(result.conversion.code,code);assert.equal(result.conversion.factor,1);
  }
- assert.equal(safeBomAmount({catalogItemId:'LABEL',quantity:'2 عدد',unit:''},[{id:'LABEL',code:'EL022',baseUnit:'رول'}]).valid,false);
+ assert.equal(safeBomAmount({catalogItemId:'LABEL',quantity:'2 عدد',unit:''},[{id:'LABEL',code:'EL023',baseUnit:'رول'}]).valid,false);
 });
 
 test('metric mass is converted exactly and a numeric legacy amount uses its explicitly linked catalog unit',()=>{
