@@ -1,5 +1,6 @@
 "use client";
 import {ProductionSupplyPanel} from './components/ProductionSupplyPanel';
+import {SterileCasePanel} from './components/SterileCasePanel';
 import {summarizeSupply} from './lib/production-supply-summary.mjs';
 import {AssemblyOpeningStock} from "./components/AssemblyOpeningStock";
 import {ComponentProcessing} from "./components/ComponentProcessing";
@@ -148,7 +149,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.59"
+const APP_VERSION = "0.22.60"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -7340,6 +7341,7 @@ export function SterileDispatchView({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [caseId,setCaseId]=useState('');
   const selectedItem = items.find((item) => item.id === itemId);
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -7391,8 +7393,8 @@ export function SterileDispatchView({
           <p className="eyebrow">آخرین مرحله گردش داخل کارخانه</p>
           <h1>خروج محصول نهایی برای استریل</h1>
           <p className="muted">
-            این فرم فقط خروج از کارخانه را ثبت می‌کند. پیگیری، برگشت و نتیجه
-            استریل در دفتر مرکزی انجام می‌شود.
+            خروج از کارخانه یک بار از موجودی کم می‌شود؛ مدارک و رسید شرکت استریل
+            در پروندهٔ همان خروج تکمیل می‌شوند.
           </p>
         </div>
         <span className="revision-chip">پایان گردش کارخانه</span>
@@ -7568,9 +7570,10 @@ export function SterileDispatchView({
                     </td>
                     <td>{dispatch.createdByName}</td>
                     <td>
-                      <span className="status done">
-                        خارج‌شده؛ پایان کارخانه
+                      <span className={'status '+(dispatch.status==='dispatched_open'?'pending':'done')}>
+                        {dispatch.status==='dispatched_open'?'مدارک در حال تکمیل':'خارج‌شده؛ پایان کارخانه'}
                       </span>
+                      <button type="button" className="secondary" onClick={()=>setCaseId(dispatch.id)}>پرونده و مدارک</button>
                     </td>
                   </tr>
                 ))
@@ -7585,6 +7588,7 @@ export function SterileDispatchView({
           </CollectionTable>
         </div>
       </article>}
+      {caseId&&<SterileCasePanel key={caseId} dispatchId={caseId} userId={currentUser.id} canRecord={canCreate} onClose={()=>setCaseId('')} onChanged={onChanged}/>}
     </section>
   );
 }

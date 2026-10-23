@@ -3,6 +3,8 @@ import {qcStockMovementGuard,qcMovementErrorResponse} from '../../lib/qc-receipt
 import { getD1 } from "../../../db";
 import { AuthUser, isProductionManager, requireRolePermission, requireSessionUser, hasRolePermission } from "../../../db/auth";
 import { stockTransactionGuard, isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
+import { env } from "cloudflare:workers";
+import { ensureSterileCaseSchema, resolveSterileWarehouseAccess, loadSterileCase, sterileCaseWriteGuard, sterileCaseEvent, sterileDocumentTypes, requiredSterileDocuments } from "../../lib/sterile-case.mjs";
 
 function isWarehouseManager(user: AuthUser) {
   return isProductionManager(user) || user.roleTitle.includes("سرپرست انبارها");
@@ -18,37 +20,23 @@ async function ensureSchema() {
       dispatch_time TEXT NOT NULL DEFAULT '', destination_name TEXT NOT NULL,
       waybill_no TEXT NOT NULL DEFAULT '', recipient_name TEXT NOT NULL,
       driver_name TEXT NOT NULL DEFAULT '', vehicle_plate TEXT NOT NULL DEFAULT '',
-      notes TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'dispatched_closed',
+      notes TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'dispatched_open',
       created_by_user_id TEXT NOT NULL, created_by_name TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_sterile_dispatches_date_created ON sterile_dispatches(dispatch_date, created_at DESC)"),
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_sterile_dispatches_item_lot ON sterile_dispatches(inventory_item_id, lot_number)"),
   ]);
+  await ensureSterileCaseSchema(d1);
   return d1;
 }
 
 async function finalWarehouseAccess(d1: D1Database, user: AuthUser) {
-  const roleView = await hasRolePermission(user, "sterile-dispatch", "view");
-  const roleRecord = await hasRolePermission(user, "sterile-dispatch", "record");
-  if (!roleView) return { warehouse: null, canView: false, canCreate: false, configurationError: "" };
-  let warehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE code = 'WH-FIN' AND is_active = 1 LIMIT 1")
-    .first<{ id: string; keeperUserId: string; keeperName: string }>();
-  if (!warehouse) {
-    // Use the factory's existing master data; never create or reactivate a guessed warehouse.
-    const candidates = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE warehouse_type = 'finished' AND is_active = 1 ORDER BY code LIMIT 2")
-      .all<{id:string;keeperUserId:string;keeperName:string}>();
-    if(candidates.results.length!==1)return {warehouse:null,canView:false,canCreate:false,configurationError:candidates.results.length>1?"بیش از یک انبار محصول نهایی فعال است؛ انبار مرجع خروج باید به‌صورت مشخص تعیین شود.":"انبار فعال محصول نهایی تعریف نشده است؛ تنظیمات انبارها را بررسی کنید."};
-    warehouse=candidates.results[0];
-  }
-  if (isWarehouseManager(user)) return { warehouse, canView: true, canCreate: roleRecord };
-  const access = await d1.prepare("SELECT can_view as canView, can_record as canRecord, can_edit as canEdit FROM warehouse_user_access WHERE warehouse_id = ? AND user_id = ? LIMIT 1")
-    .bind(warehouse.id, user.id).first<{ canView: number; canRecord: number; canEdit: number }>();
-  return {
-    warehouse,
-    canView: warehouse.keeperUserId === user.id || Boolean(access?.canView),
-    canCreate: roleRecord && (warehouse.keeperUserId === user.id || Boolean(access?.canView && access?.canRecord)),
-  };
+  return resolveSterileWarehouseAccess(d1,user,{
+    canView:await hasRolePermission(user,'sterile-dispatch','view'),
+    canRecord:await hasRolePermission(user,'sterile-dispatch','record'),
+    isManager:isWarehouseManager(user),
+  });
 }
 
 async function loadData(d1: D1Database, warehouseId: string) {
@@ -60,8 +48,9 @@ async function loadData(d1: D1Database, warehouseId: string) {
     lot_number as lotNumber, dispatch_date as dispatchDate, dispatch_time as dispatchTime,
     destination_name as destinationName, waybill_no as waybillNo, recipient_name as recipientName,
     driver_name as driverName, vehicle_plate as vehiclePlate, notes, status,
-    created_by_name as createdByName, created_at as createdAt
-    FROM sterile_dispatches ORDER BY created_at DESC LIMIT 250`).all();
+    created_by_name as createdByName, created_at as createdAt,
+    (SELECT COUNT(*) FROM sterile_dispatch_documents doc WHERE doc.dispatch_id=sterile_dispatches.id) as documentCount
+    FROM sterile_dispatches WHERE warehouse_id=? ORDER BY dispatch_date DESC,created_at DESC,id DESC`).bind(warehouseId).all();
   const excluded=await d1.prepare("SELECT COUNT(*) AS total FROM inventory_items WHERE warehouse_id=? AND current_qty>0 AND trim(lot_number) IN ('','—','-','بدون','نامشخص')").bind(warehouseId).first<{total:number}>();
   return { items: items.results, dispatches: dispatches.results,untraceableCount:excluded?.total||0 };
 }
@@ -73,6 +62,11 @@ export async function GET(request: Request) {
     const access = await finalWarehouseAccess(d1, user);
     if(access.configurationError)return Response.json({error:access.configurationError,code:"FINAL_WAREHOUSE_CONFIGURATION"},{status:409});
     if (!access.warehouse || !access.canView) return Response.json({ error: "دسترسی مشاهده خروج محصول نهایی برای شما فعال نیست." }, { status: 403 });
+    const dispatchId=new URL(request.url).searchParams.get('dispatchId');
+    if(dispatchId){
+      const detail=await loadSterileCase(d1,dispatchId,access.warehouse.id);
+      return detail?Response.json({case:detail,permissions:{canCreate:access.canCreate}},{headers:{'Cache-Control':'private, no-store'}}):Response.json({error:'پرونده پیدا نشد.'},{status:404});
+    }
     return Response.json({ ...(await loadData(d1, access.warehouse.id)), permissions: { canCreate: access.canCreate } });
   } catch (error) {
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
@@ -81,6 +75,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  let caseAction=false;
   try {
     const user = await requireSessionUser(request);
     await requireRolePermission(user, "sterile-dispatch", "record");
@@ -89,6 +84,11 @@ export async function POST(request: Request) {
     const access = await finalWarehouseAccess(d1, user);
     if(access.configurationError)return Response.json({error:access.configurationError,code:"FINAL_WAREHOUSE_CONFIGURATION"},{status:409});
     if (!access.warehouse || !access.canCreate) return Response.json({ error: "دسترسی ثبت خروج از انبار محصول نهایی برای شما فعال نیست." }, { status: 403 });
+    if(payload.action){
+      if(!['add-document','close-case'].includes(String(payload.action)))return Response.json({error:'عملیات پرونده معتبر نیست.'},{status:400});
+      caseAction=true;
+      return await mutateCase(d1,request,user,access.warehouse.id,payload);
+    }
     const inventoryItemId = String(payload.inventoryItemId || "").trim();
     const quantity = Math.round((Number(payload.quantity) || 0) * 1000) / 1000;
     const dispatchDate = String(payload.dispatchDate || "").trim();
@@ -119,11 +119,12 @@ export async function POST(request: Request) {
       stockTransactionGuard(d1, item.id, warehouseId, quantity),
       d1.prepare(`INSERT INTO sterile_dispatches (id, dispatch_no, warehouse_id, inventory_item_id,
         item_name, unit, quantity, lot_number, dispatch_date, dispatch_time, destination_name,
-        waybill_no, recipient_name, driver_name, vehicle_plate, notes, created_by_user_id, created_by_name)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        waybill_no, recipient_name, driver_name, vehicle_plate, notes, created_by_user_id, created_by_name,status)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'dispatched_open')`)
         .bind(id, dispatchNo, warehouseId, item.id, item.itemName, item.unit, quantity, item.lotNumber,
           dispatchDate, dispatchTime, destinationName, waybillNo, recipientName, driverName, vehiclePlate, notes,
           user.id, user.displayName),
+      sterileCaseEvent(d1,id,'dispatched',user,{quantity,itemName:item.itemName,lotNumber:item.lotNumber,destinationName}),
       d1.prepare("UPDATE inventory_items SET current_qty = current_qty - ?, last_movement_at = ? WHERE id = ?")
         .bind(quantity, dispatchDate, item.id),
       d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name,
@@ -142,9 +143,58 @@ export async function POST(request: Request) {
     const operationError = operationErrorResponse(error); if (operationError) return operationError;
     const qcError=qcMovementErrorResponse(error);if(qcError)return qcError;
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
-    if (isStockTransactionConflict(error)) return Response.json({ error: "موجودی هم‌زمان تغییر کرده است؛ فهرست را تازه کنید و مقدار خروج را بررسی کنید." }, { status: 409 });
+    if (isStockTransactionConflict(error)) return Response.json({ error: caseAction?'پرونده هم‌زمان تغییر کرده است؛ آن را دوباره باز کنید.':"موجودی هم‌زمان تغییر کرده است؛ فهرست را تازه کنید و مقدار خروج را بررسی کنید." }, { status: 409 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز ثبت خروج استریل برای نقش شما فعال نیست." }, { status: 403 });
     const status = error instanceof Error && error.message === "AUTH_REQUIRED" ? 401 : 500;
     return Response.json({ error: status === 401 ? "ابتدا وارد سامانه شوید." : error instanceof Error ? error.message : "ثبت خروج از کارخانه انجام نشد." }, { status });
   }
+}
+
+async function mutateCase(d1:D1Database,request:Request,user:AuthUser,warehouseId:string,payload:Record<string,unknown>){
+  const id=String(payload.dispatchId||'');
+  if(!id)return Response.json({error:'پرونده را انتخاب کنید.'},{status:400});
+  const action=String(payload.action);
+  const operation=await beginOperation(d1,request,user.id,`sterile:${action}`,payload);
+  const current=async(status=200)=>Response.json({case:await loadSterileCase(d1,id,warehouseId)},{status});
+  return operation.run(async()=>{
+    const item=await loadSterileCase(d1,id,warehouseId);
+    if(!item)return Response.json({error:'پرونده پیدا نشد.'},{status:404});
+    if(item.status!=='dispatched_open')return Response.json({error:'پرونده بسته شده است و مدارک آن قابل تغییر نیست.'},{status:409});
+    const guard=sterileCaseWriteGuard(d1,id,warehouseId,item.documents.length);
+    if(action==='close-case'){
+      if(item.missingDocuments.length)return Response.json({error:'برای بستن پرونده، چهار مدرک الزامی را پیوست کنید.',missingDocuments:item.missingDocuments},{status:409});
+      const files=(env as unknown as {BPA_FILES?:R2Bucket}).BPA_FILES;
+      if(!files)return Response.json({error:'فضای مدارک در دسترس نیست؛ دوباره تلاش کنید.'},{status:503});
+      // A saved reference alone is not evidence: verify the private files still exist.
+      for(const required of requiredSterileDocuments){
+        let available=false;
+        for(const document of item.documents.filter((d:{documentType:string})=>d.documentType===required)){
+          const object=await files.head(document.fileKey);
+          if(object&&object.customMetadata?.kind==='sterile'&&object.customMetadata?.dispatchId===id){available=true;break;}
+        }
+        if(!available)return Response.json({error:'یکی از فایل‌های الزامی پرونده در دسترس نیست؛ بستن پرونده انجام نشد.'},{status:409});
+      }
+      await operation.commit([guard,d1.prepare("UPDATE sterile_dispatches SET status='dispatched_closed' WHERE id=? AND warehouse_id=? AND status='dispatched_open'").bind(id,warehouseId),sterileCaseEvent(d1,id,'closed',user,{documents:item.documents.map((d:{id:string})=>d.id)})],{id});
+      return current();
+    }
+    const type=String(payload.documentType||'');
+    if(!Object.hasOwn(sterileDocumentTypes,type))return Response.json({error:'نوع مدرک معتبر نیست.'},{status:400});
+    const attachment=payload.attachment as Record<string,unknown>|undefined;
+    const reference=String(attachment?.data||'');
+    if(!reference.startsWith('r2:attachments/sterile/'))return Response.json({error:'فایل مدرک را بارگذاری کنید.'},{status:400});
+    const files=(env as unknown as {BPA_FILES?:R2Bucket}).BPA_FILES;
+    if(!files)return Response.json({error:'فضای مدارک در دسترس نیست.'},{status:503});
+    const key=reference.slice(3),object=await files.head(key),metadata=object?.customMetadata||{};
+    if(!object||metadata.kind!=='sterile'||metadata.ownerUserId!==user.id||metadata.dispatchId!==id)return Response.json({error:'این فایل متعلق به شما و این پرونده نیست.'},{status:403});
+    const size=Number(object.size||metadata.size||0);
+    if(!Number.isFinite(size)||size<=0||size>50*1024*1024)return Response.json({error:'حجم مدرک معتبر نیست.'},{status:400});
+    const name=String(metadata.originalName||attachment?.name||'مدرک').slice(0,180);
+    const contentType=object.httpMetadata?.contentType||'application/octet-stream';
+    const existing=await d1.prepare('SELECT id FROM sterile_dispatch_documents WHERE file_key=?').bind(key).first();
+    if(existing)return Response.json({error:'این فایل قبلاً به پرونده پیوست شده است.'},{status:409});
+    const documentId=crypto.randomUUID();
+    await operation.commit([guard,d1.prepare(`INSERT INTO sterile_dispatch_documents(id,dispatch_id,document_type,file_key,file_name,content_type,size_bytes,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?)`)
+      .bind(documentId,id,type,key,name,contentType,size,user.id,user.displayName),sterileCaseEvent(d1,id,'document_added',user,{documentId,documentType:type,fileName:name})],{id});
+    return current(201);
+  },()=>current(action==='add-document'?201:200),'پرونده هم‌زمان تغییر کرده است؛ آن را دوباره باز کنید. ثبت انجام نشد.');
 }

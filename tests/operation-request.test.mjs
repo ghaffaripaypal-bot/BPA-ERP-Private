@@ -5,6 +5,21 @@ import {payloadHash} from '../app/lib/operation-payload.mjs';
 const storage = () => {const values=new Map();return {getItem:k=>values.get(k)||null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k),values};};
 const init = (quantity=10) => ({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({quantity,item:'PRIVATE-TEST-PART'})});
 const success = key => Response.json({record:{id:'TEST-ONLY'}},{status:201,headers:{'Idempotency-Key':key,'Idempotency-Status':'committed'}});
+
+test('lost sterile document and closure responses can be recovered independently of stock dispatch',async()=>{
+ const store=storage(),client=createOperationClient(),url='/api/sterile-dispatches';
+ for(const action of ['add-document','close-case']){
+  const body={action,dispatchId:'CASE-LOCAL'};
+  await assert.rejects(client(url,{method:'POST',body:JSON.stringify(body)},'U',async()=>{throw Error('lost response');},store));
+  const result=await client.resolvePending(url,'U',false,async target=>{
+   const identity=Object.fromEntries(new URL(target,'http://local').searchParams);
+   assert.equal(identity.scope,'sterile:'+action);
+   return Response.json({operation:{...identity,status:'committed',documentId:'CASE-LOCAL'}});
+  },store,action);
+  assert.equal(result.documentId,'CASE-LOCAL');
+  assert.equal(await client.getPending(url,'U',store,action),null);
+ }
+});
 test('create and delivery have separate pending keys and action recovery clears only the selected action',async()=>{
  const store=storage(),client=createOperationClient(),url='/api/cleanroom-material-requests';
  const make=action=>({method:'POST',body:JSON.stringify({action,requestId:'REQ-A'})});

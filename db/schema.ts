@@ -502,7 +502,7 @@ export const sterileDispatches = sqliteTable("sterile_dispatches", {
   driverName: text("driver_name").notNull().default(""),
   vehiclePlate: text("vehicle_plate").notNull().default(""),
   notes: text("notes").notNull().default(""),
-  status: text("status").notNull().default("dispatched_closed"),
+  status: text("status").notNull().default("dispatched_open"),
   createdByUserId: text("created_by_user_id").notNull(),
   createdByName: text("created_by_name").notNull(),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
@@ -510,6 +510,29 @@ export const sterileDispatches = sqliteTable("sterile_dispatches", {
   index("idx_sterile_dispatches_date_created").on(table.dispatchDate, table.createdAt),
   index("idx_sterile_dispatches_item_lot").on(table.inventoryItemId, table.lotNumber),
 ]);
+
+export const sterileDispatchDocuments = sqliteTable("sterile_dispatch_documents", {
+  id:text("id").primaryKey(),
+  dispatchId:text("dispatch_id").notNull().references(()=>sterileDispatches.id),
+  documentType:text("document_type").notNull(),
+  fileKey:text("file_key").notNull().unique(),
+  fileName:text("file_name").notNull(),
+  contentType:text("content_type").notNull(),
+  sizeBytes:integer("size_bytes").notNull(),
+  createdByUserId:text("created_by_user_id").notNull(),
+  createdByName:text("created_by_name").notNull(),
+  createdAt:text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+},table=>[index("idx_sterile_documents_dispatch").on(table.dispatchId,table.createdAt)]);
+
+export const sterileDispatchEvents = sqliteTable("sterile_dispatch_events", {
+  id:text("id").primaryKey(),
+  dispatchId:text("dispatch_id").notNull().references(()=>sterileDispatches.id),
+  eventType:text("event_type").notNull(),
+  detailsJson:text("details_json").notNull().default("{}"),
+  createdByUserId:text("created_by_user_id").notNull(),
+  createdByName:text("created_by_name").notNull(),
+  createdAt:text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+},table=>[index("idx_sterile_events_dispatch").on(table.dispatchId,table.createdAt)]);
 
 export const warehouses = sqliteTable("warehouses", {
   id: text("id").primaryKey(),

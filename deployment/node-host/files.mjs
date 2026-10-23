@@ -11,9 +11,14 @@ export class FileBucket {
  constructor(directory){this.directory=path.resolve(directory);}
  ref(key){return path.join(this.directory,'refs',hash(keyOf(key))+'.json');}
  async init(){await fs.mkdir(path.join(this.directory,'refs'),{recursive:true});await fs.mkdir(path.join(this.directory,'blobs'),{recursive:true});}
- async head(key){
+ async head(key,attempt=0){
   let data;try{data=JSON.parse(await fs.readFile(this.ref(key),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}
   if(data.key!==key||!/^[-a-z0-9]+$/.test(data.blob))throw Error('OBJECT_METADATA_INVALID');
+  // A ref alone is not an available object (for example after a failed disk restore).
+  // Retry an overwrite race, but do not certify a missing or truncated document.
+  let stat;try{stat=await fs.stat(path.join(this.directory,'blobs',data.blob));}
+  catch(error){if(error.code==='ENOENT')return attempt<2?this.head(key,attempt+1):null;throw error;}
+  if(!stat.isFile()||stat.size!==Number(data.size))return null;
   return this.object(data);
  }
  object(data){return {...data,uploaded:new Date(data.uploaded),httpEtag:'"'+data.etag+'"',writeHttpMetadata(headers){for(const [key,name] of Object.entries(headerNames))if(data.httpMetadata?.[key])headers.set(name,data.httpMetadata[key]);}};}

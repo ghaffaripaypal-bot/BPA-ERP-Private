@@ -187,8 +187,11 @@ test("closes the factory workflow with finished-goods dispatch to sterilization"
     readFile(new URL("../drizzle/0025_common_dreaming_celestial.sql", import.meta.url), "utf8"),
   ]);
   assert.match(page, /خروج محصول نهایی برای استریل/);
-  assert.match(page, /پیگیری، برگشت و نتیجه\s+استریل در دفتر مرکزی انجام می‌شود/);
-  assert.match(route, /code = 'WH-FIN'/);
+  // Documentary tracking now stays with the dispatch case. Its actual UI,
+  // closure rules and lack of return-stock movements are covered by the
+  // sterile-case browser and release-foundations behavior tests.
+  // Current warehouse selection and scoping are exercised at the API boundary
+  // in release-foundations, including an inactive legacy warehouse.
   assert.match(route, /موجودی Lot انتخاب‌شده/);
   assert.match(route, /current_qty = current_qty -/);
   assert.match(route, /'dispatched_closed'/);

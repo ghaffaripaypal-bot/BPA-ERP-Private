@@ -11,6 +11,10 @@ export const operationScopes = Object.freeze({
 });
 
 const operationActions = {
+  '/api/sterile-dispatches':{
+    'add-document':{scope:'sterile:add-document',view:'sterile-dispatch',permission:'record'},
+    'close-case':{scope:'sterile:close-case',view:'sterile-dispatch',permission:'record'},
+  },
   '/api/packaging-batches':{receive:{scope:'packaging:receive',view:'packaging',permission:'record'}},
   '/api/module-records':{update:{scope:'module:update',view:'module',permission:'edit'}},
   '/api/workflow-records':{update:{scope:'workflow:update',view:'forms',permission:'edit'},'cancel-duplicate':{scope:'workflow:cancel-duplicate',view:'forms',permission:'edit'}},

@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import ts from 'typescript';
+import {mkdtemp,rm,unlink} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {FileBucket} from '../deployment/node-host/files.mjs';
 import { parseIntegerInput } from '../app/lib/integer-input.mjs';
 import { productionPeriod, periodHasEnded } from '../app/lib/production-period.mjs';
 import { payloadHash } from '../app/lib/operation-payload.mjs';
@@ -243,6 +247,165 @@ test('sterile dispatch cannot overdraw stock after another dispatch wins', async
   assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='TEST-STOCK'").get().q,2);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM sterile_dispatches').get().n,1);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,1);
+});
+
+test('sterile case stays open for documents and dispatch retry never deducts stock twice', async () => {
+  const {api,payload}=await recoveryFixture();
+  const key='sterile-case-open-0001';
+  assert.equal((await post(api,{...payload,quantity:2},key)).status,201);
+  const row=db.prepare('SELECT * FROM sterile_dispatches').get();
+  assert.equal(row.status,'dispatched_open');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM sterile_dispatch_events').get().n,1);
+  assert.equal((await post(api,{...payload,quantity:2},key)).status,201);
+  assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='TEST-STOCK'").get().q,8);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM sterile_dispatch_events').get().n,1);
+});
+
+test('sterile case list and detail cannot expose a different warehouse dispatch',async()=>{
+  const {api,payload}=await recoveryFixture();
+  await post(api,{...payload,quantity:2});
+  const row=db.prepare('SELECT * FROM sterile_dispatches').get();
+  db.prepare("INSERT INTO sterile_dispatches SELECT 'OTHER-CASE','OTHER-CASE','TEST-DST',inventory_item_id,item_name,unit,quantity,lot_number,dispatch_date,dispatch_time,destination_name,waybill_no,recipient_name,driver_name,vehicle_plate,notes,status,created_by_user_id,created_by_name,created_at FROM sterile_dispatches WHERE id=?").run(row.id);
+  const list=await (await api.GET(new Request('http://localhost/api/sterile-dispatches'))).json();
+  assert.deepEqual(list.dispatches.map(d=>d.id),[row.id]);
+  assert.equal((await api.GET(new Request('http://localhost/api/sterile-dispatches?dispatchId=OTHER-CASE'))).status,404);
+  const detail=await (await api.GET(new Request('http://localhost/api/sterile-dispatches?dispatchId='+row.id))).json();
+  assert.equal(detail.case.id,row.id); assert.equal(detail.case.events.length,1);
+  assert.deepEqual(detail.case.documents,[]);
+});
+
+test('sterile case history does not silently discard records after the first 250',async()=>{
+  const {api,payload}=await recoveryFixture();await post(api,{...payload,quantity:2});
+  db.exec(`WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM numbers WHERE n<250)
+    INSERT INTO sterile_dispatches SELECT 'OLD-'||n,'OLD-'||n,warehouse_id,inventory_item_id,item_name,unit,quantity,lot_number,dispatch_date,dispatch_time,destination_name,waybill_no,recipient_name,driver_name,vehicle_plate,notes,status,created_by_user_id,created_by_name,created_at FROM sterile_dispatches,numbers`);
+  const data=await(await api.GET(new Request('http://localhost/api/sterile-dispatches'))).json();
+  assert.equal(data.dispatches.length,251);
+});
+
+test('sterile case documents are private, audited and never move inventory',async()=>{
+  const {api,payload}=await recoveryFixture(); await post(api,{...payload,quantity:2});
+  const row=db.prepare('SELECT * FROM sterile_dispatches').get();
+  globalThis.__releaseTest.files={head:async()=>({customMetadata:{kind:'sterile',dispatchId:row.id,ownerUserId:user.id,originalName:'فرم خروج.pdf',size:'25'}})};
+  const document={action:'add-document',dispatchId:row.id,documentType:'exit-form',attachment:{data:'r2:attachments/sterile/test.pdf',name:'فرم خروج.pdf',type:'application/pdf',size:25}};
+  const result=await post(api,document,'sterile-document-retry-0001');assert.equal(result.status,201,await result.clone().text());
+  assert.equal((await post(api,document,'sterile-document-retry-0001')).status,201);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM sterile_dispatch_documents').get().n,1);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM sterile_dispatch_events WHERE event_type='document_added'").get().n,1);
+  assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='TEST-STOCK'").get().q,8);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,1);
+  globalThis.__releaseTest.files={head:async()=>({customMetadata:{kind:'sterile',dispatchId:'OTHER-CASE',ownerUserId:user.id}})};
+  assert.equal((await post(api,{...document,attachment:{...document.attachment,data:'r2:attachments/sterile/other.pdf'}})).status,403);
+  globalThis.__releaseTest.denied.add('sterile-dispatch:record');
+  assert.equal((await post(api,document)).status,403);
+});
+
+test('sterile legacy closed cases stay closed and cannot receive silent document changes',async()=>{
+  const {api,payload}=await recoveryFixture();await post(api,{...payload,quantity:2});
+  const row=db.prepare('SELECT * FROM sterile_dispatches').get();
+  db.prepare("UPDATE sterile_dispatches SET status='dispatched_closed' WHERE id=?").run(row.id);
+  const result=await post(api,{action:'add-document',dispatchId:row.id,documentType:'exit-form',attachment:{data:'r2:attachments/sterile/test.pdf',name:'فرم.pdf'}});
+  assert.equal(result.status,409,await result.clone().text());
+  assert.equal(db.prepare('SELECT status FROM sterile_dispatches WHERE id=?').get(row.id).status,'dispatched_closed');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM sterile_dispatch_documents').get().n,0);
+});
+
+async function sterileDocumentFixture(types=['exit-form','sterile-request','packing-list','sterile-receipt']){
+  const {api,payload}=await recoveryFixture();await post(api,{...payload,quantity:2});
+  const row=db.prepare('SELECT * FROM sterile_dispatches').get(),objects=new Map();
+  globalThis.__releaseTest.files={head:async key=>objects.get(key)||null};
+  for(const type of types){
+    const key=`attachments/sterile/${type}.pdf`;
+    objects.set(key,{size:25,customMetadata:{kind:'sterile',dispatchId:row.id,ownerUserId:user.id,originalName:type+'.pdf'}});
+    const response=await post(api,{action:'add-document',dispatchId:row.id,documentType:type,attachment:{data:'r2:'+key}});
+    assert.equal(response.status,201,await response.clone().text());
+  }
+  return {api,row,objects};
+}
+
+test('sterile closure requires warehouse receipt as well as the three factory documents',async()=>{
+  const {api,row}=await sterileDocumentFixture(['exit-form','sterile-request','packing-list']);
+  const response=await post(api,{action:'close-case',dispatchId:row.id});
+  assert.equal(response.status,409,await response.clone().text());
+  assert.deepEqual((await response.json()).missingDocuments,['sterile-receipt']);
+  assert.equal(db.prepare('SELECT status FROM sterile_dispatches').get().status,'dispatched_open');
+});
+
+test('sterile closure is explicit, audited, idempotent and never credits factory stock',async()=>{
+  const {api,row}=await sterileDocumentFixture();
+  assert.equal(db.prepare('SELECT status FROM sterile_dispatches').get().status,'dispatched_open');
+  const action={action:'close-case',dispatchId:row.id},key='sterile-case-close-0001';
+  const response=await post(api,action,key);assert.equal(response.status,200,await response.clone().text());
+  assert.equal((await post(api,action,key)).status,200);
+  assert.equal(db.prepare('SELECT status FROM sterile_dispatches').get().status,'dispatched_closed');
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM sterile_dispatch_events WHERE event_type='closed'").get().n,1);
+  assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='TEST-STOCK'").get().q,8);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,1);
+});
+
+test('sterile closure fails when a private document is missing or the case changes concurrently',async()=>{
+  const {api,row,objects}=await sterileDocumentFixture();
+  const missing=objects.get('attachments/sterile/sterile-receipt.pdf');objects.delete('attachments/sterile/sterile-receipt.pdf');
+  const conflict=await post(api,{action:'close-case',dispatchId:row.id});
+  assert.equal(conflict.status,409);
+  assert.match((await conflict.json()).error,/پرونده/);
+  objects.set('attachments/sterile/sterile-receipt.pdf',missing);
+  beforeBatch=()=>db.prepare("UPDATE sterile_dispatches SET status='dispatched_closed' WHERE id=?").run(row.id);
+  const changed=await post(api,{action:'close-case',dispatchId:row.id});
+  assert.equal(changed.status,409);
+  assert.match((await changed.json()).error,/پرونده/);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM sterile_dispatch_events WHERE event_type='closed'").get().n,0);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,1);
+});
+
+test('sterile closure does not make an optional attachment a fifth mandatory document',async()=>{
+  const {api,row,objects}=await sterileDocumentFixture(['exit-form','sterile-request','packing-list','sterile-receipt','other']);
+  objects.delete('attachments/sterile/other.pdf');
+  const response=await post(api,{action:'close-case',dispatchId:row.id});
+  assert.equal(response.status,200,await response.clone().text());
+});
+
+test('sterile closure checks the real Node blob rather than an orphaned metadata reference',async t=>{
+  const {api,row,objects}=await sterileDocumentFixture();
+  const folder=await mkdtemp(join(tmpdir(),'bpa-sterile-files-'));
+  t.after(()=>{if(!folder.startsWith(join(tmpdir(),'bpa-sterile-files-')))throw Error('Unsafe fixture cleanup');return rm(folder,{recursive:true,force:true});});
+  const files=new FileBucket(folder);globalThis.__releaseTest.files=files;
+  for(const [key,object]of objects)await files.put(key,Buffer.alloc(25,'x'),{customMetadata:object.customMetadata});
+  const key='attachments/sterile/sterile-receipt.pdf',metadata=await files.head(key);
+  await unlink(join(folder,'blobs',metadata.blob));
+  const response=await post(api,{action:'close-case',dispatchId:row.id});
+  assert.equal(response.status,409,await response.clone().text());
+  assert.equal(db.prepare('SELECT status FROM sterile_dispatches').get().status,'dispatched_open');
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM sterile_dispatch_events WHERE event_type='closed'").get().n,0);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,1);
+});
+
+test('sterile case timeline preserves insertion order for events in the same second',async()=>{
+  const {api,row}=await sterileDocumentFixture([]);
+  db.prepare('DELETE FROM sterile_dispatch_events WHERE dispatch_id=?').run(row.id);
+  for(const [id,type] of [['Z-FIRST','dispatched'],['M-MIDDLE','document_added'],['A-LAST','closed']])db.prepare(`INSERT INTO sterile_dispatch_events(id,dispatch_id,event_type,created_by_user_id,created_by_name,created_at) VALUES(?,?,?,?,?,'2026-10-23 08:00:00')`).run(id,row.id,type,user.id,user.displayName);
+  const data=await(await api.GET(new Request('http://localhost/api/sterile-dispatches?dispatchId='+row.id))).json();
+  assert.deepEqual(data.case.events.map(e=>e.eventType),['dispatched','document_added','closed']);
+});
+
+test('sterile file uploads are case-bound and private downloads enforce current warehouse access',async()=>{
+  const {api,row}=await sterileDocumentFixture([]);const files=await route('files');
+  let stored;
+  globalThis.__releaseTest.files={put:async(key,body,options)=>{stored={key,body,options};}};
+  const upload=new Request('http://localhost/api/files?kind=sterile&dispatchId='+row.id,{method:'POST',headers:{'content-length':'25','x-file-name':encodeURIComponent('فرم خروج.pdf'),'content-type':'application/pdf'},body:'test'});
+  const response=await files.POST(upload);assert.equal(response.status,201,await response.clone().text());
+  assert.equal(stored.options.customMetadata.dispatchId,row.id);
+  const documentKey=stored.key;
+  globalThis.__releaseTest.files={get:async()=>({body:'test',customMetadata:stored.options.customMetadata,writeHttpMetadata:()=>{}})};
+  const download=()=>files.GET(new Request('http://localhost/api/files?key='+encodeURIComponent(documentKey)));
+  assert.equal((await download()).status,200,'uploader can see own unlinked draft in the authorized open case');
+  user.id='OTHER-USER';assert.equal((await download()).status,403,'another user cannot read an unlinked draft');
+  user.id='RELEASE-TEST';
+  globalThis.__releaseTest.files.head=async()=>({size:25,customMetadata:stored.options.customMetadata});
+  assert.equal((await post(api,{action:'add-document',dispatchId:row.id,documentType:'exit-form',attachment:{data:'r2:'+documentKey}})).status,201);
+  user.id='OTHER-USER';assert.equal((await download()).status,200,'authorized warehouse colleague can read linked documents');
+  globalThis.__releaseTest.denied.add('sterile-dispatch:view');assert.equal((await download()).status,403);
+  globalThis.__releaseTest.denied.clear();globalThis.__releaseTest.manager=false;
+  assert.equal((await download()).status,403,'role permission without warehouse scope is insufficient');
 });
 test('manual warehouse out checks stock inside the ledger transaction', async () => {
   setup(); stock(10); const api=await route('warehouses');
