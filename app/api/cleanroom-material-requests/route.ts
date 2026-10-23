@@ -194,7 +194,7 @@ export async function GET(request: Request) {
     const stock = cleanroom
       ? await d1.prepare(`SELECT id, item_name as itemName, unit, lot_number as lotNumber,
           current_qty as currentQty, (SELECT code FROM inventory_catalog WHERE id = inventory_items.catalog_item_id) as catalogCode FROM inventory_items
-          WHERE warehouse_id = ? AND current_qty > 0 ORDER BY item_name, lot_number`).bind(cleanroom.id).all()
+          WHERE warehouse_id = ? AND current_qty >= 0 ORDER BY item_name, lot_number`).bind(cleanroom.id).all()
       : { results: [] };
     return Response.json({ ...(await requestPage(d1,cursor,pageSize)), ...(cursor ? {history:[],historyNextCursor:null} : await historyPage(d1,null,pageSize)), stock: stock.results, canDeliver: Boolean(cleanroom && cleanroom.keeperUserId === user.id) });
   } catch (error) {

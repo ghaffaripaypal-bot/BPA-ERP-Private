@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import ts from "typescript";
 import test from "node:test";
 import { STAPLER_STAGES, STAPLER_WIP_ITEMS } from '../app/lib/stapler-pilot.mjs';
+import {importAssemblyFlow} from '../app/lib/assembly-flow.mjs';
 
 const root = new URL("../", import.meta.url);
 const url = source => "data:text/javascript;base64," + Buffer.from(source).toString("base64");
@@ -88,6 +89,50 @@ const payload = () => ({
   wasteRows: [{ part: "چسب", count: 1, reason: "آلودگی", detail: "" }],
 });
 const post = (handler, payload) => handler.POST(new Request("http://test.invalid/api", { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": payload.requestKey || crypto.randomUUID() }, body: JSON.stringify({ ...(String(payload.action).includes("template") ? { requestId: crypto.randomUUID() } : {}), ...payload }) }));
+
+test('deburring API stores editable part details and audit without producing stock',async()=>{
+ await setup();try{
+  const api=await route('module-records'),base={operatorName:'Test only',workDate:'1405/07/30',activityType:'support',activityName:'پلیسه‌گیری',startTime:'08:00',endTime:'09:00',supportWork:{partName:'آپرکپ',quantity:25,size:'10',productName:'تروکار 10'}};
+  const response=await post(api,base);assert.equal(response.status,201,await response.clone().text());const id=(await response.json()).record.id;
+  const read=()=>JSON.parse(database.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').get(id).details_json).supportWork;
+  assert.deepEqual(read(),base.supportWork);assert.equal(database.prepare('SELECT total_count n FROM module_records WHERE id=?').get(id).n,0);
+  const edited=await post(api,{...base,action:'update',id,expectedRevision:0,reason:'اصلاح تعداد و سایز فعالیت جانبی',totalCount:0,healthyCount:0,repairPendingCount:0,repairedCount:0,washingCount:0,downtimeMinutes:0,supportWork:{...base.supportWork,quantity:30,size:'12'}});
+  assert.equal(edited.status,200,await edited.clone().text());assert.equal(read().quantity,30);assert.equal(read().size,'12');
+  const history=database.prepare('SELECT before_data,after_data FROM production_record_revisions WHERE source_id=?').get(id);
+  assert.equal(JSON.parse(JSON.parse(history.before_data).operationDetails).supportWork.quantity,25);
+  assert.equal(JSON.parse(JSON.parse(history.after_data).operationDetails).supportWork.quantity,30);
+  assert.equal(database.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+  assert.equal((await post(api,{...base,supportWork:undefined})).status,400);
+ }finally{database.close();}
+});
+
+test('clip module API supports independent preproduction and compensates extra packaging waste edits',async()=>{
+ await setup();try{
+  database.exec("INSERT INTO warehouses(id,code,name) VALUES('A','WH-ASSEMBLY','مونتاژ');INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('RAW','EC006','کارتریج کلیپس لارج','عدد'),('BL','EC011','بلیستر لارج','عدد'),('TY','EC016','تایوک چاپدار لارج','عدد'),('GR','EC015','تایوک گرید پیپر','عدد')");
+  const pairs=[['کارتریج کلیپس لارج',20,'EC006'],['بلیستر لارج',9,'EC011'],['تایوک چاپدار لارج',8,'EC016'],['تایوک گرید پیپر',7,'EC015']];
+  await importAssemblyFlow(d1(),{cutoff:'1405/07/29',reason:'فقط دادهٔ آزمون مستقل ضایعات',rows:pairs.map(([name,quantity])=>({family:'clips',name,quantity})),codeMap:Object.fromEntries(pairs.map(([n,q,c])=>['clips:'+n,c])),recipes:[['ماژول مونتاژ لارج','کارتریج کلیپس لارج'],['بسته بندی لارج','ماژول مونتاژ لارج'],['بسته بندی لارج','بلیستر لارج'],['بسته بندی لارج','تایوک چاپدار لارج'],['بسته بندی لارج گرید پیپر','تایوک گرید پیپر']].map(([parent,component])=>({family:'clips',parent,component,quantity:1,sourceRow:1}))},{id:'usr-milad-zamani',displayName:'مدیر'});
+  const api=await route('module-records'),waste=count=>[{part:'تایوک گرید پیپر',count,reason:'پارگی',detail:''}],base={operatorName:'Test only',workDate:'1405/07/30',productName:'هموکلیپس Large',moduleName:'ماژول مونتاژ لارج',totalCount:2,healthyCount:2,repairPendingCount:0,repairedCount:0,washingCount:0,downtimeMinutes:0,startTime:'08:00',endTime:'09:00',wasteRows:waste(2)};
+  const quantity=id=>database.prepare('SELECT COALESCE(SUM(current_qty),0) n FROM inventory_items WHERE catalog_item_id=?').get(id).n;
+  assert.equal(database.prepare('SELECT COUNT(*) n FROM production_orders').get().n,0);
+  const created=await post(api,base);assert.equal(created.status,201,await created.clone().text());const id=(await created.json()).record.id;
+  assert.equal(quantity('RAW'),18);assert.equal(quantity('GR'),5);assert.equal(database.prepare('SELECT work_order FROM module_records WHERE id=?').get(id).work_order,'');
+  const edit={...base,action:'update',id,expectedRevision:0,reason:'اصلاح ضایعات واقعی کلیپس',wasteRows:waste(3)};
+  const changed=await post(api,edit);assert.equal(changed.status,200,await changed.clone().text());assert.equal(quantity('RAW'),18);assert.equal(quantity('GR'),4);
+  const failed=await post(api,{...edit,expectedRevision:1,wasteRows:waste(20)});assert.notEqual(failed.status,200);assert.equal(quantity('GR'),4);assert.equal(database.prepare('SELECT COUNT(*) n FROM production_record_revisions WHERE source_id=?').get(id).n,1);
+  for(const initial of [0,1]){
+   const qc=await post(api,{...base,moduleName:'QC کلیپس',wasteRows:initial?waste(initial):[]});assert.equal(qc.status,201,await qc.clone().text());const qid=(await qc.json()).record.id,prior=quantity('GR');
+   const updated=await post(api,{...base,action:'update',moduleName:'QC کلیپس',id:qid,expectedRevision:0,reason:'اصلاح ضایعات ثبت کنترل کلیپس',wasteRows:waste(2)});
+   assert.equal(updated.status,200,await updated.clone().text());assert.equal(quantity('GR'),prior+initial-2);
+   assert.equal(database.prepare("SELECT COUNT(*) n FROM inventory_items WHERE id='ASMOUT-'||?").get(qid).n,0);
+  }
+  assert.equal((await post(api,{...base,moduleName:'چاپ قطعات',wasteRows:[]})).status,400);
+  const legacy=await post(api,{...base,moduleName:'QC کلیپس',wasteRows:[]});assert.equal(legacy.status,201);const legacyId=(await legacy.json()).record.id;
+  database.prepare("UPDATE record_operation_details SET details_json=json_remove(details_json,'$.assemblyFlowWasteVersion') WHERE record_id=?").run(legacyId);
+  const prior=quantity('GR'),legacyChange=await post(api,{...edit,id:legacyId,moduleName:'QC کلیپس',wasteRows:waste(1)});
+  assert.equal(legacyChange.status,409,await legacyChange.clone().text());assert.equal(quantity('GR'),prior);
+  assert.equal(database.prepare('SELECT scrap_count n FROM module_records WHERE id=?').get(legacyId).n,0);
+ }finally{database.close();}
+});
 
 test('injection approval is account-scoped, ordered, audited and hidden from executors until approved',async()=>{
   await setup();const savedUser={...user};

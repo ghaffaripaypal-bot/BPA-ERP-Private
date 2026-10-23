@@ -1,4 +1,4 @@
-import {normalizeModuleText} from './module-context.mjs';
+import {normalizeModuleText,moduleWasteParts} from './module-context.mjs';
 import {STAPLER_WIP_ITEMS,STAPLER_RECORD_ONLY_OPERATIONS} from './stapler-pilot.mjs';
 import {productionDateKey} from './factory-integrity.mjs';
 import {reservationStock,takeReservedStockStatements,holdOutputStatements} from './production-supply.mjs';
@@ -88,11 +88,26 @@ export async function assemblyConversionStatements(db,p){
  if(!Array.isArray(p.wasteRows||[])||(p.wasteRows||[]).some(w=>!Number.isSafeInteger(w.count)||w.count<=0||typeof w.part!=='string'))error('تعداد یا قطعهٔ ضایعات معتبر نیست.');
  const options=await assemblyRouteOptions(db,p.productName);if(!options.active)return null;
  const moduleName=normalizeModuleText(p.moduleName),selected=options.routes.find(r=>r.label===moduleName);
- if(!selected){if([...STAPLER_RECORD_ONLY_OPERATIONS,'QC کلیپس','تست نشتی','تیغ و روغن'].includes(moduleName)||moduleName==='تست عملکرد 1')return [];error('ماژول را از مسیر مصوب فایل مرجع انتخاب کنید؛ آمار بدون مصرف برای این ماژول ثبت نمی‌شود.');}
- const route=(await db.prepare('SELECT * FROM assembly_flow_entities WHERE version_id=? AND entity_key=?').bind(options.versionId,selected.entityKey).first());
+ const clips=familyOf(p.productName)==='clips';
+ if(clips&&moduleName==='چاپ قطعات')error('چاپ قطعات برای کلیپس تعریف نشده است.');
+ const recordOnly=!selected&&[...STAPLER_RECORD_ONLY_OPERATIONS,'QC کلیپس','تست نشتی','تیغ و روغن','تست عملکرد 1'].includes(moduleName);
+ if(!selected&&!recordOnly)error('ماژول را از مسیر مصوب فایل مرجع انتخاب کنید؛ آمار بدون مصرف برای این ماژول ثبت نمی‌شود.');
+ if(recordOnly&&!clips)return [];
+ if(recordOnly&&!p.wasteRows?.length)return p.preview?[]:[db.prepare("UPDATE record_operation_details SET details_json=json_set(details_json,'$.assemblyFlowWasteVersion',?) WHERE record_id=?").bind(options.versionId,p.recordId)];
+ const route=selected?await db.prepare('SELECT * FROM assembly_flow_entities WHERE version_id=? AND entity_key=?').bind(options.versionId,selected.entityKey).first():{name:moduleName,kind:'qc'};
  const assembly=await db.prepare("SELECT id FROM warehouses WHERE code='WH-ASSEMBLY' AND is_active=1").first();if(!assembly)error('انبار مونتاژ فعال نیست.');
  const catalog=(await db.prepare('SELECT id,code,base_unit,is_active FROM inventory_catalog').all()).results;
- const inputs=(await db.prepare('SELECT e.*,i.quantity FROM assembly_flow_inputs i JOIN assembly_flow_entities e ON e.version_id=i.version_id AND e.entity_key=i.component_key WHERE i.version_id=? AND i.parent_key=? ORDER BY i.component_key').bind(options.versionId,route.entity_key).all()).results.map(e=>resolveApprovedAssemblyUnit(e,catalog.find(c=>c.id===e.catalog_id)));
+ const inputs=selected?(await db.prepare('SELECT e.*,i.quantity FROM assembly_flow_inputs i JOIN assembly_flow_entities e ON e.version_id=i.version_id AND e.entity_key=i.component_key WHERE i.version_id=? AND i.parent_key=? ORDER BY i.component_key').bind(options.versionId,route.entity_key).all()).results.map(e=>resolveApprovedAssemblyUnit(e,catalog.find(c=>c.id===e.catalog_id))):[];
+ if(clips){
+  const allowed=new Set(moduleWasteParts(p.productName,moduleName,selected?options.routes:[...options.routes,{label:moduleName,parts:[]} ]));
+  const extraNames=[...new Set((p.wasteRows||[]).map(w=>normalizeModuleText(w.part)).filter(name=>!inputs.some(e=>e.name===name)))];
+  for(const name of extraNames){
+   if(!allowed.has(name))error('قطعهٔ ضایعات باید از ورودی همین مسیر یا بسته‌بندی همین سایز کلیپس باشد.');
+   const entity=await db.prepare("SELECT * FROM assembly_flow_entities WHERE version_id=? AND family='clips' AND kind='raw' AND name=?").bind(options.versionId,name).first();
+   if(!entity)error('نگاشت قطعهٔ ضایعات کلیپس در مسیر مصوب یافت نشد.');
+   inputs.push({...resolveApprovedAssemblyUnit(entity,catalog.find(c=>c.id===entity.catalog_id)),quantity:0,wasteOnly:true});
+  }
+ }
  const washed=new Set((await db.prepare('SELECT item_id FROM assembly_module_washes').all()).results.map(r=>r.item_id));
  const stock=(await db.prepare('SELECT i.*,s.entity_key FROM inventory_items i LEFT JOIN assembly_flow_stock_entities s ON s.item_id=i.id WHERE i.warehouse_id=? ORDER BY i.created_at,i.id').bind(assembly.id).all()).results;
  const supplyOrder=p.workOrder?await db.prepare("SELECT id,bom_revision_id FROM production_orders WHERE (id=? OR order_code=?) AND status='released'").bind(p.workOrder,p.workOrder).first():null;
@@ -101,27 +116,28 @@ export async function assemblyConversionStatements(db,p){
  for(const s of stock)s.current_qty+=p.restored?.get(s.id)||0;
  const statements=[],needed=inputs.map(e=>({...e,need:e.quantity*p.totalCount}));
  for(const w of p.wasteRows||[]){const e=inputs.find(e=>e.name===normalizeModuleText(w.part));if(!e)error('قطعهٔ ضایعات باید از ورودی همین مسیر باشد.');const row=needed.find(r=>r.entity_key===e.entity_key);row.need+=w.count;}
- if(p.preview){p.preview.output=route.name;p.preview.outputQty=p.healthyCount;p.preview.destination=route.kind==='ready'?'آماده اعلام تولید':'انبار مونتاژ';}
+ if(p.preview){p.preview.output=route.name;p.preview.outputQty=recordOnly?0:p.healthyCount;p.preview.destination=recordOnly?'ثبت فعالیت بدون تولید موجودی':route.kind==='ready'?'آماده اعلام تولید':'انبار مونتاژ';}
  for(const e of needed){if((e.unit!=='عدد'&&!e.unitApproval)||!['linked'].includes(e.stock_status)){error(`نگاشت کد یا واحد «${e.name}» نیازمند تکمیل است؛ تبدیل واحد یا موجودی فرضی اعمال نشد.`);}
   const needsWash=e.family==='clips'&&e.kind==='module'&&/^ماژول مونتاژ/.test(e.name);
   const candidates=stock.filter(s=>(e.kind==='raw'?s.catalog_item_id===e.catalog_id:s.entity_key===e.entity_key)&&(!needsWash||!s.id.startsWith('ASMOUT-')||washed.has(s.id))),available=candidates.reduce((n,s)=>n+s.current_qty,0);let left=e.need;
   p.preview?.inputs.push({name:e.name,requiredQty:e.need,availableQty:available,shortage:Math.max(0,e.need-available),reusable:false});
   if(available+1e-7<e.need){if(p.preview){p.preview.issues.push(`موجودی ${e.name} کافی نیست.`);continue;}if(needsWash)error('شست‌وشوی ماژول کلیپس پرس‌شده را تکمیل کنید؛ ماندهٔ شسته‌شده کافی نیست.');error(`موجودی قابل مصرف «${e.name}» در مونتاژ ${available} ${e.unit} است؛ نیاز ${e.need} ${e.unit}.`);}
   for(const s of candidates){const used=Math.min(left,s.current_qty);if(used<=0)continue;if(s.unit!==e.unit)error(`واحد موجودی ${e.name} تطابق ندارد.`);left-=used;s.current_qty-=used;
-   if(e.unitApproval)statements.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_catalog WHERE id=? AND code=? AND base_unit=? AND is_active=1) THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END").bind(e.catalog_id,e.catalog_code,e.unit));
+   if(e.unitApproval||e.wasteOnly)statements.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_catalog WHERE id=? AND code=? AND base_unit=? AND is_active=1) THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END").bind(e.catalog_id,e.catalog_code,e.unit));
    statements.push(...await takeReservedStockStatements(db,{itemId:s.id,orderId:supplyOrder?.id||'',quantity:used,recordId:p.recordId,user:{id:p.userId,displayName:p.userName},budget:reservationBudget,restoredRecordId:p.restored?p.recordId:''}));
    statements.push(db.prepare("UPDATE inventory_items SET current_qty=current_qty-?,last_movement_at=? WHERE id=? AND current_qty>=? AND item_name=? AND unit=? AND catalog_item_id=? AND (?='' OR EXISTS(SELECT 1 FROM assembly_flow_stock_entities link WHERE link.item_id=inventory_items.id AND link.version_id=? AND link.entity_key=?))").bind(used,p.workDate,s.id,used,s.item_name,s.unit,s.catalog_item_id||'',e.kind==='raw'?'':e.entity_key,options.versionId,e.entity_key),stockGuard(db),db.prepare("INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,'production_consume',?,?,?,?,?,?,?,?,?,?,?)").bind('ASMC-'+crypto.randomUUID(),assembly.id,s.id,s.item_name,s.unit,-used,s.lot_number,p.workDate,p.recordId,'مصرف یک‌بارهٔ مسیر مصوب '+route.name+(e.unitApproval?'؛ '+e.unitApproval.source+'؛ کد '+e.catalog_code:''),p.userId,p.userName));statements.push(db.prepare(`INSERT INTO assembly_consumptions(id,workflow_record_id,production_order_id,cleanroom_request_id,request_line_id,item_name,unit,quantity,created_by_user_id,created_by_name) SELECT ?,?,r.production_order_id,r.id,l.id,l.item_name,l.unit,?,?,? FROM cleanroom_material_request_lines l JOIN cleanroom_material_requests r ON r.id=l.request_id WHERE 'CRASM-'||l.id=?`).bind('ASC-'+crypto.randomUUID(),p.recordId,used,p.userId,p.userName,s.id));if(left<=1e-7)break;
   }
  }
  if(p.preview)return [];
- if(!p.suppressOutput&&p.healthyCount>0){const item='ASMOUT-'+p.recordId,lot='ASM-'+p.recordId;
+ if(!recordOnly&&!p.suppressOutput&&p.healthyCount>0){const item='ASMOUT-'+p.recordId,lot='ASM-'+p.recordId;
   const existing=stock.find(s=>s.id===item);
   if(existing){statements.push(db.prepare("UPDATE inventory_items SET item_name=?,current_qty=?,catalog_item_id=?,last_movement_at=? WHERE id=? AND current_qty=0").bind(route.name,p.healthyCount,route.catalog_id||'',p.workDate,item),stockGuard(db),db.prepare('UPDATE assembly_flow_stock_entities SET version_id=?,entity_key=? WHERE item_id=?').bind(options.versionId,route.entity_key,item));}
   else statements.push(db.prepare("INSERT INTO inventory_items(id,warehouse_id,item_name,item_category,unit,lot_number,current_qty,catalog_item_id,last_movement_at) VALUES(?,?,?,'assembly_module','عدد',?,?,?,?)").bind(item,assembly.id,route.name,lot,p.healthyCount,route.catalog_id||'',p.workDate),db.prepare('INSERT INTO assembly_flow_stock_entities(item_id,version_id,entity_key) VALUES(?,?,?)').bind(item,options.versionId,route.entity_key));
   statements.push(db.prepare("INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,'production_output',?,?,?,'عدد',?,?,?,?,?,?,?)").bind('ASMO-'+crypto.randomUUID(),assembly.id,item,route.name,p.healthyCount,lot,p.workDate,p.recordId,'خروجی کامل مسیر مصوب '+route.name,p.userId,p.userName));
  }
- if(supplyOrder&&p.healthyCount>0){const declared=await db.prepare('SELECT COALESCE(SUM(quantity),0) qty FROM assembly_ready_allocations WHERE module_id=?').bind(p.recordId).first();const quantity=Math.max(0,p.healthyCount-Number(declared?.qty||0));statements.push(...await holdOutputStatements(db,{orderId:supplyOrder.id,itemId:'ASMOUT-'+p.recordId,quantity,kind:route.kind,entityKey:route.entity_key,recordId:p.recordId,user:{id:p.userId,displayName:p.userName},warehouseId:assembly.id,itemName:route.name,catalogItemId:route.catalog_id||'',unit:'عدد'}));}
- statements.push(db.prepare('INSERT INTO assembly_record_routes(record_id,version_id,entity_key) VALUES(?,?,?) ON CONFLICT(record_id) DO UPDATE SET version_id=excluded.version_id,entity_key=excluded.entity_key').bind(p.recordId,options.versionId,route.entity_key));return statements;
+ if(!recordOnly&&supplyOrder&&p.healthyCount>0){const declared=await db.prepare('SELECT COALESCE(SUM(quantity),0) qty FROM assembly_ready_allocations WHERE module_id=?').bind(p.recordId).first();const quantity=Math.max(0,p.healthyCount-Number(declared?.qty||0));statements.push(...await holdOutputStatements(db,{orderId:supplyOrder.id,itemId:'ASMOUT-'+p.recordId,quantity,kind:route.kind,entityKey:route.entity_key,recordId:p.recordId,user:{id:p.userId,displayName:p.userName},warehouseId:assembly.id,itemName:route.name,catalogItemId:route.catalog_id||'',unit:'عدد'}));}
+ if(recordOnly)statements.push(db.prepare("UPDATE record_operation_details SET details_json=json_set(details_json,'$.assemblyFlowWasteVersion',?) WHERE record_id=?").bind(options.versionId,p.recordId));
+ else statements.push(db.prepare('INSERT INTO assembly_record_routes(record_id,version_id,entity_key) VALUES(?,?,?) ON CONFLICT(record_id) DO UPDATE SET version_id=excluded.version_id,entity_key=excluded.entity_key').bind(p.recordId,options.versionId,route.entity_key));return statements;
 }
 
 export async function assemblyReadySources(db,productName,workOrder=''){
@@ -139,5 +155,6 @@ export async function allocateAssemblyReady(db,p){
 export function mergeAssemblyContext(flow,legacy){
  if(!flow.active)return legacy;
  const recordOnly=new Set([...STAPLER_RECORD_ONLY_OPERATIONS,'QC کلیپس','تست نشتی','تیغ و روغن','تست عملکرد 1']);
- return [...flow.routes,...legacy.filter(r=>recordOnly.has(r.label)&&!flow.routes.some(a=>a.label===r.label))];
+ const clips=[...flow.routes,...legacy].some(r=>['clip','clips'].includes(r.family));
+ return [...flow.routes,...legacy.filter(r=>recordOnly.has(r.label)&&!flow.routes.some(a=>a.label===r.label))].filter(r=>!clips||normalizeModuleText(r.label)!=='چاپ قطعات');
 }

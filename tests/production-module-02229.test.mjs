@@ -2,6 +2,17 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import {validateModuleOperation,supportActivities} from '../app/lib/production-activity.mjs';
 import {buildModuleContext} from '../app/lib/module-context.mjs';
 import {STAPLER_STAGES} from '../app/lib/stapler-pilot.mjs';
+
+test('deburring records part, quantity and size as activity metadata, not inventory output',()=>{
+ const counts={moduleName:'',activityName:'پلیسه‌گیری',totalCount:0,healthyCount:0};
+ const supportWork={partName:'آپرکپ',quantity:24,size:'10',productName:'تروکار 10'};
+ assert.deepEqual(validateModuleOperation({supportWork},counts).supportWork,supportWork);
+ assert.throws(()=>validateModuleOperation({},counts),/قطعه/);
+ for(const quantity of [0,-1,1.5,NaN])assert.throws(()=>validateModuleOperation({supportWork:{...supportWork,quantity}},counts),/تعداد/);
+ assert.throws(()=>validateModuleOperation({supportWork:{...supportWork,size:''}},counts),/سایز/);
+ assert.equal(validateModuleOperation({},counts,{allowLegacySupport:true}).supportWork,undefined);
+ assert.throws(()=>validateModuleOperation({supportWork},{moduleName:'ماژول 1',activityName:''}),/جانبی/);
+});
 test('leak test checks each component denominator and preserves independent counts without stock identity',()=>{
  const counts={moduleName:'تست نشتی',totalCount:15,healthyCount:10,repairPendingCount:5},input={leakTests:[{part:'canula',totalCount:12,leakCount:4},{part:'ultrasonic',totalCount:3,leakCount:1}],defectRows:[{reason:'نشتی کانولا',count:4},{reason:'نشتی اولتراسونیک',count:1}]};
  assert.deepEqual(validateModuleOperation(input,counts).leakTests,input.leakTests);

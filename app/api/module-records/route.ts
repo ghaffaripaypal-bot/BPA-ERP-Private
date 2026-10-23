@@ -8,7 +8,7 @@ import { helperMinutes } from "../../lib/module-labor.mjs";
 import { getD1 } from "../../../db";
 import { env } from "cloudflare:workers";
 import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
-import { buildModuleContext, moduleReturnParts, previousModuleSources, decodeModuleDetails, encodeModuleDetails, validateDetailRows } from "../../lib/module-context.mjs";
+import { buildModuleContext, moduleReturnParts, moduleWasteParts, previousModuleSources, decodeModuleDetails, encodeModuleDetails, validateDetailRows } from "../../lib/module-context.mjs";
 import { STAPLER_PRODUCT, STAPLER_STAGES, STAPLER_WIP_ITEMS, stageOutputCode } from "../../lib/stapler-pilot.mjs";
 import { modulesForProduct } from "../../data/factory-source-data";
 
@@ -196,7 +196,7 @@ async function moduleRevisionContext(d1:D1Database,before:any,input:any){
  const workOrder=activityType==='support'?'':next('workOrder','work_order');
  if(workOrder!==before.work_order&&workOrder){const o=await d1.prepare('SELECT product_name AS product FROM production_orders WHERE order_code=? OR id=?').bind(workOrder,workOrder).first<{product:string}>();if(!o||!names.includes(o.product))throw new ProductionRevisionError('دستور تولید باید متعلق به محصول همین آمار باشد.');}
  const oldParts=decodeModuleDetails(before.scrap_details),standard=performanceStandards.find(r=>r.moduleName===moduleName||r.moduleName===selected?.title||(moduleName==='QC مرحلهٔ نهایی'&&r.moduleName==='QC نهایی'));
- return {fields:{product_name:productName,module_name:moduleName,activity_type:activityType,activity_name:activityName,operator_user_id:operatorId,operator_name:operatorName,shift,work_order:workOrder,...(identityChanged?{performance_min_per_hour:standard?.minPerHour||0,performance_max_per_hour:standard?.maxPerHour||0}:{})},wasteParts:[...(selected?.parts||[]),...(!identityChanged?oldParts.waste.map(r=>r.part):[])],returnParts:[...moduleReturnParts(moduleName,modules,lines),...(!identityChanged?oldParts.returns.map(r=>r.part):[])]};
+ return {fields:{product_name:productName,module_name:moduleName,activity_type:activityType,activity_name:activityName,operator_user_id:operatorId,operator_name:operatorName,shift,work_order:workOrder,...(identityChanged?{performance_min_per_hour:standard?.minPerHour||0,performance_max_per_hour:standard?.maxPerHour||0}:{})},wasteParts:[...moduleWasteParts(productName,moduleName,modules),...(!identityChanged?oldParts.waste.map(r=>r.part):[])],returnParts:[...moduleReturnParts(moduleName,modules,lines),...(!identityChanged?oldParts.returns.map(r=>r.part):[])]};
 }
 
 async function ensureSchema() {
@@ -311,11 +311,13 @@ export async function POST(request: Request) {
           const stage=STAPLER_STAGES.find(row=>normalizeFa(row.name)===normalizeFa(after.module_name));
           const identityChanged=before.module_name!==after.module_name||before.product_name!==after.product_name||before.activity_type!==after.activity_type;
           if(after.activity_type==='support')return [];
+          const routedWaste=await d1.prepare("SELECT 1 FROM record_operation_details d JOIN assembly_flow_versions v ON v.id=json_extract(d.details_json,'$.assemblyFlowWasteVersion') WHERE d.record_id=?").bind(before.id).first();
+          const routed=await d1.prepare("SELECT 1 FROM sqlite_master WHERE name='assembly_record_routes'").first()&&await d1.prepare('SELECT 1 FROM assembly_record_routes WHERE record_id=?').bind(before.id).first();
+          if(!routed&&!routedWaste&&/کلیپس/.test(before.product_name)&&JSON.stringify(decodeModuleDetails(before.scrap_details).waste)!==JSON.stringify(decodeModuleDetails(after.scrap_details).waste))throw new ProductionRevisionError('این ثبت قدیمی سند مصرف قابل تطبیق ندارد؛ ابتدا مصرف ضایعات آن تعیین تکلیف شود. موجودی یا ضایعات تاریخی خودکار بازنویسی نشد.',409);
           // Legacy activity-only records remain editable. Never manufacture a
           // historical input consumption that the original document did not have.
-          if(!restored.size&&!hasOutput)return [];
-          const routed=await d1.prepare("SELECT 1 FROM sqlite_master WHERE name='assembly_record_routes'").first()&&await d1.prepare('SELECT 1 FROM assembly_record_routes WHERE record_id=?').bind(before.id).first();
-          if(routed)return staplerInventoryStatements(d1,{recordId:before.id,moduleName:after.module_name,productName:after.product_name,totalCount:after.total_count,healthyCount:after.healthy_count,workDate:after.work_date,userId:user.id,userName:user.displayName,wasteRows:decodeModuleDetails(after.scrap_details).waste,restored,suppressOutput:hasOutput&&!identityChanged});
+          if(!restored.size&&!hasOutput&&!routedWaste)return [];
+          if(routed||routedWaste)return staplerInventoryStatements(d1,{recordId:before.id,moduleName:after.module_name,productName:after.product_name,totalCount:after.total_count,healthyCount:after.healthy_count,workDate:after.work_date,userId:user.id,userName:user.displayName,wasteRows:decodeModuleDetails(after.scrap_details).waste,restored,suppressOutput:hasOutput&&!identityChanged});
           if(!identityChanged&&!stage)return [];
           if(restored.size&&!identityChanged&&(!stage||normalizeFa(before.product_name)!==normalizeFa(STAPLER_PRODUCT.name)))throw new ProductionRevisionError('این ثبت قدیمی مسیر مصرف متفاوت دارد؛ پیش از تغییر تعداد، نگاشت مستند مصرف آن باید تطبیق داده شود.',409);
           return staplerInventoryStatements(d1,{recordId:before.id,moduleName:after.module_name,productName:after.product_name,totalCount:after.total_count,healthyCount:after.healthy_count,workDate:after.work_date,userId:user.id,userName:user.displayName,wasteRows:decodeModuleDetails(after.scrap_details).waste,restored,suppressOutput:hasOutput&&!identityChanged});
@@ -441,7 +443,7 @@ export async function POST(request: Request) {
         AND r.id=(SELECT r2.id FROM bom_revisions r2 WHERE r2.product_id=p.id ORDER BY (r2.status='active') DESC,r2.revision_no DESC LIMIT 1))`).bind(JSON.stringify(names)).all<{section:string;itemName:string}>();
       const flow=await assemblyRouteOptions(d1,text('productName'));
       const modules = mergeAssemblyContext(flow,buildModuleContext(modulesForProduct(text("productName")), lines.results));
-      const ownParts = modules.find((row:any) => row.label === text("moduleName"))?.parts || [];
+      const ownParts = moduleWasteParts(text('productName'),text('moduleName'),modules);
       const previousParts = moduleReturnParts(text("moduleName"), modules, lines.results);
       if (wasteRows.some(row => !ownParts.includes(row.part)) || previousModuleReturnDetails.some(row => !previousParts.includes(row.part))) {
         return Response.json({ error: "قطعه ضایعات یا مرجوعی با محصول و مسیر ماژول انتخاب‌شده تطابق ندارد؛ ارتباط مراحل در BOM را بررسی کنید." }, { status: 400 });

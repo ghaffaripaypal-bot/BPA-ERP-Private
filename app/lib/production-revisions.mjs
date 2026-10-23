@@ -76,8 +76,10 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
  // A changed operation starts without unrelated needle/leak metadata.
  if(after.module_name!==before.module_name){for(const key of ['needleType','defectRows','leakTests','jawCondition'])if(input[key]===undefined)delete operationInput[key];}
  if(after.module_name!=='تست نشتی')delete operationInput.leakTests;
- let validated;try{validated=validateModuleOperation(operationInput,{moduleName:after.activity_type==='support'?'':after.module_name,activityName:after.activity_name,totalCount:after.total_count,healthyCount:after.healthy_count,repairPendingCount:after.repair_pending_count});}catch(e){fail(e.message);}
- for(const key of ['needleType','defectRows','leakTests','disassemblySize','jawCondition'])delete nextDetails[key];Object.assign(nextDetails,validated);
+ if(after.activity_type!=='support')delete operationInput.supportWork;
+ const allowLegacySupport=before.activity_type==='support'&&after.activity_type==='support'&&before.activity_name===after.activity_name&&!nextDetails.supportWork;
+ let validated;try{validated=validateModuleOperation(operationInput,{moduleName:after.activity_type==='support'?'':after.module_name,activityName:after.activity_name,totalCount:after.total_count,healthyCount:after.healthy_count,repairPendingCount:after.repair_pending_count},{allowLegacySupport});}catch(e){fail(e.message);}
+ for(const key of ['needleType','defectRows','leakTests','disassemblySize','jawCondition','supportWork'])delete nextDetails[key];Object.assign(nextDetails,validated);
  const statements=revisionStatements(d1,user,'module',{...before,helpers:helperRows,operationDetails:operationDetails?.details_json||'{}'},{...after,helpers:nextHelpers,operationDetails:JSON.stringify(nextDetails)},input);
  statements.push(d1.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'module',?) ON CONFLICT(record_id) DO UPDATE SET details_json=excluded.details_json").bind(before.id,JSON.stringify(nextDetails)));
  if(identityChanged){

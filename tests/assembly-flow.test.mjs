@@ -5,6 +5,54 @@ let sql;const owner={id:'usr-milad-zamani',displayName:'مدیر'};
 const db={prepare(q){let a=[];return{bind(...v){a=v;return this},async first(){return sql.prepare(q).get(...a)||null},async all(){return{results:sql.prepare(q).all(...a)}},async run(){return sql.prepare(q).run(...a)}}},async batch(ss){sql.exec('BEGIN IMMEDIATE');try{for(const s of ss)await s.run();sql.exec('COMMIT')}catch(e){sql.exec('ROLLBACK');throw e}}};
 function fixture(){sql?.close();sql=new DatabaseSync(':memory:');for(const f of readdirSync(new URL('../drizzle/',import.meta.url)).filter(f=>/^\d{4}_.*\.sql$/.test(f)).sort())sql.exec(readFileSync(new URL('../drizzle/'+f,import.meta.url),'utf8'));sql.exec("INSERT INTO warehouses(id,code,name) VALUES('A','WH-ASSEMBLY','مونتاژ'),('C','WH-CLEAN','کلین‌روم');INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('P','PART','قطعه نمونه','عدد');INSERT INTO inventory_items(id,warehouse_id,item_name,unit,catalog_item_id,current_qty) VALUES('OLD','A','قطعه نمونه','عدد','P',17),('CR','C','قطعه نمونه','عدد','P',99);INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,movement_date,created_by_user_id,created_by_name) VALUES('AFTER','production_consume','A','OLD','قطعه نمونه','عدد',-2,'1405/07/30','usr-yazdan','یزدان');");return {cutoff:'1405/07/29',rows:[{itemKey:'trocar:قطعه نمونه',family:'trocar',name:'قطعه نمونه',quantity:20},{itemKey:'trocar:ماندرن سایز 5',family:'trocar',name:'ماندرن سایز 5',quantity:3},{itemKey:'trocar:بسته بندی سایز 5 سینگل',family:'trocar',name:'بسته بندی سایز 5 سینگل',quantity:0}],recipes:[{family:'trocar',parent:'ماندرن سایز 5',component:'قطعه نمونه',quantity:2,sourceRow:2},{family:'trocar',parent:'بسته بندی سایز 5 سینگل',component:'ماندرن سایز 5',quantity:1,sourceRow:3}],codeMap:{'trocar:قطعه نمونه':'PART'},reason:'آزمون نسخه و مبنای مصوب مدیر'};}
 const params={recordId:'MOD-NEW',productName:'تروکار 5',moduleName:'ماندرن سایز 5',totalCount:2,healthyCount:2,workDate:'1405/07/30',userId:'usr-yazdan',userName:'یزدان',wasteRows:[]};
+
+function clipFixture(){
+ const manifest=fixture();
+ sql.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('B','EC012','بلیستر ایکس لارج','عدد'),('T','EC017','تایوک چاپدار ایکس لارج','عدد'),('G','EC015','تایوک گرید پیپر','عدد')");
+ for(const [name,quantity,code] of [['قطعه کلیپس',20,'PART'],['بلیستر ایکس لارج',7,'EC012'],['تایوک چاپدار ایکس لارج',9,'EC017'],['تایوک گرید پیپر',5,'EC015']]){
+  manifest.rows.push({family:'clips',name,quantity});manifest.codeMap['clips:'+name]=code;
+ }
+ manifest.rows.push({family:'clips',name:'ماژول مونتاژ ایکس لارج',quantity:3});
+ for(const [parent,component] of [['ماژول مونتاژ ایکس لارج','قطعه کلیپس'],['بسته بندی ایکس لارج','ماژول مونتاژ ایکس لارج'],['بسته بندی ایکس لارج','بلیستر ایکس لارج'],['بسته بندی ایکس لارج','تایوک چاپدار ایکس لارج'],['بسته بندی ایکس لارج گرید پیپر','ماژول مونتاژ ایکس لارج'],['بسته بندی ایکس لارج گرید پیپر','تایوک گرید پیپر']])manifest.recipes.push({family:'clips',parent,component,quantity:1,sourceRow:20});
+ return manifest;
+}
+const clipParams={...params,productName:'هموکلیپس XLarge',moduleName:'ماژول مونتاژ ایکس لارج'};
+const clipStock=code=>sql.prepare("SELECT COALESCE(SUM(current_qty),0) n FROM inventory_items WHERE warehouse_id='A' AND catalog_item_id=?").get(code).n;
+
+test('clip packaging scrap at preproduction consumes real stock once without an issued plan',async()=>{
+ await importAssemblyFlow(db,clipFixture(),owner);
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM production_orders').get().n,0);
+ await db.batch(await assemblyConversionStatements(db,{...clipParams,wasteRows:[{part:'بلیستر ایکس لارج',count:2},{part:'تایوک چاپدار ایکس لارج',count:1},{part:'تایوک گرید پیپر',count:1}]}));
+ assert.equal(clipStock('P'),36);assert.equal(clipStock('B'),5);assert.equal(clipStock('T'),8);assert.equal(clipStock('G'),4);
+ assert.equal(sql.prepare("SELECT current_qty q FROM inventory_items WHERE id='ASMOUT-MOD-NEW'").get().q,2);
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM stock_reservations").get().n,0);
+});
+
+test('clip standard packing consumption and extra blister waste are added exactly once',async()=>{
+ await importAssemblyFlow(db,clipFixture(),owner);
+ await db.batch(await assemblyConversionStatements(db,{...clipParams,moduleName:'بسته بندی ایکس لارج',wasteRows:[{part:'بلیستر ایکس لارج',count:2}]}));
+ assert.equal(clipStock('B'),3);assert.equal(clipStock('T'),7);
+});
+
+test('record-only clip QC can record packaging waste without manufacturing a new module',async()=>{
+ await importAssemblyFlow(db,clipFixture(),owner);
+ await db.batch(await assemblyConversionStatements(db,{...clipParams,moduleName:'QC کلیپس',wasteRows:[{part:'تایوک گرید پیپر',count:1}]}));
+ assert.equal(clipStock('G'),4);assert.equal(sql.prepare("SELECT COUNT(*) n FROM inventory_items WHERE id='ASMOUT-MOD-NEW'").get().n,0);
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM assembly_record_routes').get().n,0);
+});
+
+test('clip scrap rejects a wrong size or shortage and protects a stale unit mapping atomically',async()=>{
+ await importAssemblyFlow(db,clipFixture(),owner);
+ await assert.rejects(assemblyConversionStatements(db,{...clipParams,wasteRows:[{part:'بلیستر لارج',count:1}]}),/سایز/);
+ await assert.rejects(assemblyConversionStatements(db,{...clipParams,wasteRows:[{part:'بلیستر ایکس لارج',count:8}]}),/موجودی/);
+ const statements=await assemblyConversionStatements(db,{...clipParams,wasteRows:[{part:'بلیستر ایکس لارج',count:1}]});
+ sql.exec("UPDATE inventory_catalog SET base_unit='رول' WHERE id='B'");await assert.rejects(db.batch(statements));
+ assert.equal(clipStock('B'),7);assert.equal(sql.prepare("SELECT COUNT(*) n FROM inventory_items WHERE id='ASMOUT-MOD-NEW'").get().n,0);
+});
+test('clips cannot register a printing operation through the inventory engine',async()=>{
+ await importAssemblyFlow(db,fixture(),owner);
+ await assert.rejects(assemblyConversionStatements(db,{...params,productName:'هموکلیپس XLarge',moduleName:'چاپ قطعات'}),/چاپ/);
+});
 test('opening is reconciled once with later deltas; module conversion consumes assembly only and creates completed WIP',async()=>{
  const m=fixture();await importAssemblyFlow(db,m,owner);assert.equal((await importAssemblyFlow(db,m,owner)).replayed,true);
  assert.equal(sql.prepare("SELECT SUM(current_qty) n FROM inventory_items WHERE warehouse_id='A' AND catalog_item_id='P'").get().n,18);

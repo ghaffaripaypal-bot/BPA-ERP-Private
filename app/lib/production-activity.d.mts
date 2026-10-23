@@ -8,7 +8,7 @@ export function requestStockLabel(item:{itemName:string}):string;
 
 export const supportActivities:string[];
 export function disassemblyActivity(name:string):boolean;
-export function validateModuleOperation(input:any,counts:{moduleName:string;totalCount:number;healthyCount:number;repairPendingCount:number;activityName?:string}):any;
+export function validateModuleOperation(input:any,counts:{moduleName:string;totalCount:number;healthyCount:number;repairPendingCount:number;activityName?:string},options?:{allowLegacySupport?:boolean}):any;
 
 export function duplicateProductionOriginal(record:any,records:any[]):any;
 export function productionRecordStatus(record:any):string;

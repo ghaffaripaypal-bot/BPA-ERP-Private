@@ -22,21 +22,23 @@ export function buildModuleContext(sourceModules = [], productLines = []) {
   }
   // Only merge spelling-equivalent labels. Similar titles/ordinals may be
   // different operations and require an approved route before consolidation.
+  const family = sourceModules[0]?.family || "";
   const unique = new Map();
   for (const row of sourceModules) {
     const key = normalizeModuleText(row.label);
+    if (family === 'clip' && key === 'چاپ قطعات') continue;
     const existing = unique.get(key);
     if (existing) existing.parts = [...new Set([...existing.parts, ...row.parts])];
     else if (key) unique.set(key, { ...row, parts: [...row.parts] });
   }
   const modules = [...unique.values()];
-  const family = sourceModules[0]?.family || "";
   const additional = family ? [...(family==='clip'?[]:["چاپ قطعات"]), "تمیزکاری", ...(family === "clip" ? ["QC کلیپس", "پرس کلیپس", "نصب لیبل محصول"]
     : family.startsWith("trocar") ? [...(sourceModules.some(row => /سایز 10(?:$|\s)/.test(normalizeModuleText(row.label))) ? ["ولو یک‌تکه"] : []), "نصب لیبل محصول", "تیغ و روغن", "تست نشتی"] : [])] : [];
   for (const label of additional) if (!modules.some(row => (normalizeModuleText(row.label) === normalizeModuleText(label) || normalizeModuleText(row.title) === normalizeModuleText(label)))) {
     modules.push({ family, label, title: label, parts: [] });
   }
   for (const section of new Set(productLines.map(row => row.section).filter(Boolean))) {
+    if (family === 'clip' && normalizeModuleText(section) === 'چاپ قطعات') continue;
     if (/^(مواد اولیه|موارد مصرفی|مصرفی|پلیمر|تزریق)$/.test(normalizeModuleText(section))) continue;
     if (!modules.some(row => belongsToModule(section, row.label))) modules.push({ label: section, title: section, parts: [] });
   }
@@ -97,4 +99,18 @@ export function moduleReturnParts(moduleName, modules = [], productLines = []) {
   const own = modules.find(row => row.label === moduleName)?.parts || [];
   const sources = previousModuleSources(moduleName, modules, productLines);
   return [...new Set(sources.length ? sources.flatMap(row => row.parts) : own)];
+}
+
+// Labels are presentation only: the frozen part identity remains unchanged.
+export function modulePartLabel(part, productName) {
+  return /تروکار/.test(productName) && normalizeModuleText(part) === 'اچ' ? 'اچ (H) · ET013' : part;
+}
+
+// Packaging waste can occur during any clip operation. Do not add these parts
+// to the standard recipe: only explicitly recorded waste consumes extra stock.
+export function moduleWasteParts(productName, moduleName, modules = []) {
+  const selected = modules.find(row => row.label === moduleName);
+  if (!selected) return [];
+  const extra = /کلیپس/.test(productName) ? modules.flatMap(row => row.parts || []).filter(part => /^(بلیستر|تایوک)/.test(normalizeModuleText(part))) : [];
+  return [...new Set([...(selected.parts || []), ...extra])];
 }

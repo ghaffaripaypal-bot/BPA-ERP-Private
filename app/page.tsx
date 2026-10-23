@@ -100,7 +100,8 @@ import {BomCalculationWarning} from './components/BomCalculationWarning';
 import {safeBomAmount} from './lib/bom-amount.mjs';
 import { bomReadiness } from "./lib/definition-readiness.mjs";
 import { parseIntegerInput } from "./lib/integer-input.mjs";
-import { buildModuleContext, moduleReturnParts, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield, belongsToModule as matchesBomModule } from "./lib/module-context.mjs";
+import { buildModuleContext, moduleReturnParts, moduleWasteParts, modulePartLabel, previousModuleSources, parseReturnDetails, updateDetailRow, qualityYield, belongsToModule as matchesBomModule } from "./lib/module-context.mjs";
+import {SupportWorkFields,emptySupportWork} from './components/SupportWorkFields';
 
 import {
   FormEvent,
@@ -147,7 +148,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.58"
+const APP_VERSION = "0.22.59"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -3899,6 +3900,7 @@ function OperationDetails({ value }: { value?: string }) {
   let details: Record<string, any> = {};
   try { details = JSON.parse(value || "{}"); } catch { return null; }
   const labels: Record<string,string> = { counter: "شمارنده", productSize: "سایز / مدل", productionConditions: "شرایط تولید", exitDate: "تاریخ خروج", lotNumber: "لات نامبر", needleType: "نوع سوزن", jawCondition:"وضعیت فک فلزی",disassemblySize:"سایز دمونتاژ", workInstruction: "دستورالعمل کار" };
+  if(details.supportWork){const work=details.supportWork;labels.supportWork='قطعهٔ فعالیت جانبی';details.supportWork=`${work.partName} · ${formatNumber(work.quantity)} عدد · سایز ${displayDigits(work.size)}${work.productName?' · '+work.productName:''}`;}
   return <><InjectionDailySummary value={details.injection}/>{Object.entries(labels).filter(([key]) => typeof details?.[key] === "string" && details[key]).map(([key,label]) => <small className="table-subline" key={key}>{label}: {key === "needleType" ? details[key] === "fire" ? "فایر" : "محصول نهایی" : key==="jawCondition"?details[key]==="new"?"نو":"دمونتاژی":details[key]}</small>)}{Array.isArray(details.leakTests)&&details.leakTests.map((row:any)=><small key={row.part} className="table-subline">{row.part==="canula"?"کانولا":"اولتراسونیک"}: کل {formatNumber(row.totalCount)} · نشتی {formatNumber(row.leakCount)}</small>)}{Array.isArray(details.defectRows)&&details.defectRows.map((row:any)=><small key={row.reason} className="table-subline">{row.reason}: {formatNumber(row.count)}</small>)}</>;
 }
 
@@ -3957,6 +3959,7 @@ export function ModuleForm({
   const [module, setModule] = useState("");
   const [activityType, setActivityType] = useState<"production" | "support">("production");
   const [activityName, setActivityName] = useState("");
+  const [supportWork,setSupportWork]=useState(emptySupportWork);
   const [workInstruction, setWorkInstruction] = useState("");
 
   const isSupportActivity = activityType === "support";
@@ -4038,7 +4041,7 @@ export function ModuleForm({
   const moduleOptions = useMemo(() => availableModules.map(row => row.label), [availableModules]);
   const previousSources = useMemo(() => previousModuleSources(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
   const previousParts = useMemo(() => moduleReturnParts(module, availableModules, productModuleLines), [module, availableModules, productModuleLines]);
-  const ownParts = availableModules.find(row => row.label === module)?.parts || [];
+  const ownParts = moduleWasteParts(productName,module,availableModules);
   const actualMinutes = effectiveWorkMinutes(
     startTime,
     endTime,
@@ -4080,6 +4083,8 @@ export function ModuleForm({
     try{helperMinutes({...row,startTime:row.startTime||startTime,endTime:row.endTime||endTime,downtimeMinutes:row.downtimeMinutes??downtimeMinutes},{startTime,endTime});}catch(reason){reviewIssues.push({target:"module-work",message:`نفر کمکی ${index+1}: ${reason instanceof Error?reason.message:"بازه کار معتبر نیست."}`});}
   }
   if(isSupportActivity&&disassemblyActivity(activityName)&&!disassemblySize)reviewIssues.push({target:"module-work",message:"سایز قطعهٔ دمونتاژ را انتخاب کنید."});
+  const hasSupportWork=Boolean(supportWork.partName||supportWork.quantity||supportWork.size||supportWork.productName);
+  if(isSupportActivity&&(activityName==='پلیسه‌گیری'||hasSupportWork)&&(!supportWork.partName.trim()||!supportWork.size.trim()||!Number.isSafeInteger(supportWork.quantity)||supportWork.quantity<=0))reviewIssues.push({target:'module-work',message:'نام قطعه، تعداد صحیح مثبت و سایز فعالیت جانبی را تکمیل کنید.'});
   if(!isSupportActivity&&module==='تست نشتی')for(const part of ['canula','ultrasonic'] as const)if(leakCounts[part]>leakTotals[part])reviewIssues.push({target:'module-counts',message:`نشتی ${part==='canula'?'کانولا':'اولتراسونیک'} بیشتر از تعداد کل همان قطعه است.`});
   if(!isSupportActivity){
     if(!countsBalanced)reviewIssues.push({target:"module-counts",message:"جمع سالم و تعمیری باید برابر تعداد کل باشد."});
@@ -4133,7 +4138,7 @@ export function ModuleForm({
     try { localStorage.setItem(
       `bpa-module-draft-${currentUser.id}`,
       JSON.stringify({
-        version: 5, leakCounts, leakTotals, disassemblySize, operatorName, operatorPersonnelId, helpers, startTime, endTime, activityType, activityName, workInstruction,
+        version: 6, supportWork, leakCounts, leakTotals, disassemblySize, operatorName, operatorPersonnelId, helpers, startTime, endTime, activityType, activityName, workInstruction,
         values,
         productName,
         module,
@@ -4187,6 +4192,7 @@ export function ModuleForm({
       setWorkInstruction(String(saved.workInstruction || ""));
       setLeakCounts({canula:count(saved.leakCounts?.canula),ultrasonic:count(saved.leakCounts?.ultrasonic)});
       setLeakTotals({canula:count(saved.leakTotals?.canula),ultrasonic:count(saved.leakTotals?.ultrasonic)});setDisassemblySize(String(saved.disassemblySize||""));
+      setSupportWork(saved.supportWork||emptySupportWork());
       setReturnRows(Array.isArray(saved.returnRows) ? saved.returnRows : []); setWasteRows(Array.isArray(saved.wasteRows) ? saved.wasteRows : []);
       setInventoryPreview(null);
       window.requestAnimationFrame(() => {
@@ -4204,7 +4210,7 @@ export function ModuleForm({
     } catch (error) { setError(error instanceof Error ? error.message : "پیش‌نویس خوانده نشد."); }
   };
 
-  const clearModuleEntry=()=>{setTotal(0);setHealthy(0);setRepairRequired(0);setRepairedCorrected(0);setWashing(0);setPreviousModuleReturn(0);setReturnRows([]);setWasteRows([]);setHelpers([]);setWorkInstruction("");setInventoryPreview(null);setSavedId("");setError("");setDraftRevision(value=>value+1);};
+  const clearModuleEntry=()=>{setTotal(0);setHealthy(0);setRepairRequired(0);setRepairedCorrected(0);setWashing(0);setPreviousModuleReturn(0);setReturnRows([]);setWasteRows([]);setHelpers([]);setSupportWork(emptySupportWork());setWorkInstruction("");setInventoryPreview(null);setSavedId("");setError("");setDraftRevision(value=>value+1);};
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if(saving)return;
@@ -4249,7 +4255,7 @@ export function ModuleForm({
           performanceMinPerHour: isSupportActivity || helpers.length ? 0 : performanceStandard?.minPerHour || 0,
           performanceMaxPerHour: isSupportActivity || helpers.length ? 0 : performanceStandard?.maxPerHour || 0,
           notes: form.get("notes"),
-          workInstruction,jawCondition:!isSupportActivity&&["مونتاژ فک فلزی","QC مرحلهٔ نهایی"].includes(module)?form.get("jawCondition"):undefined,disassemblySize:isSupportActivity?disassemblySize:undefined,
+          workInstruction,supportWork:isSupportActivity&&hasSupportWork?supportWork:undefined,jawCondition:!isSupportActivity&&["مونتاژ فک فلزی","QC مرحلهٔ نهایی"].includes(module)?form.get("jawCondition"):undefined,disassemblySize:isSupportActivity?disassemblySize:undefined,
           leakTests:!isSupportActivity&&module==='تست نشتی'?(['canula','ultrasonic'] as const).map(part=>({part,totalCount:leakTotals[part],leakCount:leakCounts[part]})):undefined,
           defectRows: module==='تست نشتی'?[{reason:'نشتی کانولا',count:leakCounts.canula},{reason:'نشتی اولتراسونیک',count:leakCounts.ultrasonic}].filter(row=>row.count>0):[],
         }),
@@ -4460,6 +4466,8 @@ export function ModuleForm({
 
           {!isSupportActivity && isSharedTrocar(productName) && <p className="form-hint">این انتخاب فقط برای فعالیت مشترک است؛ موجودی و خروج سینگل/دوقلو مستقل می‌مانند. برای بسته‌بندی محصول مشخص را انتخاب کنید.</p>}
           {isSupportActivity&&disassemblyActivity(activityName)&&<label>سایز قطعهٔ دمونتاژ<select name="disassemblySize" required value={disassemblySize} onChange={e=>setDisassemblySize(e.target.value)}><option value="">انتخاب سایز</option>{['5','10','12'].map(size=><option value={size} key={size}>{displayDigits(size)}</option>)}</select></label>}
+          {isSupportActivity&&!disassemblyActivity(activityName)&&<SupportWorkFields value={supportWork} onChange={setSupportWork} products={moduleProducts} partNames={bomLines.map(line=>line.itemName)} required={activityName==='پلیسه‌گیری'}/>}
+          {!isSupportActivity&&<p className="form-hint">پیش‌تولید ماژول به برنامه یا دستور ابلاغ‌شده وابسته نیست؛ مواد از موجودی آزاد مونتاژ مصرف می‌شوند. اعلام تولید محصول نهایی همچنان از دستور تولید انجام می‌شود.</p>}
           {!isSupportActivity && module==='تست نشتی' && <section className="panel"><h3>آمار مستقل تست نشتی</h3>{(['canula','ultrasonic'] as const).map(part=><div className="fields three" key={part}><label>تعداد کل {part==='canula'?'کانولا':'اولتراسونیک'}<IntegerInput value={leakTotals[part]} onValueChange={value=>setLeakTotals(c=>({...c,[part]:value}))}/></label><label>نشتی {part==='canula'?'کانولا':'اولتراسونیک'}<IntegerInput value={leakCounts[part]} onValueChange={value=>setLeakCounts(c=>({...c,[part]:value}))}/></label><p>سالم: {formatNumber(Math.max(0,leakTotals[part]-leakCounts[part]))}</p></div>)}<p className="form-hint">هر ایراد با تعداد کل همان قطعه کنترل می‌شود؛ آمار پایین جمع آزمون‌هاست و موجودی جدید ایجاد نمی‌کند.</p></section>}
           {!isSupportActivity && STAPLER_STAGES.find(stage => stage.name === module)?.qualityOnly && <p className="form-hint">این عملیات، تعداد انجام‌شده و نفرـساعت را ثبت می‌کند؛ تعداد ثبت‌شده دوباره به موجودی محصول یا ماژول اضافه نمی‌شود.</p>}
           {!isSupportActivity && <>
@@ -4705,10 +4713,10 @@ export function ModuleForm({
           {!isSupportActivity && <section aria-label="ضایعات قطعات ماژول" data-review-target="module-waste" tabIndex={-1}>
             <h3>ضایعات به تفکیک قطعه</h3>
             {STAPLER_STAGES.find(stage => stage.name === module)?.inputs.filter(input => input.kind === "reusable").map(input => <p className="form-hint" key={input.name}>{input.name}: ابزار گردشی خط است؛ مصرف استاندارد صفر و کسر موجودی فقط بابت ضایعات ثبت‌شده انجام می‌شود.</p>)}
-            <p className="form-hint">هر ردیف، تعداد قطعه ضایع‌شده همین ماژول است؛ با تعداد ماژول‌های تولیدشده جمع نمی‌شود و مرجوعی مرحله قبل نیست.</p>
+            <p className="form-hint">{/کلیپس/.test(productName)?'ضایعات ورودی مرحله و بلیستر، تایوک و گریدپیپر همین سایز قابل ثبت است؛ مقدار ضایعات از موجودی واقعی مونتاژ کسر می‌شود.':'هر ردیف، تعداد قطعه ضایع‌شده همین ماژول است؛ با تعداد ماژول‌های تولیدشده جمع نمی‌شود و مرجوعی مرحله قبل نیست.'}</p>
             {wasteRows.map((row, index) => <div className="defect-row detailed" key={index}>
               <select aria-label={`قطعه ضایعات ${index + 1}`} value={row.part} required onChange={event => { const value = event.currentTarget.value; setWasteRows(all => updateDetailRow(all, index, "part", value)); }}>
-                <option value="">انتخاب قطعه همین ماژول</option>{ownParts.map(part => <option key={part}>{part}</option>)}
+                <option value="">انتخاب قطعهٔ ضایعات</option>{ownParts.map(part => <option key={part} value={part}>{modulePartLabel(part,productName)}</option>)}
               </select>
               <IntegerInput aria-label={`تعداد ضایعات ${index + 1}`} value={row.count} onValueChange={value => setWasteRows(all => updateDetailRow(all, index, "count", value))} />
               <input aria-label={`علت ضایعات ${index + 1}`} placeholder="علت ضایعات" value={row.reason} onChange={event => { const value = event.currentTarget.value; setWasteRows(all => updateDetailRow(all, index, "reason", value)); }} />
@@ -6254,7 +6262,7 @@ export function CleanroomRequestsView({
   const cleanroomItems = cleanroomStock;
   const hasCompleteRequestRows =
     requestRows.length > 0 &&
-    requestRows.every((row) => cleanroomStock.some(item=>item.id===row.inventoryItemId)) &&
+    requestRows.every((row) => cleanroomStock.some(item=>item.id===row.inventoryItemId&&item.currentQty>0)) &&
     new Set(requestRows.map((row) => row.inventoryItemId)).size === requestRows.length;
   const updateRequestRow = (id: string, value: string) =>
     setRequestRows((rows) =>
@@ -6457,12 +6465,12 @@ export function CleanroomRequestsView({
                       <option
                         key={item.id}
                         value={item.id}
-                        disabled={requestRows.some(
+                        disabled={item.currentQty<=0||requestRows.some(
                           (other) =>
                             other.id !== row.id && other.inventoryItemId === item.id,
                         )}
                       >
-                        {item.catalogCode || "بدون کد"} - {requestStockLabel(item)}{!["usr-vahedi","usr-yazdan"].includes(currentUser.id)?` · Lot ${item.lotNumber || "—"}`:""} · موجودی {formatNumber(item.currentQty)} {item.unit}
+                        {item.catalogCode || "بدون کد"} - {requestStockLabel(item)}{!["usr-vahedi","usr-yazdan"].includes(currentUser.id)?` · Lot ${item.lotNumber || "—"}`:""} · موجودی {formatNumber(item.currentQty)} {item.unit}{item.currentQty<=0?' · ناموجود؛ قابل تحویل نیست':''}
                       </option>
                     ))}
                   </select>

@@ -23,7 +23,7 @@ export function requestStockLabel(item) {
 
 export const supportActivities=['نظافت','پلیسه‌گیری','تزریق','دمونتاژ کانولا','دمونتاژ ماندرن'];
 export const disassemblyActivity=name=>['دمونتاژ کانولا','دمونتاژ ماندرن'].includes(name);
-export function validateModuleOperation(input,counts) {
+export function validateModuleOperation(input,counts,{allowLegacySupport=false}={}) {
  const moduleName=counts.moduleName,needleType=String(input.needleType||'').trim();
  if(['ربات سوزن','QC سوزن'].includes(moduleName)){
   if(!['fire','final'].includes(needleType))throw Error('نوع سوزن را انتخاب کنید: فایر یا محصول نهایی.');
@@ -32,6 +32,17 @@ export function validateModuleOperation(input,counts) {
  const defectRows=input.defectRows??[];
  if(!Array.isArray(defectRows)||defectRows.some(row=>!['نشتی کانولا','نشتی اولتراسونیک'].includes(row.reason)||!Number.isSafeInteger(row.count)||row.count<=0)||new Set(defectRows.map(row=>row.reason)).size!==defectRows.length||(defectRows.length&&moduleName!=='تست نشتی'))throw Error('ایراد نشتی باید از فهرست انتخاب و بدون تکرار ثبت شود.');
  const result={needleType,workInstruction,defectRows};
+ const supportWork=input.supportWork;
+ if(supportWork!==undefined&&supportWork!==null){
+  if(!supportActivities.includes(counts.activityName)||counts.moduleName)throw Error('جزئیات قطعه فقط برای فعالیت جانبی است.');
+  if(typeof supportWork!=='object'||Array.isArray(supportWork))throw Error('جزئیات قطعهٔ فعالیت جانبی معتبر نیست.');
+  const partName=String(supportWork.partName||'').trim(),size=String(supportWork.size||'').trim(),productName=String(supportWork.productName||'').trim();
+  if(!partName||partName.length>200)throw Error('نام قطعهٔ فعالیت جانبی را وارد کنید (حداکثر ۲۰۰ نویسه).');
+  if(!Number.isSafeInteger(supportWork.quantity)||supportWork.quantity<=0)throw Error('تعداد قطعهٔ فعالیت جانبی باید عدد صحیح مثبت باشد.');
+  if(!size||size.length>80)throw Error('سایز قطعه را وارد کنید؛ اگر سایز ندارد «ندارد» بنویسید.');
+  if(productName.length>200)throw Error('نام محصول فعالیت جانبی بیش از حد مجاز است.');
+  result.supportWork={partName,quantity:supportWork.quantity,size,productName};
+ }else if(counts.activityName==='پلیسه‌گیری'&&!allowLegacySupport)throw Error('نام قطعه، تعداد و سایز پلیسه‌گیری را وارد کنید.');
  if(['مونتاژ فک فلزی','QC مرحلهٔ نهایی'].includes(moduleName)){
   const jawCondition=String(input.jawCondition||'');if(!['new','disassembled'].includes(jawCondition))throw Error('وضعیت فک فلزی را انتخاب کنید: نو یا دمونتاژی.');result.jawCondition=jawCondition;
  }
