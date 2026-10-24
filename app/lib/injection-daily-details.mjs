@@ -1,5 +1,6 @@
 import {latinDigits} from './production-period.mjs';
 import {ProductionRevisionError} from './production-revisions.mjs';
+import {injectionConsumption} from './injection-consumption.mjs';
 export const injectionStopReasons=['technical_machine','quality_stop','other'];
 const fail=message=>{throw new ProductionRevisionError(message,400);};
 const object=value=>value&&typeof value==='object'&&!Array.isArray(value);
@@ -11,7 +12,14 @@ export function injectionOperationDetails(input,stored={},context={}){
  const incoming=object(supplied.injection)?supplied.injection:{};
  const next={...previousInjection};
  // Preserve pre-existing weight evidence without converting or inventing it.
- for(const key of ['scrapPartWeightKg','runnerScrapKg','clumpKg','returnedMaterialKg','polystyreneKg'])if(incoming[key]!==undefined)next[key]=incoming[key];
+ for(const key of ['scrapPartWeightKg','runnerScrapKg','clumpKg','returnedMaterialKg','polystyreneKg'])if(input[key]!==undefined||incoming[key]!==undefined)next[key]=input[key]??incoming[key];
+ let basis=input.injectionConsumption!==undefined?input.injectionConsumption:incoming.consumption!==undefined?incoming.consumption:previousInjection.consumption;
+ if(typeof basis==='string'){try{basis=JSON.parse(basis);}catch{fail('مبنای محاسبهٔ مصرف تزریق معتبر نیست.');}}
+ if(previousInjection.consumption&&basis==null)fail('مبنای مصرف ثبت‌شده قابل حذف نیست.');
+ if(basis!==undefined){
+  const result=injectionConsumption(basis,context.counts??input);
+  next.consumption=result;next.runnerScrapKg=result.runnerScrapKg;next.clumpKg=result.clumpKg;next.scrapPartWeightKg=result.rejectMassKg;
+ }
  const own=(key,fallback)=>input[key]!==undefined?input[key]:incoming[key]!==undefined?incoming[key]:previousInjection[key]!==undefined?previousInjection[key]:fallback;
  next.colorName=text(own('colorName',context.colorName??''),'رنگ توصیفی');
  next.masterbatchName=text(own('masterbatchName',''),'مستربچ توصیفی');

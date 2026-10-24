@@ -24,7 +24,6 @@ export async function editInjectionStats(d1,user,input,commit) {
  const after={...before};
  for(const [field,key,label] of [['total_count','totalCount','تعداد کل'],['accepted_count','acceptedCount','تعداد سالم'],['scrap_count','scrapCount','ضایعات']])after[field]=count(input[key]??before[field],label);
  if(after.total_count<=0||after.accepted_count+after.scrap_count!==after.total_count)fail('جمع سالم و ضایعات باید با تعداد کل برابر باشد.');
- after.material_kg=decimal(input.materialKg??before.material_kg,'مصرف ماده');if(after.material_kg<=0)fail('مصرف ماده باید بیشتر از صفر باشد.');
  after.cycle_seconds=decimal(input.cycleSeconds??before.cycle_seconds,'زمان سیکل');
  after.work_date=injectionPlanDate(input.workDate??before.work_date);const dateError=actualDateError(after.work_date);if(dateError)fail(dateError);
  for(const [field,key] of [['start_time','startTime'],['end_time','endTime']])after[field]=latinDigits(input[key]??before[field]).trim();
@@ -33,7 +32,8 @@ export async function editInjectionStats(d1,user,input,commit) {
  // Identity stays attached to the original production and material documents.
  for(const [key,field] of [['productName','product_name'],['machineCode','machine_code'],['moldCode','mold_code'],['injectionMaterialRequestId','injection_material_request_id']])if(input[key]!==undefined&&String(input[key])!==String(before[field]))fail('قطعه، دستگاه، قالب و درخواست مواد در اصلاح آمار تغییر نمی‌کنند.');
  const storedDetails=await d1.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(before.id).first();
- const nextDetails=injectionOperationDetails(input,storedDetails?.details_json,{colorName:before.color_name,startTime:after.start_time,endTime:after.end_time});
+ const nextDetails=injectionOperationDetails(input,storedDetails?.details_json,{colorName:before.color_name,startTime:after.start_time,endTime:after.end_time,counts:{totalCount:after.total_count,acceptedCount:after.accepted_count,scrapCount:after.scrap_count}});
+ after.material_kg=nextDetails.injection.consumption?nextDetails.injection.consumption.materialKg:decimal(input.materialKg??before.material_kg,'مصرف ماده');if(after.material_kg<=0)fail('مصرف ماده باید بیشتر از صفر باشد.');
  after.color_name=nextDetails.injection.colorName;
  const releases=(await d1.prepare("SELECT * FROM quality_releases WHERE source_record_id=? AND source_type IN ('injection','injection_scrap') ORDER BY id").bind(before.id).all()).results;
  const structural=after.accepted_count!==before.accepted_count||after.scrap_count!==before.scrap_count;
@@ -46,7 +46,7 @@ export async function editInjectionStats(d1,user,input,commit) {
   const material=await d1.prepare('SELECT * FROM injection_material_requests WHERE id=?').bind(before.injection_material_request_id).first();
   if(!material||!['delivered','in_use','consumed'].includes(material.status))fail('درخواست مواد مرتبط قابل اصلاح نیست؛ ابتدا سند تحویل بررسی شود.',409);
   const consumed=Number(material.consumed_kg)+delta;if(consumed< -1e-8||consumed>Number(material.delivered_kg)+1e-8)fail('مصرف اصلاح‌شده از ماندهٔ مواد تحویل‌شده بیشتر است.',409);
-  statements.push(fence(d1,'EXISTS(SELECT 1 FROM injection_material_requests WHERE id=? AND consumed_kg=? AND delivered_kg=? AND status=?)',[material.id,material.consumed_kg,material.delivered_kg,material.status]),d1.prepare("UPDATE injection_material_requests SET consumed_kg=MAX(0,consumed_kg+?),status=CASE WHEN consumed_kg+?>=delivered_kg THEN 'consumed' WHEN consumed_kg+?>0 THEN 'in_use' ELSE 'delivered' END WHERE id=?").bind(delta,delta,delta,material.id));
+  statements.push(fence(d1,'EXISTS(SELECT 1 FROM injection_material_requests WHERE id=? AND consumed_kg=? AND delivered_kg=? AND status=?)',[material.id,material.consumed_kg,material.delivered_kg,material.status]),d1.prepare("UPDATE injection_material_requests SET consumed_kg=ROUND(MAX(0,consumed_kg+?),9),status=CASE WHEN consumed_kg+?>=delivered_kg THEN 'consumed' WHEN consumed_kg+?>0 THEN 'in_use' ELSE 'delivered' END WHERE id=?").bind(delta,delta,delta,material.id));
  }
  statements.push(fence(d1,"(SELECT COUNT(*) FROM quality_releases WHERE source_record_id=? AND source_type IN ('injection','injection_scrap'))=?",[before.id,releases.length]));
  for(const release of releases){

@@ -1,5 +1,7 @@
 /* Push only: never intercept requests or cache authenticated pages/API responses. */
-const allowedViews=new Set(['dashboard','purchase','nonconformities','injection-plan','work-orders','cleanroom-requests','injection-materials','transfer']);
+self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));
+self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()));
+const allowedViews=new Set(['dashboard','purchase','nonconformities','injection-plan','work-orders','cleanroom-requests','injection-materials','transfer','chat','daily-reports']);
 function destination(value){
  try{const url=new URL(String(value||''),self.location.origin);if(url.origin===self.location.origin&&url.pathname==='/'&&allowedViews.has(url.searchParams.get('view')))return url.href;}catch{}
  return self.location.origin+'/?view=dashboard';

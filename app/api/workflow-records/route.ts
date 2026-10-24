@@ -567,8 +567,10 @@ export async function POST(request: Request) {
     let injectionMaterialRequestId = "";
     let outputWarehouse: OutputWarehouse | null = null;
     let outputLotNumber = "";
+    const injectionOperation = formType === 'injection' ? injectionOperationDetails(payload,{}, {counts:{totalCount,acceptedCount,scrapCount}}) : null;
+    const actualMaterialKg = injectionOperation?.injection.consumption?.materialKg ?? number('materialKg');
     if (formType === "injection") {
-      const materialKg = number("materialKg");
+      const materialKg = actualMaterialKg;
       const outputItemName = text("outputItemName");
       outputLotNumber = text("outputLotNumber");
       injectionMaterialRequestId = text("injectionMaterialRequestId");
@@ -606,7 +608,7 @@ export async function POST(request: Request) {
     const id = `WF-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
     const actualMaterialName = injectionMaterial?.itemName || text("materialName");
     const actualMaterialLot = injectionMaterial?.lotNumber || text("materialLot");
-    const injectionDetails = formType === 'injection' ? {...injectionOperationDetails(payload),
+    const injectionDetails = formType === 'injection' ? {...injectionOperation,
       materialRequestId:injectionMaterialRequestId,outputItemName:text('outputItemName'),outputLotNumber} : null;
     const statements: D1PreparedStatement[] = [d1.prepare(`INSERT INTO workflow_records (
       id, form_type, plan_id, plan_code, work_order_code, cleanroom_request_id, injection_material_request_id, product_name, bom_revision_id, bom_revision_no, work_date, shift,
@@ -618,7 +620,7 @@ export async function POST(request: Request) {
       id, formType, text("planId"), text("planCode"), actualWorkOrderCode, cleanroomRequestId, injectionMaterialRequestId, text("productName") || "تروکار 10D", bomRevisionId, bomRevisionNo,
       text("workDate"), shiftCode, text("moduleName"), text("machineCode"), text("moldCode"),
       actualMaterialName, injectionDetails?.injection.colorName ?? text("colorName"), actualMaterialLot, text("qcStage"), integer("plannedCount"), totalCount,
-      acceptedCount, repairedCount, scrapCount, rejectedCount, number("cycleSeconds"), number("materialKg"),
+      acceptedCount, repairedCount, scrapCount, rejectedCount, number("cycleSeconds"), actualMaterialKg,
       text("startTime"), text("endTime"), formType === "production" ? "pending_qc" : text("result"), formType === "production" ? "[]" : text("inspectionDetails") || "[]",
       "", "", text("notes"), user.id, user.displayName,
     )];
@@ -652,11 +654,11 @@ export async function POST(request: Request) {
       // JSON.injection namespace carries the injection-specific evidence.
       statements.push(d1.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'production',?)").bind(id,JSON.stringify(injectionDetails)));
       statements.unshift(...await injectionExecutionGuardStatements(d1,injectionMaterialRequestId,text('outputItemName')));
-      statements.push(d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_material_requests WHERE id=? AND status IN ('delivered','in_use') AND delivered_kg-consumed_kg>=?) THEN 1 ELSE json('INJECTION_MATERIAL_CONFLICT') END").bind(injectionMaterialRequestId,number('materialKg')));
+      statements.push(d1.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM injection_material_requests WHERE id=? AND status IN ('delivered','in_use') AND delivered_kg-consumed_kg>=?) THEN 1 ELSE json('INJECTION_MATERIAL_CONFLICT') END").bind(injectionMaterialRequestId,actualMaterialKg));
       statements.push(
         d1.prepare(`UPDATE injection_material_requests SET consumed_kg = consumed_kg + ?,
           status = CASE WHEN consumed_kg + ? >= delivered_kg THEN 'consumed' ELSE 'in_use' END WHERE id = ?`)
-          .bind(number("materialKg"), number("materialKg"), injectionMaterialRequestId),
+          .bind(actualMaterialKg, actualMaterialKg, injectionMaterialRequestId),
       );
     }
     if ((formType === "injection" || formType === "production") && outputWarehouse) {

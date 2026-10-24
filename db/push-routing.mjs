@@ -1,8 +1,44 @@
 import {workbenchTarget} from '../app/lib/workbench-navigation.mjs';
+import {DAILY_REPORT_RECIPIENT} from '../app/lib/daily-work-report.mjs';
 export async function routePushNotice(db,user,n,can,{executorId='usr-arefnia',ncrOwner=false,globalWarehouse=false}={}){
- const id=String(n.targetRecordId||''),view=String(n.targetView||''),key=String(n.dedupeKey||n.requestKey||n.id||'');if(!id||!key||!await can(view))return null;
+ const id=String(n.targetRecordId||''),view=String(n.targetView||''),key=String(n.dedupeKey||n.requestKey||n.id||'');if(!key||!await can(view))return null;
  let category='action',current=false;
  const one=(sql,...args)=>db.prepare(sql).bind(...args).first();
+ // Stored notices are only hints. Recheck their exact recipient and unread source
+ // here, since delivery calls this again after the work has entered the outbox.
+ if(view==='chat'||view==='daily-reports'){
+  const parts=key.match(view==='chat'?/^chat-room:([^:]+):([^:]+):([^:]+)$/:/^daily-report-(message|review):([^:]+):([^:]+)$/);
+  if(!parts)return null;
+  const record=view==='chat'?parts[1]:parts[2];
+  if(id&&id!==record||view==='chat'&&parts[3]!==user.id)return null;
+  if(!await one('SELECT id FROM user_notifications WHERE dedupe_key=? AND user_id=? AND target_view=? AND is_read=0',key,user.id,view))return null;
+  if(view==='chat'){
+   current=!!await one(`SELECT m.id FROM conversation_messages m
+    JOIN conversations c ON c.id=m.conversation_id AND c.is_active=1
+    JOIN conversation_members cm ON cm.conversation_id=c.id AND cm.user_id=?
+    WHERE c.id=? AND m.id=? AND m.deleted_at='' AND m.sender_user_id<>?
+    AND (cm.last_read_at='' OR m.created_at>cm.last_read_at)`,user.id,record,parts[2],user.id);
+   return current?{key,category,target:`/?${new URLSearchParams({view,conversationId:record})}`}:null;
+  }
+  const report=await one(`SELECT r.user_id,r.recipient_user_id FROM daily_work_reports r
+   WHERE r.id=? AND r.status='submitted' AND (r.user_id=? OR r.recipient_user_id=?)`,record,user.id,user.id===DAILY_REPORT_RECIPIENT?user.id:'');
+  if(!report)return null;
+  if(parts[1]==='message'){
+   const peer=user.id===report.user_id?report.recipient_user_id:report.user_id;
+   current=peer!==user.id&&!!await one(`SELECT m.id FROM daily_report_messages m
+    JOIN daily_report_approvals a ON a.report_id=m.report_id JOIN daily_report_reviews v ON v.report_id=m.report_id
+    WHERE m.report_id=? AND m.id=? AND m.sender_user_id=? AND NOT EXISTS
+    (SELECT 1 FROM daily_report_message_reads x WHERE x.user_id=? AND x.message_id=m.id)`,record,parts[3],peer,user.id);
+  }else if(user.id===report.user_id&&report.recipient_user_id===DAILY_REPORT_RECIPIENT&&user.id!==report.recipient_user_id){
+   current=!!await one(`SELECT v.report_id FROM daily_report_reviews v
+    JOIN daily_report_review_receipts receipt ON receipt.report_id=v.report_id AND receipt.request_id=?
+    WHERE v.report_id=? AND v.reviewed_by_user_id=? AND NOT EXISTS
+    (SELECT 1 FROM daily_report_messages m JOIN daily_report_message_reads x ON x.message_id=m.id
+     WHERE m.report_id=v.report_id AND m.id=? AND x.user_id=?)`,parts[3],record,report.recipient_user_id,'DRM-REVIEW-'+parts[3],user.id);
+  }
+  return current?{key,category,target:`/?${new URLSearchParams({view,task:record})}`}:null;
+ }
+ if(!id)return null;
  if(view==='purchase'){
   const row=await one('SELECT status FROM purchase_requests WHERE id=?',id);if(!row)return null;
   if(key.startsWith('purchase-approve-')){current=user.id==='usr-milad-zamani'&&row.status==='pending'&&await can(view,'approve');category='approval';}

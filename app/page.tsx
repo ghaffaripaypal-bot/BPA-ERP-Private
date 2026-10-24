@@ -33,6 +33,7 @@ import DetailedAccessEditor from "./components/DetailedAccessEditor";
 import {permissionAllows} from "./lib/access-policy.mjs";
 import {duplicateProductionOriginal,productionRecordStatus,productionRecordStatusLabels,supportActivities,disassemblyActivity,activityProducts,isSharedTrocar,sharedTrocarName,requestStockLabel} from './lib/production-activity.mjs';
 import {GramWeightField,InjectionMachineMoldFields} from "./components/InjectionEntryFields";
+import {InjectionConsumptionFields} from './components/InjectionConsumptionFields';
 import {InjectionColorDescriptions,InjectionStopsEditor,InjectionDailySummary} from "./components/InjectionDailyFields";
 import {InjectionStatsEditor} from './sections/InjectionStatsEditor';
 import {DuplicateProductionCancel,ProductionRecordEditor,ProductionEditHistory,PersonnelWorkRecords} from './sections/ProductionEdits';
@@ -150,7 +151,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.62"
+const APP_VERSION = "0.22.63"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -9811,6 +9812,9 @@ export function FormsView({
           colorName:form.get("colorName"),
           masterbatchName:form.get("masterbatchName"),
           machineStops:formType==='injection'?JSON.parse(String(form.get('machineStops')||'[]')):undefined,
+          injectionConsumption:formType==='injection'?JSON.parse(String(form.get('injectionConsumption')||'null')):undefined,
+          returnedMaterialKg:formType==='injection'?form.get('returnedMaterialKg'):undefined,
+          polystyreneKg:formType==='injection'?form.get('polystyreneKg'):undefined,
           materialLot:
             selectedInjectionRequest?.materialLot || form.get("materialLot"),
           counter: form.get("counter"),
@@ -10189,14 +10193,11 @@ export function FormsView({
                   سیکل تزریق (ثانیه)
                   <input name="cycleSeconds" type="number" min="0" step="0.1" />
                 </label>
-                <GramWeightField key={`material-${injectionMaterialRequestId}-${injectionWeightReset}`} name="materialKg" label="مصرف ماده" required maxKg={selectedInjectionRequest ? selectedInjectionRequest.deliveredKg-selectedInjectionRequest.consumedKg : undefined}/>
               </div>
+              <InjectionConsumptionFields key={`material-${injectionMaterialRequestId}-${injectionWeightReset}`} totalCount={total} acceptedCount={accepted} scrapCount={scrap} onTotal={setTotal} maxKg={selectedInjectionRequest ? selectedInjectionRequest.deliveredKg-selectedInjectionRequest.consumedKg : undefined}/>
               <InjectionColorDescriptions key={`descriptions-${injectionMaterialRequestId}-${injectionWeightReset}`} colorName={selectedInjectionRequest?.colorName||''} masterbatchName={selectedInjectionRequest?.deliveredColorName||''}/>
               <InjectionStopsEditor key={`stops-${injectionWeightReset}`}/>
               <div className="fields three">
-                <GramWeightField key={`scrap-${injectionWeightReset}`} name="scrapPartWeightKg" label="ضایعات قطعه"/>
-                <GramWeightField key={`runner-${injectionWeightReset}`} name="runnerScrapKg" label="راهگاه"/>
-                <GramWeightField key={`clump-${injectionWeightReset}`} name="clumpKg" label="کلوخه"/>
                 <GramWeightField key={`returned-${injectionWeightReset}`} name="returnedMaterialKg" label="مواد برگشتی"/>
                 <GramWeightField key={`ps-${injectionWeightReset}`} name="polystyreneKg" label="پلی‌استایرن"/>
                 <label>
