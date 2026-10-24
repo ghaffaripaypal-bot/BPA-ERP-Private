@@ -11,6 +11,7 @@ export function productionJobHandlers({db,bucket,barrier,data,store,replica,encr
   monitor:()=>barrier.run(()=>applicationJobs.monitorBackup(db)),
   'report-reminder':()=>barrier.run(()=>applicationJobs.runDailyReportReminders(db)),
   'report-deadline':()=>barrier.run(()=>applicationJobs.runDailyReportDeadlines(db)),
+  'purchase-review-reminder':()=>barrier.run(()=>applicationJobs.runPurchaseReviewReminders(db)),
   'daily-backup':async()=>{
    await fs.mkdir(work,{recursive:true,mode:0o700});
    // This folder contains only host-created backup work, never factory records.

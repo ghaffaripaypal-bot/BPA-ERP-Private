@@ -5,6 +5,7 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import * as targets from '../app/lib/notification-target.mjs';
+import * as purchaseReviewReminders from '../db/purchase-review-reminders.mjs';
 
 async function fixture() {
  const db=new DatabaseSync(':memory:');
@@ -18,6 +19,7 @@ async function fixture() {
  const adapter={prepare(sql){let args=[];return {bind(...values){assert.ok(values.length<=100);args=values;return this;},async all(){return{results:db.prepare(sql).all(...args)};},async first(){return db.prepare(sql).get(...args)||null;},async run(){writes++;return db.prepare(sql).run(...args);}};},async batch(statements){return Promise.all(statements.map(s=>s.run()));}};
  const user={id:'usr-milad-zamani',roleTitle:'مدیر'};
  const mocks={'../../lib/cleanroom-custody.mjs':{activeCleanroomCustody:async()=>({id:'w',keeperUserId:user.id})},'../../../db':{getD1:()=>adapter},'../../../db/runtime-schema':{getRuntimeD1:()=>adapter},'../../../db/auth':{isProductionManager:()=>false,requireSessionUser:async()=>user,hasRolePermission:async(_u,view)=>['purchase','cleanroom-requests'].includes(view)},'../../lib/notification-target.mjs':targets,'../../lib/assigned-notifications.mjs':{pendingAssignments:async()=>[]},'../../lib/injection-workflow-policy.mjs':{injectionExecutorUserId:async()=>''}};
+ mocks['../../../db/purchase-review-reminders.mjs']=purchaseReviewReminders;
  const source=ts.transpileModule(readFileSync(new URL('../app/api/notifications/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,m={exports:{}};
  // Resolve pure shared helpers while keeping authentication/database boundaries local.
  for(const match of source.matchAll(/require\("(\.\.\/\.\.\/lib\/[^\"]+\.mjs)"\)/g))if(!(match[1] in mocks))mocks[match[1]]=await import(new URL(match[1],new URL('../app/api/notifications/route.ts',import.meta.url)));

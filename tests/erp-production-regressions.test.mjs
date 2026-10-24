@@ -63,6 +63,7 @@ async function route(name) {
     .replaceAll('"../../../db/audit"', JSON.stringify(url("export const writeAudit = async () => {};")))
     .replaceAll('"../../data/factory-source-data"', JSON.stringify(url(compile(await readFile(new URL("app/data/factory-source-data.ts", root), "utf8")))));
   source = source.replace(/["'](\.\.\/\.\.\/lib\/[^"']+\.mjs)["']/g, (_, rel) => JSON.stringify(new URL(rel, new URL(`app/api/${name}/route.ts`, root)).href));
+  source = source.replaceAll('"../../../db/purchase-review-reminders.mjs"', JSON.stringify(new URL('db/purchase-review-reminders.mjs', root).href));
   if (name === "qc-inspections") source = source.replace('import incomingSeedData from "./incoming-seeds.generated.json";', `const incomingSeedData = ${await readFile(new URL("app/api/qc-inspections/incoming-seeds.generated.json", root), "utf8")};`);
   if (name === "qc-product-reports") source = source.replace('import sources from "../../data/qc-source-templates.json";', `const sources = ${await readFile(new URL("app/data/qc-source-templates.json",root),"utf8")};`);
   return import(url(compile(source)));

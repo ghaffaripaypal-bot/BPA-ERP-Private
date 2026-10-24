@@ -7,6 +7,7 @@ import { isProductionManager, requireSessionUser, hasRolePermission } from "../.
 import { monthlyPlanRecordIdFromNotificationKey, purchaseRecordIdFromNotificationKey, transferRecordIdFromNotificationKey, cleanroomRequestIdFromNotificationKey, qualityReleaseIdFromNotificationKey,assignmentRecordIdFromNotificationKey } from "../../lib/notification-target.mjs";
 import {pendingAssignments} from "../../lib/assigned-notifications.mjs";
 import {injectionExecutorUserId} from "../../lib/injection-workflow-policy.mjs";
+import {currentPurchaseReviewReminder,purchaseReviewReminderTarget} from "../../../db/purchase-review-reminders.mjs";
 
 async function ensureSchema() {
   const d1 = getD1();
@@ -94,6 +95,7 @@ export async function notificationList(d1: D1Database, user: Awaited<ReturnType<
   const cleanroomCustody=cleanroomActions.length?await activeCleanroomCustody(d1):null;
   const visible=[];
   for(const row of stored.results){
+    if(String(row.dedupeKey).startsWith('purchase-review:')&&(row.targetView!=='purchase'||!await currentPurchaseReviewReminder(d1,user,row.dedupeKey,canView)))continue;
     if(row.targetView==='plan'&&!canReadMonthlyPlan(user))continue;
     if(cleanroomActions.includes(row)){
       if(!cleanroomCustody||cleanroomCustody.keeperUserId!==user.id||!await canView('cleanroom-requests','approve'))continue;
@@ -114,7 +116,7 @@ export async function notificationList(d1: D1Database, user: Awaited<ReturnType<
     ...row,...reportIdentity(row),
     targetRecordType: row.targetView === "transfer" && qualityReleaseIdFromNotificationKey(row.dedupeKey,user.id) ? "quality-release" : "",
     targetRecordId: row.targetView === "plan" ? monthlyPlanRecordIdFromNotificationKey(row.dedupeKey,user.id) : row.targetView === "purchase"
-      ? purchaseRecordIdFromNotificationKey(row.dedupeKey, user.id)
+      ? purchaseReviewReminderTarget(row.dedupeKey,user.id)?.purchaseRequestId || purchaseRecordIdFromNotificationKey(row.dedupeKey, user.id)
       : row.targetView === "transfer"
         ? transferRecordIdFromNotificationKey(row.dedupeKey, user.id) || qualityReleaseIdFromNotificationKey(row.dedupeKey,user.id)
         : row.targetView === "cleanroom-requests"

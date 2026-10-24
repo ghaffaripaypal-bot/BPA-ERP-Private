@@ -26,6 +26,13 @@ test('push runs on a bounded minute cadence only when a handler is enabled',{ski
  s.handlers.push=()=>{};const first=s.due(60001).find(j=>j.kind==='push'),same=s.due(60002).find(j=>j.kind==='push'),next=s.due(120001).find(j=>j.kind==='push');assert.ok(first);assert.equal(first.id,same.id);assert.notEqual(first.id,next.id);
 });
 
+test('purchase review reminders use a durable hourly cadence independent of SMS and optional push',{skip:!DurableScheduler&&'Install deployment/node-host dependencies'},()=>{
+ const scheduler=Object.create(DurableScheduler.prototype);scheduler.handlers={};assert.equal(scheduler.due(60001).some(job=>job.kind==='purchase-review-reminder'),false);
+ scheduler.handlers['purchase-review-reminder']=()=>{};
+ const job=at=>scheduler.due(Date.parse(at)).find(job=>job.kind==='purchase-review-reminder');
+ assert.equal(job('2026-10-24T12:00:00Z')?.kind,'purchase-review-reminder');assert.equal(job('2026-10-24T12:00:00Z').id,job('2026-10-24T12:59:59Z').id);assert.notEqual(job('2026-10-24T12:59:59Z').id,job('2026-10-24T13:00:00Z').id);
+});
+
 
 test('manager deadline summary becomes due at 20:01 Tehran and precedes optional push', {skip:!DurableScheduler&&'Install host dependencies'},()=>{
  const s=Object.create(DurableScheduler.prototype);s.handlers={push:()=>{}};
