@@ -1086,6 +1086,62 @@ async function purchaseFixture(){
  const payload={action:'create',notes:'آزمایش',items:[{itemName:'آزمایشی',quantity:4,unit:'کیلوگرم',warehouseId:'TEST-RAW',supplierName:'',description:'',attachmentData:'r2:attachments/purchase/fixture',attachmentName:'مشخصات.txt'}]};
  return {api,payload};
 }
+test('purchase review preserves edit, later approval, history and attachments without early SMS, stock or finance',async()=>{
+ const {api,payload}=await purchaseFixture();
+ db.prepare("INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-saghian','saghian','Buyer','خرید')").run();
+ const id=(await(await post(api,payload)).json()).documentId,stockBefore=db.prepare('SELECT SUM(current_qty) q FROM inventory_items').get().q;
+ const financeTables=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'finance_%' ORDER BY name").all();
+ const financeSnapshot=()=>JSON.stringify(financeTables.map(({name})=>db.prepare(`SELECT * FROM ${name}`).all()));const financeBefore=financeSnapshot();
+ globalThis.__releaseTest.smsCalls=0;
+ const body={action:'under-review',id},key=crypto.randomUUID();
+ const reviewed=await post(api,body,key);assert.equal(reviewed.status,200,await reviewed.clone().text());
+ const row=(await reviewed.json()).purchaseRequest;assert.equal(row.status,'under_review');assert.equal(row.approvedAt,'');assert.equal(row.approvedByUserId,'');assert.equal(globalThis.__releaseTest.smsCalls,0);
+ const replay=await post(api,body,key);assert.equal(replay.headers.get('Idempotency-Status'),'replayed');assert.equal((await replay.json()).smsStatus,'not_requested');assert.equal((await post(api,body)).status,409);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM purchase_request_history WHERE action='under-review'").get().n,1);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM user_notifications WHERE dedupe_key LIKE ?').get(`purchase-buy-${id}-%`).n,0);
+ assert.equal((await post(api,{...payload,action:'edit-request',id,notes:'ویرایش پس از بررسی',editComment:'اصلاح مقدار',items:[{...payload.items[0],quantity:5}]})).status,200);
+ assert.equal(db.prepare('SELECT status FROM purchase_requests WHERE id=?').get(id).status,'under_review');
+ const approve={action:'approve',id},approveKey=crypto.randomUUID();assert.equal((await post(api,approve,approveKey)).status,200);
+ assert.equal((await post(api,approve,approveKey)).headers.get('Idempotency-Status'),'replayed');assert.equal(globalThis.__releaseTest.smsCalls,1);
+ const saved=db.prepare('SELECT status,notes,items FROM purchase_requests WHERE id=?').get(id);assert.equal(saved.status,'approved');assert.equal(saved.notes,'ویرایش پس از بررسی');assert.equal(JSON.parse(saved.items)[0].attachmentData,'r2:attachments/purchase/fixture');
+ assert.equal(db.prepare('SELECT SUM(current_qty) q FROM inventory_items').get().q,stockBefore);assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
+ assert.equal(financeSnapshot(),financeBefore);
+});
+test('purchase review allows later rejection and remains visible to manager and its requester only',async()=>{
+ const {api,payload}=await purchaseFixture();user.id='REQUESTER';const id=(await(await post(api,payload)).json()).documentId;user.id='usr-milad-zamani';
+ assert.equal((await post(api,{action:'under-review',id})).status,200);
+ assert.ok((await(await api.GET(new Request('http://localhost/api/purchase-requests'))).json()).requests.some(row=>row.id===id&&row.status==='under_review'));
+ globalThis.__releaseTest.denied.add('purchase:edit');globalThis.__releaseTest.denied.add('purchase:approve');user.id='REQUESTER';
+ assert.ok((await(await api.GET(new Request('http://localhost/api/purchase-requests'))).json()).requests.some(row=>row.id===id&&row.status==='under_review'));
+ for(const actor of ['OTHER','usr-saghian','usr-ghavamzadeh']){user.id=actor;globalThis.__releaseTest.buyer=actor==='usr-saghian';globalThis.__releaseTest.receiver=actor==='usr-ghavamzadeh';assert.equal((await(await api.GET(new Request('http://localhost/api/purchase-requests'))).json()).requests.some(row=>row.id===id),false);}
+ globalThis.__releaseTest.denied.clear();user.id='usr-milad-zamani';assert.equal((await post(api,{action:'reject',id,approvalComment:'پس از بررسی رد شد'})).status,200);
+ assert.equal(db.prepare('SELECT status FROM purchase_requests WHERE id=?').get(id).status,'rejected');
+});
+test('purchase review is account and grant bound and never opens buyer or receiver actions before approval',async()=>{
+ const {api,payload}=await purchaseFixture(),id=(await(await post(api,payload)).json()).documentId;
+ for(const actor of ['OTHER','usr-saghian','usr-ghavamzadeh']){user.id=actor;assert.equal((await post(api,{action:'under-review',id})).status,403);}
+ user.id='usr-milad-zamani';globalThis.__releaseTest.denied.add('purchase:approve');assert.equal((await post(api,{action:'under-review',id})).status,403);globalThis.__releaseTest.denied.clear();
+ assert.equal((await post(api,{action:'under-review',id})).status,200);
+ user.id='OTHER';assert.equal((await post(api,{...payload,action:'edit-request',id})).status,403);
+ for(const actor of ['usr-saghian','usr-ghavamzadeh']){user.id=actor;globalThis.__releaseTest.buyer=actor==='usr-saghian';globalThis.__releaseTest.receiver=actor==='usr-ghavamzadeh';for(const action of ['edit-request','approve','reject','under-review'])assert.equal((await post(api,{...payload,action,id})).status,403);assert.equal((await post(api,{action:actor==='usr-saghian'?'start-purchase':'mark-received',id})).status,409);}
+ user.id='usr-milad-zamani';for(const status of ['approved','purchasing','purchased','received','rejected']){db.prepare('UPDATE purchase_requests SET status=? WHERE id=?').run(status,id);assert.equal((await post(api,{action:'under-review',id})).status,409,status);}
+});
+test('purchase review and later decisions reject stale concurrent updates with one committed winner',async()=>{
+ for(const pair of [['under-review','approve'],['approve','reject']]){
+  const {api,payload}=await purchaseFixture(),id=(await(await post(api,payload)).json()).documentId;
+  if(pair[0]==='approve')assert.equal((await post(api,{action:'under-review',id})).status,200);
+  const before=db.prepare('SELECT COUNT(*) n FROM purchase_request_history').get().n;
+  const responses=await Promise.all(pair.map(action=>post(api,{action,id})));assert.deepEqual(responses.map(r=>r.status).sort(),[200,409]);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM purchase_request_history').get().n,before+1);
+ }
+});
+test('purchase review recovery is allowed only to the manager and cannot commit after cancellation',async()=>{
+ const {api,payload}=await purchaseFixture(),id=(await(await post(api,payload)).json()).documentId,recovery=await route('operation-requests');
+ const body={action:'under-review',id},identity={scope:'purchase:under-review',requestKey:crypto.randomUUID(),payloadHash:await payloadHash(body)};
+ user.id='OTHER';assert.equal((await post(recovery,identity)).status,403);user.id='usr-milad-zamani';
+ assert.equal((await post(recovery,identity)).status,200);assert.equal((await post(api,body,identity.requestKey)).headers.get('Idempotency-Status'),'cancelled');
+ assert.equal(db.prepare('SELECT status FROM purchase_requests WHERE id=?').get(id).status,'pending');
+});
 test('purchase notification target loads an older authorized request without the list cap',async()=>{
  const {api,payload}=await purchaseFixture();
  const oldId=(await(await post(api,payload)).json()).documentId;

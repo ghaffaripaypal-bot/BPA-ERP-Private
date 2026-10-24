@@ -16,3 +16,9 @@ test('committed purchase remains approved across stale lists and accepts newer s
  assert.equal(mergeCommittedPurchases([row],{A:approved})[0].status,'approved');assert.equal(purchaseSnapshotCaughtUp(row,approved),false);assert.equal(mergeCommittedPurchases([{...row,status:'purchasing'}],{A:approved})[0].status,'purchasing');
  assert.equal(committedPurchase(row,'reject',{}).status,'rejected');assert.equal(purchaseSnapshotCaughtUp({...row,status:'approved'},{...row,status:'rejected'}),false);assert.throws(()=>committedPurchase(row,'approve',{purchaseRequest:{id:'OTHER'}}));
 });
+test('committed purchase review survives stale pending reads and accepts later approved decisions',()=>{
+ const pending={id:'P',status:'pending'},reviewed=committedPurchase(pending,'under-review',{});
+ assert.equal(reviewed.status,'under_review');assert.equal(mergeCommittedPurchases([pending],{P:reviewed})[0].status,'under_review');
+ assert.equal(mergeCommittedPurchases([{...pending,status:'approved'}],{P:reviewed})[0].status,'approved');
+ assert.equal(mergeCommittedPurchases([{...pending,status:'rejected'}],{P:reviewed})[0].status,'rejected');
+});

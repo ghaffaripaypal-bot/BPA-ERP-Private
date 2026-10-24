@@ -1,5 +1,5 @@
 import {ensureReportPenaltySchema,reportPenaltyAmount,reportPenaltyFence,reportPenaltyData} from '../../lib/daily-report-penalties.mjs';
-import {canRecordPersonnelWork,workRecordData,saveWorkRecord} from '../../lib/personnel-work.mjs';
+import {canRecordPersonnelWork,workRecordData,saveWorkRecord,updateWorkRecord,PersonnelWorkError} from '../../lib/personnel-work.mjs';
 import { getD1 } from "../../../db";
 import { hasRolePermission, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { writeAudit } from "../../../db/audit";
@@ -10,7 +10,7 @@ import { sortPersonnel, leaveBalance, leaveRevision, LEAVE_DAY_MINUTES } from ".
 import { advanceRevision } from "../../lib/payroll-advance.mjs";
 import { parseIntegerInput } from "../../lib/integer-input.mjs";
 
-import { resolveLeaveAccess, canAccessLeavePerson, scopeLeaveResponse, payrollLeaveWriteValues, attendanceLeaveWriteValues, isPrivateLeaveStatus } from "../../lib/leave-access.mjs";
+import { resolveLeaveAccess, canAccessLeavePerson, scopeLeaveResponse, payrollLeaveWriteValues, attendanceLeaveWriteValues, isPrivateLeaveStatus, newHrRecordNotification } from "../../lib/leave-access.mjs";
 
 const personnelSeeds = authoritativePersonnel;
 const privateAttendanceStatusSql=["مرخصی","استعلاجی","استحقاقی","تشویقی","غیبت","leave","sick","absence"].map(value=>`lower(attendance_records.status) LIKE '%${value}%'`).join(" OR ");
@@ -305,13 +305,13 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     if(new URL(request.url).searchParams.get('scope')==='work'){
-      if(!canRecordPersonnelWork(user))return Response.json({error:'دسترسی ثبت کارکرد فعال نیست.'},{status:403});
-      return Response.json(await workRecordData(await ensureSchema()));
+      if(!await hasRolePermission(user,"leave","view"))return Response.json({error:'دسترسی مشاهده کارکرد فعال نیست.'},{status:403});
+      return Response.json(await workRecordData(await ensureSchema(),user));
     }
     if(new URL(request.url).searchParams.get("scope")==="leaves"){
       if(!await hasRolePermission(user,"leave","record")&&!await hasRolePermission(user,"payroll","record"))return Response.json({error:"دسترسی ثبت مرخصی برای این حساب فعال نیست."},{status:403});
       const d1=await ensureSchema();
-      return Response.json({...await responseLeaveData(d1,await leaveAccess(d1,user)),canRecordWork:canRecordPersonnelWork(user)});
+      return Response.json({...await responseLeaveData(d1,await leaveAccess(d1,user)),canRecordWork:await canRecordPersonnelWork(d1,user)});
     }
     const d1 = await ensureSchema();
     const includePayroll = await hasRolePermission(user, "payroll", "view");
@@ -333,10 +333,12 @@ export async function POST(request: Request) {
     const user = await requireSessionUser(request);
     const payload = await request.json() as Record<string, unknown>;
     const action = text(payload, "action");
-    if(action==='save-work'){
-      if(!canRecordPersonnelWork(user))return Response.json({error:'دسترسی ثبت کارکرد فعال نیست.'},{status:403});
-      const d1=await ensureSchema();try{await saveWorkRecord(d1,user,payload);}catch(error){return Response.json({error:error instanceof Error?error.message:'ثبت کارکرد انجام نشد.'},{status:400});}
-      return Response.json(await workRecordData(d1));
+    if(action==='save-work'||action==='update-work'){
+      await requireRolePermission(user,"leave",action==='update-work'?"edit":"record");
+      const d1=await ensureSchema();
+      try{if(action==='update-work')await updateWorkRecord(d1,user,payload);else await saveWorkRecord(d1,user,payload);}
+      catch(error){if(error instanceof PersonnelWorkError)return Response.json({error:error.message},{status:error.status});throw error;}
+      return Response.json(await workRecordData(d1,user));
     }
     const leaveAction=["save-leave","update-leave","cancel-leave"].includes(action);
     const payrollLeaveAccess=await hasRolePermission(user,"payroll","record")||await hasRolePermission(user,"payroll","edit");
@@ -435,6 +437,7 @@ export async function POST(request: Request) {
       }
       statements.push(d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?)`)
         .bind(`AUD-${crypto.randomUUID()}`,"payroll",action.replaceAll("-","_"),"personnel_leave",id,action==="cancel-leave"?"حذف مرخصی با حفظ سابقه":action==="update-leave"?"ویرایش مرخصی":"ثبت مرخصی",JSON.stringify(before),JSON.stringify(after),user.id,user.displayName));
+      if(action==="save-leave")statements.push(...newHrRecordNotification(d1,user,"leave",id));
       try { await d1.batch(statements); } catch (e) { if (String(e).includes("malformed JSON")) throw new Error("LEAVE_CONFLICT"); throw e; }
       operationSummary={type:"leave",id,action};
     } else if (["save-advance","update-advance"].includes(action)) {

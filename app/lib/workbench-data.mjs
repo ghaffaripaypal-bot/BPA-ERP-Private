@@ -27,7 +27,7 @@ export async function loadWorkbench(d1, user, can, {executorId=null,globalWareho
   const warehouseArgs=[custody?.id||'',user.id,user.id,Number(globalWarehouse),user.id];
   if(tables.has('purchase_requests')&&can('purchase')) {
     const fields=`p.id,p.request_no AS label,p.subject||' · '||p.requested_by_name AS detail,p.status,p.created_at AS createdAt,'' AS dueDate`;
-    if(user.id==='usr-milad-zamani'&&can('purchase','approve')) add('purchase-approve','خریدهای منتظر تأیید','purchase','','','purchase_requests p',"p.status='pending'",[],fields);
+    if(user.id==='usr-milad-zamani'&&can('purchase','approve')) add('purchase-approve','خریدهای منتظر تأیید','purchase','','','purchase_requests p',"p.status IN ('pending','under_review')",[],fields);
     if(user.id==='usr-saghian'&&can('purchase','record')) add('purchase-buy','اقدام خرید','purchase','','','purchase_requests p',"p.status IN ('approved','purchasing')",[],fields);
     if(user.id==='usr-ghavamzadeh'&&can('purchase','record')) add('purchase-receive','خریدهای منتظر ورود به انبار','purchase','','','purchase_requests p',"p.status='purchased'",[],fields);
   }

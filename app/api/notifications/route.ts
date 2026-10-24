@@ -43,7 +43,7 @@ async function pendingCleanroom(d1: D1Database, user: Awaited<ReturnType<typeof 
 async function pendingPurchases(d1: D1Database, user: Awaited<ReturnType<typeof requireSessionUser>>) {
   if (user.id !== "usr-milad-zamani" || !await hasRolePermission(user,"purchase","view") || !await hasRolePermission(user,"purchase","approve")) return [];
   const rows = await d1.prepare(`SELECT p.id, p.request_no as requestNo, p.subject, p.requested_by_name as requestedByName, p.created_at as createdAt
-    FROM purchase_requests p WHERE p.status='pending'
+    FROM purchase_requests p WHERE p.status IN ('pending','under_review')
     AND NOT EXISTS (SELECT 1 FROM user_notifications n WHERE n.user_id=? AND n.dedupe_key='purchase-approve-'||p.id||'-'||?)
     ORDER BY julianday(p.created_at) DESC, p.id DESC LIMIT 100`).bind(user.id,user.id)
     .all<{id:string;requestNo:string;subject:string;requestedByName:string;createdAt:string}>();

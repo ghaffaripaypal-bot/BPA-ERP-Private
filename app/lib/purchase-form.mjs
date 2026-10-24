@@ -30,6 +30,7 @@ export const purchaseSteps=[
   {status:'received',label:'ورود به انبار',actor:'تکمیل‌شده'},
 ];
 export function purchaseProgress(status){
+  if(status==='under_review')return {index:0,next:'در حال بررسی مدیر؛ مدیر می‌تواند درخواست را ویرایش، تأیید یا رد کند.'};
   const index=purchaseSteps.findIndex(step=>step.status===status);
   return {index,next:status==='rejected'?'درخواست رد شده است؛ گردش ورودی خرید ایجاد نشده.':index>=0?purchaseSteps[index].actor:'وضعیت درخواست مشخص نیست؛ سوابق را بررسی کنید.'};
 }

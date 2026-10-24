@@ -1,5 +1,11 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {routePushNotice} from '../db/push-routing.mjs';
+test('purchase under review keeps the managers existing approval push actionable without buyer access',async()=>{
+ const db={prepare(){return{bind(){return this;},async first(){return{status:'under_review'};}};}};
+ const notice={targetView:'purchase',targetRecordId:'PR-1',dedupeKey:'purchase-approve-PR-1-usr-milad-zamani'};
+ assert.equal((await routePushNotice(db,{id:'usr-milad-zamani'},notice,async()=>true))?.category,'approval');
+ assert.equal(await routePushNotice(db,{id:'usr-saghian'},{...notice,dedupeKey:'purchase-buy-PR-1-usr-saghian'},async()=>true),null);
+});
 test('push routing requires current record assignment and action permission, never view alone',async()=>{
  let row={status:'pending'},permission=true;const db={prepare(){return{bind(){return this;},async first(){return row;}};}};const can=async()=>permission;
  const n={targetView:'purchase',targetRecordId:'PR-1',dedupeKey:'purchase-approve-PR-1-usr-milad-zamani'};

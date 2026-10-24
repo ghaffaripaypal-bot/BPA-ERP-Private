@@ -207,18 +207,19 @@ export async function POST(request: Request) {
       const relayRequest = "relayRequest" in sms ? sms.relayRequest : null;
       return Response.json({ sent: sms.sent, reason: sms.reason || "", provider: "provider" in sms ? sms.provider : "", patternCode: "patternCode" in sms ? sms.patternCode : "", messageId: "messageId" in sms ? sms.messageId : "", relayRequest, message, recipient: isBuyerTest ? "خانم سقاییان" : "مدیر", mobile: recipient?.mobile ? `${recipient.mobile.slice(0, 4)}***${recipient.mobile.slice(-3)}` : "" }, { status: sms.sent || relayRequest ? 200 : 502 });
     }
-    if(!['create','edit-request','approve','reject','start-purchase','mark-purchased','mark-received'].includes(action))return Response.json({error:'عملیات خرید شناخته نشد.'},{status:400});
-    if ((['approve','reject'].includes(action) && user.id !== 'usr-milad-zamani') || (action === 'edit-request' && ['usr-saghian','usr-ghavamzadeh'].includes(user.id)) || (['start-purchase','mark-purchased'].includes(action) && user.id !== 'usr-saghian') || (action === 'mark-received' && user.id !== 'usr-ghavamzadeh')) return Response.json({error:'این مرحله خرید برای حساب شما مجاز نیست.'},{status:403});
-    await requireRolePermission(user,'purchase',['approve','reject'].includes(action)?'approve':action==='edit-request'?'edit':'record');
+    if(!['create','edit-request','under-review','approve','reject','start-purchase','mark-purchased','mark-received'].includes(action))return Response.json({error:'عملیات خرید شناخته نشد.'},{status:400});
+    if ((['under-review','approve','reject'].includes(action) && user.id !== 'usr-milad-zamani') || (action === 'edit-request' && ['usr-saghian','usr-ghavamzadeh'].includes(user.id)) || (['start-purchase','mark-purchased'].includes(action) && user.id !== 'usr-saghian') || (action === 'mark-received' && user.id !== 'usr-ghavamzadeh')) return Response.json({error:'این مرحله خرید برای حساب شما مجاز نیست.'},{status:403});
+    await requireRolePermission(user,'purchase',['under-review','approve','reject'].includes(action)?'approve':action==='edit-request'?'edit':'record');
     const d1=await ensureSchema();
     if(action==='create'&&!canCreatePurchaseRequest(user) || ['start-purchase','mark-purchased'].includes(action)&&!isPurchaser(user) || action==='mark-received'&&!isPurchaseWarehouseReceiver(user))return Response.json({error:'مجوز این عملیات خرید برای حساب شما فعال نیست.'},{status:403});
     const id=action==='create'?`PR-${crypto.randomUUID().slice(0,8).toUpperCase()}`:text(payload,'id');
     const current=action==='create'?null:await d1.prepare(`${selectFields} WHERE id=?`).bind(id).first<Record<string,any>>();
     if(action!=='create'&&!current)return Response.json({error:'درخواست خرید پیدا نشد.'},{status:404});
+    if(action==='edit-request'&&current?.status==='under_review'&&user.id!=='usr-milad-zamani')return Response.json({error:'ویرایش درخواست در حال بررسی فقط برای مدیر مجاز است.'},{status:403});
     const scope=await purchaseReadScope(user);
     if(action!=='create'&&!await d1.prepare(`SELECT id FROM purchase_requests WHERE id=? AND (${scope.sql})`).bind(id,...scope.args).first())return Response.json({error:'به این درخواست خرید دسترسی ندارید.'},{status:403});
     const operation=await beginOperation(d1,request,user.id,`purchase:${action}`,payload);
-    const respond=async(documentId:string,relayRequest:unknown=null,smsStatus="unknown")=>Response.json({documentId,smsStatus,purchaseRequest:await d1.prepare(`${selectFields} WHERE id=?`).bind(documentId).first(),relayRequest},{status:action==='create'?201:200});
+    const respond=async(documentId:string,relayRequest:unknown=null,smsStatus=action==='under-review'?"not_requested":"unknown")=>Response.json({documentId,smsStatus,purchaseRequest:await d1.prepare(`${selectFields} WHERE id=?`).bind(documentId).first(),relayRequest},{status:action==='create'?201:200});
     return await operation.run(async()=>{
       const statements:D1PreparedStatement[]=[];
       let requestNo=String(current?.requestNo||''),subject=String(current?.subject||'');
@@ -226,7 +227,7 @@ export async function POST(request: Request) {
       const notification=(recipient:string,key:string,title:string,detail:string)=>{if(recipient)statements.push(d1.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view) VALUES(?,?,?,?,?,'purchase')`).bind(`NTF-${crypto.randomUUID()}`,key,recipient,title,detail));};
       const history=(name:string,comment:string)=>statements.push(d1.prepare(`INSERT INTO purchase_request_history(id,purchase_request_id,request_no,action,comment,before_data,after_data,created_by_user_id,created_by_name)
         SELECT ?,id,request_no,?,?,?,json_object('status',status,'subject',subject,'items',items,'notes',notes,'approvalComment',approval_comment,'warehouseId',warehouse_id),?,? FROM purchase_requests WHERE id=?`).bind(`PRH-${crypto.randomUUID()}`,name,comment,JSON.stringify(current||{}),user.id,user.displayName,id));
-      const requiredStatus=action==='create'?'':action==='mark-received'?'purchased':action==='mark-purchased'?'purchasing':action==='start-purchase'?'approved':'pending';
+      const requiredStatus=action==='create'?'':action==='mark-received'?'purchased':action==='mark-purchased'?'purchasing':action==='start-purchase'?'approved':['edit-request','approve','reject'].includes(action)&&current?.status==='under_review'?'under_review':'pending';
       if(current&&current.status!==requiredStatus)return Response.json({error:'وضعیت درخواست تغییر کرده یا این عملیات قبلاً انجام شده است؛ فهرست را تازه کنید.'},{status:409});
       if(current)statements.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM purchase_requests WHERE id=? AND status=? AND items=? AND notes=?) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(id,requiredStatus,current.items,current.notes));
       if(action==='create'||action==='edit-request'){
@@ -259,6 +260,9 @@ export async function POST(request: Request) {
           statements.push(d1.prepare('UPDATE purchase_requests SET subject=?,warehouse_id=?,supplier_name=?,priority=?,items=?,notes=? WHERE id=?').bind(subject,warehouses.length===1?warehouses[0]:'',suppliers.length===1?suppliers[0]:'',text(payload,'priority')||'normal',JSON.stringify(items),text(payload,'notes'),id));
           history('edit',text(payload,'editComment')||'ویرایش درخواست پیش از تأیید');
         }
+      }else if(action==='under-review'){
+        statements.push(d1.prepare("UPDATE purchase_requests SET status='under_review' WHERE id=?").bind(id));
+        history(action,text(payload,'approvalComment')||'درخواست برای تصمیم بعدی مدیر در حال بررسی قرار گرفت');
       }else if(action==='approve'||action==='reject'){
         statements.push(d1.prepare('UPDATE purchase_requests SET status=?,approval_comment=?,approved_by_user_id=?,approved_by_name=?,approved_at=CURRENT_TIMESTAMP WHERE id=?').bind(action==='approve'?'approved':'rejected',text(payload,'approvalComment'),user.id,user.displayName,id));
         history(action,text(payload,'approvalComment'));

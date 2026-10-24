@@ -30,6 +30,7 @@ const operationActions = {
   },
   '/api/purchase-requests': {
     'edit-request':{scope:'purchase:edit-request',view:'purchase',permission:'edit'},
+    'under-review':{scope:'purchase:under-review',view:'purchase',permission:'approve'},
     approve:{scope:'purchase:approve',view:'purchase',permission:'approve'},
     reject:{scope:'purchase:reject',view:'purchase',permission:'approve'},
     'start-purchase':{scope:'purchase:start-purchase',view:'purchase'},

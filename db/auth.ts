@@ -79,10 +79,11 @@ export async function assignedPermissionsForUser(user:Pick<AuthUser,'id'|'displa
   // Every authenticated account can request a purchase. Workflow decisions remain account-bound.
   const purchase=effective.find((row:RolePermission)=>row.viewId==="purchase") || {roleTitle:user.roleTitle,viewId:"purchase",canView:0,canRecord:0,canEdit:0,canApprove:0};
   const requestPermission={...purchase,canView:1,canRecord:1,canApprove:user.id==="usr-milad-zamani"?1:0,canEdit:["usr-saghian","usr-ghavamzadeh"].includes(user.id)?0:purchase.canEdit};
-  const leaveAccounts=["usr-abdoli","usr-karimi","usr-azizi","usr-ghavamzadeh","usr-yazdan"];
   const withPurchase=[...effective.filter((row:RolePermission)=>!['purchase','daily-reports'].includes(row.viewId)),requestPermission,
     {roleTitle:user.roleTitle,viewId:'daily-reports',canView:1,canRecord:1,canEdit:0,canApprove:0}];
-  if(!leaveAccounts.includes(user.id))return withPurchase.map(row=>row.viewId==="leave"&&row.canView&&row.canRecord?{...row,canEdit:1}:row);
+  // This grants the personal entry point only; the API limits every row to
+  // the uniquely linked employee or the owner's explicitly assigned team.
+  if(!user.id)return withPurchase.filter(row=>row.viewId!=="leave");
   return [...withPurchase.filter(row=>row.viewId!=="leave"),{roleTitle:user.roleTitle,viewId:"leave",canView:1,canRecord:1,canEdit:1,canApprove:0}];
 }
 
@@ -93,7 +94,8 @@ export async function permissionsForUser(user:Pick<AuthUser,'id'|'displayName'|'
   const overrides=includeOverrides?(await getRuntimeD1().prepare(`SELECT view_id as viewId,can_view as canView,can_record as canRecord,can_edit as canEdit,can_approve as canApprove FROM user_permission_overrides WHERE user_id=?`).bind(user.id).all<RolePermission>()).results:[];
   const result=resolveAccess(user.roleTitle,base,overrides) as RolePermission[];
   // Configurable permissions never reassign the approved purchase workflow.
-  return result.map(row=>accessParent(row.viewId)==='plan'?{...row,canView:monthlyPlanPermission(user)?row.canView:0,canRecord:monthlyPlanPermission(user,'record')?row.canRecord:0,canEdit:monthlyPlanPermission(user,'edit')?row.canEdit:0,canApprove:monthlyPlanPermission(user,'approve')?row.canApprove:0}:row.viewId==='purchase' && user.id!=='usr-milad-zamani'?{...row,canApprove:0}:row.viewId==='injection-plan'&&user.id==='usr-vahedi'?{...row,canEdit:0}:row);
+  const protectedPermissions=result.map(row=>accessParent(row.viewId)==='plan'?{...row,canView:monthlyPlanPermission(user)?row.canView:0,canRecord:monthlyPlanPermission(user,'record')?row.canRecord:0,canEdit:monthlyPlanPermission(user,'edit')?row.canEdit:0,canApprove:monthlyPlanPermission(user,'approve')?row.canApprove:0}:row.viewId==='purchase' && user.id!=='usr-milad-zamani'?{...row,canApprove:0}:row.viewId==='injection-plan'&&user.id==='usr-vahedi'?{...row,canEdit:0}:row);
+  return [...protectedPermissions.filter(row=>row.viewId!=='leave'),...(user.id?[{roleTitle:user.roleTitle,viewId:'leave',canView:1,canRecord:1,canEdit:1,canApprove:0}]:[])];
 }
 
 export async function requireRolePermission(user: AuthUser, viewId: string, action: PermissionAction = "view") {

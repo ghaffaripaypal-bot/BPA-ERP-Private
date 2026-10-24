@@ -14,7 +14,7 @@ export function readableError(error, fallback = 'دریافت اطلاعات ا�
 export function statusText(value) {
   return ({ pending_qc: 'در انتظار کنترل کیفیت', scrap: 'ضایعات', packaging: 'بسته‌بندی',
     incoming: 'کنترل اقلام ورودی', injection: 'قطعات تزریقی', injected: 'قطعات تزریقی', imported: 'قطعات وارداتی',
-    in_process: 'کنترل حین تولید', final: 'محصول نهایی', pending: 'در انتظار بررسی',
+    in_process: 'کنترل حین تولید', final: 'محصول نهایی', pending: 'در انتظار بررسی', under_review:'در حال بررسی',
     approved: 'تأییدشده', rejected: 'ردشده', released: 'ترخیص‌شده', pass: 'قبول', fail: 'مردود',
     general:'عمومی',raw:'مواد اولیه',cleanroom:'کلین‌روم',finished:'محصول نهایی',
     label:'لیبل',consumable:'مصرفی',assembly:'مونتاژ' })[value] || value;

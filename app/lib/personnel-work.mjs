@@ -1,20 +1,94 @@
 import {actualDateError} from './factory-integrity.mjs';
-export const canRecordPersonnelWork = user => ['usr-azizi','usr-yazdan','usr-milad-zamani','usr-rostami'].includes(user?.id);
-export async function workRecordData(d1) {
- const personnel=(await d1.prepare('SELECT id,full_name AS fullName,personnel_no AS personnelNo FROM personnel WHERE is_active=1 ORDER BY CAST(personnel_no AS INTEGER),full_name').all()).results;
- const rows=(await d1.prepare('SELECT id,personnel_name AS personnelName,work_type AS workType,work_date AS workDate,start_time AS startTime,end_time AS endTime,minutes,notes,created_by_name AS createdByName FROM personnel_work_records ORDER BY work_date DESC,created_at DESC').all()).results;
- return {personnel,rows};
+import {canManageAllLeaves,resolveLeaveAccess,canAccessLeavePerson,newHrRecordNotification} from './leave-access.mjs';
+
+export class PersonnelWorkError extends Error {
+  constructor(message,status=400) { super(message);this.status=status; }
+}
+const fail=(message,status=400)=>{throw new PersonnelWorkError(message,status);};
+export const canRecordMission = user => ['usr-azizi','usr-yazdan','usr-milad-zamani','usr-0a582200-0'].includes(user?.id);
+export async function canRecordPersonnelWork(d1,user) {
+  return (await resolveLeaveAccess(d1,user,true)).canEdit;
+}
+const revisionColumns=['id','personnel_id','personnel_name','work_type','work_date','start_time','end_time','minutes','notes','request_key','created_by_user_id','created_by_name','created_at'];
+const revisionCount="(SELECT COUNT(*) FROM audit_events a WHERE a.entity_type='personnel_work' AND a.action='update_work' AND a.entity_id=personnel_work_records.id)";
+const workRevision = row => JSON.stringify([...revisionColumns.filter(key=>key!=='request_key'&&key!=='created_by_user_id').map(key=>row[key]),Number(row.editCount||0)]);
+const workResponse = row => ({id:row.id,personnelId:row.personnel_id,personnelName:row.personnel_name,workType:row.work_type,workDate:row.work_date,startTime:row.start_time,endTime:row.end_time,minutes:row.minutes,notes:row.notes,createdByName:row.created_by_name,createdAt:row.created_at,revision:workRevision(row)});
+
+export async function workRecordData(d1,user) {
+  const scope=await resolveLeaveAccess(d1,user,true);
+  const personnel=(await d1.prepare('SELECT id,full_name AS fullName,personnel_no AS personnelNo FROM personnel WHERE is_active=1 ORDER BY CAST(personnel_no AS INTEGER),full_name').all()).results.filter(row=>canAccessLeavePerson(scope,row.id));
+  const rows=(await d1.prepare(`SELECT *,${revisionCount} AS editCount FROM personnel_work_records ORDER BY work_date DESC,created_at DESC,id`).all()).results.filter(row=>canAccessLeavePerson(scope,row.personnel_id)).map(workResponse);
+  return {personnel,rows,permissions:{canRecord:Boolean(scope.canEdit),canEdit:canManageAllLeaves(user),canRecordMission:canRecordMission(user)}};
+}
+
+function workValues(input) {
+  if(typeof input.workType!=='string')fail('نوع کارکرد باید از فهرست انتخاب شود.');
+  const date=String(input.workDate||'').trim(),type=String(input.workType||''),start=String(input.startTime||''),end=String(input.endTime||''),notes=String(input.notes||'').trim();
+  const invalid=actualDateError(date);if(invalid)fail(invalid);
+  if(!['overtime','mission'].includes(type)||![start,end].every(t=>/^([01]\d|2[0-3]):[0-5]\d$/.test(t)))fail('نوع کارکرد و ساعت‌ها معتبر نیستند.');
+  const toMinutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3));const minutes=toMinutes(end)-toMinutes(start);
+  if(minutes<=0||notes.length<3||notes.length>1000)fail('پایان باید بعد از شروع باشد و شرح کار وارد شود.');
+  return {date,type,start,end,minutes,notes};
+}
+async function scopedPerson(d1,user,input,before=null) {
+  const scope=await resolveLeaveAccess(d1,user,true),personnelId=String(input.personnelId||'');
+  if(!scope.canEdit||!canAccessLeavePerson(scope,personnelId))fail('دسترسی کارکرد این پرسنل فعال نیست.',403);
+  if(input.workType==='mission'&&!canRecordMission(user))fail('دسترسی ثبت مأموریت فعال نیست.',403);
+  const person=await d1.prepare('SELECT id,full_name AS name FROM personnel WHERE id=? AND (is_active=1 OR id=?)').bind(personnelId,before?.personnel_id||'').first();
+  if(!person)fail('پرسنل فعال را انتخاب کنید.');
+  return {...person,scope};
+}
+function workScopeFence(d1,user,person,before=null) {
+  const args=[person.id,person.name,before?.personnel_id||''];
+  let mapping='';
+  if(!person.scope.all){
+    mapping=`AND (SELECT COUNT(*) FROM daily_report_penalty_links WHERE user_id=?)=1
+      AND EXISTS(SELECT 1 FROM daily_report_penalty_links WHERE user_id=? AND personnel_id=?)
+      AND (SELECT COUNT(*) FROM daily_report_penalty_links WHERE personnel_id=?)=1`;
+    args.push(user.id,user.id,person.scope.personnelId,person.scope.personnelId);
+  }
+  return d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM personnel WHERE id=? AND full_name=? AND (is_active=1 OR id=?))
+    ${mapping} THEN 1 ELSE json('PERSONNEL_WORK_CONFLICT') END`).bind(...args);
 }
 export async function saveWorkRecord(d1,user,input) {
- const date=String(input.workDate||'').trim(),type=String(input.workType||''),start=String(input.startTime||''),end=String(input.endTime||''),notes=String(input.notes||'').trim();
- const invalid=actualDateError(date);if(invalid)throw Error(invalid);
- if(!['overtime','mission'].includes(type)||![start,end].every(t=>/^([01]\d|2[0-3]):[0-5]\d$/.test(t)))throw Error('نوع کارکرد و ساعت‌ها معتبر نیستند.');
- const toMinutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3));const minutes=toMinutes(end)-toMinutes(start);
- if(minutes<=0||notes.length<3||notes.length>1000)throw Error('پایان باید بعد از شروع باشد و شرح کار وارد شود.');
- const person=await d1.prepare('SELECT id,full_name AS name FROM personnel WHERE id=? AND is_active=1').bind(String(input.personnelId||'')).first();if(!person)throw Error('پرسنل فعال را انتخاب کنید.');
- const key=String(input.requestKey||'');if(!/^[a-zA-Z0-9-]{16,80}$/.test(key))throw Error('شناسه ثبت معتبر نیست.');
- const prior=await d1.prepare('SELECT * FROM personnel_work_records WHERE request_key=?').bind(key).first();
- if(prior){if(prior.created_by_user_id!==user.id||prior.personnel_id!==person.id||prior.work_type!==type||prior.work_date!==date||prior.start_time!==start||prior.end_time!==end||prior.notes!==notes)throw Error('شناسه ثبت با اطلاعات متفاوت تکرار شده است.');return;}
- const id='PWORK-'+crypto.randomUUID();
- await d1.batch([d1.prepare('INSERT INTO personnel_work_records(id,personnel_id,personnel_name,work_type,work_date,start_time,end_time,minutes,notes,request_key,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').bind(id,person.id,person.name,type,date,start,end,minutes,notes,key,user.id,user.displayName),d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name) VALUES(?,'personnel','record_work','personnel_work',?,'ثبت کارکرد؛ بدون محاسبه خودکار حقوق',?,?,?)`).bind(crypto.randomUUID(),id,JSON.stringify({personnelId:person.id,type,date,start,end,minutes,notes}),user.id,user.displayName)]);
+  const {date,type,start,end,minutes,notes}=workValues(input),person=await scopedPerson(d1,user,input);
+  const key=String(input.requestKey||'');if(!/^[a-zA-Z0-9-]{16,80}$/.test(key))fail('شناسه ثبت معتبر نیست.');
+  const prior=await d1.prepare('SELECT * FROM personnel_work_records WHERE request_key=?').bind(key).first();
+  if(prior){if(prior.created_by_user_id!==user.id||prior.personnel_id!==person.id||prior.work_type!==type||prior.work_date!==date||prior.start_time!==start||prior.end_time!==end||prior.notes!==notes)fail('شناسه ثبت با اطلاعات متفاوت تکرار شده است.',409);return;}
+  const id='PWORK-'+crypto.randomUUID();
+  try {
+    await d1.batch([
+      workScopeFence(d1,user,person),
+      d1.prepare('INSERT INTO personnel_work_records(id,personnel_id,personnel_name,work_type,work_date,start_time,end_time,minutes,notes,request_key,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').bind(id,person.id,person.name,type,date,start,end,minutes,notes,key,user.id,user.displayName),
+      d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name) VALUES(?,'personnel','record_work','personnel_work',?,'ثبت کارکرد؛ بدون محاسبه خودکار حقوق',?,?,?)`).bind(crypto.randomUUID(),id,JSON.stringify({personnelId:person.id,type,date,start,end,minutes,notes}),user.id,user.displayName),
+      ...(type==='overtime'?newHrRecordNotification(d1,user,'overtime',id):[]),
+    ]);
+  } catch(error) {
+    if(String(error).includes('malformed JSON'))fail('دسترسی یا سابقه کارکرد هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.',409);
+    // Concurrent retries can both pass preflight. The unique key rolls the losing
+    // batch back; only an identical actor and payload may reuse the result.
+    if(!String(error).includes('UNIQUE constraint failed: personnel_work_records.request_key'))throw error;
+    const current=await d1.prepare('SELECT * FROM personnel_work_records WHERE request_key=?').bind(key).first();
+    if(current&&current.created_by_user_id===user.id&&current.personnel_id===person.id&&current.work_type===type&&current.work_date===date&&current.start_time===start&&current.end_time===end&&current.notes===notes)return;
+    fail('شناسه ثبت با اطلاعات متفاوت تکرار شده است.',409);
+  }
+}
+
+export async function updateWorkRecord(d1,user,input) {
+  if(!canManageAllLeaves(user))fail('دسترسی ویرایش کارکرد فعال نیست.',403);
+  const id=String(input.id||''),reason=String(input.reason||'').trim();
+  if(reason.length<3||reason.length>1000)fail('دلیل ویرایش کارکرد را وارد کنید.');
+  const before=await d1.prepare(`SELECT *,${revisionCount} AS editCount FROM personnel_work_records WHERE id=?`).bind(id).first();
+  if(!before)fail('سابقه کارکرد پیدا نشد.',404);
+  if(String(input.expectedRevision||'')!==workRevision(before))fail('سابقه کارکرد تغییر کرده است؛ فهرست را تازه کنید.',409);
+  const {date,type,start,end,minutes,notes}=workValues(input),person=await scopedPerson(d1,user,input,before);
+  const after={...workResponse(before),personnelId:person.id,personnelName:person.name,workType:type,workDate:date,startTime:start,endTime:end,minutes,notes};
+  delete after.revision;
+  const statements=[
+    workScopeFence(d1,user,person,before),
+    d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM personnel_work_records WHERE ${revisionColumns.map(key=>key+'=?').join(' AND ')} AND ${revisionCount}=?) THEN 1 ELSE json('PERSONNEL_WORK_CONFLICT') END`).bind(...revisionColumns.map(key=>before[key]),Number(before.editCount||0)),
+    d1.prepare('UPDATE personnel_work_records SET personnel_id=?,personnel_name=?,work_type=?,work_date=?,start_time=?,end_time=?,minutes=?,notes=? WHERE id=?').bind(person.id,person.name,type,date,start,end,minutes,notes,id),
+    d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name) VALUES(?,'personnel','update_work','personnel_work',?,?,?,?,?,?)`).bind(crypto.randomUUID(),id,'ویرایش کارکرد: '+reason,JSON.stringify(workResponse(before)),JSON.stringify(after),user.id,user.displayName),
+  ];
+  try {await d1.batch(statements);}catch(error){if(String(error).includes('malformed JSON'))fail('سابقه کارکرد هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.',409);throw error;}
 }

@@ -27,6 +27,13 @@ async function fixture() {
 function saved(f,id,time,isRead=0){f.db.prepare("INSERT INTO user_notifications(id,dedupe_key,user_id,title,target_view,created_at,is_read) VALUES(?,?,'usr-milad-zamani',?,'purchase',?,?)").run(id,'purchase-approve-'+id+'-usr-milad-zamani',id,time,isRead);}
 function purchase(f,id,time){f.db.prepare("INSERT INTO purchase_requests VALUES(?,?,?,'همکار','pending',?)").run(id,id,id,time);}
 function cleanroom(f,id,time){f.db.prepare("INSERT INTO cleanroom_material_requests VALUES(?,?,'همکار','requested','w',?)").run(id,id,time);}
+test('purchase under review recovers the original manager approval notice without creating a second notice',async()=>{
+ const f=await fixture();try{purchase(f,'review','2026-10-20 10:00:00');f.db.exec("UPDATE purchase_requests SET status='under_review'");
+ let rows=await f.api.notificationList(f.adapter,f.user);assert.equal(rows.length,1);assert.equal(rows[0].targetRecordId,'review');
+ await f.api.POST(new Request('http://local/api/notifications',{method:'POST',body:JSON.stringify({action:'read',id:rows[0].id})}));
+ rows=await f.api.notificationList(f.adapter,f.user);assert.equal(rows.length,1);assert.equal(rows[0].isRead,1);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM user_notifications').get().n,1);
+ }finally{f.db.close();}
+});
 
 test('merged notices use actual newest instant, not pending priority, string order or read status',async()=>{
  const f=await fixture();try{

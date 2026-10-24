@@ -1,7 +1,7 @@
 import {latinDigits,productionMonthForDate,productionPeriod} from './production-period.mjs';
 
 export const OPEN_CLEANROOM_STATES=['requested','partially_delivered'];
-export const OPEN_PURCHASE_STATES=['pending','approved','purchasing','purchased'];
+export const OPEN_PURCHASE_STATES=['pending','under_review','approved','purchasing','purchased'];
 export function openStateSql(kind,column='status'){
  if(!/^[a-z_][a-z0-9_.]*$/i.test(column))throw Error('Invalid status column');
  const states=kind==='cleanroom'?OPEN_CLEANROOM_STATES:kind==='purchase'?OPEN_PURCHASE_STATES:null;

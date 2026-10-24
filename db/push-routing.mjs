@@ -41,7 +41,7 @@ export async function routePushNotice(db,user,n,can,{executorId='usr-arefnia',nc
  if(!id)return null;
  if(view==='purchase'){
   const row=await one('SELECT status FROM purchase_requests WHERE id=?',id);if(!row)return null;
-  if(key.startsWith('purchase-approve-')){current=user.id==='usr-milad-zamani'&&row.status==='pending'&&await can(view,'approve');category='approval';}
+  if(key.startsWith('purchase-approve-')){current=user.id==='usr-milad-zamani'&&['pending','under_review'].includes(row.status)&&await can(view,'approve');category='approval';}
   else if(key.startsWith('purchase-buy-'))current=user.id==='usr-saghian'&&row.status==='approved'&&await can(view,'record');
   else if(key.startsWith('purchase-receive-')){current=user.id==='usr-ghavamzadeh'&&row.status==='purchased'&&await can(view,'record');category='purchase';}
  }else if(view==='nonconformities'){

@@ -46,6 +46,12 @@ test('purchase responsibility follows the fixed accounts and action grants, not 
   await assert.rejects(()=>loadWorkbench(state.adapter,user('usr-abdoli'),permission,{now,group:'purchase-approve'}),/WORKBENCH_GROUP_DENIED/);
   state.db.close();
 });
+test('purchase under review remains manager actionable with its own status and never enters buyer or receiver queues',async()=>{
+ const state=setup();addPurchase(state.db,'REVIEW','under_review');const permission=can('purchase:view','purchase:record','purchase:approve');
+ try{const result=await loadWorkbench(state.adapter,user('usr-milad-zamani'),permission,{now});assert.equal(result.totalTasks,1);assert.equal(result.groups[0].tasks[0].status,'under_review');
+ for(const actor of ['usr-saghian','usr-ghavamzadeh','OTHER'])assert.equal((await loadWorkbench(state.adapter,user(actor),permission,{now})).totalTasks,0);
+ }finally{state.db.close();}
+});
 
 test('warehouse work is scoped to active warehouses with action and view grants',async()=>{
   const state=setup();state.db.exec("INSERT INTO warehouses(id,code,name,keeper_user_id) VALUES('W1','W1','انبار یک','SELF'),('W2','W2','انبار دو','OTHER'),('W3','W3','انبار سه','OTHER')");

@@ -151,7 +151,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.63"
+const APP_VERSION = "0.22.64"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -1238,7 +1238,7 @@ type FormCorrection = {
 type PurchaseRequest = {
   id: string;
   requestNo: string;
-  status: "pending" | "approved" | "purchasing" | "rejected" | "purchased" | "received";
+  status: "pending" | "under_review" | "approved" | "purchasing" | "rejected" | "purchased" | "received";
   subject: string;
   warehouseId: string;
   supplierName: string;
@@ -10821,7 +10821,7 @@ function SystemAlertsView({
           return !revisionLines.length || revisionLines.some((line) => !line.catalogItemId);
         })(),
     );
-    const pendingApproval = purchases.filter((request) => request.status === "pending");
+    const pendingApproval = purchases.filter((request) => request.status === "pending" || request.status === "under_review");
     const awaitingPurchase = purchases.filter((request) => request.status === "approved" || request.status === "purchasing");
     const awaitingReceipt = purchases.filter((request) => request.status === "purchased");
     const rejected = releases.filter((release) => release.status === "qc_rejected");
@@ -16368,20 +16368,20 @@ export function PurchaseView({
   const isWarehouseReceiver = currentUser.id === "usr-ghavamzadeh";
   const activeRequests = isAuditOwner
     ? allRequests.filter((request) =>
-        request.status === "pending" || request.status === "approved" || request.status === "purchasing" || request.status === "purchased",
+        request.status === "pending" || request.status === "under_review" || request.status === "approved" || request.status === "purchasing" || request.status === "purchased",
       )
     : isBuyer
-    ? allRequests.filter((request) => request.status === "approved" || request.status === "purchasing" || (request.requestedByUserId===currentUser.id && ["pending","purchased"].includes(request.status)))
+    ? allRequests.filter((request) => request.status === "approved" || request.status === "purchasing" || (request.requestedByUserId===currentUser.id && ["pending","under_review","purchased"].includes(request.status)))
     : isWarehouseReceiver
-      ? allRequests.filter((request) => request.status === "purchased" || (request.requestedByUserId===currentUser.id && ["pending","approved","purchasing"].includes(request.status)))
+      ? allRequests.filter((request) => request.status === "purchased" || (request.requestedByUserId===currentUser.id && ["pending","under_review","approved","purchasing"].includes(request.status)))
       : isManager
         ? allRequests.filter(
             (request) =>
-              request.status === "pending" || request.status === "approved" || request.status === "purchasing",
+              request.status === "pending" || request.status === "under_review" || request.status === "approved" || request.status === "purchasing",
           )
         : allRequests.filter(
             (request) =>
-              request.status === "pending" || request.status === "approved" || request.status === "purchasing",
+              request.status === "pending" || request.status === "under_review" || request.status === "approved" || request.status === "purchasing",
           );
   const archivedRequests = isAuditOwner
     ? allRequests.filter((request) =>
@@ -16403,6 +16403,7 @@ export function PurchaseView({
   const requests = activeRequests;
   const labels: Record<PurchaseRequest["status"], string> = {
     pending: "در انتظار تأیید",
+    under_review: "در حال بررسی",
     approved: "درخواست",
     purchasing: "در حال خرید",
     rejected: "ردشده",
@@ -16432,7 +16433,7 @@ export function PurchaseView({
     : isWarehouseReceiver
       ? "درخواست‌های خودتان و خریدهای منتظر تحویل را می‌بینید؛ برای درخواست جدید از دکمهٔ بالا استفاده کنید. هنگام تحویل، Lot هر قلم را ثبت کنید."
       : canApprovePurchase
-        ? "درخواست‌های در انتظار را تأیید یا رد کنید؛ پس از تأیید، مسئول خرید ادامه می‌دهد."
+        ? "درخواست‌های در انتظار را تأیید، رد یا در حال بررسی کنید؛ درخواست در حال بررسی برای ویرایش و تصمیم بعدی در کارپوشه می‌ماند."
         : isManager
           ? "درخواست‌های قابل مشاهده را بررسی کنید؛ تأیید یا رد فقط با مدیر است."
         : isRequester
@@ -16528,7 +16529,7 @@ export function PurchaseView({
   };
   const changeStatus = async (
     request: PurchaseRequest,
-    action: "approve" | "reject" | "start-purchase" | "mark-purchased" | "mark-received",
+    action: "under-review" | "approve" | "reject" | "start-purchase" | "mark-purchased" | "mark-received",
   ) => {
     if(saving||uploading||decisionLock.current)return;
     decisionLock.current=true;
@@ -16540,11 +16541,11 @@ export function PurchaseView({
       lots?: Record<string, string>;
       approvalComment?: string;
     } = { action, id: request.id };
-    if (action === "approve" || action === "reject") {
-      const decision = await openDialog({title: action === "reject" ? "رد درخواست خرید" : "تأیید درخواست خرید",
+    if (action === "approve" || action === "reject" || action === "under-review") {
+      const decision = await openDialog({title: action === "reject" ? "رد درخواست خرید" : action === "under-review" ? "بررسی درخواست خرید" : "تأیید درخواست خرید",
         description: `درخواست ${request.requestNo} · ${request.subject}`,tone: action === "reject" ? "danger" : "default",
-        confirmLabel: action === "reject" ? "ثبت رد درخواست" : "تأیید و ارسال به خرید",
-        fields: [{name:"reason",label:action === "reject" ? "علت رد درخواست" : "توضیح تأیید (اختیاری)",type:"textarea",required:action === "reject"}]
+        confirmLabel: action === "reject" ? "ثبت رد درخواست" : action === "under-review" ? "ثبت در حال بررسی" : "تأیید و ارسال به خرید",
+        fields: [{name:"reason",label:action === "reject" ? "علت رد درخواست" : action === "under-review" ? "توضیح بررسی (اختیاری)" : "توضیح تأیید (اختیاری)",type:"textarea",required:action === "reject"}]
       });
       if(!decision)return;
       payload.approvalComment=decision.reason?.trim() || reviewComments[request.id]?.trim() || "";
@@ -16711,6 +16712,7 @@ export function PurchaseView({
   const historyLabels: Record<string, string> = {
     create: "ثبت درخواست",
     edit: "ویرایش درخواست",
+    "under-review": "در حال بررسی",
     approve: "تأیید درخواست",
     reject: "رد درخواست",
     sms_manager: "اطلاع به مدیر",
@@ -16722,7 +16724,7 @@ export function PurchaseView({
   const readableHistory = (entry: PurchaseHistory) =>
     historyLabels[entry.action] || "ثبت گردش";
   const historyDetail = (entry: PurchaseHistory) =>
-    entry.action === "edit" && entry.comment ? entry.comment : "—";
+    ["edit","under-review"].includes(entry.action) && entry.comment ? entry.comment : "—";
   // Older requests can predate purchase_request_history. Preserve their
   // already-recorded lifecycle fields in the visible timeline so the archive
   // remains useful after an upgrade.
@@ -17149,9 +17151,9 @@ export function PurchaseView({
             </div>
           </div>
           <div className="purchase-decision-actions no-print" aria-label="تصمیم دربارهٔ این درخواست">
-                      {(canApprovePurchase || canEditPurchase) && detailRequest.status === "pending" && (
+                      {(canApprovePurchase || canEditPurchase) && ["pending","under_review"].includes(detailRequest.status) && (
                         <>
-                          {canEditPurchase && <button
+                          {canEditPurchase && (detailRequest.status === "pending" || currentUser.id === "usr-milad-zamani") && <button
                             type="button"
                             className="secondary small-action" disabled={saving||uploading>0}
                             onClick={() => {setDetailRequest(null);startEdit(detailRequest);}}
@@ -17170,6 +17172,14 @@ export function PurchaseView({
                           </button>}
                           {canApprovePurchase && <button
                             type="button"
+                            className="secondary"
+                            disabled={saving || uploading > 0 || detailRequest.status === "under_review"}
+                            onClick={() => void changeStatus(detailRequest, "under-review")}
+                          >
+                            در حال بررسی
+                          </button>}
+                          {canApprovePurchase && <button
+                            type="button"
                             className="row-delete" disabled={saving || uploading > 0}
                             onClick={() => void changeStatus(detailRequest, "reject")}
                           >
@@ -17177,7 +17187,7 @@ export function PurchaseView({
                           </button>}
                         </>
                       )}
-            {canApprovePurchase && detailRequest.status!=="pending" && <button type="button" className="secondary" disabled>{detailRequest.status==="rejected"?"درخواست رد شده":"درخواست تأیید شده"}</button>}
+            {canApprovePurchase && !["pending","under_review"].includes(detailRequest.status) && <button type="button" className="secondary" disabled>{detailRequest.status==="rejected"?"درخواست رد شده":"درخواست تأیید شده"}</button>}
           </div>
           <OperationFeedback error={error} message={message}/>
           <PurchaseProgress status={detailRequest.status}/>
@@ -17400,9 +17410,9 @@ export function PurchaseView({
       </article>
       }
       {(!loading || allRequests.length>0) && (!loadError || allRequests.length>0) && section === "history" && historyPanel}
-      {['create','edit-request','approve','reject','start-purchase','mark-purchased','mark-received'].map(action=><OperationRecovery key={action} endpoint="/api/purchase-requests" userId={currentUser.id} action={action}
-        title={{create:'نتیجه ثبت قبلی خرید','edit-request':'نتیجه ویرایش قبلی خرید',approve:'نتیجه تأیید قبلی خرید',reject:'نتیجه رد قبلی خرید','start-purchase':'نتیجه شروع خرید','mark-purchased':'نتیجه ثبت انجام خرید','mark-received':'نتیجه تحویل قبلی خرید'}[action]}
-        canCancel={userCan(currentUser,'purchase',['approve','reject'].includes(action)?'approve':action==='edit-request'?'edit':'record')}
+      {['create','edit-request','under-review','approve','reject','start-purchase','mark-purchased','mark-received'].map(action=><OperationRecovery key={action} endpoint="/api/purchase-requests" userId={currentUser.id} action={action}
+        title={{create:'نتیجه ثبت قبلی خرید','edit-request':'نتیجه ویرایش قبلی خرید','under-review':'نتیجه بررسی قبلی خرید',approve:'نتیجه تأیید قبلی خرید',reject:'نتیجه رد قبلی خرید','start-purchase':'نتیجه شروع خرید','mark-purchased':'نتیجه ثبت انجام خرید','mark-received':'نتیجه تحویل قبلی خرید'}[action]}
+        canCancel={action==='under-review'?canApprovePurchase:userCan(currentUser,'purchase',['approve','reject'].includes(action)?'approve':action==='edit-request'?'edit':'record')}
         onResolved={async(result)=>{setError('');if(result.status==='committed'){if(action==='create'){markFormSaved(createFormRef.current);setShowForm(false);setRows([{...emptyItem}]);}if(action==='edit-request'){markFormSaved(editFormRef.current);setEditingRequest(null);}setMessage('رسید عملیات خرید تأیید شد؛ دوباره ثبت نکنید.');const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>previous+' '+warning);}}}/>)}
       {!detailRequest && dialogNode}
     </section>
@@ -24818,7 +24828,7 @@ export function PayrollView({
     );
   };
   const tabs =
-    leaveOnly ? [{id:"leaves",label:"ثبت مرخصی"},{id:"absences",label:"ثبت غیبت"},...(canRecordWork?[{id:"work",label:"اضافه‌کاری و مأموریت"}]:[])] : initialTab === "shifts"
+    leaveOnly ? [{id:"leaves",label:"ثبت مرخصی"},{id:"absences",label:"ثبت غیبت"},...(canRecordWork?[{id:"work",label:"اضافه‌کاری"}]:[])] : initialTab === "shifts"
       ? [{ id: "shifts", label: "تعریف شیفت" }]
       : auditPayrollTabs.map(([id, label]) => ({ id, label }));
   const normalizeWorkbookText = (value: unknown) =>

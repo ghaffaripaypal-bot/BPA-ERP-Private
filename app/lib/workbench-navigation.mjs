@@ -1,5 +1,5 @@
 import {reportDate} from './management-report-filters.mjs';
-export const workbenchStatusLabels={pending:'منتظر تأیید',approved:'آماده اقدام',purchasing:'در حال خرید',purchased:'منتظر ورود انبار',requested:'منتظر اقدام',partially_delivered:'تحویل جزئی',released:'ابلاغ‌شده',pending_approval:'منتظر تأیید',announced:'نیازمند تأیید اجرا',in_progress:'در حال اجرا',pending_supervisor:'منتظر بررسی',rework_assigned:'منتظر اصلاح',dispatched:'ارسال‌شده',qc_approved:'QC تأییدشده',pending_qc:'منتظر QC'};
+export const workbenchStatusLabels={pending:'منتظر تأیید',under_review:'در حال بررسی',approved:'آماده اقدام',purchasing:'در حال خرید',purchased:'منتظر ورود انبار',requested:'منتظر اقدام',partially_delivered:'تحویل جزئی',released:'ابلاغ‌شده',pending_approval:'منتظر تأیید',announced:'نیازمند تأیید اجرا',in_progress:'در حال اجرا',pending_supervisor:'منتظر بررسی',rework_assigned:'منتظر اصلاح',dispatched:'ارسال‌شده',qc_approved:'QC تأییدشده',pending_qc:'منتظر QC'};
 export function workbenchDisplayDate(value) {
   const raw=String(value||'').trim().replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
   if(!raw)return '—';

@@ -1,0 +1,123 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync,readdirSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import ts from 'typescript';
+import {resolveLeaveAccess,canAccessLeavePerson} from '../app/lib/leave-access.mjs';
+import {saveWorkRecord} from '../app/lib/personnel-work.mjs';
+
+const root=new URL('../',import.meta.url),data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
+const manager='usr-milad-zamani',rostami='usr-0a582200-0';
+const people=['PER-HR-001','PER-HR-002','PER-HR-007','PER-HR-008','PER-HR-011','PER-HR-015','PER-SRC-045','FOREIGN'];
+let db,actor,beforeBatch,financialGrant,leaveGrant;
+const adapter={prepare(sql){let args=[];return {sql,bind(...values){args=values;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){return {meta:{changes:db.prepare(sql).run(...args).changes}};}};},async batch(statements){if(beforeBatch&&statements.some(s=>/UPDATE personnel_work_records|INSERT INTO personnel_work_records/.test(s.sql))){const hook=beforeBatch;beforeBatch=null;hook();}db.exec('BEGIN');try{const results=[];for(const s of statements)results.push(/^\s*(SELECT|PRAGMA)/i.test(s.sql)?await s.all():await s.run());db.exec('COMMIT');return results;}catch(e){db.exec('ROLLBACK');throw e;}}};
+globalThis.__hrHierarchy={adapter,get user(){return actor;},can:(v,a)=>v==='leave'?leaveGrant:financialGrant};
+let source=readFileSync(new URL('app/api/payroll/route.ts',root),'utf8')
+ .replace('"../../../db"',JSON.stringify(data('export const getD1=()=>globalThis.__hrHierarchy.adapter;')))
+ .replace('"../../../db/auth"',JSON.stringify(data(`export const requireSessionUser=async()=>globalThis.__hrHierarchy.user;export const hasRolePermission=async(u,v,a='view')=>globalThis.__hrHierarchy.can(v,a);export const requireRolePermission=async(u,v,a)=>{if(!await hasRolePermission(u,v,a))throw Error('ROLE_PERMISSION_DENIED');};`)))
+ .replace('"../../../db/audit"',JSON.stringify(data('export const writeAudit=async()=>{};')))
+ .replace('"../../data/factory-source-data"',JSON.stringify(data('export const authoritativePersonnel=[];')))
+ .replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,p)=>JSON.stringify(new URL(p,new URL('app/api/payroll/route.ts',root)).href));
+const api=await import(data(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));
+const get=async(scope='work')=>api.GET(new Request('http://localhost/api/payroll?scope='+scope));
+const post=payload=>api.POST(new Request('http://localhost/api/payroll?scope=leaves',{method:'POST',body:JSON.stringify(payload)}));
+const work=(personnelId,extra={})=>({action:'save-work',personnelId,workType:'overtime',workDate:'1405/07/20',startTime:'16:00',endTime:'18:30',notes:'شرح واقعی کارکرد',requestKey:crypto.randomUUID(),...extra});
+const leave=personnelId=>({action:'save-leave',personnelId,leaveType:'daily',leaveCategory:'annual',leaveDate:'1405/07/20'});
+const setActor=id=>{actor={id,displayName:'نام جعلی رستمی',roleTitle:'مدیر'};};
+const snapshot=()=>JSON.stringify([db.prepare('SELECT * FROM personnel_work_records ORDER BY id').all(),db.prepare('SELECT * FROM audit_events ORDER BY id').all(),db.prepare('SELECT * FROM user_notifications ORDER BY id').all()]);
+async function fixture(){
+ db?.close();db=new DatabaseSync(':memory:');beforeBatch=null;financialGrant=false;leaveGrant=true;setActor(manager);
+ for(const file of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)).sort())db.exec(readFileSync(new URL('drizzle/'+file,root),'utf8'));
+ assert.equal((await get('leaves')).status,200);
+ const insert=db.prepare('INSERT INTO personnel(id,personnel_no,full_name,agreed_salary,card_no,mobile) VALUES(?,?,?,999999,?,?)');
+ for(let i=0;i<people.length;i++)insert.run(people[i],String(i+1),'فرد '+people[i],'PRIVATE-CARD','PRIVATE-PHONE');
+ for(const [userId,personnelId] of [[rostami,'PER-HR-001'],['usr-abdoli','PER-HR-002'],['usr-karimi','PER-HR-007'],['employee','PER-HR-008'],['usr-efa5be24-6','PER-HR-011'],['usr-d78c72f4-1','PER-HR-015']])db.prepare('INSERT INTO daily_report_penalty_links(user_id,personnel_id,source) VALUES(?,?,?)').run(userId,personnelId,'approved-test');
+}
+
+test('non-string work types cannot bypass the mission permission or create audit and notification rows',async()=>{
+ await fixture();setActor('employee');const before=snapshot();
+ for(const workType of [['mission'],['overtime'],{value:'mission'}]){const response=await post(work('PER-HR-008',{workType}));assert.equal(response.status,400,await response.clone().text());assert.equal(snapshot(),before);}
+});
+
+test('canonical Abdoli and Karimi rosters include only own and approved direct team, with no payroll fields',async()=>{
+ await fixture();for(const [id,expected] of [['usr-abdoli',['PER-HR-002','PER-HR-007','PER-HR-011','PER-HR-015']],['usr-karimi',['PER-HR-007','PER-HR-008','PER-HR-011','PER-HR-015','PER-SRC-045']],['employee',['PER-HR-008']]]){
+  setActor(id);for(const scope of ['leaves','work']){const response=await get(scope);assert.equal(response.status,200);const body=await response.json();assert.deepEqual(body.personnel.map(p=>p.id).sort(),expected);assert.equal(body.permissions.canRecord,true);assert.doesNotMatch(JSON.stringify(body),/agreedSalary|PRIVATE-|netPay|baseSalary|cardNo/);}
+ }
+ assert.equal(canAccessLeavePerson({all:false,personnelId:'OLD'},'OLD'),true);
+});
+test('approved team leave registrations are direct, audited and foreign leave remains denied',async()=>{
+ await fixture();setActor('usr-abdoli');for(const id of ['PER-HR-007','PER-HR-011','PER-HR-015'])assert.equal((await post(leave(id))).status,200);
+ assert.equal((await post(leave('PER-HR-008'))).status,403);assert.equal((await post(leave('FOREIGN'))).status,403);
+ assert.deepEqual(db.prepare('SELECT DISTINCT status FROM personnel_leaves').all().map(r=>r.status),['registered']);
+ setActor('usr-karimi');assert.equal((await post(leave('PER-SRC-045'))).status,200);assert.equal((await post(leave('PER-HR-008'))).status,200);assert.equal((await post(leave('PER-HR-002'))).status,403);
+ assert.equal(db.prepare('SELECT count(*) n FROM audit_events').get().n,5);
+});
+test('team work registration remains private in GET and save responses and never changes financial records',async()=>{
+ await fixture();for(const id of people)assert.equal((await post(work(id))).status,200);
+ setActor('usr-abdoli');const response=await post(work('PER-HR-007'));assert.equal(response.status,200);const body=await response.json();assert.deepEqual(new Set(body.rows.map(r=>r.personnelId)),new Set(['PER-HR-002','PER-HR-007','PER-HR-011','PER-HR-015']));assert.ok(body.rows.every(r=>typeof r.revision==='string'&&r.revision));assert.equal(body.permissions.canEdit,false);assert.equal(body.permissions.canRecordMission,false);assert.doesNotMatch(JSON.stringify(body),/PRIVATE-|Salary|netPay/);
+ assert.equal(db.prepare('SELECT count(*) n FROM payroll_entries').get().n,0);assert.equal(db.prepare('SELECT agreed_salary FROM personnel LIMIT 1').get().agreed_salary,999999);
+});
+test('unlinked, ambiguous and shared own links fail closed for overtime and cannot use forged names or legacy Rostami alias',async()=>{
+ await fixture();for(const id of ['unlinked','usr-rostami']){setActor(id);const body=await (await get()).json();assert.deepEqual(body.personnel,[]);assert.deepEqual(body.rows,[]);assert.equal(body.permissions.canRecord,false);assert.equal((await post(work('FOREIGN'))).status,403);}
+ db.exec(`DROP TABLE daily_report_penalty_links;CREATE TABLE daily_report_penalty_links(user_id TEXT,personnel_id TEXT,source TEXT);INSERT INTO daily_report_penalty_links VALUES('usr-abdoli','PER-HR-002','approved'),('usr-abdoli','PER-HR-007','approved'),('employee','PER-HR-008','approved'),('duplicate','PER-HR-008','approved');`);
+ for(const id of ['usr-abdoli','employee']){setActor(id);const body=await (await get()).json();assert.deepEqual(body.personnel,[]);assert.equal(body.permissions.canRecord,false);assert.equal((await post(work('PER-HR-011'))).status,403);}
+});
+test('scope helper includes only existing team IDs and denies unlinked supervisors',async()=>{
+ await fixture();db.exec("DELETE FROM personnel WHERE id='PER-SRC-045'");setActor('usr-karimi');const access=await resolveLeaveAccess(adapter,actor,true);assert.deepEqual(access.personnelIds.sort(),['PER-HR-007','PER-HR-008','PER-HR-011','PER-HR-015']);db.exec("DELETE FROM daily_report_penalty_links WHERE user_id='usr-karimi'");const unlinked=await resolveLeaveAccess(adapter,actor,true);assert.equal(unlinked.canEdit,false);assert.deepEqual(unlinked.personnelIds,[]);
+});
+test('a second dangling personnel mapping is ambiguous and cannot grant own or team access',async()=>{
+ await fixture();db.exec(`DROP TABLE daily_report_penalty_links;CREATE TABLE daily_report_penalty_links(user_id TEXT,personnel_id TEXT,source TEXT);INSERT INTO daily_report_penalty_links VALUES('usr-abdoli','PER-HR-002','approved'),('usr-abdoli','MISSING-MASTER','legacy');`);setActor('usr-abdoli');for(const scope of ['leaves','work']){const body=await (await get(scope)).json();assert.deepEqual(body.personnel,[]);assert.equal(body.permissions.canRecord,false);}assert.equal((await post(work('PER-HR-007'))).status,403);
+});
+test('leave and overtime grants cannot grant salary writes or personnel editing',async()=>{
+ await fixture();setActor('usr-karimi');const before=JSON.stringify(db.prepare('SELECT * FROM personnel ORDER BY id').all());assert.equal((await post({action:'save-payroll',personnelId:'PER-HR-008',periodLabel:'1405/07',baseSalary:999999})).status,403);assert.equal((await post({action:'save-personnel',id:'PER-HR-008',personnelNo:'NEW',fullName:'نام جعل شده'})).status,403);assert.equal(JSON.stringify(db.prepare('SELECT * FROM personnel ORDER BY id').all()),before);assert.equal(db.prepare('SELECT count(*) n FROM payroll_entries').get().n,0);
+});
+test('denied leave permission remains denied on direct work GET/create/update despite a valid account mapping',async()=>{
+ await fixture();const payload=work('PER-HR-008');assert.equal((await post(payload)).status,200);const row=(await (await get()).json()).rows[0],before=snapshot();leaveGrant=false;for(const id of ['employee',rostami]){setActor(id);assert.equal((await get()).status,403);assert.equal((await post(work('PER-HR-008'))).status,403);assert.equal((await post({...payload,action:'update-work',id:row.id,expectedRevision:row.revision,reason:'دلیل معتبر'})).status,403);}assert.equal(snapshot(),before);
+});
+test('work helper itself rejects foreign and unlinked create and replay after the own mapping changes',async()=>{
+ await fixture();setActor('employee');const body=work('PER-HR-008');await saveWorkRecord(adapter,actor,body);await saveWorkRecord(adapter,actor,body);assert.equal(db.prepare('SELECT count(*) n FROM personnel_work_records').get().n,1);
+ const before=snapshot();for(const id of ['FOREIGN','PER-HR-007'])await assert.rejects(saveWorkRecord(adapter,actor,work(id)),e=>e.status===403);assert.equal(snapshot(),before);
+ db.exec("DELETE FROM daily_report_penalty_links WHERE user_id='employee'");await assert.rejects(saveWorkRecord(adapter,actor,body),e=>e.status===403);
+});
+test('work request replay is idempotent and rejects payload or actor reuse without extra audit',async()=>{
+ await fixture();setActor('usr-karimi');const payload=work('PER-HR-008');assert.equal((await post(payload)).status,200);const before=snapshot();assert.equal((await post(payload)).status,200);assert.equal(snapshot(),before);
+ assert.equal((await post({...payload,notes:'شرح متفاوت'})).status,409);setActor('employee');assert.equal((await post(payload)).status,409);assert.equal(snapshot(),before);
+});
+test('only legacy mission grantees retain mission capability; overtime grant never authorizes missions',async()=>{
+ await fixture();setActor('usr-karimi');assert.equal((await post(work('PER-HR-008',{workType:'mission'}))).status,403);
+ db.prepare('INSERT INTO daily_report_penalty_links(user_id,personnel_id,source) VALUES(?,?,?)').run('usr-azizi','FOREIGN','approved-test');
+ setActor('usr-azizi');let body=await (await get()).json();assert.equal(body.permissions.canRecordMission,true);assert.equal((await post(work('FOREIGN',{workType:'mission'}))).status,200);assert.equal((await post(work('PER-HR-007'))).status,403);
+ for(const id of [manager,rostami]){setActor(id);body=await (await get()).json();assert.equal(body.permissions.canEdit,true);assert.equal(body.permissions.canRecordMission,true);assert.equal(body.personnel.length,people.length);assert.equal((await post(work('PER-HR-007',{workType:'mission'}))).status,200);}
+});
+test('Rostami and manager can edit work with revision and reason while creator and prior audit remain immutable',async()=>{
+ await fixture();setActor('usr-abdoli');assert.equal((await post(work('PER-HR-007'))).status,200);let row=(await (await get()).json()).rows[0];const original=db.prepare('SELECT * FROM personnel_work_records WHERE id=?').get(row.id);
+ for(const id of [rostami,manager]){setActor(id);const response=await post({...work('PER-HR-015'),action:'update-work',id:row.id,expectedRevision:row.revision,reason:'اصلاح ساعت با بررسی سابقه',endTime:id===rostami?'19:00':'19:30'});assert.equal(response.status,200,JSON.stringify(await response.clone().json()));row=(await response.json()).rows.find(r=>r.id===row.id);}
+ const saved=db.prepare('SELECT * FROM personnel_work_records WHERE id=?').get(row.id);assert.equal(saved.created_by_user_id,original.created_by_user_id);assert.equal(saved.created_by_name,original.created_by_name);assert.equal(saved.created_at,original.created_at);assert.equal(saved.request_key,original.request_key);assert.equal(saved.minutes,210);
+ const history=db.prepare("SELECT * FROM audit_events WHERE action='update_work' ORDER BY rowid").all();assert.equal(history.length,2);assert.match(history[0].summary,/اصلاح ساعت/);assert.equal(JSON.parse(history[0].before_data).personnelId,'PER-HR-007');assert.equal(JSON.parse(history[0].after_data).personnelId,'PER-HR-015');assert.equal(db.prepare('SELECT count(*) n FROM payroll_entries').get().n,0);
+});
+test('work edits require global actor, explicit reason and current revision',async()=>{
+ await fixture();setActor('employee');assert.equal((await post(work('PER-HR-008'))).status,200);const row=(await (await get()).json()).rows[0],payload={...work('PER-HR-008'),action:'update-work',id:row.id,expectedRevision:row.revision,reason:'اصلاح شرح'};const before=snapshot();assert.equal((await post(payload)).status,403);setActor('usr-abdoli');assert.equal((await post(payload)).status,403);setActor(rostami);assert.equal((await post({...payload,reason:''})).status,400);assert.equal((await post({...payload,expectedRevision:''})).status,409);assert.equal((await post({...payload,expectedRevision:'stale'})).status,409);assert.equal(snapshot(),before);
+});
+test('atomic work edit rejects a racing change and rolls back audit failure without losing original history',async()=>{
+ for(const mode of ['race','audit']){await fixture();assert.equal((await post(work('FOREIGN'))).status,200);const row=(await (await get()).json()).rows[0];setActor(rostami);if(mode==='race')beforeBatch=()=>db.exec("UPDATE personnel_work_records SET notes='تغییر همزمان'");else db.exec("CREATE TRIGGER fail_work_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'LOCAL_AUDIT_FAILURE');END");
+  const response=await post({...work('PER-HR-007'),action:'update-work',id:row.id,expectedRevision:row.revision,reason:'اصلاح آزمون',endTime:'19:00'});assert.equal(response.status,mode==='race'?409:500);const saved=db.prepare('SELECT * FROM personnel_work_records').get();assert.equal(saved.personnel_id,'FOREIGN');assert.equal(saved.end_time,'18:30');assert.equal(saved.notes,mode==='race'?'تغییر همزمان':'شرح واقعی کارکرد');assert.equal(db.prepare('SELECT count(*) n FROM audit_events').get().n,1);
+ }
+});
+test('work date, elapsed duration and notes validations reject invalid records with no side effects',async()=>{
+ await fixture();setActor('employee');const before=snapshot();for(const extra of [{workDate:'1405/13/01'},{endTime:'15:00'},{startTime:'25:00'},{notes:''},{workType:'salary'}])assert.equal((await post(work('PER-HR-008',extra))).status,400);assert.equal(snapshot(),before);
+});
+test('scope changed during work preflight cannot authorize a stale create or replay',async()=>{
+ await fixture();setActor('employee');beforeBatch=()=>db.exec("DELETE FROM daily_report_penalty_links WHERE user_id='employee'");const response=await post(work('PER-HR-008'));assert.equal(response.status,409);assert.equal(db.prepare('SELECT count(*) n FROM personnel_work_records').get().n,0);assert.equal(db.prepare('SELECT count(*) n FROM audit_events').get().n,0);
+});
+test('concurrent identical work retries produce exactly one record and mismatched retry conflicts',async()=>{
+ for(const changed of [false,true]){await fixture();setActor('employee');const payload=work('PER-HR-008');beforeBatch=()=>{db.prepare(`INSERT INTO personnel_work_records(id,personnel_id,personnel_name,work_type,work_date,start_time,end_time,minutes,notes,request_key,created_by_user_id,created_by_name) VALUES('RACE',?,'فرد PER-HR-008','overtime',?,?,?,150,?,?,?,?)`).run(payload.personnelId,payload.workDate,payload.startTime,payload.endTime,changed?'محتوای رقیب':payload.notes,payload.requestKey,actor.id,actor.displayName);db.exec("INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,created_by_user_id,created_by_name) VALUES('RACEAUD','personnel','record_work','personnel_work','RACE','ثبت قبلی','employee','نام')");};assert.equal((await post(payload)).status,changed?409:200);assert.equal(db.prepare('SELECT count(*) n FROM personnel_work_records').get().n,1);assert.equal(db.prepare('SELECT count(*) n FROM audit_events').get().n,1);assert.equal(db.prepare('SELECT count(*) n FROM user_notifications').get().n,0);}
+});
+test('work audit or notification failure rolls back create and does not touch any financial values',async()=>{
+ for(const table of ['audit_events','user_notifications']){await fixture();setActor('employee');db.exec(`CREATE TRIGGER fail_create BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ABORT,'LOCAL_CREATE_FAILURE');END`);const before=snapshot();assert.equal((await post(work('PER-HR-008'))).status,500);assert.equal(snapshot(),before);assert.equal(db.prepare('SELECT agreed_salary FROM personnel LIMIT 1').get().agreed_salary,999999);}
+});
+test('even an identical work edit advances revision and an old revision cannot repeat its audit',async()=>{
+ await fixture();const payload=work('FOREIGN');assert.equal((await post(payload)).status,200);let row=(await (await get()).json()).rows[0];const edit={...payload,action:'update-work',id:row.id,expectedRevision:row.revision,reason:'بررسی و ثبت اصلاح'};assert.equal((await post(edit)).status,200);const after=(await (await get()).json()).rows[0];assert.notEqual(after.revision,row.revision);assert.equal((await post(edit)).status,409);assert.equal(db.prepare('SELECT count(*) n FROM audit_events').get().n,2);
+});
+test('new leave and overtime notify only actual Rostami once with no salary fields and no self notification',async()=>{
+ await fixture();setActor('usr-abdoli');const payload=work('PER-HR-007');assert.equal((await post(payload)).status,200);assert.equal((await post(payload)).status,200);assert.equal((await post(leave('PER-HR-007'))).status,200);let notices=db.prepare('SELECT * FROM user_notifications').all();assert.equal(notices.length,2);assert.ok(notices.every(n=>n.user_id===rostami&&n.target_view==='leave'));assert.doesNotMatch(JSON.stringify(notices),/999999|PRIVATE-|حقوق/);setActor(rostami);assert.equal((await post(work('FOREIGN'))).status,200);assert.equal(db.prepare('SELECT count(*) n FROM user_notifications').get().n,2);
+});

@@ -26,3 +26,7 @@ test('purchase lifecycle reports the responsible next actor and distinguishes pu
  assert.match(purchaseProgress('received').next,/تکمیل/);assert.equal(purchaseProgress('unknown').index,-1);assert.match(purchaseProgress('rejected').next,/رد/);
  const html=renderToStaticMarkup(React.createElement(exports.PurchaseProgress,{status:'purchased'}));assert.equal((html.match(/aria-current="step"/g)||[]).length,1);assert.match(html,/ورود کالا پس از ثبت تحویل انبار/);assert.doesNotMatch(html,/<button|<form/);
 });
+test('purchase under review still asks the manager to decide and never displays approval as completed',()=>{
+ const progress=purchaseProgress('under_review');assert.equal(progress.index,0);assert.match(progress.next,/مدیر/);assert.match(progress.next,/بررسی/);
+ const html=renderToStaticMarkup(React.createElement(exports.PurchaseProgress,{status:'under_review'}));assert.equal((html.match(/aria-current="step"/g)||[]).length,1);assert.doesNotMatch(html,/class="complete"/);
+});
