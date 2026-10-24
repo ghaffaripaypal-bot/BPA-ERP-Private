@@ -8,6 +8,7 @@ import {ComponentProcessing} from "./components/ComponentProcessing";
 import {productionEntryAvailability} from "./lib/production-entry-availability.mjs";
 import {canReadMonthlyPlan} from './lib/monthly-plan-policy.mjs';
 import {PackagingReceiptPanel, type PackagingPendingReceipt} from './components/PackagingReceiptPanel';
+import {ReadyProductPackaging} from './components/ReadyProductPackaging';
 import {InjectionMaterialDeliveryDialog} from "./components/InjectionMaterialDeliveryDialog";
 import {resolveOutboundLot} from "./lib/outbound-lot-selection.mjs";
 import {withStaplerPackagingRequirements} from "./lib/stapler-packaging-rules.mjs";
@@ -151,7 +152,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.65"
+const APP_VERSION = "0.22.66"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -6922,6 +6923,7 @@ export function PackagingView({
         </span>
       </div>
       <PackagingReceiptPanel currentUser={currentUser} receipts={pendingReceipts} history={sources} onChanged={onChanged}/>
+      <ReadyProductPackaging currentUser={currentUser} DatePicker={JalaliDatePicker} onChanged={onChanged}/>
       <OperationRecovery endpoint="/api/packaging-batches" userId={currentUser.id} canCancel={canCreate} onResolved={async(result)=>{
         setError("");
         if(result.status==="committed"){setSourceId("");setPackedQty(0);setReturnedToAssemblyQty(0);setDraft({});}

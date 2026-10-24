@@ -95,7 +95,7 @@ async function loadData(d1: D1Database, canReceive=false) {
     b.packaging_date as packagingDate, COALESCE((SELECT q.status FROM quality_releases q
       WHERE q.source_type = 'packaging' AND q.source_record_id = b.id LIMIT 1), b.status) as status,
     b.notes, b.created_by_name as createdByName, b.created_at as createdAt
-    FROM packaging_batches b ORDER BY b.created_at DESC LIMIT 200`).all<Record<string, unknown>>();
+    FROM packaging_batches b WHERE b.source_release_id NOT LIKE 'ready-stock:%' ORDER BY b.created_at DESC LIMIT 200`).all<Record<string, unknown>>();
   const consumptions = await d1.prepare(`SELECT id, packaging_batch_id as packagingBatchId, bom_line_id as bomLineId,
     inventory_item_id as inventoryItemId, item_name as itemName, lot_number as lotNumber, unit, quantity
     FROM packaging_consumptions ORDER BY created_at`).all<Record<string, unknown>>();

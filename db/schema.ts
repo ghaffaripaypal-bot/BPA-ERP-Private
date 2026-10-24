@@ -485,6 +485,17 @@ export const packagingConsumptions = sqliteTable("packaging_consumptions", {
   index("idx_packaging_consumptions_batch").on(table.packagingBatchId),
 ]);
 
+export const readyPackagingEvidence = sqliteTable("ready_packaging_evidence", {
+  packagingBatchId: text("packaging_batch_id").primaryKey().notNull(),
+  productCode: text("product_code").notNull(),
+  ruleVersion: text("rule_version").notNull(),
+  width15Count: integer("width15_count").notNull().default(0),
+  width20Count: integer("width20_count").notNull().default(0),
+  authenticityLabelCount: integer("authenticity_label_count").notNull(),
+  snapshotJson: text("snapshot_json").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
 export const sterileDispatches = sqliteTable("sterile_dispatches", {
   id: text("id").primaryKey(),
   dispatchNo: text("dispatch_no").notNull().unique(),

@@ -2,6 +2,7 @@ import {productionDateKey,actualDateError} from '../../lib/factory-integrity.mjs
 import {ensureQcReceiptSchema,readQcGracePolicy,effectiveQcStatusSql,pendingQcSql,qcReceiptAllowedSql,hasQcStatusColumn} from '../../lib/qc-receipt-policy.mjs';
 import { warehouseActionScope } from "../../../db/warehouse-access";
 import {processingReceipt} from '../../lib/component-processing-ledger.mjs';
+import {readyPackingOutputPin,ReadyPackingError} from '../../lib/ready-product-packaging.mjs';
 import { getD1 } from "../../../db";
 import { hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 
@@ -155,16 +156,20 @@ export async function POST(request: Request) {
       let processing;
       try{processing=await processingReceipt(d1,id);}catch(e){return Response.json({error:e instanceof Error?e.message:'عملیات پیش از ورود کامل نیست.'},{status:409});}
       const receiptQuantity=processing.quantity??current.quantity;
-      const catalogs = await d1.prepare("SELECT id FROM inventory_catalog WHERE name = ? AND base_unit = ? AND is_active = 1 LIMIT 2").bind(current.itemName, current.unit).all<{ id: string }>();
+      const readyPin=await readyPackingOutputPin(d1,current);
+      const catalogs = readyPin ? {results:[{id:readyPin.catalog.id}]} : await d1.prepare("SELECT id FROM inventory_catalog WHERE name = ? AND base_unit = ? AND is_active = 1 LIMIT 2").bind(current.itemName, current.unit).all<{ id: string }>();
       if (catalogs.results.length > 1) return Response.json({ error: "نگاشت کالای این بچ چندمعناست؛ ابتدا شناسنامه کالای مرجع را مشخص کنید." }, { status: 409 });
       const catalogId = catalogs.results[0]?.id || "";
       const existing = await d1.prepare("SELECT id FROM inventory_items WHERE warehouse_id = ? AND item_name = ? AND lot_number = ? AND unit = ? AND COALESCE(catalog_item_id, '') = ? LIMIT 1").bind(current.targetWarehouseId, current.itemName, current.lotNumber, current.unit, catalogId || "").first<{ id: string }>();
       const itemId = existing?.id || `ITEM-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
       const date = String(payload.receiptDate||jalaliToday()).trim();
       const dateError=actualDateError(date);if(dateError)return Response.json({error:dateError},{status:400});
-      const sourceDate=await d1.prepare('SELECT work_date AS workDate FROM workflow_records WHERE id=?').bind(current.sourceRecordId).first<{workDate:string}>();
+      let sourceDate=current.rawSourceType==='packaging'
+        ? await d1.prepare('SELECT packaging_date AS workDate FROM packaging_batches WHERE id=?').bind(current.sourceRecordId).first<{workDate:string}>()
+        : null;
+      if(!sourceDate)sourceDate=await d1.prepare('SELECT work_date AS workDate FROM workflow_records WHERE id=?').bind(current.sourceRecordId).first<{workDate:string}>();
       if(sourceDate&&productionDateKey(date)<productionDateKey(sourceDate.workDate))return Response.json({error:'تاریخ دریافت انبار نمی‌تواند پیش از تاریخ واقعی تولید باشد.'},{status:400});
-      const statements: D1PreparedStatement[] = [d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM quality_releases q WHERE q.id = ? AND q.quantity=? AND q.item_name=? AND q.lot_number=? AND q.target_warehouse_id=? AND q.unit=? AND ${qcReceiptAllowedSql('q')}
+      const statements: D1PreparedStatement[] = [...(readyPin?[readyPin.fence(existing?.id||'')]:[]),d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM quality_releases q WHERE q.id = ? AND q.quantity=? AND q.item_name=? AND q.lot_number=? AND q.target_warehouse_id=? AND q.unit=? AND ${qcReceiptAllowedSql('q')}
         AND NOT EXISTS(SELECT 1 FROM quality_nonconformities n JOIN quality_releases original ON original.id=n.source_release_id WHERE n.id=q.source_record_id AND n.followup_release_id=q.id AND original.status='received'))
         THEN 1 ELSE json('QUALITY_RECEIVE_CONFLICT') END`).bind(id,current.quantity,current.itemName,current.lotNumber,current.targetWarehouseId,current.unit)];
       if(followup && !followup.originalId)statements.push(d1.prepare(`SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM inventory_items WHERE item_name=? AND lot_number=? AND current_qty>0)
@@ -200,6 +205,7 @@ export async function POST(request: Request) {
     const release = await d1.prepare(`${fields} WHERE q.id = ?`).bind(id).first();
     return Response.json({ release });
   } catch (error) {
+    if(error instanceof ReadyPackingError)return Response.json({error:error.message},{status:error.status});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات کیفیت یا دریافت انبار برای نقش شما فعال نیست." }, { status: 403 });
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });

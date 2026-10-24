@@ -3,6 +3,7 @@ export const operationScopes = Object.freeze({
   '/api/module-records': {scope:'module:create',view:'module'},
   '/api/workflow-records': {scope:'workflow:create',view:'forms'},
   '/api/packaging-batches': {scope:'packaging:create',view:'packaging'},
+  '/api/ready-product-packaging': {scope:'packaging:ready-create',view:'packaging'},
   '/api/sterile-dispatches': {scope:'sterile:create',view:'sterile-dispatch'},
   '/api/warehouse-transfers': {scope:'transfer:create',view:'transfer'},
   '/api/cleanroom-material-requests': {scope:'cleanroom:create',view:'cleanroom-requests'},
@@ -16,6 +17,7 @@ const operationActions = {
     'close-case':{scope:'sterile:close-case',view:'sterile-dispatch',permission:'record'},
   },
   '/api/packaging-batches':{receive:{scope:'packaging:receive',view:'packaging',permission:'record'}},
+  '/api/ready-product-packaging':{'receive-ready':{scope:'packaging:ready-receive',view:'packaging',permission:'record'}},
   '/api/module-records':{update:{scope:'module:update',view:'module',permission:'edit'}},
   '/api/workflow-records':{update:{scope:'workflow:update',view:'forms',permission:'edit'},'cancel-duplicate':{scope:'workflow:cancel-duplicate',view:'forms',permission:'edit'}},
   '/api/injection-weekly-plans': {

@@ -1,0 +1,180 @@
+import {readyProducts,readyPackingPlan,READY_PACKING_VERSION} from './ready-product-packaging-policy.mjs';
+import {actualDateError,productionDateKey} from './factory-integrity.mjs';
+import {qcStockMovementGuard} from './qc-receipt-policy.mjs';
+import {beginOperation} from './operation-guard.mjs';
+import {approvedBomUnitConversion} from './bom-unit-approvals.mjs';
+
+export class ReadyPackingError extends Error{constructor(message,status=400){super(message);this.status=status;}}
+const fail=(message,status=400)=>{throw new ReadyPackingError(message,status);};
+export const READY_PACKING_SCHEMA=`CREATE TABLE IF NOT EXISTS ready_packaging_evidence (
+ packaging_batch_id TEXT PRIMARY KEY NOT NULL,product_code TEXT NOT NULL,rule_version TEXT NOT NULL,
+ width15_count INTEGER NOT NULL DEFAULT 0,width20_count INTEGER NOT NULL DEFAULT 0,
+ authenticity_label_count INTEGER NOT NULL,snapshot_json TEXT NOT NULL,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`;
+export async function ensureReadyPackingSchema(db){await db.prepare(READY_PACKING_SCHEMA).run();}
+const writer=user=>{if(user?.id!=='usr-danesh')fail('ثبت بسته‌بندی محصول آماده فقط برای حساب دانش مجاز است.',403);};
+const placeholders=values=>values.map(()=>'?').join(',');
+const materialCodes=['EHL002','EP020','EP002','EP049','EP042','EL009','EL012','EO863'];
+const allCodes=[...new Set([...materialCodes,...readyProducts.flatMap(p=>[...p.bulkCodes,...(p.outputCodes||[p.outputCode])])])];
+const uniqueCatalog=(rows,codes,legacyId)=>{
+ const found=rows.filter(r=>codes.includes(r.code));
+ if(found.length!==1||!found[0].is_active)return null;
+ if(found[0].code==='ITM-E72434FC'&&found[0].id!==legacyId)return null;
+ return found[0];
+};
+const dateValue=(value,start='')=>{
+ if(typeof value!=='string')fail('تاریخ ثبت واقعی را انتخاب کنید.');
+ const invalid=actualDateError(value,start);if(invalid)fail(invalid);
+ return productionDateKey(value);
+};
+const audit=(db,user,action,id,before,after)=>db.prepare(`INSERT INTO audit_events
+ (id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)
+ VALUES(?,'packaging',?,'ready_packaging',?,?,?,?,?,?)`).bind('AUD-'+crypto.randomUUID(),action,id,
+ action==='receive_ready'?'دریافت شمارش‌شده محصول آماده توسط دانش':'بسته‌بندی محصول آماده بدون مصرف ماژول',JSON.stringify(before),JSON.stringify(after),user.id,user.displayName);
+
+async function context(db){
+ const catalog=(await db.prepare(`SELECT id,code,name,base_unit,is_active FROM inventory_catalog WHERE code IN (${placeholders(allCodes)})`).bind(...allCodes).all()).results;
+ const warehouses=(await db.prepare("SELECT id,code,name FROM warehouses WHERE is_active=1 AND (code IN ('WH-PACK','WH-FP','WH-FIN') OR warehouse_type='finished')").all()).results;
+ const packs=warehouses.filter(w=>w.code==='WH-PACK'),pack=packs.length===1?packs[0]:null;
+ const finals=warehouses.filter(w=>w.code!=='WH-PACK'),preferred=finals.filter(w=>w.code==='WH-FP');
+ const final=preferred.length===1?preferred[0]:null;
+ const items=pack?(await db.prepare(`SELECT id,warehouse_id AS warehouseId,catalog_item_id AS catalogItemId,item_name AS itemName,
+ unit,lot_number AS lotNumber,current_qty AS currentQty FROM inventory_items WHERE warehouse_id=? ORDER BY item_name,lot_number,id`).bind(pack.id).all()).results:[];
+ return{catalog,pack,final,items};
+}
+function identities(ctx,definition){
+ const bulk=uniqueCatalog(ctx.catalog,definition.bulkCodes,definition.legacyCatalogId),output=uniqueCatalog(ctx.catalog,definition.outputCodes||[definition.outputCode],definition.legacyCatalogId);
+ const errors=[];if(!ctx.pack)errors.push('انبار بسته‌بندی فعال و یکتا نیست.');if(!ctx.final)errors.push('انبار محصول نهایی فعال و یکتا نیست.');
+ if(!bulk||bulk.base_unit!=='عدد')errors.push('کالای ورودی آماده، واحد عدد و نگاشت یکتای معتبر ندارد.');
+ if(!output||output.base_unit!=='عدد')errors.push('کالای خروجی نهایی، واحد عدد و نگاشت یکتای معتبر ندارد.');
+ return{bulk,output,errors};
+}
+function materialsFor(ctx,plan){
+ return plan.lines.map(line=>{
+  const catalog=uniqueCatalog(ctx.catalog,[line.code]);
+  const unit=catalog?.base_unit||'',label=['EL009','EL012'].includes(line.code);
+  const valid=Boolean(catalog&&(label?(unit==='عدد'||Boolean(approvedBomUnitConversion(line.code,'عدد',unit)?.factor===1)):unit===line.unit));
+  return{...line,unit,catalogItemId:catalog?.id||'',catalog,valid,error:valid?'':`کالا یا واحد «${line.name}» در کاتالوگ معتبر و یکتا نیست.`,
+   items:valid?ctx.items.filter(i=>i.catalogItemId===catalog.id&&i.unit===unit):[]};
+ });
+}
+export async function readyPackingData(db,user,{canRecord=false}={}){
+ const ctx=await context(db);
+ const products=readyProducts.map(def=>{
+  const identity=identities(ctx,def),plan=readyPackingPlan(def.code,1,def.code==='HPB-L'?{}:{width15:1,width20:0}),materials=materialsFor(ctx,plan);
+  return{code:def.code,name:def.name,boxSize:def.boxSize,cartonBoxes:def.cartonBoxes,ruleVersion:READY_PACKING_VERSION,
+   blockers:[...plan.blockers,...identity.errors,...materials.filter(m=>!m.valid).map(m=>m.error)],
+   sources:identity.bulk?ctx.items.filter(i=>i.catalogItemId===identity.bulk.id&&i.unit==='عدد'):[],
+   materials:materials.map(({catalog,valid,error,...rest})=>rest)};
+ });
+ const transfers=ctx.pack?(await db.prepare(`SELECT t.id,t.transfer_no AS transferNo,t.item_name AS itemName,t.quantity,t.lot_number AS lotNumber,
+ t.qc_status AS qcStatus,t.dispatched_at AS dispatchedAt,i.catalog_item_id AS catalogItemId,w.name AS sourceWarehouseName
+ FROM warehouse_transfers t JOIN inventory_items i ON i.id=t.item_id JOIN warehouses w ON w.id=t.source_warehouse_id
+ WHERE t.target_warehouse_id=? AND t.status='dispatched' AND w.is_active=1 ORDER BY t.dispatched_at DESC,t.id`).bind(ctx.pack.id).all()).results:[];
+ const incoming=transfers.filter(t=>readyProducts.some(p=>identities(ctx,p).bulk?.id===t.catalogItemId)).map(t=>({...t,canReceive:canRecord&&user.id==='usr-danesh'&&['approved','not_required'].includes(t.qcStatus)}));
+ const history=(await db.prepare(`SELECT b.id,b.batch_no AS batchNo,b.product_name AS productName,b.packed_qty AS packedQty,b.final_lot AS finalLot,
+ b.packaging_date AS packagingDate,b.box_consumed_qty AS boxes,b.carton_consumed_qty AS cartons,b.created_by_name AS createdByName,
+ e.product_code AS productCode,e.rule_version AS ruleVersion,e.width15_count AS width15,e.width20_count AS width20,
+ COALESCE(q.status,b.status) AS status FROM ready_packaging_evidence e JOIN packaging_batches b ON b.id=e.packaging_batch_id
+ LEFT JOIN quality_releases q ON q.source_type='packaging' AND q.source_record_id=b.id ORDER BY b.created_at DESC,b.id LIMIT 100`).all()).results;
+ return{products,incoming,history,canRecord:Boolean(canRecord&&user.id==='usr-danesh')};
+}
+function catalogFence(db,catalog,codes){
+ return db.prepare(`SELECT CASE WHEN (SELECT COUNT(*) FROM inventory_catalog WHERE code IN (${placeholders(codes)}))=1
+ AND EXISTS(SELECT 1 FROM inventory_catalog WHERE id=? AND code=? AND name=? AND base_unit=? AND is_active=1)
+ THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`).bind(...codes,catalog.id,catalog.code,catalog.name,catalog.base_unit);
+}
+function itemFence(db,item,warehouseId,warehouseCode='WH-PACK'){
+ return db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items i JOIN warehouses w ON w.id=i.warehouse_id
+ WHERE i.id=? AND i.warehouse_id=? AND i.catalog_item_id=? AND i.item_name=? AND i.unit=? AND i.lot_number=? AND w.code=? AND w.is_active=1)
+ THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`).bind(item.id,warehouseId,item.catalogItemId,item.itemName,item.unit,item.lotNumber,warehouseCode);
+}
+
+export async function recordReadyPacking(db,user,input,request){
+ writer(user);const operation=await beginOperation(db,request,user.id,'packaging:ready-create',input);
+ return operation.run(async()=>{
+  if(input.ruleVersion!==READY_PACKING_VERSION)fail('قواعد بسته‌بندی تغییر کرده است؛ فرم را تازه کنید.',409);
+  let plan;try{plan=readyPackingPlan(input.productCode,input.packedQty,input.widths);}catch(e){fail(e.message);}
+  const ctx=await context(db),identity=identities(ctx,plan.product),materials=materialsFor(ctx,plan);
+  const blockers=[...plan.blockers,...identity.errors,...materials.filter(m=>!m.valid).map(m=>m.error)];if(blockers.length)fail(blockers.join(' '));
+  const source=ctx.items.find(i=>i.id===input.sourceInventoryItemId&&i.catalogItemId===identity.bulk.id&&i.unit==='عدد');
+  if(!source||Number(source.currentQty)<plan.count)fail('موجودی محصول آماده در انبار بسته‌بندی کافی نیست؛ ابتدا حوالهٔ تحویل را دریافت کنید.');
+  const date=dateValue(input.packagingDate),lot=typeof input.finalLot==='string'?input.finalLot.trim():'';
+  if(!lot||lot.length>120||/[\x00-\x1f]/.test(lot))fail('شماره لات نهایی معتبر را وارد کنید.');
+  if(input.authenticityLabelCount!==plan.count)fail('تعداد برچسب اصالت نصب‌شده باید برابر تعداد محصول باشد؛ این برچسب مصرف انباری ندارد.');
+  if(!input.materials||typeof input.materials!=='object'||Array.isArray(input.materials)||Object.keys(input.materials).length!==materials.length)fail('همهٔ اقلام مصرفی را به موجودی واقعی متصل کنید.');
+  const chosen=materials.map(m=>{const item=m.items.find(i=>i.id===input.materials[m.code]);if(!item||item.id===source.id||!Number.isFinite(Number(item.currentQty))||Number(item.currentQty)<m.quantity)fail(`موجودی واقعی «${m.name}» کافی یا معتبر نیست.`);return{...m,item};});
+  const required=new Map([[source.id,plan.count]]);for(const m of chosen)required.set(m.item.id,(required.get(m.item.id)||0)+m.quantity);
+  const id='PKB-'+crypto.randomUUID(),batchNo='PK-R-'+crypto.randomUUID().slice(0,8).toUpperCase();
+  const snapshot={ruleVersion:READY_PACKING_VERSION,productCode:plan.product.code,source,output:identity.output,finalWarehouseId:ctx.final.id,boxes:plan.boxes,cartons:plan.cartons,
+   authenticityLabelCount:plan.count,widths:input.widths||{},materials:chosen.map(({catalog,items,...m})=>m)};
+  const statements=[catalogFence(db,identity.bulk,plan.product.bulkCodes),catalogFence(db,identity.output,plan.product.outputCodes||[plan.product.outputCode]),
+   itemFence(db,source,ctx.pack.id),await qcStockMovementGuard(db,source.itemName,source.lotNumber),
+   db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM warehouses WHERE id=? AND is_active=1 AND code='WH-FP') THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END").bind(ctx.final.id)];
+  for(const [itemId,qty] of required){if(!Number.isSafeInteger(Math.round(qty*1e6)))fail('مقدار مصرف از محدودهٔ مجاز بیشتر است.');statements.push(db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items WHERE id=? AND warehouse_id=? AND ROUND(current_qty*1000000)>=?) THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`).bind(itemId,ctx.pack.id,Math.round(qty*1e6)));}
+  for(const m of chosen)statements.push(catalogFence(db,m.catalog,[m.code]),itemFence(db,m.item,ctx.pack.id),await qcStockMovementGuard(db,m.item.itemName,m.item.lotNumber));
+  statements.push(db.prepare(`INSERT INTO packaging_batches(id,batch_no,source_release_id,source_workflow_record_id,source_inventory_item_id,product_name,bom_revision_id,bom_revision_no,source_lot,final_lot,packed_qty,packaging_counter,delivered_qty,box_consumed_qty,carton_consumed_qty,packaging_date,notes,created_by_user_id,created_by_name)
+   VALUES(?,?,?,'',?,?,'',0,?,?,?,?,?,?,?,?,?,?,?)`).bind(id,batchNo,'ready-stock:'+source.id,source.id,identity.output.name,source.lotNumber,lot,plan.count,String(input.packagingCounter||'').slice(0,120),plan.count,plan.boxes,plan.cartons,date,'بسته‌بندی محصول آماده؛ '+READY_PACKING_VERSION+'؛ '+String(input.notes||'').slice(0,1000),user.id,user.displayName),
+   db.prepare(`INSERT INTO ready_packaging_evidence(packaging_batch_id,product_code,rule_version,width15_count,width20_count,authenticity_label_count,snapshot_json) VALUES(?,?,?,?,?,?,?)`).bind(id,plan.product.code,READY_PACKING_VERSION,input.widths?.width15||0,input.widths?.width20||0,plan.count,JSON.stringify(snapshot)),
+   db.prepare(`INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,unit,quantity,lot_number,created_by_user_id,created_by_name) VALUES(?,?,'packaging',?, ?,?,'عدد',?,?,?,?)`).bind('QRL-'+crypto.randomUUID(),'QC-R-'+crypto.randomUUID().slice(0,8),id,ctx.final.id,identity.output.name,plan.count,lot,user.id,user.displayName));
+  const movements=[{item:source,quantity:plan.count,notes:'مصرف محصول آماده برای بسته‌بندی'},...chosen.map(m=>({item:m.item,quantity:m.quantity,notes:'مصرف بسته‌بندی؛ '+m.name}))];
+  for(const m of movements)statements.push(db.prepare('UPDATE inventory_items SET current_qty=ROUND(current_qty-?,6),last_movement_at=? WHERE id=?').bind(m.quantity,date,m.item.id),
+   db.prepare(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,'out',?,?,?,?,?,?,?,?,?,?,?)`).bind('MOV-'+crypto.randomUUID(),ctx.pack.id,m.item.id,m.item.itemName,m.item.unit,m.quantity,m.item.lotNumber,date,batchNo,m.notes,user.id,user.displayName));
+  for(const m of chosen)statements.push(db.prepare('INSERT INTO packaging_consumptions(id,packaging_batch_id,bom_line_id,inventory_item_id,item_name,lot_number,unit,quantity) VALUES(?,?,?,?,?,?,?,?)').bind('PKC-'+crypto.randomUUID(),id,READY_PACKING_VERSION+':'+m.code,m.item.id,m.item.itemName,m.item.lotNumber,m.item.unit,m.quantity));
+  statements.push(audit(db,user,'pack_ready',id,{sourceStock:source.currentQty},snapshot));await operation.commit(statements,{id});
+  return Response.json({documentId:id,batchNo,boxes:plan.boxes,cartons:plan.cartons},{status:201});
+ },async result=>Response.json({documentId:result.id,replayed:true},{status:201}));
+}
+
+export async function receiveReadyTransfer(db,user,input,request){
+ writer(user);const operation=await beginOperation(db,request,user.id,'packaging:ready-receive',input);
+ return operation.run(async()=>{
+  const ctx=await context(db);if(!ctx.pack)fail('انبار بسته‌بندی فعال و یکتا نیست.');
+  const t=await db.prepare(`SELECT t.*,i.catalog_item_id AS catalogItemId,i.item_name AS sourceItemName,i.lot_number AS sourceItemLot,i.unit AS sourceItemUnit,w.code AS sourceWarehouseCode
+   FROM warehouse_transfers t JOIN inventory_items i ON i.id=t.item_id AND i.warehouse_id=t.source_warehouse_id JOIN warehouses w ON w.id=t.source_warehouse_id AND w.is_active=1 WHERE t.id=? AND t.target_warehouse_id=?`).bind(String(input.transferId||''),ctx.pack.id).first();
+  const def=t&&readyProducts.find(p=>identities(ctx,p).bulk?.id===t.catalogItemId);
+  if(!t||!def||t.status!=='dispatched'||!['approved','not_required'].includes(t.qc_status))fail('حوالهٔ ارسال‌شده و مجازِ محصول آماده برای انبار بسته‌بندی را انتخاب کنید.',409);
+  if(typeof input.receivedQty!=='number'||!Number.isSafeInteger(input.receivedQty)||input.receivedQty<=0||input.receivedQty!==t.quantity)fail('تعداد شمارش‌شده با حواله یکسان نیست؛ پیش از دریافت، سند تحویل باید توسط انبار مبدأ اصلاح و تعیین تکلیف شود.',409);
+  if(t.unit!=='عدد'||t.sourceItemUnit!==t.unit||t.sourceItemName!==t.item_name||t.sourceItemLot!==t.lot_number)fail('هویت کالا و لات حواله با موجودی مبدأ تطبیق ندارد.',409);
+  const date=dateValue(input.movementDate,t.dispatched_at),bulk=identities(ctx,def).bulk;
+  const same=ctx.items.filter(i=>i.itemName===t.item_name&&i.lotNumber===t.lot_number);
+  if(same.length>1||same.some(i=>i.catalogItemId!==t.catalogItemId||i.unit!=='عدد'))fail('موجودی مقصد برای این کالا و لات چندمعناست.',409);
+  const itemId=same[0]?.id||'ITEM-'+crypto.randomUUID(),statements=[catalogFence(db,bulk,def.bulkCodes),
+   await qcStockMovementGuard(db,t.item_name,t.lot_number),
+   db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM warehouse_transfers t JOIN warehouses w ON w.id=t.target_warehouse_id JOIN inventory_items i ON i.id=t.item_id
+    WHERE t.id=? AND t.status='dispatched' AND t.qc_status IN ('approved','not_required') AND t.quantity=? AND t.item_name=? AND t.unit='عدد' AND t.lot_number=? AND t.target_warehouse_id=? AND t.item_id=? AND i.catalog_item_id=? AND i.item_name=t.item_name AND i.unit=t.unit AND i.lot_number=t.lot_number AND w.code='WH-PACK' AND w.is_active=1)
+    AND (SELECT COUNT(*) FROM inventory_items WHERE warehouse_id=? AND item_name=? AND lot_number=?)=? THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`).bind(t.id,t.quantity,t.item_name,t.lot_number,ctx.pack.id,t.item_id,t.catalogItemId,ctx.pack.id,t.item_name,t.lot_number,same.length)];
+  if(same.length)statements.push(itemFence(db,same[0],ctx.pack.id));
+  else statements.push(db.prepare('INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty) VALUES(?,?,?,?,?,?,0)').bind(itemId,ctx.pack.id,t.catalogItemId,t.item_name,t.unit,t.lot_number));
+  statements.push(db.prepare('UPDATE inventory_items SET current_qty=current_qty+?,last_movement_at=? WHERE id=?').bind(t.quantity,date,itemId),
+   db.prepare(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,'in',?,?,?,?,?,?,?,?,?,?,?)`).bind('MOV-'+crypto.randomUUID(),ctx.pack.id,itemId,t.item_name,t.unit,t.quantity,t.lot_number,date,t.transfer_no,'دریافت شمارش‌شدهٔ محصول آماده توسط دانش',user.id,user.displayName),
+   db.prepare("UPDATE warehouse_transfers SET status='received',received_by_user_id=?,received_by_name=?,received_at=CURRENT_TIMESTAMP WHERE id=?").bind(user.id,user.displayName,t.id),
+   audit(db,user,'receive_ready',t.id,{status:t.status,quantity:t.quantity},{status:'received',receivedQty:t.quantity,inventoryItemId:itemId}));
+  await operation.commit(statements,{id:t.id});return Response.json({documentId:t.id,receivedQty:t.quantity},{status:201});
+ },async result=>Response.json({documentId:result.id,replayed:true},{status:201}));
+}
+
+// A pending final receipt must use the identity packed into the signed evidence,
+// never remap an already-packed output by a mutable display name. Legacy batches
+// without ready evidence keep their existing receipt path.
+export async function readyPackingOutputPin(db,release){
+ if(release.rawSourceType!=='packaging')return null;
+ const table=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='ready_packaging_evidence'").first();if(!table)return null;
+ const evidence=await db.prepare('SELECT snapshot_json,product_code FROM ready_packaging_evidence WHERE packaging_batch_id=?').bind(release.sourceRecordId).first();if(!evidence)return null;
+ const message='هویت کالای بسته‌بندی یا انبار مقصد تغییر کرده است؛ ابتدا مغایرت مرجع بررسی شود.';
+ let snapshot;try{snapshot=JSON.parse(evidence.snapshot_json);}catch{fail(message,409);}
+ const expected=snapshot?.output;
+ if(!expected?.id||snapshot.productCode!==evidence.product_code||expected.name!==release.itemName||expected.base_unit!==release.unit||snapshot.finalWarehouseId!==release.targetWarehouseId)fail(message,409);
+ const catalog=await db.prepare('SELECT id,code,name,base_unit,is_active FROM inventory_catalog WHERE id=?').bind(expected.id).first();
+ if(!catalog?.is_active||catalog.code!==expected.code||catalog.name!==expected.name||catalog.base_unit!==expected.base_unit)fail(message,409);
+ return{catalog,fence(existingId=''){
+  return db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_catalog WHERE id=? AND code=? AND name=? AND base_unit=? AND is_active=1)
+   AND (SELECT COUNT(*) FROM inventory_catalog WHERE name=? AND base_unit=? AND is_active=1)=1
+   AND EXISTS(SELECT 1 FROM warehouses WHERE id=? AND code='WH-FP' AND is_active=1)
+   AND (SELECT COUNT(*) FROM inventory_items WHERE warehouse_id=? AND item_name=? AND lot_number=?)=?
+   AND (?='' OR EXISTS(SELECT 1 FROM inventory_items WHERE id=? AND warehouse_id=? AND catalog_item_id=? AND item_name=? AND lot_number=? AND unit=?))
+   THEN 1 ELSE json('QUALITY_RECEIVE_CONFLICT') END`)
+   .bind(expected.id,expected.code,expected.name,expected.base_unit,expected.name,expected.base_unit,release.targetWarehouseId,
+    release.targetWarehouseId,release.itemName,release.lotNumber,existingId?1:0,existingId,existingId,release.targetWarehouseId,expected.id,release.itemName,release.lotNumber,release.unit);
+ }};
+}
