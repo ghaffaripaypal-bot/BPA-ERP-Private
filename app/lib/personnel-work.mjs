@@ -1,5 +1,5 @@
 import {actualDateError} from './factory-integrity.mjs';
-import {canManageAllLeaves,resolveLeaveAccess,canAccessLeavePerson,newHrRecordNotification} from './leave-access.mjs';
+import {canManageAllLeaves,resolveLeaveAccess,canAccessLeavePerson,leaveScopeFence,newHrRecordNotification} from './leave-access.mjs';
 
 export class PersonnelWorkError extends Error {
   constructor(message,status=400) { super(message);this.status=status; }
@@ -16,9 +16,11 @@ const workResponse = row => ({id:row.id,personnelId:row.personnel_id,personnelNa
 
 export async function workRecordData(d1,user) {
   const scope=await resolveLeaveAccess(d1,user,true);
+  const missionScope=await resolveLeaveAccess(d1,user,true,'mission');
   const personnel=(await d1.prepare('SELECT id,full_name AS fullName,personnel_no AS personnelNo FROM personnel WHERE is_active=1 ORDER BY CAST(personnel_no AS INTEGER),full_name').all()).results.filter(row=>canAccessLeavePerson(scope,row.id));
-  const rows=(await d1.prepare(`SELECT *,${revisionCount} AS editCount FROM personnel_work_records ORDER BY work_date DESC,created_at DESC,id`).all()).results.filter(row=>canAccessLeavePerson(scope,row.personnel_id)).map(workResponse);
-  return {personnel,rows,permissions:{canRecord:Boolean(scope.canEdit),canEdit:canManageAllLeaves(user),canRecordMission:canRecordMission(user)}};
+  const missionPersonnel=personnel.filter(row=>canAccessLeavePerson(missionScope,row.id));
+  const rows=(await d1.prepare(`SELECT *,${revisionCount} AS editCount FROM personnel_work_records ORDER BY work_date DESC,created_at DESC,id`).all()).results.filter(row=>canAccessLeavePerson(row.work_type==='mission'?missionScope:scope,row.personnel_id)).map(workResponse);
+  return {personnel,missionPersonnel,rows,permissions:{canRecord:Boolean(scope.canEdit),canEdit:canManageAllLeaves(user),canRecordMission:canRecordMission(user)}};
 }
 
 function workValues(input) {
@@ -31,7 +33,7 @@ function workValues(input) {
   return {date,type,start,end,minutes,notes};
 }
 async function scopedPerson(d1,user,input,before=null) {
-  const scope=await resolveLeaveAccess(d1,user,true),personnelId=String(input.personnelId||'');
+  const scope=await resolveLeaveAccess(d1,user,true,input.workType),personnelId=String(input.personnelId||'');
   if(!scope.canEdit||!canAccessLeavePerson(scope,personnelId))fail('دسترسی کارکرد این پرسنل فعال نیست.',403);
   if(input.workType==='mission'&&!canRecordMission(user))fail('دسترسی ثبت مأموریت فعال نیست.',403);
   const person=await d1.prepare('SELECT id,full_name AS name FROM personnel WHERE id=? AND (is_active=1 OR id=?)').bind(personnelId,before?.personnel_id||'').first();
@@ -40,15 +42,8 @@ async function scopedPerson(d1,user,input,before=null) {
 }
 function workScopeFence(d1,user,person,before=null) {
   const args=[person.id,person.name,before?.personnel_id||''];
-  let mapping='';
-  if(!person.scope.all){
-    mapping=`AND (SELECT COUNT(*) FROM daily_report_penalty_links WHERE user_id=?)=1
-      AND EXISTS(SELECT 1 FROM daily_report_penalty_links WHERE user_id=? AND personnel_id=?)
-      AND (SELECT COUNT(*) FROM daily_report_penalty_links WHERE personnel_id=?)=1`;
-    args.push(user.id,user.id,person.scope.personnelId,person.scope.personnelId);
-  }
   return d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM personnel WHERE id=? AND full_name=? AND (is_active=1 OR id=?))
-    ${mapping} THEN 1 ELSE json('PERSONNEL_WORK_CONFLICT') END`).bind(...args);
+    THEN 1 ELSE json('PERSONNEL_WORK_CONFLICT') END`).bind(...args);
 }
 export async function saveWorkRecord(d1,user,input) {
   const {date,type,start,end,minutes,notes}=workValues(input),person=await scopedPerson(d1,user,input);
@@ -58,6 +53,7 @@ export async function saveWorkRecord(d1,user,input) {
   const id='PWORK-'+crypto.randomUUID();
   try {
     await d1.batch([
+      leaveScopeFence(d1,user,person.scope,person.id,type),
       workScopeFence(d1,user,person),
       d1.prepare('INSERT INTO personnel_work_records(id,personnel_id,personnel_name,work_type,work_date,start_time,end_time,minutes,notes,request_key,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').bind(id,person.id,person.name,type,date,start,end,minutes,notes,key,user.id,user.displayName),
       d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name) VALUES(?,'personnel','record_work','personnel_work',?,'ثبت کارکرد؛ بدون محاسبه خودکار حقوق',?,?,?)`).bind(crypto.randomUUID(),id,JSON.stringify({personnelId:person.id,type,date,start,end,minutes,notes}),user.id,user.displayName),
@@ -85,6 +81,7 @@ export async function updateWorkRecord(d1,user,input) {
   const after={...workResponse(before),personnelId:person.id,personnelName:person.name,workType:type,workDate:date,startTime:start,endTime:end,minutes,notes};
   delete after.revision;
   const statements=[
+    leaveScopeFence(d1,user,person.scope,person.id,type),
     workScopeFence(d1,user,person,before),
     d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM personnel_work_records WHERE ${revisionColumns.map(key=>key+'=?').join(' AND ')} AND ${revisionCount}=?) THEN 1 ELSE json('PERSONNEL_WORK_CONFLICT') END`).bind(...revisionColumns.map(key=>before[key]),Number(before.editCount||0)),
     d1.prepare('UPDATE personnel_work_records SET personnel_id=?,personnel_name=?,work_type=?,work_date=?,start_time=?,end_time=?,minutes=?,notes=? WHERE id=?').bind(person.id,person.name,type,date,start,end,minutes,notes,id),

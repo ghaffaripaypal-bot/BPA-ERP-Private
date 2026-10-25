@@ -10,7 +10,7 @@ import { sortPersonnel, leaveBalance, leaveRevision, LEAVE_DAY_MINUTES } from ".
 import { advanceRevision } from "../../lib/payroll-advance.mjs";
 import { parseIntegerInput } from "../../lib/integer-input.mjs";
 
-import { resolveLeaveAccess, canAccessLeavePerson, scopeLeaveResponse, payrollLeaveWriteValues, attendanceLeaveWriteValues, isPrivateLeaveStatus, newHrRecordNotification } from "../../lib/leave-access.mjs";
+import { resolveLeaveAccess, canAccessLeavePerson, leaveScopeFence, scopeLeaveResponse, payrollLeaveWriteValues, attendanceLeaveWriteValues, isPrivateLeaveStatus, newHrRecordNotification } from "../../lib/leave-access.mjs";
 
 const personnelSeeds = authoritativePersonnel;
 const privateAttendanceStatusSql=["مرخصی","استعلاجی","استحقاقی","تشویقی","غیبت","leave","sick","absence"].map(value=>`lower(attendance_records.status) LIKE '%${value}%'`).join(" OR ");
@@ -399,7 +399,8 @@ export async function POST(request: Request) {
       if(!access.canEdit || (before && !canAccessLeavePerson(access,before.personnelId)) || (action!=="cancel-leave" && !canAccessLeavePerson(access,text(payload,"personnelId"))))return Response.json({error:"دسترسی مرخصی این پرسنل فعال نیست."},{status:403});
       if(action!=="save-leave"&&!before)return Response.json({error:"سابقه مرخصی پیدا نشد."},{status:404});
       if(before&&(before.status!=="registered"||text(payload,"expectedRevision")!==leaveRevision(before)))return Response.json({error:"سابقه تغییر کرده یا حذف شده است؛ فهرست را تازه کنید."},{status:409});
-      const statements: D1PreparedStatement[]=[];
+      const scopeIds=[...new Set([before?.personnelId,action!=="cancel-leave"?text(payload,"personnelId"):""].filter(Boolean))];
+      const statements: D1PreparedStatement[]=scopeIds.map(personnelId=>leaveScopeFence(d1,user,access,personnelId));
       if(before)statements.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM personnel_leaves WHERE id=?
         AND personnel_id=? AND personnel_name=? AND leave_type=? AND leave_category=? AND leave_date=?
         AND COALESCE(NULLIF(leave_end_date,''),leave_date)=? AND duration_days=? AND covered_dates=?

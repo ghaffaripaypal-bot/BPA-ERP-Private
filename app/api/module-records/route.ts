@@ -452,7 +452,7 @@ export async function POST(request: Request) {
     const selectedContext=buildModuleContext(modulesForProduct(text('productName')),[]);
     if(['تست نشتی','تیغ و روغن','رکورد سوزن','پودر زنی فک فلزی','پودر زنی پوشر و کارتریج','چاپ قطعات','تمیزکاری'].includes(text('moduleName'))&&!selectedContext.some(row=>row.label===text('moduleName')))return Response.json({error:'این ماژول برای محصول انتخاب‌شده تعریف نشده است.'},{status:400});
     let operationDetails;
-    try{operationDetails=validateModuleOperation(payload,{moduleName:isSupportActivity?'':text('moduleName'),activityName,totalCount,healthyCount,repairPendingCount});}
+    try{operationDetails=validateModuleOperation(payload,{moduleName:isSupportActivity?'':text('moduleName'),activityName,totalCount,healthyCount,repairPendingCount},{productName:text('productName')});}
     catch(error){return Response.json({error:error instanceof Error?error.message:'اطلاعات عملیات معتبر نیست.'},{status:400});}
     const moduleInsert = d1.prepare(`INSERT INTO module_records (
       id, work_date, operator_user_id, operator_name, shift, module_name, product_name, activity_type, activity_name, work_order,

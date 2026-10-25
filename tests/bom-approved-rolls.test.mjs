@@ -33,9 +33,9 @@ test('roll-based planning and completed-module offsets use the same approved fac
   assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='S'").get().current_qty,1);sql.close();
  }
 });
-test('assembly converts standard consumption and individual waste once with audit and atomic duplicate rejection',async()=>{
+test('historical assembly converts standard consumption and individual waste once with audit and atomic duplicate rejection',async()=>{
  for(const [code,perRoll]of [['EL022',5000],['ec013',10000]]){
-  const {sql,db}=fixture(code),p={recordId:'COUNT-ROLL',productName:'هموکلیپس XLarge',moduleName:'بسته بندی ایکس لارج',workOrder:'',workDate:'1405/08/01',totalCount:10,healthyCount:10,userId:'usr-azizi',userName:'عزیزی',wasteRows:[{part:'لیبل محصول ایکس لارج',count:2}]};
+  const {sql,db}=fixture(code),p={recordId:'COUNT-ROLL',productName:'هموکلیپس XLarge',moduleName:'بسته بندی ایکس لارج',workOrder:'',workDate:'1405/08/01',totalCount:10,healthyCount:10,userId:'usr-azizi',userName:'عزیزی',restored:new Map(),wasteRows:[{part:'لیبل محصول ایکس لارج',count:2}]};
   const frozen=JSON.stringify(sql.prepare('SELECT * FROM assembly_flow_inputs').all());
   await db.batch(await assemblyConversionStatements(db,p));near(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='S'").get().current_qty,1-13/perRoll);
   const movement=sql.prepare("SELECT quantity,notes FROM inventory_movements WHERE item_id='S' AND movement_type='production_consume'").get();near(movement.quantity,-13/perRoll);assert.match(movement.notes,/۱۴۰۵\/۰۸\/۰۱/);
@@ -43,7 +43,7 @@ test('assembly converts standard consumption and individual waste once with audi
  }
 });
 test('a changed catalog unit rejects prepared roll consumption without output or deduction',async()=>{
- const {sql,db}=fixture('EL022'),p={recordId:'RACE',productName:'هموکلیپس XLarge',moduleName:'بسته بندی ایکس لارج',workOrder:'',workDate:'1405/08/01',totalCount:10,healthyCount:10,userId:'usr-azizi',userName:'عزیزی',wasteRows:[]};
+ const {sql,db}=fixture('EL022'),p={recordId:'RACE',productName:'هموکلیپس XLarge',moduleName:'بسته بندی ایکس لارج',workOrder:'',workDate:'1405/08/01',totalCount:10,healthyCount:10,userId:'usr-azizi',userName:'عزیزی',restored:new Map(),wasteRows:[]};
  const statements=await assemblyConversionStatements(db,p);sql.exec("UPDATE inventory_catalog SET base_unit='بسته' WHERE id='C'");await assert.rejects(()=>db.batch(statements));assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='S'").get().current_qty,1);assert.equal(sql.prepare("SELECT COUNT(*) n FROM inventory_items WHERE id='ASMOUT-RACE'").get().n,0);sql.close();
 });
 
@@ -55,14 +55,22 @@ test('approved original clip raw identities resolve missing catalog links withou
   INSERT INTO assembly_flow_entities(version_id,entity_key,family,name,kind,catalog_id,catalog_code,unit,stock_status) VALUES
   ('V','clips:${name}','clips','${name}','raw','','','','unit_or_code_missing'),('V','mod','clips','بسته بندی ایکس لارج','ready','','','عدد','linked');
   INSERT INTO assembly_flow_inputs(version_id,parent_key,component_key,quantity,source_row) VALUES('V','mod','clips:${name}',1.1,1);`);
-  const before=JSON.stringify(sql.prepare('SELECT * FROM assembly_flow_entities ORDER BY entity_key').all()),p={recordId:'RAW-LINK',productName:'هموکلیپس XLarge',moduleName:'بسته بندی ایکس لارج',workOrder:'',workDate:'1405/08/01',totalCount:10,healthyCount:10,userId:'usr-azizi',userName:'عزیزی',wasteRows:[{part:name,count:2}]};
+  const before=JSON.stringify(sql.prepare('SELECT * FROM assembly_flow_entities ORDER BY entity_key').all()),p={recordId:'RAW-LINK',productName:'هموکلیپس XLarge',moduleName:'بسته بندی ایکس لارج',workOrder:'',workDate:'1405/08/01',totalCount:10,healthyCount:10,userId:'usr-azizi',userName:'عزیزی',restored:new Map(),wasteRows:[{part:name,count:2}]};
   await db.batch(await assemblyConversionStatements(db,p));near(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='S'").get().current_qty,1-13/perRoll);assert.equal(JSON.stringify(sql.prepare('SELECT * FROM assembly_flow_entities ORDER BY entity_key').all()),before);sql.close();
  }
 });
 
 test('an active case-variant duplicate appearing after preparation rolls back all roll consumption',async()=>{
- const {sql,db}=fixture('EL022'),p={recordId:'DUPLICATE',productName:'هموکلیپس XLarge',moduleName:'بسته بندی ایکس لارج',workOrder:'',workDate:'1405/08/01',totalCount:10,healthyCount:10,userId:'usr-azizi',userName:'عزیزی',wasteRows:[]};
+ const {sql,db}=fixture('EL022'),p={recordId:'DUPLICATE',productName:'هموکلیپس XLarge',moduleName:'بسته بندی ایکس لارج',workOrder:'',workDate:'1405/08/01',totalCount:10,healthyCount:10,userId:'usr-azizi',userName:'عزیزی',restored:new Map(),wasteRows:[]};
  const statements=await assemblyConversionStatements(db,p);sql.exec("INSERT INTO inventory_catalog(id,code,name,base_unit,is_active) VALUES('DUP','el022','کد تکراری','رول',1)");await assert.rejects(()=>db.batch(statements));assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='S'").get().current_qty,1);assert.equal(sql.prepare("SELECT COUNT(*) n FROM inventory_items WHERE id='ASMOUT-DUPLICATE'").get().n,0);sql.close();
+});
+test('new ready assembly defers standard labels to Danesh and keeps their real stock for that later stage',async()=>{
+ const {sql,db}=fixture('EL022'),before=JSON.stringify(sql.prepare('SELECT * FROM assembly_flow_inputs').all());
+ try{await db.batch(await assemblyConversionStatements(db,{recordId:'DEFER-LABEL',productName:'هموکلیپس XLarge',moduleName:'بسته بندی ایکس لارج',workOrder:'',workDate:'1405/08/03',totalCount:10,healthyCount:10,userId:'usr-azizi',userName:'عزیزی',wasteRows:[]}));
+  assert.equal(sql.prepare("SELECT current_qty FROM inventory_items WHERE id='S'").get().current_qty,1);
+  const details=JSON.parse(sql.prepare("SELECT details_json FROM record_operation_details WHERE record_id='DEFER-LABEL'").get().details_json);assert.equal(details.labelsDeferred.deferredInputs[0].catalogCode,'EL022');
+  assert.equal(JSON.stringify(sql.prepare('SELECT * FROM assembly_flow_inputs').all()),before);
+ }finally{sql.close();}
 });
 test('raw identity approval does not replace missing inactive duplicate foreign or conflicting identities',()=>{
  const entity={entity_key:'clips:لیبل محصول',family:'clips',kind:'raw',name:'لیبل محصول',catalog_id:'',catalog_code:'',unit:'',stock_status:'unit_or_code_missing'},c={id:'C',code:'EL022',base_unit:'رول',is_active:1};

@@ -12,8 +12,12 @@ export function activityProducts(products) {
  const groups=[...new Set(products.filter(p=>p.isActive).map(p=>sharedTrocarName(p.name)).filter(Boolean))];
  return [...groups.map(name=>({id:`activity:${name}`,name,shared:true})),...products.filter(p=>p.isActive).map(p=>({...p,shared:false}))];
 }
-export function leakDefectReasons(moduleName, reasons=[]) {
- return normalizeModuleText(moduleName)==='تست نشتی'?['نشتی کانولا','نشتی اولتراسونیک',...reasons.filter(r=>!['نشتی کانولا','نشتی اولتراسونیک'].includes(r))]:reasons;
+export function leakTestParts(productName='') {
+ return /تروکار\s*5(?:\D|$)/.test(normalizeModuleText(productName))?['canula']:['canula','ultrasonic'];
+}
+export function leakDefectReasons(moduleName, reasons=[], productName='') {
+ const leakReasons=['نشتی کانولا','نشتی اولتراسونیک'];
+ return normalizeModuleText(moduleName)==='تست نشتی'?[...leakTestParts(productName).map(part=>part==='canula'?leakReasons[0]:leakReasons[1]),...reasons.filter(r=>!leakReasons.includes(r))]:reasons;
 }
 
 export function requestStockLabel(item) {
@@ -23,14 +27,18 @@ export function requestStockLabel(item) {
 
 export const supportActivities=['نظافت','پلیسه‌گیری','تزریق','دمونتاژ کانولا','دمونتاژ ماندرن'];
 export const disassemblyActivity=name=>['دمونتاژ کانولا','دمونتاژ ماندرن'].includes(name);
-export function validateModuleOperation(input,counts,{allowLegacySupport=false}={}) {
+export function validateModuleOperation(input,counts,{allowLegacySupport=false,productName=counts.productName??input.productName??'',allowLegacyLeakTests=false}={}) {
  const moduleName=counts.moduleName,needleType=String(input.needleType||'').trim();
  if(['ربات سوزن','QC سوزن'].includes(moduleName)){
   if(!['fire','final'].includes(needleType))throw Error('نوع سوزن را انتخاب کنید: فایر یا محصول نهایی.');
  }else if(needleType)throw Error('نوع سوزن فقط برای ربات سوزن و QC سوزن است.');
  const workInstruction=String(input.workInstruction||'').trim();if(workInstruction.length>2000)throw Error('دستورالعمل بیش از حد مجاز است.');
+ // The caller may enable compatibility only for unchanged historical details.
+ // It never changes the stored component counts or creates a stock identity.
+ const leakParts=leakTestParts(allowLegacyLeakTests?'':productName);
+ const allowedLeakReasons=leakParts.map(part=>part==='canula'?'نشتی کانولا':'نشتی اولتراسونیک');
  const defectRows=input.defectRows??[];
- if(!Array.isArray(defectRows)||defectRows.some(row=>!['نشتی کانولا','نشتی اولتراسونیک'].includes(row.reason)||!Number.isSafeInteger(row.count)||row.count<=0)||new Set(defectRows.map(row=>row.reason)).size!==defectRows.length||(defectRows.length&&moduleName!=='تست نشتی'))throw Error('ایراد نشتی باید از فهرست انتخاب و بدون تکرار ثبت شود.');
+ if(!Array.isArray(defectRows)||defectRows.some(row=>!row||!allowedLeakReasons.includes(row.reason)||!Number.isSafeInteger(row.count)||row.count<=0)||new Set(defectRows.map(row=>row.reason)).size!==defectRows.length||(defectRows.length&&moduleName!=='تست نشتی'))throw Error('ایراد نشتی باید از فهرست انتخاب و بدون تکرار ثبت شود.');
  const result={needleType,workInstruction,defectRows};
  const supportWork=input.supportWork;
  if(supportWork!==undefined&&supportWork!==null){
@@ -48,7 +56,7 @@ export function validateModuleOperation(input,counts,{allowLegacySupport=false}=
  }
 
  if(input.leakTests!==undefined){
-  if(moduleName!=='تست نشتی'||!Array.isArray(input.leakTests)||input.leakTests.length!==2||new Set(input.leakTests.map(r=>r.part)).size!==2)throw Error('آمار کانولا و اولتراسونیک را جداگانه تکمیل کنید.');
+  if(moduleName!=='تست نشتی'||!Array.isArray(input.leakTests)||input.leakTests.length!==leakParts.length||input.leakTests.some(r=>!r||!leakParts.includes(r.part))||new Set(input.leakTests.map(r=>r.part)).size!==leakParts.length)throw Error(leakParts.length===1?'آمار تست نشتی سایز ۵ فقط باید شامل کانولا باشد.':'آمار کانولا و اولتراسونیک را جداگانه تکمیل کنید.');
   for(const row of input.leakTests){
    const label=row.part==='canula'?'کانولا':row.part==='ultrasonic'?'اولتراسونیک':'';
    if(!label||![row.totalCount,row.leakCount].every(n=>Number.isSafeInteger(n)&&n>=0)||row.leakCount>row.totalCount)throw Error(`تعداد نشتی ${label||'قطعه'} نمی‌تواند بیشتر از تعداد کل همان قطعه باشد.`);

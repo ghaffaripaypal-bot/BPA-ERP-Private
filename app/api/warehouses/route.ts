@@ -213,10 +213,15 @@ async function readData(d1: D1Database, user?: AuthUser) {
       GROUP BY warehouse_id, catalog_item_id, item_name`).all(),
   ]);
   const decorateCatalog = (visibleItems: Array<Record<string, unknown>>, allowedWarehouseIds?: Set<string>) => (catalog.results as Array<Record<string, unknown>>).map((row) => {
-    const related = visibleItems.filter((item) => item.catalogItemId === row.id || item.itemName === row.name);
+    const related = visibleItems.filter((item) => item.catalogItemId ? item.catalogItemId === row.id : item.itemName === row.name);
     const reservedQty = (reservations.results as Array<Record<string, unknown>>).filter((reservation) => (!allowedWarehouseIds || allowedWarehouseIds.has(String(reservation.warehouseId))) && (reservation.catalogItemId === row.id || reservation.itemName === row.name)).reduce((sum, reservation) => sum + Number(reservation.reservedQty || 0), 0);
     const onHandQty = related.reduce((sum, item) => sum + Number(item.currentQty || 0), 0);
-    return { ...row, onHandQty, reservedQty, availableQty: Math.max(0, onHandQty - reservedQty) };
+    const warehouseBalances=[...new Set(related.map(item=>String(item.warehouseId)))].map(warehouseId=>{
+      const own=related.filter(item=>item.warehouseId===warehouseId);
+      const reserved=(reservations.results as Array<Record<string,unknown>>).filter(r=>r.warehouseId===warehouseId&&(r.catalogItemId?r.catalogItemId===row.id:r.itemName===row.name)).reduce((sum,r)=>sum+Number(r.reservedQty||0),0);
+      return {warehouseId,reservedQty:reserved};
+    });
+    return { ...row, onHandQty, reservedQty, availableQty: Math.max(0, onHandQty - reservedQty),warehouseBalances };
   });
   if (!user || isWarehouseManager(user)) return { warehouses: warehouses.results, items: items.results, movements: movements.results, accesses: allAccesses.results, catalogItems: decorateCatalog(items.results as Array<Record<string, unknown>>) };
   const own = (allAccesses.results as Array<{ warehouseId: string; userId: string; canView: number }>).filter((access) => access.userId === user.id && Number(access.canView));

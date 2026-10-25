@@ -9,7 +9,12 @@ const directTeams = {
   'usr-karimi': ['PER-HR-008', 'PER-SRC-045', 'PER-HR-011', 'PER-HR-015'],
 };
 
-export async function resolveLeaveAccess(db, user, canEdit) {
+// Master classifications verified against the .66 restored copy. Clean-room
+// supervisors, QC and services are not assembly/injection workforce.
+const assemblyInjectionWorkforce = "is_active=1 AND (department IN ('مونتاژ','تزریق') OR (department='کلین روم' AND job_title IN ('مونتاژکار','تزریق کار')))";
+const hasWorkforceScope = (user, purpose) => user?.id === 'usr-azizi' && ['leave','overtime'].includes(purpose);
+
+export async function resolveLeaveAccess(db, user, canEdit, purpose = 'leave') {
   if (canManageAllLeaves(user)) return { all: true, personnelId: '', personnelIds: [], canEdit: Boolean(canEdit) };
   if (!user?.id) return { all: false, personnelId: '', personnelIds: [], canEdit: false };
   const rows = (await db.prepare(`SELECT p.id AS personnelId FROM daily_report_penalty_links l
@@ -19,9 +24,26 @@ export async function resolveLeaveAccess(db, user, canEdit) {
   const owners = personnelId ? (await db.prepare('SELECT user_id FROM daily_report_penalty_links WHERE personnel_id=?').bind(personnelId).all()).results : [];
   const own = owners.length === 1 ? personnelId : '';
   const team = own ? directTeams[user.id] || [] : [];
-  const existingTeam = team.length ? (await db.prepare(`SELECT id FROM personnel WHERE id IN (${team.map(() => '?').join(',')})`).bind(...team).all()).results.map(row => String(row.id)) : [];
+  const conditions = team.length ? [`id IN (${team.map(() => '?').join(',')})`] : [];
+  if (own && hasWorkforceScope(user,purpose)) conditions.push(`(${assemblyInjectionWorkforce})`);
+  const existingTeam = conditions.length ? (await db.prepare(`SELECT id FROM personnel WHERE ${conditions.join(' OR ')}`).bind(...team).all()).results.map(row => String(row.id)) : [];
   const personnelIds = own ? [...new Set([own, ...existingTeam])] : [];
   return { all: false, personnelId: own, personnelIds, canEdit: Boolean(canEdit && own) };
+}
+
+// Recheck live master membership and unique ownership in the same transaction
+// as a write, so reclassification/archive cannot authorize a stale request.
+export function leaveScopeFence(db, user, access, personnelId, purpose = 'leave') {
+  if (access.all) return db.prepare('SELECT 1');
+  const ids = [access.personnelId, ...(directTeams[user.id] || [])];
+  const membership = `id IN (${ids.map(() => '?').join(',')})${hasWorkforceScope(user,purpose) ? ` OR (${assemblyInjectionWorkforce})` : ''}`;
+  return db.prepare(`SELECT CASE WHEN
+    (SELECT COUNT(*) FROM daily_report_penalty_links WHERE user_id=?)=1
+    AND EXISTS(SELECT 1 FROM daily_report_penalty_links l JOIN personnel p ON p.id=l.personnel_id WHERE l.user_id=? AND l.personnel_id=?)
+    AND (SELECT COUNT(*) FROM daily_report_penalty_links WHERE personnel_id=?)=1
+    AND EXISTS(SELECT 1 FROM personnel WHERE id=? AND (${membership}))
+    THEN 1 ELSE json('HR_SCOPE_CONFLICT') END`)
+    .bind(user.id,user.id,access.personnelId,access.personnelId,personnelId,...ids);
 }
 
 export const canAccessLeavePerson = (access, personnelId) => Boolean(access.all || (Array.isArray(access.personnelIds) ? access.personnelIds.includes(personnelId) : access.personnelId && access.personnelId === personnelId));

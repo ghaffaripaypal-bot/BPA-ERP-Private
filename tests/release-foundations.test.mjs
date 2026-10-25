@@ -770,6 +770,25 @@ test('stapler source output becomes one final QC batch without another parts con
   assert.equal(db.prepare('SELECT COUNT(*) n FROM assembly_consumptions').get().n,0);assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,0);
 });
 
+test('new unlabeled Stapler output goes to Danesh while historical labeled output keeps its original final handoff',async()=>{
+ const {api,payload}=await staplerOutputFixture();
+ db.exec("INSERT INTO warehouses(id,code,name) VALUES('DANESH','WH-PACK','بسته‌بندی دانش')");
+ const marker={rule:'labels-at-danesh-14050803-v1',sourceModuleId:'STP-MODULE',source:'تأیید مدیر؛ لیبل‌گذاری توسط دانش',deferredInputs:[]};
+ db.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES('STP-MODULE','module',?)").run(JSON.stringify({labelsDeferred:marker}));
+ const response=await post(api,{...payload,outputWarehouseId:'DANESH'});assert.equal(response.status,201,await response.clone().text());
+ assert.deepEqual({...db.prepare('SELECT source_type,target_warehouse_id,quantity FROM quality_releases').get()},{source_type:'production',target_warehouse_id:'DANESH',quantity:100});
+ const output=db.prepare("SELECT details_json FROM record_operation_details WHERE record_type='production'").get();assert.deepEqual(JSON.parse(output.details_json).labelsDeferred,marker);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM assembly_consumptions').get().n,0);
+});
+test('a concurrent change to the source labeling handoff cannot route an outdated declaration',async()=>{
+ const {api,payload}=await staplerOutputFixture();db.exec("INSERT INTO warehouses(id,code,name) VALUES('DANESH','WH-PACK','بسته‌بندی دانش')");
+ const marker={rule:'labels-at-danesh-14050803-v1',sourceModuleId:'STP-MODULE',source:'تأیید مدیر',deferredInputs:[]};
+ db.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES('STP-MODULE','module',?)").run(JSON.stringify({labelsDeferred:marker}));
+ beforeBatch=async()=>{db.exec("UPDATE record_operation_details SET details_json='{}' WHERE record_id='STP-MODULE'");};
+ const response=await post(api,{...payload,outputWarehouseId:'DANESH'});assert.equal(response.status,409,await response.clone().text());
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_records').get().n,0);assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_module_outputs').get().n,0);
+});
+
 test('partial stapler declarations share a guarded source balance under concurrency',async()=>{
   const {api,payload}=await staplerOutputFixture();
   // The request wins while the other request is assembling its transaction.
@@ -1654,6 +1673,7 @@ test('approved leave accounts access only own mapped personnel without exposing 
   const unlinked=await(await api.GET(req())).json();assert.deepEqual(unlinked.personnel,[]);assert.deepEqual(unlinked.leaves,[]);assert.equal(unlinked.permissions.canEditLeaves,false);
   db.exec("INSERT INTO personnel(id,personnel_no,full_name,agreed_salary,bank_name,mobile,is_active) VALUES('PS1','1','Active',1000000,'PRIVATE-BANK','PRIVATE-PHONE',1),('OLD','2','Inactive',1,'','',0),('FOREIGN','3','Foreign private',1,'PRIVATE','',1); INSERT INTO personnel_leaves(id,personnel_id,personnel_name,leave_type,leave_date,created_by_user_id,created_by_name) VALUES('OTHER-LEAVE','PS1','Active','daily','1405/06/10','OTHER','OTHER'),('FOREIGN-LEAVE','FOREIGN','Foreign private','daily','1405/06/10','OTHER','OTHER')");
   db.prepare("INSERT INTO daily_report_penalty_links(user_id,personnel_id,source) VALUES(?,'PS1','owner-confirmed-test')").run(actor);
+  db.exec("UPDATE personnel SET department='اداری',job_title='کارمند اداری' WHERE id='FOREIGN'");
   let response=await api.GET(req());assert.equal(response.status,200);let body=await response.json();
   assert.deepEqual(Object.keys(body.personnel[0]).sort(),['fullName','id','isActive','personnelNo']);assert.equal(body.personnel.length,1);assert.equal(body.leaves.length,1);assert.equal(body.leaves[0].id,"OTHER-LEAVE");assert.deepEqual(body.permissions,{canManage:false,canRecord:true,canEditPersonnel:false,canEditLeaves:true});
   assert.equal((await api.GET(new Request('http://localhost/api/payroll'))).status,403);

@@ -10,6 +10,16 @@ export const assemblySourceApprovals=Object.freeze([
 ]);
 export function resolveApprovedAssemblyIdentity(entity,catalogItems){
  let resolved=entity,catalog=catalogItems.find(c=>c.id===entity.catalog_id);
+ // The owner identified the actual one-piece valve on 1405/08/03. This
+ // correction applies to this legacy recipe only, never its separate opening
+ // ledger or the global product master.
+ if(entity.entity_key==='trocar:سیلیکون یک تکه'&&entity.family==='trocar'&&entity.kind==='raw'&&entity.name==='سیلیکون یک تکه'
+   &&entity.catalog_id==='CAT-353BFB88-F'&&entity.catalog_code==='ET078'&&catalog?.code==='ET078'){
+  const matches=catalogItems.filter(c=>c.is_active&&c.code==='ET049'&&c.base_unit==='عدد');
+  if(matches.length===1){catalog=matches[0];resolved={...entity,catalog_id:catalog.id,catalog_code:catalog.code,unit:'عدد',stock_status:'linked',
+   identityApproval:{source:'تأیید مدیر ۱۴۰۵/۰۸/۰۳؛ قطعه مصرفی پرس ولو یک‌تکه، سیلیکون یک‌تکه کامل مشکی سایز ۱۰–۱۲ با کد ET049 است'}};}
+  else resolved={...entity,stock_status:'unit_or_code_missing'};
+ }
  if(entity.kind==='raw'&&entity.stock_status==='unit_or_code_missing'&&!entity.catalog_id&&!entity.catalog_code){
   const approval=assemblySourceApprovals.find(a=>a.key===entity.entity_key&&a.family===entity.family&&a.name===entity.name);
   const matches=approval?catalogItems.filter(c=>c.is_active&&String(c.code).toUpperCase()===approval.code):[];

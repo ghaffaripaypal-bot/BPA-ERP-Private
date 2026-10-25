@@ -148,3 +148,51 @@ test('pressed clip wash keeps scrap history and unlocks only the actual good sto
 test('only explicit source-backed masters can be added; old master rows remain untouched',async()=>{const m=fixture();m.approvedMasters=[{code:'EL001',name:'لیبل اصالت سایز 5',unit:'عدد',source:'https://bpa.anbaronline.ir/Product/Edit/214'}];m.codeMap['trocar:قطعه نمونه']='EL001';await importAssemblyFlow(db,m,owner);assert.equal(sql.prepare("SELECT base_unit FROM inventory_catalog WHERE code='EL001'").get()?.base_unit,'عدد');assert.equal(sql.prepare("SELECT name FROM inventory_catalog WHERE code='PART'").get().name,'قطعه نمونه');assert.equal(sql.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='import_master'").get().n,1);});
 
 test('master import refuses a conflicting existing unit and cannot overwrite it',async()=>{const m=fixture();sql.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('EL','EL001','لیبل اصالت سایز 5','رول')");m.approvedMasters=[{code:'EL001',name:'لیبل اصالت سایز 5',unit:'عدد',source:'https://bpa.anbaronline.ir/Product/Edit/214'}];await assert.rejects(importAssemblyFlow(db,m,owner),/مغایرت/);assert.equal(sql.prepare("SELECT base_unit FROM inventory_catalog WHERE id='EL'").get().base_unit,'رول');assert.equal(sql.prepare('SELECT COUNT(*) n FROM assembly_flow_versions').get().n,0);});
+
+async function onePieceFixture(){
+ const m=fixture();
+ sql.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('CAT-353BFB88-F','ET078','سیلیکون یک تکه','عدد'),('CAT-9E546C6B-8','ET049','سیلیکون یک تکه کامل مشکی سایز 10-12','عدد');INSERT INTO inventory_items(id,warehouse_id,item_name,unit,catalog_item_id,current_qty) VALUES('VALVE-A','A','سیلیکون یک تکه کامل مشکی سایز 10-12','عدد','CAT-9E546C6B-8',9),('VALVE-C','C','سیلیکون یک تکه کامل مشکی سایز 10-12','عدد','CAT-9E546C6B-8',100)");
+ m.rows.push({family:'trocar',name:'سیلیکون یک تکه',quantity:0});m.codeMap['trocar:سیلیکون یک تکه']='ET078';
+ m.recipes.push({family:'trocar',parent:'پیش تولید ولو یک تکه',component:'سیلیکون یک تکه',quantity:1,sourceRow:120});
+ await importAssemblyFlow(db,m,owner);
+ return {...params,productName:'تروکار 10',moduleName:'پیش تولید ولو یک تکه'};
+}
+test('owner-confirmed onepiece valve consumes ET049 in assembly without rewriting old route or unlinked balances',async()=>{
+ const p=await onePieceFixture(),before=sql.prepare("SELECT * FROM assembly_flow_entities WHERE entity_key='trocar:سیلیکون یک تکه'").get();
+ await db.batch(await assemblyConversionStatements(db,p));
+ assert.equal(sql.prepare("SELECT current_qty q FROM inventory_items WHERE id='VALVE-A'").get().q,7);
+ assert.equal(sql.prepare("SELECT current_qty q FROM inventory_items WHERE id='VALVE-C'").get().q,100);
+ assert.deepEqual(sql.prepare("SELECT * FROM assembly_flow_entities WHERE entity_key='trocar:سیلیکون یک تکه'").get(),before);
+ assert.match(sql.prepare("SELECT notes FROM inventory_movements WHERE reference_no='MOD-NEW' AND quantity<0").get().notes,/تأیید مدیر/);
+});
+test('onepiece approval rejects a changed target identity atomically and never borrows cleanroom stock',async()=>{
+ const p=await onePieceFixture(),statements=await assemblyConversionStatements(db,p);
+ sql.exec("UPDATE inventory_catalog SET code='OTHER' WHERE id='CAT-9E546C6B-8'");await assert.rejects(db.batch(statements));
+ assert.equal(sql.prepare("SELECT current_qty q FROM inventory_items WHERE id='VALVE-A'").get().q,9);
+ sql.exec("UPDATE inventory_catalog SET code='ET049' WHERE id='CAT-9E546C6B-8';UPDATE inventory_items SET current_qty=0 WHERE id='VALVE-A'");
+ await assert.rejects(assemblyConversionStatements(db,p),/موجودی/);
+ assert.equal(sql.prepare("SELECT current_qty q FROM inventory_items WHERE id='VALVE-C'").get().q,100);
+});
+
+async function nailFlowFixture(){
+ const m=fixture(),raw=[['سیلیکون ناخنی','ET035',4],['سیلیکون کف','ET038',1],['هولدر کف سایز 10/12','ET041',1],['سیلیکون 4تکه','ET036',4],['سیلیکون یک تکه','ET078',1],['سیلیکون ساپورت','ET037',1],['هولدر نهایی سایز 10/12','ET040',1],['هولدر میانی سایز 10/12','ET039',1]];
+ for(const [name,code]of raw){sql.prepare("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES(?,?,?,'عدد')").run(code,code,name);m.rows.push({family:'trocar',name,quantity:100});m.codeMap['trocar:'+name]=code;}
+ for(const[pi,indices]of [[0,[0,3,5,2,6,7,1]],[1,[0,4,5,2,6,7,1]]])for(const[offset,index]of indices.entries())m.recipes.push({family:'trocar',parent:pi?'پیش تولید ولو یک تکه':'پیش تولید ولو 4 تکه',component:raw[index][0],quantity:raw[index][2],sourceRow:112+pi*7+offset});
+ await importAssemblyFlow(db,m,owner);return m;
+}
+test('new nail stage converts source BOM parts once and later valve press consumes its WIP rather than raw parts again',async()=>{
+ await nailFlowFixture();const before=sql.prepare("SELECT * FROM assembly_flow_inputs WHERE parent_key='trocar:پیش تولید ولو 4 تکه' ORDER BY component_key").all();
+ assert.ok((await assemblyRouteOptions(db,'تروکار 10')).routes.find(r=>r.label==='مونتاژ ناخنی'));
+ sql.exec("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES('NAIL','module','{}'),('VALVE','module','{}')");
+ await db.batch(await assemblyConversionStatements(db,{...params,recordId:'NAIL',productName:'تروکار 10',moduleName:'مونتاژ ناخنی'}));
+ const qty=c=>sql.prepare("SELECT SUM(current_qty) n FROM inventory_items WHERE warehouse_id='A' AND catalog_item_id=?").get(c).n;
+ assert.equal(qty('ET035'),92);assert.equal(qty('ET038'),98);assert.equal(qty('ET041'),98);
+ await db.batch(await assemblyConversionStatements(db,{...params,recordId:'VALVE',productName:'تروکار 10',moduleName:'پیش تولید ولو 4 تکه',totalCount:1,healthyCount:1}));
+ assert.equal(sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='ASMOUT-NAIL'").get().n,1);assert.equal(qty('ET035'),92);
+ assert.deepEqual(sql.prepare("SELECT * FROM assembly_flow_inputs WHERE parent_key='trocar:پیش تولید ولو 4 تکه' ORDER BY component_key").all(),before);
+ assert.ok(JSON.parse(sql.prepare("SELECT details_json d FROM record_operation_details WHERE record_id='VALVE'").get().d).assemblyNailExtension);
+ sql.exec("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES('LEGACY','module','{}')");
+ await db.batch(await assemblyConversionStatements(db,{...params,recordId:'LEGACY',productName:'تروکار 10',moduleName:'پیش تولید ولو 4 تکه',totalCount:1,healthyCount:1,restored:new Map()}));
+ assert.equal(qty('ET035'),88);assert.equal(sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='ASMOUT-NAIL'").get().n,1);
+ assert.equal(JSON.parse(sql.prepare("SELECT details_json d FROM record_operation_details WHERE record_id='LEGACY'").get().d).assemblyNailExtension,undefined);
+});

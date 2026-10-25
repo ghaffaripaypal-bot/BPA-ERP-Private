@@ -1,4 +1,5 @@
 "use client";
+import {readLabelHandoff,packagingHandoffLines,calculateHandoffLabelQuantity} from './lib/assembly-label-handoff.mjs';
 import {ProductionSupplyPanel} from './components/ProductionSupplyPanel';
 import {SterileCasePanel} from './components/SterileCasePanel';
 import {summarizeSupply} from './lib/production-supply-summary.mjs';
@@ -32,7 +33,7 @@ import {ReportTable} from './components/ReportTable';
 import {performanceStandards} from './lib/production-standards.mjs';
 import DetailedAccessEditor from "./components/DetailedAccessEditor";
 import {permissionAllows} from "./lib/access-policy.mjs";
-import {duplicateProductionOriginal,productionRecordStatus,productionRecordStatusLabels,supportActivities,disassemblyActivity,activityProducts,isSharedTrocar,sharedTrocarName,requestStockLabel} from './lib/production-activity.mjs';
+import {leakTestParts,duplicateProductionOriginal,productionRecordStatus,productionRecordStatusLabels,supportActivities,disassemblyActivity,activityProducts,isSharedTrocar,sharedTrocarName,requestStockLabel} from './lib/production-activity.mjs';
 import {GramWeightField,InjectionMachineMoldFields} from "./components/InjectionEntryFields";
 import {InjectionConsumptionFields} from './components/InjectionConsumptionFields';
 import {InjectionColorDescriptions,InjectionStopsEditor,InjectionDailySummary} from "./components/InjectionDailyFields";
@@ -71,6 +72,7 @@ import {installAppHistory,pushAppLocation,replaceAppLocation} from "./lib/app-hi
 import {purchaseItemsReview,purchaseQuantity,purchaseProgress} from "./lib/purchase-form.mjs";
 import {PurchaseProgress} from "./components/PurchaseProgress";
 import {warehouseQuantity,warehouseFormReview,clearDeliveredDraft} from "./lib/warehouse-form.mjs";
+import {warehouseCatalog} from './lib/warehouse-catalog.mjs';
 import {qcSection, qcSections} from './lib/qc-workspace.mjs';
 import {injectionStatusLabels,isInjectionExecutor} from './lib/injection-workflow-policy.mjs';
 import {ProductionProgressReport} from './sections/ProductionProgressReport';
@@ -152,7 +154,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.66"
+const APP_VERSION = "0.22.67"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -986,7 +988,7 @@ type InventoryItem = {
   reorderQty: number;
   lastMovementAt: string;
 };
-type PackagingStockItem = Pick<InventoryItem, "id" | "warehouseId" | "catalogItemId" | "itemName" | "unit" | "lotNumber" | "currentQty">;
+type PackagingStockItem = Pick<InventoryItem, "id" | "warehouseId" | "catalogItemId" | "itemName" | "unit" | "lotNumber" | "currentQty"> & {catalogCode?:string};
 type CleanroomStockItem = Pick<InventoryItem, "id" | "itemName" | "unit" | "lotNumber" | "currentQty"> & { catalogCode?: string };
 
 type InventoryCatalogItem = {
@@ -1002,6 +1004,7 @@ type InventoryCatalogItem = {
   reservedQty: number;
   availableQty: number;
   updatedAt: string;
+  warehouseBalances?:{warehouseId:string;reservedQty:number}[];
 };
 type InventoryMovement = {
   id: string;
@@ -1697,6 +1700,7 @@ type PackagingSource = {
   sourceInventoryItemId: string;
   currentQty: number;
   remainingReleaseQty: number;
+  labelHandoff?:unknown;
 };
 type PackagingConsumption = {
   id: string;
@@ -4012,7 +4016,7 @@ export function ModuleForm({
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  useEffect(()=>{if(module==='تست نشتی'&&!isSupportActivity){const all=leakTotals.canula+leakTotals.ultrasonic,leaks=leakCounts.canula+leakCounts.ultrasonic;setTotal(all);setHealthy(Math.max(0,all-leaks));setRepairRequired(leaks);}},[module,isSupportActivity,leakTotals,leakCounts]);
+  useEffect(()=>{if(module==='تست نشتی'&&!isSupportActivity){const parts=leakTestParts(productName),all=parts.reduce((n,p)=>n+leakTotals[p],0),leaks=parts.reduce((n,p)=>n+leakCounts[p],0);setTotal(all);setHealthy(Math.max(0,all-leaks));setRepairRequired(leaks);}},[module,isSupportActivity,leakTotals,leakCounts,productName]);
   const accountedTotal = healthy + repairRequired;
   const countsBalanced = accountedTotal === total;
   const correctedCountValid = repairedCorrected <= healthy;
@@ -4089,7 +4093,7 @@ export function ModuleForm({
   if(isSupportActivity&&disassemblyActivity(activityName)&&!disassemblySize)reviewIssues.push({target:"module-work",message:"سایز قطعهٔ دمونتاژ را انتخاب کنید."});
   const hasSupportWork=Boolean(supportWork.partName||supportWork.quantity||supportWork.size||supportWork.productName);
   if(isSupportActivity&&(activityName==='پلیسه‌گیری'||hasSupportWork)&&(!supportWork.partName.trim()||!supportWork.size.trim()||!Number.isSafeInteger(supportWork.quantity)||supportWork.quantity<=0))reviewIssues.push({target:'module-work',message:'نام قطعه، تعداد صحیح مثبت و سایز فعالیت جانبی را تکمیل کنید.'});
-  if(!isSupportActivity&&module==='تست نشتی')for(const part of ['canula','ultrasonic'] as const)if(leakCounts[part]>leakTotals[part])reviewIssues.push({target:'module-counts',message:`نشتی ${part==='canula'?'کانولا':'اولتراسونیک'} بیشتر از تعداد کل همان قطعه است.`});
+  if(!isSupportActivity&&module==='تست نشتی')for(const part of leakTestParts(productName))if(leakCounts[part]>leakTotals[part])reviewIssues.push({target:'module-counts',message:`نشتی ${part==='canula'?'کانولا':'اولتراسونیک'} بیشتر از تعداد کل همان قطعه است.`});
   if(!isSupportActivity){
     if(!countsBalanced)reviewIssues.push({target:"module-counts",message:"جمع سالم و تعمیری باید برابر تعداد کل باشد."});
     if(!correctedCountValid)reviewIssues.push({target:"module-counts",message:"تعمیری اصلاح‌شده زیرمجموعه سالم است و نباید بیشتر از آن باشد."});
@@ -4260,8 +4264,8 @@ export function ModuleForm({
           performanceMaxPerHour: isSupportActivity || helpers.length ? 0 : performanceStandard?.maxPerHour || 0,
           notes: form.get("notes"),
           workInstruction,supportWork:isSupportActivity&&hasSupportWork?supportWork:undefined,jawCondition:!isSupportActivity&&["مونتاژ فک فلزی","QC مرحلهٔ نهایی"].includes(module)?form.get("jawCondition"):undefined,disassemblySize:isSupportActivity?disassemblySize:undefined,
-          leakTests:!isSupportActivity&&module==='تست نشتی'?(['canula','ultrasonic'] as const).map(part=>({part,totalCount:leakTotals[part],leakCount:leakCounts[part]})):undefined,
-          defectRows: module==='تست نشتی'?[{reason:'نشتی کانولا',count:leakCounts.canula},{reason:'نشتی اولتراسونیک',count:leakCounts.ultrasonic}].filter(row=>row.count>0):[],
+          leakTests:!isSupportActivity&&module==='تست نشتی'?leakTestParts(productName).map(part=>({part,totalCount:leakTotals[part],leakCount:leakCounts[part]})):undefined,
+          defectRows: module==='تست نشتی'?leakTestParts(productName).map(part=>({reason:part==='canula'?'نشتی کانولا':'نشتی اولتراسونیک',count:leakCounts[part]})).filter(row=>row.count>0):[],
         }),
       }, currentUser.id);
       const data = (await response.json()) as {
@@ -4456,7 +4460,7 @@ export function ModuleForm({
               نام ماژول
               <select name="moduleName" value={module} data-form-context="true" onChange={event=>void changeFormSelect(event,module,value=>{clearModuleEntry();setModule(value);})} required disabled={!productName || !moduleOptions.length}>
                 <option value="">{productName ? moduleOptions.length ? "انتخاب ماژول" : "برای این محصول هنوز ماژول تعریف نشده" : "ابتدا محصول را انتخاب کنید"}</option>
-                {['main','packaging'].map(group=><optgroup key={group} label={group==='packaging'?'ماژول‌های بسته‌بندی':'ماژول‌های اصلی'}>{availableModules.filter(item=>item.group===group).map(row=><option key={row.label} value={row.label}>{row.label}</option>)}</optgroup>)}
+                {['main','packaging'].map(group=><optgroup key={group} label={group==='packaging'?'ماژول‌های بسته‌بندی':'ماژول‌های اصلی'}>{availableModules.filter(item=>item.group===group).map(row=><option key={row.label} value={row.label}>{row.title||row.label}</option>)}</optgroup>)}
               </select>
             </label>
             {["ربات سوزن","QC سوزن"].includes(module) && <label>نوع سوزن<select name="needleType" required defaultValue=""><option value="" disabled>انتخاب نوع سوزن</option><option value="fire">فایر</option><option value="final">محصول نهایی</option></select></label>}
@@ -4472,7 +4476,7 @@ export function ModuleForm({
           {isSupportActivity&&disassemblyActivity(activityName)&&<label>سایز قطعهٔ دمونتاژ<select name="disassemblySize" required value={disassemblySize} onChange={e=>setDisassemblySize(e.target.value)}><option value="">انتخاب سایز</option>{['5','10','12'].map(size=><option value={size} key={size}>{displayDigits(size)}</option>)}</select></label>}
           {isSupportActivity&&!disassemblyActivity(activityName)&&<SupportWorkFields value={supportWork} onChange={setSupportWork} products={moduleProducts} partNames={bomLines.map(line=>line.itemName)} required={activityName==='پلیسه‌گیری'}/>}
           {!isSupportActivity&&<p className="form-hint">پیش‌تولید ماژول به برنامه یا دستور ابلاغ‌شده وابسته نیست؛ مواد از موجودی آزاد مونتاژ مصرف می‌شوند. اعلام تولید محصول نهایی همچنان از دستور تولید انجام می‌شود.</p>}
-          {!isSupportActivity && module==='تست نشتی' && <section className="panel"><h3>آمار مستقل تست نشتی</h3>{(['canula','ultrasonic'] as const).map(part=><div className="fields three" key={part}><label>تعداد کل {part==='canula'?'کانولا':'اولتراسونیک'}<IntegerInput value={leakTotals[part]} onValueChange={value=>setLeakTotals(c=>({...c,[part]:value}))}/></label><label>نشتی {part==='canula'?'کانولا':'اولتراسونیک'}<IntegerInput value={leakCounts[part]} onValueChange={value=>setLeakCounts(c=>({...c,[part]:value}))}/></label><p>سالم: {formatNumber(Math.max(0,leakTotals[part]-leakCounts[part]))}</p></div>)}<p className="form-hint">هر ایراد با تعداد کل همان قطعه کنترل می‌شود؛ آمار پایین جمع آزمون‌هاست و موجودی جدید ایجاد نمی‌کند.</p></section>}
+          {!isSupportActivity && module==='تست نشتی' && <section className="panel"><h3>آمار مستقل تست نشتی</h3>{leakTestParts(productName).map(part=><div className="fields three" key={part}><label>تعداد کل {part==='canula'?'کانولا':'اولتراسونیک'}<IntegerInput value={leakTotals[part]} onValueChange={value=>setLeakTotals(c=>({...c,[part]:value}))}/></label><label>نشتی {part==='canula'?'کانولا':'اولتراسونیک'}<IntegerInput value={leakCounts[part]} onValueChange={value=>setLeakCounts(c=>({...c,[part]:value}))}/></label><p>سالم: {formatNumber(Math.max(0,leakTotals[part]-leakCounts[part]))}</p></div>)}<p className="form-hint">هر ایراد با تعداد کل همان قطعه کنترل می‌شود؛ آمار پایین جمع آزمون‌هاست و موجودی جدید ایجاد نمی‌کند.</p></section>}
           {!isSupportActivity && STAPLER_STAGES.find(stage => stage.name === module)?.qualityOnly && <p className="form-hint">این عملیات، تعداد انجام‌شده و نفرـساعت را ثبت می‌کند؛ تعداد ثبت‌شده دوباره به موجودی محصول یا ماژول اضافه نمی‌شود.</p>}
           {!isSupportActivity && <>
           <div className="form-section-head separated">
@@ -4606,7 +4610,7 @@ export function ModuleForm({
                 {helpers.length > 0
                   ? " برای ثبت چندنفره، استاندارد تیمی یا نفرـساعت باید تأیید شود؛ ارزیابی فردی اعمال نمی‌شود. ثبت آمار و زمان نفرات مجاز است."
                   : performanceStandard
-                    ? ` استاندارد: ${formatNumber(performanceStandard.minPerHour)} تا ${formatNumber(performanceStandard.maxPerHour)} عدد سالم در ساعت · خروجی سالم: ${formatNumber(performanceOutput)} · بازه این زمان: ${formatNumber(Math.round(expectedMinimum))} تا ${formatNumber(Math.round(expectedMaximum))}`
+                    ? ` استاندارد: ${formatNumber(performanceStandard.minPerHour)} تا ${formatNumber(performanceStandard.maxPerHour)} عدد سالم در ساعت · خروجی سالم: ${formatNumber(performanceOutput)} · بازهٔ ارزیابی این زمان (مانع ثبت نیست): ${formatNumber(Math.round(expectedMinimum))} تا ${formatNumber(Math.round(expectedMaximum))}`
                     : " برای این ماژول حداقل و حداکثر تعداد سالم در یک ساعت باید تعریف شود؛ برای هر ساعت تعریف جدا لازم نیست. ثبت آمار مجاز است و بدون استاندارد قضاوت عملکرد انجام نمی‌شود."}
               </small>
             </div>
@@ -6803,9 +6807,11 @@ export function PackagingView({
   const selectedSource = availableSources.find(
     (source) => source.id === sourceId,
   );
-  const packagingRequirements=(()=>{try{return {lines:withStaplerPackagingRequirements(selectedSource||{},bomLines.filter(line=>line.bomRevisionId===selectedSource?.bomRevisionId)),error:''};}catch(e){return {lines:[],error:e instanceof Error?e.message:'ضریب بسته‌بندی معتبر نیست.'};}})();
+  const packagingRequirements=(()=>{try{return {lines:packagingHandoffLines(selectedSource||{},bomLines.filter(line=>line.bomRevisionId===selectedSource?.bomRevisionId)),error:''};}catch(e){return {lines:[],error:e instanceof Error?e.message:'ضریب بسته‌بندی معتبر نیست.'};}})();
   const packagingLines=packagingRequirements.lines.map(line=>({...line,bomRevisionId:selectedSource?.bomRevisionId||'',notes:'notes' in line?String(line.notes||''):''})).filter(isPackagingBomLine);
-  const automaticConsumption=(()=>{try{if(packagingRequirements.error)throw new Error(packagingRequirements.error);return {...calculatePackagingConsumption(packagingLines,packedQty),error:''};}catch(e){return {quantities:{} as Record<string,number>,boxConsumedQty:0,cartonConsumedQty:0,error:e instanceof Error?e.message:'ضریب مصرف معتبر نیست.'};}})();
+  const automaticConsumption=(()=>{try{if(packagingRequirements.error)throw new Error(packagingRequirements.error);const result=calculatePackagingConsumption(packagingLines,packedQty);
+ if(packedQty>0&&readLabelHandoff(selectedSource?.labelHandoff))for(const line of packagingLines)if(!packagingMaterialKind(line))result.quantities[line.id]=calculateHandoffLabelQuantity(line,packedQty,(packagingStockItems||[]).map(i=>({id:i.catalogItemId,code:i.catalogCode||'',baseUnit:i.unit})),selectedSource?.productName).quantity;
+ return {...result,error:''};}catch(e){return {quantities:{} as Record<string,number>,boxConsumedQty:0,cartonConsumedQty:0,error:e instanceof Error?e.message:'ضریب مصرف معتبر نیست.'};}})();
   const packagingWarehouse = warehouses.find(
     (warehouse) => warehouse.code === "WH-PACK",
   );
@@ -6923,6 +6929,7 @@ export function PackagingView({
         </span>
       </div>
       <PackagingReceiptPanel currentUser={currentUser} receipts={pendingReceipts} history={sources} onChanged={onChanged}/>
+      {readLabelHandoff(selectedSource?.labelHandoff)&&<p className="notice">این بچ بدون لیبل از مونتاژ رسیده است؛ فقط لیبل‌ها و جعبه/کارتن در این مرحله مصرف می‌شوند. اقلامی که قبلاً در مونتاژ مصرف شده‌اند دوباره کم نمی‌شوند.</p>}
       <ReadyProductPackaging currentUser={currentUser} DatePicker={JalaliDatePicker} onChanged={onChanged}/>
       <OperationRecovery endpoint="/api/packaging-batches" userId={currentUser.id} canCancel={canCreate} onResolved={async(result)=>{
         setError("");
@@ -7114,7 +7121,7 @@ export function PackagingView({
                               min="0.001"
                               step="0.001"
                               value={automaticConsumption.quantities[line.id] ?? row.quantity}
-                              readOnly={Boolean(packagingMaterialKind(line))}
+                              readOnly={Boolean(packagingMaterialKind(line)||readLabelHandoff(selectedSource?.labelHandoff))}
                               onChange={(event) =>
                                 setDraft((all) => ({
                                   ...all,
@@ -9421,7 +9428,7 @@ export function FormsView({
   const [readyFlowActive,setReadyFlowActive]=useState(false);
   const staplerOutput = formType === "production" && (isStaplerPilotProduct(selectedOrder?.productName || "")||readyFlowActive);
   const [sourceModuleId, setSourceModuleId] = useState("");
-  const [outputSources, setOutputSources] = useState<Array<{id:string;workDate:string;remainingQty:number}>>([]);
+  const [outputSources, setOutputSources] = useState<Array<{id:string;workDate:string;remainingQty:number;labelHandoff?:unknown}>>([]);
   const [sourceLoading, setSourceLoading] = useState(false);
   const [sourceError, setSourceError] = useState("");
   const [outputWarehouses, setOutputWarehouses] = useState<Array<Pick<Warehouse, "id" | "code" | "name">>>([]);
@@ -9516,7 +9523,7 @@ export function FormsView({
     ],
   );
   const packingWarehouse = outputWarehouses.find(
-    (warehouse) => warehouse.code === (isStaplerPilotProduct(selectedOrder?.productName||"") ? "WH-FP" : "WH-PACK"),
+    (warehouse) => warehouse.code === (isStaplerPilotProduct(selectedOrder?.productName||"")&&!readLabelHandoff(selectedOutputSource?.labelHandoff) ? "WH-FP" : "WH-PACK"),
   );
   const usableInjectionRequests = injectionMaterialRequests.filter(
     (row) =>
@@ -11095,6 +11102,7 @@ export function WarehouseView({
   const [centralItemPickerOpen, setCentralItemPickerOpen] = useState(false);
   const [centralItemPickerQuery, setCentralItemPickerQuery] = useState("");
   const [selectedCentralItemId, setSelectedCentralItemId] = useState("");
+  const [includeNewWarehouseItem,setIncludeNewWarehouseItem]=useState(false);
   const [warehouseIdForImport, setWarehouseIdForImport] = useState("");
   const [movementError, setMovementError] = useState("");
   const [message, setMessage] = useState("");
@@ -11106,7 +11114,7 @@ export function WarehouseView({
   const [stockQuery, setStockQuery] = useState("");
   const [showReorder,setShowReorder]=useState(false);
   const [catalogQuery, setCatalogQuery] = useState("");
-  const [stockWarehouseId, setStockWarehouseId] = useState("all");
+  const [stockWarehouseId, setStockWarehouseId] = useState("");
   const [historyQuery, setHistoryQuery] = useState("");
   const [warehousePageSize, setWarehousePageSize] = useState(20);
   const [stockVisibleCount, setStockVisibleCount] = useState(20);
@@ -11188,6 +11196,8 @@ export function WarehouseView({
     Boolean(warehouse.isActive),
   );
   const recordWarehouses = activeWarehouses.filter(w => permissions.recordWarehouseIds?.includes(w.id));
+  useEffect(()=>{if(activeWarehouses.length&&!activeWarehouses.some(w=>w.id===stockWarehouseId)&&stockWarehouseId!=='all')setStockWarehouseId(activeWarehouses.find(w=>w.keeperUserId===currentUser.id)?.id||activeWarehouses[0].id);},[warehouses,currentUser.id,stockWarehouseId]);
+  useEffect(()=>{setIncludeNewWarehouseItem(false);},[selectedWarehouseId]);
   const editingWarehouse =
     warehouses.find((warehouse) => warehouse.id === editingWarehouseId) || null;
   const warehouseSuggestions = (activeSection === "suggestions" ? workflowRecords : [])
@@ -11246,11 +11256,12 @@ export function WarehouseView({
   );
   const catalogById = useMemo(() => new Map(catalogItems.map(item => [item.id, item])), [catalogItems]);
   const catalogNeedle = normalizeSelectSearch(catalogQuery);
-  const filteredCatalogItems = catalogItems.filter(item => !catalogNeedle || normalizeSelectSearch(
+  const scopedWarehouseCatalog = warehouseCatalog(catalogItems,items,stockWarehouseId);
+  const filteredCatalogItems = scopedWarehouseCatalog.filter(item => !catalogNeedle || normalizeSelectSearch(
     `${item.code} ${item.name} ${item.category} ${item.baseUnit} ${item.barcode || ""}`,
   ).includes(catalogNeedle));
   const displayedCatalogItems = filteredCatalogItems.slice(0, catalogVisibleCount);
-  const activeCentralItems = useMemo(() => catalogItems.filter((item) => Boolean(item.isActive)), [catalogItems]);
+  const activeCentralItems = useMemo(() => warehouseCatalog(catalogItems.filter((item) => Boolean(item.isActive)),items,selectedWarehouseId,{includeNew:includeNewWarehouseItem}), [catalogItems,items,selectedWarehouseId,includeNewWarehouseItem]);
   const visibleCentralItems = activeCentralItems.filter((item) => {
     const needle = normalizeSelectSearch(centralItemPickerQuery);
     return !needle || normalizeSelectSearch(
@@ -11262,7 +11273,7 @@ export function WarehouseView({
   );
   const reorderAlerts = items.filter(
     (item) =>
-      Number(item.minQty) > 0 && Number(item.currentQty) <= Number(item.minQty),
+      (stockWarehouseId==='all'||item.warehouseId===stockWarehouseId)&&Number(item.minQty) > 0 && Number(item.currentQty) <= Number(item.minQty),
   );
   const movementLabel =
     movementType === "in"
@@ -12698,6 +12709,7 @@ export function WarehouseView({
             </div>
           </form></details>}
           <label className="table-search">جست‌وجو در شناسنامهٔ همهٔ کالاها
+            <label>انبار فهرست کالا<select aria-label="انبار فهرست کالا" value={stockWarehouseId} onChange={e=>setStockWarehouseId(e.target.value)}><option value="all">تجمیع همهٔ انبارهای مجاز</option>{activeWarehouses.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
             <input type="search" value={catalogQuery} onChange={event => setCatalogQuery(event.target.value)} placeholder="نام، کد، گروه، واحد یا بارکد" />
           </label>
 
@@ -12897,7 +12909,8 @@ export function WarehouseView({
                         value={centralItemPickerQuery}
                         onChange={(event) => setCentralItemPickerQuery(event.target.value)}
                       />
-                      <small>حداکثر ۶۰ نتیجه نمایش داده می‌شود؛ برای یافتن سریع‌تر، کد یا نام را جست‌وجو کنید.</small>
+                      <small>{includeNewWarehouseItem?'کاتالوگ مرکزی برای اولین ورود کالا به این انبار':'فقط کالاهای دارای سابقه در انبار انتخاب‌شده'}؛ حداکثر ۶۰ نتیجه</small>
+                      <button type="button" className="secondary" onClick={()=>void requestFormContextChange(movementFormRef.current,()=>{clearMovement();setIncludeNewWarehouseItem(v=>!v);})}>{includeNewWarehouseItem?'بازگشت به کالاهای همین انبار':'افزودن کالای جدید از کاتالوگ مرکزی'}</button>
                       <div className="central-item-picker-results" role="listbox">
                         {visibleCentralItems.length ? visibleCentralItems.slice(0, 60).map((item) => (
                           <button
@@ -20144,7 +20157,7 @@ export function ProductionPerformanceReviewView({
                 <th>ساعت مفید</th>
                 <th>استاندارد ساعتی</th>
                 <th>خروجی قابل محاسبه</th>
-                <th>بازه مجاز این ثبت</th>
+                <th>بازهٔ استاندارد این ثبت</th>
                 <th>نتیجه پیشنهادی</th>
                 <th>تأیید سرپرست</th>
               </tr>
@@ -23710,7 +23723,7 @@ export function ManagementReportsView({
                     <th>ماژول</th>
                     <th>ساعت مفید</th>
                     <th>خروجی</th>
-                    <th>بازه مجاز</th>
+                    <th>بازهٔ استاندارد</th>
                     <th>نتیجه</th>
                     <th>تأیید</th>
                   </tr>

@@ -13,12 +13,43 @@ export function belongsToModule(section, moduleName) {
   return Boolean(ordinal && new RegExp(`(^|\\D)ماژول\\s*${ordinal}(?![0-9])`).test(a));
 }
 
+// These aliases are display/selection bridges to existing approved entities.
+// They never define a recipe or replace the stored route label/entity key.
+function operationKey(moduleName) {
+  const name = normalizeModuleText(moduleName);
+  if (['پیش تولید ولو یک تکه', 'پرس ولو یک تکه', 'ولو یک تکه'].includes(name)) return 'پیش تولید ولو یک تکه';
+  if (['پیش تولید ولو 4 تکه', 'پرس ولو 4 تکه', 'پرس ولو چهار تکه', 'پرس ولو چهارتکه'].includes(name)) return 'پیش تولید ولو 4 تکه';
+  return name;
+}
+
+export function moduleOperationTitle(moduleName) {
+  const key = operationKey(moduleName);
+  return key === 'پیش تولید ولو یک تکه' ? 'پرس ولو یک‌تکه' : key === 'پیش تولید ولو 4 تکه' ? 'پرس ولو چهارتکه' : moduleName;
+}
+
+export function resolveModuleOperation(moduleName, modules = []) {
+  const name = normalizeModuleText(moduleName);
+  if (!name) return null;
+  return modules.find(row => normalizeModuleText(row.label) === name)
+    || modules.find(row => operationKey(row.label) === operationKey(name)) || null;
+}
+
+// Observations record labor/counts, never a second physical module output.
+// Keep the family boundary explicit when active versioned routes are merged.
+export function isRecordOnlyModule(productName, moduleName) {
+  const product = normalizeModuleText(productName), name = normalizeModuleText(moduleName);
+  if (/استپلر/.test(product)) return STAPLER_STAGES.some(stage => stage.qualityOnly && normalizeModuleText(stage.name) === name);
+  if (/تروکار/.test(product)) return ['چاپ قطعات', 'تمیزکاری', 'نصب لیبل محصول', 'تیغ و روغن', 'تست نشتی', 'تست عملکرد 1'].includes(name);
+  if (/کلیپس/.test(product)) return ['تمیزکاری', 'نصب لیبل محصول', 'QC کلیپس'].includes(name);
+  return false;
+}
+
 // A BOM is a dependency graph, not a sequential routing. Do not derive
 // predecessors from module numbers or array order.
 export function buildModuleContext(sourceModules = [], productLines = []) {
   if (sourceModules.some(row => row.family === "stapler")) {
     return STAPLER_STAGES.map(stage => ({ family: "stapler", moduleNo: String(stage.order / 10), label: stage.name,
-      title: stage.name, group:['تمیزکاری','بسته بندی','نصب لیبل محصول'].includes(stage.name)?'packaging':'main', parts: [...new Set([...stage.inputs.map(input => input.name), ...(stage.id === "packaging" ? ["هولدر کارتریج استپلر 60P"] : []), ...(stage.name === "QC پوشر" ? STAPLER_STAGES[0].inputs.map(input => input.name) : []), ...(["QC سوزن","رکورد سوزن"].includes(stage.name)?STAPLER_STAGES.find(s=>s.id==="needle-robot").inputs.filter(i=>i.kind!=="wip").map(i=>i.name):[]), ...(stage.name==="چاپ قطعات"?["محافظ شفت کوچک","محافظ شفت بزرگ","قفل استپلر"]:[])])] }));
+      title: stage.name, group:['تمیزکاری','بسته بندی','نصب لیبل محصول','کنترل بسته‌بندی'].includes(stage.name)?'packaging':'main', parts: [...new Set([...stage.inputs.map(input => input.name), ...(stage.id === "packaging" ? ["هولدر کارتریج استپلر 60P"] : []), ...(stage.name === "QC پوشر" ? STAPLER_STAGES[0].inputs.map(input => input.name) : []), ...(["QC سوزن","رکورد سوزن"].includes(stage.name)?STAPLER_STAGES.find(s=>s.id==="needle-robot").inputs.filter(i=>i.kind!=="wip").map(i=>i.name):[]), ...(stage.name==="چاپ قطعات"?["محافظ شفت کوچک","محافظ شفت بزرگ","قفل استپلر"]:[])])] }));
   }
   // Only merge spelling-equivalent labels. Similar titles/ordinals may be
   // different operations and require an approved route before consolidation.
@@ -32,10 +63,11 @@ export function buildModuleContext(sourceModules = [], productLines = []) {
     else if (key) unique.set(key, { ...row, parts: [...row.parts] });
   }
   const modules = [...unique.values()];
+  const largeTrocar = family.startsWith('trocar') && (family === 'trocar1012' || sourceModules.some(row => /سایز\s*(10|12)(?:\D|$)/.test(normalizeModuleText(row.label))));
   const additional = family ? [...(family==='clip'?[]:["چاپ قطعات"]), "تمیزکاری", ...(family === "clip" ? ["QC کلیپس", "پرس کلیپس", "نصب لیبل محصول"]
-    : family.startsWith("trocar") ? [...(sourceModules.some(row => /سایز 10(?:$|\s)/.test(normalizeModuleText(row.label))) ? ["ولو یک‌تکه"] : []), "نصب لیبل محصول", "تیغ و روغن", "تست نشتی"] : [])] : [];
-  for (const label of additional) if (!modules.some(row => (normalizeModuleText(row.label) === normalizeModuleText(label) || normalizeModuleText(row.title) === normalizeModuleText(label)))) {
-    modules.push({ family, label, title: label, parts: [] });
+    : family.startsWith("trocar") ? [...(sourceModules.some(row => /سایز 10(?:$|\s)/.test(normalizeModuleText(row.label))) ? ["ولو یک‌تکه"] : []), ...(largeTrocar ? ['مونتاژ ناخنی'] : []), "نصب لیبل محصول", "تیغ و روغن", "تست نشتی", "تست عملکرد 1"] : [])] : [];
+  for (const label of additional) if (!modules.some(row => (operationKey(row.label) === operationKey(label) || operationKey(row.title) === operationKey(label)))) {
+    modules.push({ family, label, title: label, parts: [], ...(label === 'مونتاژ ناخنی' ? { needsBomRoute: true } : {}) });
   }
   for (const section of new Set(productLines.map(row => row.section).filter(Boolean))) {
     if (family === 'clip' && normalizeModuleText(section) === 'چاپ قطعات') continue;
@@ -47,7 +79,7 @@ export function buildModuleContext(sourceModules = [], productLines = []) {
     const parts = (matches.length ? matches.map(line => line.itemName) : row.parts).filter(Boolean);
     if(family.startsWith('trocar')&&row.label==='چاپ قطعات')parts.push('آپرکپ','التراسونیک بالا','درب کانولا سایز 5');
     if (family.startsWith('trocar') && /بسته.?بندی/.test(normalizeModuleText(row.label))) parts.push('هولدر نگهدارنده');
-    return { ...row, group: /بسته.?بندی/.test(normalizeModuleText(row.label))||['تمیزکاری','تیغ و روغن','نصب لیبل محصول'].includes(row.label)?'packaging':'main', parts: [...new Set(parts)] };
+    return { ...row, title: moduleOperationTitle(row.title || row.label), group: /بسته.?بندی/.test(normalizeModuleText(row.label))||['تمیزکاری','تیغ و روغن','نصب لیبل محصول','تست عملکرد 1'].includes(row.label)?'packaging':'main', parts: [...new Set(parts)] };
   });
 }
 

@@ -1,3 +1,4 @@
+import {readLabelHandoff} from '../../lib/assembly-label-handoff.mjs';
 import {assemblyReadySources,allocateAssemblyReady} from '../../lib/assembly-flow.mjs';
 import {editInjectionStats} from '../../lib/injection-stats-revisions.mjs';
 import {injectionExecutionGuardStatements,InjectionSupplyError} from '../../lib/injection-supply.mjs';
@@ -537,6 +538,9 @@ export async function POST(request: Request) {
       if (!sourceModuleId || !sources.some((row: { id: string; remainingQty: number }) => row.id === sourceModuleId && Number(row.remainingQty) >= totalCount)) return Response.json({error:"خروجی بسته‌بندی ماژول را با مانده کافی انتخاب کنید؛ منبع قبلاً خارج‌شده قابل ثبت دوباره نیست."},{status:409});
     }
 
+    const sourceDetails = formType==='production'&&sourceModuleId?await d1.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(sourceModuleId).first<{details_json:string}>():null;
+    const sourceHandoff = readLabelHandoff(sourceDetails);
+
     type AssemblyRequestLine = { id: string; itemName: string; unit: string; requestedQty: number; perProductQty: number; deliveredQty: number; consumedQty: number };
     let cleanroomRequestId = "";
     let assemblyRequestLines: AssemblyRequestLine[] = [];
@@ -598,12 +602,12 @@ export async function POST(request: Request) {
       if (!outputWarehouseId || !outputItemName || !outputLotNumber) {
         return Response.json({ error: "برای ثبت تولید، محصول تحویلی، Lot و انبار بسته‌بندی الزامی است." }, { status: 400 });
       }
-      outputWarehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE id = ? AND code = ? AND is_active = 1").bind(outputWarehouseId, staplerOutput ? 'WH-FP' : 'WH-PACK').first<OutputWarehouse>();
+      outputWarehouse = await d1.prepare("SELECT id, keeper_user_id as keeperUserId, keeper_name as keeperName FROM warehouses WHERE id = ? AND code = ? AND is_active = 1").bind(outputWarehouseId, staplerOutput&&!sourceHandoff ? 'WH-FP' : 'WH-PACK').first<OutputWarehouse>();
       if (!outputWarehouse) return Response.json({ error: "انبار بسته‌بندی فعال برای تحویل خروجی تولید پیدا نشد." }, { status: 400 });
     }
 
     const productMaster=formType==='production'?await d1.prepare('SELECT variant FROM products WHERE name=? AND is_active=1').bind(text('productName')).first<{variant:string}>():null;
-    const productionDetails = { counter: text("counter"), productSize: productMaster?.variant||'', productionConditions: text("productionConditions"), exitDate: '', lotNumber: outputLotNumber };
+    const productionDetails = { counter: text("counter"), productSize: productMaster?.variant||'', productionConditions: text("productionConditions"), exitDate: '', lotNumber: outputLotNumber,...(sourceHandoff?{labelsDeferred:sourceHandoff}:{}) };
     if (formType === "production" && (productionDetails.counter.length > 120 || productionDetails.productSize.length > 120 || productionDetails.productionConditions.length > 500 || (productionDetails.exitDate && !/^1[34]\d{2}\/(0[1-9]|1[0-2])\/(0[1-9]|[12]\d|3[01])$/.test(productionDetails.exitDate)))) return Response.json({error:"سایز، شرایط تولید یا تاریخ خروج معتبر نیست."},{status:400});
     const id = `WF-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
     const actualMaterialName = injectionMaterial?.itemName || text("materialName");
@@ -625,6 +629,7 @@ export async function POST(request: Request) {
       "", "", text("notes"), user.id, user.displayName,
     )];
     if (formType === "production") {
+      if(sourceModuleId)statements.push(d1.prepare("SELECT CASE WHEN COALESCE((SELECT details_json FROM record_operation_details WHERE record_id=?),'')=? THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END").bind(sourceModuleId,sourceDetails?.details_json||''));
       if(readyFlow.active)statements.push(...await allocateAssemblyReady(d1,{workflowId:id,moduleId:sourceModuleId,productName:text('productName'),workOrder:actualWorkOrderCode,quantity:totalCount,workDate:text('workDate'),userId:user.id,userName:user.displayName}));
       else if (staplerOutput) statements.push(allocateStaplerOutput(d1, id, sourceModuleId, totalCount));
       statements.push(d1.prepare("INSERT INTO record_operation_details (record_id,record_type,details_json) VALUES (?,'production',?)").bind(id,JSON.stringify(productionDetails)));
@@ -668,7 +673,7 @@ export async function POST(request: Request) {
         statements.push(d1.prepare(`INSERT INTO quality_releases (id, release_no, source_type, source_record_id, target_warehouse_id, item_name, unit, quantity, lot_number, created_by_user_id, created_by_name)
           VALUES (?, ?, ?, ?, ?, ?, 'عدد', ?, ?, ?, ?)`).bind(
           `QRL-${crypto.randomUUID().slice(0, 10).toUpperCase()}`, `QC-${String(Date.now()).slice(-8)}-${crypto.randomUUID().slice(0, 3).toUpperCase()}`,
-          staplerOutput ? "packaging_stapler" : formType, id, outputWarehouse.id, outputItemName, outputQuantity, outputLotNumber, user.id, user.displayName,
+          staplerOutput&&!sourceHandoff ? "packaging_stapler" : formType, id, outputWarehouse.id, outputItemName, outputQuantity, outputLotNumber, user.id, user.displayName,
         ));
       }
     }
