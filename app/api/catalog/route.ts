@@ -169,14 +169,14 @@ async function readCatalog(d1: D1Database, user?: {id:string}) {
   const usedRows=await d1.prepare('SELECT bom_revision_id FROM bom_revision_usage').all<{bom_revision_id:string}>();
   const usedIds=new Set(usedRows.results.map(row=>row.bom_revision_id));
   const decoratedRevisions=revisions.results.map(raw=>{const r=raw as Record<string,unknown>;const product=products.results.find(raw=>(raw as Record<string,unknown>).id===r.productId) as Record<string,unknown>|undefined;return {...r,isUsed:usedIds.has(String(r.id)),canEdit:!usedIds.has(String(r.id))&&r.status==='active'&&Boolean(product?.isActive)&&revisions.results.filter(raw=>(raw as Record<string,unknown>).productId===r.productId&&(raw as Record<string,unknown>).status==='active').length===1};});
-  const catalog=await d1.prepare("SELECT id,base_unit AS baseUnit FROM inventory_catalog WHERE is_active=1").all<{id:string;baseUnit:string}>();
+  const catalog=await d1.prepare("SELECT id,code,base_unit AS baseUnit FROM inventory_catalog WHERE is_active=1").all<{id:string;code:string;baseUnit:string}>();
   const computed=products.results.map(raw=>{
     const p=raw as Record<string,unknown>;
     const activeRevisions=revisions.results.filter(raw=>(raw as Record<string,unknown>).productId===p.id&&(raw as Record<string,unknown>).status==='active');
     const requiresManagementChange=revisions.results.some(raw=>(raw as Record<string,unknown>).productId===p.id&&usedIds.has(String((raw as Record<string,unknown>).id)));
     const revision=revisions.results.find(raw=>(raw as Record<string,unknown>).productId===p.id&&(raw as Record<string,unknown>).status==='active') as Record<string,unknown>|undefined;
     const rows=lines.results.filter(raw=>(raw as Record<string,unknown>).bomRevisionId===revision?.id);
-    const issues=bomReadiness(rows.map(raw=>{const r=raw as Record<string,unknown>;return {id:String(r.id),section:String(r.section||''),itemName:String(r.itemName||''),catalogItemId:String(r.catalogItemId||''),quantity:String(r.quantity??''),unit:String(r.unit||'')};}),catalog.results);
+    const issues=bomReadiness(rows.map(raw=>{const r=raw as Record<string,unknown>;return {id:String(r.id),section:String(r.section||''),itemName:String(r.itemName||''),itemCode:String(r.itemCode||''),catalogItemId:String(r.catalogItemId||''),quantity:String(r.quantity??''),unit:String(r.unit||'')};}),catalog.results,{productCode:String(p.code||'')});
     return {...p,requiresManagementChange,canCreateRevision:Boolean(p.isActive)&&activeRevisions.length<=1&&(!requiresManagementChange||user?.id===BOM_OWNER_ID),storedBomStatus:p.bomStatus,bomStatus:!rows.length?'needs_source':issues.length||activeRevisions.length!==1?'needs_review':'ready',bomIssueCount:issues.length+(activeRevisions.length>1?1:0)};
   });
   return { products: computed, revisions: decoratedRevisions, lines: lines.results };

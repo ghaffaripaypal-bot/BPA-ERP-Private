@@ -5,10 +5,11 @@ import {tmpdir} from 'node:os';
 import {join,dirname,basename,resolve} from 'node:path';
 import {createServer} from 'vite';
 
-export async function startPushFixtureServer({workerSource}={}){
+export async function startPushFixtureServer({workerSource,dependencyEntries}={}){
  const root=fileURLToPath(new URL('../../',import.meta.url));
  const cacheDir=await mkdtemp(join(tmpdir(),'bpa-push-vite-'));
- const vite=await createServer({root,cacheDir,configFile:root+'tests/fixtures/operation-vite.config.mjs',optimizeDeps:{entries:['tests/fixtures/push-preferences.html','tests/fixtures/workspace-design.html'],include:['react','react-dom/client']},css:{postcss:{plugins:[]}},server:{middlewareMode:true,hmr:false}});
+ const optimizeDeps=dependencyEntries?{noDiscovery:true,include:dependencyEntries}:{entries:['tests/fixtures/push-preferences.html','tests/fixtures/workspace-design.html'],include:['react','react-dom/client']};
+ const vite=await createServer({root,cacheDir,configFile:root+'tests/fixtures/operation-vite.config.mjs',optimizeDeps,css:{postcss:{plugins:[]}},server:{middlewareMode:true,hmr:false}});
  const http=createHttpServer((request,response)=>{
   if(workerSource&&request.url==='/sw.js'){response.writeHead(200,{'Content-Type':'application/javascript','Cache-Control':'no-store'});response.end(workerSource());}
   else vite.middlewares(request,response);

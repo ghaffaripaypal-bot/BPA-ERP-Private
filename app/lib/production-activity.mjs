@@ -1,4 +1,5 @@
 import {normalizeModuleText} from './module-context.mjs';
+import {isReadyProduct} from './ready-product-identity.mjs';
 export const productionSupervisorAccount = user => ['usr-azizi','usr-yazdan'].includes(user?.id);
 // An activity identity is deliberately never a Product Master / stock identity.
 export function sharedTrocarName(value) {
@@ -9,6 +10,7 @@ export function sharedTrocarName(value) {
 }
 export const isSharedTrocar = name => sharedTrocarName(name)===normalizeModuleText(name);
 export function activityProducts(products) {
+ products=products.filter(p=>!isReadyProduct(p));
  const groups=[...new Set(products.filter(p=>p.isActive).map(p=>sharedTrocarName(p.name)).filter(Boolean))];
  return [...groups.map(name=>({id:`activity:${name}`,name,shared:true})),...products.filter(p=>p.isActive).map(p=>({...p,shared:false}))];
 }

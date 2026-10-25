@@ -15,10 +15,15 @@ if(active.platform!=='liara'||active.app!==liaraApp||active.origin!=='https://er
 const artifact=JSON.parse(await fs.readFile(path.join(output,'code-release.json'),'utf8'));
 if(artifact.containsSeed!==false||artifact.app!==liaraApp||!/^deploy-release-\d+$/.test(artifact.stage))throw Error('Reviewed code-only artifact required');
 const stage=path.join(output,artifact.stage);try{await fs.access(path.join(stage,'seed'));throw Error('Code releases must never contain factory seed');}catch(e){if(e.code!=='ENOENT')throw e;}
+const require=createRequire(new URL('../deployment/liara-tools/package.json',import.meta.url)),WebSocket=require('ws');
 const token=await liaraToken(),api=liaraApi(token),{project}=await api('/v1/projects/'+liaraApp),vars=new Map(project.envs.map(x=>[x.key,x.value]));
 if(project.scale!==1||vars.get('BPA_ENVIRONMENT')!=='liara-production'||vars.get('BPA_PRODUCTION_ENABLED')!=='1')throw Error('One active Liara production instance required');
 const probe=async(status)=>{const r=await fetch(active.origin+'/api/auth/me',{signal:AbortSignal.timeout(15000)});if(r.status!==status)throw Error('Production API state not confirmed');if(status===503&&(await r.json()).code!=='MIGRATION_MAINTENANCE')throw Error('Unexpected production maintenance response');};
 await probe(401);
+// Verify and transfer unchanged public software dependencies while users can
+// still work. Backup, request drain and migration gates remain below.
+const {prepareOfflineDependencies}=await import('./lib/liara-offline-dependencies.mjs');
+await prepareOfflineDependencies({stage,remote,log:value=>console.log(JSON.stringify(value))});
 const setEnabled=async value=>{vars.set('BPA_PRODUCTION_ENABLED',value);await api('/v1/projects/update-envs',{method:'POST',body:{project:liaraApp,variables:[...vars].map(([key,value])=>({key,value}))}});await api('/v1/projects/'+liaraApp+'/actions/restart',{method:'POST'});};
 const wait=async status=>{for(let n=0;n<45;n++){try{await probe(status);return;}catch{}await new Promise(r=>setTimeout(r,2000));}throw Error('Production state transition timed out; inspect before retrying');};
 const receipt=path.join(output,'code-publication-status.json');
@@ -26,7 +31,6 @@ await fs.writeFile(receipt,JSON.stringify({version:artifact.version,maintenanceR
 await setEnabled('0');await wait(503);
 // Drain requests from the former instance; avoid overlapping SQLite writers.
 await new Promise(r=>setTimeout(r,90000));
-const require=createRequire(new URL('../deployment/liara-tools/package.json',import.meta.url)),WebSocket=require('ws');
 async function remote(script){
  const url=new URL('wss://api.iran.liara.ir/v1/exec');url.search=new URLSearchParams({token,cmd:liaraMaintenanceCommand(script),project_id:liaraApp,teamID:''}).toString();
  const chunks=[];let bytes=0;

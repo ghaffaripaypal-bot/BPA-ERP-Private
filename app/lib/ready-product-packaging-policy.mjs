@@ -1,30 +1,44 @@
+import {safeBomAmount} from './bom-amount.mjs';
+import {packagingMaterialKind,packagingUnit} from './packaging-consumption.mjs';
+import {readyCanonicalName,isReadyAuthenticityLine} from './ready-product-identity.mjs';
+export const READY_BOM_VERSION='selected-ready-bom-v2';
+// Historical marker only; committed replay never recalculates a recipe.
 export const READY_PACKING_VERSION='owner-ready-packing-14050802-v1';
 export const readyProducts=Object.freeze([
- {code:'HPB-L',name:'هندل کارتریج استپلر سایز لارج',bulkCodes:['EHL001'],outputCode:'HPB-L',boxSize:1,cartonBoxes:10,modules:[]},
- {code:'PA-BF-18',name:'فورسپس سایز ۱۸',bulkCodes:['PA-BF-18'],outputCode:'PA-BF-18',boxSize:10,cartonBoxes:10,modules:[]},
+ {code:'HPB-L',name:'هندل کارتریج استپلر سایز لارج',bulkCodes:['EHL001'],outputCode:'HPB-L',modules:[]},
+ {code:'PA-BF-18',name:'فورسپس سایز ۱۸',bulkCodes:['PA-BF-18'],outputCode:'PA-BF-18',modules:[]},
  // Owner supplied this official code; preserve the existing legacy catalog ID
  // instead of creating a duplicate or adopting the unused EFC02 definition.
- {code:'PA-BF-23',name:'فورسپس سایز ۲۳',bulkCodes:['PA-BF-23','ITM-E72434FC'],outputCode:'PA-BF-23',outputCodes:['PA-BF-23','ITM-E72434FC'],legacyCatalogId:'CAT-FD96CD1D-2',boxSize:10,cartonBoxes:10,modules:[]},
+ {code:'PA-BF-23',name:'فورسپس سایز ۲۳',bulkCodes:['PA-BF-23','ITM-E72434FC'],outputCode:'PA-BF-23',outputCodes:['PA-BF-23','ITM-E72434FC'],legacyCatalogId:'CAT-FD96CD1D-2',modules:[]},
 ].map(p=>Object.freeze(p)));
 const integer=n=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0;
-export function readyPackingPlan(code,count,widths={}){
+export function readyBomPlan(code,count,bom,catalogItems=[]){
  const product=readyProducts.find(p=>p.code===code);
- if(!product||!integer(count)||count===0)throw Error('محصول و تعداد صحیح بسته‌بندی را انتخاب کنید.');
- const boxes=Math.ceil(count/product.boxSize),cartons=Math.ceil(boxes/product.cartonBoxes);
- if(!Number.isSafeInteger(count+boxes+cartons))throw Error('تعداد بسته‌بندی از محدودهٔ مجاز بیشتر است.');
- const lines=[],blockers=[],line=(code,name,quantity,unit='عدد',extra={})=>lines.push({code,name,quantity,unit,...extra});
- const handle=code==='HPB-L';
- if(handle){
-  line('EHL002','تایوک هندل استپلر',count);
-  line('EP020','جعبه هندل استپلر',boxes);
-  blockers.push('بلیستر اختصاصی هندل در انبار تعریف نشده است.','کارتن مادر هندل در انبار تعریف نشده است.');
- }else{
-  if(!integer(widths?.width15)||!integer(widths?.width20)||widths.width15+widths.width20!==count)throw Error('جمع تعداد بسته‌بندی با عرض ۱۵ و ۲۰ باید برابر تعداد محصول باشد؛ هر محصول فقط یک عرض مصرف می‌کند.');
-  line('EP002','رول بسته‌بندی؛ ۳۰ سانتی‌متر برای هر محصول',count*1500/1000000,'رول',{width15:widths.width15,width20:widths.width20});
-  line('EP049','جعبه فورسپس بیوپسی',boxes);line('EP042','کارتن مادر فورسپس',cartons);
+ if(!product||!integer(count)||!count)throw Error('محصول و تعداد صحیح بسته‌بندی را انتخاب کنید.');
+ if(!bom?.id||!Number.isSafeInteger(bom.revisionNo)||bom.revisionNo<1||bom.productCode!==code||!bom.productActive||bom.status!=='active')throw Error('نسخهٔ فعال و منطبق BOM همین محصول را انتخاب کنید.');
+ if(!Array.isArray(bom.lines)||!bom.lines.length)throw Error('BOM بسته‌بندی کامل نیست؛ ردیف‌های واقعی را در محصولات و BOM تکمیل کنید.');
+ const lines=[],nonInventoryLines=[],sourceLines=[],ids=new Set();let boxes=0,cartons=0;
+ for(const rawLine of bom.lines){
+  if(!rawLine.id||ids.has(rawLine.id))throw Error('شناسهٔ ردیف BOM معتبر و یکتا نیست.');ids.add(rawLine.id);
+  const name=readyCanonicalName(rawLine.itemName),auth=isReadyAuthenticityLine(code,rawLine);
+  const catalog=catalogItems.find(c=>c.id===rawLine.catalogItemId);
+  if(/اصالت/.test(name+' '+readyCanonicalName(catalog?.name))&&(rawLine.catalogItemId||String(rawLine.itemCode||'').trim()))throw Error('برچسب اصالت هندل و فورسپس غیرانباری است؛ اتصال به کد اصالت محصول دیگر مجاز نیست.');
+  if(!auth&&(!catalog||!catalog.isActive||catalogItems.filter(c=>c.code===catalog.code).length!==1||rawLine.itemCode!==catalog.code||rawLine.itemName!==catalog.name))throw Error(`نگاشت ردیف «${rawLine.itemName}» به کالای فعال و یکتای انبار کامل نیست؛ محصولات و BOM را اصلاح کنید.`);
+  const parsed=safeBomAmount(rawLine,auth?[]:catalogItems),unit=auth?'عدد':catalog.baseUnit;
+  if(!parsed.valid||!Number.isFinite(parsed.amount)||parsed.amount<=0||auth&&packagingUnit(rawLine.unit)!=='عدد')throw Error(`مقدار یا واحد BOM ردیف «${rawLine.itemName}» معتبر نیست: ${parsed.reason||'مقدار باید مثبت و واحد تأییدشده باشد.'}`);
+  if(!auth&&catalog.id===bom.bulkCatalogItemId){
+   if(parsed.amount!==1||unit!=='عدد'||sourceLines.length)throw Error('ردیف محصول آماده در BOM باید دقیقاً یک محصول ورودی برای یک محصول بسته‌بندی باشد؛ مغایرت مرجع را اصلاح کنید.');
+   sourceLines.push({...rawLine,quantity:count,amountPerProduct:parsed.amount,rawLine});continue;
+  }
+  const discrete=['عدد','جعبه','کارتن','بسته'].includes(packagingUnit(unit));
+  if(!discrete&&!['رول','متر','سانتیمتر','کیلوگرم','گرم','لیتر','میلیلیتر'].includes(packagingUnit(unit)))throw Error(`واحد پایهٔ «${rawLine.itemName}» برای مصرف خودکار تأیید نشده است.`);
+  // Inventory stores six decimals. Round each purpose before shared-stock aggregation.
+  const scale=discrete?1:1e6,raw=parsed.amount*count*scale,quantity=Math.ceil(raw-Number.EPSILON*Math.max(1,Math.abs(raw))*4)/scale;
+  if(!Number.isFinite(quantity)||!Number.isSafeInteger(Math.round(quantity*1e6)))throw Error('مقدار مصرف BOM از محدودهٔ مجاز بیشتر است.');
+  const line={id:rawLine.id,bomLineId:rawLine.id,code:catalog?.code||'',name:rawLine.itemName,itemName:rawLine.itemName,catalogItemId:catalog?.id||'',unit,quantity,amountPerProduct:parsed.amount,conversion:parsed.conversion||null,rawLine};
+  if(auth){nonInventoryLines.push(line);continue;}
+  lines.push(line);const kind=packagingMaterialKind(line);if(discrete&&kind==='box')boxes+=quantity;if(discrete&&kind==='carton')cartons+=quantity;
  }
- line('EL009','لیبل هشت در ده؛ محصول، جعبه و کارتن',count+boxes+cartons,'رول',{breakdown:{product:count,box:boxes,carton:cartons}});
- line('EL012','لیبل چهار تکه',count,'رول');
- line('EO863','اندیکاتور چسب‌دار',count);
- return{product,ruleVersion:READY_PACKING_VERSION,count,boxes,cartons,lines,blockers,authenticityLabelCount:count};
+ if(!lines.length)throw Error('BOM بسته‌بندی باید ردیف مصرفی انباری معتبر داشته باشد.');
+ return{product,ruleVersion:READY_BOM_VERSION,bomRevisionId:bom.id,bomRevisionNo:bom.revisionNo,count,boxes,cartons,lines,sourceLines,nonInventoryLines,authenticityLabelCount:nonInventoryLines.reduce((s,l)=>s+l.quantity,0)};
 }

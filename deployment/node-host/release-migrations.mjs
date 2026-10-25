@@ -13,6 +13,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0093-injection-draft-access',file:'0093_injection_draft_access.sql',mode:'publisher'},
  {id:'0094-sterile-case-documents',file:'0094_sterile_case_documents.sql',mode:'additive'},
  {id:'0095-ready-product-packaging',file:'0095_ready_product_packaging.sql',mode:'additive'},
+ {id:'0096-ready-product-bom-products',file:'0096_ready_product_bom_products.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 async function apply(database,migrations,sqlDirectory=defaultDirectory){

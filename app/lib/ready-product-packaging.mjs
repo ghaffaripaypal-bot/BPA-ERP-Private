@@ -1,8 +1,7 @@
-import {readyProducts,readyPackingPlan,READY_PACKING_VERSION} from './ready-product-packaging-policy.mjs';
+import {readyProducts,readyBomPlan,READY_BOM_VERSION} from './ready-product-packaging-policy.mjs';
 import {actualDateError,productionDateKey} from './factory-integrity.mjs';
 import {qcStockMovementGuard} from './qc-receipt-policy.mjs';
 import {beginOperation} from './operation-guard.mjs';
-import {approvedBomUnitConversion} from './bom-unit-approvals.mjs';
 
 export class ReadyPackingError extends Error{constructor(message,status=400){super(message);this.status=status;}}
 const fail=(message,status=400)=>{throw new ReadyPackingError(message,status);};
@@ -14,8 +13,6 @@ export const READY_PACKING_SCHEMA=`CREATE TABLE IF NOT EXISTS ready_packaging_ev
 export async function ensureReadyPackingSchema(db){await db.prepare(READY_PACKING_SCHEMA).run();}
 const writer=user=>{if(user?.id!=='usr-danesh')fail('ثبت بسته‌بندی محصول آماده فقط برای حساب دانش مجاز است.',403);};
 const placeholders=values=>values.map(()=>'?').join(',');
-const materialCodes=['EHL002','EP020','EP002','EP049','EP042','EL009','EL012','EO863'];
-const allCodes=[...new Set([...materialCodes,...readyProducts.flatMap(p=>[...p.bulkCodes,...(p.outputCodes||[p.outputCode])])])];
 const uniqueCatalog=(rows,codes,legacyId)=>{
  const found=rows.filter(r=>codes.includes(r.code));
  if(found.length!==1||!found[0].is_active)return null;
@@ -33,14 +30,17 @@ const audit=(db,user,action,id,before,after)=>db.prepare(`INSERT INTO audit_even
  action==='receive_ready'?'دریافت شمارش‌شده محصول آماده توسط دانش':'بسته‌بندی محصول آماده بدون مصرف ماژول',JSON.stringify(before),JSON.stringify(after),user.id,user.displayName);
 
 async function context(db){
- const catalog=(await db.prepare(`SELECT id,code,name,base_unit,is_active FROM inventory_catalog WHERE code IN (${placeholders(allCodes)})`).bind(...allCodes).all()).results;
+ const catalog=(await db.prepare('SELECT id,code,name,base_unit,is_active FROM inventory_catalog').all()).results;
+ const masters=(await db.prepare("SELECT id,code,name,is_active FROM products WHERE code IN ('HPB-L','PA-BF-18','PA-BF-23')").all()).results;
+ const revisions=(await db.prepare("SELECT r.id,r.product_id AS productId,r.revision_no AS revisionNo,r.status,r.bom_name AS bomName,r.source_name AS sourceName,r.notes FROM bom_revisions r JOIN products p ON p.id=r.product_id WHERE p.code IN ('HPB-L','PA-BF-18','PA-BF-23') ORDER BY r.revision_no DESC,r.id").all()).results;
+ const bomLines=(await db.prepare("SELECT l.id,l.bom_revision_id AS bomRevisionId,l.section,l.item_name AS itemName,l.item_code AS itemCode,l.catalog_item_id AS catalogItemId,l.quantity,l.unit,l.notes FROM bom_lines l JOIN bom_revisions r ON r.id=l.bom_revision_id JOIN products p ON p.id=r.product_id WHERE p.code IN ('HPB-L','PA-BF-18','PA-BF-23') ORDER BY l.id").all()).results;
  const warehouses=(await db.prepare("SELECT id,code,name FROM warehouses WHERE is_active=1 AND (code IN ('WH-PACK','WH-FP','WH-FIN') OR warehouse_type='finished')").all()).results;
  const packs=warehouses.filter(w=>w.code==='WH-PACK'),pack=packs.length===1?packs[0]:null;
  const finals=warehouses.filter(w=>w.code!=='WH-PACK'),preferred=finals.filter(w=>w.code==='WH-FP');
  const final=preferred.length===1?preferred[0]:null;
  const items=pack?(await db.prepare(`SELECT id,warehouse_id AS warehouseId,catalog_item_id AS catalogItemId,item_name AS itemName,
  unit,lot_number AS lotNumber,current_qty AS currentQty FROM inventory_items WHERE warehouse_id=? ORDER BY item_name,lot_number,id`).bind(pack.id).all()).results:[];
- return{catalog,pack,final,items};
+ return{catalog,pack,final,items,masters,revisions,bomLines};
 }
 function identities(ctx,definition){
  const bulk=uniqueCatalog(ctx.catalog,definition.bulkCodes,definition.legacyCatalogId),output=uniqueCatalog(ctx.catalog,definition.outputCodes||[definition.outputCode],definition.legacyCatalogId);
@@ -49,23 +49,29 @@ function identities(ctx,definition){
  if(!output||output.base_unit!=='عدد')errors.push('کالای خروجی نهایی، واحد عدد و نگاشت یکتای معتبر ندارد.');
  return{bulk,output,errors};
 }
+const publicCatalog=rows=>rows.map(c=>({id:c.id,code:c.code,name:c.name,baseUnit:c.base_unit,isActive:c.is_active}));
+function bomContext(ctx,definition,identity,revision){
+ const master=ctx.masters.find(p=>p.id===revision?.productId);
+ return {...revision,productCode:master?.code||'',productActive:Boolean(master?.is_active),bulkCatalogItemId:identity.bulk?.id||'',lines:ctx.bomLines.filter(l=>l.bomRevisionId===revision?.id)};
+}
 function materialsFor(ctx,plan){
- return plan.lines.map(line=>{
-  const catalog=uniqueCatalog(ctx.catalog,[line.code]);
-  const unit=catalog?.base_unit||'',label=['EL009','EL012'].includes(line.code);
-  const valid=Boolean(catalog&&(label?(unit==='عدد'||Boolean(approvedBomUnitConversion(line.code,'عدد',unit)?.factor===1)):unit===line.unit));
-  return{...line,unit,catalogItemId:catalog?.id||'',catalog,valid,error:valid?'':`کالا یا واحد «${line.name}» در کاتالوگ معتبر و یکتا نیست.`,
-   items:valid?ctx.items.filter(i=>i.catalogItemId===catalog.id&&i.unit===unit):[]};
- });
+ return plan.lines.map(line=>({...line,catalog:ctx.catalog.find(c=>c.id===line.catalogItemId),items:ctx.items.filter(i=>i.catalogItemId===line.catalogItemId&&i.unit===line.unit)}));
 }
 export async function readyPackingData(db,user,{canRecord=false}={}){
  const ctx=await context(db);
  const products=readyProducts.map(def=>{
-  const identity=identities(ctx,def),plan=readyPackingPlan(def.code,1,def.code==='HPB-L'?{}:{width15:1,width20:0}),materials=materialsFor(ctx,plan);
-  return{code:def.code,name:def.name,boxSize:def.boxSize,cartonBoxes:def.cartonBoxes,ruleVersion:READY_PACKING_VERSION,
-   blockers:[...plan.blockers,...identity.errors,...materials.filter(m=>!m.valid).map(m=>m.error)],
+  const identity=identities(ctx,def),master=ctx.masters.find(p=>p.code===def.code),revisions=ctx.revisions.filter(r=>r.productId===master?.id&&r.status==='active');
+  const blockers=[...identity.errors];
+  if(!master?.is_active)blockers.push('تعریف فعال محصول در محصولات و BOM موجود نیست.');
+  if(revisions.length!==1)blockers.push('BOM فعال و کامل بسته‌بندی را در محصولات و BOM تعریف کنید.');
+  if(!revisions.length&&def.code==='HPB-L')blockers.push('بلیستر اختصاصی هندل در انبار تعریف نشده است.','کارتن مادر هندل در انبار تعریف نشده است.','نگاشت و واحد EP020 هنوز تعیین نشده است.');
+  const boms=revisions.map(revision=>{const bom=bomContext(ctx,def,identity,revision);let errors=[];try{readyBomPlan(def.code,1,bom,publicCatalog(ctx.catalog));}catch(e){errors=[e.message];}return{...bom,blockers:errors};});
+  const linkedCodes=new Set(ctx.catalog.filter(c=>boms.some(b=>b.lines.some(l=>l.catalogItemId===c.id))).map(c=>c.code));
+  const catalogItems=publicCatalog(ctx.catalog.filter(c=>linkedCodes.has(c.code)));
+  const ids=new Set(catalogItems.map(c=>c.id));
+  return{code:def.code,name:def.name,ruleVersion:READY_BOM_VERSION,blockers,boms,catalogItems,
    sources:identity.bulk?ctx.items.filter(i=>i.catalogItemId===identity.bulk.id&&i.unit==='عدد'):[],
-   materials:materials.map(({catalog,valid,error,...rest})=>rest)};
+   materials:ctx.items.filter(i=>ids.has(i.catalogItemId))};
  });
  const transfers=ctx.pack?(await db.prepare(`SELECT t.id,t.transfer_no AS transferNo,t.item_name AS itemName,t.quantity,t.lot_number AS lotNumber,
  t.qc_status AS qcStatus,t.dispatched_at AS dispatchedAt,i.catalog_item_id AS catalogItemId,w.name AS sourceWarehouseName
@@ -90,39 +96,58 @@ function itemFence(db,item,warehouseId,warehouseCode='WH-PACK'){
  THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`).bind(item.id,warehouseId,item.catalogItemId,item.itemName,item.unit,item.lotNumber,warehouseCode);
 }
 
+function bomFence(db,ctx,bom){
+ const master=ctx.masters.find(p=>p.id===bom.productId);
+ return db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM products WHERE id=? AND code=? AND name=? AND is_active=1)
+ AND EXISTS(SELECT 1 FROM bom_revisions WHERE id=? AND product_id=? AND revision_no=? AND status='active' AND bom_name=? AND source_name=? AND notes=?)
+ AND (SELECT COUNT(*) FROM bom_revisions WHERE product_id=? AND status='active')=1
+ AND (SELECT COUNT(*) FROM bom_lines WHERE bom_revision_id=?)=?
+ THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`).bind(master.id,master.code,master.name,bom.id,bom.productId,bom.revisionNo,bom.bomName,bom.sourceName,bom.notes,bom.productId,bom.id,bom.lines.length);
+}
+function lineFence(db,line){return db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM bom_lines WHERE id=? AND bom_revision_id=? AND section=? AND item_name=? AND item_code=? AND catalog_item_id=? AND quantity=? AND unit=? AND notes=?) THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`).bind(line.id,line.bomRevisionId,line.section,line.itemName,line.itemCode,line.catalogItemId,line.quantity,line.unit,line.notes);}
 export async function recordReadyPacking(db,user,input,request){
  writer(user);const operation=await beginOperation(db,request,user.id,'packaging:ready-create',input);
  return operation.run(async()=>{
-  if(input.ruleVersion!==READY_PACKING_VERSION)fail('قواعد بسته‌بندی تغییر کرده است؛ فرم را تازه کنید.',409);
-  let plan;try{plan=readyPackingPlan(input.productCode,input.packedQty,input.widths);}catch(e){fail(e.message);}
-  const ctx=await context(db),identity=identities(ctx,plan.product),materials=materialsFor(ctx,plan);
-  const blockers=[...plan.blockers,...identity.errors,...materials.filter(m=>!m.valid).map(m=>m.error)];if(blockers.length)fail(blockers.join(' '));
+  let commitStarted=false;
+  try{
+  if(input.ruleVersion!==READY_BOM_VERSION)fail('قواعد بسته‌بندی تغییر کرده است؛ فرم را تازه کنید.',409);
+  const definition=readyProducts.find(p=>p.code===input.productCode);if(!definition)fail('محصول آماده معتبر را انتخاب کنید.');
+  const ctx=await context(db),identity=identities(ctx,definition);
+  if(identity.errors.length)fail(identity.errors.join(' '));
+  const revision=ctx.revisions.find(r=>r.id===input.bomRevisionId);
+  if(!revision||revision.revisionNo!==input.bomRevisionNo)fail('نسخهٔ فعال و منطبق BOM همین محصول را انتخاب کنید.');
+  const bom=bomContext(ctx,definition,identity,revision);
+  if(ctx.revisions.filter(r=>r.productId===revision.productId&&r.status==='active').length!==1)fail('نسخهٔ فعال BOM یکتا نیست؛ محصولات و BOM را بررسی کنید.');
+  let plan;try{plan=readyBomPlan(input.productCode,input.packedQty,bom,publicCatalog(ctx.catalog));}catch(e){fail(e.message);}
+  const materials=materialsFor(ctx,plan);
   const source=ctx.items.find(i=>i.id===input.sourceInventoryItemId&&i.catalogItemId===identity.bulk.id&&i.unit==='عدد');
-  if(!source||Number(source.currentQty)<plan.count)fail('موجودی محصول آماده در انبار بسته‌بندی کافی نیست؛ ابتدا حوالهٔ تحویل را دریافت کنید.');
+  if(!source||!Number.isFinite(Number(source.currentQty))||Number(source.currentQty)<plan.count)fail('موجودی محصول آماده در انبار بسته‌بندی کافی نیست؛ ابتدا حوالهٔ تحویل را دریافت کنید.');
   const date=dateValue(input.packagingDate),lot=typeof input.finalLot==='string'?input.finalLot.trim():'';
   if(!lot||lot.length>120||/[\x00-\x1f]/.test(lot))fail('شماره لات نهایی معتبر را وارد کنید.');
-  if(input.authenticityLabelCount!==plan.count)fail('تعداد برچسب اصالت نصب‌شده باید برابر تعداد محصول باشد؛ این برچسب مصرف انباری ندارد.');
-  if(!input.materials||typeof input.materials!=='object'||Array.isArray(input.materials)||Object.keys(input.materials).length!==materials.length)fail('همهٔ اقلام مصرفی را به موجودی واقعی متصل کنید.');
-  const chosen=materials.map(m=>{const item=m.items.find(i=>i.id===input.materials[m.code]);if(!item||item.id===source.id||!Number.isFinite(Number(item.currentQty))||Number(item.currentQty)<m.quantity)fail(`موجودی واقعی «${m.name}» کافی یا معتبر نیست.`);return{...m,item};});
-  const required=new Map([[source.id,plan.count]]);for(const m of chosen)required.set(m.item.id,(required.get(m.item.id)||0)+m.quantity);
+  if(input.widths!==undefined&&(!input.widths||!['width15','width20'].every(k=>Number.isSafeInteger(input.widths[k])&&input.widths[k]>=0)||input.widths.width15+input.widths.width20!==plan.count))fail('جزئیات اختیاری عرض رول باید با تعداد محصول تطبیق داشته باشد.');
+  if(!input.materials||typeof input.materials!=='object'||Array.isArray(input.materials)||Object.keys(input.materials).length!==materials.length)fail('همهٔ ردیف‌های مصرفی BOM را به موجودی واقعی متصل کنید.');
+  const chosen=materials.map(m=>{const item=m.items.find(i=>i.id===input.materials[m.id]);if(!item||item.id===source.id||!Number.isFinite(Number(item.currentQty))||Number(item.currentQty)<m.quantity)fail(`موجودی واقعی «${m.name}» کافی یا معتبر نیست.`);return{...m,item};});
+  const required=new Map([[source.id,plan.count]]);for(const m of chosen)required.set(m.item.id,Math.round(((required.get(m.item.id)||0)+m.quantity)*1e6)/1e6);
+  for(const [itemId,qty]of required)if(!Number.isSafeInteger(Math.round(qty*1e6))||Number(ctx.items.find(i=>i.id===itemId)?.currentQty)<qty)fail('موجودی تجمیعی ردیف‌های BOM کافی نیست؛ مقدار و لات را بررسی کنید.');
   const id='PKB-'+crypto.randomUUID(),batchNo='PK-R-'+crypto.randomUUID().slice(0,8).toUpperCase();
-  const snapshot={ruleVersion:READY_PACKING_VERSION,productCode:plan.product.code,source,output:identity.output,finalWarehouseId:ctx.final.id,boxes:plan.boxes,cartons:plan.cartons,
-   authenticityLabelCount:plan.count,widths:input.widths||{},materials:chosen.map(({catalog,items,...m})=>m)};
-  const statements=[catalogFence(db,identity.bulk,plan.product.bulkCodes),catalogFence(db,identity.output,plan.product.outputCodes||[plan.product.outputCode]),
+  const snapshot={ruleVersion:READY_BOM_VERSION,productCode:plan.product.code,source,output:identity.output,finalWarehouseId:ctx.final.id,boxes:plan.boxes,cartons:plan.cartons,
+   bom,sourceLines:plan.sourceLines,nonInventoryLines:plan.nonInventoryLines,authenticityLabelCount:plan.authenticityLabelCount,widths:input.widths||{},materials:chosen.map(({catalog,items,...m})=>m)};
+  const statements=[bomFence(db,ctx,bom),...bom.lines.map(l=>lineFence(db,l)),catalogFence(db,identity.bulk,definition.bulkCodes),catalogFence(db,identity.output,definition.outputCodes||[definition.outputCode]),
    itemFence(db,source,ctx.pack.id),await qcStockMovementGuard(db,source.itemName,source.lotNumber),
    db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM warehouses WHERE id=? AND is_active=1 AND code='WH-FP') THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END").bind(ctx.final.id)];
-  for(const [itemId,qty] of required){if(!Number.isSafeInteger(Math.round(qty*1e6)))fail('مقدار مصرف از محدودهٔ مجاز بیشتر است.');statements.push(db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items WHERE id=? AND warehouse_id=? AND ROUND(current_qty*1000000)>=?) THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`).bind(itemId,ctx.pack.id,Math.round(qty*1e6)));}
+  for(const [itemId,qty]of required)statements.push(db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_items WHERE id=? AND warehouse_id=? AND ROUND(current_qty*1000000)>=?) THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`).bind(itemId,ctx.pack.id,Math.round(qty*1e6)));
   for(const m of chosen)statements.push(catalogFence(db,m.catalog,[m.code]),itemFence(db,m.item,ctx.pack.id),await qcStockMovementGuard(db,m.item.itemName,m.item.lotNumber));
   statements.push(db.prepare(`INSERT INTO packaging_batches(id,batch_no,source_release_id,source_workflow_record_id,source_inventory_item_id,product_name,bom_revision_id,bom_revision_no,source_lot,final_lot,packed_qty,packaging_counter,delivered_qty,box_consumed_qty,carton_consumed_qty,packaging_date,notes,created_by_user_id,created_by_name)
-   VALUES(?,?,?,'',?,?,'',0,?,?,?,?,?,?,?,?,?,?,?)`).bind(id,batchNo,'ready-stock:'+source.id,source.id,identity.output.name,source.lotNumber,lot,plan.count,String(input.packagingCounter||'').slice(0,120),plan.count,plan.boxes,plan.cartons,date,'بسته‌بندی محصول آماده؛ '+READY_PACKING_VERSION+'؛ '+String(input.notes||'').slice(0,1000),user.id,user.displayName),
-   db.prepare(`INSERT INTO ready_packaging_evidence(packaging_batch_id,product_code,rule_version,width15_count,width20_count,authenticity_label_count,snapshot_json) VALUES(?,?,?,?,?,?,?)`).bind(id,plan.product.code,READY_PACKING_VERSION,input.widths?.width15||0,input.widths?.width20||0,plan.count,JSON.stringify(snapshot)),
+   VALUES(?,?,?,'',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id,batchNo,'ready-stock:'+source.id,source.id,identity.output.name,bom.id,bom.revisionNo,source.lotNumber,lot,plan.count,String(input.packagingCounter||'').slice(0,120),plan.count,plan.boxes,plan.cartons,date,'بسته‌بندی محصول آماده؛ '+READY_BOM_VERSION+'؛ '+String(input.notes||'').slice(0,1000),user.id,user.displayName),
+   db.prepare(`INSERT INTO ready_packaging_evidence(packaging_batch_id,product_code,rule_version,width15_count,width20_count,authenticity_label_count,snapshot_json) VALUES(?,?,?,?,?,?,?)`).bind(id,plan.product.code,READY_BOM_VERSION,input.widths?.width15||0,input.widths?.width20||0,plan.authenticityLabelCount,JSON.stringify(snapshot)),
    db.prepare(`INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,unit,quantity,lot_number,created_by_user_id,created_by_name) VALUES(?,?,'packaging',?, ?,?,'عدد',?,?,?,?)`).bind('QRL-'+crypto.randomUUID(),'QC-R-'+crypto.randomUUID().slice(0,8),id,ctx.final.id,identity.output.name,plan.count,lot,user.id,user.displayName));
-  const movements=[{item:source,quantity:plan.count,notes:'مصرف محصول آماده برای بسته‌بندی'},...chosen.map(m=>({item:m.item,quantity:m.quantity,notes:'مصرف بسته‌بندی؛ '+m.name}))];
+  const movements=[{item:source,quantity:plan.count,notes:'مصرف محصول آماده برای بسته‌بندی'},...chosen.map(m=>({item:m.item,quantity:m.quantity,notes:'مصرف BOM بسته‌بندی؛ '+m.name}))];
   for(const m of movements)statements.push(db.prepare('UPDATE inventory_items SET current_qty=ROUND(current_qty-?,6),last_movement_at=? WHERE id=?').bind(m.quantity,date,m.item.id),
    db.prepare(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,'out',?,?,?,?,?,?,?,?,?,?,?)`).bind('MOV-'+crypto.randomUUID(),ctx.pack.id,m.item.id,m.item.itemName,m.item.unit,m.quantity,m.item.lotNumber,date,batchNo,m.notes,user.id,user.displayName));
-  for(const m of chosen)statements.push(db.prepare('INSERT INTO packaging_consumptions(id,packaging_batch_id,bom_line_id,inventory_item_id,item_name,lot_number,unit,quantity) VALUES(?,?,?,?,?,?,?,?)').bind('PKC-'+crypto.randomUUID(),id,READY_PACKING_VERSION+':'+m.code,m.item.id,m.item.itemName,m.item.lotNumber,m.item.unit,m.quantity));
-  statements.push(audit(db,user,'pack_ready',id,{sourceStock:source.currentQty},snapshot));await operation.commit(statements,{id});
+  for(const m of chosen)statements.push(db.prepare('INSERT INTO packaging_consumptions(id,packaging_batch_id,bom_line_id,inventory_item_id,item_name,lot_number,unit,quantity) VALUES(?,?,?,?,?,?,?,?)').bind('PKC-'+crypto.randomUUID(),id,m.id,m.item.id,m.item.itemName,m.item.lotNumber,m.item.unit,m.quantity));
+  statements.push(audit(db,user,'pack_ready',id,{sourceStock:source.currentQty},snapshot));commitStarted=true;await operation.commit(statements,{id});
   return Response.json({documentId:id,batchNo,boxes:plan.boxes,cartons:plan.cartons},{status:201});
+  }catch(error){if(!commitStarted&&error instanceof ReadyPackingError)return Response.json({error:error.message},{status:error.status});throw error;}
  },async result=>Response.json({documentId:result.id,replayed:true},{status:201}));
 }
 

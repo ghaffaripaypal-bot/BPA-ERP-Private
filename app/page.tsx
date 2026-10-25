@@ -155,7 +155,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.68"
+const APP_VERSION = "0.22.69"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -8127,8 +8127,8 @@ export function BomView({
   });
 
   const definitionIssues = useMemo(() => bomReadiness(
-    lines.filter(line => line.bomRevisionId === activeRevision?.id), catalogItems,
-  ), [lines, activeRevision?.id, catalogItems]);
+    lines.filter(line => line.bomRevisionId === activeRevision?.id), catalogItems, {productCode:selectedProduct?.code||''},
+  ), [lines, activeRevision?.id, catalogItems, selectedProduct?.code]);
 
   const selectBomProduct = (productId: string) => {
     setSelectedProductId(productId);
