@@ -9,6 +9,8 @@ import {AssemblyOpeningStock} from "./components/AssemblyOpeningStock";
 import {ComponentProcessing} from "./components/ComponentProcessing";
 import {productionEntryAvailability} from "./lib/production-entry-availability.mjs";
 import {canReadMonthlyPlan} from './lib/monthly-plan-policy.mjs';
+import {canReadFlowReport} from './lib/flow-report-policy.mjs';
+import {FlowReconciliationReport} from './components/FlowReconciliationReport';
 import {PackagingReceiptPanel, type PackagingPendingReceipt} from './components/PackagingReceiptPanel';
 import {ReadyProductPackaging} from './components/ReadyProductPackaging';
 import {InjectionMaterialDeliveryDialog} from "./components/InjectionMaterialDeliveryDialog";
@@ -155,7 +157,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.69"
+const APP_VERSION = "0.22.70"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -22833,6 +22835,7 @@ function ReportsView({
 
 type ManagementReportTab =
   | "cleanroom"
+  | "flow"
   | "production"
   | "injection"
   | "quality"
@@ -22843,6 +22846,7 @@ type ManagementReportTab =
 
 export function ManagementReportsView({
   initialTab = "cleanroom",
+  currentUser,
 }: {
   records: ModuleRecord[];
   plans: ProductionPlanRecord[];
@@ -22852,9 +22856,10 @@ export function ManagementReportsView({
   purchaseRequests: PurchaseRequest[];
   warehouses: Warehouse[];
   initialTab?: ManagementReportTab;
+  currentUser?: FactoryUser;
 }) {
   const boot=typeof window==='undefined'?new URLSearchParams():new URLSearchParams(window.location.search);
-  const [tab, setTab] = useState<ManagementReportTab>(()=>["cleanroom","production","injection","quality","inventory","performance","labor","audit"].includes(boot.get("report")||"")?boot.get("report") as ManagementReportTab:initialTab);
+  const [tab, setTab] = useState<ManagementReportTab>(()=>{const requested=boot.get("report")||initialTab;return requested==="flow"?canReadFlowReport(currentUser)?"flow":"cleanroom":["cleanroom","production","injection","quality","inventory","performance","labor","audit"].includes(requested)?requested as ManagementReportTab:"cleanroom";});
   const [fromDate, setFromDate] = useState(reportRangeError(boot.get('from'),boot.get('to'))?'':boot.get('from')||'');
   const [toDate, setToDate] = useState(reportRangeError(boot.get("from"),boot.get("to"))?"":boot.get("to")||"");
   const [draftFrom,setDraftFrom]=useState(fromDate),[draftTo,setDraftTo]=useState(toDate);
@@ -22883,6 +22888,7 @@ export function ManagementReportsView({
 
   const tabs: Array<{ id: ManagementReportTab; label: string; hint: string }> =
     [
+      ...(canReadFlowReport(currentUser)?[{id:"flow" as ManagementReportTab,label:"تطبیق کل جریان",hint:"منبع، مراحل و مغایرت"}]:[]),
       {id:"cleanroom",label:"تولید کلین‌روم",hint:"تعداد واقعی هر محصول در بازه"},
       {
         id: "production",
@@ -22909,6 +22915,7 @@ export function ManagementReportsView({
       { id: "audit", label: "تاریخچه ممیزی", hint: "کاربر، زمان و تغییر" },
     ];
   useEffect(() => {
+    if(tab==="flow")return;
     const controller=new AbortController();setLoading(true);setLoadError('');
     void loadReportData(deadlineFetch(fetch,20000,'دریافت گزارش بیش از حد طول کشید؛ دوباره تلاش کنید.'),tab,{signal:controller.signal,params:tab==='audit'?{from:fromDate,to:toDate}:{}}).then(raw=>{
       if(controller.signal.aborted)return;
@@ -23218,7 +23225,7 @@ export function ManagementReportsView({
             تزریق، QC، انبار و پرسنل محاسبه می‌شوند.
           </p>
         </div>
-        <div className="row-actions no-print">
+        {tab!=="flow"&&<div className="row-actions no-print">
           <button className="secondary" type="button" disabled={pending||!!loadError||!!rangeError} onClick={exportRows}>
             اکسل کل بازه
           </button>
@@ -23229,7 +23236,7 @@ export function ManagementReportsView({
           >
             چاپ / ذخیره PDF
           </button>
-        </div>
+        </div>}
       </div>
       <label className="report-mobile-choice no-print" htmlFor="report-mobile-choice">نوع گزارش<select id="report-mobile-choice" value={tab} onChange={e=>chooseTab(e.target.value as ManagementReportTab)}>{tabs.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</select></label>
       <div className="report-workspace-tabs no-print" role="tablist">
@@ -23252,6 +23259,7 @@ export function ManagementReportsView({
           </button>
         ))}
       </div>
+      {tab==="flow"?<FlowReconciliationReport user={currentUser} DatePicker={JalaliDatePicker}/>:<>
       <p className="report-updated" role="status">{pending?"در حال دریافت اطلاعات گزارش…":loadError?"دریافت ناموفق؛ اعداد نمایش داده نمی‌شوند.":`آخرین دریافت موفق: ${loadedAt}`} <button type="button" className="secondary no-print" disabled={pending} onClick={()=>setReload(n=>n+1)}>تازه‌سازی گزارش</button></p>
       <div className={`report-filter-panel ${filtersOpen?"is-open":""}`}
         aria-label="فیلتر گزارش"
@@ -23829,6 +23837,7 @@ export function ManagementReportsView({
       )}
       {tab==='production'&&<LazyDetails className="report-progress-details" summary={<summary>جزئیات تأمین و پیشرفت دستورهای اجرایی</summary>}><ProductionProgressReport product={product} from={fromDate} to={toDate}/></LazyDetails>}
       </div>}
+      </>}
     </section>
   );
 }
@@ -28611,6 +28620,7 @@ export default function Home() {
       <ManagementReportsView
         key={reportSection}
         initialTab={reportSection}
+        currentUser={currentUser}
         records={records}
         plans={plans}
         workflowRecords={workflowRecords}
