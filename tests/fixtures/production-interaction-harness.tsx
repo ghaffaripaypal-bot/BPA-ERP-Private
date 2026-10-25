@@ -10,6 +10,7 @@ const families = [
   { id: "stapler", name: "Stapler 60", family: "Stapler" },
   { id: "clips", name: "Polymer Clips M", family: "Polymer Clips" },
 ];
+if(new URLSearchParams(location.search).has('handoff'))families[1].name='استپلر 60P';
 
 const products = families.map((product) => ({
   ...product,
@@ -209,7 +210,7 @@ function Harness() {
     );
   }
   return (
-    <main dir="rtl" className="content">
+    <main dir="rtl" className="content" data-production-harness="forms">
       <div className="page-actions">
         <button onClick={() => navigate("dashboard")}>Dashboard</button>
         <b data-testid="active-view">Forms View</b>

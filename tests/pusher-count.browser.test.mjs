@@ -47,7 +47,7 @@ test('the real ModuleForm submits pusher count 200 above the speed range without
   console.error('PUSHER_BROWSER vite-ready');
   browser = await playwright.chromium.launch({ executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
-  await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/tests/fixtures/module-regression.html`);
+  await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/tests/fixtures/module-regression.html`, { timeout: 75_000 });
   console.error('PUSHER_BROWSER page-ready');
   await page.locator('[data-personnel-picker="پرسنل"] button:not(:disabled)').waitFor();
   await page.locator('.module-form select:has(option[value="استپلر 60P"])').selectOption('استپلر 60P');

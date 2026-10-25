@@ -1,5 +1,6 @@
 "use client";
 import {readLabelHandoff,packagingHandoffLines,calculateHandoffLabelQuantity} from './lib/assembly-label-handoff.mjs';
+import {productionDeliveryPresentation} from './lib/production-delivery-presentation.mjs';
 import {ProductionSupplyPanel} from './components/ProductionSupplyPanel';
 import {SterileCasePanel} from './components/SterileCasePanel';
 import {summarizeSupply} from './lib/production-supply-summary.mjs';
@@ -154,7 +155,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.67"
+const APP_VERSION = "0.22.68"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -9525,6 +9526,7 @@ export function FormsView({
   const packingWarehouse = outputWarehouses.find(
     (warehouse) => warehouse.code === (isStaplerPilotProduct(selectedOrder?.productName||"")&&!readLabelHandoff(selectedOutputSource?.labelHandoff) ? "WH-FP" : "WH-PACK"),
   );
+  const deliveryPresentation=productionDeliveryPresentation({stapler:isStaplerPilotProduct(selectedOrder?.productName||''),requiresSource:staplerOutput,source:selectedOutputSource,warehouseName:packingWarehouse?.name});
   const usableInjectionRequests = injectionMaterialRequests.filter(
     (row) =>
       ["delivered", "in_use"].includes(row.status) &&
@@ -10116,11 +10118,11 @@ export function FormsView({
                 </p>
               </div>
               {staplerOutput ? <div className="fields two">
-                <label>خروجی بسته‌بندی ماژول<select aria-label="خروجی بسته‌بندی ماژول" data-review-target="exit-source" value={sourceModuleId} onChange={event=>setSourceModuleId(event.target.value)} required disabled={sourceLoading}>
+                <label>منبع تولید آمادهٔ تحویل<select aria-label="منبع تولید آمادهٔ تحویل" data-review-target="exit-source" value={sourceModuleId} onChange={event=>setSourceModuleId(event.target.value)} required disabled={sourceLoading}>
                   <option value="">{sourceLoading ? "در حال دریافت…" : "انتخاب منبع خروج"}</option>
                   {outputSources.map(row=><option key={row.id} value={row.id}>{displayDigits(row.workDate)} · {row.id} · مانده {formatNumber(row.remainingQty)} عدد</option>)}
                 </select></label>
-                <p className="form-hint">قطعات در ثبت ماژول مصرف شده‌اند. این فرم فقط مانده همان خروجی را به QC نهایی می‌فرستد.</p>
+                <p className="form-hint">قطعات در ثبت ماژول مصرف شده‌اند؛ این فرم فقط تعداد تولید همان منبع را اعلام می‌کند و قطعات دوباره مصرف نمی‌شوند.</p>
                 {sourceError && <p role="alert">{readableError(sourceError)}</p>}
                 {!sourceLoading && !sourceError && !outputSources.length && <p className="notice">خروجی بسته‌بندیِ دارای مانده پیدا نشد. ابتدا آمار ماژول بسته‌بندی را ثبت کنید؛ خروجی‌های قدیمیِ دارای بچ QC دوباره قابل خروج نیستند.</p>}
                 <button type="button" className="secondary" disabled={sourceLoading} onClick={()=>setSourceRefresh(v=>v+1)}>تازه‌سازی منابع خروج</button>
@@ -10144,13 +10146,13 @@ export function FormsView({
                 <label>
                   مسیر تحویل
                   <input
-                    value={isStaplerPilotProduct(selectedOrder?.productName||"") ? `QC نهایی → ${packingWarehouse?.name || "انبار محصول نهایی"}` : `QC → ${packingWarehouse?.name || "انبار بسته‌بندی"} → انبار محصول نهایی`}
+                    value={deliveryPresentation.route}
                     disabled
                   />
                 </label>
               </div>
               <p className="form-hint">
-                {isStaplerPilotProduct(selectedOrder?.productName||"") ? "این محصول قبلاً در ماژول بسته‌بندی شده است؛ پس از ثبت خروج فقط یک بچ برای QC نهایی ساخته می‌شود." : "خروجی با Lot این فرم پس از QC وارد بسته‌بندی و سپس انبار محصول نهایی می‌شود."}
+                {deliveryPresentation.note}
               </p>
               <p className="notice">این فرم فقط اعلام تولید محصول است. اپراتور و ضایعات در آمار ماژول ثبت می‌شوند؛ نمونه‌برداری و نتیجه بازرسی را مسئول QC ثبت می‌کند.</p>
             </>

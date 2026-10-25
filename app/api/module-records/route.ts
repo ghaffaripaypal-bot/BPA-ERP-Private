@@ -5,6 +5,7 @@ import {ensureProductionRevisions,revisionFields,editModuleRecord,ProductionRevi
 import {actualDateError} from '../../lib/factory-integrity.mjs';
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
 import { helperMinutes } from "../../lib/module-labor.mjs";
+import { ModuleInventoryShortageError } from "../../lib/module-inventory-error.mjs";
 import { getD1 } from "../../../db";
 import { env } from "cloudflare:workers";
 import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
@@ -144,7 +145,7 @@ async function staplerInventoryStatements(d1: D1Database, params: {
     }
     if (remaining > 0) {
       const message = `موجودی قابل مصرف «${input.name}» در انبار مونتاژ ${availableQty} عدد است؛ نیاز این ثبت ${input.requiredQty} عدد؛ مانده این کالا در کلین‌روم ${cleanroomQty} عدد است. موجودی کلین‌روم یا آمار عملیات، موجودی این میان‌ساخت نیست؛ ابتدا تحویل یا تولید مرحله قبل را ثبت کنید.`;
-      if (params.preview) params.preview.issues.push(message); else throw new Error(message);
+      if (params.preview) params.preview.issues.push(message); else throw new ModuleInventoryShortageError(message);
     }
   }
 
@@ -488,10 +489,16 @@ export async function POST(request: Request) {
       !isSupportActivity && !helperRows.length && number("performanceMaxPerHour") > 0 ? "pending_supervisor" : "not_applicable",
       text("notes"),
     );
-    const inventoryStatements = isSupportActivity ? [] : await staplerInventoryStatements(d1, {
+    let inventoryStatements: D1PreparedStatement[];
+    try { inventoryStatements = isSupportActivity ? [] : await staplerInventoryStatements(d1, {
       recordId: id, moduleName: text("moduleName"), productName: text("productName"), totalCount, healthyCount,
       workDate: text("workDate") || new Date().toISOString().slice(0, 10), userId: user.id, userName: user.displayName, wasteRows,
-    });
+    }); } catch (error) {
+      // The plan has not run. A known shortage is safe to correct; unexpected
+      // errors and failures during commit keep the operation's uncertain state.
+      if (error instanceof ModuleInventoryShortageError) return Response.json({ error: error.message }, { status: 400 });
+      throw error;
+    }
     await operation.commit([...(requestKey ? [d1.prepare("INSERT INTO module_request_keys (request_key,payload_hash,user_id,record_id) VALUES (?,?,?,?)").bind(requestKey,payloadHash,user.id,id)] : []), moduleInsert, d1.prepare("INSERT INTO record_operation_details (record_id,record_type,details_json) VALUES (?,'module',?)").bind(id, JSON.stringify(operationDetails)), ...helperRows.map(row => d1.prepare(`INSERT INTO module_record_helpers
       (id, module_record_id, personnel_id, name_snapshot, start_time, end_time, downtime_minutes, actual_minutes, created_by_user_id)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(crypto.randomUUID(), id, row.personnelId, row.name, row.startTime, row.endTime, row.downtimeMinutes, row.actualMinutes, user.id)), ...inventoryStatements, d1.prepare("DELETE FROM module_inventory_guards")], { id });

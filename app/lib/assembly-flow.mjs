@@ -5,6 +5,7 @@ import {STAPLER_WIP_ITEMS,STAPLER_RECORD_ONLY_OPERATIONS} from './stapler-pilot.
 import {productionDateKey} from './factory-integrity.mjs';
 import {reservationStock,takeReservedStockStatements,holdOutputStatements} from './production-supply.mjs';
 import {resolveApprovedAssemblyIdentity} from './assembly-source-approvals.mjs';
+import {ModuleInventoryShortageError} from './module-inventory-error.mjs';
 const key=(family,name)=>family+':'+normalizeModuleText(name);
 const error=message=>{throw Error(message);};
 const hash=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)))),b=>b.toString(16).padStart(2,'0')).join('');
@@ -138,7 +139,7 @@ export async function assemblyConversionStatements(db,p){
   const needsWash=e.family==='clips'&&e.kind==='module'&&/^ماژول مونتاژ/.test(e.name);
   const candidates=stock.filter(s=>(e.kind==='raw'?s.catalog_item_id===e.catalog_id:s.entity_key===e.entity_key)&&(!needsWash||!s.id.startsWith('ASMOUT-')||washed.has(s.id))),available=candidates.reduce((n,s)=>n+s.current_qty,0);let left=e.need;
   p.preview?.inputs.push({name:e.name,unit:e.unit,requiredQty:e.need,availableQty:available,shortage:Math.max(0,e.need-available),reusable:false});
-  if(available+1e-7<e.need){if(p.preview){p.preview.issues.push(`موجودی ${e.name} کافی نیست.`);continue;}if(needsWash)error('شست‌وشوی ماژول کلیپس پرس‌شده را تکمیل کنید؛ ماندهٔ شسته‌شده کافی نیست.');error(`موجودی قابل مصرف «${e.name}» در مونتاژ ${available} ${e.unit} است؛ نیاز ${e.need} ${e.unit}.`);}
+  if(available+1e-7<e.need){if(p.preview){p.preview.issues.push(`موجودی ${e.name} کافی نیست.`);continue;}if(needsWash)throw new ModuleInventoryShortageError('شست‌وشوی ماژول کلیپس پرس‌شده را تکمیل کنید؛ ماندهٔ شسته‌شده کافی نیست.');throw new ModuleInventoryShortageError(`موجودی قابل مصرف «${e.name}» در مونتاژ ${available} ${e.unit} است؛ نیاز ${e.need} ${e.unit}.`);}
   for(const s of candidates){const used=Math.min(left,s.current_qty);if(used<=0)continue;if(s.unit!==e.unit)error(`واحد موجودی ${e.name} تطابق ندارد.`);left-=used;s.current_qty-=used;
    if(e.unitApproval||e.identityApproval||e.wasteOnly)statements.push(db.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM inventory_catalog WHERE id=? AND code=? AND base_unit=? AND is_active=1) AND (SELECT COUNT(*) FROM inventory_catalog WHERE upper(code)=upper(?) AND is_active=1)=1 THEN 1 ELSE json('ASSEMBLY_STOCK_CONFLICT') END").bind(e.catalog_id,e.catalog_code,e.unit,e.catalog_code));
    statements.push(...await takeReservedStockStatements(db,{itemId:s.id,orderId:supplyOrder?.id||'',quantity:used,recordId:p.recordId,user:{id:p.userId,displayName:p.userName},budget:reservationBudget,restoredRecordId:p.restored?p.recordId:''}));
