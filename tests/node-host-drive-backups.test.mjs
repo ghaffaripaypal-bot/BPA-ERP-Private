@@ -10,6 +10,7 @@ import {SeparateDiskBackupStore} from '../deployment/node-host/disk-backups.mjs'
 import {SqliteBinding} from '../deployment/node-host/sqlite.mjs';
 import {FileBucket} from '../deployment/node-host/files.mjs';
 import {OperationBarrier} from '../deployment/node-host/barrier.mjs';
+import * as fullBackupJobs from '../deployment/node-host/full-backup-runs.mjs';
 const config={clientId:'synthetic-client',clientSecret:'synthetic-secret',refreshToken:'synthetic-refresh',folderId:'synthetic_folder_123'};
 function drive(){
  const state={files:[],bytes:Buffer.alloc(0),refreshes:0,corrupt:false};
@@ -52,12 +53,14 @@ test('Drive retention only trashes managed daily backups, keeping manual archive
 test('failed offsite upload preserves a verified disk backup and reports offsite as unverified',async t=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-dual-backup-'));
  const db=new SqliteBinding(path.join(root,'erp.sqlite'));t.after(async()=>{db.close();await fs.rm(root,{recursive:true,force:true});});await db.exec('CREATE TABLE example(id INTEGER PRIMARY KEY); INSERT INTO example VALUES(1);');
+ await db.exec(await fs.readFile(new URL('../drizzle/0099_full_backup_runs.sql',import.meta.url),'utf8'));
+ await db.exec("CREATE TABLE factory_users(id TEXT PRIMARY KEY,is_active INTEGER); CREATE TABLE user_notifications(id TEXT PRIMARY KEY,dedupe_key TEXT UNIQUE,user_id TEXT,title TEXT,detail TEXT,target_view TEXT)");
  const bucket=new FileBucket(path.join(root,'objects'));await bucket.init();
- const handlers=productionJobHandlers({db,bucket,barrier:new OperationBarrier(),data:root,store:new SeparateDiskBackupStore(path.join(root,'disk')),replica:{upload:async()=>{throw Error('synthetic offsite unavailable');}},encryptionKey:randomBytes(32).toString('base64'),applicationJobs:{runDailyBackup:async()=>({})},logger:{info(){}}});
+ const handlers=productionJobHandlers({db,bucket,barrier:new OperationBarrier(),data:root,store:new SeparateDiskBackupStore(path.join(root,'disk')),replica:{upload:async()=>{throw Error('synthetic offsite unavailable');}},encryptionKey:randomBytes(32).toString('base64'),applicationJobs:{fullBackupJobs,runDailyBackup:async()=>({})},logger:{info(){}}});
  await assert.rejects(handlers['daily-backup'](),/synthetic offsite unavailable/);
  const status=JSON.parse(await fs.readFile(path.join(root,'backup-status.private.json'),'utf8'));assert.equal(status.primaryVerified,true);assert.equal(status.googleDriveVerified,false);assert.equal(status.googleDriveConfigured,true);
  assert.equal((await fs.stat(path.join(root,'disk',status.key))).isFile(),true);
- const mismatch=productionJobHandlers({db,bucket,barrier:new OperationBarrier(),data:root,store:new SeparateDiskBackupStore(path.join(root,'disk')),replica:{upload:async()=>({id:'synthetic_file',sha256:'0'.repeat(64)}),download:async()=>({sha256:'0'.repeat(64),bytes:0}),retain:async()=>{throw Error('Retention must not run for mismatched bytes');}},encryptionKey:randomBytes(32).toString('base64'),applicationJobs:{runDailyBackup:async()=>({})},logger:{info(){}}});
- await assert.rejects(mismatch['daily-backup'](),/REPLICA_HASH_MISMATCH/);
+ const mismatch=productionJobHandlers({db,bucket,barrier:new OperationBarrier(),data:root,store:new SeparateDiskBackupStore(path.join(root,'disk')),replica:{upload:async()=>({id:'synthetic_file',sha256:'0'.repeat(64)}),download:async()=>({sha256:'0'.repeat(64),bytes:0}),retain:async()=>{throw Error('Retention must not run for mismatched bytes');}},encryptionKey:randomBytes(32).toString('base64'),applicationJobs:{fullBackupJobs,runDailyBackup:async()=>({})},logger:{info(){}}});
+ await assert.rejects(mismatch['daily-backup'](),/RECEIPT_MISMATCH/);
  const failed=JSON.parse(await fs.readFile(path.join(root,'backup-status.private.json'),'utf8'));assert.equal(failed.primaryVerified,true);assert.equal(failed.googleDriveVerified,false);
 });

@@ -38,6 +38,7 @@ async function history(d1: D1Database) {
 }
 
 type BackupHistoryRow = {
+  metadataUnknown?: boolean;
   id: string;
   action: string;
   fileName: string;
@@ -69,23 +70,10 @@ async function storedBackupHistory(d1: D1Database, files?: R2Bucket) {
     let schemaVersion = matched?.schemaVersion ?? Number(metadata.schemaVersion || 0);
     let tableCount = matched?.tableCount ?? Number(metadata.tableCount || 0);
     let recordCount = matched?.recordCount ?? Number(metadata.recordCount || 0);
-    if (!matched && !metadata.tableCount) {
-      try {
-        const stored = await files.get(object.key);
-        if (stored) {
-          const snapshot = JSON.parse(await stored.text()) as BackupSnapshot;
-          if (snapshot.system === "BPA ERP" && snapshot.format === "bpa-backup-v1") {
-            schemaVersion = snapshot.schemaVersion;
-            tableCount = snapshot.tables.length;
-            recordCount = backupRecordCount(snapshot);
-          }
-        }
-      } catch (error) {
-        console.error("BACKUP_METADATA_READ_FAILED", object.key, error);
-      }
-    }
+    // Listing must never open JSON/archive contents to reconstruct metadata.
     const daily = object.key.startsWith("backups/daily/");
     return {
+      metadataUnknown: !matched && (!metadata.tableCount || !metadata.recordCount),
       id: matched?.id || `R2-${object.key}`,
       action: daily ? "auto_export" : "export",
       fileName: object.key,
@@ -104,8 +92,9 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     if (!await hasRolePermission(user, "backup", "view")) return Response.json({ error: "دسترسی مشاهده پشتیبان فعال نیست." }, { status: 403 });
     if (new URL(request.url).searchParams.has("action")) return Response.json({ error: "ساخت یا آماده‌سازی پشتیبان باید با عملیات POST انجام شود." }, { status: 405, headers: { Allow: "POST" } });
-    const [history,health]=await Promise.all([storedBackupHistory(getD1(), (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES),readBackupHealth(getD1())]);
-    return Response.json({ history,health });
+    const [listing,health]=await Promise.all([storedBackupHistory(getD1(), (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES).then(history=>({history,historyError:''}),()=>({history:[],historyError:'دریافت فهرست خروجی‌های JSON انجام نشد؛ دوباره تلاش کنید.'})),readBackupHealth(getD1())]);
+    return Response.json({ ...listing,health,historyArtifactKind:'legacy-local-json',healthArtifactKind:'full-encrypted-backup',
+      artifactNotice:'سلامت بالا مربوط به پشتیبان کامل رمزگذاری‌شده است؛ فهرست زیر خروجی‌های محلی JSON است و تأیید بکاپ کامل نیست.' });
   } catch (error) {
     const unauthorized = error instanceof Error && error.message === "AUTH_REQUIRED";
     return Response.json({ error: unauthorized ? "ابتدا وارد سامانه شوید." : "دریافت فهرست پشتیبان انجام نشد." }, { status: unauthorized ? 401 : 500 });

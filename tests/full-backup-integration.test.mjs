@@ -1,0 +1,91 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import {randomBytes} from 'node:crypto';
+import {createRequire} from 'node:module';
+import {pathToFileURL,fileURLToPath} from 'node:url';
+import {SqliteBinding} from '../deployment/node-host/sqlite.mjs';
+import {FileBucket} from '../deployment/node-host/files.mjs';
+import {OperationBarrier} from '../deployment/node-host/barrier.mjs';
+import {SeparateDiskBackupStore} from '../deployment/node-host/disk-backups.mjs';
+import {productionJobHandlers} from '../deployment/node-host/jobs.mjs';
+import * as fullBackupJobs from '../deployment/node-host/full-backup-runs.mjs';
+import {restoreEncryptedBackup} from '../deployment/node-host/cloud-backups.mjs';
+const root=fileURLToPath(new URL('../',import.meta.url)),require=createRequire(import.meta.url);
+const esbuild=require(require.resolve('esbuild',{paths:[path.dirname(require.resolve('wrangler/package.json'))]}));
+async function fixture(t){
+ const folder=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-full-integration-')),db=new SqliteBinding(path.join(folder,'source.sqlite'));
+ t.after(async()=>{db.close();await fs.rm(folder,{recursive:true,force:true});});
+ await db.exec(await fs.readFile(new URL('../drizzle/0099_full_backup_runs.sql',import.meta.url),'utf8'));
+ await db.exec("CREATE TABLE factory_users(id TEXT PRIMARY KEY,is_active INTEGER); INSERT INTO factory_users VALUES('usr-milad-zamani',1);CREATE TABLE user_notifications(id TEXT PRIMARY KEY,dedupe_key TEXT UNIQUE,user_id TEXT,title TEXT,detail TEXT,target_view TEXT);CREATE TABLE maintenance_backup_history(id TEXT,action TEXT,file_name TEXT,schema_version INTEGER,table_count INTEGER,record_count INTEGER,detail TEXT,created_by_name TEXT,created_at TEXT);CREATE TABLE example(id INTEGER);INSERT INTO example VALUES(7)");
+ const bucket=new FileBucket(path.join(folder,'objects'));await bucket.init();await bucket.put('synthetic.txt','test');
+ return {folder,db,bucket};
+}
+for(const fault of ['PREPARE','LOCAL_EXPORT','SNAPSHOT','ARCHIVE','PRIMARY_UPLOAD','PRIMARY_DOWNLOAD','PRIMARY_VERIFY','DRIVE_UPLOAD','DRIVE_DOWNLOAD','DRIVE_VERIFY','PRIMARY_RETENTION','DRIVE_RETENTION','RECEIPT'])
+ test('actual handler '+fault+' failure records safe terminal attempt and retry notification once',async t=>{
+  const {folder,db,bucket}=await fixture(t),disk=new SeparateDiskBackupStore(path.join(folder,'primary')),drive=new SeparateDiskBackupStore(path.join(folder,'drive'));
+  const failingStore=(store,prefix)=>({upload:async(...args)=>{if(fault===prefix+'_UPLOAD')throw Error('synthetic private location');return store.upload(...args);},download:async(...args)=>{if(fault===prefix+'_DOWNLOAD')throw Error('synthetic download');const receipt=await store.download(...args);return fault===prefix+'_VERIFY'?{...receipt,sha256:'0'.repeat(64)}:receipt;},retain:async(...args)=>{if(fault===prefix+'_RETENTION')throw Error('synthetic retention');return store.retain(...args);}});
+  if(fault==='PREPARE')await fs.writeFile(path.join(folder,'backup-work'),'blocked');
+  if(fault==='RECEIPT')await fs.mkdir(path.join(folder,'backup-status.private.json'));
+  const jobs={fullBackupJobs,runDailyBackup:async()=>{if(fault==='LOCAL_EXPORT')throw Error('synthetic before key');return {};}};
+  const handlers=productionJobHandlers({db,bucket:fault==='SNAPSHOT'?{list:async()=>{throw Error('synthetic snapshot');}}:bucket,barrier:new OperationBarrier(),data:folder,store:failingStore(disk,'PRIMARY'),replica:failingStore(drive,'DRIVE'),encryptionKey:fault==='ARCHIVE'?'invalid':randomBytes(32).toString('base64'),applicationJobs:jobs,logger:{info(){},error(){}}});
+  await assert.rejects(handlers['daily-backup']());await assert.rejects(handlers['daily-backup']());
+  const rows=(await db.prepare('SELECT status,error_code FROM full_backup_runs').all()).results;
+  assert.equal(rows.length,2);assert.ok(rows.every(row=>row.status==='failed'&&row.error_code==='FULL_BACKUP_'+fault+'_FAILED'));
+  assert.equal((await db.prepare('SELECT COUNT(*) n FROM user_notifications').first()).n,1);
+  if(fault.startsWith('DRIVE'))assert.equal((await db.prepare("SELECT COUNT(*) n FROM full_backup_destinations WHERE destination='primary' AND status='verified'").first()).n,2);
+ });
+test('prepared applicationJobs bundle imports standalone with canonical helpers and no Node/Drive storage dependencies',async t=>{
+ const {folder,db}=await fixture(t),outfile=path.join(folder,'application-jobs.mjs');
+ const built=await esbuild.build({stdin:{contents:"export {fullBackupJobs,readBackupHealth,monitorBackup} from './db/backups.ts'",resolveDir:root},outfile,bundle:true,format:'esm',platform:'node',metafile:true,logLevel:'silent'});
+ assert.ok(!Object.keys(built.metafile.inputs).some(name=>/cloud-backups|drive-backups|sqlite\.mjs|node_modules/.test(name)));
+ const bundle=await import(pathToFileURL(outfile));assert.equal(typeof bundle.fullBackupJobs.startFullBackupRun,'function');
+ const revision=db.database.prepare('SELECT total_changes() n').get().n;
+ assert.equal((await bundle.readBackupHealth(db)).status,'unknown');assert.equal(db.database.prepare('SELECT total_changes() n').get().n,revision);
+ await bundle.fullBackupJobs.startFullBackupRun(db,{id:'restart-running',replicaRequired:true,at:'2026-10-20T00:00:00Z'});
+ assert.equal((await bundle.readBackupHealth(db,new Date('2026-10-22T00:00:00Z'))).status,'overdue');
+ await bundle.fullBackupJobs.failFullBackupRun(db,'restart-running','ARCHIVE');await bundle.monitorBackup(db);await bundle.monitorBackup(db);
+ assert.equal((await db.prepare('SELECT COUNT(*) n FROM user_notifications').first()).n,1);
+});
+test('actual handler retry after reopened persisted failure succeeds and its encrypted copy restores real synthetic rows',async t=>{
+ const {folder,db,bucket}=await fixture(t),store=new SeparateDiskBackupStore(path.join(folder,'primary')),replica=new SeparateDiskBackupStore(path.join(folder,'drive')),encryptionKey=randomBytes(32).toString('base64');
+ const options={db,bucket,barrier:new OperationBarrier(),data:folder,store,replica,encryptionKey,logger:{info(){},error(){}}};
+ await assert.rejects(productionJobHandlers({...options,applicationJobs:{fullBackupJobs,runDailyBackup:async()=>{throw Error('first attempt');}}})['daily-backup']());
+ // New handler instance models restarted in-process state; evidence lives in SQLite.
+ await productionJobHandlers({...options,applicationJobs:{fullBackupJobs,runDailyBackup:async()=>({})}})['daily-backup']();
+ const statuses=(await db.prepare('SELECT status FROM full_backup_runs ORDER BY rowid').all()).results;
+ assert.deepEqual(statuses.map(row=>row.status),['failed','succeeded']);
+ assert.equal((await db.prepare('SELECT COUNT(*) n FROM user_notifications').first()).n,1);
+ const status=JSON.parse(await fs.readFile(path.join(folder,'backup-status.private.json'),'utf8'));
+ assert.equal(status.primaryVerified,true);assert.equal(status.googleDriveVerified,true);
+ await replica.download(status.key,path.join(folder,'restore.bpaenc'));
+ assert.equal((await restoreEncryptedBackup(path.join(folder,'restore.bpaenc'),path.join(folder,'restored'),encryptionKey,status.sha256)).ok,true);
+ const copied=new SqliteBinding(path.join(folder,'restored','erp.sqlite'),{readonly:true});
+ assert.equal((await copied.prepare('SELECT id FROM example').first()).id,7);copied.close();
+});
+test('backup GET denies unauthorized and lists only metadata without reading archive or JSON contents',async t=>{
+ const {folder,db}=await fixture(t);let permitted=true,listed=0;
+ globalThis.__fullBackupRouteTest={db,can:()=>permitted,files:{list:async()=>{listed++;return {objects:[{key:'backups/daily/synthetic.json',uploaded:new Date(),customMetadata:{}}],truncated:false};},get:async()=>{throw Error('GET_MUST_NOT_OPEN_CONTENT');}}};
+ t.after(()=>{delete globalThis.__fullBackupRouteTest;});
+ const outfile=path.join(folder,'route.mjs');
+ await esbuild.build({entryPoints:[path.join(root,'app/api/admin/backups/route.ts')],outfile,bundle:true,format:'esm',platform:'node',logLevel:'silent',plugins:[{name:'isolated-bindings',setup(build){
+  build.onResolve({filter:/^(cloudflare:workers|\.\.\/\.\.\/\.\.\/\.\.\/db(?:\/auth|\/audit)?)$/},args=>({path:args.path,namespace:'test-stub'}));
+  build.onLoad({filter:/.*/,namespace:'test-stub'},args=>({contents:args.path==='cloudflare:workers'?"export const env={get BPA_FILES(){return globalThis.__fullBackupRouteTest.files}}":args.path.endsWith('/auth')?"export const requireSessionUser=async()=>({id:'synthetic'});export const hasRolePermission=async()=>globalThis.__fullBackupRouteTest.can()":args.path.endsWith('/audit')?"export const writeAudit=async()=>{}":"export const getD1=()=>globalThis.__fullBackupRouteTest.db"}));
+ }}]});
+ const route=await import(pathToFileURL(outfile));let response=await route.GET(new Request('http://copy/api/admin/backups'));
+ assert.equal(response.status,200);const data=await response.json();assert.equal(data.health.status,'unknown');assert.equal(data.historyArtifactKind,'legacy-local-json');assert.equal(data.healthArtifactKind,'full-encrypted-backup');
+ const readCount=listed;permitted=false;response=await route.GET(new Request('http://copy/api/admin/backups'));assert.equal(response.status,403);assert.equal(listed,readCount);
+ permitted=true;globalThis.__fullBackupRouteTest.files.list=async()=>{throw Error('synthetic store unavailable');};
+ response=await route.GET(new Request('http://copy/api/admin/backups'));assert.equal(response.status,200);
+ const unavailable=await response.json();assert.equal(unavailable.health.status,'unknown');assert.ok(unavailable.historyError);
+});
+test('release preparation exact applicationJobs entry bundles and imports all tracking APIs without new flat runtime files',async t=>{
+ const {folder}=await fixture(t),source=await fs.readFile(path.join(root,'scripts/prepare-liara-release.mjs'),'utf8');
+ const entry=source.match(/stdin:\{contents:("import \{runDailyBackup[^\n]+?"),resolveDir:root/);
+ assert.ok(entry);const outfile=path.join(folder,'prepared-jobs.mjs');await fs.writeFile(path.join(folder,'environment.mjs'),'export const env={};');
+ await esbuild.build({stdin:{contents:JSON.parse(entry[1]),resolveDir:root},outfile,bundle:true,format:'esm',platform:'node',logLevel:'silent',plugins:[{name:'environment',setup(build){build.onResolve({filter:/^cloudflare:workers$/},()=>({path:'./environment.mjs',external:true}));}}]});
+ const {applicationJobs}=await import(pathToFileURL(outfile));
+ for(const method of ['startFullBackupRun','recordFullBackupArchive','verifyFullBackupDestination','finishFullBackupRun','failFullBackupRun','notifyFullBackupFailure'])assert.equal(typeof applicationJobs.fullBackupJobs[method],'function');
+});

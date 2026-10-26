@@ -164,7 +164,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.83"
+const APP_VERSION = "0.22.84"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -730,6 +730,7 @@ type RolePermission = {
 
 type ChatMode = "direct" | "group" | "channel";
 type BackupHistory = {
+  metadataUnknown?: boolean;
   id: string;
   action: string;
   fileName: string;
@@ -26086,17 +26087,20 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
       });
       const data = (await response.json()) as {
         health?: {status:string;lastSuccess:string;lastFailure:string;message:string};
+        historyError?: string;
         history?: BackupHistory[];
         error?: string;
       };
       if (!response.ok)
         throw new Error(data.error || "دریافت تاریخچه انجام نشد.");
-      setHistory(data.history || []);setBackupHealth(data.health||null);
-      if (announce)
+      if(!data.historyError)setHistory(data.history || []);
+      setBackupHealth(data.health||null);setError(data.historyError||'');
+      if (announce&&!data.historyError)
         setMessage(
           `فهرست به‌روز شد؛ ${formatNumber(data.history?.length || 0)} نسخه پشتیبان نگهداری می‌شود.`,
         );
     } catch (loadError) {
+      setBackupHealth(null);
       setError(
         loadError instanceof Error
           ? loadError.message
@@ -26420,7 +26424,8 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
         </div>
       )}
       {!maintenanceScreen && <>
-      {backupHealth&&!refreshing&&!error&&<article className={backupHealth.status==='healthy'?"notice":"form-error"} role="status"><b>{backupHealth.message}</b><span>آخرین پشتیبان روزانهٔ موفق: {formatJalaliDateTime(backupHealth.lastSuccess)}</span>{backupHealth.lastFailure&&<span>آخرین شکست: {formatJalaliDateTime(backupHealth.lastFailure)}</span>}</article>}
+      {backupHealth&&!refreshing&&<article className={backupHealth.status==='healthy'||backupHealth.status==='pending'||backupHealth.status==='unknown'?"notice":"form-error"} role="status"><b>{backupHealth.message}</b><span>آخرین پشتیبان کامل روزانهٔ تأییدشده: {backupHealth.lastSuccess?formatJalaliDateTime(backupHealth.lastSuccess):'نامشخص؛ تا نخستین اجرای روزانه با ثبت شواهد کامل'}</span>{backupHealth.lastFailure&&<span>آخرین شکست: {formatJalaliDateTime(backupHealth.lastFailure)}</span>}</article>}
+      <p className="notice">سلامت بالا از شواهد پشتیبان کامل رمزگذاری‌شده خوانده می‌شود. فهرست و دانلودهای این صفحه خروجی محلی JSON هستند؛ تعداد جدول و رکورد آن‌ها معادل آرشیو کاملِ پایگاه داده و فایل‌های خصوصی نیست. خروجی JSON به‌تنهایی تأیید سلامت پشتیبان کامل نیست.</p>
       <div className="notice">
         <span>✓</span>
         <b>
@@ -26434,8 +26439,7 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
           <div>
             <h3>پشتیبان‌گیری دستی</h3>
             <p>
-              نسخه کامل تعاریف و داده‌های عملیاتی هم دانلود و هم در فضای خصوصی
-              ذخیره می‌شود.
+              خروجی JSON تعاریف و داده‌های قابل بازیابی داخل برنامه دانلود و ذخیره می‌شود؛ فایل‌های خصوصی و آرشیو کامل رمزگذاری‌شده در این خروجی نیستند.
             </p>
             <button
               type="button"
@@ -26534,8 +26538,8 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
                       </span>
                     </td>
                     <td>{row.fileName || "—"}</td>
-                    <td>{formatNumber(row.tableCount)}</td>
-                    <td>{formatNumber(row.recordCount)}</td>
+                    <td>{row.metadataUnknown?'نامشخص':formatNumber(row.tableCount)}</td>
+                    <td>{row.metadataUnknown?'نامشخص':formatNumber(row.recordCount)}</td>
                     <td>{row.createdByName}</td>
                     <td>{row.detail}</td>
                     <td>

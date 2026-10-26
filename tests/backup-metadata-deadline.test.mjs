@@ -11,3 +11,12 @@ for(const body of [false,true])test('backup metadata '+(body?'body':'request')+'
 test('backup metadata successful retry updates list and health after a read failure',async()=>{let calls=0;const history=[{id:'synthetic-new'}],health={status:'healthy',message:'Synthetic'};const f=setup(async()=>{if(!calls++)throw Error('Synthetic failed read');return Response.json({history,health})});await complete(f.load);assert.equal(f.state.refreshing,false);assert.match(f.state.error,/Synthetic failed read/);await complete(f.load);assert.equal(f.state.error,'');assert.deepEqual(JSON.parse(JSON.stringify(f.state.history)),history);assert.deepEqual(JSON.parse(JSON.stringify(f.state.health)),health);assert.match(f.state.message,/1/);});
 test('backup metadata forbidden response is visible and keeps previous list',async()=>{const f=setup(async()=>Response.json({error:'دسترسی مشاهده پشتیبان فعال نیست.'},{status:403}));await complete(f.load);assert.equal(f.state.error,'دسترسی مشاهده پشتیبان فعال نیست.');assert.strictEqual(f.state.history,f.initial);assert.equal(f.state.refreshing,false);});
 test('empty backup metadata is a completed empty list rather than a perpetual spinner',async()=>{const f=setup(async()=>Response.json({history:[],health:null}));await complete(f.load,false);assert.equal(f.state.refreshing,false);assert.equal(f.state.error,'');assert.equal(f.state.history.length,0);assert.equal(f.state.message,'');});
+
+test('partial metadata failure retains prior history while refreshing canonical health and showing only the error',async()=>{
+ const health={status:'failed',message:'Synthetic canonical failure'},historyError='دریافت فهرست خروجی‌های JSON انجام نشد؛ دوباره تلاش کنید.';
+ const f=setup(async()=>Response.json({history:[],historyError,health}));
+ await complete(f.load,true);
+ assert.strictEqual(f.state.history,f.initial);
+ assert.deepEqual(JSON.parse(JSON.stringify(f.state.health)),health);
+ assert.equal(f.state.error,historyError);assert.equal(f.state.message,'');assert.equal(f.state.refreshing,false);
+});

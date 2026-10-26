@@ -1,4 +1,6 @@
-import {backupHealth} from '../app/lib/factory-integrity.mjs';
+import {fullBackupHealth} from '../app/lib/full-backup-health.mjs';
+import * as fullBackupJobs from '../deployment/node-host/full-backup-runs.mjs';
+export {fullBackupJobs};
 export type BackupBindings = { DB: D1Database; BPA_FILES?: R2Bucket };
 
 export type BackupSnapshot = {
@@ -12,6 +14,8 @@ export type BackupSnapshot = {
 };
 
 const protectedTables = new Set([
+  "full_backup_runs",
+  "full_backup_destinations",
   "operation_revision",
   "production_calendar_months",
   "factory_users",
@@ -144,16 +148,29 @@ export async function runDailyBackup(bindings: BackupBindings) {
 }
 
 export async function readBackupHealth(d1:D1Database,now=new Date()) {
-  const rows=await d1.prepare("SELECT action,created_at AS createdAt FROM maintenance_backup_history WHERE action IN ('auto_export','auto_export_failed') ORDER BY created_at DESC LIMIT 100").all<{action:string;createdAt:string}>();
-  return backupHealth(rows.results,now);
+  const present=await d1.prepare("SELECT COUNT(*) AS n FROM sqlite_schema WHERE type='table' AND name IN ('full_backup_runs','full_backup_destinations')").first<{n:number}>();
+  if(present?.n!==2)return fullBackupHealth([],now);
+  // Independent of archive, file store, legacy JSON and Google Drive availability.
+  const rows=await d1.prepare(`SELECT r.id,r.status,r.started_at AS startedAt,r.finished_at AS finishedAt,
+    r.replica_required AS replicaRequired,r.bytes,r.table_count AS tableCount,r.record_count AS recordCount,r.object_count AS objectCount,
+    CASE WHEN p.status='verified' THEN 1 ELSE 0 END AS primaryVerified,
+    CASE WHEN g.status='verified' THEN 1 ELSE 0 END AS driveVerified
+    FROM full_backup_runs r LEFT JOIN full_backup_destinations p ON p.run_id=r.id AND p.destination='primary'
+    LEFT JOIN full_backup_destinations g ON g.run_id=r.id AND g.destination='drive'
+    WHERE r.id IN (SELECT id FROM full_backup_runs ORDER BY started_at DESC,id DESC LIMIT 1)
+      OR r.id IN (SELECT id FROM full_backup_runs WHERE status='succeeded' ORDER BY finished_at DESC LIMIT 1)
+      OR r.id IN (SELECT id FROM full_backup_runs WHERE status='failed' ORDER BY finished_at DESC LIMIT 1)`)
+    .all<{id:string;status:string;startedAt:string;finishedAt:string;replicaRequired:number;bytes:number;tableCount:number;recordCount:number;objectCount:number;primaryVerified:number;driveVerified:number}>();
+  return fullBackupHealth(rows.results,now);
 }
 
 export async function monitorBackup(d1:D1Database,now=new Date()) {
   const health=await readBackupHealth(d1,now);
   if(!['failed','overdue'].includes(health.status))return health;
+  if(health.status==='failed'){await fullBackupJobs.notifyFullBackupFailure(d1,health.lastFailedRunId);return health;}
   await d1.prepare(`INSERT OR IGNORE INTO user_notifications (id,dedupe_key,user_id,title,detail,target_view)
     SELECT ?,?,'usr-milad-zamani','نیاز به بررسی پشتیبان خودکار',?,'backup'
     WHERE EXISTS (SELECT 1 FROM factory_users WHERE id='usr-milad-zamani' AND is_active=1)`)
-    .bind(`NOTIF-${crypto.randomUUID()}`,`backup-health:${health.expectedAt}`,health.message).run();
+    .bind(`NOTIF-${crypto.randomUUID()}`,`full-backup-overdue:${health.expectedAt||health.latestRunId}`,health.message).run();
   return health;
 }
