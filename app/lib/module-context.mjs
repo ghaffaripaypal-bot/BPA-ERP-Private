@@ -18,13 +18,13 @@ export function belongsToModule(section, moduleName) {
 function operationKey(moduleName) {
   const name = normalizeModuleText(moduleName);
   if (['پیش تولید ولو یک تکه', 'پرس ولو یک تکه', 'ولو یک تکه'].includes(name)) return 'پیش تولید ولو یک تکه';
-  if (['پیش تولید ولو 4 تکه', 'پرس ولو 4 تکه', 'پرس ولو چهار تکه', 'پرس ولو چهارتکه'].includes(name)) return 'پیش تولید ولو 4 تکه';
+  if (['پیش تولید ولو 4 تکه', 'پیش تولید ولو چهارتکه', 'پیش تولید ولو چهار تکه', 'پرس ولو 4 تکه', 'پرس ولو چهار تکه', 'پرس ولو چهارتکه'].includes(name)) return 'پیش تولید ولو 4 تکه';
   return name;
 }
 
 export function moduleOperationTitle(moduleName) {
   const key = operationKey(moduleName);
-  return key === 'پیش تولید ولو یک تکه' ? 'پرس ولو یک‌تکه' : key === 'پیش تولید ولو 4 تکه' ? 'پرس ولو چهارتکه' : moduleName;
+  return key === 'پیش تولید ولو یک تکه' ? 'پیش‌تولید ولو یک‌تکه' : key === 'پیش تولید ولو 4 تکه' ? 'پیش‌تولید ولو چهارتکه' : moduleName;
 }
 
 export function resolveModuleOperation(moduleName, modules = []) {

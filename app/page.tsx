@@ -77,6 +77,7 @@ import {installAppHistory,pushAppLocation,replaceAppLocation} from "./lib/app-hi
 import {purchaseItemsReview,purchaseQuantity,purchaseProgress} from "./lib/purchase-form.mjs";
 import {PurchaseProgress} from "./components/PurchaseProgress";
 import {warehouseQuantity,warehouseFormReview,clearDeliveredDraft} from "./lib/warehouse-form.mjs";
+import {selectCleanroomRequests} from './lib/cleanroom-request-list.mjs';
 import {warehouseCatalog} from './lib/warehouse-catalog.mjs';
 import {qcSection, qcSections} from './lib/qc-workspace.mjs';
 import {injectionStatusLabels,isInjectionExecutor} from './lib/injection-workflow-policy.mjs';
@@ -159,7 +160,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.72"
+const APP_VERSION = "0.22.73"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -6226,7 +6227,8 @@ export function CleanroomRequestsView({
   const [closedOrderReasons,setClosedOrderReasons]=useState<Record<string,string>>({});
   const [cancelDrafts,setCancelDrafts]=useState<Record<string,{reason:string;confirmation:string}>>({});
   const [requestSearch, setRequestSearch] = useState("");
-  const [requestStatus, setRequestStatus] = useState("open");
+  const [requestStatus, setRequestStatus] = useState("all");
+  const [requestSort, setRequestSort] = useState("created-desc");
   const [focusedOnlyId, setFocusedOnlyId] = useState("");
   const [requestPageSize, setRequestPageSize] = useState(20);
   const [visibleRequestCount, setVisibleRequestCount] = useState(20);
@@ -6238,7 +6240,7 @@ export function CleanroomRequestsView({
     update();media.addEventListener("change",update);
     return () => media.removeEventListener("change",update);
   }, []);
-  useEffect(() => setVisibleRequestCount(requestPageSize), [requestSearch,requestStatus,requestPageSize]);
+  useEffect(() => setVisibleRequestCount(requestPageSize), [requestSearch,requestStatus,requestSort,requestPageSize]);
   useEffect(() => setVisibleHistoryCount(requestPageSize), [historySearch,requestPageSize]);
   // Focus a notification target once; polling must not overwrite the user's filters.
   const appliedRequestFocus=useRef("");
@@ -6403,10 +6405,10 @@ export function CleanroomRequestsView({
   };
 
   const hasDeliveryDraft=(request:CleanroomMaterialRequest)=>request.lines.some(line=>Boolean(deliveryDraft[line.id]?.quantity?.trim() || deliveryDraft[line.id]?.removed));
-  const requestNeedle = normalizeSelectSearch(requestSearch);
-  const filteredRequests = requests.filter(request => hasDeliveryDraft(request) || (focusedOnlyId ? request.id === focusedOnlyId :
-    (requestStatus === "all" || (["requested","partially_delivered"].includes(request.status) ? requestStatus === "open" : requestStatus === "closed")) &&
-    (!requestNeedle || normalizeSelectSearch(`${request.requestNo} ${request.requestedByName} ${request.productName} ${request.lines.map(row=>row.itemName).join(" ")}`).includes(requestNeedle))));
+  const filteredRequests = selectCleanroomRequests(requests, {status:requestStatus,search:requestSearch,sort:requestSort,
+    focusId:focusedOnlyId,pinnedIds:requests.filter(hasDeliveryDraft).map(request=>request.id)});
+  const openRequestCount=requests.filter(row=>OPEN_CLEANROOM_STATES.includes(row.status)).length;
+  const closedRequestCount=requests.filter(row=>['delivered','cancelled'].includes(row.status)).length;
   const historyNeedle = normalizeSelectSearch(historySearch);
   const filteredHistory = history.filter(entry => !historyNeedle || normalizeSelectSearch(
     `${entry.createdAt} ${requests.find(request => request.id === entry.requestId)?.requestNo || ""} ${entry.action} ${entry.detail} ${entry.createdByName}`,
@@ -6545,9 +6547,11 @@ export function CleanroomRequestsView({
         <p>{printRequest.notes}</p>
       </section>}
       <div className="panel cleanroom-filters">
-        <label>جست‌وجوی درخواست<input type="search" value={requestSearch} onChange={event=>{setFocusedOnlyId("");setRequestSearch(event.target.value);}} placeholder="شماره، درخواست‌کننده یا قطعه…" /></label>
-        <label>وضعیت<select value={requestStatus} onChange={event=>{setFocusedOnlyId("");setRequestStatus(event.target.value);}}><option value="open">در انتظار / تحویل ناقص</option><option value="closed">تکمیل‌شده / لغوشده</option><option value="all">همه درخواست‌ها</option></select></label>
-        <p>درخواست‌های باز: {formatNumber(requests.filter(row=>OPEN_CLEANROOM_STATES.includes(row.status)).length)} · برای مشاهده اقلام، روی درخواست بزنید.</p>
+        <label>جست‌وجوی درخواست<input type="search" value={requestSearch} onChange={event=>{setFocusedOnlyId("");setRequestSearch(event.target.value);}} placeholder="شماره، کد قطعه، درخواست‌کننده یا دستور…" /></label>
+        <label>وضعیت<select aria-label="وضعیت درخواست‌ها" value={requestStatus} onChange={event=>{setFocusedOnlyId("");setRequestStatus(event.target.value);}}><option value="all">همه درخواست‌ها ({formatNumber(requests.length)})</option><option value="open">در انتظار / تحویل ناقص ({formatNumber(openRequestCount)})</option><option value="closed">تکمیل‌شده / لغوشده ({formatNumber(closedRequestCount)})</option></select></label>
+        <label>ترتیب<select aria-label="ترتیب درخواست‌ها" value={requestSort} onChange={event=>setRequestSort(event.target.value)}><option value="created-desc">جدیدترین ثبت</option><option value="created-asc">قدیمی‌ترین ثبت</option><option value="needed-asc">نزدیک‌ترین تاریخ نیاز</option><option value="needed-desc">دورترین تاریخ نیاز</option></select></label>
+        <p>{formatNumber(filteredRequests.length)} درخواست مطابق فیلتر از {formatNumber(requests.length)} · باز: {formatNumber(openRequestCount)} · تکمیل‌شده / لغوشده: {formatNumber(closedRequestCount)} · برای مشاهده اقلام، روی درخواست بزنید.</p>
+        {(requestSearch || requestStatus!=='all' || focusedOnlyId) && <button type="button" className="secondary" onClick={()=>{setRequestSearch('');setRequestStatus('all');setFocusedOnlyId('');}}>نمایش همه درخواست‌ها</button>}
         {focusedOnlyId && <p className="form-hint" role="status">درخواست مرتبط باز شد. برای دیدن فهرست کامل، جست‌وجو را پاک کنید.</p>}
         {loadedAt && <p className="form-hint">آخرین دریافت موفق: {loadedAt}{loadError ? " · اطلاعات ممکن است قدیمی باشد" : loading ? " · در حال تازه‌سازی…" : ""}</p>}
       </div>
@@ -6567,6 +6571,7 @@ export function CleanroomRequestsView({
                   {<bdi dir="ltr">{request.orderCode}</bdi>} · نیاز: {displayDigits(request.neededDate)} ·
                   درخواست‌کننده: {request.requestedByName}
                 </p>
+                <p className="form-hint">ثبت: {request.createdAt ? displayDigits(formatJalaliDateTime(request.createdAt)) : 'نامشخص'}</p>
               </div>
               <span
                 className={`status ${request.status === "delivered" ? "done" : "active"}`}

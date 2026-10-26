@@ -73,13 +73,16 @@ export async function importAssemblyFlow(db,input,user){
  await db.batch([...statements,...adjustments]);return {id,replayed:false,entities:entities.size,linked,blocked,masterDefinitionsAdded:masterStatements.length/2};
 }
 function movement(db,id,warehouse,item,name,unit,qty,lot,date,reference,notes,user){return db.prepare('INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(id,'adjust',warehouse,item,name,unit,qty,lot,date,reference,notes,user.id,user.displayName);}
-export async function assemblyRouteOptions(db,productName){
+// Retire only this owner-rejected alternate packing choice. Keep the immutable
+// source entity/recipe and explicit historical edit/replay path intact.
+const retiredNewRoute = e => e.family==='stapler'&&e.entity_key==='stapler:بسته بندی 03001'&&e.name==='بسته بندی 03001';
+export async function assemblyRouteOptions(db,productName,{includeRetired=false}={}){
  const installed=await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assembly_flow_versions'").first();if(!installed)return {active:false,routes:[]};
  const version=await db.prepare('SELECT id FROM assembly_flow_versions LIMIT 1').first();if(!version)return {active:false,routes:[]};
  const family=familyOf(productName),size=/(?:^|\D)(5|10|12)(?:\D|$)/.exec(normalizeModuleText(productName))?.[1];
  const rows=(await db.prepare("SELECT e.* FROM assembly_flow_entities e WHERE e.version_id=? AND e.family=? AND e.kind IN ('module','ready') AND EXISTS(SELECT 1 FROM assembly_flow_inputs i WHERE i.version_id=e.version_id AND i.parent_key=e.entity_key)").bind(version.id,family).all()).results;
  const inputs=(await db.prepare('SELECT i.parent_key,e.name FROM assembly_flow_inputs i JOIN assembly_flow_entities e ON e.version_id=i.version_id AND e.entity_key=i.component_key WHERE i.version_id=?').bind(version.id).all()).results;
- const routes=rows.filter(e=>{if(family==='clips'){const clipSize=n=>/ایکس|xlarge|(?:^|[^a-z])xl(?:[^a-z]|$)/i.test(n)?'xl':/لارج|large|(?:^|[^a-z])l(?:[^a-z]|$)/i.test(n)?'l':/مدیوم|medium|(?:^|[^a-z])m(?:[^a-z]|$)/i.test(n)?'m':'';const a=clipSize(productName),b=clipSize(e.name);return !a||!b||a===b;}if(family!=='trocar')return true;if(e.kind==='ready'){
+ const routes=rows.filter(e=>{if(!includeRetired&&retiredNewRoute(e))return false;if(family==='clips'){const clipSize=n=>/ایکس|xlarge|(?:^|[^a-z])xl(?:[^a-z]|$)/i.test(n)?'xl':/لارج|large|(?:^|[^a-z])l(?:[^a-z]|$)/i.test(n)?'l':/مدیوم|medium|(?:^|[^a-z])m(?:[^a-z]|$)/i.test(n)?'m':'';const a=clipSize(productName),b=clipSize(e.name);return !a||!b||a===b;}if(family!=='trocar')return true;if(e.kind==='ready'){
  const dual=n=>/دوقلو|دابل|double/i.test(n),single=n=>/سینگل|single/i.test(n);
  if((single(productName)&&dual(e.name))||(dual(productName)&&single(e.name)))return false;
  if(/استیل/.test(productName)!==/استیل/.test(e.name))return false;
@@ -98,7 +101,7 @@ export async function assemblyConversionStatements(db,p){
  const captured=[];
  if(!Number.isSafeInteger(p.totalCount)||p.totalCount<=0||!Number.isSafeInteger(p.healthyCount)||p.healthyCount<0||p.healthyCount>p.totalCount)error('تعداد کل و سالم معتبر نیست.');
  if(!Array.isArray(p.wasteRows||[])||(p.wasteRows||[]).some(w=>!Number.isSafeInteger(w.count)||w.count<=0||typeof w.part!=='string'))error('تعداد یا قطعهٔ ضایعات معتبر نیست.');
- const options=await assemblyRouteOptions(db,p.productName);if(!options.active)return null;
+ const options=await assemblyRouteOptions(db,p.productName,{includeRetired:Boolean(p.restored)});if(!options.active)return null;
  const moduleName=normalizeModuleText(p.moduleName),selected=options.routes.find(r=>r.label===moduleName);
  const clips=familyOf(p.productName)==='clips';
  if(clips&&moduleName==='چاپ قطعات')error('چاپ قطعات برای کلیپس تعریف نشده است.');

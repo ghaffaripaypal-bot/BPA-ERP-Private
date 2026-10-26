@@ -60,7 +60,7 @@ test('real ModuleForm keeps size-scoped leaks, canonical valve values and packag
       assert.equal(await module.locator('optgroup[label="ماژول‌های بسته‌بندی"] option[value="تست عملکرد 1"]').count(), 1);
       let aliases = [];
       if (size !== 5) {
-        for (const [value, title] of [['پیش تولید ولو یک تکه', 'پرس ولو یک‌تکه'], ['پیش تولید ولو 4 تکه', 'پرس ولو چهارتکه']]) {
+        for (const [value, title] of [['پیش تولید ولو یک تکه', 'پیش‌تولید ولو یک‌تکه'], ['پیش تولید ولو 4 تکه', 'پیش‌تولید ولو چهارتکه']]) {
           const option = module.locator(`option[value="${value}"]`); await option.waitFor({ state: 'attached' });
           assert.equal(await option.textContent(), title); await module.selectOption(value); assert.equal(await module.inputValue(), value);
           aliases.push({ value, title });

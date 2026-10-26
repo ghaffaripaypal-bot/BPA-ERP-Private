@@ -98,7 +98,7 @@ async function ensureSchema() {
 }
 
 async function loadRequests(d1: D1Database) {
-  const requests = await d1.prepare(`${requestFields} ORDER BY r.created_at DESC LIMIT 200`).all<Record<string, unknown>>();
+  const requests = await d1.prepare(`${requestFields} ORDER BY r.created_at DESC, r.id DESC`).all<Record<string, unknown>>();
   const lines = await d1.prepare(`SELECT id, request_id as requestId, bom_line_id as bomLineId, section,
     item_name as itemName, item_code as itemCode, unit, per_product_qty as perProductQty,
     requested_qty as requestedQty, delivered_qty as deliveredQty,
@@ -109,7 +109,7 @@ async function loadRequests(d1: D1Database) {
     ORDER BY request_id, section, item_name`).all<Record<string, unknown>>();
   const history = await d1.prepare(`SELECT id, request_id as requestId, action, detail,
     created_by_name as createdByName, created_at as createdAt FROM cleanroom_material_request_history
-    ORDER BY created_at DESC LIMIT 500`).all<Record<string, unknown>>();
+    ORDER BY created_at DESC, id DESC`).all<Record<string, unknown>>();
   const groupedLines = new Map<string, Record<string, unknown>[]>();
   for (const line of lines.results) {
     const requestId = String(line.requestId);

@@ -86,8 +86,8 @@ test('valve press display names reuse the exact approved route and component ide
     { family: 'trocar', label: 'ماندرن سایز 10', title: 'ماندرن سایز 10', parts: [] },
   ];
   const before = structuredClone(routes), modules = context.buildModuleContext(routes);
-  const one = modules.filter(row => row.title === 'پرس ولو یک‌تکه');
-  const four = modules.filter(row => row.title === 'پرس ولو چهارتکه');
+  const one = modules.filter(row => row.title === 'پیش‌تولید ولو یک‌تکه');
+  const four = modules.filter(row => row.title === 'پیش‌تولید ولو چهارتکه');
   assert.equal(one.length, 1);
   assert.equal(four.length, 1);
   assert.equal(one[0].label, 'پیش تولید ولو یک تکه');
@@ -103,13 +103,13 @@ test('valve aliases resolve only to an actual offered approved route', () => {
   assert.equal(typeof context.moduleOperationTitle, 'function');
   const one = { label: 'پیش تولید ولو یک تکه', entityKey: 'trocar:پیش تولید ولو یک تکه', parts: ['سیلیکون ناخنی'] };
   const four = { label: 'پیش تولید ولو 4 تکه', entityKey: 'trocar:پیش تولید ولو 4 تکه', parts: ['سیلیکون 4 تکه'] };
-  assert.equal(context.resolveModuleOperation('پرس ولو یک‌تکه', [one, four]), one);
-  assert.equal(context.resolveModuleOperation('پرس ولو چهارتکه', [one, four]), four);
+  assert.equal(context.resolveModuleOperation('پیش‌تولید ولو یک‌تکه', [one, four]), one);
+  assert.equal(context.resolveModuleOperation('پیش‌تولید ولو چهارتکه', [one, four]), four);
   assert.equal(context.resolveModuleOperation('پیش تولید ولو ۴ تکه', [one, four]), four);
-  assert.equal(context.resolveModuleOperation('پرس ولو یک‌تکه', []), null);
+  assert.equal(context.resolveModuleOperation('پیش‌تولید ولو یک‌تکه', []), null);
   assert.equal(context.resolveModuleOperation('مونتاژ ناخنی', [one, four]), null);
-  assert.equal(context.moduleOperationTitle(one.label), 'پرس ولو یک‌تکه');
-  assert.equal(context.moduleOperationTitle(four.label), 'پرس ولو چهارتکه');
+  assert.equal(context.moduleOperationTitle(one.label), 'پیش‌تولید ولو یک‌تکه');
+  assert.equal(context.moduleOperationTitle(four.label), 'پیش‌تولید ولو چهارتکه');
   assert.equal(context.moduleOperationTitle('ماندرن سایز 10'), 'ماندرن سایز 10');
 });
 
