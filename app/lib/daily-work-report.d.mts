@@ -13,3 +13,4 @@ export function factoryWorkday(date:string):{known:boolean;working:boolean;reaso
 export const calendarStart:string;
 export function effectiveReportDuty(userId:string,date:string,explicit:any):{isRequired:number;deadlineAt:string};
 export function dailyReminderMessage(name:string,date:string,test?:boolean):string;
+export {dailyReportPolicy} from './daily-report-policy.mjs';

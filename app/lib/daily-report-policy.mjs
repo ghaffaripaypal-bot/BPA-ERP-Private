@@ -1,0 +1,11 @@
+// Owner-approved source policy. Stored workday/breach deadlines are historical snapshots.
+export function createDailyReportPolicy(cutoff='20:00') {
+ if(!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(cutoff))throw Error('مهلت گزارش معتبر نیست.');
+ const displayCutoff=cutoff.replace(/\d/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
+ return Object.freeze({cutoff,displayCutoff,
+  deadline:date=>new Date(`${date}T${cutoff}:00+03:30`).toISOString(),
+  dueLabel:`مهلت تا ساعت ${displayCutoff}`,
+  managerNoticeTitle:`گزارش‌های ارسال‌نشده تا ساعت ${displayCutoff}`,
+ });
+}
+export const dailyReportPolicy=createDailyReportPolicy();

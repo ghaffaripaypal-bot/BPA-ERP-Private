@@ -1,3 +1,4 @@
+import {dailyReportPolicy} from './daily-report-policy.mjs';
 import {factoryWorkday,calendarStart} from './factory-work-calendar.mjs';
 export {factoryWorkday,calendarStart};
 export const DAILY_REPORT_RECIPIENT = 'usr-milad-zamani';
@@ -11,7 +12,7 @@ export function validReportDate(value) {
 }
 export function reportDeadline(date) {
   if(!validReportDate(date))throw Error('تاریخ گزارش معتبر نیست.');
-  return new Date(`${date}T20:00:00+03:30`).toISOString();
+  return dailyReportPolicy.deadline(date);
 }
 export function displayReportDate(date) {
   if(!validReportDate(date))return date;
@@ -33,7 +34,7 @@ export function reportDutyStatus(duty,report,now=new Date()) {
   if(report?.status==='submitted')return report.submittedAt> duty.deadlineAt?'late':'on-time';
   return now.toISOString()>duty.deadlineAt?'missing':'due';
 }
-export const reportDutyLabels={'not-required':'روز مشمول الزام تعیین نشده',due:'مهلت تا ساعت ۲۰',missing:'ثبت‌نشده پس از مهلت',late:'ارسال با تأخیر','on-time':'ارسال در مهلت'};
+export const reportDutyLabels={'not-required':'روز مشمول الزام تعیین نشده',due:dailyReportPolicy.dueLabel,missing:'ثبت‌نشده پس از مهلت',late:'ارسال با تأخیر','on-time':'ارسال در مهلت'};
 export function normalizeDailyReport(payload) {
   const title=String(payload.title||'').trim(),body=String(payload.body||'').trim();
   if(title.length>180||body.length>12000)throw Error('عنوان حداکثر ۱۸۰ و شرح حداکثر ۱۲۰۰۰ نویسه باشد.');
@@ -57,6 +58,8 @@ export function effectiveReportDuty(userId,date,explicit){
  if(explicit)return explicit;
  return {isRequired:Number(date>=calendarStart&&calendar.working),deadlineAt:reportDeadline(date)};
 }
-export function dailyReminderMessage(name,date,test=false){return `${test?'پیامک آزمایشی — ':''}${name}، گزارش کار امروز (${displayReportDate(date)}) هنوز ثبت نشده است. لطفاً تا ساعت ۲۰ در سامانه ارسال کنید.
+export function dailyReminderMessage(name,date,test=false){return `${test?'پیامک آزمایشی — ':''}${name}، گزارش کار امروز (${displayReportDate(date)}) هنوز ثبت نشده است. لطفاً تا ساعت ${dailyReportPolicy.displayCutoff} در سامانه ارسال کنید.
 erp.evotecmed.com
 پرشین ارسا`}
+
+export {dailyReportPolicy};

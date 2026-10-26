@@ -1,5 +1,6 @@
 "use client";
 import {PersonnelIban} from "./components/PersonnelIban";
+import {dailyReportPolicy} from './lib/daily-report-policy.mjs';
 import {flushSync} from "react-dom";
 import {readLabelHandoff,packagingHandoffLines,calculateHandoffLabelQuantity} from './lib/assembly-label-handoff.mjs';
 import {productionDeliveryPresentation} from './lib/production-delivery-presentation.mjs';
@@ -162,7 +163,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.81"
+const APP_VERSION = "0.22.82"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -26103,7 +26104,7 @@ export function PayrollView({
       )}
       {tab === "payroll" && (
         <>
-          <article className="panel table-panel"><h3>دفتر جرایم گزارش روزانه</h3><p>از ۲۷ مهر ۱۴۰۵؛ مهلت ساعت ۲۰ روز کاری. شمارش ابتدای هر ماه شمسی صفر می‌شود. بار اول ۲۰۰ هزار تومان و هر بار ۱۰۰ هزار تومان بیشتر؛ مبالغ حقوق به ریال محاسبه می‌شوند.</p><div className="table-wrap"><SortableTable className="mobile-card-table"><thead><tr><th>ردیف</th><th>کاربر / پرسنل</th><th>روز گزارش</th><th>دوره</th><th>نوبت</th><th>جریمه (تومان)</th><th>وضعیت</th></tr></thead><tbody>{dailyReportPenalties.map((f,i)=><tr key={f.id}><td>{formatNumber(i+1)}</td><td>{f.userName}<small className="table-subline">{f.personnelName||"نیازمند اتصال به پرسنل"}</small></td><td>{displayDigits(toJalaliString(new Date(f.reportDate+'T12:00:00Z')))}</td><td>{f.periodLabel}</td><td>{formatNumber(f.ordinal)}</td><td>{formatNumber(f.amountRial/10)}</td><td>{f.status==='posted'?'ثبت در کسورات دوره':'منتظر اتصال پرسنلی'}</td></tr>)}{!dailyReportPenalties.length&&<tr><td colSpan={7}>هنوز جریمه‌ای ثبت نشده است.</td></tr>}</tbody></SortableTable></div></article>
+          <article className="panel table-panel"><h3>دفتر جرایم گزارش روزانه</h3><p>از ۲۷ مهر ۱۴۰۵؛ مهلت ساعت {dailyReportPolicy.displayCutoff} روز کاری. شمارش ابتدای هر ماه شمسی صفر می‌شود. بار اول ۲۰۰ هزار تومان و هر بار ۱۰۰ هزار تومان بیشتر؛ مبالغ حقوق به ریال محاسبه می‌شوند.</p><div className="table-wrap"><SortableTable className="mobile-card-table"><thead><tr><th>ردیف</th><th>کاربر / پرسنل</th><th>روز گزارش</th><th>دوره</th><th>نوبت</th><th>جریمه (تومان)</th><th>وضعیت</th></tr></thead><tbody>{dailyReportPenalties.map((f,i)=><tr key={f.id}><td>{formatNumber(i+1)}</td><td>{f.userName}<small className="table-subline">{f.personnelName||"نیازمند اتصال به پرسنل"}</small></td><td>{displayDigits(toJalaliString(new Date(f.reportDate+'T12:00:00Z')))}</td><td>{f.periodLabel}</td><td>{formatNumber(f.ordinal)}</td><td>{formatNumber(f.amountRial/10)}</td><td>{f.status==='posted'?'ثبت در کسورات دوره':'منتظر اتصال پرسنلی'}</td></tr>)}{!dailyReportPenalties.length&&<tr><td colSpan={7}>هنوز جریمه‌ای ثبت نشده است.</td></tr>}</tbody></SortableTable></div></article>
           <form
             key={selectedEntry?.id || "new-payroll"}
             className="panel warehouse-form"

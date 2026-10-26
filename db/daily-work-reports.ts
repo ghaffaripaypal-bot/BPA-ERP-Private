@@ -1,5 +1,5 @@
 import {postDailyReportPenalties} from '../app/lib/daily-report-penalties.mjs';
-import {DAILY_REPORT_RECIPIENT,tehranDay,reportDeadline,factoryWorkday,calendarStart} from '../app/lib/daily-work-report.mjs';
+import {DAILY_REPORT_RECIPIENT,tehranDay,reportDeadline,factoryWorkday,calendarStart,dailyReportPolicy} from '../app/lib/daily-work-report.mjs';
 
 export const dailyReportSchema = [
   `CREATE TABLE IF NOT EXISTS daily_work_reports (
@@ -75,11 +75,11 @@ export async function runDailyReportDeadlines(db:D1Database,now=new Date()) {
       SELECT 'N-'||b.id,'daily-report-breach:'||b.id,b.user_id,'مهلت گزارش روزانه گذشته است',b.report_date||' — گزارش را ارسال کنید؛ تأخیر ثبت شده است.','daily-reports',?
       FROM daily_report_breaches b JOIN factory_users u ON u.id=b.user_id AND u.is_active=1 WHERE b.user_id<>?`).bind(stamp,DAILY_REPORT_RECIPIENT),
     db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view,created_at)
-      SELECT 'NM-'||b.report_date,'daily-report-breaches:'||b.report_date,?,'گزارش‌های ارسال‌نشده تا ساعت ۲۰:۰۱',b.report_date||' — '||group_concat(u.display_name,'، '),'daily-reports',?
+      SELECT 'NM-'||b.report_date,'daily-report-breaches:'||b.report_date,?,?,b.report_date||' — '||group_concat(u.display_name,'، '),'daily-reports',?
       FROM daily_report_breaches b JOIN factory_users u ON u.id=b.user_id AND u.is_active=1
       JOIN daily_report_workdays w ON w.user_id=b.user_id AND w.report_date=b.report_date AND w.is_required=1
       LEFT JOIN daily_work_reports r ON r.user_id=b.user_id AND r.report_date=b.report_date
-      WHERE b.user_id<>? AND b.report_date=? AND (r.status IS NULL OR r.status<>'submitted') AND w.deadline_at<=? GROUP BY b.report_date`).bind(DAILY_REPORT_RECIPIENT,stamp,DAILY_REPORT_RECIPIENT,tehranDay(now),new Date(now.getTime()-60_000).toISOString()),
+      WHERE b.user_id<>? AND b.report_date=? AND (r.status IS NULL OR r.status<>'submitted') AND w.deadline_at<=? GROUP BY b.report_date`).bind(DAILY_REPORT_RECIPIENT,dailyReportPolicy.managerNoticeTitle,stamp,DAILY_REPORT_RECIPIENT,tehranDay(now),new Date(now.getTime()-60_000).toISOString()),
   ]);
   await postDailyReportPenalties(db,now);
 }

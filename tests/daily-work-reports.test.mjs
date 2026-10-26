@@ -97,7 +97,7 @@ test('20:01 manager notice lists currently missing active staff without duplicat
  await f.daily.runDailyReportDeadlines(f.adapter,new Date('2026-10-05T16:30:59.000Z'));
  assert.equal(f.db.prepare("SELECT COUNT(*) n FROM user_notifications WHERE dedupe_key='daily-report-breaches:2026-10-05'").get().n,0);
  await f.daily.runDailyReportDeadlines(f.adapter,new Date('2026-10-05T16:31:00.000Z'));await f.daily.runDailyReportDeadlines(f.adapter,new Date('2026-10-05T16:31:30.000Z'));
- const rows=f.db.prepare("SELECT title,detail FROM user_notifications WHERE user_id='usr-milad-zamani' AND dedupe_key='daily-report-breaches:2026-10-05'").all();assert.equal(rows.length,1);assert.match(rows[0].detail,/کاربر الف/);assert.doesNotMatch(rows[0].detail,/کاربر ب/);assert.match(rows[0].title,/۲۰:۰۱/);
+ const rows=f.db.prepare("SELECT title,detail FROM user_notifications WHERE user_id='usr-milad-zamani' AND dedupe_key='daily-report-breaches:2026-10-05'").all();assert.equal(rows.length,1);assert.match(rows[0].detail,/کاربر الف/);assert.doesNotMatch(rows[0].detail,/کاربر ب/);assert.match(rows[0].title,/۲۰:۰۰/);assert.doesNotMatch(rows[0].title,/۲۰:۰۱/);
 });
 test('authentication and denied roles fail closed; clients cannot change author or recipient',async()=>{
  const f=fixture();f.setUser(null);assert.equal((await f.get()).status,401);assert.equal((await f.post({})).status,401);
