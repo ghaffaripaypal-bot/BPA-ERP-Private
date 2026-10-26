@@ -50,7 +50,7 @@ import {InjectionBatchForm} from './components/InjectionBatchForm';
 import {injectionPlansForTab} from './lib/injection-workflow-policy.mjs';
 import {injectionOperationFetch,deadlineFetch} from './lib/injection-plan-client.mjs';
 import {loadInitialSession} from './lib/session-startup.mjs';
-import {FinanceAmounts} from "./components/FinanceAmounts";
+import {FinanceAmounts,FinanceAmountForm,FinanceAmountSubmit} from "./components/FinanceAmounts";
 import {DetailDrawer} from "./components/DetailDrawer";
 import {MonthlyRecordValue} from './components/MonthlyRecordValue';
 import {CatalogIdentityPanel} from './sections/CatalogIdentityPanel';
@@ -160,7 +160,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.76"
+const APP_VERSION = "0.22.77"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -24145,7 +24145,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
   const categories=categoryRows.filter(c=>c.isActive).map(c=>c.name);
   const accountTypeName=(type:string)=>type==="bank"?"بانک":type==="cash"?"صندوق نقدی":"تنخواه";
   const transactionForm=(record?:FinanceTransaction,tehran=false)=>(
-    <form key={`${record?.id || "new"}-${formKey}`} className="finance-edit-form" onSubmit={event=>void saveTransaction(event,record,tehran)} aria-label={tehran?"ثبت پرداخت تهران":record?"ویرایش رکورد گردش":"ثبت گردش مالی"}>
+    <FinanceAmountForm key={`${record?.id || "new"}-${formKey}`} className="finance-edit-form" onSubmit={event=>void saveTransaction(event,record,tehran)} aria-label={tehran?"ثبت پرداخت تهران":record?"ویرایش رکورد گردش":"ثبت گردش مالی"}>
       <fieldset disabled={saving || loading}>
         <legend>{tehran?(record?"ویرایش پرداخت تهران":"پرداخت از تهران"):record?"اصلاح رکورد گردش":"ثبت دریافت / پرداخت"}</legend>
         <p className="muted">{tehran?"پرداخت‌های تهران در دفتر مستقل ثبت می‌شوند و از ماندهٔ تنخواه‌ها کم نمی‌شوند. مبالغ به ریال است.":"مبالغ به ریال است. فقط یکی از دریافت یا پرداخت را وارد کنید."}</p>
@@ -24165,9 +24165,9 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
         </div>
         <label className="finance-invoice-option"><input type="checkbox" name="isOfficialInvoice" defaultChecked={Boolean(record?.isOfficialInvoice)}/>فاکتور رسمی</label>
         <label className="full-field">توضیحات<textarea name="notes" defaultValue={record?.notes}/></label>
-        <div className="form-actions"><button className="primary" disabled={saving}>{saving?"در حال ذخیره…":record?"ذخیره اصلاحات":tehran?"ثبت پرداخت تهران":"ثبت گردش"}</button>{record&&<button type="button" className="secondary" onClick={()=>setEditingTransaction(null)}>انصراف</button>}</div>
+        <div className="form-actions"><FinanceAmountSubmit className="primary" disabled={saving}>{saving?"در حال ذخیره…":record?"ذخیره اصلاحات":tehran?"ثبت پرداخت تهران":"ثبت گردش"}</FinanceAmountSubmit>{record&&<button type="button" className="secondary" onClick={()=>setEditingTransaction(null)}>انصراف</button>}</div>
       </fieldset>
-    </form>
+    </FinanceAmountForm>
   );
   return (<section ref={workspaceRef} className="finance-workspace">
     {dialogNode}

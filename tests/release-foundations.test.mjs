@@ -906,7 +906,8 @@ test('finance rejects negative, nonfinite, unknown and inactive account entries'
   setup(); const api = await route('finance'); await api.GET(new Request('http://localhost/api/test'));
   db.exec("INSERT INTO finance_accounts(id,account_type,name,created_by_user_id,created_by_name) VALUES('TEST-ACCOUNT','bank','آزمایشی','RELEASE-TEST','آزمایشی')");
   const valid = { action: 'save-transaction', accountId: 'TEST-ACCOUNT', transactionDate: '1405/06/20', debit: 100, credit: 0 };
-  for (const bad of [{credit:-20}, {debit:'NaN'}, {debit:'Infinity'}, {accountId:'UNKNOWN'}]) assert.equal((await post(api, {...valid, ...bad})).status, 400);
+  for (const bad of [{credit:-20}, {debit:'NaN'}, {debit:'Infinity'}]) assert.equal((await post(api, {...valid, ...bad})).status, 422);
+  assert.equal((await post(api, {...valid, accountId:'UNKNOWN'})).status,400);
   assert.equal((await post(api, valid)).status, 200);
   db.exec("UPDATE finance_accounts SET is_active=0 WHERE id='TEST-ACCOUNT'");
   assert.equal((await post(api, valid)).status, 400);
@@ -1355,7 +1356,7 @@ test('finance audit failure rolls back both new transactions and edits',async()=
 test('finance validates Jalali dates and integer amounts while allowing corrections on inactive accounts',async()=>{
  const api=await financeFixture();const base={action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/20',debit:10};
  for(const transactionDate of ['1405/07/31','1405/12/30','1405/13/01','invalid'])assert.equal((await post(api,{...base,transactionDate})).status,400,transactionDate);
- for(const debit of ['1.2','-2','9007199254740992'])assert.equal((await post(api,{...base,debit})).status,400);
+ for(const debit of ['1.2','-2','9007199254740992'])assert.equal((await post(api,{...base,debit})).status,422);
  assert.equal((await post(api,{...base,transactionDate:'۱۴۰۳/۱۲/۳۰',debit:'۱٬۲۰۰'})).status,200);
  const row=(await financeData(api)).transactions[0];db.exec("UPDATE finance_accounts SET is_active=0 WHERE id='F-A'");
  assert.equal((await post(api,financePayload(row,{notes:'اصلاح سند تاریخی'}))).status,200);
@@ -1775,7 +1776,7 @@ test('Tehran payments are independent, payment-only, audited and included in off
  const current=data.tehranPayments[0];assert.equal((await post(api,{action:'delete-transaction',id:current.id,expectedRevision:current.revision,confirmed:true,reason:'اصلاح آزمایشی'})).status,200);data=await financeData(api);assert.equal(data.tehranTotal,0);assert.equal(data.accounts.find(a=>a.id==='F-A').balance,100);
 });
 test('Tehran payment validation and finance grants fail closed; audit failures roll back',async()=>{
- const api=await financeFixture();for(const change of [{debit:1},{accountId:'F-A'},{credit:0},{credit:-1},{counterparty:''},{description:''},{transactionDate:'1405/07/31'},{isOfficialInvoice:'true'}])assert.equal((await post(api,tehranPayload(change))).status,400,JSON.stringify(change));
+ const api=await financeFixture();for(const change of [{debit:1},{accountId:'F-A'},{credit:0},{credit:-1},{counterparty:''},{description:''},{transactionDate:'1405/07/31'},{isOfficialInvoice:'true'}])assert.equal((await post(api,tehranPayload(change))).status,'credit' in change?422:400,JSON.stringify(change));
  globalThis.__releaseTest.denied.add('finance:record');assert.equal((await post(api,tehranPayload())).status,403);globalThis.__releaseTest.denied.clear();assert.equal((await post(api,tehranPayload())).status,200);
  const row=(await financeData(api)).tehranPayments[0];globalThis.__releaseTest.denied.add('finance:edit');assert.equal((await post(api,{...row,action:'update-tehran-payment',expectedRevision:row.revision})).status,403);globalThis.__releaseTest.denied.clear();
  db.exec("CREATE TRIGGER reject_tehran_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'test'); END");assert.equal((await post(api,tehranPayload({isOfficialInvoice:false}))).status,500);assert.equal((await post(api,{...row,action:'update-tehran-payment',expectedRevision:row.revision,credit:900})).status,500);assert.equal((await financeData(api)).tehranTotal,1234);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_transactions').get().n,1);

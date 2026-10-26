@@ -12,7 +12,8 @@ window.fetch=async(input,init)=>{
  if(init?.method==='POST'){
   if(readonly)return Response.json({error:'مجوز ندارید'},{status:403});
   const p=JSON.parse(String(init.body));if(!String(input).startsWith('/api/finance'))throw Error('Unexpected fixture API');
-  const before=rows.find(r=>r.id===p.id),tehran=p.action.includes('tehran'),credit=Number(String(p.credit||0).replace(/[,٬]/g,'')),debit=Number(String(p.debit||0).replace(/[,٬]/g,''));
+  const amount=(value:unknown)=>Number(String(value||0).replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[,٬]/g,''));
+  const before=rows.find(r=>r.id===p.id),tehran=p.action.includes('tehran'),credit=amount(p.credit),debit=amount(p.debit);
   const next={...(before||rows[0]),id:before?.id||`NEW-${seq++}`,accountId:tehran?'':'A',accountName:tehran?'پرداخت از تهران':'تنخواه آزمایشی',entrySource:tehran?'tehran':'account',transactionDate:p.transactionDate,description:p.description,counterparty:p.counterparty,debit:tehran?0:debit,credit,isOfficialInvoice:p.isOfficialInvoice,revision:`r-${seq++}`,notes:p.notes||'',referenceNo:p.referenceNo||''};
   rows=before?rows.map(r=>r.id===before.id?next:r):[next,...rows];accounts[0].balance=100000+rows.filter(r=>r.entrySource==='account').reduce((n,r)=>n+r.debit-r.credit,0);return Response.json({...data(),documentId:next.id});
  }
