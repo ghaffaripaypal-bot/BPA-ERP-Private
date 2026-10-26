@@ -1,3 +1,4 @@
+import {maskPersonnelIban,isMaskedPersonnelBank} from "../../lib/personnel-bank.mjs";
 import {ensureReportPenaltySchema,reportPenaltyAmount,reportPenaltyFence,reportPenaltyData} from '../../lib/daily-report-penalties.mjs';
 import {canRecordPersonnelWork,workRecordData,saveWorkRecord,updateWorkRecord,PersonnelWorkError} from '../../lib/personnel-work.mjs';
 import { getD1 } from "../../../db";
@@ -280,7 +281,7 @@ async function responseData(d1: D1Database, includePayroll: boolean, access: Awa
     FROM payroll_import_batches ORDER BY created_at DESC LIMIT 30`).all() : { results: [] };
   const normalizedPersonnel = sortPersonnel(personnel.results).map((person:any)=>{
     const balance=leaveBalance(person.leaveUsedDaysTo14050601,person.leaveUsedMinutesTo14050601);
-    return {...person,leaveUsedDaysTo14050601:balance.days,leaveUsedMinutesTo14050601:balance.totalMinutes%LEAVE_DAY_MINUTES};
+    return {...person,...(includePayroll?{iban:maskPersonnelIban(person.iban)}:{}),leaveUsedDaysTo14050601:balance.days,leaveUsedMinutesTo14050601:balance.totalMinutes%LEAVE_DAY_MINUTES};
   });
   const normalizedPayroll=payrollEntries.results.map((row:any)=>{
     const balance=leaveBalance(row.leaveDays,row.leaveMinutes);
@@ -341,6 +342,15 @@ export async function POST(request: Request) {
       catch(error){if(error instanceof PersonnelWorkError)return Response.json({error:error.message},{status:error.status});throw error;}
       return Response.json(await workRecordData(d1,user));
     }
+    if(action==='reveal-personnel-iban'){
+      await requireRolePermission(user,"payroll","view");
+      const d1=await ensureSchema();
+      const id=text(payload,"id");
+      const person=await d1.prepare("SELECT id,iban FROM personnel WHERE id=?").bind(id).first<{id:string;iban:string}>();
+      if(!person)return Response.json({error:"پرونده یافت نشد."},{status:404,headers:{"Cache-Control":"no-store"}});
+      await writeAudit(user,{area:"payroll",action:"reveal_personnel_iban",entityType:"personnel",entityId:id,summary:"مشاهده صریح شبای پرسنل",after:{personnelId:id,field:"iban"}});
+      return Response.json({id:person.id,iban:person.iban},{headers:{"Cache-Control":"no-store"}});
+    }
     const leaveAction=["save-leave","update-leave","cancel-leave"].includes(action);
     const payrollLeaveAccess=await hasRolePermission(user,"payroll","record")||await hasRolePermission(user,"payroll","edit");
     const leaveGrant=leaveAction&&((action==="save-leave"?await hasRolePermission(user,"payroll","record"):payrollLeaveAccess)||await hasRolePermission(user,"leave","record"));
@@ -354,6 +364,9 @@ export async function POST(request: Request) {
       const personnelNo = text(payload, "personnelNo"); const fullName = text(payload, "fullName");
       if (!personnelNo || !fullName) return Response.json({ error: "شماره پرسنلی و نام کامل الزامی است." }, { status: 400 });
       const before = await d1.prepare("SELECT * FROM personnel WHERE id = ?").bind(id).first();
+      const bankFields={bankName:"bank_name",cardNo:"card_no",iban:"iban",accountHolderName:"account_holder_name"} as const;
+      for(const key of Object.keys(bankFields))if(Object.hasOwn(payload,key)&&isMaskedPersonnelBank(payload[key]))return Response.json({error:"مقدار پوشانده‌شده قابل ذخیره نیست."},{status:400});
+      const bankValue=(key:keyof typeof bankFields)=>Object.hasOwn(payload,key)?text(payload,key):String((before as Record<string,unknown>|null)?.[bankFields[key]]??"");
       await d1.prepare(`INSERT INTO personnel (id, personnel_no, full_name, department, job_title, mobile, agreed_salary,
         employment_start_date, marital_status, children_count, children_status, insurance_history,
         bank_name, card_no, iban, account_holder_name, default_shift_id,
@@ -368,10 +381,10 @@ export async function POST(request: Request) {
         is_active = excluded.is_active, updated_at = CURRENT_TIMESTAMP`)
         .bind(id, personnelNo, fullName, text(payload, "department") || "مونتاژ", text(payload, "jobTitle") || "اپراتور",
           text(payload, "mobile"), number(payload, "agreedSalary"), text(payload, "employmentStartDate"), text(payload, "maritalStatus"), integer(payload, "childrenCount"),
-          text(payload, "childrenStatus"), text(payload, "insuranceHistory"), text(payload, "bankName"), text(payload, "cardNo"),
-          text(payload, "iban"), text(payload, "accountHolderName"), text(payload, "defaultShiftId") || "SHIFT-1", text(payload, "serviceRoute"),
+          text(payload, "childrenStatus"), text(payload, "insuranceHistory"), bankValue("bankName"), bankValue("cardNo"),
+          bankValue("iban"), bankValue("accountHolderName"), text(payload, "defaultShiftId") || "SHIFT-1", text(payload, "serviceRoute"),
           payload.isActive === false ? 0 : 1, user.id).run();
-      await writeAudit(user, { area: "payroll", action: before ? "update_personnel" : "create_personnel", entityType: "personnel", entityId: id, summary: `پرونده پرسنلی ${fullName} ذخیره شد`, before, after: payload });
+      await writeAudit(user, { area: "payroll", action: before ? "update_personnel" : "create_personnel", entityType: "personnel", entityId: id, summary: `پرونده پرسنلی ${fullName} ذخیره شد`, before, after: {...payload,...Object.fromEntries(Object.keys(bankFields).map(key=>[key,bankValue(key as keyof typeof bankFields)]))} });
     } else if (action === "archive-personnel" || action === "restore-personnel") {
       const id = text(payload, "id");
       const before = id ? await d1.prepare("SELECT * FROM personnel WHERE id = ?").bind(id).first<Record<string, unknown>>() : null;
@@ -527,10 +540,27 @@ export async function POST(request: Request) {
       if (!rows.length || !/^1[34]\d{2}\/\d{2}$/.test(periodLabel)) return Response.json({ error: "دوره و ردیف‌های معتبر فایل حقوق الزامی است." }, { status: 400 });
       const personnel = await d1.prepare("SELECT id, personnel_no as personnelNo, full_name as fullName, agreed_salary as agreedSalary, service_route as serviceRoute FROM personnel").all<{ id: string; personnelNo: string; fullName: string; agreedSalary:number; serviceRoute:string }>();
       const statements: D1PreparedStatement[] = []; const unmatched = new Set<string>(); let matchedRows = 0;
-      for (const row of rows) {
+      const importedBankChanges:Array<{id:string;before:Record<string,unknown>;after:Record<string,unknown>}>=[];
+      for (const sourceRow of rows) {
+        const row={...sourceRow};
         const person = findPersonnelIdentityMatch(personnel.results, row.personnelNo, row.personnelName) as typeof personnel.results[number] | undefined;
         if (!person) { unmatched.add(String(row.personnelName || row.personnelNo || "ردیف بدون شناسه")); continue; }
         matchedRows += 1;
+        const bankBefore=await d1.prepare("SELECT bank_name as bankName,card_no as cardNo,iban,account_holder_name as accountHolderName FROM personnel WHERE id=?").bind(person.id).first<Record<string,unknown>>();
+        // A serializer-generated export mask means preserve, never a real bank edit.
+        if(isMaskedPersonnelBank(row.iban)&&text(row,"iban")===maskPersonnelIban(bankBefore?.iban))delete row.iban;
+        const bankAfter={...bankBefore};
+        for(const key of ["bankName","cardNo","iban","accountHolderName"]){
+          // Keep the legacy numeric-zero-as-blank import rule; normalize once for
+          // permission comparison, bound SQL values, and the resulting audit.
+          row[key]=String(row[key]||"").trim();
+          if(isMaskedPersonnelBank(row[key]))return Response.json({error:"مقدار پوشانده‌شده قابل ذخیره نیست."},{status:400});
+          if(row[key])bankAfter[key]=row[key];
+        }
+        if(JSON.stringify(bankBefore)!==JSON.stringify(bankAfter)){
+          await requireRolePermission(user,"payroll","edit");
+          importedBankChanges.push({id:person.id,before:bankBefore||{},after:bankAfter});
+        }
         const privateBefore=canAccessLeavePerson(access,person.id)?null:await d1.prepare("SELECT reported_leave_days,reported_leave_minutes,total_leave_used_text FROM payroll_entries WHERE period_label=? AND personnel_id=?").bind(periodLabel,person.id).first();
         const leaveValues=payrollLeaveWriteValues(access,person.id,row,privateBefore);
         const calculated = payrollTotalsForPerson(row, person, periodLabel);
@@ -579,6 +609,7 @@ export async function POST(request: Request) {
         unmatched_rows, detail_json, created_by_user_id, created_by_name) VALUES (?, 'payroll', ?, ?, ?, ?, ?, ?, ?, ?)`)
         .bind(batchId, periodLabel, text(payload, "sourceFile"), rows.length, matchedRows, unmatchedRows,
           JSON.stringify([...unmatched].slice(0, 100)), user.id, user.displayName).run();
+      for(const change of importedBankChanges)await writeAudit(user,{area:"payroll",action:"update_personnel_bank_import",entityType:"personnel",entityId:change.id,summary:"ویرایش اطلاعات بانکی از فایل حقوق",before:change.before,after:change.after});
       operationSummary = { type: "payroll-import", totalRows: rows.length, matchedRows, unmatchedRows, unmatched: [...unmatched].slice(0, 20) };
       await writeAudit(user, { area: "payroll", action: "import_payroll", entityType: "payroll_import", entityId: batchId,
         summary: `فایل حقوق ${periodLabel}: ${matchedRows} ردیف تطبیق و ثبت شد`,

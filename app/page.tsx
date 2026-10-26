@@ -1,4 +1,5 @@
 "use client";
+import {PersonnelIban} from "./components/PersonnelIban";
 import {flushSync} from "react-dom";
 import {readLabelHandoff,packagingHandoffLines,calculateHandoffLabelQuantity} from './lib/assembly-label-handoff.mjs';
 import {productionDeliveryPresentation} from './lib/production-delivery-presentation.mjs';
@@ -161,7 +162,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.79"
+const APP_VERSION = "0.22.80"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -24689,7 +24690,7 @@ export function PayrollView({
         insuranceHistory: form.get("insuranceHistory"),
         bankName: form.get("bankName"),
         cardNo: form.get("cardNo"),
-        iban: form.get("iban"),
+        ...(form.has("iban")?{iban:form.get("iban")} : {}),
         accountHolderName: form.get("accountHolderName"),
         defaultShiftId: form.get("defaultShiftId"),
         serviceRoute: form.get("serviceRoute"),
@@ -25827,11 +25828,7 @@ export function PayrollView({
                 </label>
                 <label>
                   شماره شبا
-                  <input
-                    name="iban"
-                    dir="ltr"
-                    defaultValue={selectedPerson?.iban}
-                  />
+                  <PersonnelIban key={selectedPerson?.id||"new"} id={selectedPerson?.id} masked={selectedPerson?.iban} editable/>
                 </label>
                 <label>
                   نام صاحب حساب
@@ -25946,7 +25943,7 @@ export function PayrollView({
                       <td>
                         {person.bankName || "—"}
                         <small className="table-subline" dir="ltr">
-                          {person.iban || "—"}
+                          <span>{person.iban || "—"}</span><PersonnelIban id={person.id} masked={person.iban} showMask={false}/>
                         </small>
                       </td>
                       <td>

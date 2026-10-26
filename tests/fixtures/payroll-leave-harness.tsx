@@ -1,10 +1,11 @@
 import {createRoot} from 'react-dom/client';
-import {PayrollView} from '../../app/page';
+import {PayrollView,exportVisibleTablesToExcel,useUnsavedFormChanges} from '../../app/page';
 import {personnelSummary} from '../../app/lib/personnel-summary.mjs';
 import {advanceRevision} from '../../app/lib/payroll-advance.mjs';
 import {hoursToMinutes,leaveRevision} from '../../app/lib/payroll-leave.mjs';
 import {canManageAllLeaves,canAccessLeavePerson,scopeLeaveResponse} from '../../app/lib/leave-access.mjs';
 import '../../app/globals.css';
+import '../../app/appearance.css';
 import '../../app/release-theme.css';
 import '../../app/design-system.css';
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
@@ -14,6 +15,7 @@ const actorMode=new URLSearchParams(location.search).get('actor')||'employee';
 const actor={id:actorMode==='manager'?'usr-milad-zamani':actorMode==='rostami'?'usr-0a582200-0':actorMode==='unlinked'?'unlinked':'employee'};
 const access={all:canManageAllLeaves(actor),personnelId:actorMode==='employee'?'P1':'',canEdit:canEdit&&actorMode!=='unlinked'};
 const personnel=[{id:'P10',personnelNo:'10',fullName:'نفر ده',isActive:1},{id:'P2',personnelNo:'2',fullName:'نفر دو',isActive:1},{id:'P1',personnelNo:'1',fullName:'نفر یک',isActive:1}].map(p=>({...p,department:'مونتاژ',jobTitle:'اپراتور',defaultShiftId:'SHIFT-1'}));
+if(new URLSearchParams(location.search).has('bankCases'))personnel.forEach(p=>Object.assign(p,{iban:'•••• 1234',agreedSalary:97531}));
 if(new URLSearchParams(location.search).has('directoryCases'))personnel.push(...Array.from({length:48},(_,i)=>({...personnel[0],id:`DIR-${i}`,personnelNo:String(100+i),fullName:i===47?'نفر هدف قدیمی':`نفر ساختگی ${i}`})));
 let leaves:any[]=[{id:'L1',personnelId:'P1',personnelName:'نفر یک',leaveCategory:'annual',leaveType:'hourly',leaveDate:'1405/07/01',leaveEndDate:'1405/07/01',durationDays:1,coveredDates:'["1405/07/01"]',startTime:'08:00',endTime:'17:00',minutes:540,notes:'ثبت آزمایشی',status:'registered',createdByName:'ثبت‌کننده دیگر',createdAt:'2026-10-05'}];
 if(new URLSearchParams(location.search).has('privacyCases'))leaves.push({...leaves[0],id:'L-FOREIGN',personnelId:'P2',personnelName:'نفر دو',notes:'توضیح خصوصی دیگری'});
@@ -42,6 +44,7 @@ window.fetch=async(input,init={})=>{
  }
  if(url.pathname==='/api/payroll'){
    if(p){
+    if(new URLSearchParams(location.search).has('bankCases')){if(p.action==='reveal-personnel-iban')return Response.json({id:p.id,iban:'IR123456789012345678901234'});if(p.action==='save-personnel')return Response.json(data());}
     if(['save-leave','update-leave','cancel-leave'].includes(p.action)){
       const before=leaves.find(row=>row.id===p.id);
       if(!access.canEdit||(before&&!canAccessLeavePerson(access,before.personnelId))||(p.action!=='cancel-leave'&&!canAccessLeavePerson(access,p.personnelId)))return Response.json({error:'دسترسی ندارید.'},{status:403});
@@ -63,5 +66,8 @@ window.fetch=async(input,init={})=>{
  }
  throw Error(`Unexpected local URL: ${url.pathname}`);
 };
+function BankGuardObserver(){const {hasUnsavedFormChanges}=useUnsavedFormChanges();return <output data-testid="bank-unsaved">{String(hasUnsavedFormChanges)}</output>;}
 const initialTab=(new URLSearchParams(location.search).get('tab')||'leaves') as Parameters<typeof PayrollView>[0]['initialTab'];
-createRoot(document.getElementById('root')!).render(<main className="content" style={{padding:16}}><PayrollView initialTab={initialTab} leaveOnly={leaveOnly} onTabChange={tab=>history.replaceState({},'',`?tab=${tab}`)}/><pre id="last-payload" dir="ltr" style={{whiteSpace:'pre-wrap'}}/></main>);
+createRoot(document.getElementById('root')!).render(<main className="content" style={{padding:16}}><>{new URLSearchParams(location.search).has('bankCases')&&<BankGuardObserver/>}<PayrollView initialTab={initialTab} leaveOnly={leaveOnly} onTabChange={tab=>history.replaceState({},'',`?tab=${tab}`)}/></><pre id="last-payload" dir="ltr" style={{whiteSpace:'pre-wrap'}}/></main>);
+
+(window as any).__exportPayrollPrivacy=()=>exportVisibleTablesToExcel("آزمون حریم پرسنل");
