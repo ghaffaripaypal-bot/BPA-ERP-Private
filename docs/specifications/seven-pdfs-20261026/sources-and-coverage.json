@@ -1,0 +1,718 @@
+{
+  "programBead": "bpa_erp-apk",
+  "sourceFiles": [
+    {
+      "file": "ERP_finance_payroll_spec.pdf",
+      "originalPath": "C:\\Users\\milad\\Desktop\\ERP_finance_payroll_spec.pdf",
+      "sha256": "bfe2341b65101914f515c90da0bf92895dd614bc98ac69d94e704629f19f5868",
+      "pages": 26
+    },
+    {
+      "file": "ERP_general_settings_spec.pdf",
+      "originalPath": "C:\\Users\\milad\\Desktop\\ERP_general_settings_spec.pdf",
+      "sha256": "49d26465f7892aac3223d262430bf32e8a2abe6b240b2dfda70c8154f00ed17e",
+      "pages": 22
+    },
+    {
+      "file": "ERP_purchase_spec.pdf",
+      "originalPath": "C:\\Users\\milad\\Desktop\\ERP_purchase_spec.pdf",
+      "sha256": "914b8b5d27443f5441e9bb01ed7db3f3b943fe0d6be9883bcd6cdd158d5cd54a",
+      "pages": 20
+    },
+    {
+      "file": "ERP_reports_spec.pdf",
+      "originalPath": "C:\\Users\\milad\\Desktop\\ERP_reports_spec.pdf",
+      "sha256": "cedd420f8ab8fece165c7d27120d1231cfd0f1c70a3065140e108da03db75d23",
+      "pages": 20
+    },
+    {
+      "file": "ERP_base_definitions_spec.pdf",
+      "originalPath": "C:\\Users\\milad\\Desktop\\ERP_base_definitions_spec.pdf",
+      "sha256": "d047edbb10ddec53f40da51d743f950ae2d422add41bbc3e01873a5776149f0b",
+      "pages": 21
+    },
+    {
+      "file": "ERP_warehouse_spec.pdf",
+      "originalPath": "C:\\Users\\milad\\Desktop\\ERP_warehouse_spec.pdf",
+      "sha256": "5a3d05083ee8958b781e4dc858ff72793c56f633658ccfeabcd691705c22bfcc",
+      "pages": 24
+    },
+    {
+      "file": "ERP_improvements_spec.pdf",
+      "originalPath": "C:\\Users\\milad\\Desktop\\ERP_improvements_spec.pdf",
+      "sha256": "6c73bebe41abf3f711b30b5b1c2f370d2ede062ff79326c42600db62c90a781a",
+      "pages": 18
+    }
+  ],
+  "totalPages": 151,
+  "mainRequirements": 87,
+  "appendixFeatures": [
+    {
+      "matrix": "improvements-requirements.json",
+      "id": "IMP-A01",
+      "titlePersian": "فروش، مشتریان، سفارش و فاکتور رسمی",
+      "priorityPDF": "P1",
+      "sourceFile": "ERP_improvements_spec.pdf",
+      "pageRefs": [
+        15
+      ],
+      "acceptanceChecks": [
+        {
+          "check": "مشتری بیمارستان/توزیع‌کننده، پیش‌فاکتور و سفارش فروش"
+        },
+        {
+          "check": "رزرو واقعی موجودی و ردیابی پیشرو با لات و ارسال استریل"
+        },
+        {
+          "check": "فاکتور رسمی، اتصال مؤدیان و گزارش مطالبات؛ بدون حدس تنظیمات قانونی یا ساخت دسترسی خارجی"
+        }
+      ],
+      "disposition": "Roadmap implementation scope; first inspect existing modules, define missing business inputs, preserve current flow; no empty mock feature declared complete.",
+      "beadId": "bpa_erp-apk.7.8"
+    },
+    {
+      "matrix": "improvements-requirements.json",
+      "id": "IMP-A02",
+      "titlePersian": "نگهداری، تعمیرات، توقفات و OEE",
+      "priorityPDF": "P1",
+      "sourceFile": "ERP_improvements_spec.pdf",
+      "pageRefs": [
+        15
+      ],
+      "acceptanceChecks": [
+        {
+          "check": "شناسنامهٔ دستگاه/قالب/تجهیزات، PM زمان‌محور یا شمار شات"
+        },
+        {
+          "check": "درخواست تعمیر و توقف با علت، OEE دسترس‌پذیری/عملکرد/کیفیت به تفکیک تجهیز و شیفت"
+        },
+        {
+          "check": "اول بازبینی قابلیت فعلی؛ دادهٔ مبنا/نرخ نظری و سیاست عملیاتی نامشخص سؤال شود"
+        }
+      ],
+      "disposition": "Roadmap implementation scope; first inspect existing modules, define missing business inputs, preserve current flow; no empty mock feature declared complete.",
+      "beadId": "bpa_erp-apk.7.9"
+    },
+    {
+      "matrix": "improvements-requirements.json",
+      "id": "IMP-A03",
+      "titlePersian": "کالیبراسیون تجهیزات اندازه‌گیری",
+      "priorityPDF": "P1",
+      "sourceFile": "ERP_improvements_spec.pdf",
+      "pageRefs": [
+        15
+      ],
+      "acceptanceChecks": [
+        {
+          "check": "ابزار و دورهٔ کالیبراسیون، گواهی، سررسید"
+        },
+        {
+          "check": "کنترل ابزار منقضی و بررسی اثر خارج‌تلرانس روی لات گذشته"
+        },
+        {
+          "check": "وابسته به فرم/قواعد QC و آخر صف طبق دستور مستقیم مالک"
+        }
+      ],
+      "disposition": "Roadmap implementation scope; first inspect existing modules, define missing business inputs, preserve current flow; no empty mock feature declared complete.",
+      "beadId": "bpa_erp-apk.7.10"
+    },
+    {
+      "matrix": "improvements-requirements.json",
+      "id": "IMP-A04",
+      "titlePersian": "CAPA، کنترل مدارک، شکایت و فراخوان",
+      "priorityPDF": "P0",
+      "sourceFile": "ERP_improvements_spec.pdf",
+      "pageRefs": [
+        15
+      ],
+      "acceptanceChecks": [
+        {
+          "check": "CAPA مرتبط به NCR/ممیزی، تحلیل ریشه و اثربخشی"
+        },
+        {
+          "check": "نسخه/بازبینی/تأیید/امضا و آموزش اسناد"
+        },
+        {
+          "check": "شکایت مرتبط به مشتری/لات، ارزیابی گزارش‌دهی و فراخوان؛ قرارداد تفصیلی و قواعد واقعی لازم است، ادعای انطباق/ارسال خارجی خودکار نشود"
+        }
+      ],
+      "disposition": "Roadmap implementation scope; first inspect existing modules, define missing business inputs, preserve current flow; no empty mock feature declared complete.",
+      "beadId": "bpa_erp-apk.7.11"
+    },
+    {
+      "matrix": "improvements-requirements.json",
+      "id": "IMP-A05",
+      "titlePersian": "ارزیابی تأمین‌کنندگان و فهرست تأییدشده",
+      "priorityPDF": "P1",
+      "sourceFile": "ERP_improvements_spec.pdf",
+      "pageRefs": [
+        15
+      ],
+      "acceptanceChecks": [
+        {
+          "check": "ASL و امتیازدهی دوره‌ای از QCورودی، تحویل به‌موقع و پاسخ NCR"
+        },
+        {
+          "check": "ممیزی، گواهی و انقضا؛ داده/وزن امتیاز مصوب لازم است"
+        },
+        {
+          "check": "قسمت وابسته QC آخر، بخش مستقل پس از مرور سیستم موجود"
+        }
+      ],
+      "disposition": "Roadmap implementation scope; first inspect existing modules, define missing business inputs, preserve current flow; no empty mock feature declared complete.",
+      "beadId": "bpa_erp-apk.7.12"
+    },
+    {
+      "matrix": "improvements-requirements.json",
+      "id": "IMP-A06",
+      "titlePersian": "بهای تمام‌شدهٔ محصول و لات",
+      "priorityPDF": "P2",
+      "sourceFile": "ERP_improvements_spec.pdf",
+      "pageRefs": [
+        15
+      ],
+      "acceptanceChecks": [
+        {
+          "check": "مواد واقعی طبق BOM/مصرف، زمان ماشین و نیروی کار، ضایعات و سربار اتاق تمیز/استریل"
+        },
+        {
+          "check": "استاندارد در برابر واقعی و حاشیه سود محصول"
+        },
+        {
+          "check": "نرخ/سیاست تسهیم مصوب لازم است؛ مبنای نامشخص صفر یا مقدار حدسی نشود"
+        }
+      ],
+      "disposition": "Roadmap implementation scope; first inspect existing modules, define missing business inputs, preserve current flow; no empty mock feature declared complete.",
+      "beadId": "bpa_erp-apk.7.13"
+    }
+  ],
+  "appendixCoverage": [
+    {
+      "matrix": "base-settings-requirements.json",
+      "id": "BASE-APP-01",
+      "page": 1,
+      "disposition": "context/traceability; historical observations are not current proof",
+      "linkedBead": "bpa_erp-apk.5"
+    },
+    {
+      "matrix": "base-settings-requirements.json",
+      "id": "BASE-APP-02",
+      "page": 2,
+      "disposition": "context/traceability; historical observations are not current proof",
+      "linkedBead": "bpa_erp-apk.5"
+    },
+    {
+      "matrix": "base-settings-requirements.json",
+      "id": "BASE-APP-19",
+      "page": 19,
+      "disposition": "Mandatory regression invariants: preserve every strength listed in full normalized text; split each table row during implementation acceptance",
+      "linkedBead": "bpa_erp-apk.5"
+    },
+    {
+      "matrix": "base-settings-requirements.json",
+      "id": "BASE-APP-20",
+      "page": 20,
+      "disposition": "context/traceability; historical observations are not current proof",
+      "linkedBead": "bpa_erp-apk.5"
+    },
+    {
+      "matrix": "base-settings-requirements.json",
+      "id": "BASE-APP-21",
+      "page": 21,
+      "disposition": "Sequencing advisory only; untested activation/duplicate item/edit/audit/save need copy-environment acceptance; BOM authoring remains held",
+      "linkedBead": "bpa_erp-apk.5"
+    },
+    {
+      "matrix": "base-settings-requirements.json",
+      "id": "SET-APP-01",
+      "page": 1,
+      "disposition": "context/traceability; historical observations are not current proof",
+      "linkedBead": "bpa_erp-apk.2"
+    },
+    {
+      "matrix": "base-settings-requirements.json",
+      "id": "SET-APP-02",
+      "page": 2,
+      "disposition": "context/traceability; historical observations are not current proof",
+      "linkedBead": "bpa_erp-apk.2"
+    },
+    {
+      "matrix": "base-settings-requirements.json",
+      "id": "SET-APP-19",
+      "page": 19,
+      "disposition": "Mandatory regression invariants: preserve every strength listed in full normalized text; split each table row during implementation acceptance",
+      "linkedBead": "bpa_erp-apk.2"
+    },
+    {
+      "matrix": "base-settings-requirements.json",
+      "id": "SET-APP-20",
+      "page": 20,
+      "disposition": "Untested mobile, report entry, chat create/send/files, restore, sessions/MFA: track validation separately; phone push/QC/JNJ last per owner",
+      "linkedBead": "bpa_erp-apk.2"
+    },
+    {
+      "matrix": "base-settings-requirements.json",
+      "id": "SET-APP-21",
+      "page": 21,
+      "disposition": "context/traceability; historical observations are not current proof",
+      "linkedBead": "bpa_erp-apk.2"
+    },
+    {
+      "matrix": "base-settings-requirements.json",
+      "id": "SET-APP-22",
+      "page": 22,
+      "disposition": "Sequencing advisory: backup first, isolated restore verification; no permission to write live or send external messages",
+      "linkedBead": "bpa_erp-apk.2"
+    },
+    {
+      "matrix": "base-settings-requirements.json",
+      "id": "BASE-APP-REGRESSION",
+      "page": 19,
+      "disposition": "preserve regression invariants",
+      "atomicAcceptanceChecks": [
+        {
+          "id": "BASE-REG-01",
+          "check": "قفل و نسخه‌بندی BOM مصرف‌شده؛ هیچ تغییر سوابق قبلی"
+        },
+        {
+          "id": "BASE-REG-02",
+          "check": "جستجو و مرتب‌سازی اقلام با فیلتر تکمیل ترکیب شود"
+        },
+        {
+          "id": "BASE-REG-03",
+          "check": "نشان ! و آماده از منبع تکمیل واحد"
+        },
+        {
+          "id": "BASE-REG-04",
+          "check": "فعال/غیرفعال‌بودن شیفت حفظ"
+        },
+        {
+          "id": "BASE-REG-05",
+          "check": "مرتب‌سازی و هشدار تغییر ذخیره‌نشده حفظ"
+        },
+        {
+          "id": "BASE-REG-06",
+          "check": "ارث‌بری ماتریس با عملیات جدید حفظ"
+        },
+        {
+          "id": "BASE-REG-07",
+          "check": "هشدار اعطای تأیید خرید و عملیات حساس حفظ"
+        },
+        {
+          "id": "BASE-REG-08",
+          "check": "تغییر اجباری رمز اولین ورود حفظ"
+        },
+        {
+          "id": "BASE-REG-09",
+          "check": "استثنای هر کاربر حفظ و در تاریخچه و فهرست قابل شناسایی"
+        }
+      ],
+      "linkedBead": "bpa_erp-apk.5"
+    },
+    {
+      "matrix": "base-settings-requirements.json",
+      "id": "SET-APP-REGRESSION",
+      "page": 19,
+      "disposition": "preserve regression invariants",
+      "atomicAcceptanceChecks": [
+        {
+          "id": "SET-REG-01",
+          "check": "سه کار فوری داشبورد حفظ"
+        },
+        {
+          "id": "SET-REG-02",
+          "check": "چیپ فیلتر کار باز با شمارنده و KPI همخوان"
+        },
+        {
+          "id": "SET-REG-03",
+          "check": "دسترسی سریع/شمار unread/یادداشت زیرعنوان حفظ"
+        },
+        {
+          "id": "SET-REG-04",
+          "check": "اطلاعات غنی و فیلتر کل تاریخچه و قواعد صریح روزکاری حفظ"
+        },
+        {
+          "id": "SET-REG-05",
+          "check": "تب شخصی/گروه/کانال و جستجو و unread حفظ"
+        },
+        {
+          "id": "SET-REG-06",
+          "check": "پشتیبان خودکار۰۰:۳۰ و خصوصی R2 و هفت خودکار؛ سیاست سند تاریخی نیازمند تطبیق فعلی"
+        },
+        {
+          "id": "SET-REG-07",
+          "check": "تب عملیات مدیریتی پرخطر و دانلود پشتیبان ایمنی و تایپ عبارت تأیید حفظ"
+        },
+        {
+          "id": "SET-REG-08",
+          "check": "الزام رمز فعلی/OTP/دومرحله‌ای اختیاری موجود/خروج پس۳ساعت/کلید اعلان تفکیک نوع حفظ"
+        }
+      ],
+      "linkedBead": "bpa_erp-apk.2"
+    },
+    {
+      "matrix": "finance-purchase-requirements.json",
+      "id": "FIN-APP-01",
+      "pages": [
+        24,
+        26
+      ],
+      "disposition": "regression preserve",
+      "acceptanceChecks": [
+        "مانده running هرردیف دقیق حفظ شود",
+        "ریال و جداکننده موجود حفظ و در حقوق همسو شود",
+        "تب‌های کامل مالی حفظ شود",
+        "مغایرت فایل حقوق/دستگاه واقعی با برچسب دستی حفظ شود",
+        "فیلدهای محاسبه و ممیزی موجود حفظ شود",
+        "روزانه/ساعتی و۹ساعت=۱روز وExcelنتایج جستجو حفظ شود",
+        "snapshot غیرقابل‌تغییر و بازگشایی علت‌دار حفظ شود",
+        "نبودداده از صفر تفکیک شود",
+        "بارگذاری۱تا۳ثانیه رگرسیون بررسی شود",
+        "پس‌ازفاز۱ دسترسی حساس غیرمجاز درAPI/Excel/چاپ تست شود"
+      ],
+      "linkedBead": "bpa_erp-apk.1"
+    },
+    {
+      "matrix": "finance-purchase-requirements.json",
+      "id": "PUR-APP-01",
+      "pages": [
+        17,
+        20
+      ],
+      "disposition": "regression preserve",
+      "acceptanceChecks": [
+        "ساختار۵وضعیت وsort و اقدام بعدی حفظ شود",
+        "جستجو وضعیت درخواست‌کننده بازه‌تاریخ شمسی پاککردن Excel شمارش و۲۵ردیف حفظ شود",
+        "ردیاب۵مرحله و مسئولان و تاریخچه کامل حفظ شود",
+        "اعتبارسنجی زنده و رد0,-5,abc,1e3 و موبایل حفظ شود",
+        "چاپ فعلی همراه افزودنکد/ارجاع دستور حفظ شود",
+        "فهرست حدود۲ثانیه وdays_in_status بدونN+1 حفظ شود"
+      ],
+      "linkedBead": "bpa_erp-apk.3"
+    },
+    {
+      "matrix": "finance-purchase-requirements.json",
+      "id": "PUR-APP-02",
+      "pages": [
+        18,
+        20
+      ],
+      "disposition": "explicitly untested in PDF; later role/transaction acceptance needed",
+      "acceptanceChecks": [
+        "ارسال واقعی درخواست آزمایش نشده",
+        "تأیید/رد مدیر آزمایش نشده",
+        "ثبت رسید آزمایش نشده",
+        "پیوست upload/display آزمایش نشده",
+        "نقش مدیر/مسئول‌خرید/انباردار آزمایش نشده؛ پس‌ازفازچرخۀخرید ارزیابی شود"
+      ],
+      "linkedBead": "bpa_erp-apk.3"
+    },
+    {
+      "matrix": "finance-purchase-requirements.json",
+      "id": "FIN-APP-02",
+      "pages": [
+        2,
+        26
+      ],
+      "disposition": "dependency ordering only",
+      "acceptanceChecks": [
+        "P0مبلغ و حریم اول؛ سپس مجوز/جهت/واحد/مساعده؛ سپس طرفحساب/تطبیق/ریز/تردد؛ مرخصی۱۴و۱۵همراه؛ کنترل بستن پس از پیش‌نیازها؛ P2آخر"
+      ],
+      "linkedBead": "bpa_erp-apk.1"
+    },
+    {
+      "matrix": "finance-purchase-requirements.json",
+      "id": "PUR-APP-03",
+      "pages": [
+        2,
+        20
+      ],
+      "disposition": "dependency ordering only",
+      "acceptanceChecks": [
+        "کالای مرجع قبل پیش‌پرکسری/رسید/آرشیو؛ سپس چرخۀخرید۴و۵و۸؛ سپس مقادیر/تاریخچه۲و۶و۷؛ سپس وضوح۳و۹"
+      ],
+      "linkedBead": "bpa_erp-apk.3"
+    },
+    {
+      "matrix": "improvements-requirements.json",
+      "id": "IMP-A01",
+      "titlePersian": "فروش، مشتریان، سفارش و فاکتور رسمی",
+      "priorityPDF": "P1",
+      "sourceFile": "ERP_improvements_spec.pdf",
+      "pageRefs": [
+        15
+      ],
+      "acceptanceChecks": [
+        {
+          "check": "مشتری بیمارستان/توزیع‌کننده، پیش‌فاکتور و سفارش فروش"
+        },
+        {
+          "check": "رزرو واقعی موجودی و ردیابی پیشرو با لات و ارسال استریل"
+        },
+        {
+          "check": "فاکتور رسمی، اتصال مؤدیان و گزارش مطالبات؛ بدون حدس تنظیمات قانونی یا ساخت دسترسی خارجی"
+        }
+      ],
+      "disposition": "Roadmap implementation scope; first inspect existing modules, define missing business inputs, preserve current flow; no empty mock feature declared complete.",
+      "beadId": "bpa_erp-apk.7.8"
+    },
+    {
+      "matrix": "improvements-requirements.json",
+      "id": "IMP-A02",
+      "titlePersian": "نگهداری، تعمیرات، توقفات و OEE",
+      "priorityPDF": "P1",
+      "sourceFile": "ERP_improvements_spec.pdf",
+      "pageRefs": [
+        15
+      ],
+      "acceptanceChecks": [
+        {
+          "check": "شناسنامهٔ دستگاه/قالب/تجهیزات، PM زمان‌محور یا شمار شات"
+        },
+        {
+          "check": "درخواست تعمیر و توقف با علت، OEE دسترس‌پذیری/عملکرد/کیفیت به تفکیک تجهیز و شیفت"
+        },
+        {
+          "check": "اول بازبینی قابلیت فعلی؛ دادهٔ مبنا/نرخ نظری و سیاست عملیاتی نامشخص سؤال شود"
+        }
+      ],
+      "disposition": "Roadmap implementation scope; first inspect existing modules, define missing business inputs, preserve current flow; no empty mock feature declared complete.",
+      "beadId": "bpa_erp-apk.7.9"
+    },
+    {
+      "matrix": "improvements-requirements.json",
+      "id": "IMP-A03",
+      "titlePersian": "کالیبراسیون تجهیزات اندازه‌گیری",
+      "priorityPDF": "P1",
+      "sourceFile": "ERP_improvements_spec.pdf",
+      "pageRefs": [
+        15
+      ],
+      "acceptanceChecks": [
+        {
+          "check": "ابزار و دورهٔ کالیبراسیون، گواهی، سررسید"
+        },
+        {
+          "check": "کنترل ابزار منقضی و بررسی اثر خارج‌تلرانس روی لات گذشته"
+        },
+        {
+          "check": "وابسته به فرم/قواعد QC و آخر صف طبق دستور مستقیم مالک"
+        }
+      ],
+      "disposition": "Roadmap implementation scope; first inspect existing modules, define missing business inputs, preserve current flow; no empty mock feature declared complete.",
+      "beadId": "bpa_erp-apk.7.10"
+    },
+    {
+      "matrix": "improvements-requirements.json",
+      "id": "IMP-A04",
+      "titlePersian": "CAPA، کنترل مدارک، شکایت و فراخوان",
+      "priorityPDF": "P0",
+      "sourceFile": "ERP_improvements_spec.pdf",
+      "pageRefs": [
+        15
+      ],
+      "acceptanceChecks": [
+        {
+          "check": "CAPA مرتبط به NCR/ممیزی، تحلیل ریشه و اثربخشی"
+        },
+        {
+          "check": "نسخه/بازبینی/تأیید/امضا و آموزش اسناد"
+        },
+        {
+          "check": "شکایت مرتبط به مشتری/لات، ارزیابی گزارش‌دهی و فراخوان؛ قرارداد تفصیلی و قواعد واقعی لازم است، ادعای انطباق/ارسال خارجی خودکار نشود"
+        }
+      ],
+      "disposition": "Roadmap implementation scope; first inspect existing modules, define missing business inputs, preserve current flow; no empty mock feature declared complete.",
+      "beadId": "bpa_erp-apk.7.11"
+    },
+    {
+      "matrix": "improvements-requirements.json",
+      "id": "IMP-A05",
+      "titlePersian": "ارزیابی تأمین‌کنندگان و فهرست تأییدشده",
+      "priorityPDF": "P1",
+      "sourceFile": "ERP_improvements_spec.pdf",
+      "pageRefs": [
+        15
+      ],
+      "acceptanceChecks": [
+        {
+          "check": "ASL و امتیازدهی دوره‌ای از QCورودی، تحویل به‌موقع و پاسخ NCR"
+        },
+        {
+          "check": "ممیزی، گواهی و انقضا؛ داده/وزن امتیاز مصوب لازم است"
+        },
+        {
+          "check": "قسمت وابسته QC آخر، بخش مستقل پس از مرور سیستم موجود"
+        }
+      ],
+      "disposition": "Roadmap implementation scope; first inspect existing modules, define missing business inputs, preserve current flow; no empty mock feature declared complete.",
+      "beadId": "bpa_erp-apk.7.12"
+    },
+    {
+      "matrix": "improvements-requirements.json",
+      "id": "IMP-A06",
+      "titlePersian": "بهای تمام‌شدهٔ محصول و لات",
+      "priorityPDF": "P2",
+      "sourceFile": "ERP_improvements_spec.pdf",
+      "pageRefs": [
+        15
+      ],
+      "acceptanceChecks": [
+        {
+          "check": "مواد واقعی طبق BOM/مصرف، زمان ماشین و نیروی کار، ضایعات و سربار اتاق تمیز/استریل"
+        },
+        {
+          "check": "استاندارد در برابر واقعی و حاشیه سود محصول"
+        },
+        {
+          "check": "نرخ/سیاست تسهیم مصوب لازم است؛ مبنای نامشخص صفر یا مقدار حدسی نشود"
+        }
+      ],
+      "disposition": "Roadmap implementation scope; first inspect existing modules, define missing business inputs, preserve current flow; no empty mock feature declared complete.",
+      "beadId": "bpa_erp-apk.7.13"
+    },
+    {
+      "matrix": "improvements-requirements.json",
+      "id": "IMP-REF-01",
+      "titlePersian": "برآورد هزینه و ارزش پروژه",
+      "pageRefs": [
+        16,
+        17
+      ],
+      "disposition": "Reference estimates only, explicitly UI-only and dated; not implementation, approved budget, spending authority, exchange rate or certified valuation. Preserve source, no numerical assertion of current value.",
+      "linkedBead": "bpa_erp-apk.7"
+    },
+    {
+      "matrix": "improvements-requirements.json",
+      "id": "IMP-ROAD-01",
+      "titlePersian": "نقشهٔ راه و ترتیب اجرا",
+      "pageRefs": [
+        18
+      ],
+      "disposition": "Map all seven specs and existing Beads. Prioritize verified P0 and shared prerequisites; owner direct QC/JNJ/phone-last/BOM-held override suggested QC-first. Each stage closes only tests+fresh backup+publish+live acceptance+owner report, no implied cost approval.",
+      "linkedBead": "bpa_erp-apk.7"
+    },
+    {
+      "matrix": "warehouse-reports-requirements.json",
+      "id": "WH-APP-01",
+      "pages": [
+        2
+      ],
+      "disposition": "shared infrastructure requirement",
+      "checks": [
+        "Stock server guard shared across WH01/02/03/11",
+        "Searchable item/Lot shared across WH03/05/08",
+        "Document drawer shared WH09/10",
+        "Quantity/unit shared WH06/10",
+        "Number/date formatter shared WH14",
+        "WH02 effective behavior warning-only per direct owner supersedes strict Lot prerequisite."
+      ],
+      "linkedBead": "bpa_erp-apk.6"
+    },
+    {
+      "matrix": "warehouse-reports-requirements.json",
+      "id": "WH-APP-02",
+      "pages": [
+        23
+      ],
+      "disposition": "mandatory regression preservation",
+      "checks": [
+        "Keep checklist visibly explaining missing requirements and disabled submit until complete; expand to all forms without layout shift.",
+        "Keep common Jalali picker; new time picker same style.",
+        "Keep inventory/count Excel/PDF export and apply visible filters.",
+        "Keep readable kardex summary when moved to drawer.",
+        "Keep approximately six interactions per stock receipt; WH05/06/07 may not increase steps; use smart defaults."
+      ],
+      "linkedBead": "bpa_erp-apk.6"
+    },
+    {
+      "matrix": "warehouse-reports-requirements.json",
+      "id": "WH-APP-03",
+      "pages": [
+        24
+      ],
+      "disposition": "ordering recommendation",
+      "checks": [
+        "P0 WH01–04 first after owner conflicts resolved; shared combobox/QtyInput/drawer with P1; P2 last."
+      ],
+      "linkedBead": "bpa_erp-apk.6"
+    },
+    {
+      "matrix": "warehouse-reports-requirements.json",
+      "id": "RPT-APP-01",
+      "pages": [
+        2,
+        20
+      ],
+      "disposition": "phased sequencing / not permission to deploy",
+      "checks": [
+        "Phase1 RPT01+02 time/KPI; Phase2 performance RPT07/05/06; Phase3 actionable RPT04/05/06/07; Phase4 RPT03/08.",
+        "After each phase regress sums, CTA cards, Excel/PDF, immutable raw audit IDs/codes.",
+        "After phase1 recheck previously untested appendix scopes."
+      ],
+      "linkedBead": "bpa_erp-apk.4"
+    },
+    {
+      "matrix": "warehouse-reports-requirements.json",
+      "id": "RPT-APP-02",
+      "pages": [
+        17
+      ],
+      "disposition": "mandatory regression preservation",
+      "checks": [
+        "Keep rows/cards totals reconciled after KPI scoping and setup separation.",
+        "Preserve calculation-basis notes, add scope within same pattern.",
+        "Keep responsible person/next action/CTA for every alert.",
+        "Keep table search/sort and Excel for entire scope and filtered results; PDF print; pagination must not truncate exports.",
+        "Keep audit actor/time/ID/raw code in details; Persian label replaces only table operation display.",
+        "Keep explicit empty states with reasons/actions.",
+        "Preserve RTL, Persian font/numerals in charts; owner exact font Vazir overrides generic font."
+      ],
+      "linkedBead": "bpa_erp-apk.4"
+    },
+    {
+      "matrix": "warehouse-reports-requirements.json",
+      "id": "RPT-APP-03",
+      "pages": [
+        18
+      ],
+      "disposition": "untested coverage gaps, not confirmed defects; add future exact acceptance tasks",
+      "checks": [
+        "Actually download and inspect Excel and PDF artifacts.",
+        "Exercise date/product/person filter behavior.",
+        "Exercise injection/quality/system-alert card CTA destinations and permissions.",
+        "Review inventory/purchase/NCR, person-product hours and full-flow reconciliation report tabs.",
+        "Verify mobile display."
+      ],
+      "linkedBead": "bpa_erp-apk.4"
+    },
+    {
+      "matrix": "warehouse-reports-requirements.json",
+      "id": "OWNER-CONSTRAINTS",
+      "pages": [],
+      "disposition": "active owner constraints override inferred changes",
+      "checks": [
+        "Owner BOM held for Excel: no BOM/master codes/lot/date fabrication.",
+        "QC/JNJ/phone push last.",
+        "Keep historical stock, audit actors, roles/access/QC guards.",
+        "No old Bead deletion/mass-close.",
+        "This extraction performed no source edits, Bead mutation, tests, deploy, commit or live writes."
+      ],
+      "linkedBead": "bpa_erp-apk"
+    }
+  ],
+  "globalOwnerDecisions": [
+    "Vazir font overrides PDF Vazirmatn examples.",
+    "Missing Lot warning-only; no new outbound block.",
+    "Direct leave registration; Rostami views/edits with audit, no new approval gate.",
+    "BOM authoring waits owner Excel.",
+    "QC/JNJ/phone push last.",
+    "No deletion of old Beads or history.",
+    "Only close after tests, fresh verified backup/restore, publication and live acceptance with version/code/branch."
+  ],
+  "architectureRulings": [
+    "SQL/PostgreSQL/Redis/router/library snippets are suggestions, not permission to replace current Node/SQLite/Liara or incur fees.",
+    "Date-only business dates remain date-only; UTC applies to event instants, no guessed historical timezone migration.",
+    "Examples of prices, stock, ratios, durations or valuation are not real approved values."
+  ]
+}

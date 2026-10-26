@@ -230,13 +230,14 @@ async function ensureSchema() {
 async function responseData(d1: D1Database, includePayroll: boolean, access: Awaited<ReturnType<typeof leaveAccess>>) {
   const [personnel, shifts] = await Promise.all([
     d1.prepare(`SELECT id, personnel_no as personnelNo, full_name as fullName, department, job_title as jobTitle,
-      mobile, employment_start_date as employmentStartDate, marital_status as maritalStatus,
+      ${includePayroll ? `mobile, employment_start_date as employmentStartDate, marital_status as maritalStatus,
       children_count as childrenCount, children_status as childrenStatus, insurance_history as insuranceHistory,
       bank_name as bankName, card_no as cardNo, iban, account_holder_name as accountHolderName,
-      default_shift_id as defaultShiftId, service_route as serviceRoute, agreed_salary as agreedSalary, is_active as isActive,
+      service_route as serviceRoute, agreed_salary as agreedSalary, created_at as createdAt, updated_at as updatedAt,` : ""}
+      default_shift_id as defaultShiftId, is_active as isActive,
       COALESCE((SELECT used_days FROM personnel_leave_openings o WHERE o.personnel_id=personnel.id AND o.as_of_date<='1405/06/01'),0)+COALESCE((SELECT COUNT(*) FROM personnel_leaves l,json_each(CASE WHEN json_valid(l.covered_dates) AND json_array_length(l.covered_dates)>0 THEN l.covered_dates ELSE json_array(l.leave_date) END) covered WHERE l.personnel_id=personnel.id AND l.leave_category='annual' AND l.leave_type='daily' AND l.status='registered' AND covered.value<='1405/06/01' AND covered.value>COALESCE((SELECT as_of_date FROM personnel_leave_openings o WHERE o.personnel_id=personnel.id AND o.as_of_date<='1405/06/01'),'')),0) AS leaveUsedDaysTo14050601,
-      COALESCE((SELECT used_minutes FROM personnel_leave_openings o WHERE o.personnel_id=personnel.id AND o.as_of_date<='1405/06/01'),0)+COALESCE((SELECT SUM(l.minutes) FROM personnel_leaves l WHERE l.personnel_id=personnel.id AND l.leave_category='annual' AND l.leave_type='hourly' AND l.status='registered' AND l.leave_date<='1405/06/01' AND l.leave_date>COALESCE((SELECT as_of_date FROM personnel_leave_openings o WHERE o.personnel_id=personnel.id AND o.as_of_date<='1405/06/01'),'')),0) AS leaveUsedMinutesTo14050601,
-      created_at as createdAt, updated_at as updatedAt FROM personnel ORDER BY is_active DESC, full_name`).all(),
+      COALESCE((SELECT used_minutes FROM personnel_leave_openings o WHERE o.personnel_id=personnel.id AND o.as_of_date<='1405/06/01'),0)+COALESCE((SELECT SUM(l.minutes) FROM personnel_leaves l WHERE l.personnel_id=personnel.id AND l.leave_category='annual' AND l.leave_type='hourly' AND l.status='registered' AND l.leave_date<='1405/06/01' AND l.leave_date>COALESCE((SELECT as_of_date FROM personnel_leave_openings o WHERE o.personnel_id=personnel.id AND o.as_of_date<='1405/06/01'),'')),0) AS leaveUsedMinutesTo14050601
+      FROM personnel ORDER BY is_active DESC, full_name`).all(),
     d1.prepare(`SELECT id, code, name, start_time as startTime, end_time as endTime, break_minutes as breakMinutes,
       is_active as isActive, created_at as createdAt, updated_at as updatedAt FROM work_shifts ORDER BY is_active DESC, code`).all(),
   ]);
