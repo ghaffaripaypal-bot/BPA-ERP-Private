@@ -1,0 +1,4 @@
+.finance-transaction-review{display:grid;gap:.45rem;padding:.85rem;margin-block:.75rem;border:1px solid var(--border,#cbd5e1);border-radius:.5rem;overflow-wrap:anywhere;text-align:right}
+.finance-amounts.finance-receive .field-caption{color:#166534}.finance-amounts.finance-pay .field-caption{color:#b91c1c}
+.finance-amounts .field-caption{font-weight:700}.finance-amounts.finance-receive input[type=text]{border-color:#15803d}.finance-amounts.finance-pay input[type=text]{border-color:#b91c1c}
+button.primary.finance-receive{background:#166534}button.primary.finance-pay{background:#b91c1c}
