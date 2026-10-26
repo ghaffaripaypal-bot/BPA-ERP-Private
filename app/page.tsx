@@ -1,4 +1,5 @@
 "use client";
+import {flushSync} from "react-dom";
 import {readLabelHandoff,packagingHandoffLines,calculateHandoffLabelQuantity} from './lib/assembly-label-handoff.mjs';
 import {productionDeliveryPresentation} from './lib/production-delivery-presentation.mjs';
 import {ProductionSupplyPanel} from './components/ProductionSupplyPanel';
@@ -160,7 +161,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.78"
+const APP_VERSION = "0.22.79"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -11179,10 +11180,49 @@ export function WarehouseView({
   const [fileRows, setFileRows] = useState<string[][]>([]);
   const [importMap, setImportMap] = useState<Record<string, number>>({});
   const [importing, setImporting] = useState(false);
-  const [stockQuery, setStockQuery] = useState("");
+  const [stockFilters, setStockFilters] = useState({query: "", warehouseId: "all"});
+  const stockQuery = stockFilters.query;
+  const stockWarehouseId = warehouses.some(w => w.isActive && w.id === stockFilters.warehouseId) ? stockFilters.warehouseId : "all";
+  const filterAccountRef = useRef(currentUser.id);
+  const filterScopeKey = JSON.stringify(warehouses.filter(w => w.isActive).map(w => w.id).sort());
+  const writeStockFilters = (next: typeof stockFilters, replace = false) => {
+    const url = new URL(window.location.href);
+    if (next.warehouseId !== "all") url.searchParams.set("stockWarehouse", next.warehouseId);
+    else url.searchParams.delete("stockWarehouse");
+    if (next.query) url.searchParams.set("stockQuery", next.query);
+    else url.searchParams.delete("stockQuery");
+    if (url.href !== window.location.href) window.history[replace ? "replaceState" : "pushState"](window.history.state, "", url);
+    setStockFilters(next);
+  };
+  const setStockQuery = (query: string) => writeStockFilters({query: query.slice(0, 200), warehouseId: stockWarehouseId});
+  const setStockWarehouseId = (warehouseId: string) => writeStockFilters({query: stockQuery,
+    warehouseId: warehouses.some(w => w.isActive && w.id === warehouseId) ? warehouseId : "all"});
+  const clearStockFilters = () => writeStockFilters({query: "", warehouseId: "all"});
+  useEffect(() => {
+    const restore = () => {
+      const params = new URLSearchParams(window.location.search);
+      const warehouseId = params.get("stockWarehouse") || "all";
+      const changedAccount = filterAccountRef.current !== currentUser.id;
+      filterAccountRef.current = currentUser.id;
+      writeStockFilters({query: changedAccount ? "" : (params.get("stockQuery") || "").slice(0, 200),
+        warehouseId: !changedAccount && warehouses.some(w => w.isActive && w.id === warehouseId) ? warehouseId : "all"}, true);
+    };
+    restore();
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+    // URL restoration depends on the authorized account/scope, never on the edited filter values.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser.id, filterScopeKey]);
+  const [printingStock, setPrintingStock] = useState(false);
+  useEffect(() => {
+    const before = () => flushSync(() => setPrintingStock(true));
+    const after = () => setPrintingStock(false);
+    window.addEventListener("beforeprint", before);
+    window.addEventListener("afterprint", after);
+    return () => { window.removeEventListener("beforeprint", before); window.removeEventListener("afterprint", after); };
+  }, []);
   const [showReorder,setShowReorder]=useState(false);
   const [catalogQuery, setCatalogQuery] = useState("");
-  const [stockWarehouseId, setStockWarehouseId] = useState("");
   const [historyQuery, setHistoryQuery] = useState("");
   const [warehousePageSize, setWarehousePageSize] = useState(20);
   const [stockVisibleCount, setStockVisibleCount] = useState(20);
@@ -11264,7 +11304,6 @@ export function WarehouseView({
     Boolean(warehouse.isActive),
   );
   const recordWarehouses = activeWarehouses.filter(w => permissions.recordWarehouseIds?.includes(w.id));
-  useEffect(()=>{if(activeWarehouses.length&&!activeWarehouses.some(w=>w.id===stockWarehouseId)&&stockWarehouseId!=='all')setStockWarehouseId(activeWarehouses.find(w=>w.keeperUserId===currentUser.id)?.id||activeWarehouses[0].id);},[warehouses,currentUser.id,stockWarehouseId]);
   useEffect(()=>{setIncludeNewWarehouseItem(false);},[selectedWarehouseId]);
   const editingWarehouse =
     warehouses.find((warehouse) => warehouse.id === editingWarehouseId) || null;
@@ -12013,7 +12052,7 @@ export function WarehouseView({
         : String(a).localeCompare(String(b), "fa");
     return stockSortDirection === "asc" ? result : -result;
   });
-  const displayedStockItems = sortedStockItems.slice(0, stockVisibleCount);
+  const displayedStockItems = printingStock ? sortedStockItems : sortedStockItems.slice(0, stockVisibleCount);
   const stockHeader = (label: string, key: typeof stockSort) => (
     <th>
       <button
@@ -13206,7 +13245,13 @@ export function WarehouseView({
             />
           </label>
         </div>
-        <CollectionFilterStatus resultCount={sortedStockItems.length} loadedCount={new Set(items.map(item=>`${item.warehouseId}:${item.catalogItemId||item.itemName}`)).size} recordLabel="کالا در انبار" active={!!stockQuery||stockWarehouseId!=="all"} onClear={()=>{setStockQuery("");setStockWarehouseId("all");}}/>
+        <div className="collection-filter-status" aria-label="فیلترهای موجودی">
+          <p role="status">دامنهٔ نتایج: {stockWarehouseId === "all" ? "همهٔ انبارهای مجاز" : activeWarehouses.find(w => w.id === stockWarehouseId)?.name}؛ {formatNumber(sortedStockItems.length)} کالا در انبار</p>
+          {stockWarehouseId !== "all" && <button type="button" className="secondary" aria-label="حذف فیلتر انبار" onClick={() => setStockWarehouseId("all")}>انبار: {activeWarehouses.find(w => w.id === stockWarehouseId)?.name} ×</button>}
+          {!!stockQuery && <button type="button" className="secondary" aria-label="حذف فیلتر جست‌وجوی موجودی" onClick={() => setStockQuery("")}>جست‌وجو: {stockQuery} ×</button>}
+          {(!!stockQuery || stockWarehouseId !== "all") && <button type="button" className="secondary" onClick={clearStockFilters}>نمایش همه انبارهای مجاز</button>}
+        </div>
+        <CollectionFilterStatus resultCount={sortedStockItems.length} loadedCount={new Set(items.map(item=>`${item.warehouseId}:${item.catalogItemId||item.itemName}`)).size} recordLabel="کالا در انبار" active={!!stockQuery||stockWarehouseId!=="all"} onClear={clearStockFilters}/>
       </article>}
       {activeSection === "suggestions" && <article className="panel table-panel warehouse-history">
         <div className="panel-head">

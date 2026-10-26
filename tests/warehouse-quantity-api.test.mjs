@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync,readdirSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import ts from 'typescript';
+const root=new URL('../',import.meta.url),data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
+let db,actor,writes=0,denied="";
+const adapter={prepare(sql){let args=[];return {sql,bind(...v){args=v;return this;},async first(){return db.prepare(sql).get(...args)??null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){writes++;return db.prepare(sql).run(...args);}};},async batch(items){db.exec('BEGIN');try{for(const s of items)await (/^\s*(SELECT|PRAGMA)/.test(s.sql)?s.all():s.run());db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}};
+globalThis.__crCustody={audit:0,adapter,get user(){return actor;},allow(v,a){return `${v}:${a}`!==denied;}};
+
+const auth=data('export const requireSessionUser=async()=>globalThis.__crCustody.user;export const requireRolePermission=async(u,v,a)=>{if(!globalThis.__crCustody.allow(v,a))throw new Error("ROLE_PERMISSION_DENIED")};export const hasRolePermission=async(u,v,a)=>globalThis.__crCustody.allow(v,a);export const isProductionManager=u=>u.id==="manager";');
+let scopeSource=readFileSync(new URL('db/warehouse-access.ts',root),'utf8').replace('"./auth"',JSON.stringify(auth)).replace('"../app/lib/cleanroom-custody.mjs"',JSON.stringify(new URL('app/lib/cleanroom-custody.mjs',root).href));
+const scopeUrl=data(ts.transpileModule(scopeSource,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText);
+async function loadRoute(path){let s=readFileSync(new URL(path,root),'utf8').replace('"../../../db"',JSON.stringify(data('export const getD1=()=>globalThis.__crCustody.adapter;'))).replace('"../../../db/runtime-schema"',JSON.stringify(data('export const getRuntimeD1=()=>globalThis.__crCustody.adapter;'))).replace('"../../../db/audit"',JSON.stringify(data('export const writeAudit=async()=>{globalThis.__crCustody.audit++};'))).replace('"../../../db/auth"',JSON.stringify(auth)).replace('"../../../db/warehouse-access"',JSON.stringify(scopeUrl)).replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g,(_,q,p)=>JSON.stringify(new URL(p,new URL(path,root)).href));return import(data(ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));}
+const api=await loadRoute('app/api/warehouses/route.ts'),transfers=await loadRoute('app/api/warehouse-transfers/route.ts'),quality=await loadRoute('app/api/quality-releases/route.ts');
+const get=api=>api.GET(new Request('http://localhost/api'));
+const post=(api,payload)=>api.POST(new Request('http://localhost/api',{method:'POST',headers:{'Idempotency-Key':crypto.randomUUID()},body:JSON.stringify(payload)}));
+function fixture(){db?.close();db=new DatabaseSync(':memory:');for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)).sort())db.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));db.exec(`INSERT INTO factory_users(id,username,display_name,role_title) VALUES('usr-vahedi','vahedi','واحدی','انبار کلین‌روم'),('usr-ghavamzadeh','ghavam','قوام','سرپرست انبارها');INSERT INTO warehouses(id,code,name,warehouse_type,keeper_user_id,keeper_name) VALUES('clean','WH-CLEAN','کلین‌روم','cleanroom','usr-vahedi','واحدی'),('assembly','WH-ASSEMBLY','مونتاژ','assembly','','');INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty,lot_number) VALUES('stock','clean','قطعه','عدد',100,'L1');INSERT INTO cleanroom_material_requests(id,request_no,production_order_id,order_code,product_name,bom_revision_id,bom_revision_no,cleanroom_warehouse_id,needed_date,requested_by_user_id,requested_by_name,status) VALUES('req','CR-1','','','محصول','',0,'clean','1405/08/01','supervisor','سرپرست','partially_delivered');INSERT INTO cleanroom_material_request_lines(id,request_id,bom_line_id,item_name,unit,requested_qty,delivered_qty,inventory_item_id,lot_number) VALUES('prior','req','','قطعه','عدد',20,20,'stock','L1'),('pending','req','','قطعه','عدد',0,0,'','');`);actor={id:'usr-vahedi',displayName:'واحدی',roleTitle:'انبار کلین‌روم'};writes=0;denied="";}
+
+const movement=(warehouseId='clean')=>({action:'record-movement',warehouseId,movementType:'in',itemId:'stock',quantity:3,movementDate:'1405/08/01'});
+
+const snapshot=()=>({tables:['inventory_items','inventory_movements','warehouse_transfers','inventory_catalog','operation_requests','warehouse_user_access','warehouses'].filter(t=>db.prepare("SELECT 1 FROM sqlite_master WHERE name=?").get(t)).map(t=>[t,db.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all()]),audit:globalThis.__crCustody.audit});
+test('invalid scalar quantities fail before inventory, documents or audit writes',async()=>{
+ for(const quantity of ['Infinity','1e309','NaN','abc',true,[],[2],{},'0x10',Number.MAX_VALUE,Number.MAX_SAFE_INTEGER+1]){
+  for(const movementType of ['in','out','return']){fixture();const before=snapshot();const response=await post(api,{...movement(),movementType,quantity});assert.equal(response.status,422,`${movementType} ${JSON.stringify(quantity)}: ${await response.text()}`);assert.deepEqual(snapshot(),before);}
+  fixture();const before=snapshot();const response=await post(transfers,{action:'create',sourceWarehouseId:'clean',targetWarehouseId:'assembly',itemId:'stock',quantity,movementDate:'1405/08/01'});assert.equal(response.status,422,JSON.stringify(quantity));assert.deepEqual(snapshot(),before);
+ }
+});
+test('fractional movement and transfer quantities and optional zero reorder remain valid',async()=>{
+ fixture();for(const movementType of ['in','out','return']){const response=await post(api,{...movement(),movementType,quantity:'1.125'});assert.equal(response.status,201,await response.text());}
+ assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='stock'").get().q,101.125);
+ const response=await post(transfers,{action:'create',sourceWarehouseId:'clean',targetWarehouseId:'assembly',itemId:'stock',quantity:'2.125',movementDate:'1405/08/01'});assert.equal(response.status,200);const created=await response.json();assert.equal((await post(transfers,{action:'dispatch',id:created.documentId})).status,200);actor={id:'manager',roleTitle:'مدیر تولید',displayName:'مدیر'};const received=await post(transfers,{action:'receive',id:created.documentId});assert.equal(received.status,200,await received.text());assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE warehouse_id='assembly' AND lot_number='L1'").get().q,2.125);
+ actor={id:'manager',roleTitle:'مدیر تولید',displayName:'مدیر'};const reorder=await post(api,{action:'set-reorder',itemId:'stock',minQty:0,reorderQty:''});assert.equal(reorder.status,200,await reorder.text());
+});
+
+test('invalid new-item receipt, import and thresholds leave the database and audit unchanged',async()=>{
+ fixture();let before=snapshot();let response=await post(api,{...movement(),itemId:'',itemName:'new invalid',quantity:'Infinity'});assert.equal(response.status,422);assert.deepEqual(snapshot(),before);
+ actor={id:'manager',roleTitle:'مدیر تولید',displayName:'مدیر'};before=snapshot();response=await post(api,{action:'set-reorder',itemId:'stock',minQty:'bad',reorderQty:0});assert.equal(response.status,422);assert.deepEqual(snapshot(),before);
+ db.exec("INSERT INTO warehouses(id,code,name,warehouse_type) VALUES('raw-empty','TEST-RAW','synthetic raw','raw')");const raw={id:'raw-empty'};before=snapshot();response=await post(api,{action:'import-initial',warehouseId:raw.id,movementDate:'1405/08/01',rows:[{itemCode:'VALID',itemName:'valid',quantity:2},{itemCode:'INVALID',itemName:'invalid',quantity:'1e309'}]});assert.equal(response.status,422);assert.deepEqual(snapshot(),before);
+ response=await post(api,{action:'import-initial',warehouseId:raw.id,movementDate:'1405/08/01',rows:[{itemCode:'ZERO',itemName:'zero',quantity:0},{itemCode:'DEFAULT',itemName:'default'}]});assert.equal(response.status,201,await response.text());assert.deepEqual(db.prepare('SELECT current_qty q FROM inventory_items WHERE warehouse_id=? ORDER BY item_name').all(raw.id).map(x=>x.q),[0,0]);
+});
+test('zero, negative and excessive outgoing quantities retain business validation without writes',async()=>{
+ fixture();await api.GET(new Request('http://localhost/api')); // GET never bootstraps; warm bootstrap through a valid receipt.
+ assert.equal((await post(api,{...movement(),quantity:1})).status,201);
+ for(const quantity of [0,-1,102]){const before=snapshot();const response=await post(api,{...movement(),movementType:'out',quantity});assert.equal(response.status,400,await response.text());assert.deepEqual(snapshot(),before);}
+});
+
+test('safe large whole quantities remain valid without a new business cap',async()=>{
+ fixture();for(const quantity of ['10000000000000',String(Number.MAX_SAFE_INTEGER)]){
+ const response=await post(api,{...movement(),itemId:'',itemName:'large '+quantity,quantity});assert.equal(response.status,400); // Unknown catalog identity still uses its original guard.
+ }
+ db.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('LARGE','LARGE','large safe','عدد')");
+ const response=await post(api,{...movement(),itemId:'',catalogItemId:'LARGE',quantity:String(Number.MAX_SAFE_INTEGER)});assert.equal(response.status,201,await response.text());assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE catalog_item_id='LARGE'").get().q,Number.MAX_SAFE_INTEGER);
+});
+
+test('unsafe fractional strings never enter the safe-whole fast path or mutate stock and documents',async()=>{
+ fixture();const quantity='9007199254740991.1';
+ for(const movementType of ['in','out','return']){const before=snapshot();const response=await post(api,{...movement(),movementType,quantity});assert.equal(response.status,422,await response.text());assert.deepEqual(snapshot(),before);}
+ let before=snapshot();let response=await post(api,{...movement(),itemId:'',catalogItemId:'KNOWN',quantity});assert.equal(response.status,422);assert.deepEqual(snapshot(),before);
+ before=snapshot();response=await post(transfers,{action:'create',sourceWarehouseId:'clean',targetWarehouseId:'assembly',itemId:'stock',quantity,movementDate:'1405/08/01'});assert.equal(response.status,422);assert.deepEqual(snapshot(),before);
+ actor={id:'manager',roleTitle:'مدیر تولید',displayName:'مدیر'};before=snapshot();response=await post(api,{action:'set-reorder',itemId:'stock',minQty:quantity});assert.equal(response.status,422);assert.deepEqual(snapshot(),before);
+ for(const minQty of ['9007199254740991.000','9007199254740991000e-3',String(Number.MAX_SAFE_INTEGER),Number.MAX_SAFE_INTEGER,'1.2345']){response=await post(api,{action:'set-reorder',itemId:'stock',minQty});assert.equal(response.status,200,await response.text());assert.equal(db.prepare("SELECT min_qty q FROM inventory_items WHERE id='stock'").get().q,minQty==='1.2345'?1.235:Number.MAX_SAFE_INTEGER);}
+});

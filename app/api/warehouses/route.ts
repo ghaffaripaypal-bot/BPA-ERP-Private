@@ -186,7 +186,21 @@ function text(payload: Record<string, unknown>, key: string) {
 }
 
 function amount(payload: Record<string, unknown>, key: string) {
-  return Math.round((Number(payload[key]) || 0) * 1000) / 1000;
+  const raw = payload[key];
+  // Empty optional thresholds retain their zero default; objects and booleans are never quantities.
+  if (raw === undefined || raw === null || (typeof raw === "string" && !raw.trim())) return 0;
+  if ((typeof raw !== "number" && typeof raw !== "string") ||
+    (typeof raw === "string" && !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw.trim()))) throw new Error("INVALID_WAREHOUSE_QUANTITY");
+  const value = Number(raw);
+  // Exact safe whole quantities need no scaling (which would impose an artificial limit).
+  // Number() can round an unsafe fractional string to a safe integer: retain its decimal lexeme.
+  const [mantissa, exponent = "0"] = String(raw).trim().toLowerCase().split("e");
+  const fractionalPlaces = (mantissa.split(".")[1]?.length ?? 0) - Number(exponent);
+  const integerLexeme = fractionalPlaces <= 0 || !/[1-9]/.test(mantissa.replace(/[+\-.]/g, "").slice(-fractionalPlaces));
+  if (Number.isSafeInteger(value) && (typeof raw === "number" || integerLexeme)) return value;
+  const scaled = Math.round(value * 1000);
+  if (!Number.isFinite(value) || !Number.isSafeInteger(scaled)) throw new Error("INVALID_WAREHOUSE_QUANTITY");
+  return scaled / 1000;
 }
 
 async function person(d1: D1Database, id: string) {
@@ -308,6 +322,12 @@ export async function POST(request: Request) {
       :['create-catalog-item','update-catalog-item','set-catalog-item-active'].includes(action)?'catalog'
       :action==='record-ledger-baseline'?'history':action==='set-reorder'?'stock':null;
     if(section)await requireRolePermission(user,'warehouse:'+section,['record-movement','import-initial','create-catalog-item','create-warehouse'].includes(action)?'record':'edit');
+    // Validate every numeric input before bootstrap, catalog creation or audit writes.
+    if (action === "record-movement") amount(payload, "quantity");
+    if (action === "set-reorder") { amount(payload, "minQty"); amount(payload, "reorderQty"); }
+    if (action === "import-initial" && Array.isArray(payload.rows)) {
+      for (const row of payload.rows) amount((row ?? {}) as Record<string, unknown>, "quantity");
+    }
     const d1 = await ensureSchema();
 
     if(action==='record-ledger-baseline'){
@@ -571,6 +591,7 @@ export async function POST(request: Request) {
 
     return Response.json({ error: "عملیات انبار شناخته نشد." }, { status: 400 });
   } catch (error) {
+    if (error instanceof Error && error.message === "INVALID_WAREHOUSE_QUANTITY") return Response.json({ error: "مقدار باید عدد معتبر و متناهی با دقت قابل ثبت باشد." }, { status: 422 });
     const qcError=qcMovementErrorResponse(error);if(qcError)return qcError;
     if(error instanceof Error&&/LEDGER_BASELINE_CONFLICT|malformed JSON/.test(error.message))return Response.json({error:"ماندهٔ کاردکس هم‌زمان تغییر کرده است؛ دوباره بررسی کنید."},{status:409});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });

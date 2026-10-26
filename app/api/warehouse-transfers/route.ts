@@ -14,7 +14,23 @@ const transferFields = `SELECT t.id, t.transfer_no as transferNo, t.status, t.so
   JOIN warehouses s ON s.id = t.source_warehouse_id JOIN warehouses d ON d.id = t.target_warehouse_id`;
 
 const text = (payload: Record<string, unknown>, key: string) => String(payload[key] ?? "").trim();
-const amount = (payload: Record<string, unknown>, key: string) => Math.round((Number(payload[key]) || 0) * 1000) / 1000;
+function amount(payload: Record<string, unknown>, key: string) {
+  const raw = payload[key];
+  // Empty optional thresholds retain their zero default; objects and booleans are never quantities.
+  if (raw === undefined || raw === null || (typeof raw === "string" && !raw.trim())) return 0;
+  if ((typeof raw !== "number" && typeof raw !== "string") ||
+    (typeof raw === "string" && !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw.trim()))) throw new Error("INVALID_WAREHOUSE_QUANTITY");
+  const value = Number(raw);
+  // Exact safe whole quantities need no scaling (which would impose an artificial limit).
+  // Number() can round an unsafe fractional string to a safe integer: retain its decimal lexeme.
+  const [mantissa, exponent = "0"] = String(raw).trim().toLowerCase().split("e");
+  const fractionalPlaces = (mantissa.split(".")[1]?.length ?? 0) - Number(exponent);
+  const integerLexeme = fractionalPlaces <= 0 || !/[1-9]/.test(mantissa.replace(/[+\-.]/g, "").slice(-fractionalPlaces));
+  if (Number.isSafeInteger(value) && (typeof raw === "number" || integerLexeme)) return value;
+  const scaled = Math.round(value * 1000);
+  if (!Number.isFinite(value) || !Number.isSafeInteger(scaled)) throw new Error("INVALID_WAREHOUSE_QUANTITY");
+  return scaled / 1000;
+}
 const isManager = (user: AuthUser) => isProductionManager(user) || user.roleTitle.includes("سرپرست انبارها");
 
 async function ensureSchema() {
@@ -105,6 +121,7 @@ export async function POST(request: Request) {
     const action = text(payload, "action");
     if (!["create","dispatch","receive","qc-approve","qc-reject"].includes(action)) return Response.json({error:"عملیات حواله شناخته نشد."},{status:400});
     await requireRolePermission(user, "transfer", action === "qc-approve" || action === "qc-reject" || action === "receive" ? "approve" : "record");
+    if (action === "create") amount(payload, "quantity");
     const d1 = await ensureSchema();
     const existingTransfer = action === "create" ? null : await d1.prepare(`${transferFields} WHERE t.id = ?`).bind(text(payload,"id")).first<{ status: string; qcStatus: string; sourceWarehouseId: string; targetWarehouseId: string; itemId: string; itemName: string; unit: string; quantity: number; lotNumber: string; supplier: string; transferNo: string; requestedByName: string; dispatchedByName: string; notes: string }>();
     if(action!=="create" && !existingTransfer)return Response.json({error:"حواله انتقال پیدا نشد."},{status:404});
@@ -194,6 +211,7 @@ export async function POST(request: Request) {
     return respond(documentId);
     },async({id}: {id:string})=>respond(id));
   } catch (error) {
+    if (error instanceof Error && error.message === "INVALID_WAREHOUSE_QUANTITY") return Response.json({ error: "مقدار باید عدد معتبر و متناهی با دقت قابل ثبت باشد." }, { status: 422 });
     const operationResponse=operationErrorResponse(error);if(operationResponse)return operationResponse;
     const qcError=qcMovementErrorResponse(error);if(qcError)return qcError;
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
