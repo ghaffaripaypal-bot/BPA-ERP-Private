@@ -162,7 +162,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.80"
+const APP_VERSION = "0.22.81"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -11789,6 +11789,7 @@ export function WarehouseView({
   let lotResolutionError="";
   if(movementType==="out"&&originalMovementItem){try{selectedMovementItem=resolveOutboundLot(stockForMovement,originalMovementItem,outboundLot);}catch(e){selectedMovementItem=undefined;lotResolutionError=e instanceof Error?e.message:"Lot معتبر را انتخاب کنید.";}}
   const movementIssues=warehouseFormReview({warehouses:recordWarehouses,sourceId:selectedWarehouseId,items:movementType==="out"?stockForMovement:activeCentralItems,itemId:movementType==="out"?selectedMovementItem?.id:selectedCentralItemId,quantity:movementQuantity,stock:movementType==="out"});
+  const movementQuantityError=movementQuantity.trim()?movementIssues.find(issue=>issue.target==="quantity")?.message:undefined;
   const clearMovement=()=>{setMovementItemId("");setOutboundLot("");setMovementQuantity("");setSelectedCentralItemId("");setCentralItemPickerOpen(false);setCentralItemPickerQuery("");};
   const changeMovementType=(value:"in"|"out"|"return")=>{if(value!==movementType)void requestFormContextChange(movementFormRef.current,()=>{clearMovement();setMovementType(value);});};
   const submitMovement = async (event: FormEvent<HTMLFormElement>) => {
@@ -13048,8 +13049,13 @@ export function WarehouseView({
                 name="quantity"
                 type="text" inputMode="decimal" data-review-target="quantity"
                 value={movementQuantity} onChange={event=>setMovementQuantity(event.target.value)}
+                max={movementType==="out"?selectedMovementItem?.currentQty:undefined}
+                aria-invalid={Boolean(movementQuantityError)}
+                aria-describedby={`movement-quantity-help${movementQuantityError?" movement-quantity-error":""}`}
                 required
               />
+              <small id="movement-quantity-help" aria-live="polite" style={{display:"block"}}>{movementType==="out" ? selectedMovementItem ? `حداکثر قابل خروج: ${formatNumber(selectedMovementItem.currentQty)} ${selectedMovementItem.unit} · Lot: ${selectedMovementItem.lotNumber || "ثبت نشده"}` : "برای نمایش حداکثر قابل خروج، کالا / Lot را انتخاب کنید." : "مقدار مثبت وارد کنید؛ عدد فارسی و اعشاری پذیرفته می‌شود."}</small>
+              {movementQuantityError && <small id="movement-quantity-error" className="form-error" role="alert" style={{display:"block"}}>{movementQuantityError}</small>}
             </label>
             <label>
               واحد

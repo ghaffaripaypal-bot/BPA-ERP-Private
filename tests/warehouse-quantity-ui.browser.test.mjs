@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdir,writeFile} from 'node:fs/promises';
+import {createServer} from 'vite';
+import {fileURLToPath} from 'node:url';
+const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
+const out='output/warehouse-quantity-ui-02281';
+// Catches stale item/Lot quantity, missing under-field availability, and inaccessible overstock errors.
+test('WH01 actual outbound field follows Lot, announces availability and rejects excess at desktop/mobile',{timeout:180000},async t=>{
+ await mkdir(out,{recursive:true});
+ const vite=await createServer({root:fileURLToPath(new URL('../',import.meta.url)),cacheDir:out+'/vite-cache',configFile:false,appType:'spa',logLevel:'error',optimizeDeps:{entries:['tests/fixtures/warehouse-quantity.html']},server:{host:'127.0.0.1',port:0,watch:null}});
+ await vite.listen();t.after(()=>vite.close());
+ const browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'msedge',headless:true});t.after(()=>browser.close());
+ for(const width of [1440,390]){
+  const p=await browser.newPage({viewport:{width,height:1000}});const errors=[];p.on('pageerror',e=>errors.push(e.message));
+  await p.goto('http://127.0.0.1:'+vite.httpServer.address().port+'/tests/fixtures/warehouse-quantity.html');
+  await p.locator('select[name="warehouseId"]').selectOption('A');await p.locator('select[name="itemId"]').selectOption('I1');
+  const quantity=p.locator('input[name="quantity"]'),help=p.locator('#movement-quantity-help'),error=p.locator('#movement-quantity-error'),submit=quantity.locator('xpath=ancestor::form').locator('button[type="submit"]');
+  assert.equal(await help.count(),1,'availability must appear directly under quantity');
+  assert.equal(await quantity.evaluate(el=>el.nextElementSibling?.id),'movement-quantity-help');
+  assert.match(await help.innerText(),/۵٫۵.*کیلوگرم.*LOT-A/);assert.equal(await quantity.getAttribute('max'),'5.5');
+  await quantity.fill('۶');assert.equal(await quantity.getAttribute('aria-invalid'),'true');assert.match(await error.innerText(),/بیشتر/);assert.ok(await submit.isDisabled());
+  assert.equal(await quantity.getAttribute('aria-describedby'),'movement-quantity-help movement-quantity-error');
+  assert.ok(await error.evaluate(el=>{const [r,g,b]=getComputedStyle(el).color.match(/\d+/g).map(Number);return r>g&&r>b;}),'inline error must be red');
+  const helpBox=await help.boundingBox(),errorBox=await error.boundingBox();assert.ok(errorBox.y>=helpBox.y+helpBox.height,'error must sit below help without overlap');
+  await p.screenshot({path:out+`/overstock-${width}.png`,fullPage:true});
+  await quantity.fill('۲٫۵');assert.equal(await quantity.getAttribute('aria-invalid'),'false');assert.equal(await error.count(),0);assert.ok(await submit.isEnabled());
+  await p.locator('input[name="lotNumber"]').fill('LOT-B');
+  assert.match(await help.innerText(),/۲٫۲۵.*کیلوگرم.*LOT-B/);assert.equal(await quantity.getAttribute('max'),'2.25');assert.equal(await quantity.getAttribute('aria-invalid'),'true');assert.ok(await submit.isDisabled());
+  await quantity.fill('۲٫۲۵');assert.ok(await submit.isEnabled());
+  for(const invalid of ['0','-1','abc']){await quantity.fill(invalid);assert.equal(await quantity.getAttribute('aria-invalid'),'true');assert.ok(await submit.isDisabled());}
+  await p.locator('select[name="itemId"]').selectOption('I2');await p.locator('select[name="itemId"]').selectOption('I1');assert.match(await help.innerText(),/۵٫۵.*LOT-A/);assert.equal(await quantity.getAttribute('max'),'5.5');assert.equal(await quantity.inputValue(),'');
+  await quantity.fill('0.5');assert.ok(await submit.isEnabled());await p.screenshot({path:out+`/valid-${width}.png`,fullPage:true});
+  assert.deepEqual(errors,[]);assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);await p.close();
+ }
+ await writeFile(out+'/checks.json',JSON.stringify({widths:[1440,390],synthetic:true,liveWrites:false,actualWarehouseView:true,lotChange:true,persianDecimal:true},null,2));
+});

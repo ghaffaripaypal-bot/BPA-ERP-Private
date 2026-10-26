@@ -1,0 +1,10 @@
+// @ts-nocheck -- synthetic localhost fixture, no business writes.
+import{createRoot}from'react-dom/client';import{WarehouseView}from'../../app/page';
+import'../../app/globals.css';import'../../app/release-theme.css';import'../../app/appearance.css';
+if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
+const roleTitle='ممیز جامع سامانه',user={id:'test-user',displayName:'آزمون',roleTitle,isActive:1,permissions:['warehouse','warehouse:out'].map(viewId=>({viewId,roleTitle,canView:1,canRecord:1,canEdit:1,canApprove:1}))};
+const warehouses=[{id:'A',code:'WH-ASSEMBLY',name:'انبار آزمایشی',isActive:1,warehouseType:'assembly',keeperUserId:user.id}];
+const catalogItems=[{id:'C',code:'TEST',name:'ماده آزمایشی',baseUnit:'کیلوگرم',isActive:1,category:'آزمایشی'}];
+const items=[['I1','LOT-A',5.5],['I2','LOT-B',2.25]].map(([id,lotNumber,currentQty])=>({id,lotNumber,currentQty,warehouseId:'A',catalogItemId:'C',itemName:'ماده آزمایشی',unit:'کیلوگرم',minQty:0,reorderQty:0}));
+window.fetch=async(input,init)=>{if(init?.method&&init.method!=='GET')throw Error('Fixture forbids business writes');return Response.json(String(input).startsWith('/api/catalog-identities')?{catalog:catalogItems,products:[],links:[],canEdit:false}:{definitions:[],movements:[],total:0});};
+createRoot(document.getElementById('root')!).render(<main style={{padding:16}}><WarehouseView currentUser={user} users={[user]} warehouses={warehouses} items={items} catalogItems={catalogItems} movements={[]} workflowRecords={[]} accesses={[]} permissions={{canManage:true,canCreate:true,canImport:true,canMove:true,recordWarehouseIds:['A']}} initialMovementType="out" activeSection="out" onSectionChange={()=>{}} onChanged={()=>{}}/></main>);

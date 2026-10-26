@@ -61,3 +61,40 @@ test('unsafe fractional strings never enter the safe-whole fast path or mutate s
  actor={id:'manager',roleTitle:'مدیر تولید',displayName:'مدیر'};before=snapshot();response=await post(api,{action:'set-reorder',itemId:'stock',minQty:quantity});assert.equal(response.status,422);assert.deepEqual(snapshot(),before);
  for(const minQty of ['9007199254740991.000','9007199254740991000e-3',String(Number.MAX_SAFE_INTEGER),Number.MAX_SAFE_INTEGER,'1.2345']){response=await post(api,{action:'set-reorder',itemId:'stock',minQty});assert.equal(response.status,200,await response.text());assert.equal(db.prepare("SELECT min_qty q FROM inventory_items WHERE id='stock'").get().q,minQty==='1.2345'?1.235:Number.MAX_SAFE_INTEGER);}
 });
+
+test('safe incoming operands cannot create an unsafe balance, with no document or audit write',async()=>{
+ for(const movementType of ['in','return']){
+  fixture();await post(api,{...movement(),quantity:1});
+  db.prepare("UPDATE inventory_items SET current_qty=? WHERE id='stock'").run(Number.MAX_SAFE_INTEGER);
+  const before=snapshot();const response=await post(api,{...movement(),movementType,quantity:1});
+  assert.equal(response.status,409,await response.text());assert.deepEqual(snapshot(),before);
+ }
+});
+
+test('transfer receive overflow rolls back stock, ledger, transfer state and idempotency claim',async()=>{
+ fixture();const created=await (await post(transfers,{action:'create',sourceWarehouseId:'clean',targetWarehouseId:'assembly',itemId:'stock',quantity:1,movementDate:'1405/08/01'})).json();
+ assert.equal((await post(transfers,{action:'dispatch',id:created.documentId})).status,200);
+ db.prepare("INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty,lot_number) VALUES('target','assembly','قطعه','عدد',?,'L1')").run(Number.MAX_SAFE_INTEGER);
+ actor={id:'manager',roleTitle:'مدیر تولید',displayName:'مدیر'};const before=snapshot();
+ const response=await post(transfers,{action:'receive',id:created.documentId});assert.equal(response.status,409,await response.text());assert.deepEqual(snapshot(),before);
+});
+
+test('serialized concurrent receipt batches admit only the addition that fits the safe balance',async()=>{
+ fixture();await post(api,{...movement(),quantity:1});db.prepare("UPDATE inventory_items SET current_qty=? WHERE id='stock'").run(Number.MAX_SAFE_INTEGER-1);
+ // Model D1 batch serialization while allowing both requests to read the same initial balance.
+ const original=adapter.batch;let tail=Promise.resolve();adapter.batch=function(items){const next=tail.then(()=>original.call(adapter,items));tail=next.catch(()=>{});return next;};
+ try {const before=db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n;
+ const responses=await Promise.all([post(api,{...movement(),quantity:1}),post(api,{...movement(),quantity:1})]);
+ assert.deepEqual(responses.map(r=>r.status).sort(),[201,409]);assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='stock'").get().q,Number.MAX_SAFE_INTEGER);assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,before+1);
+ } finally {adapter.batch=original;}
+});
+
+test('existing stock can reach the exact safe boundary without a business cap',async()=>{
+ fixture();const response=await post(api,{...movement(),quantity:String(Number.MAX_SAFE_INTEGER-100)});
+ assert.equal(response.status,201,await response.text());assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='stock'").get().q,Number.MAX_SAFE_INTEGER);
+});
+
+test('fractional additions at the safe boundary cannot silently round back to the old balance',async()=>{
+ fixture();await post(api,{...movement(),quantity:1});db.prepare("UPDATE inventory_items SET current_qty=? WHERE id='stock'").run(Number.MAX_SAFE_INTEGER);
+ const before=snapshot();const response=await post(api,{...movement(),quantity:'0.125'});assert.equal(response.status,409,await response.text());assert.deepEqual(snapshot(),before);
+});

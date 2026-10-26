@@ -1,7 +1,7 @@
 import { activeCleanroomCustody, canManageCleanroomCustody } from "../../lib/cleanroom-custody.mjs";
 import {ledgerSignedSql,todayInTehran} from '../../lib/factory-integrity.mjs';
 import { getD1 } from "../../../db";
-import { stockTransactionGuard, isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
+import { stockResultGuard, stockTransactionGuard, isStockTransactionConflict } from "../../lib/stock-transaction-guard.mjs";
 import {qcStockMovementGuard,qcMovementErrorResponse} from '../../lib/qc-receipt-policy.mjs';
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { writeAudit } from "../../../db/audit";
@@ -517,6 +517,7 @@ export async function POST(request: Request) {
       const movementId = `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
       await d1.batch([
         ...(movementType === 'out' ? [await qcStockMovementGuard(d1,itemName,lot)] : []),
+        stockResultGuard(d1, item.id, warehouseId, delta),
         stockTransactionGuard(d1, item.id, warehouseId, movementType === "out" ? qty : 0),
         ...(movementType === "out" ? [d1.prepare(`SELECT CASE WHEN
           (SELECT COALESCE(SUM(current_qty), 0) FROM inventory_items WHERE warehouse_id = ? AND item_name = ?) -
