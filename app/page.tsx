@@ -107,7 +107,8 @@ import { STAPLER_STAGES } from "./lib/stapler-pilot.mjs";
 import { roleAllowsView } from "./lib/role-policy.mjs";
 import { isQaOwner, QA_ROLE_TITLE } from "./lib/qa-role.mjs";
 import {planCalendarIssue,productionDateKey,OPEN_PURCHASE_STATES,OPEN_CLEANROOM_STATES} from './lib/factory-integrity.mjs';
-import {usePlanProgress} from './components/usePlanProgress';
+import {ProductionKpiScopePanel} from './components/ProductionKpiScopePanel';
+import {canReadScopedKpis} from './lib/report-plan-scope-client.mjs';
 import {LoginMethods,SmsLogin} from './components/LoginMethods';
 import {SecondFactorPrompt,SecondFactorSettings} from './components/SecondFactor';
 import {watchIdleSession} from './lib/idle-session.mjs';
@@ -163,7 +164,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.82"
+const APP_VERSION = "0.22.83"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -19177,10 +19178,11 @@ export function PpcView({
   lines,
   items,
   catalogItems,
-  onNavigate,
+  onNavigate, currentUser,
   loading = false, loadError = "", onRetry,
   injectionLoading = false, injectionError = "", injectionRestricted = false, onRetryInjection,
 }: {
+  currentUser?: FactoryUser;
   plans: ProductionPlanRecord[];
   orders: ProductionOrder[];
   injectionPlans: InjectionWeeklyPlan[];
@@ -19194,9 +19196,8 @@ export function PpcView({
   loading?: boolean; loadError?: string; onRetry?: () => void;
   injectionLoading?: boolean; injectionError?: string; injectionRestricted?: boolean; onRetryInjection?: () => void;
 }) {
-  const progress=usePlanProgress(records);
-  const effectiveLoading=loading||progress.loading, effectiveError=loadError||progress.error;
-  const retry=()=>{progress.retry();onRetry?.();};
+  const effectiveLoading=loading, effectiveError=loadError;
+  const retry=()=>onRetry?.();
   const [tab, setTab] = useState("overview");
   const [mrpPlanFilter, setMrpPlanFilter] = useState("all");
   useEffect(() => {
@@ -19211,15 +19212,6 @@ export function PpcView({
   const availableItems = items;
   const availableCatalogItems = catalogItems;
   const activePlans = plans.filter((plan) => plan.status === "active");
-  const totalTarget = activePlans.reduce(
-    (sum, plan) => sum + Number(plan.targetCount),
-    0,
-  );
-  const producedFor=(plan:ProductionPlanRecord)=>Number(progress.totals.get(plan.id)?.completed||0);
-  const totalProduced = activePlans.reduce(
-    (sum, plan) => sum + producedFor(plan),
-    0,
-  );
   const totalOpenOrders = orders.filter(
     (order) => order.status === "released",
   ).length;
@@ -19286,26 +19278,12 @@ export function PpcView({
       {!effectiveLoading&&!effectiveError&&<BomCalculationWarning productIds={plans.filter(p=>p.status==="active").map(p=>catalogProductForPlan(products,p.productName)?.id||"")} revisions={revisions} lines={lines} catalogItems={availableCatalogItems}/>}
       {!effectiveLoading&&!effectiveError&&<section className="kpi-grid plan-kpis">
         <article className="kpi-card">
-          <span>هدف فعال</span>
-          <strong>{formatNumber(totalTarget)}</strong>
-          <small>{formatNumber(activePlans.length)} ردیف برنامه</small>
-        </article>
-        <article className="kpi-card">
-          <span>تولید ثبت‌شده</span>
-          <strong>{formatNumber(totalProduced)}</strong>
-          <small>
-            {totalTarget
-              ? `${formatNumber(Math.round((totalProduced / totalTarget) * 100))}٪ تحقق`
-              : "—"}
-          </small>
-        </article>
-        <article className="kpi-card">
-          <span>دستور باز</span>
+          <span>دستور باز (همه ابلاغ‌ها)</span>
           <strong>{formatNumber(totalOpenOrders)}</strong>
           <small>نیازمند پیگیری سرپرست تولید</small>
         </article>
         <article className="kpi-card">
-          <span>کسری مواد</span>
+          <span>کسری مواد (دامنه مستقل MRP)</span>
           <strong>{allMaterialNeeds.issues.length?"نامشخص":formatNumber(materialRows.length)}</strong>
           <small>{allMaterialNeeds.issues.length?"BOM نیازمند اصلاح است؛ کسری کامل محاسبه نشده":"از "+formatNumber(allMaterialNeeds.length)+" قلم BOM فعال"}</small>
         </article>
@@ -19331,65 +19309,7 @@ export function PpcView({
           </button>
         </article>
       )}
-      {tab === "overview" && !effectiveLoading && !effectiveError && (
-        <article className="panel table-panel">
-          <div className="panel-head">
-            <div>
-              <h3>برنامه در برابر عملکرد</h3>
-              <p>هر ردیف با ثبت تولید روزانه همان برنامه جمع می‌شود.</p>
-            </div>
-          </div>
-          <div className="responsive-table">
-            <SortableTable>
-              <thead>
-                <tr>
-                  <th>محصول</th>
-                  <th>هدف</th>
-                  <th>تولید</th>
-                  <th>مانده</th>
-                  <th>پیشرفت</th>
-                </tr>
-              </thead>
-              <tbody>
-                {activePlans.length ? (
-                  activePlans.map((plan) => {
-                    const produced = producedFor(plan);
-                    const ratio = plan.targetCount
-                      ? Math.round((produced / plan.targetCount) * 1000)/10
-                      : 0;
-                    return (
-                      <tr key={plan.id}>
-                        <td>
-                          <b>{plan.productName}</b>
-                          <small className="table-subline">
-                            {plan.planCode}
-                          </small>
-                        </td>
-                        <td>{formatNumber(plan.targetCount)}</td>
-                        <td>{formatNumber(produced)}</td>
-                        <td>
-                          {formatNumber(
-                            Math.max(0, plan.targetCount - produced),
-                          )}
-                        </td>
-                        <td>
-                          <span className="status active">{formatNumber(ratio)}٪{produced>plan.targetCount?` · مازاد ${formatNumber(produced-plan.targetCount)}`:""}</span>
-                        </td>
-                      </tr>
-                    );
-                  })
-                ) : (
-                  <tr>
-                    <td colSpan={5} className="empty-cell">
-                      برنامه فعال ثبت نشده است.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </SortableTable>
-          </div>
-        </article>
-      )}
+      {(tab === "overview" || tab === "capacity") && <ProductionKpiScopePanel currentUser={currentUser} revision={records}/>}
       {tab === "schedule" && (
         <section className="split-grid">
           <article className="panel table-panel">
@@ -19474,199 +19394,14 @@ export function PpcView({
           </article>
         </section>
       )}
-      {tab === "capacity" && !effectiveLoading && !effectiveError && (
-        <article className="panel table-panel">
-          <div className="panel-head">
-            <div>
-              <h3>ظرفیت و پیشرفت محصولی</h3>
-              <p>
-                پیشرفت از فرم‌های تولید ثبت‌شده جمع می‌شود؛ ظرفیت واقعی بعد از
-                ثبت استاندارد نفر–محصول نمایش داده خواهد شد.
-              </p>
-            </div>
-            <button
-              type="button"
-              className="row-edit"
-              onClick={() => onNavigate("performance")}
-            >
-              عملکرد نفر-محصول
-            </button>
-          </div>
-          <div className="progress-list">
-            {activePlans.map((plan) => {
-              const done = producedFor(plan);
-              const ratio = plan.targetCount
-                ? Math.round((done / plan.targetCount) * 1000)/10
-                : 0;
-              return (
-                <div className="progress-row" key={plan.id}>
-                  <span>{plan.productName}</span>
-                  <div className="progress-track">
-                    <i style={{ width: `${Math.min(100,ratio)}%` }} />
-                  </div>
-                  <b>{formatNumber(ratio)}٪{done>plan.targetCount?` · مازاد ${formatNumber(done-plan.targetCount)}`:""}</b>
-                </div>
-              );
-            })}
-          </div>
-        </article>
-      )}
       {tab === "mrp" && !effectiveLoading && !effectiveError && <ProductionSupplyPanel DatePicker={JalaliDatePicker}/>}
 
     </section>
   );
 }
 
-function ProgressView({
-  plans,
-  loading = false,
-  loadError = "",
-  records, onRetry,
-}: {
-  plans: ProductionPlanRecord[];
-  onRetry?: () => void;
-  loading?: boolean;
-  loadError?: string;
-  records: WorkflowRecord[];
-}) {
-  const progress=usePlanProgress(records);
-  const effectiveLoading=loading||progress.loading,effectiveError=loadError||progress.error;
-  const today = toJalaliString(new Date());
-  const rows = plans
-    .filter((plan) => plan.status === "active")
-    .map((plan) => {
-      const planRecords = records.filter(
-        (record) =>
-          record.formType === "production" && record.planId === plan.id,
-      );
-      const values=progress.totals.get(plan.id);
-      const completed=Number(values?.completed||0),scrap=Number(values?.scrap||0),todayCompleted=Number(values?.todayCompleted||0);
-      const percent = plan.targetCount
-        ? Math.round((completed / plan.targetCount) * 1000) / 10
-        : 0;
-      return {
-        plan,
-        completed,
-        scrap,
-        todayCompleted,
-        percent,
-        remaining: Math.max(0, plan.targetCount - completed),
-      };
-    });
-  const totalTarget = rows.reduce(
-    (sum, item) => sum + item.plan.targetCount,
-    0,
-  );
-  const totalCompleted = rows.reduce((sum, item) => sum + item.completed, 0);
-  return (
-    <section>
-      <div className="welcome-row compact">
-        <div>
-          <p className="eyebrow">ثبت آقای یزدان در برابر هدف مدیر کارخانه</p>
-          <h1>پیشرفت برنامه‌های تولید</h1>
-          <p className="muted">
-            فقط «ثبت تولید روزانه» در این گزارش جمع می‌شود؛ BOM در این مرحله
-            دخالتی ندارد.
-          </p>
-        </div>
-        <span className="revision-chip">
-          تا امروز: {displayDigits(normalizeJalaliDate(today))}
-        </span>
-      </div>
-      <DataFeedback loading={effectiveLoading} error={effectiveError} label="اطلاعات گزارش تولید" onRetry={()=>{progress.retry();onRetry?.();}}/>
-      {!effectiveLoading && !effectiveError && <div className="warehouse-kpis">
-        <article className="panel">
-          <span>هدف برنامه‌ها</span>
-          <strong>{formatNumber(totalTarget)}</strong>
-          <small>جمع برنامه‌های فعال</small>
-        </article>
-        <article className="panel">
-          <span>تولید قابل قبول تجمعی</span>
-          <strong>{formatNumber(totalCompleted)}</strong>
-          <small>
-            {totalTarget
-              ? `${formatNumber(Math.round((totalCompleted / totalTarget) * 100))}٪ تحقق کل`
-              : "بدون برنامه"}
-          </small>
-        </article>
-        <article className="panel">
-          <span>مانده کل برنامه</span>
-          <strong>
-            {formatNumber(Math.max(0, totalTarget - totalCompleted))}
-          </strong>
-          <small>براساس ثبت‌های روزانه سرپرست تولید</small>
-        </article>
-      </div>}
-      <article className="panel table-panel">
-        <div className="panel-head">
-          <div>
-            <h3>مقایسه هر محصول با برنامه اصلی</h3>
-            <p>
-              هر ردیف برنامه مستقلاً جمع می‌شود و پایان ماه قابل مقایسه است.
-            </p>
-          </div>
-        </div>
-        <div className="responsive-table">
-          <CollectionTable label="پیشرفت تولید" loading={effectiveLoading} error={effectiveError}>
-            <thead>
-              <tr>
-                <th>برنامه / محصول</th>
-                <th>هدف</th>
-                <th>امروز</th>
-                <th>تجمعی قابل قبول</th>
-                <th>مانده</th>
-                <th>ضایعات</th>
-                <th>تحقق</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.length ? (
-                rows.map(
-                  ({
-                    plan,
-                    completed,
-                    scrap,
-                    todayCompleted,
-                    remaining,
-                    percent,
-                  }) => (
-                    <tr key={plan.id}>
-                      <td>
-                        <b>{plan.productName}</b>
-                        <small className="table-subline">
-                          {plan.planCode} · {displayDigits(plan.planMonth)}
-                        </small>
-                      </td>
-                      <td>{formatNumber(plan.targetCount)}</td>
-                      <td className="green-text">
-                        {formatNumber(todayCompleted)}
-                      </td>
-                      <td className="green-text">{formatNumber(completed)}</td>
-                      <td>{formatNumber(remaining)}</td>
-                      <td className="red-text">{formatNumber(scrap)}</td>
-                      <td>
-                        <div className="progress">
-                          <i style={{ width: `${Math.min(100,percent)}%` }} />
-                        </div>
-                        <small>{percent.toLocaleString("fa-IR")}٪{completed>plan.targetCount?` · مازاد ${formatNumber(completed-plan.targetCount)}`:""}</small>
-                      </td>
-                    </tr>
-                  ),
-                )
-              ) : (
-                <tr>
-                  <td colSpan={7} className="empty-cell">
-                    ابتدا برنامه ماهانه ثبت کنید؛ سپس ثبت‌های روزانه آقای یزدان
-                    این جدول را تکمیل می‌کند.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </CollectionTable>
-        </div>
-      </article>
-    </section>
-  );
+export function ProgressView({currentUser,records}: {currentUser?:FactoryUser;plans:ProductionPlanRecord[];records:WorkflowRecord[];loading?:boolean;loadError?:string;onRetry?:()=>void}) {
+  return <section><div className="welcome-row compact"><h1>پیشرفت برنامه‌های تولید</h1></div><ProductionKpiScopePanel currentUser={currentUser} revision={records}/></section>;
 }
 
 function ProductionDossierView({
@@ -22976,7 +22711,7 @@ export function ManagementReportsView({
   currentUser?: FactoryUser;
 }) {
   const boot=typeof window==='undefined'?new URLSearchParams():new URLSearchParams(window.location.search);
-  const [tab, setTab] = useState<ManagementReportTab>(()=>{const requested=boot.get("report")||initialTab;return requested==="flow"?canReadFlowReport(currentUser)?"flow":"cleanroom":["cleanroom","production","injection","quality","inventory","performance","labor","audit"].includes(requested)?requested as ManagementReportTab:"cleanroom";});
+  const [tab, setTab] = useState<ManagementReportTab>(()=>{const requested=boot.get("report")||initialTab;if(requested==="production"&&!canReadScopedKpis(currentUser))return "cleanroom";return requested==="flow"?canReadFlowReport(currentUser)?"flow":"cleanroom":["cleanroom","production","injection","quality","inventory","performance","labor","audit"].includes(requested)?requested as ManagementReportTab:"cleanroom";});
   const [fromDate, setFromDate] = useState(reportRangeError(boot.get('from'),boot.get('to'))?'':boot.get('from')||'');
   const [toDate, setToDate] = useState(reportRangeError(boot.get("from"),boot.get("to"))?"":boot.get("to")||"");
   const [draftFrom,setDraftFrom]=useState(fromDate),[draftTo,setDraftTo]=useState(toDate);
@@ -23007,11 +22742,7 @@ export function ManagementReportsView({
     [
       ...(canReadFlowReport(currentUser)?[{id:"flow" as ManagementReportTab,label:"تطبیق کل جریان",hint:"منبع، مراحل و مغایرت"}]:[]),
       {id:"cleanroom",label:"تولید کلین‌روم",hint:"تعداد واقعی هر محصول در بازه"},
-      {
-        id: "production",
-        label: "برنامه و تولید",
-        hint: "هدف، تولید، مانده و تحقق",
-      },
+      ...(canReadScopedKpis(currentUser)?[{id:"production" as ManagementReportTab,label:"برنامه و تولید",hint:"هدف، تولید، مانده و تحقق"}]:[]),
       { id: "injection", label: "تزریق", hint: "دستگاه، قالب و مواد" },
       { id: "quality", label: "کیفیت و NCR", hint: "قبول، رد و عدم انطباق" },
       {
@@ -23033,6 +22764,7 @@ export function ManagementReportsView({
     ];
   useEffect(() => {
     if(tab==="flow")return;
+    if(tab==="production"){setLoading(false);setLoadError('');setLoadedKey('production');return;}
     const controller=new AbortController();setLoading(true);setLoadError('');
     void loadReportData(deadlineFetch(fetch,20000,'دریافت گزارش بیش از حد طول کشید؛ دوباره تلاش کنید.'),tab,{signal:controller.signal,params:tab==='audit'?{from:fromDate,to:toDate}:{}}).then(raw=>{
       if(controller.signal.aborted)return;
@@ -23057,7 +22789,7 @@ export function ManagementReportsView({
     pushAppLocation(window.history.state,'',url.pathname+url.search);
   };
   const chooseTab=(value:ManagementReportTab)=>{setTab(value);updateLocation(value);};
-  useEffect(()=>{const restore=()=>{const q=new URLSearchParams(location.search);const next=q.get('report') as ManagementReportTab;setTab(tabs.some(t=>t.id===next)?next:'production');if(!reportRangeError(q.get('from'),q.get('to'))){setFromDate(q.get('from')||'');setToDate(q.get('to')||'');setDraftFrom(q.get('from')||'');setDraftTo(q.get('to')||'');}setProduct(q.get('product')||'');setPerson(q.get('person')||'');setMaterialPart(q.get('part')||'');};window.addEventListener('popstate',restore);return()=>window.removeEventListener('popstate',restore);},[]);
+  useEffect(()=>{const restore=()=>{const q=new URLSearchParams(location.search);const next=q.get('report') as ManagementReportTab;setTab(tabs.some(t=>t.id===next)?next:'cleanroom');if(!reportRangeError(q.get('from'),q.get('to'))){setFromDate(q.get('from')||'');setToDate(q.get('to')||'');setDraftFrom(q.get('from')||'');setDraftTo(q.get('to')||'');}setProduct(q.get('product')||'');setPerson(q.get('person')||'');setMaterialPart(q.get('part')||'');};window.addEventListener('popstate',restore);return()=>window.removeEventListener('popstate',restore);},[]);
   const products = Array.from(
     new Set(
       [
@@ -23083,44 +22815,6 @@ export function ManagementReportsView({
       (row.activityType || "production") === "production" &&
       (!product || row.productName === product) &&
       (!person || row.operatorName === person),
-  );
-  const productionRows = plans
-    .filter(
-      (row) =>
-        (!product || row.productName === product) &&
-        (!fromDate || normalizeJalaliDate(row.dueDate) >= fromDate) &&
-        (!toDate || normalizeJalaliDate(row.startDate) <= toDate),
-    )
-    .map((plan) => {
-      const related = filteredWorkflow.filter(
-        (row) => row.planId === plan.id && row.formType === "production",
-      );
-      const actual = related.reduce(
-        (sum, row) =>
-          sum + Number(row.acceptedCount) + Number(row.repairedCount),
-        0,
-      );
-      const scrap = related.reduce(
-        (sum, row) => sum + Number(row.scrapCount),
-        0,
-      );
-      return {
-        plan,
-        actual,
-        scrap,
-        remaining: Math.max(0, Number(plan.targetCount) - actual),
-        achievement: Number(plan.targetCount)
-          ? Math.round((actual / Number(plan.targetCount)) * 1000) / 10
-          : 0,
-      };
-    });
-  const productionTotals = productionRows.reduce(
-    (sum, row) => ({
-      target: sum.target + Number(row.plan.targetCount),
-      actual: sum.actual + row.actual,
-      scrap: sum.scrap + row.scrap,
-    }),
-    { target: 0, actual: 0, scrap: 0 },
   );
   const injectionRows = filteredWorkflow.filter(
     (row) => row.formType === "injection",
@@ -23173,20 +22867,7 @@ export function ManagementReportsView({
       return;
     }
     const rows: (string | number)[][] =
-      tab === "production"
-        ? [
-            ["برنامه", "محصول", "هدف", "تولید", "مانده", "ضایعات", "تحقق٪"],
-            ...productionRows.map((row) => [
-              row.plan.planCode,
-              row.plan.productName,
-              row.plan.targetCount,
-              row.actual,
-              row.remaining,
-              row.scrap,
-              row.achievement,
-            ]),
-          ]
-        : tab === "injection"
+      tab === "injection"
           ? [
               [
                 "تاریخ",
@@ -23333,6 +23014,7 @@ export function ManagementReportsView({
   );
   return (
     <section className="management-reports" data-report={tab}>
+      {boot.get("report")==="production"&&!canReadScopedKpis(currentUser)&&<p className="notice">برنامه ماهانه برای این حساب فعال نیست؛ گزارش مستقل کلین‌روم نمایش داده می‌شود.</p>}
       <div className="welcome-row compact">
         <div>
           <p className="eyebrow">گزارش‌های مدیریتی · داده زنده سامانه</p>
@@ -23342,7 +23024,7 @@ export function ManagementReportsView({
             تزریق، QC، انبار و پرسنل محاسبه می‌شوند.
           </p>
         </div>
-        {tab!=="flow"&&<div className="row-actions no-print">
+        {tab!=="flow"&&tab!=="production"&&<div className="row-actions no-print">
           <button className="secondary" type="button" disabled={pending||!!loadError||!!rangeError} onClick={exportRows}>
             اکسل کل بازه
           </button>
@@ -23377,7 +23059,7 @@ export function ManagementReportsView({
         ))}
       </div>
       {tab==="flow"?<FlowReconciliationReport user={currentUser} DatePicker={JalaliDatePicker}/>:<>
-      <p className="report-updated" role="status">{pending?"در حال دریافت اطلاعات گزارش…":loadError?"دریافت ناموفق؛ اعداد نمایش داده نمی‌شوند.":`آخرین دریافت موفق: ${loadedAt}`} <button type="button" className="secondary no-print" disabled={pending} onClick={()=>setReload(n=>n+1)}>تازه‌سازی گزارش</button></p>
+      {tab!=="production"&&<><p className="report-updated" role="status">{pending?"در حال دریافت اطلاعات گزارش…":loadError?"دریافت ناموفق؛ اعداد نمایش داده نمی‌شوند.":`آخرین دریافت موفق: ${loadedAt}`} <button type="button" className="secondary no-print" disabled={pending} onClick={()=>setReload(n=>n+1)}>تازه‌سازی گزارش</button></p>
       <div className={`report-filter-panel ${filtersOpen?"is-open":""}`}
         aria-label="فیلتر گزارش"
       >
@@ -23428,7 +23110,7 @@ export function ManagementReportsView({
       <p className="report-scope">{reportFilterSummary(fromDate,toDate,tab==='inventory'?'':product,tab)}{tab==='injection'?' · محصول فقط آمار تولید را محدود می‌کند؛ مواد با فیلتر مستقل قطعه و همین بازه نمایش داده می‌شوند.':''}{tab==='inventory'?' · تاریخ فقط برای گردش است؛ موجودی و خرید باز، وضعیت لحظه‌ای‌اند.':''}</p>
       <div className="row-actions no-print"><button type="button" disabled={!!rangeError} onClick={()=>{setFromDate(draftFrom);setToDate(draftTo);updateLocation(tab,draftFrom,draftTo);}}>اعمال بازه</button><button type="button" className="secondary" onClick={()=>{setFromDate('');setToDate('');setDraftFrom('');setDraftTo('');setProduct('');setPerson('');setMaterialPart('');updateLocation(tab,'','','','','');}}>پاک‌کردن فیلترها</button><button type="button" className="secondary" onClick={()=>{const today=toJalaliString(new Date());setFromDate(today);setToDate(today);setDraftFrom(today);setDraftTo(today);updateLocation(tab,today,today);}}>امروز</button><button type="button" className="secondary" onClick={()=>{const today=toJalaliString(new Date());setFromDate(today.slice(0,7)+'/01');setToDate(today);setDraftFrom(today.slice(0,7)+'/01');setDraftTo(today);updateLocation(tab,today.slice(0,7)+'/01',today);}}>این ماه</button></div>
       {rangeError&&<p className="form-error" role="alert">{rangeError}</p>}
-      </div>
+      </div></>}
       {loadError&&<p className="form-error" role="alert">{loadError}</p>}
       {pending&&<div className="panel report-loading" role="status">در حال دریافت تمام داده‌های گزارش؛ لطفاً صبر کنید…</div>}
       {!pending&&!loadError&&<div role="tabpanel" id={`report-panel-${tab}`} aria-labelledby={`report-tab-${tab}`} tabIndex={0}>
@@ -23438,7 +23120,7 @@ export function ManagementReportsView({
           {card('محصول تولیدشده',cleanroomReport.groups.length,'تعداد انواع محصول')}
           {card('تعداد روزهای بسته‌بندی',cleanroomReport.packagingDays,'روزهای متفاوت در بازه؛ چند ثبت در یک روز، یک روز')}
         </div>
-        <p className="report-scope">مبنای گزارش، تاریخ تولید و تعداد اعلام‌شده در ثبت روزانه محصول است؛ تأیید QC و ورود انبار وضعیت جداگانه دارند. آمار مراحل ماژول در این جمع تکرار نمی‌شود.</p>
+        <p className="report-scope">مبنای گزارش، تاریخ تولید و تعداد اعلام‌شده در ثبت روزانه محصول است؛ تأیید QC و ورود انبار وضعیت جداگانه دارند. آمار مراحل ماژول در این جمع تکرار نمی‌شود. برنامه و تولید، گروه برنامه‌های یک ماه و خروج تجمعی متصل به همان برنامه‌ها را نشان می‌دهد؛ یکسان نبودن این دو دامنه الزاماً مغایرت نیست. {canReadScopedKpis(currentUser)&&<a href="?view=reports&report=production">مقایسه با گزارش برنامه و تولید</a>}</p>
         <article className="panel table-panel"><div className="panel-head"><h2>جمع تولید هر محصول</h2></div>
           <div className="responsive-table"><ReportTable label="جمع تولید هر محصول"><thead><tr><th>محصول</th><th>تعداد تولید</th><th>تعداد روزهای بسته‌بندی</th></tr></thead><tbody>
             {cleanroomReport.groups.map(row=><tr key={row.productName}><td><b>{row.productName}</b></td><td><strong>{formatNumber(row.quantity)}</strong></td><td>{formatNumber(row.packagingDays)}</td></tr>)}
@@ -23450,78 +23132,7 @@ export function ManagementReportsView({
           </tbody></ReportTable></div>
         </article>
       </>}
-      {tab === "production" && (
-        <>
-          <div className="report-kpis">
-            {card(
-              "هدف برنامه",
-              productionTotals.target,
-              "جمع برنامه‌های انتخاب‌شده",
-            )}
-            {card(
-              "خروج اعلام‌شده تولید",
-              productionTotals.actual,
-              `${formatNumber(productionTotals.target ? Math.round((productionTotals.actual / productionTotals.target) * 100) : 0)}٪ تحقق`,
-            )}
-            {card(
-              "مانده برنامه",
-              Math.max(0, productionTotals.target - productionTotals.actual),
-              "تا تکمیل برنامه",
-            )}
-            {card("ضایعات تولید", productionTotals.scrap, "ثبت فرم تولید")}
-          </div>
-          <article className="panel table-panel">
-            <div className="panel-head">
-              <div>
-                <h2>برنامه در مقابل عملکرد</h2>
-                <p>تولید قابل قبول = سالم + تعمیری اصلاح‌شده.</p>
-              </div>
-            </div>
-            <div className="responsive-table">
-              <ReportTable label="نتایج گزارش">
-                <thead>
-                  <tr>
-                    <th>برنامه / محصول</th>
-                    <th>هدف</th>
-                    <th>تولید</th>
-                    <th>مانده</th>
-                    <th>ضایعات</th>
-                    <th>تحقق</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {productionRows.map((row) => (
-                    <tr key={row.plan.id}>
-                      <td>
-                        <b>{row.plan.productName}</b>
-                        <small className="table-subline">
-                          {row.plan.planCode} · {displayDigits(row.plan.planMonth)}
-                        </small>
-                      </td>
-                      <td>{formatNumber(row.plan.targetCount)}</td>
-                      <td>{formatNumber(row.actual)}</td>
-                      <td>{formatNumber(row.remaining)}</td>
-                      <td>{formatNumber(row.scrap)}</td>
-                      <td>
-                        <div className="progress">
-                          <i
-                            style={{
-                              width: `${Math.min(100, row.achievement)}%`,
-                            }}
-                          />
-                        </div>
-                        <small>
-                          {row.achievement.toLocaleString("fa-IR")}٪
-                        </small>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </ReportTable>
-            </div>
-          </article>
-        </>
-      )}
+      {tab === "production" && <ProductionKpiScopePanel currentUser={currentUser} revision={reload}/>}
       {tab === "labor" && (
         <>
           <div className="report-kpis">
@@ -28363,6 +27974,7 @@ export default function Home() {
     ),
     ppc: (
       <PpcView
+        currentUser={currentUser}
         loading={plansLoading||catalogLoading||warehouseLoading||ordersLoading||workflowRecordsLoading}
         loadError={plansLoadError||catalogLoadError||warehouseLoadError||ordersLoadError||workflowRecordsError}
         onRetry={retryPlanning}
@@ -28439,7 +28051,7 @@ export default function Home() {
         onNavigate={navigateTo}
       />
     ),
-    progress: <ProgressView onRetry={()=>{void refreshPlans();void refreshWorkflowRecords();}} plans={plans} records={workflowRecords} loading={plansLoading || workflowRecordsLoading} loadError={plansLoadError || workflowRecordsError}/>,
+    progress: <ProgressView currentUser={currentUser} onRetry={()=>{void refreshPlans();void refreshWorkflowRecords();}} plans={plans} records={workflowRecords} loading={plansLoading || workflowRecordsLoading} loadError={plansLoadError || workflowRecordsError}/>,
     "injection-materials": <InjectionMaterialRequestsPanel currentUser={currentUser}/>,
     "injection-plan": (
       <InjectionWeeklyView

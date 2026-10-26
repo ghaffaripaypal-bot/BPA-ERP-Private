@@ -8,7 +8,7 @@ test('direct report waits for complete data, never invents zero after failure',a
  const browser=await chromium.launch({channel:'chrome',headless:true});try{
   const page=await browser.newPage();await page.goto(base);await page.getByText('۲۲',{exact:true}).first().waitFor();
   assert.match(await page.locator('.report-kpis').innerText(),/۲۲/);
-  assert.equal(await page.evaluate(()=>window.reportCalls.some(u=>u.startsWith('/api/workflow-records'))),true);
+  assert.equal(await page.evaluate(()=>window.reportCalls.some(u=>u.startsWith('/api/production-kpis'))),true);assert.equal(await page.evaluate(()=>window.reportCalls.some(u=>u.startsWith('/api/production-plans'))),false);
   await page.goto(base+'?error');await page.locator('[role=alert]').waitFor();assert.equal(await page.locator('.report-kpis').count(),0);
  }finally{await browser.close();}
 });
@@ -18,11 +18,11 @@ test('report selection, person and range survive reload, keyboard selection foll
   await page.locator('.report-kpis').waitFor();assert.equal(await page.locator('tbody tr').count(),1);
   await page.getByRole('tab',{name:'عملکرد پرسنل',exact:true}).focus();await page.keyboard.press('ArrowLeft');await page.getByRole('tab',{name:'نفر-ساعت محصول',exact:true}).getAttribute('aria-selected').then(v=>assert.equal(v,'true'));
   assert.equal(new URL(page.url()).searchParams.get('report'),'labor');await page.reload();await page.locator('.report-kpis').waitFor();assert.equal(await page.getByRole('tab',{name:'نفر-ساعت محصول',exact:true}).getAttribute('aria-selected'),'true');
-  await page.goto(base+'?report=production');await page.locator('.report-kpis').waitFor();
+  await page.goto(base+'?report=injection');await page.locator('.report-kpis').waitFor();
   await page.getByRole('button',{name:'باز کردن تقویم از تاریخ',exact:true}).click();await page.locator('.calendar-popover button').filter({hasText:/^۲۷$/}).click();
   await page.getByRole('button',{name:'باز کردن تقویم تا تاریخ',exact:true}).click();await page.locator('.calendar-popover button').filter({hasText:/^۱$/}).click();
   assert.match(await page.locator('[role=alert]').innerText(),/پایان/);assert.equal(await page.getByRole('button',{name:'اعمال بازه',exact:true}).isDisabled(),true);
-  assert.match(await page.locator('.report-kpis').innerText(),/۲۲/,'previous valid report remains visible');
+  assert.match(await page.locator('.report-kpis').innerText(),/در بازه انتخابی/,'previous valid documentary report remains visible');
  }finally{await browser.close();}
 });
 test('table export includes all matching rows beyond visible page; print exposes complete rows',async()=>{
@@ -49,7 +49,7 @@ test('every report tab loads without JS errors or extra sources in desktop and m
  const browser=await chromium.launch({channel:'chrome',headless:true});try{for(const width of [1440,390]){
   for(const report of ['production','injection','quality','inventory','performance','labor','audit']){
    const page=await browser.newPage({viewport:{width,height:844}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
-   await page.goto(base+'?report='+report);await page.getByText(/آخرین دریافت موفق/).waitFor();
+   await page.goto(base+'?report='+report);if(report==='production')await page.locator('.scope-effective').waitFor();else await page.getByText(/آخرین دریافت موفق/).waitFor();
    assert.equal(await page.locator('.form-error').count(),0,report);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,report);assert.deepEqual(errors,[],report);
    if(report==='audit'){assert.match(await page.locator('tbody').innerText(),/تهران/);assert.match(await page.locator('tbody').innerText(),/ارزیابی/);}
    if(report==='inventory')assert.match(await page.locator('.report-scope').innerText(),/لحظه‌ای/);
@@ -66,13 +66,12 @@ test('production review person and status filters scope table and summary withou
  }finally{await browser.close();}
 });
 
-test('late progress response cannot replace the current product filter',{timeout:15000},async()=>{
+test('monthly scope controls do not pretend to filter the independent order-date supply detail',{timeout:15000},async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});try{
   const page=await browser.newPage();await page.goto(base);await page.locator('.report-kpis').waitFor();
-  await page.evaluate(()=>{window.fetch=((original)=>async(url,init)=>{if(String(url).startsWith('/api/production-progress')){const product=new URL(String(url),location.origin).searchParams.get('product');await new Promise(r=>setTimeout(r,product?30:500));return Response.json({orders:[],totalOrders:product?2:99,limit:200,unassigned:[]});}return original(url,init);})(window.fetch);});
+  assert.equal(await page.locator('select[name=reportProduct]').count(),0);assert.equal(await page.locator('[name=kpiProduct]').count(),1);
   await page.getByText('جزئیات تأمین و پیشرفت دستورهای اجرایی',{exact:true}).click();
-  await page.locator('select[name=reportProduct]').selectOption('محصول الف');await page.waitForTimeout(700);
-  const detail=page.locator('article').filter({has:page.getByRole('heading',{name:'پیشرفت واقعی تأمین و تولید',exact:true})});assert.match(await detail.innerText(),/از ۲ برنامه/);assert.doesNotMatch(await detail.innerText(),/۹۹/);
+  const detail=page.locator('article').filter({has:page.getByRole('heading',{name:'پیشرفت واقعی تأمین و تولید',exact:true})});await detail.getByText(/بازه بر مبنای تاریخ دستور اجرایی/).waitFor();assert.match(await detail.innerText(),/تمام تاریخ‌ها/);
  }finally{await browser.close();}
 });
 

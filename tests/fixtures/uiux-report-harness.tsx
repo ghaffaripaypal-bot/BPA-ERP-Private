@@ -7,6 +7,7 @@ import {InjectionBatchForm} from '../../app/components/InjectionBatchForm';
 import {FinanceAmounts} from '../../app/components/FinanceAmounts';
 import {installPersianValidation} from '../../app/lib/ui-feedback.mjs';
 import '../../app/globals.css';import '../../app/release-theme.css';
+import {scopeFromLocation} from '../../app/lib/report-plan-scope-client.mjs';
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
 const scenario=new URLSearchParams(location.search).get('scenario')||'lot';
 let calls=0,posts=0;
@@ -26,6 +27,7 @@ window.fetch=async(input,init={})=>{
 
   if(init.method==='POST'){posts++;document.body.dataset.posts=String(posts);return new Response(JSON.stringify({error:'Tests never commit records'}),{status:409});}
   if(url.startsWith('/api/production-progress')){await new Promise(resolve=>setTimeout(resolve,650));return scenario==='ppc-error'?Response.json({error:'آمار تولید دریافت نشد.'},{status:503}):Response.json({planTotals:[{planId:'PPC-LOCAL',completed:150,scrap:0,todayCompleted:150}]});}
+  if(url.startsWith('/api/production-kpis')){await new Promise(resolve=>setTimeout(resolve,650));if(scenario==='ppc-error')return Response.json({error:'آمار تولید دریافت نشد.'},{status:503});const scope=scopeFromLocation(new URL(url,location.origin).search);return Response.json({scope,as_of_date:'1405/08/05',complete:true,cohort_complete:true,totals_basis:'known_selected_plans',plan_count:1,target:144,produced:150,produced_in_period:150,overdue:{plan_count:0},plans:[{id:'PPC-LOCAL',plan_code:'PPC-LOCAL',product_name:'محصول آزمایشی',product_id:'LOCAL',period:scope.period,overdue:false,target:144,produced:150,produced_in_period:150,today_produced:150,scrap:0}],product_options:[{id:'LOCAL',name:'محصول آزمایشی'}],issues:[],definitions:{target:'هدف برنامه',produced:'خروج اعلامی تجمعی',produced_in_period:'تولید ماه',today_produced:'تولید امروز',scrap:'ضایعات'}});}
   if(url.startsWith('/api/lot-traceability')){
     const lot=new URL(url,location.origin).searchParams.get('lot')||'';calls++;await new Promise(resolve=>setTimeout(resolve,lot==='OLD'?550:lot==='NEW'?30:450));
     return Response.json({recentLots:[{lot:'OLD',lastDate:'1405/07/20'},{lot:'NEW',lastDate:'1405/07/21'}],trace:lot?trace(lot):null});
@@ -47,7 +49,7 @@ function Harness(){
 
     {['injection','injection-failure'].includes(scenario)&&<InjectionBatchForm userId="LOCAL-INJECTION" machines={['TEST-M1','TEST-M2']} molds={[['TEST-A','قطعه الف'],['TEST-B','قطعه ب'],['TEST-C','قطعه ج']]} materials={['ABS','PC']} colors={['آبی','قرمز']} busy={batchBusy} setBusy={setBatchBusy} onChanged={()=>new Promise(()=>{})} DatePicker={JalaliDatePicker} defaultDate="1405/07/21"/>}
 
-    {scenario.startsWith('ppc')&&<PpcView plans={[{id:'PPC-LOCAL',planCode:'AP-LOCAL',planMonth:'مهر 1405',productName:'تروکار آزمایشی',targetCount:144,startDate:'1405/07/01',dueDate:'1405/07/25',status:'active'}]} orders={[]} injectionPlans={[]} records={[]} products={[]} revisions={[]} lines={[]} items={[]} catalogItems={[]} onNavigate={()=>{}}/>}
+    {scenario.startsWith('ppc')&&<PpcView currentUser={user} plans={[{id:'PPC-LOCAL',planCode:'AP-LOCAL',planMonth:'مهر 1405',productName:'تروکار آزمایشی',targetCount:144,startDate:'1405/07/01',dueDate:'1405/07/25',status:'active'}]} orders={[]} injectionPlans={[]} records={[]} products={[]} revisions={[]} lines={[]} items={[]} catalogItems={[]} onNavigate={()=>{}}/>}
     {scenario==='input'&&<form><label>ورودی کنترل‌شده<input aria-label="ورودی کنترل‌شده" value={value} onChange={e=>setValue(e.currentTarget.value)}/></label></form>}
     {scenario==='ncr'&&<NonconformitiesView onChanged={async()=>{}}/>}
     {scenario==='sterile-draft'&&<><button id="refresh-stock" type="button" onClick={()=>{setStockLoading(true);setTimeout(()=>setStockLoading(false),250);}}>تازه‌سازی موجودی محلی</button><SterileDispatchView currentUser={user} items={[{id:'ITEM-LOCAL',itemName:'محصول آزمایشی',currentQty:10,unit:'عدد',lotNumber:'LOT-LOCAL'}]} dispatches={[]} canCreate={true} loading={stockLoading} onChanged={async()=>{}}/></>}

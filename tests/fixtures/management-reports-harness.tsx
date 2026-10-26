@@ -2,6 +2,7 @@
 import {createRoot} from 'react-dom/client';
 import {ManagementReportsView,ProductionPerformanceReviewView} from '../../app/page';
 import '../../app/globals.css';import '../../app/release-theme.css';
+import {scopeFromLocation} from '../../app/lib/report-plan-scope-client.mjs';
 if(!['localhost','127.0.0.1'].includes(location.hostname))throw Error('Local fixture only');
 const params=new URLSearchParams(location.search),tab=params.get('report')||'production';
 const reviewRecords=[{id:'R1',operatorName:'پرسنل الف',productName:'محصول الف',moduleName:'آزمایشی',workDate:'1405/07/21',actualMinutes:120,healthyCount:10,performanceMinPerHour:3,performanceMaxPerHour:6,performanceState:'pending_supervisor'},{id:'R2',operatorName:'پرسنل ب',productName:'محصول ب',moduleName:'آزمایشی',workDate:'1405/06/20',actualMinutes:120,healthyCount:9,performanceMinPerHour:3,performanceMaxPerHour:6,performanceState:'approved'}];
@@ -12,6 +13,7 @@ window.fetch=async(input,init={})=>{
  await new Promise(r=>setTimeout(r,180));
  if(params.has('error'))return Response.json({error:'دریافت داده آزمایشی رد شد.'},{status:403});
  const plan={id:'P1',planCode:'AP1',productName:'محصول الف',targetCount:50,startDate:'1405/07/01',dueDate:'1405/07/30',status:'active'};
+ if(url.pathname==='/api/production-kpis')return Response.json({scope:scopeFromLocation(url.search),as_of_date:'1405/08/05',complete:true,cohort_complete:true,totals_basis:'known_selected_plans',plan_count:1,target:50,produced:22,produced_in_period:22,overdue:{plan_count:0},plans:[{id:'P1',plan_code:'AP1',product_name:'محصول الف',product_id:'PRODUCT',period:scopeFromLocation(url.search).period,target:50,produced:22,produced_in_period:22,today_produced:0,scrap:3,overdue:false}],product_options:[{id:'PRODUCT',name:'محصول الف'}],issues:[],definitions:{target:'هدف برنامه‌های فعال دامنه',produced:'خروج اعلامی تجمعی',produced_in_period:'تولید در ماه دامنه',scrap:'ضایعات تجمعی',today_produced:'امروز تهران'}});
  if(url.pathname==='/api/production-plans')return Response.json({plans:[plan]});
  if(url.pathname==='/api/workflow-records'&&tab==='cleanroom'){
   const all=[...Array.from({length:125},(_,i)=>({id:'C'+i,planId:i%2?'P1':'OLD-PLAN',productName:i%2?'تروکار ۱۰':'استپلر',formType:'production',workDate:'1405/07/21',acceptedCount:10,repairedCount:2,operationDetails:JSON.stringify({lotNumber:'LOT-'+i}),result:'pending_qc'})),{id:'VOID',productName:'تروکار ۱۰',formType:'production',workDate:'1405/07/21',acceptedCount:496,result:'cancelled'},{id:'INJ',formType:'injection',workDate:'1405/07/21',acceptedCount:999}];
@@ -28,4 +30,4 @@ window.fetch=async(input,init={})=>{
  if(url.pathname==='/api/nonconformities')return Response.json({ncrs:[]});
  throw Error('Unexpected local API: '+url.pathname);
 };
-createRoot(document.getElementById('root')!).render(<main className="content" style={{maxWidth:1160,margin:'auto',padding:16}}>{params.has('review')?<ProductionPerformanceReviewView records={reviewRecords} currentUser={{id:'LOCAL',roleTitle:'مشاهده'}} onChanged={async()=>{}}/>:<ManagementReportsView initialTab={tab} records={[]} plans={[]} workflowRecords={[]} items={[]} movements={[]} purchaseRequests={[]} warehouses={[]}/>}</main>);
+createRoot(document.getElementById('root')!).render(<main className="content" style={{maxWidth:1160,margin:'auto',padding:16}}>{params.has('review')?<ProductionPerformanceReviewView records={reviewRecords} currentUser={{id:'LOCAL',roleTitle:'مشاهده'}} onChanged={async()=>{}}/>:<ManagementReportsView currentUser={{id:'usr-milad-zamani',roleTitle:'مدیر کارخانه'}} initialTab={tab} records={[]} plans={[]} workflowRecords={[]} items={[]} movements={[]} purchaseRequests={[]} warehouses={[]}/>}</main>);

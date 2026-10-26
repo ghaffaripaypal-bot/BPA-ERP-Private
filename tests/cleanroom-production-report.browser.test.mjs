@@ -6,15 +6,17 @@ test('cleanroom report desktop/mobile shows actual product totals, filters, comp
   await fs.mkdir('output/cleanroom-production-report',{recursive:true});
   for(const width of [1440,390]){
    const page=await browser.newPage({viewport:{width,height:900}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
-   await page.goto(base);await page.getByText(/آخرین دریافت موفق/).waitFor();
+   await page.goto(base);await page.getByText(/آخرین دریافت موفق/).waitFor();await page.locator('#report-panel-cleanroom .table-panel').first().scrollIntoViewIfNeeded();await page.locator('#report-panel-cleanroom tbody b').filter({hasText:'استپلر'}).first().waitFor();
    assert.match(await page.locator('.report-kpis').innerText(),/۱٬۵۰۰/);
-   assert.match(await page.locator('#report-panel-cleanroom').innerText(),/استپلر/);
+   // Edge innerText omits grid-styled tbody descendants on mobile; verify the
+   // actual visible product cell above, and inspect the complete DOM text here.
+   assert.match(await page.locator('#report-panel-cleanroom').textContent(),/استپلر/);
    assert.equal(await page.evaluate(()=>window.reportCalls.some(s=>s.startsWith('/api/production-plans'))),false);
    if(width===390)await page.getByRole('button',{name:'فیلترهای گزارش',exact:true}).click();
    await page.locator('[name=reportProduct]').selectOption('تروکار ۱۰');
    assert.match(await page.locator('.report-kpis').innerText(),/۷۴۴/);
    const summary=page.locator('article').filter({has:page.getByRole('heading',{name:'جمع تولید هر محصول',exact:true})});
-   assert.doesNotMatch(await summary.innerText(),/استپلر/);
+   assert.doesNotMatch(await summary.textContent(),/استپلر/);
    assert.doesNotMatch(await page.locator('#report-panel-cleanroom th').allTextContents().then(s=>s.join(' ')),/سالم|اصلاح‌شده|اولین تولید|آخرین تولید|تعداد ثبت/);
    assert.match(await summary.innerText(),/تعداد روزهای بسته‌بندی/);
    assert.equal(await page.getByRole('button',{name:'باز کردن تقویم شروع بازه',exact:true}).count(),1);
@@ -27,7 +29,7 @@ test('cleanroom report desktop/mobile shows actual product totals, filters, comp
    assert.deepEqual(errors,[]);
    await page.screenshot({path:`output/cleanroom-production-report/${width}.png`,fullPage:true});
    await page.goto(base.replace('1405/07/30','1405/07/20'));await page.getByText(/آخرین دریافت موفق/).waitFor();
-   assert.match(await page.locator('#report-panel-cleanroom').innerText(),/در این بازه نتیجه‌ای ثبت نشده/);
+   assert.match(await page.locator('#report-panel-cleanroom').textContent(),/در این بازه نتیجه‌ای ثبت نشده/);
    await page.close();
   }
  }finally{await browser.close();}

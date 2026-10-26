@@ -2,6 +2,7 @@ import {createRoot} from 'react-dom/client';
 import Home from '../../app/page';
 import {QA_ROLE_TITLE} from '../../app/lib/qa-role.mjs';
 import '../../app/globals.css';import '../../app/release-theme.css';import '../../app/appearance.css';
+import {scopeFromLocation} from '../../app/lib/report-plan-scope-client.mjs';
 if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
 const params=new URLSearchParams(location.search),calls=new Map<string,number>();
 const user={id:'usr-milad-zamani',username:'local.test',displayName:'آزمون محلی',roleTitle:QA_ROLE_TITLE,email:'',mobile:'09120000000',isActive:1,mustChangePin:0,permissions:['dashboard','profile','plan','progress','module','ppc','work-orders','material-needs','system-alerts','purchase','warehouse','daily-reports','injection-plan'].map(viewId=>({roleTitle:QA_ROLE_TITLE,viewId,canView:1,canRecord:1,canEdit:1,canApprove:1}))};
@@ -23,6 +24,7 @@ window.fetch=async(input,init={})=>{
  if(path==='/api/injection-weekly-plans'&&params.has('injection-denied'))return Response.json({error:'مجوز مشاهده برنامه تزریق ندارید.'},{status:403});
  await new Promise(r=>setTimeout(r,params.has('slow')?1200:30));
  if(params.get('fail')===path && count<=(path==='/api/production-progress'?2:1))return Response.json({error:'خطای محلی دریافت داده؛ تلاش مجدد کنید.'},{status:500});
+ if(path==='/api/production-kpis'){const scope=scopeFromLocation(url.search);return Response.json({scope,as_of_date:'1405/08/05',complete:true,cohort_complete:true,totals_basis:'known_selected_plans',plan_count:1,target:100,produced:32,produced_in_period:32,overdue:{plan_count:0},plans:[{id:'PLAN',plan_code:plan.planCode,product_name:plan.productName,product_id:product.id,period:scope.period,target:100,produced:32,produced_in_period:32,today_produced:2,scrap:0,overdue:false}],product_options:[{id:product.id,name:product.name}],issues:[],definitions:{target:'هدف',produced:'خروج تجمعی',produced_in_period:'تولید ماه',today_produced:'امروز',scrap:'ضایعات'}});}
  switch(path){
  case '/api/appearance':return Response.json({preferences:{theme:'light',backgroundKey:''}});
  case '/api/production-plans':return Response.json({plans:[plan]});
