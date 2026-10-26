@@ -4,6 +4,7 @@ import {isSharedTrocar,sharedTrocarName,supportActivities,validateModuleOperatio
 import {ensureProductionRevisions,revisionFields,editModuleRecord,ProductionRevisionError} from '../../lib/production-revisions.mjs';
 import {actualDateError} from '../../lib/factory-integrity.mjs';
 import { beginOperation, operationErrorResponse } from "../../lib/operation-guard.mjs";
+import {RECORD_MODE_STATISTICS,canRecordIndependentStatistics,isStatisticsRecord} from '../../lib/production-record-mode.mjs';
 import { helperMinutes } from "../../lib/module-labor.mjs";
 import { ModuleInventoryShortageError } from "../../lib/module-inventory-error.mjs";
 import { getD1 } from "../../../db";
@@ -195,6 +196,13 @@ async function moduleRevisionContext(d1:D1Database,before:any,input:any){
  if(operatorId!==before.operator_user_id){const p=await d1.prepare('SELECT id,full_name AS name FROM personnel WHERE id=? AND is_active=1').bind(operatorId).first<{id:string;name:string}>();if(!p)throw new ProductionRevisionError('اپراتور جدید را از فهرست پرسنل فعال انتخاب کنید.');operatorId=p.id;operatorName=p.name;}
  const shift=next('shift','shift');if(shift!==before.shift&&!await d1.prepare('SELECT code FROM work_shifts WHERE is_active=1 AND code=?').bind(shift).first())throw new ProductionRevisionError('شیفت معتبر را انتخاب کنید.');
  const workOrder=activityType==='support'?'':next('workOrder','work_order');
+ if(isStatisticsRecord(before)){
+  if(workOrder)throw new ProductionRevisionError('آمار مستقل به دستور مصرف متصل نمی‌شود.');
+  if(activityType==='production'){
+   const p=await d1.prepare("SELECT id FROM products WHERE is_active=1 AND code NOT IN ('HPB-L','PA-BF-18','PA-BF-23') AND name IN(SELECT value FROM json_each(?)) LIMIT 1").bind(JSON.stringify(names)).first();
+   if(!p||!selected||(isSharedTrocar(productName)&&/بسته.?بندی/.test(moduleName)))throw new ProductionRevisionError('محصول تولیدی و ماژول معتبر را انتخاب کنید.');
+  }
+ }
  if(workOrder!==before.work_order&&workOrder){const o=await d1.prepare('SELECT product_name AS product FROM production_orders WHERE order_code=? OR id=?').bind(workOrder,workOrder).first<{product:string}>();if(!o||!names.includes(o.product))throw new ProductionRevisionError('دستور تولید باید متعلق به محصول همین آمار باشد.');}
  const oldParts=decodeModuleDetails(before.scrap_details),standard=performanceStandards.find(r=>r.moduleName===moduleName||r.moduleName===selected?.title||(moduleName==='QC مرحلهٔ نهایی'&&r.moduleName==='QC نهایی'));
  return {fields:{product_name:productName,module_name:moduleName,activity_type:activityType,activity_name:activityName,operator_user_id:operatorId,operator_name:operatorName,shift,work_order:workOrder,...(identityChanged?{performance_min_per_hour:standard?.minPerHour||0,performance_max_per_hour:standard?.maxPerHour||0}:{})},wasteParts:[...moduleWasteParts(productName,moduleName,modules),...(!identityChanged?oldParts.waste.map(r=>r.part):[])],returnParts:[...moduleReturnParts(moduleName,modules,lines),...(!identityChanged?oldParts.returns.map(r=>r.part):[])]};
@@ -245,7 +253,7 @@ export async function GET(request: Request) {
       catch { return Response.json({ error: "نشانی صفحه سوابق معتبر نیست." }, { status: 400 }); }
     }
     const records = await d1.prepare(`SELECT
-      ${revisionFields('module_records','module')}, id, work_date as workDate, operator_user_id as operatorUserId, operator_name as operatorName, shift,
+      ${revisionFields('module_records','module')}, record_mode as recordMode, id, work_date as workDate, operator_user_id as operatorUserId, operator_name as operatorName, shift,
       module_name as moduleName, product_name as productName,
       activity_type as activityType, activity_name as activityName, work_order as workOrder,
       total_count as totalCount, healthy_count as healthyCount,
@@ -327,6 +335,9 @@ export async function POST(request: Request) {
       },async result=>Response.json({...result,replayed:true}));
     }
     await requireRolePermission(user, "module", "record");
+    if(payload.recordMode!==undefined&&!['operational',RECORD_MODE_STATISTICS].includes(String(payload.recordMode)))return Response.json({error:'نوع ثبت معتبر نیست.'},{status:400});
+    const statistics=payload.recordMode===RECORD_MODE_STATISTICS;
+    if(statistics&&!canRecordIndependentStatistics(user))return Response.json({error:'مجوز ثبت آمار مستقل ندارید.'},{status:403});
     if (payload.action === "preview-inventory") {
       const preview: InventoryPreview = { inputs: [], output: "", outputQty: 0, destination: "", issues: [] };
       if (!(await assemblyRouteOptions(getD1(),String(payload.productName||""))).active && normalizeFa(String(payload.productName || "")) !== normalizeFa(STAPLER_PRODUCT.name)) return Response.json({ error: "پیش‌نمایش مصرف خودکار فعلاً برای استپلر 60P فعال است." }, { status: 400 });
@@ -399,6 +410,20 @@ export async function POST(request: Request) {
     const d1 = await ensureSchema();
     const operation = await beginOperation(d1, request, user.id, "module:create", payload);
     return await operation.run(async () => {
+    if(statistics){
+      if(!text('workDate')||['totalCount','healthyCount','repairedCount','repairPendingCount','washingCount','returnedCount','downtimeMinutes'].some(k=>payload[k]!==undefined&&(!['number','string'].includes(typeof payload[k])||!String(payload[k]).trim()||!Number.isSafeInteger(Number(payload[k]))||Number(payload[k])<0)))return Response.json({error:'تاریخ و تعدادهای صحیح نامنفی معتبر الزامی است.'},{status:400});
+      const person=await d1.prepare('SELECT id FROM personnel WHERE id=? AND is_active=1').bind(text('operatorPersonnelId')||text('operatorUserId')).first();
+      if(!person)return Response.json({error:'اپراتور اصلی را از پرسنل فعال انتخاب کنید.'},{status:400});
+      if(!await d1.prepare('SELECT id FROM work_shifts WHERE code=? AND is_active=1').bind(text('shift')||'1').first())return Response.json({error:'شیفت فعال را انتخاب کنید.'},{status:400});
+      if(!isSupportActivity){
+        const names=isSharedTrocar(text('productName'))?(await d1.prepare('SELECT name FROM products WHERE is_active=1').all<{name:string}>()).results.filter(p=>sharedTrocarName(p.name)===text('productName')).map(p=>p.name):[text('productName')];
+        const product=await d1.prepare("SELECT id FROM products WHERE is_active=1 AND code NOT IN ('HPB-L','PA-BF-18','PA-BF-23') AND name IN(SELECT value FROM json_each(?)) LIMIT 1").bind(JSON.stringify(names)).first();
+        if(!product)return Response.json({error:'محصول تولیدی فعال را انتخاب کنید.'},{status:400});
+        const flow=await assemblyRouteOptions(d1,text('productName'));
+        if(!mergeAssemblyContext(flow,buildModuleContext(modulesForProduct(text('productName')),[])).some((m:any)=>m.label===text('moduleName'))||(isSharedTrocar(text('productName'))&&/بسته.?بندی/.test(text('moduleName'))))return Response.json({error:'ماژول باید متعلق به محصول انتخاب‌شده باشد.'},{status:400});
+      }
+      if(text('workOrder'))return Response.json({error:'آمار مستقل به دستور مصرف متصل نمی‌شود.'},{status:400});
+    }
     const dateError=actualDateError(text("workDate")||new Date().toISOString().slice(0,10));if(dateError)return Response.json({error:dateError},{status:400});
     const requestKey = text("requestKey");
     if (normalizeFa(text("productName")) === normalizeFa(STAPLER_PRODUCT.name) && !requestKey && !request.headers.get("Idempotency-Key")) return Response.json({error:"برای ثبت استپلر صفحه را تازه‌سازی کنید تا شناسه امن درخواست ایجاد شود."}, {status:400});
@@ -459,8 +484,8 @@ export async function POST(request: Request) {
       id, work_date, operator_user_id, operator_name, shift, module_name, product_name, activity_type, activity_name, work_order,
       total_count, healthy_count, repaired_count, repair_pending_count, washing_count, returned_count, scrap_count, start_time, end_time,
       actual_minutes, downtime_minutes, downtime_reason, scrap_details,
-      performance_min_per_hour, performance_max_per_hour, performance_state, notes
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+      performance_min_per_hour, performance_max_per_hour, performance_state, notes, record_mode
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
       id,
       text("workDate") || new Date().toISOString().slice(0, 10),
       primaryId,
@@ -488,9 +513,10 @@ export async function POST(request: Request) {
       isSupportActivity || helperRows.length ? 0 : number("performanceMaxPerHour"),
       !isSupportActivity && !helperRows.length && number("performanceMaxPerHour") > 0 ? "pending_supervisor" : "not_applicable",
       text("notes"),
+      statistics ? RECORD_MODE_STATISTICS : 'operational',
     );
     let inventoryStatements: D1PreparedStatement[];
-    try { inventoryStatements = isSupportActivity ? [] : await staplerInventoryStatements(d1, {
+    try { inventoryStatements = isSupportActivity || statistics ? [] : await staplerInventoryStatements(d1, {
       recordId: id, moduleName: text("moduleName"), productName: text("productName"), totalCount, healthyCount,
       workDate: text("workDate") || new Date().toISOString().slice(0, 10), userId: user.id, userName: user.displayName, wasteRows,
     }); } catch (error) {
@@ -501,7 +527,7 @@ export async function POST(request: Request) {
     }
     await operation.commit([...(requestKey ? [d1.prepare("INSERT INTO module_request_keys (request_key,payload_hash,user_id,record_id) VALUES (?,?,?,?)").bind(requestKey,payloadHash,user.id,id)] : []), moduleInsert, d1.prepare("INSERT INTO record_operation_details (record_id,record_type,details_json) VALUES (?,'module',?)").bind(id, JSON.stringify(operationDetails)), ...helperRows.map(row => d1.prepare(`INSERT INTO module_record_helpers
       (id, module_record_id, personnel_id, name_snapshot, start_time, end_time, downtime_minutes, actual_minutes, created_by_user_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(crypto.randomUUID(), id, row.personnelId, row.name, row.startTime, row.endTime, row.downtimeMinutes, row.actualMinutes, user.id)), ...inventoryStatements, d1.prepare("DELETE FROM module_inventory_guards")], { id });
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(crypto.randomUUID(), id, row.personnelId, row.name, row.startTime, row.endTime, row.downtimeMinutes, row.actualMinutes, user.id)), ...inventoryStatements, ...(statistics ? [d1.prepare("INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name) VALUES(?,'production','create_statistics','module',?,'ثبت آمار مستقل ماژول',?,?,?)").bind(crypto.randomUUID(),id,JSON.stringify({productName:text('productName'),moduleName:text('moduleName'),activityType,totalCount,healthyCount,workDate:text('workDate'),recordMode:RECORD_MODE_STATISTICS}),user.id,user.displayName)] : [d1.prepare("DELETE FROM module_inventory_guards")])], { id });
 
     const record = await d1.prepare("SELECT * FROM module_records WHERE id = ?").bind(id).first();
     return Response.json({ record }, { status: 201 });

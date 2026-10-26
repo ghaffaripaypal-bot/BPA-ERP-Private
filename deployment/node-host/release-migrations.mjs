@@ -14,6 +14,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0094-sterile-case-documents',file:'0094_sterile_case_documents.sql',mode:'additive'},
  {id:'0095-ready-product-packaging',file:'0095_ready_product_packaging.sql',mode:'additive'},
  {id:'0096-ready-product-bom-products',file:'0096_ready_product_bom_products.sql',mode:'additive'},
+ {id:'0097-production-record-modes',file:'0097_production_record_modes.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 async function apply(database,migrations,sqlDirectory=defaultDirectory){
@@ -28,7 +29,15 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
    if(!database.prepare('SELECT 1 FROM host_schema_updates WHERE id=?').get(migration.id)){
     // Execute the entire migration without intervening SQL. In particular,
     // 0087's audit consumes changes() from the immediately preceding UPDATE.
-    database.exec(sql);
+    let executable=sql;
+    // A database initialized with the complete Drizzle schema may already have
+    // these additive columns but no host migration marker. Still install all
+    // source/immutability guards atomically, without issuing a second ALTER.
+    if(migration.id==='0097-production-record-modes')for(const table of ['module_records','workflow_records']){
+     if(database.prepare(`PRAGMA table_info(${table})`).all().some(column=>column.name==='record_mode'))
+      executable=executable.replace(new RegExp(`ALTER TABLE ${table} ADD COLUMN record_mode[^;]+;`),'');
+    }
+    database.exec(executable);
     if(migration.id==='0087-cleanroom-vahedi-custody'&&!database.prepare(`SELECT 1 FROM warehouses w JOIN factory_users u ON u.id=w.keeper_user_id
       WHERE w.code='WH-CLEAN' AND w.is_active=1 AND u.id='usr-vahedi' AND u.is_active=1
       AND EXISTS(SELECT 1 FROM user_permission_overrides o WHERE o.user_id=u.id AND o.view_id='transfer' AND o.can_view=1 AND o.can_approve=1)`).get())throw Error('RELEASE_CUSTODY_POSTCONDITION_FAILED');

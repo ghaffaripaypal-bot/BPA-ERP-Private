@@ -18,7 +18,7 @@ export async function qcLookups(d1) {
     d1.prepare(`SELECT DISTINCT p.id as productId,p.name as productName,p.family as productFamily,b.section as moduleName
       FROM products p JOIN bom_revisions r ON r.product_id=p.id AND r.status='active'
       JOIN bom_lines b ON b.bom_revision_id=r.id WHERE p.is_active=1 AND TRIM(b.section)<>''
-      UNION SELECT p.id,p.name,p.family,m.module_name FROM module_records m JOIN products p ON p.name=m.product_name WHERE p.is_active=1
+      UNION SELECT p.id,p.name,p.family,m.module_name FROM module_records m JOIN products p ON p.name=m.product_name WHERE p.is_active=1 AND m.record_mode='operational'
       ORDER BY productName,moduleName`).all(),
     d1.prepare(`SELECT DISTINCT p.id as productId,b.section as moduleName,c.id as catalogItemId,c.name,c.code
       FROM products p JOIN bom_revisions r ON r.product_id=p.id AND r.status='active'
@@ -60,7 +60,7 @@ export async function resolveEntityInspection(d1, input, templates) {
     sourceModuleRecordId=stage==='in_process'?String(input.sourceModuleRecordId || ''):'';
     if (sourceModuleRecordId) {
       const source=await d1.prepare(`SELECT m.*,o.lot_number as lot FROM module_records m
-        LEFT JOIN production_orders o ON o.order_code=m.work_order WHERE m.id=?`).bind(sourceModuleRecordId).first();
+        LEFT JOIN production_orders o ON o.order_code=m.work_order WHERE m.id=? AND m.record_mode='operational'`).bind(sourceModuleRecordId).first();
       if (!source || source.product_name!==product.name || source.module_name!==moduleName) throw new Error('رکورد تولید با ماژول انتخاب‌شده تطابق ندارد.');
       productionDate=source.work_date;receivedQty=source.total_count;lotNumber=source.lot || '';traceReference=`module-record:${source.id}`;
     } else if (stage==='final') lotNumber=String(input.lotNumber || '').trim();

@@ -5,9 +5,9 @@ import {readyProducts} from './ready-product-packaging-policy.mjs';
 // All identifiers below are application constants. Request values are bound.
 const fields={
  products:['id','code','name'],orders:['id','order_code','plan_id','product_name','bom_revision_id','bom_revision_no','work_date','target_count','status'],plans:['id','plan_code','target_count','start_date','due_date'],
- declarations:['id','work_order_code','product_name','work_date','accepted_count','repaired_count','total_count','scrap_count','result','bom_revision_id'],
+ declarations:['id','record_mode','work_order_code','product_name','work_date','accepted_count','repaired_count','total_count','scrap_count','result','bom_revision_id'],
  injections:['id','injection_material_request_id','product_name','work_date','accepted_count','repaired_count','scrap_count','material_kg','result'],
- modules:['id','work_order','product_name','module_name','work_date','healthy_count','scrap_count','scrap_details'],
+ modules:['id','record_mode','work_order','product_name','module_name','work_date','healthy_count','scrap_count','scrap_details'],
  releases:['id','release_no','source_type','source_record_id','target_warehouse_id','item_name','unit','quantity','status','received_at','created_at'],
  receipts:['source_release_id','declared_qty','received_qty','discrepancy_reason','received_at'],
  batches:['id','batch_no','source_release_id','source_workflow_record_id','source_inventory_item_id','product_name','bom_revision_id','bom_revision_no','packed_qty','scrap_qty','returned_to_assembly_qty','delivered_qty','box_scrap_qty','carton_scrap_qty','discrepancy_qty','packaging_date','status'],
