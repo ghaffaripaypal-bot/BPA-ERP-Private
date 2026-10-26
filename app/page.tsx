@@ -160,7 +160,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.75"
+const APP_VERSION = "0.22.76"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -26394,7 +26394,7 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
     setError("");
     if (announce) setMessage("");
     try {
-      const response = await fetch(`/api/admin/backups?refresh=${Date.now()}`, {
+      const response = await deadlineFetch(fetch,10000,"دریافت فهرست پشتیبان بیش از حد طول کشید؛ دوباره تلاش کنید.")(`/api/admin/backups?refresh=${Date.now()}`, {
         cache: "no-store",
         headers: { Accept: "application/json" },
       });
@@ -26738,8 +26738,8 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
       <div className="notice">
         <span>✓</span>
         <b>
-          پشتیبان خودکار هر روز ساعت ۰۰:۳۰ به وقت ایران در فضای خصوصی R2 ذخیره
-          می‌شود و در مجموع فقط ۷ نسخه آخرِ دستی و خودکار باقی می‌ماند.
+          وضعیت آخرین پشتیبان روزانه و نسخه‌های موجود در فضای خصوصی را در همین
+          صفحه بررسی کنید؛ اگر دریافت فهرست ناموفق بود، دوباره تلاش کنید.
         </b>
       </div>
       <div className="backup-actions">
@@ -27258,6 +27258,7 @@ export default function Home() {
   const [clock, setClock] = useState(() => new Date());
   const today = useMemo(() => {
     const parts = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+      timeZone: "Asia/Tehran",
       weekday: "long",
       day: "numeric",
       month: "long",
@@ -27273,7 +27274,8 @@ export default function Home() {
         hour: "2-digit",
         minute: "2-digit",
         second: "2-digit",
-        hour12: false,
+        hourCycle: "h23",
+        timeZone: "Asia/Tehran",
       }).format(clock),
     [clock],
   );
