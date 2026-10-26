@@ -160,7 +160,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.73"
+const APP_VERSION = "0.22.74"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -3969,7 +3969,10 @@ export function ModuleForm({
   const returnReasonOptions = activeDefinitions("scrap_reason").map(
     (row) => row.name,
   );
-  const statisticsOnly=canRecordIndependentStatistics(currentUser);
+  const canChoosePhysicalMode=canRecordIndependentStatistics(currentUser);
+  const [physicalMode,setPhysicalMode]=useState(false);
+  useEffect(()=>setPhysicalMode(false),[currentUser.id]);
+  const statisticsOnly=canChoosePhysicalMode&&!physicalMode;
   const moduleProducts = activityProducts(products);
   const [productName, setProductName] = useState(moduleProducts[0]?.name || "");
   const [leakCounts,setLeakCounts]=useState({canula:0,ultrasonic:0});
@@ -4158,7 +4161,7 @@ export function ModuleForm({
     try { localStorage.setItem(
       `bpa-module-draft-${currentUser.id}`,
       JSON.stringify({
-        version: 6, supportWork, leakCounts, leakTotals, disassemblySize, operatorName, operatorPersonnelId, helpers, startTime, endTime, activityType, activityName, workInstruction,
+        version: 7, recordMode: statisticsOnly ? RECORD_MODE_STATISTICS : 'operational', supportWork, leakCounts, leakTotals, disassemblySize, operatorName, operatorPersonnelId, helpers, startTime, endTime, activityType, activityName, workInstruction,
         values,
         productName,
         module,
@@ -4196,10 +4199,11 @@ export function ModuleForm({
     } catch { setError("حذف پیش‌نویس روی این دستگاه ممکن نشد؛ دوباره تلاش کنید."); }
   };
 
-  const restoreDraft = () => {
+  const applyDraft = () => {
     try {
       const saved = JSON.parse(localStorage.getItem(`bpa-module-draft-${currentUser.id}`) || "null");
       if (!saved || typeof saved !== "object" || !moduleProducts.some(product => product.name === saved.productName)) throw new Error("محصول پیش‌نویس در فهرست جاری نیست؛ ابتدا تعاریف را بررسی کنید.");
+      if(canChoosePhysicalMode)setPhysicalMode(saved.recordMode==='operational');
       restoringContext.current = { product: saved.productName, module: String(saved.module || "") };
       setProductName(saved.productName); setModule(String(saved.module || ""));
       const count = (value: unknown) => Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : 0;
@@ -4230,7 +4234,9 @@ export function ModuleForm({
     } catch (error) { setError(error instanceof Error ? error.message : "پیش‌نویس خوانده نشد."); }
   };
 
-  const clearModuleEntry=()=>{setTotal(0);setHealthy(0);setRepairRequired(0);setRepairedCorrected(0);setWashing(0);setPreviousModuleReturn(0);setReturnRows([]);setWasteRows([]);setHelpers([]);setSupportWork(emptySupportWork());setWorkInstruction("");setInventoryPreview(null);setSavedId("");setError("");setDraftRevision(value=>value+1);};
+  const restoreDraft=()=>void requestFormContextChange(draftForm.current,applyDraft);
+
+  const clearModuleEntry=()=>{setLeakCounts({canula:0,ultrasonic:0});setLeakTotals({canula:0,ultrasonic:0});setTotal(0);setHealthy(0);setRepairRequired(0);setRepairedCorrected(0);setWashing(0);setPreviousModuleReturn(0);setReturnRows([]);setWasteRows([]);setHelpers([]);setSupportWork(emptySupportWork());setWorkInstruction("");setInventoryPreview(null);setSavedId("");setError("");setDraftRevision(value=>value+1);};
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if(saving)return;
@@ -4367,6 +4373,12 @@ export function ModuleForm({
         </div>
         <span className="draft-chip">پیش‌نویس روی این دستگاه</span>
       </div>
+      {canChoosePhysicalMode&&<div role="group" aria-label="نوع ثبت جدید" className="panel">
+        <p>نوع ثبت جدید</p>
+        <button type="button" className="secondary" aria-pressed={!physicalMode} disabled={saving} onClick={()=>{if(physicalMode)void requestFormContextChange(draftForm.current,()=>{clearModuleEntry();setPhysicalMode(false);});}}>ثبت آمار</button>{" "}
+        <button type="button" className="secondary" aria-pressed={physicalMode} disabled={saving} onClick={()=>{if(!physicalMode)void requestFormContextChange(draftForm.current,()=>{clearModuleEntry();setPhysicalMode(true);});}}>ثبت با گردش انبار</button>
+        <p className="form-hint">ثبت با گردش انبار فقط برای کار جدید با موجودی واقعی و مسیر مصوب است؛ مواد مصرف و خروجی ساخته می‌شود. آمارهای قبلی را دوباره ثبت نکنید.</p>
+      </div>}
       <div className="module-layout">
         <form key={draftRevision} ref={draftForm} className="panel module-form" onSubmit={submit}>
           <OperationRecovery endpoint="/api/module-records" userId={currentUser.id} onResolved={async(result)=>{
@@ -9376,7 +9388,10 @@ export function FormsView({
   onChanged: () => Promise<void>;
 }) {
   const { openDialog, dialogNode } = useActionDialog();
-  const statisticsOnly=canRecordIndependentStatistics(currentUser);
+  const canChoosePhysicalMode=canRecordIndependentStatistics(currentUser);
+  const [physicalMode,setPhysicalMode]=useState(false);
+  useEffect(()=>setPhysicalMode(false),[currentUser.id]);
+  const statisticsOnly=canChoosePhysicalMode&&!physicalMode;
   const entryAvailability = productionEntryAvailability(products, productionOrders);
   const exitForm=useRef<HTMLFormElement>(null);
   const [workspacePane,setWorkspacePane]=useState("entry");
@@ -9967,6 +9982,12 @@ export function FormsView({
             </Fragment>
           ))}
       </div>
+      {canChoosePhysicalMode&&formType==="production"&&userCan(currentUser,"forms","record")&&workspacePane==="entry"&&<div role="group" aria-label="نوع ثبت جدید" className="panel">
+        <p>نوع ثبت جدید</p>
+        <button type="button" className="secondary" aria-pressed={!physicalMode} disabled={saving} onClick={()=>{if(physicalMode)void requestFormContextChange(exitForm.current,()=>{clearExitEntry();setPhysicalMode(false);});}}>ثبت آمار</button>{" "}
+        <button type="button" className="secondary" aria-pressed={physicalMode} disabled={saving} onClick={()=>{if(!physicalMode)void requestFormContextChange(exitForm.current,()=>{clearExitEntry();setPhysicalMode(true);});}}>ثبت با گردش انبار</button>
+        <p className="form-hint">ثبت با گردش انبار به دستور تولید باز و منبع واقعی محصول کامل نیاز دارد و حوالهٔ تحویل به بسته‌بندی می‌سازد. آمارهای قبلی را دوباره ثبت نکنید.</p>
+      </div>}
       <WorkspaceSubnav label="ثبت و سوابق تولید" items={[{id:"entry",label:"ثبت جدید"},{id:"history",label:`سوابق ثبت‌ها (${formatNumber(filteredHistoryRecords.length)})`}]} active={workspacePane} onChange={pane=>{if(!saving)setWorkspacePane(pane);}}/>
       <div className="bpa-pane" hidden={workspacePane!=="entry"} role="tabpanel" aria-label="ثبت جدید">
       {formType === "injection" && <p className="notice"><a href="/?view=injection-materials">درخواست روزانه مواد، پیگیری تأیید و تحویل انبار ←</a></p>}
