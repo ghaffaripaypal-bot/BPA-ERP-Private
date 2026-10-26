@@ -160,7 +160,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.77"
+const APP_VERSION = "0.22.78"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -7384,6 +7384,10 @@ export function SterileDispatchView({
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [caseId,setCaseId]=useState('');
+  const isMissingLot = (item: InventoryItem) =>
+    ["", "—", "-", "بدون", "نامشخص"].includes((item.lotNumber || "").trim());
+  const missingLotItems = items.filter(isMissingLot);
+  const orderedItems = [...items].sort((a, b) => Number(isMissingLot(a)) - Number(isMissingLot(b)));
   const selectedItem = items.find((item) => item.id === itemId);
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -7444,6 +7448,13 @@ export function SterileDispatchView({
       <OperationRecovery endpoint="/api/sterile-dispatches" userId={currentUser.id} canCancel={canCreate} onResolved={async(result)=>{
         setError("");if(result.status==="committed")setItemId("");await onChanged();
       }} />
+      {!loading && !loadError && missingLotItems.length > 0 && (
+        <p className="notice" role="status" style={{ display: "block" }}>
+          <strong>{formatNumber(untraceableCount || missingLotItems.length)} ردیف موجودی فاقد شماره لات است.</strong>{" "}
+          این هشدار مانع ثبت خروج نیست؛ شماره لات فقط با سند مرجع و تأیید مسئول تکمیل می‌شود.{" "}
+          <a href="#sterile-missing-lot-items">مشاهده فهرست اقلام فاقد شماره لات</a>
+        </p>
+      )}
       {canCreate && (
         <form className="panel production-plan-form" onSubmit={submit}>
           <fieldset className="module-fields" disabled={saving || loading || Boolean(loadError)}>
@@ -7451,27 +7462,33 @@ export function SterileDispatchView({
             <div>
               <h3>حواله خروج جدید</h3>
               <p>
-                محصول فقط از موجودی تأییدشده انبار محصول نهایی و بر اساس Lot
-                انتخاب می‌شود.
+                محصول از موجودی مجاز انبار محصول نهایی انتخاب می‌شود؛ ثبت نشدن
+                شماره لات فقط هشدار دارد و مانع ثبت خروج نیست.
               </p>
             </div>
           </div>
           <div className="fields three">
             <label>
-              محصول و Lot
+              محصول و شماره لات
               <select
                 value={itemId}
                 onChange={(event) => setItemId(event.target.value)}
+                aria-describedby={selectedItem && isMissingLot(selectedItem) ? "sterile-lot-warning" : undefined}
                 required
               >
                 <option value="">انتخاب موجودی محصول نهایی</option>
-                {items.map((item) => (
+                {orderedItems.map((item) => (
                   <option key={item.id} value={item.id}>
-                    {item.itemName} · Lot {item.lotNumber || "—"} · موجودی{" "}
+                    {item.itemName} · {isMissingLot(item) ? "فاقد شماره لات — نیازمند تکمیل" : `شماره لات ${item.lotNumber}`} · موجودی{" "}
                     {formatNumber(item.currentQty)} {item.unit}
                   </option>
                 ))}
               </select>
+              {selectedItem && isMissingLot(selectedItem) && (
+                <span id="sterile-lot-warning" className="notice" role="status">
+                  شماره لات ثبت نشده؛ این هشدار مانع ثبت نیست. تکمیل شماره لات نیازمند سند مرجع و تأیید مسئول است.
+                </span>
+              )}
             </label>
             <label>
               تعداد خروج
@@ -7542,7 +7559,16 @@ export function SterileDispatchView({
       )}
       {error && !canCreate && <div className="form-error">{readableError(error)}</div>}
       {message && <div className="profile-success">{message}</div>}
-      {!loading&&!loadError&&untraceableCount>0&&<p className="notice" role="status">{formatNumber(untraceableCount)} ردیف موجودی بدون Lot معتبر است؛ طبق تصمیم مدیر فعلاً فقط هشدار داده می‌شود و امکان انتخاب باقی است. تعیین Lot باید با سند مرجع و تأیید مسئول انجام شود.</p>}
+      {!loading && !loadError && missingLotItems.length > 0 && (
+        <article id="sterile-missing-lot-items" className="panel">
+          <h3>اقلام فاقد شماره لات</h3>
+          <ul>
+            {missingLotItems.map((item) => (
+              <li key={item.id}>{item.itemName} · موجودی {formatNumber(item.currentQty)} {item.unit} · شماره لات ثبت نشده</li>
+            ))}
+          </ul>
+        </article>
+      )}
       <DataFeedback loading={loading} error={loadError} label="حواله‌های خروج استریل" onRetry={onRetry} />
       {!loading && !loadError && <article className="panel table-panel">
         <div className="panel-head">

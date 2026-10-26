@@ -4,7 +4,7 @@ import {mkdirSync,readFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import xlsx from 'xlsx-js-style';
-const root=fileURLToPath(new URL('../',import.meta.url)),out=path.join(root,'docs/releases/0.22.3/evidence');mkdirSync(out,{recursive:true});
+const root=fileURLToPath(new URL('../',import.meta.url)),out=path.join(root,'output/finance-documents-browser');mkdirSync(out,{recursive:true});
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
 for(const [name,width,height] of [['desktop',1440,1000],['mobile',390,844]])test(`Tehran and official invoices ${name}: create, edit, flag, search, period and Excel`,async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});
