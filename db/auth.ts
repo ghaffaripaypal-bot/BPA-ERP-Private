@@ -427,14 +427,24 @@ export async function resetPinWithSmsCode(identityValue: string, codeValue: stri
   if (!user) throw new Error("RESET_CODE_INVALID");
   const token = await d1.prepare(`SELECT id, code_hash as codeHash, code_salt as codeSalt, expires_at as expiresAt, attempt_count as attemptCount
     FROM pin_reset_tokens WHERE user_id = ? AND used_at = '' ORDER BY requested_at DESC LIMIT 1`).bind(user.id).first<{ id: string; codeHash: string; codeSalt: string; expiresAt: string; attemptCount: number }>();
-  if (!token || Date.parse(token.expiresAt) < Date.now() || Number(token.attemptCount) >= 5) throw new Error("RESET_CODE_INVALID");
+  if (!token || Date.parse(token.expiresAt) <= Date.now() || Number(token.attemptCount) >= 5) throw new Error("RESET_CODE_INVALID");
   const valid = token.codeHash === await strongPinHash(code, token.codeSalt);
   if (!valid) { await d1.prepare("UPDATE pin_reset_tokens SET attempt_count = attempt_count + 1 WHERE id = ?").bind(token.id).run(); throw new Error("RESET_CODE_INVALID"); }
   const salt = randomSalt();
-  await d1.batch([
-    d1.prepare("UPDATE factory_users SET pin_hash = ?, pin_salt = ?, pin_iterations = ?, must_change_pin = 0, failed_login_count = 0, locked_until = '' WHERE id = ?").bind(await strongPinHash(newPin, salt), salt, PIN_ITERATIONS, user.id),
-    d1.prepare("UPDATE pin_reset_tokens SET used_at = CURRENT_TIMESTAMP WHERE id = ?").bind(token.id),
-  ]);
+  // The batch serializes writers: recheck the verified token at the password write,
+  // then consume it only if that write won. A stale reader changes neither row.
+  const result = await d1.batch([
+    d1.prepare(`UPDATE factory_users SET pin_hash = ?, pin_salt = ?, pin_iterations = ?, must_change_pin = 0, failed_login_count = 0, locked_until = ''
+      WHERE id = ? AND is_active = 1 AND EXISTS (SELECT 1 FROM pin_reset_tokens
+        WHERE id = ? AND user_id = ? AND used_at = '' AND attempt_count < 5
+          AND julianday(expires_at) > julianday('now') AND code_hash = ? AND code_salt = ?)`)
+      .bind(await strongPinHash(newPin, salt), salt, PIN_ITERATIONS, user.id, token.id, user.id, token.codeHash, token.codeSalt),
+    d1.prepare("UPDATE pin_reset_tokens SET used_at = CURRENT_TIMESTAMP WHERE id = ? AND changes() = 1").bind(token.id),
+    // SQLite raises on abs(min-int); a missing consumption aborts the entire batch,
+    // including a password update, rather than detecting failure after commit.
+    d1.prepare("SELECT CASE WHEN changes() = 1 THEN 1 ELSE abs(-9223372036854775808) END AS recovery_claim_guard"),
+  ]).catch((cause) => { throw new Error("RESET_CODE_INVALID", { cause }); });
+  if (!Number(result[0].meta.changes) || !Number(result[1].meta.changes)) throw new Error("RESET_CODE_INVALID");
   return { reset: true };
 }
 
