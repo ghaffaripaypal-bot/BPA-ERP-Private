@@ -43,7 +43,7 @@ import {InjectionColorDescriptions,InjectionStopsEditor,InjectionDailySummary} f
 import {InjectionStatsEditor} from './sections/InjectionStatsEditor';
 import {IndependentProductionStatistics} from './sections/IndependentProductionStatistics';
 import {RECORD_MODE_STATISTICS,canRecordIndependentStatistics,isStatisticsRecord} from './lib/production-record-mode.mjs';
-import {DuplicateProductionCancel,ProductionRecordEditor,ProductionEditHistory,PersonnelWorkRecords} from './sections/ProductionEdits';
+import {DuplicateProductionCancel,ProductionRecordEditor,ProductionEditHistory,PersonnelWorkRecords,ProductionConsumptionStatus,type ProductionConsumption} from './sections/ProductionEdits';
 import {canBackgroundRefresh,installBackgroundRefresh} from "./lib/background-refresh.mjs";
 import {committedPurchase,mergeCommittedPurchases,purchaseSnapshotCaughtUp} from "./lib/purchase-committed-state.mjs";
 import {InjectionBatchForm} from './components/InjectionBatchForm';
@@ -159,7 +159,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.71"
+const APP_VERSION = "0.22.72"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -663,6 +663,7 @@ type MasterDefinition = {
 };
 
 type ModuleRecord = {
+  consumption?:ProductionConsumption|null;
   recordMode?:string;
   revision?:number;editHistory?:string;startTime?:string;endTime?:string;notes?:string;
   operationDetails?: string;
@@ -1802,6 +1803,7 @@ type LotTrace = {
 };
 
 type WorkflowRecord = {
+  consumption?:ProductionConsumption|null;
   recordMode?:string;
   revision?:number;editHistory?:string;
   operationDetails?: string;
@@ -4001,6 +4003,7 @@ export function ModuleForm({
   ]);
   const [wasteRows, setWasteRows] = useState<Array<{ part: string; count: number; reason: string; detail: string }>>([]);
   const [savedId, setSavedId] = useState("");
+  const [savedConsumption,setSavedConsumption]=useState<ProductionConsumption|null|undefined>(undefined);
   const [refreshWarning,setRefreshWarning]=useState("");
   const [draftNotice, setDraftNotice] = useState("");
   const [draftRevision, setDraftRevision] = useState(0);
@@ -4233,14 +4236,14 @@ export function ModuleForm({
     if(reviewIssues.length){setError(reviewIssues[0].message);focusReviewTarget(draftForm.current,reviewIssues[0].target);return;}
     setSaving(true);
     setError("");
-    setSavedId("");setRefreshWarning("");
+    setSavedId("");setSavedConsumption(undefined);setRefreshWarning("");
     const form = new FormData(event.currentTarget);
     try {
       const response = await operationFetch("/api/module-records", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ...(statisticsOnly?{recordMode:RECORD_MODE_STATISTICS}:{}),
+          ...(statisticsOnly?{recordMode:RECORD_MODE_STATISTICS,inventoryPolicy:'if_available'}:{}),
           workDate: form.get("workDate"),
           operatorUserId: operatorPersonnelId,
           operatorPersonnelId,
@@ -4278,13 +4281,14 @@ export function ModuleForm({
         }),
       }, currentUser.id);
       const data = (await response.json()) as {
-        record?: { id?: string };
+        record?: { id?: string;consumption?:ProductionConsumption|null };
         error?: string;
       };
       if (!response.ok) throw new Error(data.error || "ثبت فرم انجام نشد.");
       try { localStorage.removeItem(`bpa-module-draft-${currentUser.id}`); setDraftAvailable(false); } catch {}
       markFormSaved(draftForm.current);
       setSavedId(data.record?.id || "ثبت جدید");
+      setSavedConsumption(data.record?.consumption);
       setRefreshWarning(await refreshCommittedRecord(onSaved));
     } catch (submitError) {
       setError(
@@ -4344,7 +4348,7 @@ export function ModuleForm({
       <OperationRecovery endpoint="/api/module-records" userId={currentUser.id} canCancel={false} onResolved={onSaved} />
       <div className="welcome-row compact"><div><p className="eyebrow">ثبت آمار ماژول · فقط مشاهده</p><h1>گزارش آمار ماژول</h1><p className="muted">نقش شما اجازهٔ مشاهده دارد؛ برای ثبت یا اصلاح، سطح «ثبت» یا «ویرایش» این بخش را در مدیریت نقش‌ها فعال کنید.</p></div><span className="draft-chip">● فقط مشاهده</span></div>
       <div className="notice"><div className="pulse" /><span>فرم ثبت برای این نقش بسته است و هیچ درخواست ثبتی از این صفحه ارسال نمی‌شود.</span></div>
-      <article className="panel table-panel"><div className="panel-head"><div><h3>آخرین ثبت‌های ماژول</h3><p>تاریخچهٔ قابل مشاهده برای این نقش</p></div><span className="badge blue">{historyLoading ? "در حال دریافت…" : historyError ? "دریافت ناموفق" : `${formatNumber(records.length)} ردیف`}</span></div><div className="table-wrap module-readonly-table"><SortableTable className="mobile-card-table"><thead><tr><th>تاریخ</th><th>محصول / ماژول</th><th>اپراتور</th><th>تعداد کل</th><th>سالم</th><th>شیفت</th><th>مرجوعی / ضایعات قطعات</th></tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td data-label="تاریخ">{displayDigits(record.workDate)}</td><td data-label="محصول / ماژول">{record.productName} · {record.moduleName}{isStatisticsRecord(record)&&<small className="table-subline">آمار · بدون اثر روی موجودی انبار</small>}<OperationDetails value={record.operationDetails} /></td><td data-label="اپراتور">{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {helper.startTime} تا {helper.endTime} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td><td data-label="تعداد کل">{formatNumber(record.totalCount)}</td><td data-label="سالم">{formatNumber(record.healthyCount)}</td><td data-label="شیفت">{record.shift}</td><td data-label="مرجوعی / ضایعات قطعات"><details><summary>مشاهده جزئیات</summary>{parseReturnDetails(record.previousModuleReturnDetails).map((row, i) => <p key={`return-${i}`}>مرجوعی: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}{(record.wasteRows || []).map((row, i) => <p key={`waste-${i}`}>ضایعات: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}</details></td></tr>) : <tr><td colSpan={7} className="empty-cell">{historyLoading ? "در حال دریافت سوابق…" : historyError ? "دریافت سوابق ناموفق بود؛ از دکمه تلاش دوباره استفاده کنید." : "هنوز رکوردی برای نمایش وجود ندارد."}</td></tr>}</tbody></SortableTable></div></article>
+      <article className="panel table-panel"><div className="panel-head"><div><h3>آخرین ثبت‌های ماژول</h3><p>تاریخچهٔ قابل مشاهده برای این نقش</p></div><span className="badge blue">{historyLoading ? "در حال دریافت…" : historyError ? "دریافت ناموفق" : `${formatNumber(records.length)} ردیف`}</span></div><div className="table-wrap module-readonly-table"><SortableTable className="mobile-card-table"><thead><tr><th>تاریخ</th><th>محصول / ماژول</th><th>اپراتور</th><th>تعداد کل</th><th>سالم</th><th>شیفت</th><th>مرجوعی / ضایعات قطعات</th></tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td data-label="تاریخ">{displayDigits(record.workDate)}</td><td data-label="محصول / ماژول">{record.productName} · {record.moduleName}{isStatisticsRecord(record)&&<ProductionConsumptionStatus record={record}/>}<OperationDetails value={record.operationDetails} /></td><td data-label="اپراتور">{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {helper.startTime} تا {helper.endTime} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td><td data-label="تعداد کل">{formatNumber(record.totalCount)}</td><td data-label="سالم">{formatNumber(record.healthyCount)}</td><td data-label="شیفت">{record.shift}</td><td data-label="مرجوعی / ضایعات قطعات"><details><summary>مشاهده جزئیات</summary>{parseReturnDetails(record.previousModuleReturnDetails).map((row, i) => <p key={`return-${i}`}>مرجوعی: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}{(record.wasteRows || []).map((row, i) => <p key={`waste-${i}`}>ضایعات: {row.part} · {formatNumber(row.count)} · {row.reason} {row.detail}</p>)}</details></td></tr>) : <tr><td colSpan={7} className="empty-cell">{historyLoading ? "در حال دریافت سوابق…" : historyError ? "دریافت سوابق ناموفق بود؛ از دکمه تلاش دوباره استفاده کنید." : "هنوز رکوردی برای نمایش وجود ندارد."}</td></tr>}</tbody></SortableTable></div></article>
       {dialogNode}
     </section>
   );
@@ -4370,13 +4374,13 @@ export function ModuleForm({
               try { localStorage.removeItem(`bpa-module-draft-${currentUser.id}`);setDraftAvailable(false); } catch {}
               setTotal(0);setHealthy(0);setRepairRequired(0);setRepairedCorrected(0);setWashing(0);setPreviousModuleReturn(0);setReturnRows([]);setWasteRows([]);
             }
-            if(result.status==="committed"){setSavedId("ثبت بازیابی‌شده");setRefreshWarning(await refreshCommittedRecord(onSaved));}
+            if(result.status==="committed"){setSavedId("ثبت بازیابی‌شده");setSavedConsumption(undefined);try{const response=await fetch("/api/module-records"),data=await response.json();if(response.ok)setSavedConsumption(data.records?.find((record:ModuleRecord)=>record.id===result.documentId)?.consumption);}catch{}setRefreshWarning(await refreshCommittedRecord(onSaved));}
             else await onSaved();
           }} />
-          {savedId&&<div className="module-save-receipt" role="status"><strong>فرم ثبت شد · {savedId}</strong>{refreshWarning&&<p>{refreshWarning}</p>}</div>}
+          {savedId&&<div className="module-save-receipt" role="status"><strong>فرم ثبت شد · {savedId}</strong>{statisticsOnly&&(savedConsumption!==undefined?<ProductionConsumptionStatus record={{consumption:savedConsumption}}/>:<p>وضعیت مصرف را از رسید موجود در سوابق بررسی کنید.</p>)}{refreshWarning&&<p>{refreshWarning}</p>}</div>}
           {error&&<div className="form-error" role="alert">{readableError(error)}</div>}
           <FormReview issues={reviewIssues} formRef={draftForm} busy={saving}/>
-          {statisticsOnly&&<p className="form-hint">بدون اثر روی موجودی انبار</p>}
+          {statisticsOnly&&<p className="form-hint">اگر مواد کافی باشد، مصرف واقعی هم ثبت می‌شود؛ در صورت کمبود فقط آمار ذخیره می‌شود.</p>}
           <fieldset disabled={saving} className="module-fields">
           {draftNotice && <div className="notice" role="status">{draftNotice}</div>}
           {draftAvailable && <div className="notice module-draft-actions"><span>پیش‌نویس ذخیره‌شده دارید.</span> <button type="button" className="secondary" onClick={restoreDraft}>بازیابی پیش‌نویس</button> <button type="button" className="secondary red-text" onClick={() => void deleteDraft()}>حذف پیش‌نویس</button></div>}
@@ -4731,7 +4735,7 @@ export function ModuleForm({
           {!isSupportActivity && <section aria-label="ضایعات قطعات ماژول" data-review-target="module-waste" tabIndex={-1}>
             <h3>ضایعات به تفکیک قطعه</h3>
             {!statisticsOnly && STAPLER_STAGES.find(stage => stage.name === module)?.inputs.filter(input => input.kind === "reusable").map(input => <p className="form-hint" key={input.name}>{input.name}: ابزار گردشی خط است؛ مصرف استاندارد صفر و کسر موجودی فقط بابت ضایعات ثبت‌شده انجام می‌شود.</p>)}
-            <p className="form-hint">{statisticsOnly?'ضایعات قطعات همراه آمار ثبت می‌شود و اثری روی موجودی انبار ندارد.':/کلیپس/.test(productName)?'ضایعات ورودی مرحله و بلیستر، تایوک و گریدپیپر همین سایز قابل ثبت است؛ مقدار ضایعات از موجودی واقعی مونتاژ کسر می‌شود.':'هر ردیف، تعداد قطعه ضایع‌شده همین ماژول است؛ با تعداد ماژول‌های تولیدشده جمع نمی‌شود و مرجوعی مرحله قبل نیست.'}</p>
+            <p className="form-hint">{statisticsOnly?'ضایعات همراه آمار ثبت می‌شوند؛ مصرف واقعی فقط با مسیر معتبر و موجودی کامل، یک‌باره ثبت می‌شود.':/کلیپس/.test(productName)?'ضایعات ورودی مرحله و بلیستر، تایوک و گریدپیپر همین سایز قابل ثبت است؛ مقدار ضایعات از موجودی واقعی مونتاژ کسر می‌شود.':'هر ردیف، تعداد قطعه ضایع‌شده همین ماژول است؛ با تعداد ماژول‌های تولیدشده جمع نمی‌شود و مرجوعی مرحله قبل نیست.'}</p>
             {wasteRows.map((row, index) => <div className="defect-row detailed" key={index}>
               <select aria-label={`قطعه ضایعات ${index + 1}`} value={row.part} required onChange={event => { const value = event.currentTarget.value; setWasteRows(all => updateDetailRow(all, index, "part", value)); }}>
                 <option value="">انتخاب قطعهٔ ضایعات</option>{ownParts.map(part => <option key={part} value={part}>{modulePartLabel(part,productName)}</option>)}
@@ -4870,7 +4874,7 @@ export function ModuleForm({
                   <tr key={record.id}>
                     <td>{displayDigits(record.workDate)}</td>
                     <td>
-                      <b>{record.moduleName}</b>{isStatisticsRecord(record)&&<small className="table-subline">آمار · بدون اثر روی موجودی انبار</small>}<OperationDetails value={record.operationDetails} /><ProductionEditHistory record={record}/>
+                      <b>{record.moduleName}</b>{isStatisticsRecord(record)&&<ProductionConsumptionStatus record={record}/>}<OperationDetails value={record.operationDetails} /><ProductionEditHistory record={record}/>
                     </td>
                     <td>{record.operatorName}{record.helpers?.map(helper => <small className="table-subline" key={helper.personnelId}>کمکی: {helper.name} · {helper.startTime} تا {helper.endTime} · {formatNumber(helper.actualMinutes)} دقیقه</small>)}</td>
                     <td>{formatNumber(record.totalCount)}</td>
@@ -10566,7 +10570,7 @@ export function FormsView({
                     <td className="red-text">
                       {formatNumber(record.scrapCount + record.rejectedCount)}
                     </td>
-                    <td>{record.createdByName}</td><td><span className="badge blue">{isStatisticsRecord(record)&&record.result!=='cancelled'?'آمار · بدون اثر روی موجودی انبار':productionRecordStatusLabels[productionRecordStatus(record)]||productionRecordStatus(record)}</span></td>
+                    <td>{record.createdByName}</td><td>{isStatisticsRecord(record)?<>{record.result==='cancelled'&&<span className="badge blue">ابطال‌شده</span>}<ProductionConsumptionStatus record={record}/></>:<span className="badge blue">{productionRecordStatusLabels[productionRecordStatus(record)]||productionRecordStatus(record)}</span>}</td>
                     <td>
                       {record.result==='cancelled'?<ProductionEditHistory record={record}/>:record.formType==='injection'?<InjectionStatsEditor record={record} userId={currentUser.id} canEdit={userCan(currentUser,'forms','edit')} onSaved={onChanged} DatePicker={JalaliDatePicker}/>:record.formType==='production'&&userCan(currentUser,'forms','edit')?<ProductionRecordEditor record={record} type="workflow" userId={currentUser.id} onSaved={onChanged} DatePicker={JalaliDatePicker}/>:isManager||record.createdByName===currentUser.displayName?<button type="button" className="row-edit" onClick={()=>void requestCorrection(record)}>ثبت اصلاحیه</button>:"—"}
                       {userCan(currentUser,'forms','edit')&&duplicateProductionOriginal(record,visibleRecords.filter(row=>isStatisticsRecord(row)===isStatisticsRecord(record)))&&<DuplicateProductionCancel record={record} original={duplicateProductionOriginal(record,visibleRecords.filter(row=>isStatisticsRecord(row)===isStatisticsRecord(record)))} userId={currentUser.id} onSaved={onChanged}/>}

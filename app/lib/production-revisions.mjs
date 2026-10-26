@@ -1,3 +1,4 @@
+import {readConsumption,reviseConsumptionStatements} from './production-optional-consumption.mjs';
 import {validateModuleOperation} from './production-activity.mjs';
 import {helperMinutes} from './module-labor.mjs';
 import {decodeModuleDetails,encodeModuleDetails,validateDetailRows} from './module-context.mjs';
@@ -11,6 +12,7 @@ export async function ensureProductionRevisions(d1) {
  await d1.prepare(`CREATE TABLE IF NOT EXISTS production_record_revisions(id TEXT PRIMARY KEY NOT NULL,source_type TEXT NOT NULL,source_id TEXT NOT NULL,revision INTEGER NOT NULL,reason TEXT NOT NULL,before_data TEXT NOT NULL,after_data TEXT NOT NULL,created_by_user_id TEXT NOT NULL,created_by_name TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(source_type,source_id,revision))`).run();
 }
 const fail=(message,status=400)=>{throw new ProductionRevisionError(message,status);};
+async function preserveConsumption(db,before,input){const receipt=await readConsumption(db,before.id);if(input.inventoryPolicy!==undefined&&(!receipt||input.inventoryPolicy!=='if_available'))fail('سیاست مصرف ثبت پیشین قابل تغییر نیست.');if(input.actualConsumptionSource!==undefined&&String(input.actualConsumptionSource)!==(receipt?.sourceId||''))fail('منبع مصرف ثبت پیشین قابل تغییر نیست.');}
 const preserveMode=(before,input)=>{if(input.recordMode!==undefined&&input.recordMode!==(before.record_mode||'operational'))fail('نوع ثبت پس از ایجاد قابل تغییر نیست.');};
 const integer=(input,key)=>{const n=Number(input[key]);if(!['number','string'].includes(typeof input[key])||!String(input[key]??'').trim()||!Number.isSafeInteger(n)||n<0)fail('تعدادها باید عدد صحیح نامنفی باشند.');return n;};
 const guard=(d1,condition,args=[])=>d1.prepare(`SELECT CASE WHEN ${condition} THEN 1 ELSE json('PRODUCTION_REVISION_CONFLICT') END`).bind(...args);
@@ -37,7 +39,7 @@ export function stockAdjustment(d1,user,item,delta,date,reference,notes,movement
 }
 export async function editModuleRecord(d1,user,input,rebuild,commit,resolveContext) {
  const before=await d1.prepare('SELECT * FROM module_records WHERE id=?').bind(String(input.id||'')).first();if(!before)fail('آمار ماژول پیدا نشد.',404);
- preserveMode(before,input);
+ preserveMode(before,input);await preserveConsumption(d1,before,input);
  const context=resolveContext?await resolveContext(before,input):{};
  const after={...before,...(context.fields||{})};
  const identityChanged=['module_name','product_name','activity_type','activity_name','work_order'].some(k=>after[k]!==before[k]);
@@ -89,6 +91,7 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
   if(await d1.prepare("SELECT 1 FROM qc_inspections WHERE trace_reference=? LIMIT 1").bind('module-record:'+before.id).first())fail('این آمار بازرسی مرتبط دارد؛ تغییر محصول یا ماژول نیازمند اصلاح زنجیرهٔ بازرسی است.',409);
   statements.push(guard(d1,'NOT EXISTS(SELECT 1 FROM qc_inspections WHERE trace_reference=?)',['module-record:'+before.id]));
  }
+ if(isStatisticsRecord(before))statements.push(...await reviseConsumptionStatements(d1,user,{recordId:before.id,sourceType:'module',productName:after.product_name,moduleName:after.module_name,activityType:after.activity_type,totalCount:after.total_count,healthyCount:after.healthy_count,workDate:after.work_date,wasteRows:waste}));
  if(changedCounts&&!isStatisticsRecord(before)){
   if(await d1.prepare("SELECT 1 FROM sqlite_master WHERE name='assembly_module_washes'").first()){
    if(await d1.prepare("SELECT 1 FROM assembly_module_washes WHERE item_id='ASMOUT-'||?").bind(before.id).first())fail('این ماژول شست‌وشوی ثبت‌شده دارد؛ اصلاح تعداد یا هویت نیازمند تعیین تکلیف سند شست‌وشو و مرحله بعد است.',409);
@@ -127,7 +130,7 @@ export async function editModuleRecord(d1,user,input,rebuild,commit,resolveConte
 }
 export async function editProductionOutput(d1,user,input,commit) {
  const before=await d1.prepare("SELECT * FROM workflow_records WHERE id=? AND form_type='production'").bind(String(input.id||'')).first();if(!before)fail('سند تولید پیدا نشد.',404);if(before.result==='cancelled')fail('سند ابطال‌شده قابل ویرایش نیست.',409);
- preserveMode(before,input);
+ preserveMode(before,input);await preserveConsumption(d1,before,input);
  const details=await d1.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(before.id).first();
  if(isStatisticsRecord(before)){
   const total=integer(input,'totalCount'),date=String(input.workDate??before.work_date).trim(),error=actualDateError(date);if(error)fail(error);if(total<=0)fail('تعداد تولید باید مثبت باشد.');
@@ -138,6 +141,7 @@ export async function editProductionOutput(d1,user,input,commit) {
   if(['productId','productName','planId','workOrderCode','bomRevisionId','sourceModuleId','cleanroomRequestId','outputWarehouseId'].some(k=>input[k]!==undefined&&String(input[k]).trim()!==String(({productId:old.productId,productName:before.product_name})[k]||'')))fail('هویت محصول یا اتصال عملیاتی آمار قابل تغییر نیست.');
   const statements=revisionStatements(d1,user,'workflow',{...before,operationDetails:details?.details_json||'{}'},{...after,operationDetails:JSON.stringify(next)},input);
   statements.push(guard(d1,"EXISTS(SELECT 1 FROM workflow_records WHERE id=? AND record_mode='statistics_only' AND result<>'cancelled')",[before.id]),d1.prepare('UPDATE workflow_records SET total_count=?,accepted_count=?,work_date=?,notes=? WHERE id=?').bind(total,total,date,after.notes,before.id),d1.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'production',?) ON CONFLICT(record_id) DO UPDATE SET details_json=excluded.details_json").bind(before.id,JSON.stringify(next)));
+  statements.push(...await reviseConsumptionStatements(d1,user,{recordId:before.id,sourceType:'workflow',productId:old.productId,productName:before.product_name,totalCount:total,workDate:date}));
   await commit(statements,{id:before.id});return before.id;
  }
  const release=await d1.prepare('SELECT * FROM quality_releases WHERE source_record_id=? AND source_type IN (\'production\',\'packaging_stapler\')').bind(before.id).first();if(!release)fail('بچ خروج مرتبط پیدا نشد؛ سند قدیمی باید تطبیق داده شود.',409);
@@ -200,7 +204,7 @@ export async function cancelDuplicateProduction(d1,user,input,commit){
  const before=await d1.prepare("SELECT * FROM workflow_records WHERE id=? AND form_type='production'").bind(id).first();
  const keep=await d1.prepare("SELECT * FROM workflow_records WHERE id=? AND form_type='production'").bind(keepId).first();
  if(!before||!keep||id===keepId)fail('سند تکراری و سند اصلی را جدا انتخاب کنید.');
- preserveMode(before,input);if(isStatisticsRecord(before)!==isStatisticsRecord(keep))fail('سند آماری و عملیاتی تکرار یکدیگر نیستند.');
+ preserveMode(before,input);await preserveConsumption(d1,before,input);if(isStatisticsRecord(before)!==isStatisticsRecord(keep))fail('سند آماری و عملیاتی تکرار یکدیگر نیستند.');
  if(before.result==='cancelled'||keep.result==='cancelled')fail('یکی از سندها قبلاً ابطال شده است.',409);
  const details=await d1.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(id).first();
  const keptDetails=await d1.prepare('SELECT details_json FROM record_operation_details WHERE record_id=?').bind(keepId).first();
@@ -210,6 +214,7 @@ export async function cancelDuplicateProduction(d1,user,input,commit){
   const after={...before,result:'cancelled',total_count:0,accepted_count:0,repaired_count:0,scrap_count:0,rejected_count:0},next={...a,cancellation:{duplicateOfId:keepId,originalQuantity:before.total_count,reason:String(input.reason||''),by:user.displayName,at:new Date().toISOString()}};
   const statements=revisionStatements(d1,user,'workflow',{...before,operationDetails:details?.details_json||'{}'},{...after,operationDetails:JSON.stringify(next)},input);
   statements.push(guard(d1,"EXISTS(SELECT 1 FROM workflow_records WHERE id=? AND record_mode='statistics_only' AND result<>'cancelled' AND total_count=? AND work_date=? AND product_name=? AND work_order_code=? AND accepted_count=? AND repaired_count=? AND bom_revision_id=?)",[keepId,keep.total_count,keep.work_date,keep.product_name,keep.work_order_code,keep.accepted_count,keep.repaired_count,keep.bom_revision_id]),guard(d1,"EXISTS(SELECT 1 FROM workflow_records WHERE id=? AND record_mode='statistics_only' AND result<>'cancelled')",[id]),guard(d1,"COALESCE((SELECT details_json FROM record_operation_details WHERE record_id=?),'{}')=?",[keepId,keptDetails?.details_json||'{}']),d1.prepare("UPDATE workflow_records SET result='cancelled',total_count=0,accepted_count=0,repaired_count=0,scrap_count=0,rejected_count=0 WHERE id=?").bind(id),d1.prepare('UPDATE record_operation_details SET details_json=? WHERE record_id=?').bind(JSON.stringify(next),id));
+  statements.push(...await reviseConsumptionStatements(d1,user,{recordId:id,sourceType:'workflow',workDate:before.work_date},{cancel:true}));
   await commit(statements,{id,duplicateOfId:keepId});return id;
  }
  const releases=(await d1.prepare('SELECT * FROM quality_releases WHERE source_record_id=?').bind(id).all()).results;

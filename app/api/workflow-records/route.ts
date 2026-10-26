@@ -1,3 +1,4 @@
+import {optionalConsumptionStatements,readConsumption,attachConsumption,statisticsConsumptionSources,validateConsumptionPolicy} from '../../lib/production-optional-consumption.mjs';
 import {readLabelHandoff} from '../../lib/assembly-label-handoff.mjs';
 import {assemblyReadySources,allocateAssemblyReady} from '../../lib/assembly-flow.mjs';
 import {editInjectionStats} from '../../lib/injection-stats-revisions.mjs';
@@ -263,6 +264,7 @@ export async function GET(request: Request) {
     const d1 = getRuntimeD1();
     await ensureProductionRevisions(d1);
     const url = new URL(request.url);
+    if(url.searchParams.has('statisticsConsumptionProductId')){if(!canRecordIndependentStatistics(user)||!roleAllowsWorkflow(user,'production'))return Response.json({error:'مجوز منبع مصرف آماری ندارید.'},{status:403});await requireRolePermission(user,'forms','record');return Response.json({consumptionSources:await statisticsConsumptionSources(d1,url.searchParams.get('statisticsConsumptionProductId')||'')});}
     if (url.searchParams.get("action") === "output-warehouses") {
       const codes = [
         ...(roleAllowsWorkflow(user, "production") ? ["WH-PACK", "WH-FP"] : []),
@@ -332,12 +334,12 @@ export async function GET(request: Request) {
         FROM qc_template_items ORDER BY template_id, sort_order, id`).all<Record<string, unknown>>(),
     ]);
     return Response.json({
-      records: attachProductionChildren(
+      records: await attachConsumption(d1,attachProductionChildren(
         visibleParents,
         wasteRows.results,
         inspections.results,
         parameterResults.results,
-      ),
+      )),
       nextCursor,
       personnel: personnel.results,
       criteriaTemplates: criteriaTemplates.results.map((template: Record<string, unknown>) => ({
@@ -383,13 +385,14 @@ async function readCreatedWorkflow(d1: D1Database, id: string) {
     const created = record
       ? attachProductionChildren([record], createdWasteRows.results, createdInspections.results, createdParameters.results)[0]
       : null;
-    return created;
+    return created?{...created,consumption:await readConsumption(d1,id)}:created;
 }
 
 export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
     const payload = (await request.json()) as Record<string, unknown>;
+    validateConsumptionPolicy(user,payload,payload.recordMode===RECORD_MODE_STATISTICS||payload.action==='update'||payload.action==='cancel-duplicate');
     if (String(payload.formType ?? "") === "qc") return Response.json({ error: "ثبت QC فقط از بخش فرم‌ها و بازرسی QC انجام می‌شود." }, { status: 400 });
     await requireRolePermission(user, "forms", payload.action === "update" || payload.action === "delete" || payload.action === "cancel-duplicate" ? "edit" : "record");
     const text = (key: string) => String(payload[key] ?? "").trim();
@@ -430,6 +433,7 @@ export async function POST(request: Request) {
           d1.prepare("INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,product_name,work_date,total_count,accepted_count,result,notes,created_by_user_id,created_by_name,record_mode) VALUES(?,'production','','','',?,?,?,?,'statistics_recorded',?,?,?,?)").bind(id,product.name,text('workDate'),total,total,text('notes'),user.id,user.displayName,RECORD_MODE_STATISTICS),
           d1.prepare("INSERT INTO record_operation_details(record_id,record_type,details_json) VALUES(?,'production',?)").bind(id,JSON.stringify(details)),
           d1.prepare("INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name) VALUES(?,'production','create_statistics','workflow',?,'ثبت آمار مستقل تولید',?,?,?)").bind(crypto.randomUUID(),id,JSON.stringify({...details,totalCount:total,workDate:text('workDate'),recordMode:RECORD_MODE_STATISTICS}),user.id,user.displayName),
+          ...(payload.inventoryPolicy==='if_available'?await optionalConsumptionStatements(d1,user,{recordId:id,sourceType:'workflow',productId:product.id,productName:product.name,totalCount:total,workDate:text('workDate'),actualConsumptionSource:text('actualConsumptionSource')}):[]),
         ],{id});
         return Response.json({record:await readCreatedWorkflow(d1,id)},{status:201});
       },async result=>Response.json({record:await readCreatedWorkflow(d1,result.id),replayed:true},{status:201}));
@@ -729,6 +733,7 @@ export async function POST(request: Request) {
     if(error instanceof Error&&error.message.includes('INJECTION_MATERIAL_CONFLICT'))return Response.json({error:'ماندهٔ مواد هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});
     if(error instanceof Error&&/PRODUCTION_REVISION_CONFLICT|malformed JSON/.test(error.message))return Response.json({error:'سابقه، بچ یا موجودی هم‌زمان تغییر کرده است؛ فهرست را تازه کنید. ویرایش ذخیره نشد.'},{status:409});
     const operationError = operationErrorResponse(error); if (operationError) return operationError;
+    if(error instanceof Error&&'status' in error&&typeof error.status==='number')return Response.json({error:error.message},{status:error.status});
     if (error instanceof Error && /STAPLER_OUTPUT_CONFLICT|STAPLER_OUTPUT_IMMUTABLE/.test(error.message)) return Response.json({error:"مانده خروجی ماژول هم‌زمان تغییر کرده است؛ منبع را تازه‌سازی کنید. خروج یا مصرف دوباره ثبت نشد."},{status:409});
     if (error instanceof Error && error.message.includes("PERIOD_CLOSED")) return Response.json({ error: "این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید." }, { status: 409 });
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });

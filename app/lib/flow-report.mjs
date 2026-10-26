@@ -24,10 +24,11 @@ export function buildFlowReport(input,scope={}){
  };
  const orders=unique(d.orders).filter(o=>matches(o.product_name)),orderMap=new Map(orders.map(o=>[o.id,o]));
  const findOrder=code=>{const found=orders.filter(o=>code&&(o.id===code||o.order_code===code));return found.length===1?found[0]:null;};
+ const consumptionFor=id=>d.optionalReceipts.filter(r=>r.record_id===id).sort((a,b)=>b.revision-a.revision)[0];
  const declarationOrder=new Map(),validDeclarations=unique(d.declarations).filter(w=>w.result!=='cancelled'&&(matches(w.product_name)||findOrder(w.work_order_code)));
  const brokenProducts=new Set(),brokenOrderIds=new Set();
  for(const w of validDeclarations){
-  if(isStatisticsRecord(w)){add('declaration',w,number(w.total_count),'عدد محصول','','ثبت مستقل آمار تولید؛ فاقد اثر دریافت، مصرف یا تأیید QC.','آمار مستقل تولید؛ بدون اثر انبار');continue;}
+  if(isStatisticsRecord(w)){const applied=consumptionFor(w.id)?.status==='applied';add('declaration',w,number(w.total_count),'عدد محصول','',applied?'ثبت آمار تولید همراه مصرف مستند منبع آماده؛ بدون دریافت یا تأیید QC.':'ثبت مستقل آمار تولید؛ فاقد اثر دریافت، مصرف یا تأیید QC.',applied?'آمار مستقل تولید؛ مصرف واقعی ورودی ثبت شد':'آمار مستقل تولید؛ بدون اثر انبار');continue;}
   const o=findOrder(w.work_order_code),valid=o&&o.product_name===w.product_name&&(!w.bom_revision_id||w.bom_revision_id===o.bom_revision_id);
   if(valid)declarationOrder.set(w.id,o.id);else{issue(w.id,'شناسهٔ دستور/محصول/نسخهٔ منبع وجود ندارد یا یکتا نیست.','declaration');brokenProducts.add(w.product_name);if(o)brokenOrderIds.add(o.id);}
   const value=number(w.accepted_count)!==null&&number(w.repaired_count)!==null?Number(w.accepted_count)+Number(w.repaired_count):null;
@@ -37,7 +38,7 @@ export function buildFlowReport(input,scope={}){
  }
  const declarationMap=new Map(validDeclarations.filter(w=>!isStatisticsRecord(w)).map(w=>[w.id,w]));
  for(const m of unique(d.modules).filter(m=>matches(m.product_name)||findOrder(m.work_order))){
-  if(isStatisticsRecord(m)){const row=add('module',m,m.healthy_count,'عدد فعالیت '+(m.module_name||'ماژول'),'','ثبت مستقل آمار ماژول؛ موجودی یا خروجی فیزیکی ایجاد نمی‌کند.','آمار مستقل ماژول؛ بدون اثر انبار');if(inPeriod(m.work_date))independent.push({...row,id:m.id});continue;}
+  if(isStatisticsRecord(m)){const applied=consumptionFor(m.id)?.status==='applied';const row=add('module',m,m.healthy_count,'عدد فعالیت '+(m.module_name||'ماژول'),'',applied?'آمار مستقل ماژول همراه مصرف مستند ورودی؛ خروجی فیزیکی ایجاد نمی‌کند.':'ثبت مستقل آمار ماژول؛ موجودی یا خروجی فیزیکی ایجاد نمی‌کند.',applied?'آمار مستقل ماژول؛ مصرف واقعی ورودی ثبت شد':'آمار مستقل ماژول؛ بدون اثر انبار');if(inPeriod(m.work_date))independent.push({...row,id:m.id});continue;}
   const o=findOrder(m.work_order),oid=o&&o.product_name===m.product_name?o.id:'';if(o&&!oid)brokenOrderIds.add(o.id);
   const route=d.routes.find(r=>r.record_id===m.id),entity=route&&d.entities.find(e=>e.version_id===route.version_id&&e.entity_key===route.entity_key);
   const output=d.movements.find(v=>v.reference_no===m.id&&v.movement_type==='production_output'&&v.item_id==='ASMOUT-'+m.id&&number(v.quantity)!==null);
@@ -48,6 +49,16 @@ export function buildFlowReport(input,scope={}){
   const details=decodeModuleDetails(m.scrap_details||'[]');
   if(details.waste?.length)for(const [i,w]of details.waste.entries())add('scrap',m,w.count,'عدد '+w.part,oid,w.reason||'علت ثبت نشده است.','ضایعات قطعه',m.work_date,m.id+':waste:'+i);
   else if(number(m.scrap_count)>0)add('scrap',m,m.scrap_count,'عدد '+(m.module_name||'ماژول'),oid,'علت جزئی ثبت نشده است.','ضایعات ماژول');
+ }
+ const consumptionMoves=new Set();
+ for(const receipt of unique(d.optionalReceipts).filter(r=>['applied','reversed'].includes(r.status))){
+  const source=(receipt.source_type==='module'?d.modules:d.declarations).find(r=>r.id===receipt.record_id&&isStatisticsRecord(r));if(!source||!matches(source.product_name))continue;
+  for(const line of unique(d.optionalLines).filter(l=>l.receipt_id===receipt.id)){
+   const mov=d.movements.find(m=>m.id===line.movement_id),sign=receipt.status==='applied'?-1:1;
+   if(!mov||mov.reference_no!==source.id||mov.item_id!==line.item_id||mov.warehouse_id!==line.warehouse_id||mov.unit!==line.unit||number(mov.quantity)!==sign*number(line.quantity)||mov.movement_type!=='production_consume'){issue(receipt.id,'گردش دقیق مصرف اختیاری با رسید و واحد تطابق ندارد.','inputConsumption');continue;}
+   if(consumptionMoves.has(mov.id))continue;consumptionMoves.add(mov.id);
+   add('inputConsumption',{...mov,product_name:source.product_name},-mov.quantity,line.unit+' '+line.item_name,'','رسید '+receipt.id+'؛ '+(receipt.status==='reversed'?'برگشت دقیق مصرف قبلی':'مصرف واقعی ورودی؛ بدون ایجاد خروجی یا QC'),receipt.status==='reversed'?'برگشت مصرف مستند':'مصرف واقعی مستند',mov.movement_date,mov.id);
+  }
  }
  const releases=unique(d.releases),releaseMap=new Map(releases.map(q=>[q.id,q])),releaseOrders=new Map();
  for(const q of releases){

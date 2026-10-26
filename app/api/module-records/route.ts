@@ -1,3 +1,4 @@
+import {optionalConsumptionStatements,readConsumption,attachConsumption,validateConsumptionPolicy} from '../../lib/production-optional-consumption.mjs';
 import {assemblyConversionStatements,assemblyRouteOptions,mergeAssemblyContext} from '../../lib/assembly-flow.mjs';
 import {performanceStandards} from '../../lib/production-standards.mjs';
 import {isSharedTrocar,sharedTrocarName,supportActivities,validateModuleOperation} from '../../lib/production-activity.mjs';
@@ -71,7 +72,11 @@ async function staplerInventoryStatements(d1: D1Database, params: {
   recordId: string; moduleName: string; productName: string; totalCount: number; healthyCount: number;
   workDate: string; userId: string; userName: string; wasteRows: Array<{part: string; count: number}>; preview?: InventoryPreview; restored?: Map<string,number>; suppressOutput?: boolean;
 }) {
-  const flow=await assemblyConversionStatements(d1,params);if(flow!==null)return flow;
+  const flow=await assemblyConversionStatements(d1,params);
+  if(flow!==null){
+    if(!Array.isArray(flow))throw new Error('ASSEMBLY_STATEMENT_PLAN_REQUIRED');
+    return flow;
+  }
   if (normalizeFa(params.productName) !== normalizeFa(STAPLER_PRODUCT.name)) return [] as D1PreparedStatement[];
   const stage = STAPLER_STAGES.find((candidate) => normalizeFa(params.moduleName) === normalizeFa(candidate.name));
   if (!stage) throw new Error("ماژول انتخاب‌شده در Routing تأییدشدهٔ استپلر 60P تعریف نشده است.");
@@ -277,10 +282,10 @@ export async function GET(request: Request) {
       start_time as startTime, end_time as endTime, downtime_minutes as downtimeMinutes, actual_minutes as actualMinutes
       FROM module_record_helpers WHERE module_record_id IN (SELECT value FROM json_each(?)) ORDER BY created_at, id`)
       .bind(JSON.stringify(records.results.map(record => record.id))).all() : { results: [] };
-    return Response.json({ nextCursor, records: records.results.map(record => {
+    return Response.json({ nextCursor, records: await attachConsumption(d1,records.results.map(record => {
       const details = decodeModuleDetails(record.previousModuleReturnDetails);
       return { ...record, helpers: helpers.results.filter(helper => helper.recordId === record.id), previousModuleReturnDetails: JSON.stringify(details.returns), wasteRows: details.waste };
-    }) });
+    })) });
   } catch (error) {
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات را ندارید." }, { status: 403 });
@@ -295,6 +300,7 @@ export async function POST(request: Request) {
   try {
     const user = await requireSessionUser(request);
     const payload = (await request.json()) as Record<string, unknown>;
+    validateConsumptionPolicy(user,payload,payload.recordMode===RECORD_MODE_STATISTICS||payload.action==='update'||payload.action==='cancel-duplicate');
     if (payload.action === "reset-test-data") {
       if (!isProductionManager(user)) return Response.json({ error: "فقط مدیر تولید امکان پاک‌سازی دارد." }, { status: 403 });
       return resetModuleRecords(String(payload.resetKey ?? ""));
@@ -434,7 +440,7 @@ export async function POST(request: Request) {
       if (prior) {
         if (prior.userId !== user.id || prior.payloadHash !== payloadHash) return Response.json({error:"شناسه تکراری با اطلاعات متفاوت؛ فرم را بازبینی کنید."}, {status:409});
         const record = await d1.prepare("SELECT * FROM module_records WHERE id = ?").bind(prior.recordId).first();
-        return Response.json({record, replayed:true});
+        return Response.json({record:record?{...record,consumption:await readConsumption(d1,prior.recordId)}:record, replayed:true});
       }
     }
     const requestedHelpers = payload.helpers ?? [];
@@ -525,17 +531,19 @@ export async function POST(request: Request) {
       if (error instanceof ModuleInventoryShortageError) return Response.json({ error: error.message }, { status: 400 });
       throw error;
     }
+    if(statistics&&payload.inventoryPolicy==='if_available')inventoryStatements=await optionalConsumptionStatements(d1,user,{recordId:id,sourceType:'module',productName:text('productName'),moduleName:text('moduleName'),activityType,totalCount,healthyCount,workDate:text('workDate'),wasteRows});
     await operation.commit([...(requestKey ? [d1.prepare("INSERT INTO module_request_keys (request_key,payload_hash,user_id,record_id) VALUES (?,?,?,?)").bind(requestKey,payloadHash,user.id,id)] : []), moduleInsert, d1.prepare("INSERT INTO record_operation_details (record_id,record_type,details_json) VALUES (?,'module',?)").bind(id, JSON.stringify(operationDetails)), ...helperRows.map(row => d1.prepare(`INSERT INTO module_record_helpers
       (id, module_record_id, personnel_id, name_snapshot, start_time, end_time, downtime_minutes, actual_minutes, created_by_user_id)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(crypto.randomUUID(), id, row.personnelId, row.name, row.startTime, row.endTime, row.downtimeMinutes, row.actualMinutes, user.id)), ...inventoryStatements, ...(statistics ? [d1.prepare("INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,after_data,created_by_user_id,created_by_name) VALUES(?,'production','create_statistics','module',?,'ثبت آمار مستقل ماژول',?,?,?)").bind(crypto.randomUUID(),id,JSON.stringify({productName:text('productName'),moduleName:text('moduleName'),activityType,totalCount,healthyCount,workDate:text('workDate'),recordMode:RECORD_MODE_STATISTICS}),user.id,user.displayName)] : [d1.prepare("DELETE FROM module_inventory_guards")])], { id });
 
     const record = await d1.prepare("SELECT * FROM module_records WHERE id = ?").bind(id).first();
-    return Response.json({ record }, { status: 201 });
-    }, async result => Response.json({record: await d1.prepare("SELECT * FROM module_records WHERE id = ?").bind(result.id).first(), replayed:true}));
+    return Response.json({ record:record?{...record,consumption:await readConsumption(d1,id)}:record }, { status: 201 });
+    }, async result => Response.json({record: (await attachConsumption(d1,[await d1.prepare("SELECT * FROM module_records WHERE id = ?").bind(result.id).first()]))[0], replayed:true}));
   } catch (error) {
     if(error instanceof ProductionRevisionError)return Response.json({error:error.message},{status:error.status});
     if(error instanceof Error&&/PRODUCTION_REVISION_CONFLICT/.test(error.message))return Response.json({error:"سابقه یا موجودی هم‌زمان تغییر کرده است؛ فهرست را تازه کنید. ویرایش ذخیره نشد."},{status:409});
     const operationError = operationErrorResponse(error); if (operationError) return operationError;
+    if(error instanceof Error&&'status' in error&&typeof error.status==='number')return Response.json({error:error.message},{status:error.status});
     if (error instanceof Error && error.message === "AUTH_REQUIRED") return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 });
     if (error instanceof Error && error.message === "ROLE_PERMISSION_DENIED") return Response.json({ error: "مجوز این عملیات را ندارید." }, { status: 403 });
     return Response.json(
