@@ -1,4 +1,5 @@
 "use client";
+import {PAYROLL_MONEY_POLICY,PAYROLL_MONEY_COLUMNS,assertPayrollInputTemplate,assertPayrollRialHeaders} from "./lib/payroll-money-unit.mjs";
 import {PurchaseCatalogPicker} from "./components/PurchaseCatalogPicker";
 import {NewPasswordConditions} from "./components/NewPasswordConditions";
 import {PersonnelIban} from "./components/PersonnelIban";
@@ -170,7 +171,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.95"
+const APP_VERSION = "0.22.96"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -24683,18 +24684,18 @@ export function PayrollView({
         کارکرد_ثبت_شده: Number(recordedWorkDays(entry).toFixed(3)),
         اضافه_کار_دقیقه: entry.overtimeMinutes,
         کسر_کار_دقیقه: entry.undertimeMinutes,
-        هزینه_ناهار: entry.lunchCost,
-        جریمه_انضباطی: entry.disciplinaryFine,
-        جریمه_عدم_گزارش_روزانه:entry.dailyReportFine||0,
-        جریمه_عملکرد: entry.performanceFine,
-        پاداش_عملکرد: entry.performanceReward,
-        کسر_مساعده: entry.advanceDeduction,
+        "هزینه_ناهار (ریال)": entry.lunchCost,
+        "جریمه_انضباطی (ریال)": entry.disciplinaryFine,
+        "جریمه_عدم_گزارش_روزانه (ریال)":entry.dailyReportFine||0,
+        "جریمه_عملکرد (ریال)": entry.performanceFine,
+        "پاداش_عملکرد (ریال)": entry.performanceReward,
+        "کسر_مساعده (ریال)": entry.advanceDeduction,
         نوبت_مساعده_سال: entry.advanceSequence,
-        سایر_کسورات: entry.otherDeductions,
-        هزینه_سرویس_راننده: entry.serviceDriverCost,
-        ناخالص: entry.grossPay,
-        کسورات: entry.totalDeductions,
-        خالص: entry.netPay,
+        "سایر_کسورات (ریال)": entry.otherDeductions,
+        "هزینه_سرویس_راننده (ریال)": entry.serviceDriverCost,
+        "ناخالص (ریال)": entry.grossPay,
+        "کسورات (ریال)": entry.totalDeductions,
+        "خالص (ریال)": entry.netPay,
         توضیحات: entry.notes,
       };
     });
@@ -24772,15 +24773,17 @@ export function PayrollView({
       const importPeriod = detectedYear >= 1300 && detectedYear <= 1499 && sheetMonth
         ? `${detectedYear}/${String(sheetMonth).padStart(2, "0")}`
         : periodLabel;
-      if (importPeriod !== periodLabel) setPeriodLabel(importPeriod);
       const matrix = spreadsheet.utils.sheet_to_json<unknown[]>(
         workbook.Sheets[workbook.SheetNames[0]],
         { header: 1, raw: false, defval: "" },
       );
       const headerIndex = matrix.findIndex((row) =>
-        row.some((cell) => normalizeWorkbookText(cell).includes("نامونامخانوادگی")),
+        row.some((cell) => ["نامونامخانوادگی","نامپرسنل"].some(alias=>normalizeWorkbookText(cell).startsWith(alias))||normalizeWorkbookText(cell)==="پرسنل"),
       );
       if (headerIndex < 0) throw new Error("ستون «نام و نام خانوادگی» در فایل حقوق پیدا نشد.");
+      assertPayrollInputTemplate(matrix[headerIndex]);
+      assertPayrollRialHeaders(matrix[headerIndex]);
+      if (importPeriod !== periodLabel) setPeriodLabel(importPeriod);
       const headers = matrix[headerIndex].map(normalizeWorkbookText);
       const columnIndex = (...aliases: string[]) => {
         const normalizedAliases = aliases.map(normalizeWorkbookText);
@@ -24802,17 +24805,22 @@ export function PayrollView({
         bankName: columnIndex("بانک"),
         workDays: columnIndex("روزهای کارکرد"),
         overtime: columnIndex("ساعات اضافه کاری", "اضافه کاری"),
+        overtimeMinutes: columnIndex("اضافه کار دقیقه"),
+        undertimeMinutes: columnIndex("کسر کار دقیقه"),
         monthlyLeave: columnIndex("مرخصی مرداد", "مرخصی ماه"),
         totalLeave: columnIndex("کل مرخصی استفاده شده"),
-        lunchCost: columnIndex("هزینه ناهار"),
-        disciplinaryFine: columnIndex("جریمه انضباطی"),
-        performanceFine: columnIndex("جریمه عملکرد"),
-        performanceReward: columnIndex("پاداش عملکرد"),
-        incentiveReward: columnIndex("پاداش تشویقی"),
-        supplementaryInsurance: columnIndex("کسر بیمه تکمیلی"),
-        advanceDeduction: columnIndex("کسر مساعده"),
+        lunchCost: columnIndex(...PAYROLL_MONEY_COLUMNS.lunchCost),
+        disciplinaryFine: columnIndex(...PAYROLL_MONEY_COLUMNS.disciplinaryFine),
+        performanceFine: columnIndex(...PAYROLL_MONEY_COLUMNS.performanceFine),
+        performanceReward: columnIndex(...PAYROLL_MONEY_COLUMNS.performanceReward),
+        incentiveReward: columnIndex(...PAYROLL_MONEY_COLUMNS.otherEarnings),
+        supplementaryInsurance: columnIndex(...PAYROLL_MONEY_COLUMNS.insuranceDeduction),
+        otherDeductions: columnIndex(...PAYROLL_MONEY_COLUMNS.otherDeductions),
+        serviceDriverCost: columnIndex(...PAYROLL_MONEY_COLUMNS.serviceDriverCost),
+        advanceDeduction: columnIndex(...PAYROLL_MONEY_COLUMNS.advanceDeduction),
         notes: columnIndex("توضیحات"),
       };
+      if(indexes.overtime>=0&&indexes.overtimeMinutes>=0)throw new Error("ستون اضافه‌کاری مبهم است؛ فقط یکی از ساعت یا دقیقه را در فایل حقوق نگه دارید.");
       const cell = (row: unknown[], index: number) => (index >= 0 ? row[index] : "");
       const rows = matrix.slice(headerIndex + 1).flatMap((row) => {
         const personnelName = String(cell(row, indexes.personnelName) || "").trim();
@@ -24831,7 +24839,8 @@ export function PayrollView({
           iban: String(cell(row, indexes.iban) || "").trim(),
           bankName: String(cell(row, indexes.bankName) || "").trim(),
           workDays: localizedNumber(cell(row, indexes.workDays)),
-          overtimeMinutes: Math.round(localizedNumber(cell(row, indexes.overtime)) * 60),
+          overtimeMinutes: indexes.overtimeMinutes>=0?localizedNumber(cell(row,indexes.overtimeMinutes)):Math.round(localizedNumber(cell(row, indexes.overtime)) * 60),
+          ...(indexes.undertimeMinutes>=0?{undertimeMinutes:localizedNumber(cell(row,indexes.undertimeMinutes))}:{}),
           reportedLeaveDays: monthlyLeave.days,
           reportedLeaveMinutes: monthlyLeave.minutes,
           totalLeaveUsedText: String(cell(row, indexes.totalLeave) || "").trim(),
@@ -24842,6 +24851,8 @@ export function PayrollView({
           otherEarnings: localizedNumber(cell(row, indexes.incentiveReward)),
           insuranceDeduction: localizedNumber(cell(row, indexes.supplementaryInsurance)),
           advanceDeduction: localizedNumber(cell(row, indexes.advanceDeduction)),
+          ...(indexes.otherDeductions>=0?{otherDeductions:localizedNumber(cell(row,indexes.otherDeductions))}:{}),
+          ...(indexes.serviceDriverCost>=0?{serviceDriverCost:localizedNumber(cell(row,indexes.serviceDriverCost))}:{}),
           netPay: localizedNumber(cell(row, indexes.netPay)),
           notes: String(cell(row, indexes.notes) || "").trim(),
         }];
@@ -25121,6 +25132,7 @@ export function PayrollView({
         <div>
           <p className="eyebrow">{leaveOnly?"مرخصی پرسنل":"پرونده پرسنلی، کارکرد و کسورات"}</p>
           <h1>{leaveOnly?"مرخصی و غیبت پرسنل":tab === "shifts" ? "تعریف شیفت‌ها" : "حقوق و دستمزد"}</h1>
+          {!leaveOnly&&initialTab!=="shifts"&&<p className="muted" data-payroll-money-policy>واحد ذخیره و ورود مبالغ حقوق و مساعده: {PAYROLL_MONEY_POLICY.label}؛ فایل دارای تومان یا واحد دیگر پذیرفته نمی‌شود.</p>}
           <p className="muted">
             {leaveOnly?"پرسنل و نوع مرخصی یا غیبت را انتخاب کنید؛ سوابق همهٔ پرسنل پایین همین صفحه مشترک نمایش داده می‌شوند.":"پرونده ثابت پرسنل یک‌بار تکمیل می‌شود؛ فایل حقوق و حضور‌وغیاب هر ماه وارد و ردیف‌های متفاوت برای بررسی جدا می‌شوند."}
           </p>
@@ -25366,12 +25378,12 @@ export function PayrollView({
             <CollectionFilterStatus resultCount={filteredAdvances.length} loadedCount={advances.length} recordLabel="مساعده" active={missingAdvanceOnly||!!advanceQuery.trim()||advanceSearchScope!=='record'} onClear={()=>{setMissingAdvanceOnly(false);setAdvanceQuery('');setAdvanceSearchScope('record');}}/>
             <p className="muted">نام دریافت‌کننده با نام ثبت‌کننده متفاوت است؛ برای یافتن ثبت‌های یک کاربر، «فقط ثبت‌کننده» را انتخاب کنید.</p>
             <div className="responsive-table"><SortableTable className="mobile-card-table" rowLimit={advanceVisibleCount}>
-              <thead><tr><th>ردیف</th><th>شماره / تاریخ</th><th>پرسنل</th><th>مبلغ</th><th>اقساط</th><th>شروع کسر</th><th>وضعیت</th><th>توضیحات</th><th>عملیات</th></tr></thead>
+              <thead><tr><th>ردیف</th><th>شماره / تاریخ</th><th>پرسنل</th><th>مبلغ (ریال)</th><th>اقساط (ریال)</th><th>شروع کسر</th><th>وضعیت</th><th>توضیحات</th><th>عملیات</th></tr></thead>
               <tbody>{filteredAdvances.length?filteredAdvances.map((advance,index)=>(
                 <tr key={advance.id} data-advance-id={advance.id}>
                   <td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="شماره / تاریخ"><b>{advance.advanceNo}</b><small className="table-subline">شناسه: <bdi dir="ltr">{advance.id}</bdi></small><small className="table-subline">{displayDigits(advance.requestDate)}</small></td>
                   <td data-label="پرسنل">{advance.personnelName}<small className="table-subline">{personnel.find(p=>p.id===advance.personnelId)?.personnelNo||"—"}</small></td>
-                  <td data-label="مبلغ">{formatNumber(advance.amount)} ریال</td><td data-label="اقساط">{formatNumber(advance.installmentCount)} × {formatNumber(advance.installmentAmount)}</td><td data-label="شروع کسر">{advance.firstDeductionPeriod}</td>
+                  <td data-label="مبلغ (ریال)">{formatNumber(advance.amount)} ریال</td><td data-label="اقساط (ریال)">{formatNumber(advance.installmentCount)} × {formatNumber(advance.installmentAmount)}</td><td data-label="شروع کسر">{advance.firstDeductionPeriod}</td>
                   <td data-label="وضعیت"><span className={`status ${advance.status === "active" ? "pending" : advance.status === "settled" ? "done" : "rejected"}`}>{advance.status === "active" ? "فعال" : advance.status === "settled" ? "تسویه‌شده" : "لغوشده"}</span></td>
                   <td data-label="توضیحات">{advance.notes||"—"}<small className="table-subline">ثبت‌کننده: {advance.createdByName||"—"}</small></td>
                   <td data-label="عملیات"><div className="row-actions">{permissions.canEditPersonnel&&<button type="button" className="row-edit" disabled={saving} aria-label={`ویرایش مساعده ${advance.advanceNo}`} onClick={()=>editAdvance(advance)}>ویرایش</button>}
@@ -25893,7 +25905,7 @@ export function PayrollView({
       )}
       {tab === "payroll" && (
         <>
-          <article className="panel table-panel"><h3>دفتر جرایم گزارش روزانه</h3><p>از ۲۷ مهر ۱۴۰۵؛ مهلت ساعت {dailyReportPolicy.displayCutoff} روز کاری. شمارش ابتدای هر ماه شمسی صفر می‌شود. بار اول ۲۰۰ هزار تومان و هر بار ۱۰۰ هزار تومان بیشتر؛ مبالغ حقوق به ریال محاسبه می‌شوند.</p><div className="table-wrap"><SortableTable className="mobile-card-table"><thead><tr><th>ردیف</th><th>کاربر / پرسنل</th><th>روز گزارش</th><th>دوره</th><th>نوبت</th><th>جریمه (تومان)</th><th>وضعیت</th></tr></thead><tbody>{dailyReportPenalties.map((f,i)=><tr key={f.id}><td>{formatNumber(i+1)}</td><td>{f.userName}<small className="table-subline">{f.personnelName||"نیازمند اتصال به پرسنل"}</small></td><td>{displayDigits(toJalaliString(new Date(f.reportDate+'T12:00:00Z')))}</td><td>{f.periodLabel}</td><td>{formatNumber(f.ordinal)}</td><td>{formatNumber(f.amountRial/10)}</td><td>{f.status==='posted'?'ثبت در کسورات دوره':'منتظر اتصال پرسنلی'}</td></tr>)}{!dailyReportPenalties.length&&<tr><td colSpan={7}>هنوز جریمه‌ای ثبت نشده است.</td></tr>}</tbody></SortableTable></div></article>
+          <article className="panel table-panel"><h3>دفتر جرایم گزارش روزانه</h3><p>از ۲۷ مهر ۱۴۰۵؛ مهلت ساعت {dailyReportPolicy.displayCutoff} روز کاری. شمارش ابتدای هر ماه شمسی صفر می‌شود. بار اول ۲۰۰ هزار تومان و هر بار ۱۰۰ هزار تومان بیشتر؛ مبالغ حقوق به ریال محاسبه می‌شوند.</p><div className="table-wrap"><SortableTable className="mobile-card-table"><thead><tr><th>ردیف</th><th>کاربر / پرسنل</th><th>روز گزارش</th><th>دوره</th><th>نوبت</th><th>جریمه (ریال)</th><th>وضعیت</th></tr></thead><tbody>{dailyReportPenalties.map((f,i)=><tr key={f.id}><td>{formatNumber(i+1)}</td><td>{f.userName}<small className="table-subline">{f.personnelName||"نیازمند اتصال به پرسنل"}</small></td><td>{displayDigits(toJalaliString(new Date(f.reportDate+'T12:00:00Z')))}</td><td>{f.periodLabel}</td><td>{formatNumber(f.ordinal)}</td><td data-label="جریمه (ریال)">{formatNumber(f.amountRial)}</td><td>{f.status==='posted'?'ثبت در کسورات دوره':'منتظر اتصال پرسنلی'}</td></tr>)}{!dailyReportPenalties.length&&<tr><td colSpan={7}>هنوز جریمه‌ای ثبت نشده است.</td></tr>}</tbody></SortableTable></div></article>
           <form
             id="payroll-entry-form"
             key={selectedEntry?.id || `new-payroll-${payrollDraftPersonId}`}
@@ -25980,7 +25992,7 @@ export function PayrollView({
                 />
               </label></>:<p className="muted">به اطلاعات مرخصی این پرسنل دسترسی ندارید.</p>}
               <label>
-                حقوق پایه
+                حقوق پایه (ریال)
                 <input
                   name="baseSalary"
                   type="number"
@@ -25998,7 +26010,7 @@ export function PayrollView({
                 />
               </label>
               <label>
-                مبلغ اضافه‌کار
+                مبلغ اضافه‌کار (ریال)
                 <input
                   name="overtimeAmount"
                   type="number"
@@ -26016,7 +26028,7 @@ export function PayrollView({
                 />
               </label>
               <label>
-                مبلغ کسرکار
+                مبلغ کسرکار (ریال)
                 <input
                   name="undertimeAmount"
                   type="number"
@@ -26025,7 +26037,7 @@ export function PayrollView({
                 />
               </label>
               <label>
-                هزینه ناهار
+                هزینه ناهار (ریال)
                 <input
                   name="lunchCost"
                   type="number"
@@ -26035,7 +26047,7 @@ export function PayrollView({
               </label>
               <label>جریمهٔ خودکار گزارش روزانه (ریال)<input readOnly value={formatNumber(dailyReportPenalties.filter(f=>f.personnelId===(selectedEntry?.personnelId||payrollPersonId)&&f.periodLabel===(selectedEntry?.periodLabel||periodLabel)).reduce((n,f)=>n+f.amountRial,0))}/><small>از دفتر جرایم همین ماه؛ علاوه بر جریمهٔ دستی در حقوق نهایی کسر می‌شود.</small></label>
               <label>
-                جریمه انضباطی دستی
+                جریمه انضباطی دستی (ریال)
                 <input
                   name="disciplinaryFine"
                   type="number"
@@ -26044,7 +26056,7 @@ export function PayrollView({
                 />
               </label>
               <label>
-                جریمه عملکرد
+                جریمه عملکرد (ریال)
                 <input
                   name="performanceFine"
                   type="number"
@@ -26053,7 +26065,7 @@ export function PayrollView({
                 />
               </label>
               <label>
-                پاداش عملکرد
+                پاداش عملکرد (ریال)
                 <input
                   name="performanceReward"
                   type="number"
@@ -26062,7 +26074,7 @@ export function PayrollView({
                 />
               </label>
               <label>
-                کسر مساعده
+                کسر مساعده (ریال)
                 <input
                   name="advanceDeduction"
                   type="number"
@@ -26080,7 +26092,7 @@ export function PayrollView({
                 />
               </label>
               <label>
-                بیمه
+                بیمه (ریال)
                 <input
                   name="insuranceDeduction"
                   type="number"
@@ -26089,7 +26101,7 @@ export function PayrollView({
                 />
               </label>
               <label>
-                مالیات
+                مالیات (ریال)
                 <input
                   name="taxDeduction"
                   type="number"
@@ -26098,7 +26110,7 @@ export function PayrollView({
                 />
               </label>
               <label>
-                سایر مزایا
+                سایر مزایا (ریال)
                 <input
                   name="otherEarnings"
                   type="number"
@@ -26107,7 +26119,7 @@ export function PayrollView({
                 />
               </label>
               <label>
-                سایر کسورات
+                سایر کسورات (ریال)
                 <input
                   name="otherDeductions"
                   type="number"
@@ -26116,7 +26128,7 @@ export function PayrollView({
                 />
               </label>
               <label>
-                هزینه سرویس راننده
+                هزینه سرویس راننده (ریال)
                 <input
                   name="serviceDriverCost"
                   type="number"
@@ -26157,11 +26169,11 @@ export function PayrollView({
                     <th>مصرف استحقاقی ماه</th>
                     <th>اضافه‌کار</th>
                     <th>کسرکار</th>
-                    <th>پاداش</th>
-                    <th>مساعده</th>
-                    <th>ناخالص</th>
-                    <th>کسورات</th>
-                    <th>خالص</th>
+                    <th>پاداش (ریال)</th>
+                    <th>مساعده (ریال)</th>
+                    <th>ناخالص (ریال)</th>
+                    <th>کسورات (ریال)</th>
+                    <th>خالص (ریال)</th>
                     <th>عملیات</th>
                   </tr>
                 </thead>
@@ -26192,16 +26204,16 @@ export function PayrollView({
                         </td>
                         <td>{formatNumber(entry.overtimeMinutes)} دقیقه</td>
                         <td>{formatNumber(entry.undertimeMinutes)} دقیقه</td>
-                        <td>{formatNumber(entry.performanceReward)}</td>
-                        <td>
+                        <td data-label="پاداش (ریال)">{formatNumber(entry.performanceReward)}</td>
+                        <td data-label="مساعده (ریال)">
                           {formatNumber(entry.advanceDeduction)}
                           <small className="table-subline">
                             نوبت {formatNumber(entry.advanceSequence)}
                           </small>
                         </td>
-                        <td>{formatNumber(entry.grossPay)}</td>
-                        <td>{formatNumber(entry.totalDeductions)}<small className="table-subline">جریمه گزارش روزانه: {formatNumber(entry.dailyReportFine||0)} ریال</small></td>
-                        <td className="green-text">
+                        <td data-label="ناخالص (ریال)">{formatNumber(entry.grossPay)}</td>
+                        <td data-label="کسورات (ریال)">{formatNumber(entry.totalDeductions)}<small className="table-subline">جریمه گزارش روزانه: {formatNumber(entry.dailyReportFine||0)} ریال</small></td>
+                        <td className="green-text" data-label="خالص (ریال)">
                           {formatNumber(entry.netPay)}
                         </td>
                         <td>
