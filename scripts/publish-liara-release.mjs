@@ -7,8 +7,8 @@ import {spawn} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {liaraToken,liaraApi,liaraApp} from './lib/liara-api.mjs';
 import {backupScript} from './lib/liara-release-backup.mjs';
-import {createReleaseRemote,verifyWithRetries} from './lib/liara-release-exec.mjs';
-import {snapshotStage,assertStageFrozen,createIntent,persistIntent,persistIntentScript,verifyIntentScript,finalizeIntentScript} from './lib/liara-release-intent.mjs';
+import {createReleaseRemote,verifyWithRetries,persistPreparedIntent} from './lib/liara-release-exec.mjs';
+import {snapshotStage,assertStageFrozen,createIntent,persistIntent,verifyIntentScript,finalizeIntentScript} from './lib/liara-release-intent.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url)),output=path.join(root,'output/liara-migration');
 const active=JSON.parse(await fs.readFile(path.join(root,'deployment/active-platform.json'),'utf8'));
 if(active.platform!=='liara'||active.app!==liaraApp||active.origin!=='https://erp.evotecmed.com'||active.cutoverAccepted!==true)throw Error('Accepted Liara production required; initial migration is a separate operation');
@@ -39,9 +39,8 @@ const backup=await remote(backupScript);if(backup.restored!==true)throw Error('V
 await fs.writeFile(path.join(output,'code-predeployment-backup.json'),JSON.stringify(backup,null,2));
 const prepared=createIntent({version:artifact.version,commit:artifact.commit,hashes:snapshot.hashes,backup});
 await persistIntent(path.join(output,'prepared-releases'),prepared);
-const persisted=await remote(persistIntentScript(prepared));
-if(persisted.persisted!==true||persisted.id!==prepared.id)throw Error('Independent release intent not persisted; maintenance retained');
 log({preparedIntent:prepared.id,version:artifact.version,commit:artifact.commit});
+await persistPreparedIntent({remote,prepared,log});
 const run=(cmd,args)=>new Promise((resolve,reject)=>{const child=spawn(cmd,args,{cwd:root,stdio:'inherit',windowsHide:true});child.on('error',()=>reject(Error('Liara deployment process failed')));child.on('exit',code=>code===0?resolve():reject(Error('Liara deployment process failed')));});
 // Isolate the named account in CI; do not replace any existing local account.
 let account='bpa-erp-migration';

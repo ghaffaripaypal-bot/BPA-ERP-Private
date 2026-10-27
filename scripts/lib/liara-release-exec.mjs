@@ -1,5 +1,5 @@
 import {liaraMaintenanceCommand} from './liara-maintenance-command.mjs';
-import {releasePaths} from './liara-release-intent.mjs';
+import {releasePaths,persistIntentScript} from './liara-release-intent.mjs';
 
 const reasons=new Set(['matched','maintenance-environment','hash-mismatch','missing-file','invalid-file','file-read','version-mismatch','intent-or-operation-failed','transport','timeout','output-limit','missing-result','invalid-result']);
 export function safeAttempt(result){
@@ -39,4 +39,20 @@ export async function verifyWithRetries({remote,script,log=()=>{},pause=()=>new 
   await pause();
  }
  throw Error('Actual running container verification failed; maintenance retained');
+}
+// Only the immutable, content-addressed persistence operation may replay here.
+// A lost response may mean the write completed; replay must use the identical ID.
+export async function persistPreparedIntent({remote,prepared,log=()=>{},pause=()=>new Promise(r=>setTimeout(r,2000))}){
+ const script=persistIntentScript(prepared),transient=new Set(['transport','timeout','missing-result']);
+ for(let attempt=1;attempt<=3;attempt++){
+  let result;
+  try{result=await remote(script);}catch(error){
+   const reason=transient.has(error?.reason)?error.reason:'non-transient';
+   log({intentPersistence:true,intent:prepared.id,attempt,persisted:false,reason});
+   if(reason==='non-transient'||attempt===3)throw Error('Independent release intent persistence failed; maintenance retained');
+   await pause();continue;
+  }
+  if(result?.persisted!==true||result.id!==prepared.id){log({intentPersistence:true,intent:prepared.id,attempt,persisted:false,reason:'semantic-result'});throw Error('Independent release intent not persisted; maintenance retained');}
+  log({intentPersistence:true,intent:prepared.id,attempt,persisted:true,reason:'persisted'});return result;
+ }
 }

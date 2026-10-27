@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 test('publisher freezes reviewed stage and persists independent intent before CLI deployment',async()=>{
  const source=await fs.readFile(new URL('../scripts/publish-liara-release.mjs',import.meta.url),'utf8');
- const snapshot=source.indexOf('await snapshotStage(stage)'),backup=source.indexOf('const backup=await remote'),persist=source.indexOf('await remote(persistIntentScript(prepared))'),deploy=source.indexOf("await run(process.execPath");
+ const snapshot=source.indexOf('await snapshotStage(stage)'),backup=source.indexOf('const backup=await remote'),persist=source.indexOf('await persistPreparedIntent({remote,prepared,log})'),deploy=source.indexOf("await run(process.execPath");
  assert.ok(snapshot>source.indexOf('await prepareOfflineDependencies'));
  assert.ok(persist>backup&&persist<deploy,'intent must be persisted after backup and before deploy');
  assert.ok(source.indexOf('await assertStageFrozen(stage,snapshot)',persist)<deploy);
