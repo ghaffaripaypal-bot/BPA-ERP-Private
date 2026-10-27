@@ -1,3 +1,4 @@
+import {refreshPurchaseSourceDraft,purchaseSourceWarehouses,redactPurchaseSourceHistory,purchaseSourceInstalled,purchaseSourceStatements,purchaseSourceReadback,readPurchaseSourceType} from '../../lib/purchase-shortage-source.mjs';
 import {canonicalPurchaseItems,purchaseStockIdentity} from "../../lib/purchase-catalog.mjs";
 import {purchaseSmsCode} from "../../lib/purchase-sms-result.mjs";
 import {reportPageCursor} from '../../lib/management-report-filters.mjs';
@@ -6,7 +7,7 @@ import {env} from "cloudflare:workers";
 import {beginOperation,operationErrorResponse} from "../../lib/operation-guard.mjs";
 import {purchaseReadScope} from '../../../db/purchase-access';
 import { getD1 } from "../../../db";
-import { canCreatePurchaseRequest, hasRolePermission, isPurchaseWarehouseReceiver, isPurchaser, requireRolePermission, requireSessionUser } from "../../../db/auth";
+import { canCreatePurchaseRequest, isProductionManager, hasRolePermission, isPurchaseWarehouseReceiver, isPurchaser, requireRolePermission, requireSessionUser } from "../../../db/auth";
 import { storePrivateAttachment } from "../../../db/files";
 import { sendWorkflowSms, workflowSmsDateTime } from "../../../db/sms";
 
@@ -121,7 +122,7 @@ async function addHistory(d1: D1Database, requestId: string, requestNo: string, 
 
 const text = (payload: Record<string, unknown>, key: string) => String(payload[key] ?? "").trim();
 
-type PurchaseItem = { catalogItemId?: string; itemCode?: string; lineId?: string; snapshotVersion?: number; itemName: string; quantity: number; unit: string; description: string; warehouseId: string; supplierName: string; attachmentUrl: string; attachmentName: string; attachmentType: string; attachmentData: string };
+type PurchaseItem = { sourceType?:string; workOrderIds?:string[]; expectedShortage?:number; readRevision?:number; orderReferences?:{id:string;orderCode:string}[]; catalogItemId?: string; itemCode?: string; lineId?: string; snapshotVersion?: number; itemName: string; quantity: number; unit: string; description: string; warehouseId: string; supplierName: string; attachmentUrl: string; attachmentName: string; attachmentType: string; attachmentData: string };
 
 function readItems(value: string): PurchaseItem[] {
   try {
@@ -131,6 +132,7 @@ function readItems(value: string): PurchaseItem[] {
       const item = row as Record<string, unknown>;
       return {
         ...(String(item.catalogItemId??'').trim()?{catalogItemId:String(item.catalogItemId).trim(),itemCode:String(item.itemCode??''),lineId:String(item.lineId??''),snapshotVersion:Number(item.snapshotVersion)||0}:String(item.lineId??'').trim()?{lineId:String(item.lineId).trim()}:{}),
+        ...(item.sourceType||item.workOrderIds?{sourceType:String(item.sourceType||''),workOrderIds:item.workOrderIds as string[],expectedShortage:Number(item.expectedShortage),readRevision:Number(item.readRevision)}:{}),
         itemName: String(item.itemName ?? "").trim(), quantity: Number(item.quantity) || 0,
         unit: String(item.unit ?? "عدد").trim() || "عدد", description: String(item.description ?? "").trim(),
         warehouseId: String(item.warehouseId ?? "").trim(), supplierName: String(item.supplierName ?? "").trim(),
@@ -161,6 +163,20 @@ export async function GET(request: Request) {
     const requestId = new URL(request.url).searchParams.get("requestId")?.trim() || "";
     if (requestId.length > 120) return Response.json({ error: "شناسه درخواست معتبر نیست." }, { status: 400 });
     const d1 = await ensureSchema();
+    const refreshSource=new URL(request.url).searchParams.get('refreshSource')==='1';
+    if(refreshSource){
+      if(!requestId)return Response.json({error:'برای تازه‌سازی مبنای کسری، درخواست مشخص را باز کنید.'},{status:400});
+      await requireRolePermission(user,'purchase','edit');
+      await requireRolePermission(user,'material-needs','view');
+      if(['usr-saghian','usr-ghavamzadeh'].includes(user.id))return Response.json({error:'ویرایش این درخواست برای حساب شما مجاز نیست.'},{status:403});
+      const editScope=await purchaseReadScope(user),current=await d1.prepare(`${selectFields} WHERE id=? AND (${editScope.sql})`).bind(requestId,...editScope.args).first<Record<string,any>>();
+      if(!current)return Response.json({error:'درخواست خرید در دامنهٔ مجاز شما پیدا نشد.'},{status:404});
+      if(current.status==='under_review'&&user.id!=='usr-milad-zamani')return Response.json({error:'ویرایش درخواست در حال بررسی فقط برای مدیر مجاز است.'},{status:403});
+      if(!['pending','under_review'].includes(current.status))return Response.json({error:'این درخواست در مرحلهٔ قابل ویرایش نیست.'},{status:409});
+      let sourceLineIds:string[]|null=null;
+      if(new URL(request.url).searchParams.has('lineIds')){try{sourceLineIds=JSON.parse(new URL(request.url).searchParams.get('lineIds')||'');if(!Array.isArray(sourceLineIds))throw Error('INVALID_LINES');}catch{return Response.json({error:'شناسهٔ ردیف‌های باقی‌مانده معتبر نیست.'},{status:400});}}
+      return Response.json({sourceDraft:await refreshPurchaseSourceDraft(d1,current,user,isProductionManager(user),sourceLineIds)},{headers:{'Cache-Control':'private, no-store'}});
+    }
     const scope=await purchaseReadScope(user);
     const reportParams=new URL(request.url).searchParams;
     if(reportParams.has('pageSize')){
@@ -179,7 +195,10 @@ export async function GET(request: Request) {
       FROM purchase_request_history WHERE purchase_request_id IN (${visibleIds.map(() => "?").join(",")}) ORDER BY created_at ASC, id ASC LIMIT 300`).bind(...visibleIds).all() : { results: [] };
     // Purchase destination metadata only; does not grant inventory access.
     const destinations = await d1.prepare("SELECT id, code, name, is_active as isActive FROM warehouses WHERE is_active = 1 ORDER BY name").all();
-    return Response.json({ requests: requests.results, history: history.results, destinations: destinations.results });
+    const canReadSupply=await hasRolePermission(user,'material-needs','view');
+    await purchaseSourceReadback(d1,requests.results,canReadSupply);
+    const sourceWarehouses=canReadSupply?await purchaseSourceWarehouses(d1,user,isProductionManager(user)):[];
+    return Response.json({ requests: requests.results, history:canReadSupply?history.results:redactPurchaseSourceHistory(history.results), destinations:destinations.results.map((warehouse:any)=>({...warehouse,shortageAuthorized:canReadSupply&&(!sourceWarehouses||sourceWarehouses.includes(warehouse.id))})) });
   } catch (error) {
     const known=operationErrorResponse(error);if(known)return known;
     if(error instanceof Error&&error.message==='ROLE_PERMISSION_DENIED')return Response.json({error:'مجوز این عملیات خرید فعال نیست.'},{status:403});
@@ -221,7 +240,11 @@ export async function POST(request: Request) {
     const scope=await purchaseReadScope(user);
     if(action!=='create'&&!await d1.prepare(`SELECT id FROM purchase_requests WHERE id=? AND (${scope.sql})`).bind(id,...scope.args).first())return Response.json({error:'به این درخواست خرید دسترسی ندارید.'},{status:403});
     const operation=await beginOperation(d1,request,user.id,`purchase:${action}`,payload);
-    const respond=async(documentId:string,relayRequest:unknown=null,smsStatus=action==='under-review'?"not_requested":"unknown")=>Response.json({documentId,smsStatus,purchaseRequest:await d1.prepare(`${selectFields} WHERE id=?`).bind(documentId).first(),relayRequest},{status:action==='create'?201:200});
+    const respond=async(documentId:string,relayRequest:unknown=null,smsStatus=action==='under-review'?"not_requested":"unknown")=>{
+      const row=await d1.prepare(`${selectFields} WHERE id=?`).bind(documentId).first();
+      const [purchaseRequest]=await purchaseSourceReadback(d1,[row],await hasRolePermission(user,'material-needs','view'));
+      return Response.json({documentId,smsStatus,purchaseRequest,relayRequest},{status:action==='create'?201:200});
+    };
     return await operation.run(async()=>{
       const statements:D1PreparedStatement[]=[];
       let requestNo=String(current?.requestNo||''),subject=String(current?.subject||'');
@@ -233,10 +256,15 @@ export async function POST(request: Request) {
       if(current&&current.status!==requiredStatus)return Response.json({error:'وضعیت درخواست تغییر کرده یا این عملیات قبلاً انجام شده است؛ فهرست را تازه کنید.'},{status:409});
       if(current)statements.push(d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM purchase_requests WHERE id=? AND status=? AND items=? AND notes=?) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(id,requiredStatus,current.items,current.notes));
       if(action==='create'||action==='edit-request'){
+        const existingSource=action==='edit-request'&&await purchaseSourceInstalled(d1)?await d1.prepare('SELECT source_type FROM purchase_request_sources WHERE request_id=?').bind(id).first<{source_type:string}>():null;
+        const sourceType=readPurchaseSourceType(payload,existingSource?.source_type||'');
         const raw=Array.isArray(payload.items)?payload.items:[];
         const items=readItems(JSON.stringify(raw));
         if(!items.length||items.length!==raw.length||items.some(item=>!item.warehouseId||!Number.isFinite(item.quantity)))return Response.json({error:'برای همه اقلام، کالا و مقدار معتبر و انبار مقصد را ثبت کنید.'},{status:400});
         statements.push(...await canonicalPurchaseItems(d1,items,current?readItems(current.items):[]));
+        const source=await purchaseSourceStatements(d1,{id,items,sourceType,user,manager:isProductionManager(user),canReadSupply:await hasRolePermission(user,'material-needs','view')});
+        const sourceStatements=Array.isArray(source)?[]:source.persist;
+        if(!Array.isArray(source))statements.push(...source.guards);
         const oldReferences=new Set(current?readItems(current.items).map(item=>item.attachmentData).filter(Boolean):[]);
         for(const item of items){
           if(!await d1.prepare('SELECT id FROM warehouses WHERE id=? AND is_active=1').bind(item.warehouseId).first())return Response.json({error:'انبار مقصد فعال نیست.'},{status:400});
@@ -256,11 +284,13 @@ export async function POST(request: Request) {
           const stored=attachmentData?await storePrivateAttachment({kind:'purchase',ownerUserId:user.id,requestId:id},String(attachment?.name||''),String(attachment?.type||''),attachmentData):'';
           statements.push(d1.prepare(`INSERT INTO purchase_requests(id,request_no,status,subject,warehouse_id,supplier_name,priority,items,notes,attachment_url,attachment_name,attachment_type,attachment_data,requested_by_user_id,requested_by_name)
             VALUES(?,?,'pending',?,?,?,?,?,?,'',?,?,?,?,?)`).bind(id,requestNo,subject,warehouses.length===1?warehouses[0]:'',suppliers.length===1?suppliers[0]:'',text(payload,'priority')||'normal',JSON.stringify(items),text(payload,'notes'),String(attachment?.name||''),String(attachment?.type||''),stored,user.id,user.displayName));
+          statements.push(...sourceStatements);
           history('create','ثبت درخواست خرید');
           smsTarget=await d1.prepare("SELECT id,mobile FROM factory_users WHERE id='usr-milad-zamani' AND is_active=1 ORDER BY CASE WHEN id='usr-milad-zamani' THEN 0 ELSE 1 END LIMIT 1").first();
           notification(smsTarget?.id||'',`purchase-approve-${id}-${smsTarget?.id||''}`,'تأیید درخواست خرید',`${requestNo} · ${subject}`);
         }else{
           statements.push(d1.prepare('UPDATE purchase_requests SET subject=?,warehouse_id=?,supplier_name=?,priority=?,items=?,notes=? WHERE id=?').bind(subject,warehouses.length===1?warehouses[0]:'',suppliers.length===1?suppliers[0]:'',text(payload,'priority')||'normal',JSON.stringify(items),text(payload,'notes'),id));
+          statements.push(...sourceStatements);
           history('edit',text(payload,'editComment')||'ویرایش درخواست پیش از تأیید');
         }
       }else if(action==='under-review'){
@@ -268,6 +298,7 @@ export async function POST(request: Request) {
         history(action,text(payload,'approvalComment')||'درخواست برای تصمیم بعدی مدیر در حال بررسی قرار گرفت');
       }else if(action==='approve'||action==='reject'){
         statements.push(d1.prepare('UPDATE purchase_requests SET status=?,approval_comment=?,approved_by_user_id=?,approved_by_name=?,approved_at=CURRENT_TIMESTAMP WHERE id=?').bind(action==='approve'?'approved':'rejected',text(payload,'approvalComment'),user.id,user.displayName,id));
+        if(action==='reject'&&await purchaseSourceInstalled(d1))statements.push(d1.prepare('UPDATE purchase_shortage_claims SET active=0 WHERE request_id=?').bind(id));
         history(action,text(payload,'approvalComment'));
         if(action==='approve'){
           smsTarget=await d1.prepare("SELECT id,mobile FROM factory_users WHERE id='usr-saghian' OR username='saghian' ORDER BY CASE WHEN id='usr-saghian' THEN 0 ELSE 1 END LIMIT 1").first();
@@ -326,7 +357,9 @@ export async function POST(request: Request) {
           statements.push(d1.prepare(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,supplier,lot_number,movement_date,requester_user_id,requester_name,deliverer_user_id,deliverer_name,keeper_user_id,keeper_name,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,'in',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(`MOV-${crypto.randomUUID()}`,warehouse.id,itemId,item.itemName,item.unit,item.quantity,supplier,lot,date,current!.requestedByUserId,current!.requestedByName,current!.buyerUserId,current!.buyerName,warehouse.keeperUserId||user.id,warehouse.keeperName||user.displayName,requestNo,item.description||current!.notes||'رسید خرید',user.id,user.displayName));
         }
         statements.splice(receiptStart,0,...receiptGuards);
-        statements.push(d1.prepare("UPDATE purchase_requests SET status='received',received_at=CURRENT_TIMESTAMP WHERE id=?").bind(id));history(action,'تحویل اقلام خرید به انبار');
+        statements.push(d1.prepare("UPDATE purchase_requests SET status='received',received_at=CURRENT_TIMESTAMP WHERE id=?").bind(id));
+        if(await purchaseSourceInstalled(d1))statements.push(d1.prepare('UPDATE purchase_shortage_claims SET active=0 WHERE request_id=?').bind(id));
+        history(action,'تحویل اقلام خرید به انبار');
       }
       await operation.commit(statements,{id});
       // External SMS is attempted only by the winning commit, never by a replay.

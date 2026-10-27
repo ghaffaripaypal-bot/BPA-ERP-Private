@@ -8,7 +8,7 @@ const transactionTables = [
   "cleanroom_material_requests", "cleanroom_material_request_lines", "cleanroom_material_request_history", "assembly_consumptions",
   "packaging_batches", "packaging_consumptions", "sterile_dispatches",
   "inventory_items", "inventory_movements", "stock_reservations",
-  "purchase_requests", "purchase_request_history", "warehouse_transfers", "quality_releases",
+  "purchase_shortage_claims", "purchase_request_sources", "purchase_requests", "purchase_request_history", "warehouse_transfers", "quality_releases",
   "qc_inspections", "qc_inspection_results", "qc_manual_trace_forms", "qc_product_report_inspections", "qc_product_reports", "quality_nonconformities", "quality_nonconformity_history",
   "monthly_closings", "monthly_closing_history", "inventory_counts", "inventory_count_lines", "inventory_count_history",
   "user_notifications", "form_corrections", "injection_weekly_plans", "injection_material_requests",
@@ -94,7 +94,11 @@ export async function POST(request: Request) {
       const sidecar=await d1.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='finance_transaction_cancellations'").first();
       await d1.batch([...(sidecar?[d1.prepare('DELETE FROM finance_transaction_cancellations')]:[]),d1.prepare('DELETE FROM finance_transactions')]);
     }
-    const otherTables=tables.filter(table=>!financeTables.includes(table));
+    // Source claims and purchase originals are one reset transaction. Reverse
+    // dependency order avoids orphans and rolls sidecar deletes back on failure.
+    const purchaseTables=tables.filter(table=>['purchase_shortage_claims','purchase_request_sources','purchase_requests'].includes(table));
+    if(purchaseTables.length)await d1.batch(purchaseTables.map(table=>d1.prepare(`DELETE FROM ${table}`)));
+    const otherTables=tables.filter(table=>!financeTables.includes(table)&&!purchaseTables.includes(table));
     for (let start = 0; start < otherTables.length; start += 20) await d1.batch(otherTables.slice(start, start + 20).map((table) => d1.prepare(`DELETE FROM ${table}`)));
     await d1.prepare("UPDATE maintenance_reset_tokens SET used_at = CURRENT_TIMESTAMP WHERE id = ?").bind(stored.id).run();
     await writeAudit(user, { area: "system", action: "go_live_reset", entityType: "system", summary: "داده‌های آزمایشی پس از تهیه پشتیبان پاک‌سازی شد", before, after: { preserved: ["users", "roles", "warehouses", "products", "BOM", "QC templates", "inventory catalog"] } });

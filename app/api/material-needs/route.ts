@@ -1,3 +1,5 @@
+import {purchaseReadScope} from '../../../db/purchase-access';
+import {decoratePurchaseSupply} from '../../lib/purchase-shortage-source.mjs';
 import {canReadMonthlyPlan} from "../../lib/monthly-plan-policy.mjs";
 import { getRuntimeD1 } from "../../../db/runtime-schema";
 import { isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
@@ -38,7 +40,8 @@ export async function GET(request: Request) {
     const permitted=manager||user.id==='usr-abdoli'?null:(await d1.prepare(`SELECT w.id FROM warehouses w WHERE ${stockScope}`).bind(Number(manager),user.id,user.id).all<{id:string}>()).results.map(r=>r.id);
     const supplyProjection=await productionSupplyProjection(d1,{warehouseIds:permitted});
     const injectionEligibility=await readInjectionEligibility(d1);
-    return Response.json({ parentPlanVisible,actorId:user.id, issuedOrders,supplyOrders:supplyProjection.orders.map(({allocations,...row})=>({...row,lines:row.lines.map(line=>({...line,injection:injectionEligibility.get(line.catalogItemId)||{status:'unmapped',molds:[],reason:'هویت کاتالوگ قطعه پیدا نشد.'}}))})),supplyIssues:supplyProjection.issues,canReserve:parentPlanVisible, plans: plans.results, products: products.results, revisions: revisions.results,
+    const purchaseOrders=await decoratePurchaseSupply(d1,supplyProjection.orders,await purchaseReadScope(user,'p'));
+    return Response.json({ parentPlanVisible,actorId:user.id, issuedOrders,supplyOrders:purchaseOrders.map(({allocations,...row}:any)=>({...row,lines:row.lines.map((line:any)=>({...line,injection:injectionEligibility.get(line.catalogItemId)||{status:'unmapped',molds:[],reason:'هویت کاتالوگ قطعه پیدا نشد.'}}))})),supplyIssues:supplyProjection.issues,canReserve:parentPlanVisible, plans: plans.results, products: products.results, revisions: revisions.results,
       lines: lines.results, items: items.results,
       catalogItems: catalog.results.map(row => ({...row,
         onHandQty:items.results.filter(item=>item.catalogItemId===row.id).reduce((sum,item)=>sum+Number(item.currentQty||0),0),

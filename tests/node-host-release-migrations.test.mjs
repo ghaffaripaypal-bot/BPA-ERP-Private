@@ -49,7 +49,7 @@ test('wrong cancellation sidecar100 schema rolls back with no marker and preserv
   assert.equal(db.prepare('SELECT COUNT(*) n FROM host_schema_updates WHERE id=?').get(cancellationMigration).n,0);
   assert.deepEqual(snapshot(),before);assert.deepEqual(db.prepare("SELECT sql FROM sqlite_schema WHERE name='finance_transaction_cancellations'").get(),schemaBefore);assert.deepEqual(db.prepare('SELECT * FROM finance_transaction_cancellations').all(),wrongRows);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM host_schema_updates WHERE id='0099-full-backup-runs'").get().n,1,'Earlier independently committed migration remains valid');
-  db.exec('DROP TABLE finance_transaction_cancellations');const recovered=await applyPublisherReleaseMigrations(db,{sqlDirectory,...maintenance});assert.deepEqual(recovered.applied,[cancellationMigration]);assert.deepEqual(snapshot(),before);
+  db.exec('DROP TABLE finance_transaction_cancellations');const recovered=await applyPublisherReleaseMigrations(db,{sqlDirectory,...maintenance});assert.deepEqual(recovered.applied,[cancellationMigration,'0101-purchase-shortage-sources']);assert.deepEqual(snapshot(),before);
  }finally{db.close();}
 });
 
@@ -100,9 +100,31 @@ test('real host bootstrap loads bundled migration SQL twice without changing cus
   assert.equal(actual.prepare("SELECT COUNT(*) n FROM host_schema_updates WHERE id='0099-full-backup-runs'").get().n,0);
   assert.equal(actual.prepare("SELECT COUNT(*) n FROM sqlite_schema WHERE type='table' AND name='finance_transaction_cancellations'").get().n,0);
   assert.equal(actual.prepare("SELECT COUNT(*) n FROM host_schema_updates WHERE id='0100-finance-transaction-cancellations'").get().n,0);
+  assert.equal(actual.prepare("SELECT COUNT(*) n FROM sqlite_schema WHERE type='table' AND name='purchase_request_sources'").get().n,0);
+  assert.equal(actual.prepare("SELECT COUNT(*) n FROM host_schema_updates WHERE id='0101-purchase-shortage-sources'").get().n,0);
   assert.equal(actual.prepare("SELECT COUNT(*) n FROM host_schema_updates WHERE id='0087-cleanroom-vahedi-custody'").get().n,0);
   assert.equal(actual.prepare("SELECT keeper_user_id FROM warehouses WHERE id='WC'").get().keeper_user_id,'usr-ghavamzadeh');
   assert.equal(actual.prepare("SELECT quantity FROM bom_lines WHERE id='L'").get().quantity,'1');
   actual.exec("DELETE FROM production_plans WHERE id='PLAN'");assert.throws(()=>actual.exec("DELETE FROM bom_lines WHERE id='L'"),/BOM_REVISION_USED/);actual.close();
  }finally{if(child&&child.exitCode===null&&child.signalCode===null){const exit=once(child,'exit');child.kill();await exit;}await fs.rm(stage,{recursive:true,force:true})}
 });
+
+test('selected-shortage101 is publisher-only, gated, additive to original requests and replay-safe',async()=>{
+ const {releaseMigrations,applyAdditiveReleaseMigrations,applyPublisherReleaseMigrations}=await runner(),db=fixture();
+ try{
+  db.exec("INSERT INTO purchase_requests(id,request_no,subject,items,requested_by_user_id,requested_by_name) VALUES('OLD-PR','OLD-DRK','Original service','[{\"itemName\":\"Original service\",\"quantity\":1,\"unit\":\"خدمت\"}]','ORIGINAL','Original actor')");
+  const old=()=>db.prepare("SELECT * FROM purchase_requests WHERE id='OLD-PR'").get(),before=old(),id='0101-purchase-shortage-sources',installed=()=>!!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='purchase_request_sources'").get();
+  assert.equal(releaseMigrations.find(m=>m.id===id)?.mode,'publisher');
+  assert.equal(readFileSync(new URL('deployment/node-host/release-migrations/0101_purchase_shortage_sources.sql',root),'utf8'),readFileSync(new URL('drizzle/0101_purchase_shortage_sources.sql',root),'utf8'));
+  await applyAdditiveReleaseMigrations(db,{sqlDirectory});assert.equal(installed(),false);assert.deepEqual(old(),before);
+  for(const options of [{...maintenance,productionEnabled:'1'},{...maintenance,backupVerified:false},{...maintenance,environment:'liara-copy'}]){
+   await assert.rejects(()=>applyPublisherReleaseMigrations(db,{sqlDirectory,...options}),/MAINTENANCE|BACKUP|PRODUCTION/);assert.equal(installed(),false);assert.deepEqual(old(),before);
+  }
+  const first=await applyPublisherReleaseMigrations(db,{sqlDirectory,...maintenance});assert.ok(first.applied.includes(id));assert.equal(installed(),true);assert.deepEqual(old(),before);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM purchase_request_sources').get().n,0);assert.equal(db.prepare('SELECT COUNT(*) n FROM purchase_shortage_claims').get().n,0);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM host_schema_updates WHERE id=?').get(id).n,1);
+  assert.deepEqual((await applyPublisherReleaseMigrations(db,{sqlDirectory,...maintenance})).applied,[]);assert.deepEqual(old(),before);
+ }finally{db.close()}
+});
+
+test('wrong preexisting source101 schema rolls its migration marker back without altering originals',async()=>{const {applyPublisherReleaseMigrations}=await runner(),db=fixture();try{db.exec("CREATE TABLE purchase_request_sources(request_id TEXT PRIMARY KEY,sentinel TEXT);INSERT INTO purchase_request_sources VALUES('WRONG','preserve')");const schema=db.prepare("SELECT sql FROM sqlite_schema WHERE name='purchase_request_sources'").get();await assert.rejects(()=>applyPublisherReleaseMigrations(db,{sqlDirectory,...maintenance}),/malformed JSON|PURCHASE_SOURCE_SCHEMA/);assert.deepEqual(db.prepare("SELECT sql FROM sqlite_schema WHERE name='purchase_request_sources'").get(),schema);assert.equal(db.prepare("SELECT COUNT(*) n FROM host_schema_updates WHERE id='0101-purchase-shortage-sources'").get().n,0);assert.equal(db.prepare("SELECT sentinel FROM purchase_request_sources").get().sentinel,'preserve')}finally{db.close()}});

@@ -1,3 +1,5 @@
+import {purchaseReadScope} from '../../../db/purchase-access';
+import {decoratePurchaseSupply} from '../../lib/purchase-shortage-source.mjs';
 import {getRuntimeD1} from "../../../db/runtime-schema";
 import {isProductionPlanner,requireRolePermission,requireSessionUser} from "../../../db/auth";
 import {canReadMonthlyPlan} from '../../lib/monthly-plan-policy.mjs';
@@ -9,7 +11,7 @@ export async function GET(request:Request){
   const planner=isProductionPlanner(user)&&canReadMonthlyPlan(user);
   const warehouseIds=planner||user.roleTitle.includes('سرپرست انبارها')?null:(await db.prepare('SELECT id FROM warehouses w WHERE w.is_active=1 AND (w.keeper_user_id=? OR EXISTS(SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id=w.id AND a.user_id=? AND a.can_view=1))').bind(user.id,user.id).all<{id:string}>()).results.map(r=>r.id);
   const projection=await productionSupplyProjection(db,{orderId:id||'',warehouseIds});
-  return Response.json({...projection,orders:projection.orders.map(({allocations,...row})=>row),canReserve:planner,basis:'issued-bom-free-stock-and-completed-modules'}, {headers:{'Cache-Control':'private, no-store'}});
+  return Response.json({...projection,orders:(await decoratePurchaseSupply(db,projection.orders,await purchaseReadScope(user,'p'))).map(({allocations,...row}:any)=>row),canReserve:planner,basis:'issued-bom-free-stock-and-completed-modules'}, {headers:{'Cache-Control':'private, no-store'}});
  }catch(e){const m=message(e);return Response.json({error:m},{status:m==='AUTH_REQUIRED'?401:m==='ROLE_PERMISSION_DENIED'?403:500});}
 }
 export async function POST(request:Request){

@@ -39,6 +39,20 @@ function sameRows(left, right, columns) {
 
 /** Produce a single transaction plan. The caller adds token consumption and audit in the same batch. */
 export async function prepareBackupRestore(d1, target, current, allowed) {
+  const purchaseTables=['purchase_requests','purchase_request_sources','purchase_shortage_claims'];
+  const selectedPurchase=purchaseTables.filter(name=>allowed.includes(name));
+  if(selectedPurchase.length && selectedPurchase.length!==purchaseTables.length){
+    const existing=await d1.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('purchase_request_sources','purchase_shortage_claims')").all();
+    if(selectedPurchase.some(name=>name!=='purchase_requests')||existing.results.length)invalid('بازیابی درخواست خرید و منشأ و ادعاهای کسری باید یکپارچه باشد.');
+  }
+  const legacyFinanceMissing=allowed.includes('finance_transaction_cancellations') && target?.data && !Object.hasOwn(target.data,'finance_transaction_cancellations') && Object.hasOwn(target.data,'finance_transactions');
+  // The two additive purchase tables are one legacy difference: never retain
+  // live claims when replacing originals from a pre-source backup.
+  if(selectedPurchase.length===purchaseTables.length && target?.data && Array.isArray(target.tables) &&
+    !Object.hasOwn(target.data,'purchase_request_sources') && !Object.hasOwn(target.data,'purchase_shortage_claims') &&
+    equalNames(target.tables,allowed.filter(name=>!purchaseTables.slice(1).includes(name)&&!(legacyFinanceMissing&&name==='finance_transaction_cancellations'))) && equalNames(Object.keys(target.data),target.tables)){
+    target={...target,tables:[...target.tables,...purchaseTables.slice(1)],data:{...target.data,purchase_request_sources:[],purchase_shortage_claims:[]}};
+  }
   const cancellationTable='finance_transaction_cancellations',transactionsTable='finance_transactions';
   if(allowed.includes(transactionsTable)&&!allowed.includes(cancellationTable)){
     const sidecar=await d1.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='finance_transaction_cancellations'").all();
@@ -57,6 +71,47 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
     const ids=new Set(target.data[transactionsTable].map(row=>row.id));
     if(target.data[cancellationTable].some(row=>!ids.has(row.transaction_id)))invalid('سابقهٔ ابطال به گردش موجود در همین پشتیبان متصل نیست.');
   }
+  if(selectedPurchase.length===purchaseTables.length){
+    const requestIds=new Set(target.data.purchase_requests.map(row=>row?.id));
+    const sourceIds=new Set(target.data.purchase_request_sources.map(row=>row?.request_id));
+    const claimedIds=new Set(target.data.purchase_shortage_claims.map(row=>row?.request_id));
+    const linkedMetadata=value=>value && typeof value==='object' &&
+      (value.sourceType==='production_shortage'||value.source_type==='production_shortage'||
+        (Array.isArray(value.workOrderIds)&&value.workOrderIds.length>0));
+    for(const row of target.data.purchase_requests){
+      let items;try{items=JSON.parse(row?.items);}catch{invalid('اقلام درخواست خرید در پشتیبان قابل خواندن نیستند.');}
+      if(!Array.isArray(items))invalid('اقلام درخواست خرید در پشتیبان باید آرایه باشند.');
+      const linked=linkedMetadata(row)||linkedMetadata(items)||(Array.isArray(items)&&items.some(linkedMetadata));
+      if(linked&&(!sourceIds.has(row?.id)||!claimedIds.has(row?.id)))invalid('درخواست خرید دارای منشأ کسری بدون منشأ و ادعاهای همان پشتیبان معتبر نیست.');
+    }
+    if(target.data.purchase_request_sources.some(row=>!claimedIds.has(row?.request_id)))invalid('منشأ خرید بدون ادعای کسری همان پشتیبان معتبر نیست.');
+    for(const source of target.data.purchase_request_sources){
+      const request=target.data.purchase_requests.find(row=>row?.id===source?.request_id);
+      if(!request)continue; // The orphan check below reports missing originals.
+      const fail=()=>invalid('اقلام و ادعاهای کسری خرید در همین پشتیبان یکسان نیستند.');
+      let items;try{items=JSON.parse(request.items);}catch{fail();}
+      if(source.source_type!=='production_shortage'||!Array.isArray(items)||!items.length)fail();
+      const active=['pending','under_review','approved','purchasing','purchased'].includes(request.status)?1:['rejected','received'].includes(request.status)?0:null;
+      if(active===null)fail();
+      const claims=target.data.purchase_shortage_claims.filter(row=>row?.request_id===request.id),expected=new Set();
+      for(const item of items){
+        if(item?.sourceType!=='production_shortage'||!item.lineId||!item.catalogItemId||!item.unit||!Array.isArray(item.workOrderIds)||!item.workOrderIds.length||new Set(item.workOrderIds).size!==item.workOrderIds.length||!Number.isInteger(item.readRevision)||!(item.expectedShortage>0))fail();
+        let shortage=0;
+        for(const orderId of item.workOrderIds){
+          if(typeof orderId!=='string'||!orderId)fail();
+          const key=JSON.stringify([item.lineId,orderId]);if(expected.has(key))fail();expected.add(key);
+          const matches=claims.filter(row=>row.line_id===item.lineId&&row.order_id===orderId);
+          if(matches.length!==1)fail();const claim=matches[0];
+          if(claim.catalog_item_id!==item.catalogItemId||claim.unit!==item.unit||claim.active!==active||claim.read_revision!==item.readRevision||!claim.bom_revision_id||!Number.isFinite(claim.expected_shortage)||claim.expected_shortage<=0)fail();
+          shortage+=claim.expected_shortage;
+        }
+        if(!Number.isFinite(item.expectedShortage)||Math.abs(shortage-item.expectedShortage)>1e-7)fail();
+      }
+      if(claims.length!==expected.size)fail();
+    }
+    if(target.data.purchase_request_sources.some(row=>!requestIds.has(row?.request_id)) ||
+      target.data.purchase_shortage_claims.some(row=>!sourceIds.has(row?.request_id)))invalid('منشأ یا ادعای کسری خرید به درخواست موجود در همین پشتیبان متصل نیست.');
+  }
   const tables = new Map();
   for (const name of allowed) {
     const info = await d1.prepare(`PRAGMA table_info(${quote(name)})`).all();
@@ -74,6 +129,10 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
     tables.set(name, { columns, dependencies: [...new Set(foreignKeys.results.map(row => row.table))].filter(table => table !== name && allowed.includes(table)) });
   }
   if(tables.has(cancellationTable))tables.get(cancellationTable).dependencies.push(transactionsTable);
+  if(selectedPurchase.length===purchaseTables.length){
+    tables.get('purchase_request_sources').dependencies.push('purchase_requests');
+    tables.get('purchase_shortage_claims').dependencies.push('purchase_request_sources');
+  }
   const order = [], visiting = new Set(), visited = new Set();
   const visit = name => {
     if (visited.has(name)) return;

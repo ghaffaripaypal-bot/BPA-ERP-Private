@@ -18,6 +18,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0098-optional-production-consumption',file:'0098_optional_production_consumption.sql',mode:'additive'},
  {id:'0099-full-backup-runs',file:'0099_full_backup_runs.sql',mode:'publisher'},
  {id:'0100-finance-transaction-cancellations',file:'0100_finance_transaction_cancellations.sql',mode:'publisher'},
+ {id:'0101-purchase-shortage-sources',file:'0101_purchase_shortage_sources.sql',mode:'publisher'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 async function apply(database,migrations,sqlDirectory=defaultDirectory){

@@ -166,7 +166,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.90"
+const APP_VERSION = "0.22.91"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -981,6 +981,7 @@ const maintenanceTableLabels: Record<string, string> = {
 };
 
 type Warehouse = {
+  shortageAuthorized?: boolean;
   id: string;
   code: string;
   name: string;
@@ -1257,6 +1258,7 @@ type FormCorrection = {
   createdAt: string;
 };
 type PurchaseRequest = {
+  sourceType?: string; source_type?: string;
   id: string;
   requestNo: string;
   status: "pending" | "under_review" | "approved" | "purchasing" | "rejected" | "purchased" | "received";
@@ -10674,7 +10676,7 @@ export function FormsView({
 
 type IssuedMaterialOrder={id:string;orderCode?:string;productName:string;targetCount:number;status:string;bomRevisionId?:string;bomRevisionNo?:number};
 type MaterialNeedsSnapshot={parentPlanVisible?:boolean;issuedOrders?:IssuedMaterialOrder[];plans:ProductionPlanRecord[];products:CatalogProduct[];revisions:BomRevision[];lines:BomLine[];items:InventoryItem[];catalogItems:InventoryCatalogItem[]};
-export function MaterialNeedsWorkspace({canCreatePurchase,onOpenPurchase}:{canCreatePurchase:boolean;onOpenPurchase:()=>void}){return <ProductionSupplyPanel DatePicker={JalaliDatePicker} canCreatePurchase={canCreatePurchase} onOpenPurchase={onOpenPurchase}/>;}
+export function MaterialNeedsWorkspace({canCreatePurchase,onOpenPurchase}:{canCreatePurchase:boolean;onOpenPurchase:(items:any[])=>void}){return <ProductionSupplyPanel DatePicker={JalaliDatePicker} canCreatePurchase={canCreatePurchase} onOpenPurchase={onOpenPurchase}/>;}
 
 export function MaterialNeedsView({
   parentPlanVisible = true,
@@ -16403,6 +16405,7 @@ export function PurchaseView({
   history,
   onChanged,
   initialShowForm = false,
+  initialItems = [],
   focusRequestId = "",
   focusToken = "",
   section = "requests",
@@ -16416,6 +16419,7 @@ export function PurchaseView({
   history: PurchaseHistory[];
   onChanged: () => Promise<void>;
   initialShowForm?: boolean;
+  initialItems?: any[];
   focusRequestId?: string;
   focusToken?: string;
   section?: string;
@@ -16438,6 +16442,7 @@ export function PurchaseView({
   const purchaseUnits = activeDefinitions("unit").map((row) => row.name);
   type PurchaseItem = {
     catalogItemId?: string; itemCode?: string; lineId?: string; snapshotVersion?: number;
+    sourceType?: string; workOrderIds?: string[]; expectedShortage?: number; readRevision?: number; orderReferences?: {id:string;orderCode:string}[];
     itemName: string;
     quantity: string;
     unit: string;
@@ -16475,17 +16480,22 @@ export function PurchaseView({
   },[requestQuery,requestStatusFilter,requestPerson,requestFrom,requestTo]);
   const requestDateError=reportRangeError(requestFrom,requestTo);
   const [purchaseFiltersOpen,setPurchaseFiltersOpen]=useState(false);
-  const [rows, setRows] = useState<PurchaseItem[]>([{ ...emptyItem }]);
+  const [rows, setRows] = useState<PurchaseItem[]>(()=>initialItems.length?initialItems.map(row=>({...emptyItem,...row,quantity:String(row.quantity),warehouseId:""})):[{ ...emptyItem }]);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
   const [uploading,setUploading]=useState(0);
+  const [sourceRefreshing,setSourceRefreshing]=useState(false);
+  const sourceRefreshLock=useRef(false);
   const [smsTesting, setSmsTesting] = useState(false);
   const [smsChecking, setSmsChecking] = useState(false);
   const [editingRequest, setEditingRequest] = useState<PurchaseRequest | null>(
     null,
   );
   const [editRows, setEditRows] = useState<PurchaseItem[]>([{ ...emptyItem }]);
+  const editingRequestIdRef=useRef<string|null>(null);
+  editingRequestIdRef.current=editingRequest?.id||null;
+  useEffect(()=>()=>{editingRequestIdRef.current=null;},[]);
   const [reviewComments, setReviewComments] = useState<Record<string, string>>(
     {},
   );
@@ -16650,6 +16660,7 @@ export function PurchaseView({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "create",
+          sourceType: rows.some(row=>row.sourceType==="production_shortage")?"production_shortage":undefined,
           priority: form.get("priority"),
           notes: form.get("notes"),
           items,
@@ -16776,6 +16787,33 @@ export function PurchaseView({
     requestAnimationFrame(()=>editFormRef.current?.scrollIntoView({behavior:"smooth",block:"start"}));
     });
   };
+  const refreshEditSource = async () => {
+    if(saving||uploading||sourceRefreshLock.current||!editingRequest||!canEditPurchase)return;
+    const requestId=editingRequest.id;
+    sourceRefreshLock.current=true;setSourceRefreshing(true);setSaving(true);setError("");setMessage("");
+    try {
+      const response=await fetch(`/api/purchase-requests?requestId=${encodeURIComponent(requestId)}&refreshSource=1&lineIds=${encodeURIComponent(JSON.stringify(editRows.map(row=>row.lineId)))}`,{cache:"no-store",signal:AbortSignal.timeout(20000)});
+      const data=await response.json() as {error?:string;sourceDraft?:{requestId:string;sourceType:string;items:PurchaseItem[]}};
+      if(editingRequestIdRef.current!==requestId)return;
+      if(!response.ok)throw Error(data.error||"تازه‌سازی مبنای کسری انجام نشد؛ دستور، BOM، واحد و دسترسی منبع را بررسی کنید.");
+      const draft=data.sourceDraft;
+      if(!draft||draft.requestId!==requestId||draft.sourceType!=="production_shortage"||!Array.isArray(draft.items))throw Error("پاسخ مبنای کسری کامل نیست؛ فرم شما حفظ شد. دوباره تلاش کنید.");
+      const orderKey=(ids?:string[])=>JSON.stringify([...(ids||[])].sort());
+      const refreshed=editRows.map(row=>{
+        const matches=draft.items.filter(fresh=>fresh.lineId===row.lineId&&fresh.catalogItemId===row.catalogItemId&&fresh.unit===row.unit&&orderKey(fresh.workOrderIds)===orderKey(row.workOrderIds));
+        const fresh=matches[0];
+        if(!row.lineId||matches.length!==1||fresh.sourceType!=="production_shortage"||!Number.isSafeInteger(fresh.readRevision)||!Number.isFinite(fresh.expectedShortage)||Number(fresh.expectedShortage)<=0)throw Error("هویت یا کسری منبع تغییر کرده است؛ دستور، BOM و واحد را بررسی کنید. مقادیر فرم حفظ شدند.");
+        return {...row,sourceType:fresh.sourceType,workOrderIds:fresh.workOrderIds,expectedShortage:fresh.expectedShortage,readRevision:fresh.readRevision,orderReferences:fresh.orderReferences};
+      });
+      setEditRows(current=>editingRequestIdRef.current!==requestId?current:current.map(row=>{
+        const fresh=refreshed.find(candidate=>candidate.lineId===row.lineId&&candidate.catalogItemId===row.catalogItemId&&candidate.unit===row.unit&&orderKey(candidate.workOrderIds)===orderKey(row.workOrderIds));
+        return fresh?{...row,sourceType:fresh.sourceType,workOrderIds:fresh.workOrderIds,expectedShortage:fresh.expectedShortage,readRevision:fresh.readRevision,orderReferences:fresh.orderReferences}:row;
+      }));
+      setMessage(`مبنای کسری تازه شد؛ کسری و نسخهٔ تازهٔ هر قلم را بررسی کنید و سپس ذخیره کنید. نسخه: ${[...new Set(refreshed.map(row=>row.readRevision))].join("، ")}`);
+      editFormRef.current?.dispatchEvent(new Event("bpa:form-unsaved",{bubbles:true}));
+    }catch(cause){if(editingRequestIdRef.current===requestId)setError(cause instanceof Error?cause.message:"تازه‌سازی مبنای کسری انجام نشد؛ دوباره تلاش کنید. مقادیر فرم حفظ شدند.");}
+    finally{sourceRefreshLock.current=false;setSourceRefreshing(false);setSaving(false);}
+  };
   const saveEdit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if(uploading){setError("تا پایان بارگذاری پیوست صبر کنید.");return;}
@@ -16795,6 +16833,7 @@ export function PurchaseView({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "edit-request",
+          sourceType: editingRequest.sourceType||editingRequest.source_type||(editRows.some(row=>row.sourceType==="production_shortage")?"production_shortage":undefined),
           id: editingRequest.id,
           priority: form.get("priority"),
           notes: form.get("notes"),
@@ -17096,12 +17135,13 @@ export function PurchaseView({
     const setField=(field:keyof PurchaseItem,value:string)=>update(all=>all.map((item,i)=>i===index?{...item,[field]:value}:item));
     return <fieldset className="purchase-line-editor" data-review-target={`purchase-line-${index}`} tabIndex={-1} disabled={saving||uploading>0} key={index}>
       <legend>قلم {(index+1).toLocaleString('fa-IR')}</legend>
-      <PurchaseCatalogPicker onSelect={selected=>update(all=>all.map((item,i)=>i===index?{...item,catalogItemId:selected.id,itemCode:selected.code,itemName:selected.name,unit:selected.baseUnit}:item))}/>
+      {row.sourceType==="production_shortage"&&<p className="info-note">از کسری تولید · {row.orderReferences?.map(order=>order.orderCode).join('، ')||'دستورهای مرتبط'} · کسری مبنا {formatStockQuantity(row.expectedShortage||0)} {row.unit} · نسخه {row.readRevision}</p>}
+      {row.sourceType!=="production_shortage"&&<PurchaseCatalogPicker onSelect={selected=>update(all=>all.map((item,i)=>i===index?{...item,catalogItemId:selected.id,itemCode:selected.code,itemName:selected.name,unit:selected.baseUnit}:item))}/>}
       <small style={{gridColumn:'1 / -1'}}>{row.catalogItemId?`${row.itemCode} · ${row.itemName} · ${row.unit}`:'بدون پیوند به کالای پایه — متن آزاد / خدمت'}</small>
       <label><span>نام کالا <span className="field-required" aria-hidden="true">*</span></span><input className="purchase-item-name" readOnly={Boolean(row.catalogItemId)} value={row.itemName} onChange={event=>setField('itemName',event.currentTarget.value)} placeholder="نام کالا" required/></label>
       <label><span>مقدار <span className="field-required" aria-hidden="true">*</span></span><input value={row.quantity} onChange={event=>setField('quantity',event.currentTarget.value)} type="text" inputMode="decimal" dir="ltr" aria-label={`مقدار قلم ${index+1}`} placeholder="مثلاً ۱۰۰ یا ۰٫۵" required/></label>
       <label><span>واحد <span className="field-required" aria-hidden="true">*</span></span><select disabled={Boolean(row.catalogItemId)} value={row.unit} onChange={event=>setField('unit',event.currentTarget.value)} required>{[...new Set([...(purchaseUnits.length?purchaseUnits:["عدد"]),row.unit].filter(Boolean))].map(unit=><option key={unit}>{unit}</option>)}</select></label>
-      <label><span>انبار مقصد <span className="field-required" aria-hidden="true">*</span></span><select value={row.warehouseId} onChange={event=>setField('warehouseId',event.currentTarget.value)} required><option value="">انتخاب انبار مقصد</option>{warehouses.filter(warehouse=>warehouse.isActive).map(warehouse=><option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></label>
+      <label><span>انبار مقصد <span className="field-required" aria-hidden="true">*</span></span><select value={row.warehouseId} onChange={event=>setField('warehouseId',event.currentTarget.value)} required><option value="">انتخاب انبار مقصد</option>{warehouses.filter(warehouse=>warehouse.isActive&&(row.sourceType!=="production_shortage"||warehouse.shortageAuthorized===true)).map(warehouse=><option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></label>
       <label>تأمین‌کننده <small>(اختیاری)</small><input value={row.supplierName} onChange={event=>setField('supplierName',event.currentTarget.value)} placeholder="نام تأمین‌کننده"/></label>
       <label className="purchase-file-field">{uploading?"در حال بارگذاری…":row.attachmentData||row.attachmentUrl?"تغییر پیوست":"بارگذاری پیوست"}<input type="file" disabled={saving||uploading>0} onChange={event=>void uploadLineAttachment(event.currentTarget.files?.[0],index,update)}/></label>
       {(row.attachmentData||row.attachmentUrl||row.attachmentName)&&<div className="purchase-line-attachment"><PurchaseAttachment data={row.attachmentData} url={row.attachmentUrl} name={row.attachmentName}/><button type="button" className="secondary small-action" onClick={event=>{update(all=>all.map((item,i)=>i===index?{...item,attachmentData:'',attachmentName:'',attachmentType:'',attachmentUrl:''}:item));event.currentTarget.form?.dispatchEvent(new Event('bpa:form-unsaved',{bubbles:true}));}}>برداشتن پیوست این قلم</button></div>}
@@ -17200,7 +17240,7 @@ export function PurchaseView({
             )}
             <button
               type="button"
-              className="add-row" disabled={saving || uploading > 0}
+              className="add-row" disabled={saving || uploading > 0 || rows.some(row=>row.sourceType==="production_shortage")}
               onClick={() => setRows((all) => [...all, { ...emptyItem }])}
             >
               ＋ افزودن قلم
@@ -17234,6 +17274,7 @@ export function PurchaseView({
             <div>
               <h3>ویرایش درخواست {<bdi dir="ltr">{editingRequest.requestNo}</bdi>}</h3>
               <p>ویرایش ردیف‌ها با سابقه ثبت می‌شود.</p>
+              {canEditPurchase&&(editingRequest.sourceType==="production_shortage"||editingRequest.source_type==="production_shortage")&&["pending","under_review"].includes(editingRequest.status)&&<button type="button" className="secondary" disabled={saving||uploading>0} onClick={()=>void refreshEditSource()}>{sourceRefreshing?"در حال تازه‌سازی مبنای کسری…":"تازه‌سازی مبنای کسری"}</button>}
             </div>
           </div>
           <FormReview issues={purchaseItemsReview(editRows,warehouses)} formRef={editFormRef} busy={saving||uploading>0}/>
@@ -17253,7 +17294,7 @@ export function PurchaseView({
             )}
             <button
               type="button"
-              className="add-row" disabled={saving || uploading > 0}
+              className="add-row" disabled={saving || uploading > 0 || editRows.some(row=>row.sourceType==="production_shortage")}
               onClick={() => setEditRows((all) => [...all, { ...emptyItem }])}
             >
               ＋ افزودن قلم
@@ -17279,7 +17320,7 @@ export function PurchaseView({
               انصراف
             </button>
             <button className="primary" disabled={saving || uploading > 0}>
-              {saving ? "در حال ذخیره…" : "ذخیره تغییرات"}
+              {sourceRefreshing?"در حال تازه‌سازی مبنای کسری…":saving ? "در حال ذخیره…" : "ذخیره تغییرات"}
             </button>
           </div>
         </form>
@@ -17346,6 +17387,7 @@ export function PurchaseView({
             <article><span>مسئول خرید</span><strong>{detailRequest.buyerName || "—"}</strong></article>
           </div>
           {(detailRequest.attachmentData || detailRequest.attachmentUrl) && <p><b>پیوست درخواست: </b><PurchaseAttachment data={detailRequest.attachmentData} url={detailRequest.attachmentUrl} name={detailRequest.attachmentName}/></p>}
+          {detailLines.some(line=>line.sourceType==="production_shortage")&&<p className="info-note">منبع: کسری تولید · {[...new Set(detailLines.flatMap(line=>line.orderReferences?.map(order=>order.orderCode)||[]))].join("، ")}</p>}
           {detailRequest.notes && <p className="purchase-print-notes"><b>توضیحات درخواست:</b> {detailRequest.notes}</p>}
           {detailLines.some(line => line.attachmentData || line.attachmentUrl || line.attachmentName) && (
             <section className="purchase-attachments no-print" aria-label="پیوست‌های اقلام درخواست">
@@ -26748,6 +26790,9 @@ export default function Home() {
   const [productionOrderFocusId, setProductionOrderFocusId] = useState("");
   const [injectionSection, setInjectionSection] = useState<InjectionTab>("schedule");
   const [purchaseSection, setPurchaseSection] = useState("requests");
+  const [purchaseShortageDraft,setPurchaseShortageDraft]=useState<any[]>([]);
+  const [purchaseDraftToken,setPurchaseDraftToken]=useState(0);
+  useEffect(()=>{if(view!=="purchase")setPurchaseShortageDraft([]);},[view]);
   const [purchaseFocusId, setPurchaseFocusId] = useState("");
   const [purchaseFocusAttempt, setPurchaseFocusAttempt] = useState(0);
   const [transferFocusId, setTransferFocusId] = useState("");
@@ -27911,14 +27956,15 @@ export default function Home() {
     const opened = await navigateTo("forms", true, "production");
     if(opened){setProductionOrderFocusId(orderId);setDailyFormSection("production");replaceAppLocation({}, "", `/?view=forms&form=production&order=${encodeURIComponent(orderId)}`);}
   };
-  const openPurchaseRequest = async () => {
+  const openPurchaseRequest = async (items:any[] = []) => {
     if(view==="purchase"&&!(await confirmDiscardUnsavedChanges()))return;
     // Set the destination tab before the async navigation so the newly mounted
     // PurchaseView cannot lose the user's requested form state during loading.
     setPurchaseSection("new");
     setPurchaseFocusId("");
     setFocusedPurchase(null);
-    await navigateTo("purchase");
+    const opened=await navigateTo("purchase");
+    if(opened){setPurchaseShortageDraft(items);setPurchaseDraftToken(token=>token+1);}
   };
   const openWorkbenchTask=async(task:WorkbenchTask)=>{
     if(!(await navigateTo(task.targetView as View,false,task.section)))return;
@@ -28191,7 +28237,7 @@ export default function Home() {
     ),
     "master-definitions": <MasterDefinitionsView currentUser={currentUser} />,
     "material-needs": (
-      <MaterialNeedsWorkspace canCreatePurchase={userCan(currentUser,"purchase","record")} onOpenPurchase={()=>void openPurchaseRequest()}/>
+      <MaterialNeedsWorkspace canCreatePurchase={userCan(currentUser,"purchase","record")} onOpenPurchase={items=>void openPurchaseRequest(items)}/>
     ),
     warehouse: (
       <div className={`warehouse-workspace warehouse-mode-${warehouseSection}`}>
@@ -28348,19 +28394,21 @@ export default function Home() {
           onChange={async section=>{
             if(section===purchaseSection||!(await confirmDiscardUnsavedChanges()))return;
             setPurchaseSection(section);
+            setPurchaseShortageDraft([]);
             setPurchaseFocusId("");
             setFocusedPurchase(null);
             pushAppLocation({}, "", `/?view=purchase&purchase=${section}`);
           }}
         />
         <PurchaseView
-          key={`${purchaseSection}:${purchaseFocusAttempt}`}
+          key={`${purchaseSection}:${purchaseFocusAttempt}:${purchaseDraftToken}`}
           section={purchaseSection}
           focusRequestId={purchaseFocusId}
           focusToken={purchaseFocusId ? `${purchaseFocusId}:${purchaseFocusAttempt}` : ""}
           loading={purchaseLoading}
           loadError={purchaseLoadError}
           onRetry={() => void refreshPurchaseRequests()}
+          initialItems={purchaseSection === "new"?purchaseShortageDraft:[]}
           initialShowForm={purchaseSection === "new"}
           currentUser={currentUser}
           warehouses={purchaseDestinations}
