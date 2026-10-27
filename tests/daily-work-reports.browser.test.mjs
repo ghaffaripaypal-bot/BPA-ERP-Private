@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
 const base=process.env.BPA_REPORT_PREVIEW||'http://127.0.0.1:63337';
 if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(base))throw Error('Local preview only');
-const output=fileURLToPath(new URL('../docs/releases/0.22.0/evidence/',import.meta.url));await mkdir(output,{recursive:true});
+const output=fileURLToPath(new URL('../output/daily-work-reports-browser/',import.meta.url));await mkdir(output,{recursive:true});
 test('daily report text, attachment, draft and submission work in desktop and mobile',async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});
  try{for(const [name,width,height] of [['desktop',1440,1100],['mobile',390,844]]){
