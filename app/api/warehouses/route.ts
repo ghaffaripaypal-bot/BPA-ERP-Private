@@ -1,3 +1,4 @@
+import {warehouseOutboundAvailability} from '../../lib/warehouse-outbound-availability.mjs';
 import { activeCleanroomCustody, canManageCleanroomCustody } from "../../lib/cleanroom-custody.mjs";
 import {ledgerSignedSql,todayInTehran} from '../../lib/factory-integrity.mjs';
 import { getD1 } from "../../../db";
@@ -215,7 +216,7 @@ async function accessFor(d1: D1Database, user: AuthUser) {
 }
 
 async function readData(d1: D1Database, user?: AuthUser) {
-  const [warehouses, items, movements, allAccesses, catalog, reservations] = await Promise.all([
+  const [warehouses, items, movements, allAccesses, catalog, reservations, availabilitySnapshot] = await Promise.all([
     d1.prepare(`${selectWarehouses} ORDER BY is_active DESC, name`).all(),
     d1.prepare(`${selectItems} ORDER BY item_name, lot_number`).all(),
     d1.prepare(`${selectMovements} ORDER BY m.created_at DESC LIMIT 250`).all(),
@@ -225,7 +226,13 @@ async function readData(d1: D1Database, user?: AuthUser) {
     d1.prepare(`SELECT warehouse_id as warehouseId, catalog_item_id as catalogItemId, item_name as itemName,
       SUM(MAX(quantity - fulfilled_qty, 0)) as reservedQty FROM stock_reservations WHERE status = 'active'
       GROUP BY warehouse_id, catalog_item_id, item_name`).all(),
+    d1.prepare(`SELECT json_object('inventoryItems',json((SELECT json_group_array(json_object('id',id,'warehouse_id',warehouse_id,'catalog_item_id',catalog_item_id,'item_name',item_name,'unit',unit,'current_qty',current_qty)) FROM inventory_items)),'reservations',json((SELECT json_group_array(json_object('id',id,'warehouse_id',warehouse_id,'catalog_item_id',catalog_item_id,'item_name',item_name,'quantity',quantity,'fulfilled_qty',fulfilled_qty,'status',status)) FROM stock_reservations)),'catalog',json((SELECT json_group_array(json_object('id',id,'name',name,'base_unit',base_unit)) FROM inventory_catalog)),'allocations',json((SELECT json_group_array(json_object('reservation_id',reservation_id,'item_id',item_id,'unit',unit)) FROM production_stock_allocations))) AS snapshot`).first<{snapshot:string}>(),
   ]);
+  const snapshot=availabilitySnapshot ? JSON.parse(availabilitySnapshot.snapshot) : {};
+  const projectedItems=(items.results as Array<Record<string,unknown>>).map(item=>{
+    const raw=snapshot.inventoryItems?.find((r:Record<string,unknown>)=>r.id===item.id);
+    return {...item,...(raw ? {currentQty:raw.current_qty,unit:raw.unit,itemName:raw.item_name,catalogItemId:raw.catalog_item_id,warehouseId:raw.warehouse_id}:{}),outboundAvailability:warehouseOutboundAvailability({...snapshot,itemId:item.id,complete:Boolean(availabilitySnapshot)})};
+  });
   const decorateCatalog = (visibleItems: Array<Record<string, unknown>>, allowedWarehouseIds?: Set<string>) => (catalog.results as Array<Record<string, unknown>>).map((row) => {
     const related = visibleItems.filter((item) => item.catalogItemId ? item.catalogItemId === row.id : item.itemName === row.name);
     const reservedQty = (reservations.results as Array<Record<string, unknown>>).filter((reservation) => (!allowedWarehouseIds || allowedWarehouseIds.has(String(reservation.warehouseId))) && (reservation.catalogItemId === row.id || reservation.itemName === row.name)).reduce((sum, reservation) => sum + Number(reservation.reservedQty || 0), 0);
@@ -237,11 +244,11 @@ async function readData(d1: D1Database, user?: AuthUser) {
     });
     return { ...row, onHandQty, reservedQty, availableQty: Math.max(0, onHandQty - reservedQty),warehouseBalances };
   });
-  if (!user || isWarehouseManager(user)) return { warehouses: warehouses.results, items: items.results, movements: movements.results, accesses: allAccesses.results, catalogItems: decorateCatalog(items.results as Array<Record<string, unknown>>) };
+  if (!user || isWarehouseManager(user)) return { warehouses: warehouses.results, items: projectedItems, movements: movements.results, accesses: allAccesses.results, catalogItems: decorateCatalog(projectedItems) };
   const own = (allAccesses.results as Array<{ warehouseId: string; userId: string; canView: number }>).filter((access) => access.userId === user.id && Number(access.canView));
   const allowedIds = new Set(own.map((access) => access.warehouseId));
   for (const warehouse of warehouses.results as Array<{ id: string; keeperUserId: string }>) if (warehouse.keeperUserId === user.id) allowedIds.add(warehouse.id);
-  const visibleItems = (items.results as Array<Record<string, unknown> & { warehouseId: string }>).filter((item) => allowedIds.has(item.warehouseId));
+  const visibleItems = (projectedItems as Array<Record<string, unknown> & { warehouseId: string }>).filter((item) => allowedIds.has(item.warehouseId));
   return {
     warehouses: (warehouses.results as Array<{ id: string }>).filter((warehouse) => allowedIds.has(warehouse.id)),
     items: visibleItems,

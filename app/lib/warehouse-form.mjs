@@ -11,6 +11,7 @@ export function warehouseFormReview(input) {
   const quantity=warehouseQuantity(input.quantity);
   if(!Number.isFinite(quantity))issues.push({target:'quantity',message:'مقدار مثبت وارد کنید؛ عدد فارسی و اعشاری قابل ثبت است.'});
   else if(input.stock && item && (!Number.isFinite(Number(item.currentQty))||quantity>Number(item.currentQty)))issues.push({target:'quantity',message:'مقدار از ماندهٔ همین کالا / Lot بیشتر است.'});
+  else if(input.outbound && item?.outboundAvailability?.status==='known' && Number.isFinite(item.outboundAvailability.maxOutboundQty) && quantity>item.outboundAvailability.maxOutboundQty)issues.push({target:'quantity',message:'مقدار از ماندهٔ آزاد پس از رزرو همین کالا در انبار بیشتر است.'});
   return issues;
 }
 
