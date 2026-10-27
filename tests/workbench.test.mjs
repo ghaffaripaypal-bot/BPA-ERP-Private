@@ -19,6 +19,13 @@ const can=(...permissions)=>(view,action='view')=>permissions.includes(view+':'+
 const user=(id,roleTitle='نقش محلی',displayName='همکار محلی')=>({id,roleTitle,displayName});
 const addPurchase=(db,id,status='pending')=>db.prepare("INSERT INTO purchase_requests(id,request_no,subject,status,requested_by_user_id,requested_by_name,created_at) VALUES(?,?,'قطعه',?,'LOCAL','همکار','2026-10-01 10:00:00')").run(id,id,status);
 
+test('workbench finance sums exclude cancellations while retaining original rows',async()=>{
+ const state=setup(),db=state.db;
+ db.exec("INSERT INTO finance_transactions(id,account_id,transaction_date,transaction_type,debit,credit,created_by_user_id,created_by_name) VALUES('ACTIVE','A','1405/07/10','receipt',50,0,'LOCAL','LOCAL'),('CANCELED','A','1405/07/10','payment',0,20,'LOCAL','LOCAL');INSERT INTO finance_transaction_cancellations(transaction_id,reason,cancelled_by_user_id,cancelled_by_name,audit_event_id) VALUES('CANCELED','mistake','LOCAL','LOCAL','AUD')");
+ const result=await loadWorkbench(state.adapter,user('LOCAL'),can('finance:view'),{now});
+ assert.equal(result.metrics.find(m=>m.id==='finance-expenses').value,0);assert.equal(result.metrics.find(m=>m.id==='finance-receipts').value,50);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_transactions').get().n,2);assert.equal(state.writes,0);
+});
+
 test('workbench counts all 105 pending purchases, paginates the preview and is independent of notification read state',async()=>{
   const state=setup();for(let i=0;i<105;i++)addPurchase(state.db,'P-'+String(i).padStart(3,'0'));
   const actor=user('usr-milad-zamani'),permission=can('purchase:view','purchase:approve');

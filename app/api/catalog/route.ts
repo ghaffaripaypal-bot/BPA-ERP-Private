@@ -68,14 +68,14 @@ async function canonicalBomLine(d1: D1Database, payload: Record<string, unknown>
   if (!catalogItemId) {
     const line={catalogItemId:"",itemName:enteredName,itemCode:enteredCode,unit:enteredUnit};
     const amount=safeBomAmount({...line,quantity:asText(payload,"quantity")});
-    if(!amount.valid)throw Error(`ردیف BOM ثبت نشد: ${amount.reason} مقدار و واحد را از مرجع معتبر اصلاح کنید.`);
+    if(!amount.valid || !Number.isFinite(amount.amount) || amount.amount <= 0)throw Object.assign(new Error(`مقدار ردیف BOM باید عدد یا کسر معتبر، متناهی و بزرگ‌تر از صفر باشد. ${amount.reason} مقدار و واحد را از مرجع معتبر اصلاح کنید.`),{code:"INVALID_QTY"});
     return line;
   }
   const item = await d1.prepare("SELECT id, code, name, base_unit as baseUnit FROM inventory_catalog WHERE id = ? AND is_active = 1 LIMIT 1")
     .bind(catalogItemId).first<CanonicalCatalogItem>();
   if (!item) throw new Error("کالای مرکزی انتخاب‌شده معتبر یا فعال نیست.");
   const amount=safeBomAmount({catalogItemId:item.id,quantity:asText(payload,"quantity"),unit:item.baseUnit||"عدد"});
-  if(!amount.valid)throw Error(`ردیف BOM ثبت نشد: ${amount.reason} واحد پایهٔ این کالا «${item.baseUnit||"عدد"}» است؛ مقدار و واحد را از مرجع معتبر اصلاح کنید.`);
+  if(!amount.valid || !Number.isFinite(amount.amount) || amount.amount <= 0)throw Object.assign(new Error(`مقدار ردیف BOM باید عدد یا کسر معتبر، متناهی و بزرگ‌تر از صفر باشد. ${amount.reason} واحد پایهٔ این کالا «${item.baseUnit||"عدد"}» است؛ مقدار و واحد را از مرجع معتبر اصلاح کنید.`),{code:"INVALID_QTY"});
   return { catalogItemId: item.id, itemName: item.name, itemCode: item.code, unit: item.baseUnit || "عدد" };
 }
 
@@ -320,6 +320,7 @@ export async function POST(request: Request) {
     return Response.json(await readCatalog(d1,user), { status: 201 });
   } catch (error) {
     const message = error instanceof Error ? error.message : "ذخیره کاتالوگ انجام نشد.";
+    if(error instanceof Error && "code" in error && error.code === "INVALID_QTY")return Response.json({error:message,code:"INVALID_QTY",field:"quantity"},{status:422});
     if(/BOM_REVISION_USED/.test(message))return Response.json({error:'این نسخه BOM در گردش تولید استفاده شده و تغییر یا حذف آن مجاز نیست؛ نسخه جدید بسازید.'},{status:409});
     if(/BOM_REVISION_(?:INACTIVE|AMBIGUOUS|CONFLICT)|malformed JSON/.test(message))return Response.json({error:'نسخه BOM فعال و یکتا نیست یا هم‌زمان تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});
     if(message==='BOM_REVISION_MISSING')return Response.json({error:'نسخه BOM پیدا نشد.'},{status:404});

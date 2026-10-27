@@ -161,7 +161,9 @@ async function ensureSchema() {
   await d1.prepare(`INSERT INTO warehouse_user_access
     (id, warehouse_id, user_id, can_view, can_record, can_edit, can_approve, updated_by_user_id)
     VALUES ('ACCESS-WHS-WH-ASSEMBLY-usr-yazdan', 'WHS-WH-ASSEMBLY', 'usr-yazdan', 1, 1, 1, 1, 'system')
-    ON CONFLICT(id) DO UPDATE SET can_view = 1, can_record = 1, can_edit = 1, can_approve = 1, updated_at = CURRENT_TIMESTAMP`).run();
+    ON CONFLICT(id) DO UPDATE SET can_view = 1, can_record = 1, can_edit = 1, can_approve = 1, updated_at = CURRENT_TIMESTAMP
+    WHERE warehouse_user_access.can_view IS NOT 1 OR warehouse_user_access.can_record IS NOT 1
+      OR warehouse_user_access.can_edit IS NOT 1 OR warehouse_user_access.can_approve IS NOT 1`).run();
   await d1.prepare(`INSERT OR IGNORE INTO warehouse_user_access (id, warehouse_id, user_id, can_view, can_record, can_edit, can_approve, updated_by_user_id)
     SELECT 'ACCESS-' || w.id || '-' || w.keeper_user_id, w.id, w.keeper_user_id, 1, 1, 1, 1, 'system'
     FROM warehouses w WHERE w.keeper_user_id <> ''`).run();

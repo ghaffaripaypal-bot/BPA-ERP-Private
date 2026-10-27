@@ -1313,7 +1313,7 @@ async function financeFixture() {
   return api;
 }
 const financeData=async(api,id='F-A')=>await(await api.GET(new Request('http://localhost/api/finance?accountId='+id))).json();
-const financePayload=(row,changes={})=>({...row,action:'update-transaction',id:row.id,expectedRevision:row.revision,ledgerAccountId:'F-A',...changes});
+const financePayload=(row,changes={})=>({...row,action:'update-transaction',id:row.id,expectedRevision:row.revision,ledgerAccountId:'F-A',reason:'اصلاح آزمایشی',...changes});
 test('finance edits preserve identity and creator, recompute both accounts, and audit before/after',async()=>{
  const api=await financeFixture();
  let r=await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/20',debit:40,description:'گردش اول'});assert.equal(r.status,200);
@@ -1387,33 +1387,32 @@ const deletePreview=async(api,id='F-A')=>await(await api.GET(new Request('http:/
 const deleteAccountPayload=preview=>({action:'delete-account',id:preview.id,confirmName:preview.name,expectedRevision:preview.revision,confirmed:true,reason:'آزمون حذف محلی',ledgerAccountId:'F-B'});
 test('finance deleting one entry recalculates balance and preserves audit and unrelated entries',async()=>{
  const api=await financeFixture();await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/20',debit:30});await post(api,{action:'save-transaction',accountId:'F-B',transactionDate:'1405/06/20',credit:5});
- const row=(await financeData(api)).transactions[0];const payload={action:'delete-transaction',id:row.id,expectedRevision:row.revision,confirmed:true,reason:'اشتباه آزمایشی',ledgerAccountId:'F-A'};
+ const row=(await financeData(api)).transactions[0];const cancelPreview=(await(await api.GET(new Request('http://localhost/api/finance?cancelTransactionId='+row.id))).json()).preview;const payload={action:'delete-transaction',id:row.id,expectedRevision:row.revision,expectedLedgerRevision:cancelPreview.ledgerRevision,confirmed:true,reason:'اشتباه آزمایشی',ledgerAccountId:'F-A'};
  assert.equal((await post(api,payload)).status,200);const data=await financeData(api);assert.equal(data.transactions.length,0);assert.equal(data.accounts.find(a=>a.id==='F-A').balance,100);assert.equal(data.accounts.find(a=>a.id==='F-B').balance,45);
- const audit=db.prepare("SELECT * FROM audit_events WHERE action='delete_transaction'").get();assert.equal(JSON.parse(audit.before_data).debit,30);assert.equal(JSON.parse(audit.after_data).deleted,true);assert.equal(audit.created_by_user_id,'RELEASE-TEST');
- assert.equal((await post(api,payload)).status,404);assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='delete_transaction'").get().n,1);
+ const audit=db.prepare("SELECT * FROM audit_events WHERE action='delete_transaction'").get();assert.equal(JSON.parse(audit.before_data).debit,30);assert.equal(JSON.parse(audit.after_data).cancelled,true);assert.equal(audit.created_by_user_id,'RELEASE-TEST');
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_transaction_cancellations').get().n,1);assert.equal((await post(api,payload)).status,409);assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='delete_transaction'").get().n,1);
 });
-test('finance account deletion removes its complete ledger only and preserves the deleted snapshot',async()=>{
- const api=await financeFixture();await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/20',debit:30});await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/21',credit:10});await post(api,{action:'save-transaction',accountId:'F-B',transactionDate:'1405/06/20',debit:5});
- const {preview}=await deletePreview(api);assert.equal(preview.transactionCount,2);assert.equal(preview.balance,120);
- assert.equal((await post(api,deleteAccountPayload(preview))).status,200);assert.equal(db.prepare("SELECT COUNT(*) n FROM finance_accounts WHERE id='F-A'").get().n,0);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_transactions').get().n,1);
- const audit=db.prepare("SELECT * FROM audit_events WHERE action='delete_account'").get();const snapshot=JSON.parse(audit.before_data);assert.equal(snapshot.account.id,'F-A');assert.equal(snapshot.transactions.length,2);assert.equal((await financeData(api,'F-B')).accounts[0].balance,55);
+test('finance account deletion refuses nonempty active or canceled ledger and retains empty deletion',async()=>{
+ const api=await financeFixture();await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/20',debit:30});
+ const {preview}=await deletePreview(api);assert.equal(preview.transactionCount,1);assert.equal(preview.can_delete,false);assert.equal((await post(api,deleteAccountPayload(preview))).status,409);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM finance_accounts WHERE id='F-A'").get().n,1);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_transactions').get().n,1);
  const emptyApi=await financeFixture();const empty=(await deletePreview(emptyApi)).preview;assert.equal(empty.transactionCount,0);assert.equal((await post(emptyApi,deleteAccountPayload(empty))).status,200);
 });
+
 test('finance deletion requires edit, explicit confirmation, reason and exact account name',async()=>{
  const api=await financeFixture();const payload=deleteAccountPayload((await deletePreview(api)).preview);
  for(const change of [{confirmed:false},{reason:''},{confirmName:'wrong'}])assert.equal((await post(api,{...payload,...change})).status,400);
  globalThis.__releaseTest.denied.add('finance:edit');assert.equal((await api.GET(new Request('http://localhost/api/finance?deleteAccountId=F-A'))).status,403);assert.equal((await post(api,payload)).status,403);assert.equal((await post(api,{...payload,action:'delete-transaction'})).status,403);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_accounts').get().n,2);
 });
-test('finance account deletion detects ledger changes even if count and balance stay equal',async()=>{
- const api=await financeFixture();await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/20',debit:10});const payload=deleteAccountPayload((await deletePreview(api)).preview);
- db.exec("UPDATE finance_transactions SET description='changed' WHERE account_id='F-A'");assert.equal((await post(api,payload)).status,409);
- const current=deleteAccountPayload((await deletePreview(api)).preview);beforeBatch=()=>db.exec("UPDATE finance_transactions SET transaction_date='1405/06/22' WHERE account_id='F-A'");assert.equal((await post(api,current)).status,409);assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='delete_account'").get().n,0);
- const next=deleteAccountPayload((await deletePreview(api)).preview);beforeBatch=()=>db.exec("INSERT INTO finance_transactions(id,account_id,transaction_date,transaction_type,debit,created_by_user_id,created_by_name) VALUES('RACE-DELETE','F-A','1405/06/23','receipt',1,'OTHER','دیگر')");assert.equal((await post(api,next)).status,409);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_transactions').get().n,2);
+test('finance nonempty account deletion refuses before any batch or audit',async()=>{
+ const api=await financeFixture();await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/20',debit:10});
+ const payload=deleteAccountPayload((await deletePreview(api)).preview);db.exec("UPDATE finance_transactions SET description='changed' WHERE account_id='F-A'");assert.equal((await post(api,payload)).status,409);assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='delete_account'").get().n,0);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_transactions').get().n,1);
 });
-test('finance failed cascade or audit rolls back the full deletion',async()=>{
- const api=await financeFixture();await post(api,{action:'save-transaction',accountId:'F-A',transactionDate:'1405/06/20',debit:10});const payload=deleteAccountPayload((await deletePreview(api)).preview);
- db.exec("CREATE TRIGGER reject_account_delete BEFORE DELETE ON finance_accounts BEGIN SELECT RAISE(ABORT,'test'); END");assert.equal((await post(api,payload)).status,500);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_transactions').get().n,1);assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='delete_account'").get().n,0);
- db.exec("DROP TRIGGER reject_account_delete; CREATE TRIGGER reject_delete_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'test'); END");assert.equal((await post(api,payload)).status,500);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_accounts').get().n,2);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_transactions').get().n,1);
+
+test('finance failed empty-account deletion or audit rolls back',async()=>{
+ const api=await financeFixture();const payload=deleteAccountPayload((await deletePreview(api)).preview);
+ db.exec("CREATE TRIGGER reject_account_delete BEFORE DELETE ON finance_accounts BEGIN SELECT RAISE(ABORT,'test'); END");assert.equal((await post(api,payload)).status,500);assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='delete_account'").get().n,0);
+ db.exec("DROP TRIGGER reject_account_delete; CREATE TRIGGER reject_delete_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'test'); END");assert.equal((await post(api,payload)).status,500);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_accounts').get().n,2);
 });
 
 const financeReport=async(api,query='from=1405/06/01&to=1405/06/30&scope=all')=>api.GET(new Request('http://localhost/api/finance?report=expenses&'+query));
@@ -1770,16 +1769,16 @@ test('Tehran payments are independent, payment-only, audited and included in off
  let data=await financeData(api);assert.equal(data.tehranTotal,1234);assert.equal(data.transactions.length,0);assert.equal(data.tehranPayments.length,1);assert.equal(data.officialInvoices.length,1);assert.deepEqual(data.accounts.map(a=>a.balance).sort((a,b)=>a-b),[50,100]);
  const row=data.tehranPayments[0];assert.equal(row.accountId,'');assert.equal(row.entrySource,'tehran');assert.equal(row.debit,0);assert.equal(row.transactionType,'payment');assert.equal(row.isOfficialInvoice,true);
  assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_transactions').get().n,1);assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE area='finance'").get().n,1);
- const edit={...row,action:'update-tehran-payment',expectedRevision:row.revision,credit:2500,isOfficialInvoice:false};assert.equal((await post(api,edit)).status,200);
+ const edit={...row,action:'update-tehran-payment',expectedRevision:row.revision,reason:'تصحیح مبلغ',credit:2500,isOfficialInvoice:false};assert.equal((await post(api,edit)).status,200);
  data=await financeData(api);assert.equal(data.tehranTotal,2500);assert.equal(data.officialInvoices.length,0);assert.equal(data.tehranPayments[0].id,row.id);assert.equal(data.tehranPayments[0].createdAt,row.createdAt);
  assert.equal((await post(api,edit)).status,409);assert.equal((await post(api,financePayload(data.tehranPayments[0],{accountId:'F-A'}))).status,400);
- const current=data.tehranPayments[0];assert.equal((await post(api,{action:'delete-transaction',id:current.id,expectedRevision:current.revision,confirmed:true,reason:'اصلاح آزمایشی'})).status,200);data=await financeData(api);assert.equal(data.tehranTotal,0);assert.equal(data.accounts.find(a=>a.id==='F-A').balance,100);
+ const current=data.tehranPayments[0],cancelPreview=(await(await api.GET(new Request('http://localhost/api/finance?cancelTransactionId='+current.id))).json()).preview;assert.equal((await post(api,{action:'delete-transaction',id:current.id,expectedRevision:current.revision,expectedLedgerRevision:cancelPreview.ledgerRevision,confirmed:true,reason:'اصلاح آزمایشی'})).status,200);data=await financeData(api);assert.equal(data.tehranTotal,0);assert.equal(data.accounts.find(a=>a.id==='F-A').balance,100);
 });
 test('Tehran payment validation and finance grants fail closed; audit failures roll back',async()=>{
  const api=await financeFixture();for(const change of [{debit:1},{accountId:'F-A'},{credit:0},{credit:-1},{counterparty:''},{description:''},{transactionDate:'1405/07/31'},{isOfficialInvoice:'true'}])assert.equal((await post(api,tehranPayload(change))).status,'credit' in change?422:400,JSON.stringify(change));
  globalThis.__releaseTest.denied.add('finance:record');assert.equal((await post(api,tehranPayload())).status,403);globalThis.__releaseTest.denied.clear();assert.equal((await post(api,tehranPayload())).status,200);
  const row=(await financeData(api)).tehranPayments[0];globalThis.__releaseTest.denied.add('finance:edit');assert.equal((await post(api,{...row,action:'update-tehran-payment',expectedRevision:row.revision})).status,403);globalThis.__releaseTest.denied.clear();
- db.exec("CREATE TRIGGER reject_tehran_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'test'); END");assert.equal((await post(api,tehranPayload({isOfficialInvoice:false}))).status,500);assert.equal((await post(api,{...row,action:'update-tehran-payment',expectedRevision:row.revision,credit:900})).status,500);assert.equal((await financeData(api)).tehranTotal,1234);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_transactions').get().n,1);
+ db.exec("CREATE TRIGGER reject_tehran_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'test'); END");assert.equal((await post(api,tehranPayload({isOfficialInvoice:false}))).status,500);assert.equal((await post(api,{...row,action:'update-tehran-payment',expectedRevision:row.revision,reason:'تصحیح مبلغ',credit:900})).status,500);assert.equal((await financeData(api)).tehranTotal,1234);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_transactions').get().n,1);
 });
 test('official marks span all accounts and Tehran without affecting balances, default legacy rows remain unmarked',async()=>{
  const api=await financeFixture();db.exec("INSERT INTO finance_transactions(id,account_id,transaction_date,transaction_type,debit,created_by_user_id,created_by_name) VALUES('LEGACY','F-A','1405/06/01','receipt',5,'OLD','قبلی')");
@@ -1789,7 +1788,7 @@ test('official marks span all accounts and Tehran without affecting balances, de
  assert.equal((await post(api,financePayload(row,{isOfficialInvoice:false}))).status,200);data=await financeData(api);assert.equal(data.officialInvoices.length,2);assert.equal(data.accounts.find(a=>a.id==='F-A').balance,85);
  const ins=db.prepare("INSERT INTO finance_transactions(id,account_id,transaction_date,transaction_type,credit,is_official_invoice,created_by_user_id,created_by_name) VALUES(?,'F-B','1405/07/01','payment',1,1,'OLD','اول')");for(let i=0;i<1005;i++)ins.run('INV-'+i);
  data=await financeData(api);assert.equal(data.officialInvoices.length,1007);assert.equal((await(await api.GET(new Request('http://localhost/api/finance'))).json()).transactions.length,1000);
- const preview=(await deletePreview(api)).preview;assert.equal((await post(api,deleteAccountPayload(preview))).status,200);assert.equal((await financeData(api,'F-B')).tehranTotal,1234);
+ const preview=(await deletePreview(api)).preview;assert.equal((await post(api,deleteAccountPayload(preview))).status,409);assert.equal((await financeData(api,'F-B')).tehranTotal,1234);assert.equal(db.prepare("SELECT COUNT(*) n FROM finance_accounts WHERE id='F-A'").get().n,1);
 });
 test('official invoice Excel exports complete filtered rows as numeric RTL-ready cells, with grouped amounts',async()=>{
  const source=readFileSync(new URL('app/page.tsx',root),'utf8'),ast=ts.createSourceFile('page.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);

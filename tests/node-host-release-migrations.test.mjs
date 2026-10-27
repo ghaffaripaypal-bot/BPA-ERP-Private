@@ -12,6 +12,47 @@ const runner=async()=>{assert.ok(existsSync(modulePath),'Host needs an executabl
 function fixture(){const db=new DatabaseSync(':memory:');for(const file of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.+\.sql$/.test(f)&&f<'0086').sort())db.exec(readFileSync(new URL('drizzle/'+file,root),'utf8'));db.exec(`INSERT INTO factory_users(id,username,display_name,role_title,is_active) VALUES('usr-vahedi','fixture-vahedi','Fixture Keeper','fixture',1);INSERT INTO warehouses(id,code,name,keeper_user_id,keeper_name,is_active,created_by_user_id) VALUES('WC','WH-CLEAN','fixture','usr-ghavamzadeh','Old Keeper',1,'test');INSERT INTO products(id,code,name) VALUES('P','TEST','Fixture');INSERT INTO bom_revisions(id,product_id,revision_no) VALUES('R','P',1);INSERT INTO bom_lines(id,bom_revision_id,item_name,quantity,unit) VALUES('L','R','Fixture Part','1','unit');INSERT INTO production_plans(id,plan_code,plan_month,product_name,bom_revision_id,target_count,start_date,due_date,created_by_user_id,created_by_name) VALUES('PLAN','PLAN','1405/07','Fixture','R',3,'1405/07/01','1405/07/30','test','test')`);return db;}
 const sqlDirectory=new URL('drizzle/',root),maintenance={environment:'liara-production',productionEnabled:'0',backupVerified:true};
 
+const cancellationMigration='0100-finance-transaction-cancellations';
+function seedFinance(db){
+ db.exec("INSERT INTO finance_accounts(id,account_type,name,opening_balance,created_by_user_id,created_by_name) VALUES('FIN-OLD','bank','Original finance account',100,'ORIGINAL','Original actor');INSERT INTO finance_transactions(id,account_id,transaction_date,transaction_type,debit,credit,category,entry_source,is_official_invoice,invoice_received,created_by_user_id,created_by_name) VALUES('FIN-RECEIPT','FIN-OLD','1405/07/01','receipt',30,0,'Original category','account',1,0,'ORIGINAL','Original actor'),('FIN-TEHRAN','','1405/07/02','payment',0,20,'','tehran',1,0,'ORIGINAL','Original actor')");
+ return ()=>({accounts:db.prepare('SELECT * FROM finance_accounts ORDER BY id').all(),transactions:db.prepare('SELECT * FROM finance_transactions ORDER BY id').all()});
+}
+test('cancellation sidecar100 is publisher-only, maintenance/backup gated, immutable for original finance rows and idempotent',async()=>{
+ const {releaseMigrations,applyAdditiveReleaseMigrations,applyPublisherReleaseMigrations}=await runner(),db=fixture();
+ try{
+  const snapshot=seedFinance(db),before=snapshot(),installed=()=>!!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='finance_transaction_cancellations'").get();
+  assert.equal(releaseMigrations.find(m=>m.id===cancellationMigration)?.mode,'publisher');
+  assert.equal(readFileSync(new URL('deployment/node-host/release-migrations/0100_finance_transaction_cancellations.sql',root),'utf8'),readFileSync(new URL('drizzle/0100_finance_transaction_cancellations.sql',root),'utf8'),'Packaged host SQL must match the reviewed Drizzle migration');
+  await applyAdditiveReleaseMigrations(db,{sqlDirectory});
+  const markerCount=()=>db.prepare('SELECT COUNT(*) n FROM host_schema_updates WHERE id=?').get(cancellationMigration).n;
+  assert.equal(installed(),false);assert.equal(markerCount(),0);assert.deepEqual(snapshot(),before);
+  assert.ok(db.prepare("SELECT 1 FROM host_schema_updates WHERE id='0098-optional-production-consumption'").get());
+  for(const options of [{...maintenance,productionEnabled:'1'},{...maintenance,backupVerified:false},{...maintenance,environment:'liara-copy'}]){
+   await assert.rejects(()=>applyPublisherReleaseMigrations(db,{sqlDirectory,...options}),/MAINTENANCE|BACKUP|PRODUCTION/);
+   assert.equal(installed(),false);assert.equal(markerCount(),0);assert.deepEqual(snapshot(),before);
+  }
+  const first=await applyPublisherReleaseMigrations(db,{sqlDirectory,...maintenance});
+  assert.ok(first.applied.includes(cancellationMigration));assert.equal(installed(),true);assert.equal(markerCount(),1);assert.deepEqual(snapshot(),before);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_transaction_cancellations').get().n,0,'No migration backfill or inferred cancellation');
+  db.exec("INSERT INTO finance_transaction_cancellations(transaction_id,reason,cancelled_by_user_id,cancelled_by_name,audit_event_id) VALUES('FIN-RECEIPT','Synthetic copied fixture','TEST','Test actor','TEST-AUDIT')");
+  const saved=db.prepare('SELECT * FROM finance_transaction_cancellations').all();
+  assert.deepEqual((await applyPublisherReleaseMigrations(db,{sqlDirectory,...maintenance})).applied,[]);await applyAdditiveReleaseMigrations(db,{sqlDirectory});
+  assert.equal(markerCount(),1);assert.deepEqual(snapshot(),before);assert.deepEqual(db.prepare('SELECT * FROM finance_transaction_cancellations').all(),saved);
+ }finally{db.close();}
+});
+test('wrong cancellation sidecar100 schema rolls back with no marker and preserves old finance plus earlier migrations',async()=>{
+ const {applyPublisherReleaseMigrations}=await runner(),db=fixture();
+ try{
+  const snapshot=seedFinance(db),before=snapshot();db.exec("CREATE TABLE finance_transaction_cancellations(transaction_id TEXT PRIMARY KEY,sentinel TEXT);INSERT INTO finance_transaction_cancellations VALUES('WRONG','preserve')");
+  const schemaBefore=db.prepare("SELECT sql FROM sqlite_schema WHERE name='finance_transaction_cancellations'").get(),wrongRows=db.prepare('SELECT * FROM finance_transaction_cancellations').all();
+  await assert.rejects(()=>applyPublisherReleaseMigrations(db,{sqlDirectory,...maintenance}),/malformed JSON/);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM host_schema_updates WHERE id=?').get(cancellationMigration).n,0);
+  assert.deepEqual(snapshot(),before);assert.deepEqual(db.prepare("SELECT sql FROM sqlite_schema WHERE name='finance_transaction_cancellations'").get(),schemaBefore);assert.deepEqual(db.prepare('SELECT * FROM finance_transaction_cancellations').all(),wrongRows);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM host_schema_updates WHERE id='0099-full-backup-runs'").get().n,1,'Earlier independently committed migration remains valid');
+  db.exec('DROP TABLE finance_transaction_cancellations');const recovered=await applyPublisherReleaseMigrations(db,{sqlDirectory,...maintenance});assert.deepEqual(recovered.applied,[cancellationMigration]);assert.deepEqual(snapshot(),before);
+ }finally{db.close();}
+});
+
 test('full backup evidence schema is skipped at ordinary startup and installed only by verified maintenance publisher',async()=>{
  const {applyAdditiveReleaseMigrations,applyPublisherReleaseMigrations}=await runner(),db=fixture();
  const installed=()=>!!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='full_backup_runs'").get();
@@ -57,6 +98,8 @@ test('real host bootstrap loads bundled migration SQL twice without changing cus
   assert.ok(actual.prepare("SELECT 1 FROM host_schema_updates WHERE id='0086-bom-revision-locks'").get());
   assert.equal(actual.prepare("SELECT COUNT(*) n FROM sqlite_schema WHERE type='table' AND name='full_backup_runs'").get().n,0);
   assert.equal(actual.prepare("SELECT COUNT(*) n FROM host_schema_updates WHERE id='0099-full-backup-runs'").get().n,0);
+  assert.equal(actual.prepare("SELECT COUNT(*) n FROM sqlite_schema WHERE type='table' AND name='finance_transaction_cancellations'").get().n,0);
+  assert.equal(actual.prepare("SELECT COUNT(*) n FROM host_schema_updates WHERE id='0100-finance-transaction-cancellations'").get().n,0);
   assert.equal(actual.prepare("SELECT COUNT(*) n FROM host_schema_updates WHERE id='0087-cleanroom-vahedi-custody'").get().n,0);
   assert.equal(actual.prepare("SELECT keeper_user_id FROM warehouses WHERE id='WC'").get().keeper_user_id,'usr-ghavamzadeh');
   assert.equal(actual.prepare("SELECT quantity FROM bom_lines WHERE id='L'").get().quantity,'1');

@@ -22,3 +22,9 @@ test('ledger export period requires a complete valid ordered Jalali range',()=>{
   assert.throws(()=>financeLedgerWindow({openingBalance:0},[],from,to));
  }
 });
+test('cancellation history never changes active export totals; unknown or unsafe balances stop export',()=>{
+ const rows=[{transactionDate:'1405/07/01',debit:10,credit:0},{transactionDate:'1405/07/01',debit:0,credit:900,status:'cancelled'}];
+ assert.equal(financeLedgerWindow({openingBalance:100},rows).closingBalance,110);assert.equal(financeLedgerWindow({openingBalance:100},rows).rows.length,1);
+ for(const openingBalance of [null,undefined,NaN,Number.MAX_SAFE_INTEGER+1])assert.throws(()=>financeLedgerWindow({openingBalance},rows),/نامشخص/);
+ assert.throws(()=>financeLedgerWindow({openingBalance:Number.MAX_SAFE_INTEGER},rows),/نامشخص/);
+});

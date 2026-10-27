@@ -98,3 +98,25 @@ test('fractional additions at the safe boundary cannot silently round back to th
  fixture();await post(api,{...movement(),quantity:1});db.prepare("UPDATE inventory_items SET current_qty=? WHERE id='stock'").run(Number.MAX_SAFE_INTEGER);
  const before=snapshot();const response=await post(api,{...movement(),quantity:'0.125'});assert.equal(response.status,409,await response.text());assert.deepEqual(snapshot(),before);
 });
+
+test('unchanged assembly grant bootstrap preserves full snapshot across a real timestamp boundary',async()=>{
+ fixture();assert.equal((await post(api,{...movement(),quantity:1})).status,201);
+ const before=snapshot();
+ await new Promise(resolve=>setTimeout(resolve,1100));
+ const response=await post(api,{...movement(),movementType:'out',quantity:0});
+ assert.equal(response.status,400,await response.text());
+ assert.deepEqual(snapshot(),before);
+});
+
+test('assembly grant bootstrap still restores changed permissions and updates its timestamp',async()=>{
+ fixture();assert.equal((await post(api,{...movement(),quantity:1})).status,201);
+ const id='ACCESS-WHS-WH-ASSEMBLY-usr-yazdan';
+ db.prepare('UPDATE warehouse_user_access SET can_record=0 WHERE id=?').run(id);
+ const before=db.prepare('SELECT * FROM warehouse_user_access WHERE id=?').get(id);
+ await new Promise(resolve=>setTimeout(resolve,1100));
+ assert.equal((await post(api,{...movement(),quantity:1})).status,201);
+ const after=db.prepare('SELECT * FROM warehouse_user_access WHERE id=?').get(id);
+ assert.deepEqual([after.can_view,after.can_record,after.can_edit,after.can_approve],[1,1,1,1]);
+ assert.notEqual(after.updated_at,before.updated_at);
+ assert.equal(after.updated_by_user_id,before.updated_by_user_id);
+});

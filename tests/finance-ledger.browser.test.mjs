@@ -10,24 +10,25 @@ import {createServer as createViteServer} from 'vite';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const chromePath='C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const diagnostics=[];
 async function reservePort(){const server=createNetServer();await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});const port=server.address().port;await new Promise((resolve,reject)=>server.close(error=>error?reject(error):resolve()));return port;}
 async function eventually(read,label){const deadline=Date.now()+12000;while(Date.now()<deadline){if(await read())return;await new Promise(resolve=>setTimeout(resolve,40));}throw Error(`Timed out waiting for ${label}`);}
-function connect(url){const socket=new WebSocket(url),pending=new Map();let sequence=0;socket.addEventListener('message',event=>{const data=JSON.parse(event.data),callback=pending.get(data.id);if(!callback)return;pending.delete(data.id);data.error?callback.reject(Error(data.error.message)):callback.resolve(data.result)});return{ready:new Promise((resolve,reject)=>{socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',reject,{once:true})}),send(method,params={}){const id=++sequence;return new Promise((resolve,reject)=>{pending.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params}))})},close(){socket.close()}};}
+function connect(url){const socket=new WebSocket(url),pending=new Map();let sequence=0;socket.addEventListener('message',event=>{const data=JSON.parse(event.data);if(data.method==='Runtime.exceptionThrown')diagnostics.push({exception:String(data.params.exceptionDetails.exception?.description||data.params.exceptionDetails.text).slice(0,1200)});if(data.method==='Network.loadingFailed')diagnostics.push({failed:data.params.errorText});if(data.method==='Log.entryAdded')diagnostics.push({log:data.params.entry.text});const callback=pending.get(data.id);if(!callback)return;pending.delete(data.id);data.error?callback.reject(Error(data.error.message)):callback.resolve(data.result)});return{ready:new Promise((resolve,reject)=>{socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',reject,{once:true})}),send(method,params={}){const id=++sequence;return new Promise((resolve,reject)=>{pending.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params}))})},close(){socket.close()}};}
 async function evaluate(client,expression){const result=await client.send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(result.exceptionDetails)throw Error(result.exceptionDetails.exception?.description||'Browser evaluation failed');return result.result.value;}
 
 test('finance ledger stays readable and searchable in desktop and phone widths',async t=>{
  let chrome,client,profileDirectory;
  const vite=await createViteServer({root,configFile:false,appType:'spa',logLevel:'error',server:{host:'127.0.0.1',port:0}});
  t.after(async()=>{client?.close();if(chrome?.exitCode===null){const exited=new Promise(resolve=>chrome.once('exit',resolve));chrome.kill();await exited;}if(profileDirectory){const resolved=path.resolve(profileDirectory);if(path.dirname(resolved)!==path.resolve(tmpdir())||!path.basename(resolved).startsWith('bpa-finance-ledger-'))throw Error('Unsafe profile cleanup path');await rm(resolved,{recursive:true,force:true});}await vite.close()});
- await vite.listen();const vitePort=vite.httpServer.address().port;
+ await vite.listen();await vite.transformRequest('/tests/fixtures/finance-ledger-harness.tsx');await vite.transformRequest('/app/page.tsx');const vitePort=vite.httpServer.address().port;
  profileDirectory=await mkdtemp(path.join(tmpdir(),'bpa-finance-ledger-'));const chromePort=await reservePort();
  chrome=spawn(chromePath,['--headless=new',`--remote-debugging-port=${chromePort}`,`--user-data-dir=${profileDirectory}`,'--no-first-run','--no-default-browser-check','--disable-extensions','--window-size=1280,900',`http://127.0.0.1:${vitePort}/tests/fixtures/finance-ledger.html`],{stdio:'ignore',windowsHide:true});
  let target;await eventually(async()=>{try{target=(await(await fetch(`http://127.0.0.1:${chromePort}/json/list`)).json()).find(row=>row.type==='page');return Boolean(target)}catch{return false}},'Chrome target');
- client=connect(target.webSocketDebuggerUrl);await client.ready;await client.send('Runtime.enable');
+ client=connect(target.webSocketDebuggerUrl);await client.ready;await client.send('Runtime.enable');await client.send('Network.enable');await client.send('Log.enable');
  for(const width of [1280,390]){
   await client.send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<600});
   if(width===390)await evaluate(client,'location.reload()');
-  await eventually(()=>evaluate(client,"document.querySelectorAll('.finance-ledger-table tbody tr:not(.finance-edit-row)').length===10"),'initial ten rows');
+  await eventually(()=>evaluate(client,"document.querySelectorAll('.finance-ledger-table tbody tr:not(.finance-edit-row)').length===10"),'initial ten rows').catch(async error=>{console.error('LOCAL_FIXTURE_DIAGNOSTICS',diagnostics);console.error('LOCAL_FIXTURE_RENDER',await evaluate(client,'({url:location.href,body:document.body.innerText.slice(0,1500)})'));throw error;});
   assert.equal(await evaluate(client,"document.body.innerText.includes('۱۰ ردیف از ۷۵')"),true);
   assert.equal(await evaluate(client,"document.querySelector('.finance-ledger-table').classList.contains('mobile-card-table')"),true);
   assert.equal(await evaluate(client,"document.querySelector('.finance-ledger-table tbody td').dataset.label"),'ردیف');

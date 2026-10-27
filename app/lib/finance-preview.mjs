@@ -11,9 +11,10 @@ export function financeTransactionPreview({direction,amount,account,previous,cou
  let projectedBalance=null;
  if(valid&&!independentLedger&&account?.id&&Number.isSafeInteger(account.balance)){
   let oldDelta=0,previousValid=true;
+  if(previous&&(previous.status==='cancelled'||previous.cancelledAt))previousValid=false;
   if(previous&&previous.accountId===account.id){
    const {debit,credit}=previous;
-   previousValid=Number.isSafeInteger(debit)&&Number.isSafeInteger(credit)&&debit>=0&&credit>=0&&((debit>0&&credit===0)||(credit>0&&debit===0));
+   previousValid=previousValid&&Number.isSafeInteger(debit)&&Number.isSafeInteger(credit)&&debit>=0&&credit>=0&&((debit>0&&credit===0)||(credit>0&&debit===0));
    if(previousValid)oldDelta=debit-credit;
   }
   if(previousValid){

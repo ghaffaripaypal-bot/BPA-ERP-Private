@@ -107,7 +107,7 @@ export async function loadWorkbench(d1, user, can, {executorId=null,globalWareho
     metrics.push({id:'qc-inspections',label:'بازرسی‌های ثبت‌شده',value:data?Number(data.total):null,unit:'بازرسی',detail:data?'تعداد سوابق QC در بازهٔ انتخابی':'منبع اطلاعات در دسترس نیست.',view:'qc-inspections'});
   }
   if(can('finance')) {
-    const data=tables.has('finance_transactions')?await d1.prepare(`SELECT COUNT(*) AS total,COALESCE(SUM(debit),0) AS receipts,COALESCE(SUM(credit),0) AS expenses FROM finance_transactions f WHERE ${window('f.transaction_date')}`).bind(...dates).first():null;
+    const data=tables.has('finance_transactions')?await d1.prepare(`SELECT COUNT(*) AS total,COALESCE(SUM(debit),0) AS receipts,COALESCE(SUM(credit),0) AS expenses FROM finance_transactions f WHERE ${tables.has('finance_transaction_cancellations')?'NOT EXISTS(SELECT 1 FROM finance_transaction_cancellations c WHERE c.transaction_id=f.id) AND ':''}${window('f.transaction_date')}`).bind(...dates).first():null;
     metrics.push({id:'finance-receipts',label:'دریافت ثبت‌شده',value:data?Number(data.receipts):null,unit:'ریال',detail:'جمع دفتر گردش در بازهٔ انتخابی',view:'finance',section:'ledger'},
       {id:'finance-expenses',label:'پرداخت ثبت‌شده',value:data?Number(data.expenses):null,unit:'ریال',detail:'جمع دفتر گردش در بازهٔ انتخابی',view:'finance',section:'ledger'});
   }

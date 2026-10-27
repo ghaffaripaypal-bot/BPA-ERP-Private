@@ -13,7 +13,7 @@ const transactionTables = [
   "monthly_closings", "monthly_closing_history", "inventory_counts", "inventory_count_lines", "inventory_count_history",
   "user_notifications", "form_corrections", "injection_weekly_plans", "injection_material_requests",
   "conversation_messages", "conversation_members", "conversations",
-  "attendance_records", "personnel_leaves", "payroll_entries", "finance_transactions",
+  "attendance_records", "personnel_leaves", "payroll_entries", "finance_transaction_cancellations", "finance_transactions",
 ] as const;
 
 async function ensureSchema() {
@@ -87,7 +87,15 @@ export async function POST(request: Request) {
     if (!stored) return Response.json({ error: "مجوز پاک‌سازی منقضی یا قبلاً استفاده شده است؛ دوباره پشتیبان بگیرید." }, { status: 400 });
     const before = await counts(d1);
     const tables = await existingTables(d1);
-    for (let start = 0; start < tables.length; start += 20) await d1.batch(tables.slice(start, start + 20).map((table) => d1.prepare(`DELETE FROM ${table}`)));
+    // Cancellation history and its original rows are one reset unit even if other
+    // reset groups use separate batches. No ordinary finance action reaches this.
+    const financeTables=tables.filter(table=>['finance_transactions','finance_transaction_cancellations'].includes(table));
+    if(financeTables.includes('finance_transactions')){
+      const sidecar=await d1.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='finance_transaction_cancellations'").first();
+      await d1.batch([...(sidecar?[d1.prepare('DELETE FROM finance_transaction_cancellations')]:[]),d1.prepare('DELETE FROM finance_transactions')]);
+    }
+    const otherTables=tables.filter(table=>!financeTables.includes(table));
+    for (let start = 0; start < otherTables.length; start += 20) await d1.batch(otherTables.slice(start, start + 20).map((table) => d1.prepare(`DELETE FROM ${table}`)));
     await d1.prepare("UPDATE maintenance_reset_tokens SET used_at = CURRENT_TIMESTAMP WHERE id = ?").bind(stored.id).run();
     await writeAudit(user, { area: "system", action: "go_live_reset", entityType: "system", summary: "داده‌های آزمایشی پس از تهیه پشتیبان پاک‌سازی شد", before, after: { preserved: ["users", "roles", "warehouses", "products", "BOM", "QC templates", "inventory catalog"] } });
     return Response.json({ reset: true, deleted: before.reduce((sum, row) => sum + row.total, 0) });

@@ -37,7 +37,7 @@ test('delivery tracking rejects no-edit roles, stale revisions, invalid flags an
 });
 test('normal transaction edits preserve the flag and concurrent edits cannot overwrite delivery tracking',async()=>{
  setup();const h=await api();let t=(await get(h)).transactions[0];let r=await post(h,{action:'set-invoice-received',id:'T',expectedRevision:t.revision,invoiceReceived:true});assert.equal(r.status,200);t=(await r.json()).transactions[0];
- r=await post(h,{...t,action:'update-transaction',expectedRevision:t.revision,transactionDate:'1405/07/22',invoiceReceived:undefined});assert.equal(r.status,200,await r.clone().text());t=(await r.json()).transactions[0];assert.equal(t.invoiceReceived,true);
+ r=await post(h,{...t,action:'update-transaction',expectedRevision:t.revision,transactionDate:'1405/07/22',reason:'date correction',invoiceReceived:undefined});assert.equal(r.status,200,await r.clone().text());t=(await r.json()).transactions[0];assert.equal(t.invoiceReceived,true);
  beforeBatch=()=>db.exec("UPDATE finance_transactions SET description='CONCURRENT' WHERE id='T'");
  r=await post(h,{action:'set-invoice-received',id:'T',expectedRevision:t.revision,invoiceReceived:false});assert.equal(r.status,409);assert.equal(db.prepare("SELECT invoice_received FROM finance_transactions WHERE id='T'").get().invoice_received,1);
  assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='set_invoice_received'").get().n,1);

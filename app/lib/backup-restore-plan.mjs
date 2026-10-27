@@ -39,7 +39,24 @@ function sameRows(left, right, columns) {
 
 /** Produce a single transaction plan. The caller adds token consumption and audit in the same batch. */
 export async function prepareBackupRestore(d1, target, current, allowed) {
+  const cancellationTable='finance_transaction_cancellations',transactionsTable='finance_transactions';
+  if(allowed.includes(transactionsTable)&&!allowed.includes(cancellationTable)){
+    const sidecar=await d1.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='finance_transaction_cancellations'").all();
+    if(sidecar.results.length)invalid('بازیابی گردش باید سابقهٔ ابطال همان نسخه را نیز شامل شود.');
+  }
+  if(allowed.includes(cancellationTable)&&!allowed.includes(transactionsTable))invalid('بازیابی سابقهٔ ابطال بدون گردش‌های همان نسخه مجاز نیست.');
+  // Exactly one additive legacy difference is accepted. Never carry live cancellations
+  // across replacement originals; unrelated partial plans leave this table untouched.
+  if(allowed.includes(cancellationTable)&&target?.data&&Array.isArray(target.tables)&&
+    !Object.hasOwn(target.data,cancellationTable)&&Object.hasOwn(target.data,transactionsTable)&&
+    equalNames(target.tables,allowed.filter(name=>name!==cancellationTable))&&equalNames(Object.keys(target.data),target.tables)){
+    target={...target,tables:[...target.tables,cancellationTable],data:{...target.data,[cancellationTable]:[]}};
+  }
   const recordCount = validateSnapshot(target, allowed); validateSnapshot(current, allowed);
+  if(allowed.includes(cancellationTable)){
+    const ids=new Set(target.data[transactionsTable].map(row=>row.id));
+    if(target.data[cancellationTable].some(row=>!ids.has(row.transaction_id)))invalid('سابقهٔ ابطال به گردش موجود در همین پشتیبان متصل نیست.');
+  }
   const tables = new Map();
   for (const name of allowed) {
     const info = await d1.prepare(`PRAGMA table_info(${quote(name)})`).all();
@@ -56,6 +73,7 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
     const foreignKeys = await d1.prepare(`PRAGMA foreign_key_list(${quote(name)})`).all();
     tables.set(name, { columns, dependencies: [...new Set(foreignKeys.results.map(row => row.table))].filter(table => table !== name && allowed.includes(table)) });
   }
+  if(tables.has(cancellationTable))tables.get(cancellationTable).dependencies.push(transactionsTable);
   const order = [], visiting = new Set(), visited = new Set();
   const visit = name => {
     if (visited.has(name)) return;

@@ -16,9 +16,13 @@ function validDate(value){
 export function financeLedgerWindow(account,ledger,from='',to=''){
  if(Boolean(from)!==Boolean(to))throw Error('برای خروجی دوره‌ای، تاریخ شروع و پایان را با هم انتخاب کنید.');
  if((from&&!validDate(from))||(to&&!validDate(to))||from>to)throw Error('بازهٔ تاریخ خروجی معتبر نیست.');
- const rows=[...ledger].reverse();
- const openingBalance=Number(account.openingBalance)+rows.filter(row=>from&&row.transactionDate<from).reduce((sum,row)=>sum+Number(row.debit)-Number(row.credit),0);
+ const rows=[...ledger.filter(row=>row.status!=='cancelled'&&!row.cancelledAt)].reverse();
+ const exact=value=>{if(typeof value!=='number'||!Number.isSafeInteger(value))throw Error('مانده دقیق نامشخص است؛ خروجی مالی نیازمند بررسی داده است.');return BigInt(value);};
+ const toNumber=value=>{if(value<BigInt(Number.MIN_SAFE_INTEGER)||value>BigInt(Number.MAX_SAFE_INTEGER))throw Error('مانده دقیق نامشخص است؛ خروجی مالی نیازمند بررسی داده است.');return Number(value);};
+ const sum=items=>items.reduce((total,row)=>total+exact(row.debit)-exact(row.credit),0n);
+ const opening=exact(account.openingBalance)+sum(rows.filter(row=>from&&row.transactionDate<from));
+ const openingBalance=toNumber(opening);
  const selected=rows.filter(row=>!from||(row.transactionDate>=from&&row.transactionDate<=to));
- const closingBalance=openingBalance+selected.reduce((sum,row)=>sum+Number(row.debit)-Number(row.credit),0);
+ const closingBalance=toNumber(opening+sum(selected));
  return {rows:selected,openingBalance,closingBalance};
 }

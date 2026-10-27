@@ -12,10 +12,19 @@ const accounts=[
 ];
 let transactions=Array.from({length:75},(_,index)=>({id:`TX-${index+1}`,accountId:'A',accountName:'تنخواه آزمایشی',transactionDate:'1405/07/03',transactionType:'payment',counterparty:`طرف حساب ${index+1}`,description:index===74?'ردیف قدیمی قابل جست‌وجو':`پرداخت آزمایشی ${index+1}`,category:'آزمایشی',debit:0,credit:1000,referenceNo:`REF-${index+1}`,notes:'',createdByName:'کاربر آزمایشی',createdAt:'2026-09-25',runningBalance:25000+index*1000,invoiceReceived:false,revision:`r-${index+1}`}));
 let draftFailed=false;
+let history:typeof transactions=[];
 window.fetch=async(input,init)=>{
+ const q=new URL(String(input),location.origin).searchParams;
+ if(q.has('cancelTransactionId')){const row=transactions.find(r=>r.id===q.get('cancelTransactionId'))!;return Response.json({preview:{revision:row.revision,ledgerRevision:'ledger-'+transactions.length,currentBalance:accounts[0].balance,projectedBalance:accounts[0].balance+row.credit,effect:row.credit,entrySource:'account'}});}
+ if(q.get('history')==='cancelled')return Response.json({history,nextCursor:null});
  if(init?.method==='POST'){
   if(new URLSearchParams(location.search).has('draft-error')){draftFailed=true;return Response.json({error:'ذخیره انجام نشد؛ داده‌های فرم حفظ شدند.'},{status:409});}
-  const p=JSON.parse(String(init.body));if(p.action!=="set-invoice-received")throw Error('Fixture must not save financial amounts');
+  const p=JSON.parse(String(init.body));if(p.action==='delete-transaction'){
+   if(p.expectedLedgerRevision!=='ledger-'+transactions.length||!p.reason?.trim())return Response.json({error:'پیش‌نمایش تغییر کرده است.'},{status:409});
+   const row=transactions.find(r=>r.id===p.id)!;history=[{...row,status:'cancelled',cancellationReason:p.reason,cancelledByName:'کاربر آزمایشی',cancelledAt:'2026-10-27',can_edit:false,can_delete:false} as typeof row,...history];transactions=transactions.filter(r=>r.id!==p.id);accounts[0].balance+=row.credit;
+   return Response.json({categories:[],accounts,transactions,documentId:p.id});
+  }
+  if(p.action!=="set-invoice-received")throw Error('Fixture must not save financial amounts');
   if(new URLSearchParams(location.search).has('readonly'))return Response.json({error:'مجوز ندارید'},{status:403});
   if(new URLSearchParams(location.search).has('fail'))return Response.json({error:'خطای آزمایشی؛ فاکتور تغییر نکرد.'},{status:409});
   transactions=transactions.map(row=>row.id===p.id?{...row,invoiceReceived:p.invoiceReceived,revision:row.revision+'-next'}:row);
