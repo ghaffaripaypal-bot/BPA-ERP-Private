@@ -8172,3 +8172,26 @@ tbody tr:hover { background: #f1f8fb; }
 .detailed-access th,.detailed-access td{padding:.7rem;text-align:right}.detailed-access td:not(:first-child){text-align:center}
 .detailed-access input[type=checkbox]{width:20px;height:20px;cursor:pointer}.access-subsection td:first-child{padding-inline-start:1.5rem}
 .detailed-access td small{display:block;color:var(--muted,#526f83);font-size:.8rem}.detailed-access td .secondary{display:block;margin:.35rem auto 0;font-size:.75rem;padding:.3rem .5rem}
+/* Scoped purchase receipt editing and immutable incoming trace. */
+.purchase-receipt-editor {margin-block:16px;padding:18px;border:1px solid #b7d9cb;border-radius:14px;background:#f6fbf8;}
+.purchase-receipt-editor h4,.purchase-receipt-readback h4 {margin-block:0 12px;}
+.purchase-receipt-editor fieldset {margin:12px 0;padding:14px;border:1px solid #d5e0dc;border-radius:10px;min-width:0;}
+.purchase-receipt-editor fieldset p {margin-block:4px 8px;}
+.purchase-receipt-inputs {display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-block:12px;}
+.purchase-receipt-inputs label {display:grid;gap:6px;min-width:0;}
+.purchase-receipt-inputs input {width:100%;min-width:0;box-sizing:border-box;}
+.purchase-receipt-readback {margin-block:20px;}
+.purchase-receipt-balances {display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;}
+.purchase-receipt-balances article {padding:14px;border:1px solid #dbe3e9;border-radius:12px;min-width:0;}
+.purchase-receipt-balances small {display:block;overflow-wrap:anywhere;margin-block:6px;}
+.purchase-receipt-balances dl {display:grid;gap:8px;margin:12px 0 0;}
+.purchase-receipt-balances dl div {display:flex;justify-content:space-between;gap:12px;}
+.purchase-receipt-balances dd {margin:0;}
+.purchase-receipt-trace>article {border:1px solid #d7e1e8;border-radius:12px;margin-block:14px;padding:14px;overflow-wrap:anywhere;}
+.purchase-receipt-trace>article[data-selected=true] {border:2px solid #168064;background:#f4fbf7;}
+.purchase-receipt-trace header {display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;}
+.purchase-receipt-trace h5 {font-size:inherit;margin:0;}
+.purchase-receipt-line-trace {display:grid;gap:6px;border-top:1px solid #dde5e9;padding-block:12px;}
+.purchase-receipt-selected {display:block;color:#116447;margin-block:8px;}
+@media(max-width:600px){.purchase-receipt-editor{padding:12px;}.purchase-receipt-inputs{grid-template-columns:1fr;}.purchase-receipt-balances{grid-template-columns:1fr;}.purchase-receipt-trace>article{padding:12px;}}
+@media print{body:has(.purchase-detail) .operation-feedback{display:none!important;}.purchase-receipt-readback{display:block!important;font-size:10px;}.purchase-receipt-trace>article,.purchase-receipt-balances article{break-inside:avoid;}.purchase-receipt-trace header button{display:none!important;}.purchase-receipt-balances{grid-template-columns:1fr 1fr;}}

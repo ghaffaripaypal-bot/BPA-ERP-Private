@@ -1,0 +1,57 @@
+"use client";
+import {useState} from 'react';
+import {purchaseReceiptDraft,purchaseReceiptQuantity,purchaseReceiptReview} from '../lib/purchase-form.mjs';
+
+export type PurchaseReceipt = {id:string;requestId:string;receiptNo:string;operationKey:string;receivedByUserId:string;receivedByName:string;receivedAt:string;movementDate:string;lines:{id:string;requestLineId:string;catalogItemId:string;itemCode:string;itemName:string;unit:string;warehouseId:string;supplierName:string;lotNumber:string;quantity:number;quantityText:string;inventoryItemId:string;movementId:string}[]};
+export type PurchaseReceiptState = {tracking:'tracked'|'legacy_unlinked';lines:{lineId:string;orderedQuantity:number;receivedQuantity:number;remainingQuantity:number;orderedQuantityText?:string;receivedQuantityText?:string;remainingQuantityText?:string}[];receipts:PurchaseReceipt[]};
+export type PurchaseReceiptInput = {lineId:string;quantity:number;lotNumber:string};
+type Request = {id:string;items:string;status:string;receiptTrackingVersion?:number;receiptState?:PurchaseReceiptState};
+type Warehouse = {id:string;name:string};
+type ReceiptDraftLine = {lineId:string;itemName:string;unit:string;warehouseId?:string;quantity:string;lotNumber:string;orderedQuantity:number;receivedQuantity:number;remainingQuantity:number;orderedQuantityText:string;receivedQuantityText:string;remainingQuantityText:string};
+const number=(value:number|string)=>String(value).replace(/\d/g,digit=>'۰۱۲۳۴۵۶۷۸۹'[Number(digit)]);
+
+export function PurchaseReceiptEditor({request,warehouses,busy,onSubmit,onCancel}:{request:Request;warehouses:Warehouse[];busy:boolean;onSubmit:(lines:PurchaseReceiptInput[],form:HTMLFormElement)=>Promise<void>;onCancel:()=>void}){
+  const [rows,setRows]=useState<ReceiptDraftLine[]>(()=>purchaseReceiptDraft(request));
+  const [error,setError]=useState('');
+  return <form className="purchase-receipt-editor no-print" noValidate onSubmit={async event=>{
+    event.preventDefault();if(busy)return;const submittedForm=event.currentTarget;
+    const issues=purchaseReceiptReview(rows);if(issues.length){setError(issues[0].message);document.getElementById(issues[0].target)?.querySelector('input')?.focus();return;}
+    setError('');await onSubmit(rows.map(row=>({lineId:row.lineId,quantity:purchaseReceiptQuantity(row.quantity),lotNumber:purchaseReceiptQuantity(row.quantity)>0?row.lotNumber.trim():''})),submittedForm);
+  }}>
+    <h4>ثبت دریافت خرید به انبار</h4>
+    <p>ماندهٔ هر قلم از قبل درج شده و قابل تغییر است. برای قلمی که هنوز نرسیده مقدار صفر بگذارید؛ Lot / پارت هر مقدار مثبت الزامی است. اصل درخواست تغییر نمی‌کند.</p>
+    {rows.map((row,index)=><fieldset id={`purchase-receipt-${index}`} key={row.lineId} disabled={busy||row.remainingQuantity===0}>
+      <legend>{row.itemName} · {row.unit}</legend>
+      <p>درخواست: {number(row.orderedQuantityText)} · دریافت‌شده: {number(row.receivedQuantityText)} · مانده: <b>{number(row.remainingQuantityText)}</b></p>
+      <small>شناسهٔ ردیف: <bdi dir="ltr">{row.lineId}</bdi> · {warehouses.find(w=>w.id===row.warehouseId)?.name||'انبار مقصد درخواست'}</small>
+      <div className="purchase-receipt-inputs">
+        <label>مقدار این دریافت<input name={`receiptQuantity_${index}`} inputMode="decimal" autoComplete="off" value={row.quantity} onChange={event=>{const value=event.currentTarget.value;setRows(all=>all.map((r,i)=>i===index?{...r,quantity:value}:r));}}/></label>
+        <label>Lot / پارت دریافتی<input name={`receiptLot_${index}`} autoComplete="off" value={row.lotNumber} disabled={busy||purchaseReceiptQuantity(row.quantity)===0||row.remainingQuantity===0} onChange={event=>{const value=event.currentTarget.value;setRows(all=>all.map((r,i)=>i===index?{...r,lotNumber:value}:r));}}/></label>
+      </div>
+    </fieldset>)}
+    {error&&<p role="alert" className="form-error">{error}</p>}
+    <div className="row-actions"><button type="submit" className="primary" disabled={busy}>{busy?'در حال ثبت…':'ثبت این دریافت'}</button><button type="button" className="secondary" disabled={busy} onClick={onCancel}>انصراف از دریافت</button></div>
+  </form>;
+}
+
+export function PurchaseReceiptReadback({request,warehouses,selectedReceiptId='',onSelect,formatReceivedAt}:{request:Request;warehouses:Warehouse[];selectedReceiptId?:string;onSelect?:(id:string)=>void;formatReceivedAt:(value:string)=>string}){
+  const state=request.receiptState,legacy=request.status==='received'&&request.receiptTrackingVersion!==1&&(!state||state.tracking==='legacy_unlinked');
+  let originals:{lineId:string;itemName:string;unit:string;quantity:number}[]=[];
+  try{const items=JSON.parse(request.items);if(Array.isArray(items))originals=items.map((row,index)=>({...row,lineId:row.lineId||`legacy:${index}`}));}catch{/* Original malformed data stays unknown. */}
+  return <section className="purchase-receipt-readback" aria-label="دریافت‌ها و ماندهٔ خرید">
+    <h4>دریافت‌ها و ماندهٔ درخواست</h4>
+    {legacy?<p className="notice">تحویل تاریخی فاقد پیوند به دفتر رسید است؛ مقدار دریافت‌شده و ماندهٔ قابل استناد نامشخص است. رسید یا گردش انبار برای آن ساخته نشده است.</p>:!state&&['partially_received','received'].includes(request.status)?<p role="alert">دفتر رسید قابل خواندن نیست؛ دریافت و مانده نامشخص است.</p>:null}
+    <div className="purchase-receipt-balances">{originals.map(row=>{
+      const line=state?.lines.find(line=>line.lineId===row.lineId);
+      return <article key={row.lineId}><b>{row.itemName}</b><small>شناسهٔ ردیف: <bdi dir="ltr">{row.lineId}</bdi></small><dl><div><dt>اصل درخواست</dt><dd>{Number.isFinite(Number(row.quantity))?number(line?.orderedQuantityText??row.quantity):'نامشخص'} {row.unit}</dd></div><div><dt>دریافت‌شده</dt><dd>{legacy||!line?'نامشخص':number(line.receivedQuantityText??line.receivedQuantity)}</dd></div><div><dt>مانده</dt><dd>{legacy||!line?'نامشخص':number(line.remainingQuantityText??line.remainingQuantity)}</dd></div></dl></article>;
+    })}</div>
+    <div className="purchase-receipt-trace">{state?.receipts.map(receipt=><article key={receipt.id} data-receipt-id={receipt.id} data-selected={selectedReceiptId===receipt.id?'true':'false'}>
+      <header><h5>رسید <bdi dir="ltr">{receipt.receiptNo}</bdi></h5>{onSelect&&<button type="button" className="secondary no-print" onClick={()=>onSelect(receipt.id)}>{selectedReceiptId===receipt.id?'رسید انتخاب‌شده':'انتخاب این رسید'}</button>}</header>
+      {selectedReceiptId===receipt.id&&<strong className="purchase-receipt-selected">رسید این عملیات</strong>}
+      <p>ثبت‌کننده: {receipt.receivedByName} · زمان ثبت (تهران): <bdi>{formatReceivedAt(receipt.receivedAt)}</bdi> · تاریخ ورود: <bdi>{number(receipt.movementDate)}</bdi></p>
+      <p>شناسهٔ رسید: <a href={`?view=purchase&request=${encodeURIComponent(request.id)}&purchaseReceiptId=${encodeURIComponent(receipt.id)}`}><bdi dir="ltr">{receipt.id}</bdi></a></p>
+      {receipt.lines.map(line=><div className="purchase-receipt-line-trace" key={line.id}><b>{line.itemCode?`${line.itemCode} · `:''}{line.itemName}</b><span>{number(line.quantity)} {line.unit} · Lot: <bdi dir="ltr">{line.lotNumber}</bdi> · {warehouses.find(w=>w.id===line.warehouseId)?.name||line.warehouseId}{line.supplierName?` · ${line.supplierName}`:''}</span><small>ردیف اصل: <bdi dir="ltr">{line.requestLineId}</bdi></small><small>گردش انبار: <a href={`?view=purchase&request=${encodeURIComponent(request.id)}&purchaseMovementId=${encodeURIComponent(line.movementId)}`}><bdi dir="ltr">{line.movementId}</bdi></a></small><small>هویت موجودی: <bdi dir="ltr">{line.inventoryItemId}</bdi></small></div>)}
+    </article>)}</div>
+    {!legacy&&!state?.receipts.length&&<p className="muted">هنوز رسید دریافتی ثبت نشده است.</p>}
+  </section>;
+}

@@ -1,0 +1,44 @@
+// @ts-nocheck -- local synthetic transport; no database, SMS or production call.
+import {useState,useEffect} from 'react';
+import {createRoot} from 'react-dom/client';
+import {PurchaseView,useUnsavedFormChanges} from '../../app/page';
+import {operationFetch} from '../../app/lib/operation-request.mjs';
+import '../../app/globals.css';import '../../app/release-theme.css';
+if(!['127.0.0.1','localhost'].includes(location.hostname))throw Error('Local fixture only');
+const mode=new URLSearchParams(location.search).get('mode')||'receive';
+const user={id:'usr-ghavamzadeh',displayName:'قوام‌زاده آزمایشی',roleTitle:'انباردار',permissions:[{viewId:'purchase',canView:1,canRecord:1,canEdit:1,canApprove:1}]};
+const items=[{lineId:'LINE-A',itemName:'قطعه الف',quantity:.3,unit:'عدد',warehouseId:'W',supplierName:'تأمین‌کننده آزمایشی'},{itemName:'قطعه ب',quantity:2,unit:'عدد',warehouseId:'W'}];
+const original={id:'LOCAL-P',requestNo:'DRK-LOCAL-PUR05',status:'purchased',subject:'دو قلم آزمایشی',items:JSON.stringify(items),receiptTrackingVersion:1,priority:'normal',notes:'اصل درخواست محفوظ',requestedByName:'درخواست‌کننده آزمایشی',requestedByUserId:'OTHER',createdAt:'2026-10-27'};
+const makeReceipt=(n,key,lines)=>({id:`R${n}`,requestId:original.id,receiptNo:`RCPT-LOCAL-${n}`,operationKey:key,receivedByUserId:user.id,receivedByName:user.displayName,receivedAt:'2026-10-27 08:00:00',movementDate:'1405/08/05',lines:lines.filter(l=>l.quantity>0).map((l,i)=>({id:`RL-${n}-${i}`,requestLineId:l.lineId,catalogItemId:'',itemCode:'',itemName:l.lineId==='LINE-A'?'قطعه الف':'قطعه ب',unit:'عدد',warehouseId:'W',supplierName:'',lotNumber:l.lotNumber,quantity:l.quantity,quantityText:String(l.quantity),inventoryItemId:`PHYS-${n}-${i}`,movementId:`MOV-${n}-${i}`}))});
+const r1=makeReceipt(1,'recovery-key',[{lineId:'LINE-A',quantity:.1,lotNumber:'LOT-FIRST'}]);
+const r2=makeReceipt(2,'later-key',[{lineId:'LINE-A',quantity:.2,lotNumber:'LOT-SECOND'},{lineId:'legacy:1',quantity:2,lotNumber:'LOT-B'}]);
+const state=(receipts)=>({tracking:'tracked',receipts,lines:[{lineId:'LINE-A',orderedQuantity:.3,receivedQuantity:receipts.length===2?.3:receipts.length?.1:0,remainingQuantity:receipts.length===2?0:receipts.length?.2:.3},{lineId:'legacy:1',orderedQuantity:2,receivedQuantity:receipts.length===2?2:0,remainingQuantity:receipts.length===2?0:2}]});
+let latest=['recovery','trace'].includes(mode)?{...original,status:'received',receiptState:state([r1,r2])}:mode==='invalid'?{...original,items:'{}',receiptTrackingVersion:0}:mode==='legacy'?{...original,status:'received',receiptTrackingVersion:0,receiptState:{...state([]),tracking:'legacy_unlinked'}}:{...original,receiptState:state([])};
+let posts=0;document.body.dataset.posts='0';window.__payloads=[];
+window.fetch=async(input,init={})=>{
+ const url=String(input);
+ if(url.startsWith('/api/master-definitions'))return Response.json({definitions:[]});
+ if(url.startsWith('/api/operation-requests')){const q=new URL(url,location.origin).searchParams;return Response.json({operation:{status:'committed',scope:q.get('scope'),requestKey:q.get('requestKey'),payloadHash:q.get('payloadHash'),documentId:original.id}});}
+ if(url.startsWith('/api/purchase-requests')&&init.method==='POST'){
+  const payload=JSON.parse(init.body),key=new Headers(init.headers).get('Idempotency-Key');
+  if(mode==='recovery'){r1.operationKey=key;throw Error('پاسخ محلی قطع شد');}
+  if(!payload.receiptLines)throw Error('Expected exact receiptLines DTO');
+  posts++;document.body.dataset.posts=String(posts);window.__payloads.push(payload);
+  if(mode==='guard-failure')return Response.json({error:'دریافت آزمایشی رد شد؛ پیش‌نویس محفوظ است.'},{status:400,headers:{'Idempotency-Key':key,'Idempotency-Status':'rejected'}});
+  const receipt=makeReceipt(posts,key,payload.receiptLines),receipts=[...latest.receiptState.receipts,receipt];
+  latest={...latest,status:posts===1?'partially_received':'received',receiptState:state(receipts)};
+  return Response.json({documentId:original.id,purchaseRequest:latest,receipt,receiptId:receipt.id,smsStatus:'not_requested',relayRequest:null},{headers:{'Idempotency-Key':key,'Idempotency-Status':'committed'}});
+ }
+ if(url.startsWith('/api/purchase-requests'))return Response.json({requests:[latest],history:[]});
+ throw Error('Unexpected local request '+url);
+};
+
+window.__confirmations=[];window.__savedReceipts=[];
+function Fixture(){useUnsavedFormChanges();useEffect(()=>{
+ const confirm=event=>{const detail=event.detail;if(!detail?.form||typeof detail.complete!=='function')return;detail.handled=true;window.__confirmations.push({quantity:detail.form.querySelector('[name=receiptQuantity_0]')?.value,lot:detail.form.querySelector('[name=receiptLot_0]')?.value});detail.complete(window.confirm('اطلاعات فرم ثبت نشده؛ پیش‌نویس دریافت دور ریخته شود؟'));};
+ const saved=event=>{if(event.target?.matches('.purchase-receipt-editor'))window.__savedReceipts.push({dirty:event.target.dataset.bpaUnsaved});};
+ window.addEventListener('bpa:confirm-form-context',confirm);document.addEventListener('bpa:form-saved',saved);return()=>{window.removeEventListener('bpa:confirm-form-context',confirm);document.removeEventListener('bpa:form-saved',saved);};
+ },[]);const [rows,setRows]=useState([latest]);return <main className="content" style={{padding:16}}><button onClick={()=>setRows([{...original,receiptState:state([])}])}>فهرست قدیمی</button><PurchaseView currentUser={user} warehouses={[{id:'W',name:'انبار آزمایشی',isActive:1}]} requests={rows} history={[]} focusRequestId={mode==='trace'?original.id:''} focusToken={mode==='trace'?'exact-trace':''} section={['legacy','recovery','trace'].includes(mode)?'history':'requests'} onChanged={async()=>{throw Error('stale list');}}/></main>;}
+async function boot(){if(mode==='recovery')await operationFetch('/api/purchase-requests',{method:'POST',body:JSON.stringify({action:'mark-received',id:original.id,receiptLines:[{lineId:'LINE-A',quantity:.1,lotNumber:'LOT-FIRST'}]})},user.id).catch(()=>{});
+createRoot(document.getElementById('root')!).render(<Fixture/>);}
+void boot();

@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import {mkdir,mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {test} from 'node:test';
+import {fileURLToPath} from 'node:url';
+import {createServer} from 'vite';
+const {chromium}=await import('file:///C:/Users/milad/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs');
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const profileParent=path.resolve(root,'output/purchase05-receipts/ui/audit-profiles');
+test('actual purchase receipt editor, partial refresh, trace and recovery at 1440 and 390',{timeout:180000},async t=>{
+ const out=path.join(root,'output/purchase05-receipts/ui');await mkdir(out,{recursive:true});
+ const cacheDir=await mkdtemp(path.join(tmpdir(),'bpa-purchase-receipt-cache-'));
+ console.log('creating fixture server');const server=await createServer({root,cacheDir,configFile:path.join(root,'tests/fixtures/operation-vite.config.mjs'),optimizeDeps:{noDiscovery:true,include:['react','react-dom','react-dom/client','react/jsx-runtime','react/jsx-dev-runtime']},css:{postcss:{plugins:[]}},server:{host:'127.0.0.1',port:0,hmr:false,watch:{ignored:candidate=>{const resolved=path.resolve(candidate);return resolved===profileParent||resolved.startsWith(profileParent+path.sep);}}}});
+ console.log('fixture server created');t.after(async()=>{await server.close();if(path.dirname(path.resolve(cacheDir))!==path.resolve(tmpdir())||!path.basename(cacheDir).startsWith('bpa-purchase-receipt-cache-'))throw Error('Unsafe cleanup');await rm(cacheDir,{recursive:true,force:true});});await server.listen();console.log('fixture listening');const url='http://127.0.0.1:'+server.httpServer.address().port;
+ console.log('launching browser');const browser=await chromium.launch({channel:'msedge',headless:true});t.after(()=>browser.close());
+ console.log('browser launched');const page=await browser.newPage({viewport:{width:1440,height:900},timezoneId:'Pacific/Honolulu'}),errors=[];page.on('pageerror',e=>errors.push(e.message));let discard='cancel';page.on('dialog',dialog=>discard==='confirm'?dialog.accept():dialog.dismiss());
+ console.log('page created');try{
+ const js=s=>page.evaluate(s),wait=(s,label)=>page.waitForFunction(s,undefined,{timeout:30000});
+ const set=async(selector,value)=>{await js(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('input',{bubbles:true}));})()`);};
+ const navigate=async mode=>{console.log('navigate',mode);await page.goto(`${url}/tests/fixtures/purchase-receipt.html?mode=${mode}`,{waitUntil:'commit'});console.log('committed',mode);try{await page.waitForFunction("document.body.innerText.includes('DRK-LOCAL-PUR05')",undefined,{timeout:60000});}catch(e){console.log('BROWSER FAILURE',await page.locator('body').innerText(),errors);throw e;}};
+ for(const width of [1440,390]){
+  await page.setViewportSize({width,height:900});await navigate('guard');
+  const openEditor=async()=>{await page.locator('.purchase-table').getByRole('button',{name:'تحویل انبار',exact:true}).click();await page.locator('.purchase-receipt-editor').waitFor();};
+  await openEditor();await page.locator('.detail-drawer-head button').click();assert.equal(await page.locator('.purchase-receipt-editor').count(),0);assert.equal(await js('window.__confirmations.length'),0);
+  await openEditor();await page.locator('[name=receiptQuantity_0]').fill('0.1');await page.locator('[name=receiptLot_0]').fill('UNSAVED-LOT');await wait("document.querySelector('.purchase-receipt-editor').dataset.bpaUnsaved==='true'",'actual dirty hook');
+  for(const close of ['escape','backdrop','button','editor-cancel']){
+   const before=await js('window.__confirmations.length');
+   if(close==='escape')await page.keyboard.press('Escape');
+   else if(close==='backdrop')await js("document.querySelector('.detail-drawer-backdrop').click()");
+   else if(close==='button')await page.locator('.detail-drawer-head button').click();
+   else await page.getByRole('button',{name:'انصراف از دریافت',exact:true}).click();
+   assert.equal(await page.locator('.purchase-receipt-editor').count(),1,close+' cancellation must retain actual form');
+   assert.equal(await page.locator('[name=receiptQuantity_0]').inputValue(),'0.1');assert.equal(await page.locator('[name=receiptLot_0]').inputValue(),'UNSAVED-LOT');assert.equal(await js('window.__confirmations.length'),before+1);assert.equal(await js('document.body.dataset.posts'),'0');
+  }
+  await page.locator('.purchase-receipt-editor').screenshot({path:path.join(out,'round1',`draft-preserved-${width}.png`)});
+  discard='confirm';await page.keyboard.press('Escape');await page.locator('.detail-drawer').waitFor({state:'detached'});assert.equal(await js('document.body.dataset.posts'),'0');discard='cancel';
+  await openEditor();assert.equal(await page.locator('[name=receiptQuantity_0]').inputValue(),'0.3');assert.equal(await page.locator('[name=receiptLot_0]').inputValue(),'');await page.locator('[name=receiptQuantity_0]').fill('0.2');await page.locator('[name=receiptLot_0]').fill('DISCARD-EDITOR-ONLY');discard='confirm';await page.getByRole('button',{name:'انصراف از دریافت',exact:true}).click();await page.locator('.purchase-receipt-editor').waitFor({state:'detached'});assert.equal(await page.locator('.detail-drawer').count(),1);assert.equal(await js('document.body.dataset.posts'),'0');discard='cancel';const pristineAfterDiscard=await js('window.__confirmations.length');await page.locator('.detail-drawer-head button').click();assert.equal(await js('window.__confirmations.length'),pristineAfterDiscard);
+  await navigate('guard-failure');await openEditor();await page.locator('[name=receiptQuantity_0]').fill('0.1');await page.locator('[name=receiptQuantity_1]').fill('0');await page.locator('[name=receiptLot_0]').fill('FAILED-LOT');await page.locator('.purchase-receipt-editor button[type=submit]').click();await wait("document.body.innerText.includes('دریافت آزمایشی رد شد')",'rejected commit');
+  assert.equal(await page.locator('[name=receiptQuantity_0]').inputValue(),'0.1');assert.equal(await page.locator('[name=receiptLot_0]').inputValue(),'FAILED-LOT');assert.equal(await js("document.querySelector('.purchase-receipt-editor').dataset.bpaUnsaved"),'true');assert.equal(await js('window.__savedReceipts.length'),0);
+  await page.locator('.purchase-receipt-editor').screenshot({path:path.join(out,'round1',`failed-draft-${width}.png`)});await page.locator('[name=receiptQuantity_0]').focus();await page.keyboard.press('Escape');assert.equal(await page.locator('.purchase-receipt-editor').count(),1);assert.equal(await js('document.body.dataset.posts'),'1');discard='confirm';await page.locator('[name=receiptQuantity_0]').focus();await page.keyboard.press('Escape');await page.locator('.detail-drawer').waitFor({state:'detached'});discard='cancel';
+  await navigate('receive');
+  await js("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='تحویل انبار').click()");
+  await wait("document.querySelector('[name=receiptQuantity_0]')!==null",'real quantity editor');console.log('editor mounted',width);await page.evaluate(()=>document.fonts.ready);assert.match(await js("getComputedStyle(document.querySelector('.purchase-receipt-editor')).fontFamily"),/BPA-Vazir/);assert.equal(await js("document.fonts.check('14px BPA-Vazir')"),true);await page.locator('.purchase-receipt-editor').screenshot({path:path.join(out,`editor-${width}.png`)});
+  assert.equal(await js("document.querySelector('[name=receiptQuantity_0]').value"),'0.3');
+  assert.equal(await js("document.querySelector('[name=receiptQuantity_1]').value"),'2');
+  await set('[name=receiptQuantity_0]','0');await set('[name=receiptQuantity_1]','0');
+  await js("document.querySelector('.purchase-receipt-editor button[type=submit]').click()");await wait("document.querySelector('.purchase-receipt-editor [role=alert]')!==null",'all-zero rejection');assert.equal(await js('document.body.dataset.posts'),'0');
+  await set('[name=receiptQuantity_0]','0.1');await js("document.querySelector('.purchase-receipt-editor button[type=submit]').click()");await wait("document.querySelector('.purchase-receipt-editor [role=alert]').textContent.includes('Lot')",'required positive lot');assert.equal(await js('document.body.dataset.posts'),'0');
+  await set('[name=receiptLot_0]','LOT-FIRST');await js("document.querySelector('.purchase-receipt-editor button[type=submit]').click()");
+  await wait("document.querySelector('.purchase-receipt-trace')?.textContent.includes('MOV-1-0')",'immutable first receipt');console.log('first receipt',width);assert.deepEqual(await js('window.__savedReceipts'),[{dirty:'false'}]);assert.equal(await js("document.querySelector('[data-receipt-id=R1]').textContent.includes('۱۱:۳۰:۰۰')"),true);await page.locator('[data-receipt-id=R1]').screenshot({path:path.join(out,`first-receipt-${width}.png`)});
+  assert.deepEqual(await js('window.__payloads[0].receiptLines'),[{lineId:'LINE-A',quantity:.1,lotNumber:'LOT-FIRST'},{lineId:'legacy:1',quantity:0,lotNumber:''}]);
+  assert.equal(await js("document.body.innerText.includes('دریافت بخشی')"),true);
+  await js("[...document.querySelectorAll('button')].find(b=>b.textContent==='فهرست قدیمی').click()");assert.equal(await js("document.querySelector('.purchase-receipt-trace').textContent.includes('MOV-1-0')"),true);
+  await js("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='دریافت مانده').click()");await wait("document.querySelector('[name=receiptQuantity_0]')?.value==='0.2'",'exact remaining prefill');
+  await set('[name=receiptQuantity_0]','0.20000000000000004');await set('[name=receiptLot_0]','LOT-SECOND');await set('[name=receiptLot_1]','LOT-B');await js("document.querySelector('.purchase-receipt-editor button[type=submit]').click()");await wait("document.querySelector('.purchase-receipt-editor [role=alert]')!==null",'excess rejection');assert.equal(await js('document.body.dataset.posts'),'1');
+  await set('[name=receiptQuantity_0]','0.2');await js("document.querySelector('.purchase-receipt-editor button[type=submit]').click()");await wait("document.querySelector('.purchase-receipt-trace')?.textContent.includes('MOV-2-1')",'full receipt');console.log('full receipt',width);await page.locator('[data-receipt-id=R2]').screenshot({path:path.join(out,`full-receipt-${width}.png`)});
+  assert.equal(await js('document.body.dataset.posts'),'2');assert.equal(await js("document.querySelector('.purchase-detail').textContent.includes('تحویل انبار')"),true);assert.equal(await js("document.querySelector('.purchase-receipt-editor')===null"),true);
+  assert.equal(await js("document.querySelector('.purchase-receipt-trace').textContent.includes('PHYS-1-0')"),true);
+  await page.screenshot({path:path.join(out,`receipt-${width}.png`),fullPage:true});
+  assert.equal(await js('document.documentElement.scrollWidth<=innerWidth'),true);
+  await page.emulateMedia({media:'print'});assert.equal(await js("[...document.querySelectorAll('.operation-feedback')].every(row=>getComputedStyle(row).display==='none')"),true);assert.equal(await js("getComputedStyle(document.querySelector('.purchase-receipt-trace')).display!=='none'"),true);await page.locator('.purchase-receipt-trace').screenshot({path:path.join(out,`print-trace-${width}.png`)});await page.emulateMedia({media:'screen'});
+  const confirmsBeforeSavedClose=await js('window.__confirmations.length');await page.locator('.detail-drawer-head button').click();assert.equal(await js('window.__confirmations.length'),confirmsBeforeSavedClose);
+  await navigate('legacy');await js("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='مشاهده جزئیات').click()");await wait("document.body.innerText.includes('فاقد پیوند')",'honest legacy');assert.equal(await js("document.querySelectorAll('.purchase-receipt-trace article').length"),0);
+  await navigate('invalid');await js("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='تحویل انبار').click()");await wait("document.body.innerText.includes('قابل خواندن نیستند')",'malformed guard');assert.equal(await js("document.querySelector('.purchase-receipt-editor')===null"),true);assert.equal(await js('document.body.dataset.posts'),'0');
+  await navigate('recovery');await wait("document.querySelector('.operation-recovery button.primary')!==null",'pending operation');await js("document.querySelector('.operation-recovery button.primary').click()");await wait("document.querySelector('.purchase-receipt-trace [data-receipt-id=R1][data-selected=true]')!==null",'exact recovered original receipt');
+  assert.equal(await js("document.querySelector('.purchase-receipt-trace [data-receipt-id=R2]').dataset.selected"),'false');
+  await page.locator('[data-receipt-id=R1]').screenshot({path:path.join(out,`recovered-receipt-${width}.png`)});
+  await navigate('trace&purchaseMovementId=MOV-1-0');await wait("document.querySelector('[data-receipt-id=R1][data-selected=true]')!==null",'exact movement deep link');
+ }
+ }catch(error){console.log('BROWSER ASSERTION',String(error),'ERRORS',errors,'BODY',await page.locator('body').innerText());throw error;}
+ assert.deepEqual(errors,[]);
+});

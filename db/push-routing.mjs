@@ -43,7 +43,7 @@ export async function routePushNotice(db,user,n,can,{executorId='usr-arefnia',nc
   const row=await one('SELECT status FROM purchase_requests WHERE id=?',id);if(!row)return null;
   if(key.startsWith('purchase-approve-')){current=user.id==='usr-milad-zamani'&&['pending','under_review'].includes(row.status)&&await can(view,'approve');category='approval';}
   else if(key.startsWith('purchase-buy-'))current=user.id==='usr-saghian'&&row.status==='approved'&&await can(view,'record');
-  else if(key.startsWith('purchase-receive-')){current=user.id==='usr-ghavamzadeh'&&row.status==='purchased'&&await can(view,'record');category='purchase';}
+  else if(key.startsWith('purchase-receive-')){current=user.id==='usr-ghavamzadeh'&&['purchased','partially_received'].includes(row.status)&&await can(view,'record');category='purchase';}
  }else if(view==='nonconformities'){
   const row=await one('SELECT status,assigned_to_user_id FROM quality_nonconformities WHERE id=?',id);category='ncr';
   current=!!row&&(row.status==='rework_assigned'&&row.assigned_to_user_id===user.id||row.status==='awaiting_disposition'&&ncrOwner)&&await can(view,'record');

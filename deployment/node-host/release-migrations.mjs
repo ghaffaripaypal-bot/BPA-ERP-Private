@@ -19,6 +19,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0099-full-backup-runs',file:'0099_full_backup_runs.sql',mode:'publisher'},
  {id:'0100-finance-transaction-cancellations',file:'0100_finance_transaction_cancellations.sql',mode:'publisher'},
  {id:'0101-purchase-shortage-sources',file:'0101_purchase_shortage_sources.sql',mode:'publisher'},
+ {id:'0102-purchase-receipts',file:'0102_purchase_receipts.sql',mode:'publisher'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 async function apply(database,migrations,sqlDirectory=defaultDirectory){
@@ -40,6 +41,15 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
     if(migration.id==='0097-production-record-modes')for(const table of ['module_records','workflow_records']){
      if(database.prepare(`PRAGMA table_info(${table})`).all().some(column=>column.name==='record_mode'))
       executable=executable.replace(new RegExp(`ALTER TABLE ${table} ADD COLUMN record_mode[^;]+;`),'');
+    }
+    if(migration.id==='0102-purchase-receipts'){
+     const column=database.prepare('PRAGMA table_info(purchase_requests)').all().find(column=>column.name==='receipt_tracking_version');
+     const definition=database.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='purchase_requests'").get()?.sql||'';
+     // Full Drizzle initialization can precede host publication. Only the
+     // reviewed default0/version CHECK shape can skip its additive ALTER;
+     // SQL postconditions still validate every column, FK and unique guard.
+     if(column?.type==='INTEGER'&&column.notnull===1&&column.dflt_value==='0'&&column.pk===0&&/check\(receipt_tracking_versionin\(0,1\)\)/i.test(definition.replace(/["\s]/g,'').replace(/purchase_requests\./gi,'')))
+      executable=executable.replace(/ALTER TABLE purchase_requests ADD COLUMN receipt_tracking_version[^;]+;/,'');
     }
     database.exec(executable);
     if(migration.id==='0087-cleanroom-vahedi-custody'&&!database.prepare(`SELECT 1 FROM warehouses w JOIN factory_users u ON u.id=w.keeper_user_id

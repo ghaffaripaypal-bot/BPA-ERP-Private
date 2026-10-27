@@ -11,7 +11,7 @@ export async function listPushCandidates(userId:string):Promise<PushCandidate[]>
  const can=(view:string,action='view')=>hasRolePermission(user,view,action as 'view'|'record'|'approve');
  const notices:Record<string,unknown>[]=await notificationList(db,user);
  // Only the fixed warehouse receiver receives purchase delivery actions.
- if(user.id==='usr-ghavamzadeh'&&await can('purchase','record'))for(const r of (await db.prepare("SELECT id FROM purchase_requests WHERE status='purchased' ORDER BY created_at DESC LIMIT 100").all<{id:string}>()).results)notices.push({dedupeKey:`purchase-receive-${r.id}-${user.id}`,targetView:'purchase',targetRecordId:r.id});
+ if(user.id==='usr-ghavamzadeh'&&await can('purchase','record'))for(const r of (await db.prepare("SELECT id FROM purchase_requests WHERE status IN ('purchased','partially_received') ORDER BY created_at DESC LIMIT 100").all<{id:string}>()).results)notices.push({dedupeKey:`purchase-receive-${r.id}-${user.id}`,targetView:'purchase',targetRecordId:r.id});
  const ncrOwner=isQaOwner(user)||user.roleTitle.includes('سرپرست QC');
  if(ncrOwner&&await can('nonconformities','record'))for(const r of (await db.prepare("SELECT id FROM quality_nonconformities WHERE status='awaiting_disposition' ORDER BY created_at DESC LIMIT 100").all<{id:string}>()).results)notices.push({dedupeKey:`ncr-new:${r.id}:${user.id}`,targetView:'nonconformities',targetRecordId:r.id});
  const result=new Map<string,PushCandidate>(),executorId=await injectionExecutorUserId(db);

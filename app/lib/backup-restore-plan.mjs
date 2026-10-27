@@ -1,3 +1,4 @@
+import {purchaseReceiptState,purchaseReceiptOriginalLines} from './purchase-receipts.mjs';
 export class BackupValidationError extends Error {}
 const invalid = message => { throw new BackupValidationError(message); };
 const quote = name => { if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) invalid('نام جدول یا ستون معتبر نیست.'); return `"${name}"`; };
@@ -37,10 +38,53 @@ function sameRows(left, right, columns) {
   return true;
 }
 
+const receiptTables=['purchase_receipts','purchase_receipt_lines'];
+const physicalTables=['inventory_items','inventory_movements'];
+const sameRecords=(a,b)=>sameRows(a,b,[...new Set([...a,...b].flatMap(row=>Object.keys(row)))].sort());
+function validateReceiptSnapshot(data){
+  const fail=()=>invalid('دفتر رسید خرید و موجودی و گردش‌های همان پشتیبان یکسان نیستند.');
+  const requests=new Map(data.purchase_requests.map(row=>[row.id,row]));
+  if(data.purchase_receipts.some(row=>!requests.has(row.request_id))||data.purchase_receipt_lines.some(row=>!requests.has(row.request_id)))fail();
+  const movements=new Map(data.inventory_movements.map(row=>[row.id,row])),stock=new Map(data.inventory_items.map(row=>[row.id,row]));
+  const usedMovements=new Set();
+  for(const request of data.purchase_requests){
+    const headers=data.purchase_receipts.filter(row=>row.request_id===request.id),lines=data.purchase_receipt_lines.filter(row=>row.request_id===request.id);
+    if(![0,1].includes(request.receipt_tracking_version))fail();
+    if(request.receipt_tracking_version===0){if(headers.length||lines.length||request.status==='partially_received')fail();continue;}
+    let originals;try{purchaseReceiptState(request,headers,lines);originals=purchaseReceiptOriginalLines(request.items);}catch{fail();}
+    if((request.status==='received'&&!request.received_at)||(request.status==='partially_received'&&request.received_at))fail();
+    for(const header of headers)if(!header.id||!header.receipt_no||!header.operation_key||!header.received_by_user_id||!header.received_by_name||!header.received_at||!header.movement_date)fail();
+    for(const line of lines){
+      const header=headers.find(row=>row.id===line.receipt_id),original=originals.find(row=>row.lineId===line.request_line_id),movement=movements.get(line.movement_id),item=stock.get(line.inventory_item_id);
+      if(!header||!original||!movement||!item||usedMovements.has(line.movement_id)||!line.lot_number||line.quantity_text!==String(line.quantity)||line.supplier_name!==(original.supplierName||request.supplier_name||''))fail();
+      usedMovements.add(line.movement_id);
+      if(movement.item_id!==line.inventory_item_id||movement.movement_type!=='in'||movement.quantity!==line.quantity||movement.movement_date!==header.movement_date||movement.reference_no!==request.request_no)fail();
+      for(const [field,lineField] of [['warehouse_id','warehouse_id'],['unit','unit'],['supplier','supplier_name'],['lot_number','lot_number']])if(movement[field]!==line[lineField]||item[field]!==line[lineField])fail();
+      if(movement.item_name!==line.item_name||!line.catalog_item_id&&item.item_name!==line.item_name)fail();
+      // A legacy name-based original can reuse an existing canonical stock row.
+      // Canonical originals always keep their exact catalog identity.
+      if(line.catalog_item_id&&item.catalog_item_id!==line.catalog_item_id)fail();
+    }
+  }
+}
+
 /** Produce a single transaction plan. The caller adds token consumption and audit in the same batch. */
 export async function prepareBackupRestore(d1, target, current, allowed) {
   const purchaseTables=['purchase_requests','purchase_request_sources','purchase_shortage_claims'];
   const selectedPurchase=purchaseTables.filter(name=>allowed.includes(name));
+  const selectedReceipt=receiptTables.filter(name=>allowed.includes(name));
+  const physicalSelected=physicalTables.some(name=>allowed.includes(name));
+  const receiptSchema=(selectedPurchase.length||selectedReceipt.length||physicalSelected)?await d1.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('purchase_receipts','purchase_receipt_lines')").all():{results:[]};
+  const hasReceiptSchema=receiptSchema.results.length>0;
+  if(selectedReceipt.length||selectedPurchase.length&&hasReceiptSchema){
+    if(selectedReceipt.length!==2||selectedPurchase.length!==3||receiptSchema.results.length!==2)invalid('بازیابی درخواست خرید، منشأ، ادعاها و دفتر رسید باید یکپارچه باشد.');
+  }
+  if(selectedReceipt.length===2&&target?.data&&Array.isArray(target.tables)&&
+    receiptTables.every(name=>!Object.hasOwn(target.data,name))&&Array.isArray(target.data.purchase_requests)&&
+    target.data.purchase_requests.every(row=>row&&!Object.hasOwn(row,'receipt_tracking_version'))&&physicalTables.every(name=>allowed.includes(name)&&Array.isArray(target.data[name]))){
+    // Only the genuine pre102 shape may gain marker0 and empty receipt sidecars.
+    target={...target,tables:[...target.tables,...receiptTables],data:{...target.data,purchase_requests:target.data.purchase_requests.map(row=>({...row,receipt_tracking_version:0})),purchase_receipts:[],purchase_receipt_lines:[]}};
+  }
   if(selectedPurchase.length && selectedPurchase.length!==purchaseTables.length){
     const existing=await d1.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('purchase_request_sources','purchase_shortage_claims')").all();
     if(selectedPurchase.some(name=>name!=='purchase_requests')||existing.results.length)invalid('بازیابی درخواست خرید و منشأ و ادعاهای کسری باید یکپارچه باشد.');
@@ -91,7 +135,7 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
       const fail=()=>invalid('اقلام و ادعاهای کسری خرید در همین پشتیبان یکسان نیستند.');
       let items;try{items=JSON.parse(request.items);}catch{fail();}
       if(source.source_type!=='production_shortage'||!Array.isArray(items)||!items.length)fail();
-      const active=['pending','under_review','approved','purchasing','purchased'].includes(request.status)?1:['rejected','received'].includes(request.status)?0:null;
+      const active=['pending','under_review','approved','purchasing','purchased','partially_received'].includes(request.status)?1:['rejected','received'].includes(request.status)?0:null;
       if(active===null)fail();
       const claims=target.data.purchase_shortage_claims.filter(row=>row?.request_id===request.id),expected=new Set();
       for(const item of items){
@@ -132,6 +176,22 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
   if(selectedPurchase.length===purchaseTables.length){
     tables.get('purchase_request_sources').dependencies.push('purchase_requests');
     tables.get('purchase_shortage_claims').dependencies.push('purchase_request_sources');
+  }
+  if(selectedReceipt.length===2){
+    const logical=['purchase_requests',...receiptTables];
+    const tracked=[...target.data.purchase_requests,...current.data.purchase_requests].some(row=>row.receipt_tracking_version===1)||target.data.purchase_receipts.length||current.data.purchase_receipts.length;
+    if(tracked&&logical.some(name=>!sameRecords(target.data[name],current.data[name]))&&!physicalTables.every(name=>allowed.includes(name)))invalid('بازیابی خرید دارای رسید بدون موجودی و گردش همان نسخه مجاز نیست.');
+    const data={...target.data};
+    for(const name of physicalTables)if(!allowed.includes(name))data[name]=(await d1.prepare(`SELECT * FROM ${quote(name)}`).all()).results;
+    validateReceiptSnapshot(data);
+  }else if(physicalSelected&&hasReceiptSchema){
+    // A partial inventory restore may change unrelated rows, but may never
+    // detach or rewind the physical evidence of an excluded purchase receipt.
+    const lines=(await d1.prepare('SELECT inventory_item_id,movement_id FROM purchase_receipt_lines').all()).results;
+    for(const name of physicalTables.filter(name=>allowed.includes(name))){
+      const ids=new Set(lines.map(row=>row[name==='inventory_items'?'inventory_item_id':'movement_id']));
+      if(!sameRecords(target.data[name].filter(row=>ids.has(row.id)),current.data[name].filter(row=>ids.has(row.id))))invalid('بازیابی موجودی یا گردش متصل به رسید خرید باید دفتر رسید همان نسخه را نیز شامل شود.');
+    }
   }
   const order = [], visiting = new Set(), visited = new Set();
   const visit = name => {

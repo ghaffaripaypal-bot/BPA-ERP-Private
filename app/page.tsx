@@ -79,8 +79,9 @@ import {FormReview,focusReviewTarget,type FormIssue} from "./components/FormRevi
 import {refreshCommittedRecord,productionExitReview} from "./lib/form-review.mjs";
 import {formFingerprint,markFormSaved,requestFormContextChange,changeFormSelect,requestWorkspaceChange} from "./lib/form-context.mjs";
 import {installAppHistory,pushAppLocation,replaceAppLocation} from "./lib/app-history.mjs";
-import {purchaseItemsReview,purchaseQuantity,purchaseProgress} from "./lib/purchase-form.mjs";
+import {purchaseItemsReview,purchaseQuantity,purchaseProgress,purchaseReceiptDraft} from "./lib/purchase-form.mjs";
 import {PurchaseProgress} from "./components/PurchaseProgress";
+import {PurchaseReceiptEditor,PurchaseReceiptReadback,type PurchaseReceiptState,type PurchaseReceiptInput} from "./components/purchase-receipt";
 import {warehouseQuantity,warehouseFormReview,clearDeliveredDraft} from "./lib/warehouse-form.mjs";
 import {selectCleanroomRequests} from './lib/cleanroom-request-list.mjs';
 import {warehouseCatalog} from './lib/warehouse-catalog.mjs';
@@ -166,7 +167,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.91"
+const APP_VERSION = "0.22.92"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -1261,7 +1262,9 @@ type PurchaseRequest = {
   sourceType?: string; source_type?: string;
   id: string;
   requestNo: string;
-  status: "pending" | "under_review" | "approved" | "purchasing" | "rejected" | "purchased" | "received";
+  status: "pending" | "under_review" | "approved" | "purchasing" | "rejected" | "purchased" | "partially_received" | "received";
+  receiptTrackingVersion?: number;
+  receiptState?: PurchaseReceiptState;
   subject: string;
   warehouseId: string;
   supplierName: string;
@@ -10912,7 +10915,7 @@ function SystemAlertsView({
     );
     const pendingApproval = purchases.filter((request) => request.status === "pending" || request.status === "under_review");
     const awaitingPurchase = purchases.filter((request) => request.status === "approved" || request.status === "purchasing");
-    const awaitingReceipt = purchases.filter((request) => request.status === "purchased");
+    const awaitingReceipt = purchases.filter((request) => request.status === "purchased" || request.status === "partially_received");
     const rejected = releases.filter((release) => release.status === "qc_rejected");
     const pendingQc = releases.filter((release) => release.status === "pending_qc");
     const openOrders = orders.filter((order) => order.status === "released");
@@ -16502,13 +16505,22 @@ export function PurchaseView({
   const [detailRequest, setDetailRequest] = useState<PurchaseRequest | null>(
     null,
   );
+  const [receiptEditing,setReceiptEditing]=useState(false);
+  const [selectedReceiptId,setSelectedReceiptId]=useState("");
+  const closeReceiptContext=(closeDetail:boolean)=>{
+    const form=workspaceRef.current?.querySelector<HTMLFormElement>("form.purchase-receipt-editor");
+    void requestFormContextChange(form,()=>{setReceiptEditing(false);if(closeDetail)setDetailRequest(null);});
+  };
   const openedFocusToken = useRef("");
   useEffect(() => {
     if (!focusRequestId || !focusToken || openedFocusToken.current === focusToken) return;
     const target = allRequests.find(request => request.id === focusRequestId);
     if (!target) return;
     openedFocusToken.current = focusToken;
-    setDetailRequest(target);
+    setDetailRequest(target);setReceiptEditing(false);
+    const traceQuery=new URLSearchParams(window.location.search),receiptId=traceQuery.get("purchaseReceiptId"),movementId=traceQuery.get("purchaseMovementId");
+    const receipt=target.receiptState?.receipts.find(row=>receiptId?row.id===receiptId:movementId?row.lines.some(line=>line.movementId===movementId):false);
+    setSelectedReceiptId(receipt?.id||"");
   }, [suppliedRequests, confirmedRequests, focusRequestId, focusToken]);
   useEffect(()=>{if(!loading)setDetailRequest(current=>current?allRequests.find(row=>row.id===current.id)||null:null);},[suppliedRequests,confirmedRequests,loading]);
   useEffect(() => {
@@ -16524,12 +16536,12 @@ export function PurchaseView({
   const isWarehouseReceiver = currentUser.id === "usr-ghavamzadeh";
   const activeRequests = isAuditOwner
     ? allRequests.filter((request) =>
-        request.status === "pending" || request.status === "under_review" || request.status === "approved" || request.status === "purchasing" || request.status === "purchased",
+        request.status === "pending" || request.status === "under_review" || request.status === "approved" || request.status === "purchasing" || ["purchased","partially_received"].includes(request.status),
       )
     : isBuyer
-    ? allRequests.filter((request) => request.status === "approved" || request.status === "purchasing" || (request.requestedByUserId===currentUser.id && ["pending","under_review","purchased"].includes(request.status)))
+    ? allRequests.filter((request) => request.status === "approved" || request.status === "purchasing" || (request.requestedByUserId===currentUser.id && ["pending","under_review","purchased","partially_received"].includes(request.status)))
     : isWarehouseReceiver
-      ? allRequests.filter((request) => request.status === "purchased" || (request.requestedByUserId===currentUser.id && ["pending","under_review","approved","purchasing"].includes(request.status)))
+      ? allRequests.filter((request) => ["purchased","partially_received"].includes(request.status) || (request.requestedByUserId===currentUser.id && ["pending","under_review","approved","purchasing"].includes(request.status)))
       : isManager
         ? allRequests.filter(
             (request) =>
@@ -16546,13 +16558,13 @@ export function PurchaseView({
     : isBuyer
     ? allRequests.filter(
         (request) =>
-          (request.status === "purchased" && request.requestedByUserId!==currentUser.id) || request.status === "received" || (request.status === "rejected" && request.requestedByUserId===currentUser.id),
+          (["purchased","partially_received"].includes(request.status) && request.requestedByUserId!==currentUser.id) || request.status === "received" || (request.status === "rejected" && request.requestedByUserId===currentUser.id),
       )
     : isWarehouseReceiver
       ? allRequests.filter((request) => request.status === "received" || (request.status === "rejected" && request.requestedByUserId===currentUser.id))
       : allRequests.filter(
           (request) =>
-            request.status === "purchased" ||
+            ["purchased","partially_received"].includes(request.status) ||
             request.status === "received" ||
             request.status === "rejected",
         );
@@ -16565,6 +16577,7 @@ export function PurchaseView({
     rejected: "ردشده",
     purchased: "خرید انجام شد",
     received: "تحویل انبار",
+    partially_received: "دریافت بخشی",
   };
   const normalizedRequestQuery = normalizeSelectSearch(requestQuery);
   const matchesRequestFilters = (request: PurchaseRequest) =>
@@ -16708,34 +16721,8 @@ export function PurchaseView({
       payload.approvalComment=decision.reason?.trim() || reviewComments[request.id]?.trim() || "";
     }
     if (action === "mark-received") {
-      let receivedItems: PurchaseItem[] = [];
-      try {
-        receivedItems = JSON.parse(request.items);
-      } catch {
-        // Invalid legacy item payloads are handled as an empty list.
-      }
-      if(!Array.isArray(receivedItems)||!receivedItems.length||receivedItems.some(item=>!item||!item.itemName||!Number.isFinite(purchaseQuantity(item.quantity)))){setError("اقلام این درخواست قابل خواندن نیستند؛ پیش از تحویل، مرجع درخواست را بررسی کنید.");return;}
-      const values = await openDialog({
-        title: "ثبت تحویل خرید به انبار",
-        description: `درخواست ${request.requestNo}: تعداد ثبت‌شدهٔ هر قلم به انبار مقصد همان ردیف وارد می‌شود. برای همهٔ اقلام Lot یا پارت دریافتی را ثبت کنید.`,
-        confirmLabel: "ثبت تحویل",
-        fields: receivedItems.map((item, index) => ({
-          name: `lot_${index}`,
-          label: `Lot / پارت «${item.itemName}» · ${formatNumber(purchaseQuantity(item.quantity))} ${item.unit} · ${warehouses.find(row=>row.id===item.warehouseId)?.name||"انبار مقصد درخواست"}`,
-          required: true,
-        })),
-      });
-      if (!values) return;
-      const lots: Record<string, string> = {};
-      for (const [index, item] of receivedItems.entries()) {
-        const lot = values[`lot_${index}`]?.trim();
-        if (!lot) {
-          setError(`Lot «${item.itemName}» الزامی است.`);
-          return;
-        }
-        lots[String(index)] = lot;
-      }
-      payload.lots = lots;
+      try {purchaseReceiptDraft(request);}catch(cause){setError(cause instanceof Error?cause.message:"اقلام این درخواست قابل خواندن نیستند؛ مرجع درخواست را بررسی کنید.");return;}
+      setDetailRequest(request);setReceiptEditing(true);setSelectedReceiptId("");return;
     }
     setSaving(true);
     try {
@@ -16765,6 +16752,27 @@ export function PurchaseView({
 
     } catch(cause){setError(cause instanceof Error?cause.message:"عملیات انجام نشد.");} finally{setSaving(false);}
     } finally {decisionLock.current=false;}
+  };
+  const submitReceipt = async (request:PurchaseRequest,receiptLines:PurchaseReceiptInput[],submittedForm:HTMLFormElement) => {
+    if(saving||decisionLock.current)return;decisionLock.current=true;setSaving(true);setError("");setMessage("");
+    try {
+      const response=await operationFetch("/api/purchase-requests",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"mark-received",id:request.id,receiptLines})},currentUser.id);
+      const data=await response.json() as {error?:string;purchaseRequest?:PurchaseRequest;receiptId?:string};
+      if(!response.ok)throw Error(data.error||"ثبت دریافت انجام نشد.");
+      if(!data.purchaseRequest?.receiptState||!data.receiptId||!data.purchaseRequest.receiptState.receipts.some(receipt=>receipt.id===data.receiptId))throw Error("پاسخ رسید کامل نیست؛ نتیجهٔ ثبت قبلی را بررسی کنید و دوباره ثبت نکنید.");
+      markFormSaved(submittedForm);acceptCommitted(committedPurchase(request,"mark-received",data) as PurchaseRequest);setSelectedReceiptId(data.receiptId);setReceiptEditing(false);
+      setMessage("این دریافت ثبت شد؛ اصل درخواست محفوظ است. رسید و گردش‌های دقیق در پایین نمایش داده می‌شوند.");
+      void onChanged().catch(()=>setMessage(previous=>previous+" فهرست تازه نشد؛ رسید ثبت‌شده حفظ شد."));
+    } catch(cause){setError(cause instanceof Error?cause.message:"ثبت دریافت انجام نشد.");}
+    finally {setSaving(false);decisionLock.current=false;}
+  };
+  const recoverReceipt = async (result:{documentId:string;requestKey?:string}) => {
+    const response=await fetch(`/api/purchase-requests?requestId=${encodeURIComponent(result.documentId)}`,{cache:"no-store"});
+    const data=await response.json() as {requests?:PurchaseRequest[];error?:string};
+    if(!response.ok)throw Error(data.error||"دریافت رسید عملیات انجام نشد.");
+    const request=data.requests?.find(row=>row.id===result.documentId),receipt=request?.receiptState?.receipts.find(row=>row.operationKey===result.requestKey&&row.receivedByUserId===currentUser.id);
+    if(!request||!receipt)throw Error("رسید دقیق این عملیات در دسترس نیست؛ دوباره ثبت نکنید و مرجع عملیات را بررسی کنید.");
+    acceptCommitted(request);setDetailRequest(request);setReceiptEditing(false);setSelectedReceiptId(receipt.id);
   };
   const startEdit = (request: PurchaseRequest) => {
     let parsed: PurchaseItem[] = [];
@@ -17004,7 +17012,7 @@ export function PurchaseView({
                 : isBuyer
                 ? "درخواست‌ها بلافاصله پس از ثبت خرید به این بخش منتقل می‌شوند."
                 : isWarehouseReceiver
-                  ? "درخواست‌ها بلافاصله پس از ثبت تحویل انبار به این بخش منتقل می‌شوند."
+                  ? "درخواست‌ها پس از دریافت کامل به این بخش منتقل می‌شوند؛ دریافت بخشی در کارپوشه می‌ماند."
                   : "درخواست‌های خریداری‌شده، تحویل‌شده یا ردشده از کارپوشه فعال جدا نگهداری می‌شوند؛ خرید انجام‌شده هنوز ممکن است منتظر تحویل انبار باشد."}
             </p>
           </div>
@@ -17042,7 +17050,7 @@ export function PurchaseView({
                       <button
                         type="button"
                         className="secondary small-action"
-                        onClick={() => setDetailRequest(request)}
+                        onClick={() => {setDetailRequest(request);setReceiptEditing(false);setSelectedReceiptId("");}}
                       >
                         مشاهده جزئیات
                       </button>
@@ -17104,7 +17112,7 @@ export function PurchaseView({
                             <button
                               type="button"
                               className="text-button"
-                              onClick={() => setDetailRequest(request)}
+                              onClick={() => {setDetailRequest(request);setReceiptEditing(false);setSelectedReceiptId("");}}
                             >
                               {<bdi dir="ltr">{entry.requestNo}</bdi>}
                             </button>
@@ -17152,7 +17160,7 @@ export function PurchaseView({
   const detailLines = detailRequest
     ? (() => {
         try {
-          return JSON.parse(detailRequest.items) as PurchaseItem[];
+          const parsed=JSON.parse(detailRequest.items);return Array.isArray(parsed)?parsed as PurchaseItem[]:[];
         } catch {
           return [];
         }
@@ -17326,7 +17334,7 @@ export function PurchaseView({
         </form>
       )}
       {detailRequest && (
-        <DetailDrawer title={`درخواست خرید ${detailRequest.requestNo}`} busy={saving || uploading > 0} onClose={() => setDetailRequest(null)}><article className="panel purchase-detail">
+        <DetailDrawer title={`درخواست خرید ${detailRequest.requestNo}`} busy={saving || uploading > 0} onClose={()=>closeReceiptContext(true)}><article className="panel purchase-detail">
           <div className="panel-head">
             <div>
               <h3>جزئیات {<bdi dir="ltr">{detailRequest.requestNo}</bdi>}</h3>
@@ -17380,6 +17388,10 @@ export function PurchaseView({
           </div>
           <OperationFeedback error={error} message={message}/>
           <PurchaseProgress status={detailRequest.status}/>
+          {isWarehouseReceiver&&canRecordPurchase&&["purchased","partially_received"].includes(detailRequest.status)&&!receiptEditing&&<button type="button" className="primary no-print" disabled={saving||uploading>0} onClick={()=>void changeStatus(detailRequest,"mark-received")}>{detailRequest.status==="partially_received"?"دریافت مانده":"تحویل انبار"}</button>}
+          {receiptEditing&&["purchased","partially_received"].includes(detailRequest.status)&&<PurchaseReceiptEditor key={`${detailRequest.id}:${detailRequest.receiptState?.receipts.map(row=>row.id).join(",")||"new"}`} request={detailRequest} warehouses={warehouses} busy={saving} onSubmit={(lines,form)=>submitReceipt(detailRequest,lines,form)} onCancel={()=>closeReceiptContext(false)}/>}
+          <PurchaseReceiptReadback request={detailRequest} warehouses={warehouses} selectedReceiptId={selectedReceiptId} onSelect={setSelectedReceiptId} formatReceivedAt={value=>displayDigits(formatJalaliDateTime(value))}/>
+
           <div className="report-kpis">
             <article><span>درخواست‌کننده</span><strong>{detailRequest.requestedByName}</strong></article>
             <article><span>وضعیت</span><strong>{labels[detailRequest.status]}</strong></article>
@@ -17548,7 +17560,7 @@ export function PurchaseView({
                     <button
                       type="button"
                       className="text-button"
-                      onClick={() => setDetailRequest(request)}
+                      onClick={() => {setDetailRequest(request);setReceiptEditing(false);setSelectedReceiptId("");}}
                     >
                       {request.subject}
                     </button>
@@ -17560,7 +17572,7 @@ export function PurchaseView({
                       <button
                         type="button"
                         className="secondary small-action"
-                        onClick={() => setDetailRequest(request)}
+                        onClick={() => {setDetailRequest(request);setReceiptEditing(false);setSelectedReceiptId("");}}
                       >
                         جزئیات
                       </button>
@@ -17577,7 +17589,7 @@ export function PurchaseView({
                         </button>
                       )}
                       {isWarehouseReceiver && canRecordPurchase &&
-                        request.status === "purchased" && (
+                        ["purchased","partially_received"].includes(request.status) && (
                           <button
                             type="button"
                             className="row-edit"
@@ -17586,7 +17598,7 @@ export function PurchaseView({
                               void changeStatus(request, "mark-received")
                             }
                           >
-                            تحویل انبار
+                            {request.status==="partially_received"?"دریافت مانده":"تحویل انبار"}
                           </button>
                         )}
                     </div>
@@ -17603,7 +17615,7 @@ export function PurchaseView({
       {['create','edit-request','under-review','approve','reject','start-purchase','mark-purchased','mark-received'].map(action=><OperationRecovery key={action} endpoint="/api/purchase-requests" userId={currentUser.id} action={action}
         title={{create:'نتیجه ثبت قبلی خرید','edit-request':'نتیجه ویرایش قبلی خرید','under-review':'نتیجه بررسی قبلی خرید',approve:'نتیجه تأیید قبلی خرید',reject:'نتیجه رد قبلی خرید','start-purchase':'نتیجه شروع خرید','mark-purchased':'نتیجه ثبت انجام خرید','mark-received':'نتیجه تحویل قبلی خرید'}[action]}
         canCancel={action==='under-review'?canApprovePurchase:userCan(currentUser,'purchase',['approve','reject'].includes(action)?'approve':action==='edit-request'?'edit':'record')}
-        onResolved={async(result)=>{setError('');if(result.status==='committed'){if(action==='create'){markFormSaved(createFormRef.current);setShowForm(false);setRows([{...emptyItem}]);}if(action==='edit-request'){markFormSaved(editFormRef.current);setEditingRequest(null);}setMessage('رسید عملیات خرید تأیید شد؛ دوباره ثبت نکنید.');const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>previous+' '+warning);}}}/>)}
+        onResolved={async(result)=>{setError('');if(result.status==='committed'){if(action==='mark-received'){try{await recoverReceipt(result as {documentId:string;requestKey?:string});}catch(cause){setError(cause instanceof Error?cause.message:'رسید عملیات قابل خواندن نیست؛ دوباره ثبت نکنید.');}}if(action==='create'){markFormSaved(createFormRef.current);setShowForm(false);setRows([{...emptyItem}]);}if(action==='edit-request'){markFormSaved(editFormRef.current);setEditingRequest(null);}setMessage('رسید عملیات خرید تأیید شد؛ دوباره ثبت نکنید.');const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>previous+' '+warning);}}}/>)}
       {!detailRequest && dialogNode}
     </section>
   );
