@@ -57,17 +57,17 @@ test('report replies and review results target the exact report with generic act
  }finally{f.db.close();}
 });
 test('report reply requires current submitted approved report, real peer message and no read receipt',async()=>{
- for(const sql of ["UPDATE daily_work_reports SET status='draft'","DELETE FROM daily_work_reports","DELETE FROM daily_report_approvals","DELETE FROM daily_report_reviews","DELETE FROM daily_report_messages WHERE id='DRM-1'","UPDATE daily_report_messages SET sender_user_id='usr-milad-zamani' WHERE id='DRM-1'","UPDATE daily_report_messages SET sender_user_id='outsider' WHERE id='DRM-1'","INSERT INTO daily_report_message_reads VALUES('usr-milad-zamani','DRM-1','now')","UPDATE user_notifications SET is_read=1"]){
+ for(const sql of ["UPDATE daily_work_reports SET status='draft'","DELETE FROM daily_work_reports","DELETE FROM daily_report_approvals","DELETE FROM daily_report_messages WHERE id='DRM-1'","UPDATE daily_report_messages SET sender_user_id='usr-milad-zamani' WHERE id='DRM-1'","UPDATE daily_report_messages SET sender_user_id='outsider' WHERE id='DRM-1'","INSERT INTO daily_report_message_reads VALUES('usr-milad-zamani','DRM-1','now')","UPDATE user_notifications SET is_read=1"]){
   const f=fixture();try{assert.ok(await f.route(f.reply));f.db.exec(sql);assert.equal(await f.route(f.reply),null,sql);}finally{f.db.close();}
  }
 });
 test('report review checks recipient author, committed receipt and initial reply read state',async()=>{
- for(const sql of ["UPDATE daily_work_reports SET status='draft'","DELETE FROM daily_report_review_receipts","UPDATE daily_report_reviews SET reviewed_by_user_id='outsider'","INSERT INTO daily_report_message_reads VALUES('author','DRM-REVIEW-review-request','now')","UPDATE user_notifications SET is_read=1"]){
+ for(const sql of ["UPDATE daily_work_reports SET status='draft'","DELETE FROM daily_report_review_receipts","UPDATE daily_report_approvals SET approved_by='outsider'","INSERT INTO daily_report_message_reads VALUES('author','DRM-REVIEW-review-request','now')","UPDATE user_notifications SET is_read=1"]){
   const f=fixture();try{assert.ok(await f.route(f.review,'author'));f.db.exec(sql);assert.equal(await f.route(f.review,'author'),null,sql);}finally{f.db.close();}
  }
  const f=fixture();try{
   f.db.exec("DELETE FROM daily_report_messages WHERE id='DRM-REVIEW-review-request';DELETE FROM daily_report_approvals");
-  assert.ok(await f.route(f.review,'author'),'legacy score without discussion still has an unread review result');
+  assert.equal(await f.route(f.review,'author'),null,'historical grading alone does not create a new approval push');
   const outsider=f.notice('daily-reports','daily-report-message:DR-1:missing','outsider');assert.equal(await f.route(outsider,'outsider'),null);
   f.deny();assert.equal(await f.route(f.review,'author'),null);
  }finally{f.db.close();}
@@ -84,3 +84,5 @@ test('send-time SQLite revalidation expires messages read after enqueue and send
   assert.equal(f.db.prepare("SELECT COUNT(*) n FROM push_outbox WHERE status='expired'").get().n,1);
  }finally{f.db.close();}
 });
+
+test('approved report replies remain eligible without any score record',async()=>{const f=fixture();try{f.db.exec('DELETE FROM daily_report_reviews');assert.ok(await f.route(f.reply));assert.ok(await f.route(f.review,'author'));}finally{f.db.close()}});

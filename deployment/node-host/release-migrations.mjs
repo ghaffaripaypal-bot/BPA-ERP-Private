@@ -21,6 +21,8 @@ export const releaseMigrations=Object.freeze([
  {id:'0101-purchase-shortage-sources',file:'0101_purchase_shortage_sources.sql',mode:'publisher'},
  {id:'0102-purchase-receipts',file:'0102_purchase_receipts.sql',mode:'publisher'},
  {id:'0103-qc-informational-processing',file:'0103_qc_informational_processing.sql',mode:'publisher'},
+ {id:'0104-bom-display-labels',file:'0104_bom_display_labels.sql',mode:'publisher'},
+ {id:'0105-physical-packaging-stages',file:'0105_physical_packaging_stages.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 async function apply(database,migrations,sqlDirectory=defaultDirectory){

@@ -35,3 +35,5 @@ test('normal editor readiness respects exact ready-product noninventory authenti
 test('ready authenticity normalization handles actual ZWNJ and repeated whitespace',()=>{
  assert.equal(readyCanonicalName('  برچسب\u200cاصالت   کالا  '),'برچسب اصالت کالا');assert.equal(isReadyAuthenticityLine('PA-BF-18',{itemName:'  برچسب\u200cاصالت   کالا  ',itemCode:'',catalogItemId:''}),true);
 });
+
+test('ready BOM projection preserves explicit packing stage annotations for custody split',async()=>{const{splitPhysicalPackaging}=await import('../app/lib/physical-packaging-policy.mjs');const raw={...line('B','box','1'),notes:'packingStage:carton'};const p=policy.readyBomPlan('PA-BF-18',2,bom([raw]),catalog);assert.deepEqual(splitPhysicalPackaging(p.lines).carton.map(l=>l.id),['B']);assert.equal(p.lines[0].notes,raw.notes);});

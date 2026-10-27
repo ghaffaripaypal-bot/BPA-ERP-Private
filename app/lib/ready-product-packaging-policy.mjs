@@ -35,7 +35,7 @@ export function readyBomPlan(code,count,bom,catalogItems=[]){
   // Inventory stores six decimals. Round each purpose before shared-stock aggregation.
   const scale=discrete?1:1e6,raw=parsed.amount*count*scale,quantity=Math.ceil(raw-Number.EPSILON*Math.max(1,Math.abs(raw))*4)/scale;
   if(!Number.isFinite(quantity)||!Number.isSafeInteger(Math.round(quantity*1e6)))throw Error('مقدار مصرف BOM از محدودهٔ مجاز بیشتر است.');
-  const line={id:rawLine.id,bomLineId:rawLine.id,code:catalog?.code||'',name:rawLine.itemName,itemName:rawLine.itemName,catalogItemId:catalog?.id||'',unit,quantity,amountPerProduct:parsed.amount,conversion:parsed.conversion||null,rawLine};
+  const line={notes:rawLine.notes||'',id:rawLine.id,bomLineId:rawLine.id,code:catalog?.code||'',name:rawLine.itemName,itemName:rawLine.itemName,catalogItemId:catalog?.id||'',unit,quantity,amountPerProduct:parsed.amount,conversion:parsed.conversion||null,rawLine};
   if(auth){nonInventoryLines.push(line);continue;}
   lines.push(line);const kind=packagingMaterialKind(line);if(discrete&&kind==='box')boxes+=quantity;if(discrete&&kind==='carton')cartons+=quantity;
  }

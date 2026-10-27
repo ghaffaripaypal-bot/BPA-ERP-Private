@@ -1,3 +1,4 @@
+import {readWarehouseLedgerFilters,warehouseLedgerPredicate,warehouseLedgerTypeSql,warehouseLedgerDateSql,warehouseLedgerSortDateSql} from '../../lib/warehouse-ledger-filters.mjs';
 import {warehouseOutboundAvailability} from '../../lib/warehouse-outbound-availability.mjs';
 import { activeCleanroomCustody, canManageCleanroomCustody } from "../../lib/cleanroom-custody.mjs";
 import {ledgerSignedSql,todayInTehran} from '../../lib/factory-integrity.mjs';
@@ -32,34 +33,26 @@ const historySortColumns = {
 } as const;
 
 async function readMovementHistory(d1: D1Database, user: AuthUser, url: URL) {
+  const revisionBefore=await d1.prepare('SELECT revision FROM operation_revision WHERE id=1').first<{revision:number}>();
   const page = Math.min(100000, Math.max(0, Number.parseInt(url.searchParams.get("page") || "0", 10) || 0));
   const pageSize = Math.min(100, Math.max(1, Number.parseInt(url.searchParams.get("pageSize") || "20", 10) || 20));
   const sort = url.searchParams.get("sort") || "date";
   const sortColumn = historySortColumns[sort as keyof typeof historySortColumns] || historySortColumns.date;
   const direction = url.searchParams.get("direction") === "asc" ? "ASC" : "DESC";
-  const query = String(url.searchParams.get("q") || "").slice(0, 100).toLocaleLowerCase("fa")
-    .replace(/[ييى]/g, "ی").replace(/ك/g, "ک")
-    .replace(/[۰-۹]/g, digit => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
-    .replace(/[٠-٩]/g, digit => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit))).replace(/\u200c/g, " ").trim();
+  const {filters} = readWarehouseLedgerFilters(url.searchParams);
   const manager = isWarehouseManager(user);
   const scope = manager ? "1=1" : `(w.keeper_user_id = ? OR EXISTS (
     SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id = m.warehouse_id
       AND a.user_id = ? AND a.can_view = 1))`;
   const scopeArgs = manager ? [] : [user.id, user.id];
-  const searchFields = ["m.movement_date", "w.name", "m.item_name", "m.quantity", "m.lot_number",
-    "m.requester_name", "m.deliverer_name", "m.keeper_name", "m.reference_no", "m.notes", "m.created_by_name",
-    `CASE m.movement_type WHEN 'in' THEN 'ورود' WHEN 'out' THEN 'خروج'
-      WHEN 'return' THEN 'برگشت' WHEN 'initial_import' THEN 'موجودی اولیه'
-      WHEN 'count_adjustment_in' THEN 'اصلاح افزایشی انبارگردانی'
-      WHEN 'count_adjustment_out' THEN 'اصلاح کاهشی انبارگردانی' ELSE m.movement_type END`];
-  const search = query ? ` AND (${searchFields.map(field => `instr(lower(replace(replace(replace(coalesce(cast(${field} as text), ''), 'ي', 'ی'), 'ك', 'ک'), char(8204), ' ')), ?) > 0`).join(" OR ")})` : "";
-  const where = `WHERE ${scope}${search}`;
-  const args = [...scopeArgs, ...searchFields.map(() => query)];
+  const {where,args} = warehouseLedgerPredicate(filters,scope,scopeArgs);
   const total = await d1.prepare(`SELECT COUNT(*) as total FROM inventory_movements m JOIN warehouses w ON w.id = m.warehouse_id ${where}`)
-    .bind(...(query ? args : scopeArgs)).first<{ total: number }>();
-  const rows = await d1.prepare(`${selectMovements} ${where} ORDER BY ${sortColumn} ${direction}, m.created_at ${direction}, m.id ${direction} LIMIT ? OFFSET ?`)
-    .bind(...(query ? args : scopeArgs), pageSize, page * pageSize).all();
-  return { movements: rows.results, total: Number(total?.total || 0), page, pageSize };
+    .bind(...args).first<{ total: number }>();
+  const rows = await d1.prepare(`${selectMovements.replace('SELECT m.id,', `SELECT ${warehouseLedgerTypeSql} as ledgerType, m.id,`)} ${where} ORDER BY ${sort === 'date' ? warehouseLedgerSortDateSql : sort === 'type' ? warehouseLedgerTypeSql : sortColumn} ${direction}, m.created_at ${direction}, m.id ${direction} LIMIT ? OFFSET ?`)
+    .bind(...args, pageSize, page * pageSize).all();
+  const revisionAfter=await d1.prepare('SELECT revision FROM operation_revision WHERE id=1').first<{revision:number}>();
+  if(!revisionBefore||!revisionAfter||revisionBefore.revision!==revisionAfter.revision)throw Error('گردش انبار هم‌زمان تغییر کرد؛ دوباره تلاش کنید.');
+  return { movements: rows.results, total: Number(total?.total || 0), page, pageSize, snapshotRevision:Number(revisionAfter.revision) };
 }
 
 const defaultWarehouses = [
@@ -270,6 +263,8 @@ export async function GET(request: Request) {
     if(section)await requireRolePermission(user,'warehouse:'+section,'view');
     if (url.searchParams.get("action") === "movement-history") {
       await requireRolePermission(user,'warehouse:history','view');
+      const {error} = readWarehouseLedgerFilters(url.searchParams);
+      if(error)return Response.json({error},{status:400});
       return Response.json(await readMovementHistory(d1, user, url));
     }
     const catalogItemId = url.searchParams.get("catalogItemId") || "";

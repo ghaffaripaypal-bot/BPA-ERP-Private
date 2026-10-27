@@ -1,3 +1,4 @@
+import {PHYSICAL_PACKAGING_VERSION} from '../app/lib/physical-packaging-policy.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -118,7 +119,7 @@ test('a custom warehouse role can record only in the explicitly granted warehous
 test('custom packaging grants ignore title spelling while monthly closing remains account-bound',async()=>{
   const api=await packagingFixture();globalThis.__releaseTest.manager=false;user.roleTitle='نقش سفارشی آزمون';
   assert.equal((await api.GET(new Request('http://localhost/api/test'))).status,200);
-  const r=await post(api,{sourceReleaseId:'Q-PACK',packagingDate:'1405/06/20',finalLot:'CUSTOM-LOT',packedQty:2,consumptions:[{bomLineId:'BL-1',inventoryItemId:'TEST-PACK',quantity:2},{bomLineId:'BL-2',inventoryItemId:'TEST-PACK',quantity:2}]});
+  const r=await post(api,{flowVersion:PHYSICAL_PACKAGING_VERSION,sourceReleaseId:'Q-PACK',packagingDate:'1405/06/20',finalLot:'CUSTOM-LOT',packedQty:2,consumptions:[{bomLineId:'BL-1',inventoryItemId:'TEST-PACK',quantity:2},{bomLineId:'BL-2',inventoryItemId:'TEST-PACK',quantity:2}]});
   assert.equal(r.status,201,await r.text());
   const monthly=await route('monthly-closing');
   assert.equal((await monthly.GET(new Request('http://localhost/api/test'))).status,403,'custom broad grants cannot bypass monthly account policy');
@@ -425,22 +426,25 @@ test('manual warehouse out rechecks reservations created during its preflight', 
   assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='TEST-STOCK'").get().q,10);
 });
 async function packagingFixture(quantity="1") {
-  setup(); stock(10); user.roleTitle='مسئول بسته‌بندی';
-  db.exec(`UPDATE warehouses SET code='WH-PACK' WHERE id='TEST-RAW'; UPDATE warehouses SET code='WH-FIN' WHERE id='TEST-DST';
+  setup(); stock(10); user.id='usr-danesh'; user.roleTitle='مسئول بسته‌بندی';
+  db.exec(`UPDATE warehouses SET code='WH-PACK',keeper_user_id='usr-danesh' WHERE id='TEST-RAW'; UPDATE warehouses SET code='WH-FP' WHERE id='TEST-DST';
     UPDATE inventory_items SET item_name='محصول آزمایشی',unit='عدد',lot_number='TEST-LOT' WHERE id='TEST-STOCK';
     INSERT INTO inventory_items(id,warehouse_id,item_name,unit,current_qty) VALUES('TEST-PACK','TEST-RAW','جعبه آزمایشی','عدد',10);
+    INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('CAT-PACK-OUT','P-TEST','محصول آزمایشی','عدد'),('CAT-PACK-MAT','PACK-MAT','جعبه آزمایشی','عدد'),('CAT-PACK-CARTON','PACK-CARTON','کارتن آزمایشی','عدد');UPDATE inventory_items SET catalog_item_id='CAT-PACK-OUT' WHERE id='TEST-STOCK';UPDATE inventory_items SET catalog_item_id='CAT-PACK-MAT' WHERE id='TEST-PACK';
     INSERT INTO products(id,code,name,family,variant) VALUES('P-TEST','P-TEST','محصول آزمایشی','آزمایشی','آزمایشی');
     INSERT INTO bom_revisions(id,product_id,revision_no,status) VALUES('B-TEST','P-TEST',1,'active');
     INSERT INTO bom_lines(id,bom_revision_id,section,item_name,quantity,unit) VALUES('BL-1','B-TEST','بسته‌بندی','جعبه آزمایشی','${quantity}','عدد'),('BL-2','B-TEST','بسته‌بندی','جعبه آزمایشی','${quantity}','عدد');
+    INSERT INTO bom_lines(id,bom_revision_id,section,item_name,quantity,unit) VALUES('BL-C','B-TEST','بسته‌بندی','کارتن آزمایشی','1/100','عدد');
     INSERT INTO workflow_records(id,form_type,plan_id,plan_code,work_order_code,product_name,work_date,created_by_user_id,created_by_name,bom_revision_id,bom_revision_no)
     VALUES('WF-PACK','production','','','','محصول آزمایشی','1405/06/20','RELEASE-TEST','آزمایشی','B-TEST',1);
     INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,unit,quantity,lot_number,status,created_by_user_id,created_by_name)
     VALUES('Q-PACK','Q-PACK','production','WF-PACK','TEST-RAW','محصول آزمایشی','عدد',10,'TEST-LOT','received','RELEASE-TEST','آزمایشی')`);
+  db.exec("CREATE TABLE IF NOT EXISTS packaging_receipts(source_release_id TEXT PRIMARY KEY,declared_qty INTEGER,received_qty INTEGER,discrepancy_reason TEXT DEFAULT '',received_by_user_id TEXT,received_by_name TEXT,received_at TEXT DEFAULT CURRENT_TIMESTAMP);INSERT INTO packaging_receipts(source_release_id,declared_qty,received_qty,received_by_user_id,received_by_name) VALUES('Q-PACK',10,10,'usr-danesh','دانش')");
   return route('packaging-batches');
 }
 test('packaging sums repeated stock usage before any deduction', async () => {
   const api=await packagingFixture("6/5");
-  const payload={sourceReleaseId:'Q-PACK',packagingDate:'1405/06/20',finalLot:'TEST-FINAL',packedQty:5,consumptions:[{bomLineId:'BL-1',inventoryItemId:'TEST-PACK',quantity:6},{bomLineId:'BL-2',inventoryItemId:'TEST-PACK',quantity:6}]};
+  const payload={flowVersion:PHYSICAL_PACKAGING_VERSION,sourceReleaseId:'Q-PACK',packagingDate:'1405/06/20',finalLot:'TEST-FINAL',packedQty:5,consumptions:[{bomLineId:'BL-1',inventoryItemId:'TEST-PACK',quantity:6},{bomLineId:'BL-2',inventoryItemId:'TEST-PACK',quantity:6}]};
   const response=await post(api,payload); assert.equal(response.status,409,JSON.stringify(await response.json()));
   assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='TEST-STOCK'").get().q,10);
   assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='TEST-PACK'").get().q,10);
@@ -449,7 +453,7 @@ test('packaging sums repeated stock usage before any deduction', async () => {
 });
 test('packaging rechecks consumed source quantity even if warehouse stock was replenished', async () => {
   const api=await packagingFixture("1/6");
-  const payload={sourceReleaseId:'Q-PACK',packagingDate:'1405/06/20',finalLot:'TEST-FINAL',packedQty:6,consumptions:[{bomLineId:'BL-1',inventoryItemId:'TEST-PACK',quantity:1},{bomLineId:'BL-2',inventoryItemId:'TEST-PACK',quantity:1}]};
+  const payload={flowVersion:PHYSICAL_PACKAGING_VERSION,sourceReleaseId:'Q-PACK',packagingDate:'1405/06/20',finalLot:'TEST-FINAL',packedQty:6,consumptions:[{bomLineId:'BL-1',inventoryItemId:'TEST-PACK',quantity:1},{bomLineId:'BL-2',inventoryItemId:'TEST-PACK',quantity:1}]};
   beforeBatch=async()=> { const winner=await post(api,payload); assert.equal(winner.status,201,JSON.stringify(await winner.json())); db.exec("UPDATE inventory_items SET current_qty=10 WHERE id='TEST-STOCK'"); };
   const response=await post(api,payload); assert.equal(response.status,409,JSON.stringify(await response.json()));
   assert.equal(db.prepare('SELECT COUNT(*) n FROM packaging_batches').get().n,1);
@@ -641,7 +645,7 @@ test('a late failure rolls back both stock and request claim so the same key can
 
 test('packaging retry does not consume parts or produce another final QC batch',async()=>{
   const api=await packagingFixture("1/5"),key='packaging-retry-0001';
-  const payload={sourceReleaseId:'Q-PACK',packagingDate:'1405/06/20',finalLot:'TEST-FINAL',packedQty:10,consumptions:[{bomLineId:'BL-1',inventoryItemId:'TEST-PACK',quantity:2},{bomLineId:'BL-2',inventoryItemId:'TEST-PACK',quantity:2}]};
+  const payload={flowVersion:PHYSICAL_PACKAGING_VERSION,sourceReleaseId:'Q-PACK',packagingDate:'1405/06/20',finalLot:'TEST-FINAL',packedQty:10,consumptions:[{bomLineId:'BL-1',inventoryItemId:'TEST-PACK',quantity:2},{bomLineId:'BL-2',inventoryItemId:'TEST-PACK',quantity:2}]};
   assert.equal((await post(api,payload,key)).status,201);
   const counts=()=>[db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,db.prepare('SELECT COUNT(*) n FROM quality_releases').get().n,db.prepare("SELECT current_qty n FROM inventory_items WHERE id='TEST-PACK'").get().n];
   const before=counts();const retry=await post(api,payload,key);assert.equal(retry.status,201,await retry.clone().text());assert.equal(retry.headers.get('Idempotency-Status'),'replayed');assert.deepEqual(counts(),before);

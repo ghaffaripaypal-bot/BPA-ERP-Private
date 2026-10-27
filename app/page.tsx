@@ -1,4 +1,12 @@
 "use client";
+import {PhysicalPackagingPanel} from './components/PhysicalPackagingPanel';
+import {isDaneshDeferredLine} from './lib/assembly-label-handoff.mjs';
+import {PHYSICAL_PACKAGING_VERSION,splitPhysicalPackaging} from './lib/physical-packaging-policy.mjs';
+import {PAYROLL_INPUT_COLUMNS} from "./lib/payroll-input-template.mjs";
+import {ManagerDailyLog} from "./sections/ManagerDailyLog";
+import {loadWarehouseLedgerExport} from './lib/warehouse-ledger-export.mjs';
+import {PAYROLL_MONEY_POLICY,PAYROLL_MONEY_COLUMNS,assertPayrollInputTemplate,assertPayrollRialHeaders} from "./lib/payroll-money-unit.mjs";
+import {readWarehouseLedgerFilters,writeWarehouseLedgerFilters,type WarehouseLedgerFilters} from './lib/warehouse-ledger-filters.mjs';
 import {releaseCanReceive} from "./lib/qc-receipt-policy.mjs";
 import {PurchaseCatalogPicker} from "./components/PurchaseCatalogPicker";
 import {NewPasswordConditions} from "./components/NewPasswordConditions";
@@ -188,6 +196,9 @@ export async function exportVisibleTablesToExcel(viewLabel: string) {
     document.querySelectorAll<HTMLTableElement>(".content table"),
   ).filter((table) => table.getClientRects().length > 0);
   if (!tables.length) return 0;
+  const preparations:Promise<void>[]=[];
+  document.dispatchEvent(new CustomEvent('bpa:prepare-workbook',{detail:preparations}));
+  await Promise.all(preparations);
   const XLSX = await loadXlsx();
   const workbook = XLSX.utils.book_new();
   const models=new Map<HTMLTableElement,{headings:string[];rows:unknown[][]}>();
@@ -1030,6 +1041,7 @@ type InventoryCatalogItem = {
   warehouseBalances?:{warehouseId:string;reservedQty:number}[];
 };
 type InventoryMovement = {
+  ledgerType?: "in"|"out"|"transfer"|"other";
   id: string;
   movementType:
     | "in"
@@ -1232,6 +1244,8 @@ type CatalogProduct = {
 type BomRevision = {
   isUsed?: boolean;
   canEdit?: boolean;
+  canEditMetadata?: boolean;
+  metadataRevision?: number;
   id: string;
   productId: string;
   revisionNo: number;
@@ -3566,8 +3580,8 @@ export function Login({
           <img src="/persian-arsa-logo.png" alt="لوگوی پرشین ارسا" />
         </div>
         <div>
-          <p className="eyebrow light">سامانه یکپارچه کارخانه</p>
-          <h1>BPA ERP</h1>
+          <p className="eyebrow light">کارخانه پرشین ارسا</p>
+          <h1>EVOTEC</h1>
           <p className="brand-copy">
             تولید، کنترل کیفیت، انبار و گزارش مدیریت؛ همه در یک مسیر متصل.
           </p>
@@ -3606,7 +3620,7 @@ export function Login({
             <div className="brand-mark">
               <img src="/persian-arsa-logo.png" alt="لوگوی پرشین ارسا" />
             </div>
-            <b>BPA ERP</b>
+            <b>کارخانه پرشین ارسا <small dir="ltr">EVOTEC</small></b>
           </div>
           <p className="eyebrow">ورود به سامانه</p>
           <h2>خوش آمدید</h2>
@@ -3831,7 +3845,7 @@ export function Login({
 
 const auditWarehouseTabs = [
   ["stock", "همه انبارها"], ["in", "ورود به انبار"], ["out", "خروج و تحویل"],
-  ["return", "برگشت به انبار"], ["injection", "درخواست مواد تزریق"],
+  ["return", "برگشت به انبار"],
   ["history", "گردش و سوابق"], ["suggestions", "پیشنهادهای تولید و QC"],
   ["catalog", "کالاها و لیبل‌ها"], ["define", "تعریف انبارها"],
   ["import", "ورود اولیه Excel"], ["access", "دسترسی انبارها"],
@@ -5670,8 +5684,8 @@ export function ProductionOrdersView({
     selectedPlan?.productName || "",
   );
   const matchingRevisions = revisions
-    .filter((revision) => revision.productId === selectedProduct?.id)
-    .sort((a, b) => b.revisionNo - a.revisionNo);
+    .filter((revision) => revision.productId === selectedProduct?.id&&['active','available'].includes(revision.status))
+    .sort((a, b) => Number(b.status==='active')-Number(a.status==='active')||b.revisionNo - a.revisionNo);
   const allocatedCount = orders.filter(order => order.planId === selectedPlan?.id).reduce((sum, order) => sum + Number(order.targetCount || 0), 0);
   const remainingCount = Math.max(0, Number(selectedPlan?.targetCount || 0) - allocatedCount);
   const canCreate =
@@ -6858,10 +6872,10 @@ export function PackagingView({
   const selectedSource = availableSources.find(
     (source) => source.id === sourceId,
   );
-  const packagingRequirements=(()=>{try{return {lines:packagingHandoffLines(selectedSource||{},bomLines.filter(line=>line.bomRevisionId===selectedSource?.bomRevisionId)),error:''};}catch(e){return {lines:[],error:e instanceof Error?e.message:'ضریب بسته‌بندی معتبر نیست.'};}})();
+  const packagingRequirements=(()=>{try{return {lines:splitPhysicalPackaging(bomLines.filter(line=>line.bomRevisionId===selectedSource?.bomRevisionId).filter(isDaneshDeferredLine)).product.map(line=>({...line,ruleSource:undefined as string | undefined,allowedCatalogIds:undefined as string[] | undefined})),error:''};}catch(e){return {lines:[],error:e instanceof Error?e.message:'ضریب بسته‌بندی معتبر نیست.'};}})();
   const packagingLines=packagingRequirements.lines.map(line=>({...line,bomRevisionId:selectedSource?.bomRevisionId||'',notes:'notes' in line?String(line.notes||''):''})).filter(isPackagingBomLine);
   const automaticConsumption=(()=>{try{if(packagingRequirements.error)throw new Error(packagingRequirements.error);const result=calculatePackagingConsumption(packagingLines,packedQty);
- if(packedQty>0&&readLabelHandoff(selectedSource?.labelHandoff))for(const line of packagingLines)if(!packagingMaterialKind(line))result.quantities[line.id]=calculateHandoffLabelQuantity(line,packedQty,(packagingStockItems||[]).map(i=>({id:i.catalogItemId,code:i.catalogCode||'',baseUnit:i.unit})),selectedSource?.productName).quantity;
+ if(packedQty>0)for(const line of packagingLines)if(!packagingMaterialKind(line))result.quantities[line.id]=calculateHandoffLabelQuantity(line,packedQty,(packagingStockItems||[]).map(i=>({id:i.catalogItemId,code:i.catalogCode||'',baseUnit:i.unit})),selectedSource?.productName).quantity;
  return {...result,error:''};}catch(e){return {quantities:{} as Record<string,number>,boxConsumedQty:0,cartonConsumedQty:0,error:e instanceof Error?e.message:'ضریب مصرف معتبر نیست.'};}})();
   const packagingWarehouse = warehouses.find(
     (warehouse) => warehouse.code === "WH-PACK",
@@ -6872,7 +6886,7 @@ export function PackagingView({
       Number(item.currentQty) > 0,
   );
   const canCreate =
-    userCan(currentUser, "packaging", "record") && permissionAllows(currentUser,"packaging:batches","record");
+    currentUser.id === "usr-danesh" && userCan(currentUser, "packaging", "record") && permissionAllows(currentUser,"packaging:batches","record");
   const authenticityBatch = batches.find(
     (batch) => batch.id === authenticityBatchId,
   );
@@ -6918,6 +6932,7 @@ export function PackagingView({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          flowVersion: PHYSICAL_PACKAGING_VERSION,
           sourceReleaseId: sourceId,
           packagingDate: form.get("packagingDate"),
           finalLot: form.get("finalLot"),
@@ -6940,7 +6955,7 @@ export function PackagingView({
       const data = (await response.json()) as { error?: string };
       if (!response.ok)
         throw new Error(data.error || "ثبت بسته‌بندی انجام نشد.");
-      setMessage("بچ بسته‌بندی ثبت شد و خروجی برای QC نهایی ارسال گردید.");
+      setMessage("لیبل و جعبه ثبت شد؛ بچ آماده دریافت شمارش‌شده قوام‌زاده است.");
       setSourceId("");
       setPackedQty(0);
       setReturnedToAssemblyQty(0);
@@ -6957,8 +6972,10 @@ export function PackagingView({
     }
   };
   const statusLabel: Record<string, string> = {
-    pending_qc: "در انتظار QC نهایی",
-    qc_approved: "تأیید QC؛ آماده انبار نهایی",
+    ready_carton: "آماده تحویل به قوام‌زاده",
+    pending_carton: "منتظر دریافت و تکمیل کارتن",
+    pending_qc: "در انتظار دریافت",
+    qc_approved: "آماده دریافت انبار نهایی",
     qc_rejected: "رد QC",
     received: "وارد محصول نهایی شد",
     voided: "باطل‌شده پس از اصلاح آمار",
@@ -6971,8 +6988,7 @@ export function PackagingView({
           <p className="eyebrow">تکمیل محصول و ردیابی Lot</p>
           <h1>ثبت بسته‌بندی محصول</h1>
           <p className="muted">
-            محصول مونتاژشده از بچ دریافت‌شده انتخاب می‌شود؛ مصرف تایوک، لیبل،
-            جعبه و کارتن از موجودی واقعی کم و خروجی برای QC نهایی ارسال می‌شود.
+            محصول از دریافت واقعی دانش انتخاب می‌شود؛ لیبل محصول و جعبه طبق BOM مصرف و سپس برای دریافت شمارش‌شده و تکمیل کارتن به قوام‌زاده تحویل می‌شود.
           </p>
         </div>
         <span className="revision-chip">
@@ -6980,8 +6996,10 @@ export function PackagingView({
         </span>
       </div>
       <PackagingReceiptPanel currentUser={currentUser} receipts={pendingReceipts} history={sources} onChanged={onChanged}/>
-      {readLabelHandoff(selectedSource?.labelHandoff)&&<p className="notice">این بچ بدون لیبل از مونتاژ رسیده است؛ فقط لیبل‌ها و جعبه/کارتن در این مرحله مصرف می‌شوند. اقلامی که قبلاً در مونتاژ مصرف شده‌اند دوباره کم نمی‌شوند.</p>}
+      {selectedSource && selectedSource.receivedQty == null && <p className="notice warning">این بچ سابقه دریافت شمارش‌شده دانش ندارد؛ ابتدا دریافت واقعی و مغایرت با تولید تعیین تکلیف شود. سوابق قبلی حفظ شده‌اند.</p>}
+      {readLabelHandoff(selectedSource?.labelHandoff)&&<p className="notice">این بچ بدون لیبل از مونتاژ رسیده است؛ فقط لیبل محصول و جعبه در این مرحله مصرف می‌شوند؛ کارتن و لیبل کارتن با قوام‌زاده است. اقلامی که قبلاً در مونتاژ مصرف شده‌اند دوباره کم نمی‌شوند.</p>}
       <ReadyProductPackaging currentUser={currentUser} DatePicker={JalaliDatePicker} onChanged={onChanged}/>
+      <PhysicalPackagingPanel currentUser={currentUser} DatePicker={JalaliDatePicker} onChanged={onChanged}/>
       <OperationRecovery endpoint="/api/packaging-batches" userId={currentUser.id} canCancel={canCreate} onResolved={async(result)=>{
         setError("");
         if(result.status==="committed"){setSourceId("");setPackedQty(0);setReturnedToAssemblyQty(0);setDraft({});}
@@ -6993,7 +7011,7 @@ export function PackagingView({
             <div>
               <h3>بچ بسته‌بندی جدید</h3>
               <p>
-                محصول و Lot مونتاژشده‌ای را انتخاب کنید که واقعاً تحویل انبار بسته‌بندی شده است. وضعیت QC و مهلت موقت انبار جداگانه کنترل می‌شود.
+                محصول و Lot مونتاژشده‌ای را انتخاب کنید که واقعاً تحویل انبار بسته‌بندی شده است. QC مانع عملیات نیست؛ دریافت و شمارش واقعی الزامی است.
               </p>
             </div>
           </div>
@@ -7098,18 +7116,11 @@ export function PackagingView({
               ضایعات جعبه
               <input name="boxScrapQty" type="number" min="0" />
             </label>
-            <label>
-              کارتن مصرفی
-              <input name="cartonConsumedQty" type="number" min="0" value={automaticConsumption.cartonConsumedQty} readOnly />
-            </label>
-            <label>
-              ضایعات کارتن
-              <input name="cartonScrapQty" type="number" min="0" />
-            </label>
+            <p className="notice">کارتن و لیبل کارتن در مرحله قوام‌زاده و از موجودی انبار خودش مصرف می‌شود.</p>
           </div>
-          {selectedSource?.productCode==='STP-60P' && <p className="form-hint">هر جعبه ۶ محصول و هر کارتن ۲۰ جعبه، برابر ۱۲۰ محصول دارد. در ردیف جعبه، فقط یکی از انواع C یا AZ مصرف‌شده را انتخاب کنید.</p>}
+
           {automaticConsumption.error && <p className="form-error" role="alert">{automaticConsumption.error}</p>}
-          {selectedSource && ['box','carton'].some(kind=>!packagingLines.some(line=>packagingMaterialKind(line)===kind)) && <p className="form-hint" role="status">ضریب {['box','carton'].filter(kind=>!packagingLines.some(line=>packagingMaterialKind(line)===kind)).map(kind=>kind==='box'?'جعبه':'کارتن').join(' و ')} در BOM این محصول تعریف نشده است؛ صفر نمایش‌داده‌شده به معنی بی‌نیازی محصول نیست و ضریب حدس زده نمی‌شود.</p>}
+          {selectedSource && ['box'].some(kind=>!packagingLines.some(line=>packagingMaterialKind(line)===kind)) && <p className="form-hint" role="status">ضریب {['box'].filter(kind=>!packagingLines.some(line=>packagingMaterialKind(line)===kind)).map(kind=>kind==='box'?'جعبه':'کارتن').join(' و ')} در BOM این محصول تعریف نشده است؛ صفر نمایش‌داده‌شده به معنی بی‌نیازی محصول نیست و ضریب حدس زده نمی‌شود.</p>}
           {selectedSource && (
             <div className="responsive-table">
               <SortableTable className="mobile-card-table">
@@ -7172,7 +7183,7 @@ export function PackagingView({
                               min="0.001"
                               step="0.001"
                               value={automaticConsumption.quantities[line.id] ?? row.quantity}
-                              readOnly={Boolean(packagingMaterialKind(line)||readLabelHandoff(selectedSource?.labelHandoff))}
+                              readOnly
                               onChange={(event) =>
                                 setDraft((all) => ({
                                   ...all,
@@ -7215,10 +7226,11 @@ export function PackagingView({
                 saving ||
                 !selectedSource ||
                 !packedQty ||
-                !packagingLines.length
+                !packagingLines.length ||
+                selectedSource.receivedQty == null
               }
             >
-              {saving ? "در حال ثبت…" : "ثبت و ارسال برای QC نهایی"}
+              {saving ? "در حال ثبت…" : "ثبت لیبل و جعبه؛ آماده تحویل به قوام‌زاده"}
             </button>
           </div>
         </form>
@@ -8189,6 +8201,7 @@ export function BomView({
     productRevisions.find((revision) => revision.status === "active") ||
     productRevisions[0];
   const canEditRevision = isManager && activeRevision?.canEdit === true;
+  const canEditRevisionMetadata=isManager&&(activeRevision?.canEditMetadata===true||canEditRevision);
   const canCreateRevision = isManager && selectedProduct?.canCreateRevision === true;
   const rows = lines.filter(
     (line) =>
@@ -8290,6 +8303,7 @@ export function BomView({
         action: "create-revision",
         productId: selectedProduct.id,
         sourceRevisionId: activeRevision?.id || "",
+        asAlternative:Boolean(activeRevision),
         bomName: values.bomName.trim(),
         sourceName: "",
         notes: values.notes,
@@ -8311,7 +8325,7 @@ export function BomView({
     }
   };
   const editRevision = async () => {
-    if (!activeRevision || !canEditRevision) return;
+    if (!activeRevision || !canEditRevisionMetadata) return;
     const values = await openDialog({
       title: "ویرایش مشخصات BOM",
       description:
@@ -8335,7 +8349,8 @@ export function BomView({
     if (!values?.bomName.trim()) return;
     try {
       await mutate({
-        action: "update-revision",
+        action: activeRevision.canEditMetadata?'update-revision-label':'update-revision',
+        expectedMetadataRevision:activeRevision.metadataRevision||0,
         revisionId: activeRevision.id,
         bomName: values.bomName.trim(),
         notes: values.notes,
@@ -8554,6 +8569,7 @@ export function BomView({
             : "نیازمند BOM"}
         </span>
       </div>
+      {activeRevision?.status==='draft'&&<div className="notice">این BOM پیش‌نویسِ نیازمند تکمیل است؛ فعلاً در دستور تولید قابل انتخاب نیست.</div>}
       <DataFeedback
         loading={loading && !products.length}
         error={loadError}
@@ -8692,7 +8708,7 @@ export function BomView({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
-              {canEditRevision && activeRevision && (
+              {canEditRevisionMetadata && activeRevision && (
                 <>
                   <button
                     type="button"
@@ -8701,13 +8717,13 @@ export function BomView({
                   >
                     ویرایش نام BOM
                   </button>
-                  <button
+                  {canEditRevision&&<button
                     type="button"
                     className="row-delete"
                     onClick={() => void deleteRevision()}
                   >
                     حذف BOM
-                  </button>
+                  </button>}
                 </>
               )}
             </div>
@@ -11242,19 +11258,56 @@ export function WarehouseView({
   }, []);
   const [showReorder,setShowReorder]=useState(false);
   const [catalogQuery, setCatalogQuery] = useState("");
-  const [historyQuery, setHistoryQuery] = useState("");
+  const [historyFilters,setHistoryFilters] = useState<WarehouseLedgerFilters>(()=>readWarehouseLedgerFilters(new URLSearchParams()).filters);
+  const [historyReady,setHistoryReady] = useState(false);
+  const [historyUrlError,setHistoryUrlError] = useState("");
+  const historyAccountRef=useRef(currentUser.id);
+  const historyScopeKey=JSON.stringify(warehouses.map(w=>w.id).sort());
+  const historyCatalogIds=new Set(items.map(i=>i.catalogItemId));
+  const historyCatalogOptions=catalogItems.filter(c=>historyCatalogIds.has(c.id));
+  const historyQuery=historyFilters.q;
+  const parsedHistory=readWarehouseLedgerFilters(writeWarehouseLedgerFilters(new URLSearchParams(),historyFilters));
+  const historyFilterError=historyUrlError || parsedHistory.error || (historyFilters.warehouseId&&!warehouses.some(w=>w.id===historyFilters.warehouseId)
+    ? 'شناسهٔ انبار انتخاب‌شده معتبر نیست یا دسترسی آن تغییر کرده است.' : historyFilters.catalogItemId&&!historyCatalogOptions.some(c=>c.id===historyFilters.catalogItemId)
+    ? 'شناسهٔ کالای مرکزی معتبر نیست یا در انبارهای مجاز نگاشت قطعی ندارد.' : '');
+  const historyHasFilters=Boolean(historyFilters.type!=='all'||historyFilters.warehouseId||historyFilters.catalogItemId||historyFilters.from||historyFilters.to||historyQuery);
+  const writeHistoryFilters=(next:WarehouseLedgerFilters,replace=false)=>{
+    const url=new URL(window.location.href);
+    url.search=writeWarehouseLedgerFilters(url.searchParams,next,'ledger').toString();
+    if(url.href!==window.location.href)window.history[replace?'replaceState':'pushState'](window.history.state,'',url);
+    setHistoryUrlError("");setHistoryPage(0);setHistoryFilters(next);
+  };
+  const updateHistoryFilters=(patch:Partial<WarehouseLedgerFilters>)=>writeHistoryFilters({...historyFilters,...patch});
+  const setHistoryQuery=(q:string)=>updateHistoryFilters({q:q.slice(0,100)});
+  useEffect(()=>{
+    const restore=()=>{
+      const changed=historyAccountRef.current!==currentUser.id;historyAccountRef.current=currentUser.id;
+      const restored=readWarehouseLedgerFilters(changed?new URLSearchParams():new URLSearchParams(window.location.search),changed?'':'ledger');
+      // Keep unknown IDs and invalid ranges visible; never silently widen to all.
+      setHistoryUrlError(restored.error);setHistoryPage(0);setHistoryFilters(restored.filters);setHistoryReady(true);
+      if(changed){const url=new URL(window.location.href);url.search=writeWarehouseLedgerFilters(url.searchParams,restored.filters,'ledger').toString();window.history.replaceState(window.history.state,'',url);}
+    };
+    restore();window.addEventListener('popstate',restore);return()=>window.removeEventListener('popstate',restore);
+  },[currentUser.id,historyScopeKey]);
   const [warehousePageSize, setWarehousePageSize] = useState(20);
   const [stockVisibleCount, setStockVisibleCount] = useState(20);
   const [catalogVisibleCount, setCatalogVisibleCount] = useState(20);
   const [historyPage, setHistoryPage] = useState(0);
-  const [historyRecords, setHistoryRecords] = useState<InventoryMovement[]>([]);
+  const [historyRecords, setHistoryRecords] = useState<(InventoryMovement & {ledgerType?:string})[]>([]);
   const [historyTotal, setHistoryTotal] = useState(0);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const [historyRetry, setHistoryRetry] = useState(0);
+  const [historyExporting,setHistoryExporting]=useState(false);
+  const [historyDetail,setHistoryDetail]=useState<InventoryMovement|null>(null);
+  const historySizeChosen=useRef(false);
+  const historyDetailButton=useRef<HTMLButtonElement|null>(null);
+  const historyExportRows=useRef<InventoryMovement[]>([]);
+  const historyExportKey=useRef('');historyExportKey.current=JSON.stringify([currentUser.id,historyFilters]);
+  useEffect(()=>{if(!historyDetail)return;const close=(e:KeyboardEvent)=>{if(e.key==='Escape'){setHistoryDetail(null);historyDetailButton.current?.focus();}};window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close);},[historyDetail]);
   useEffect(() => {
     const media = window.matchMedia("(max-width: 760px)");
-    const update = () => setWarehousePageSize(media.matches ? 20 : 100);
+    const update = () => {if(!historySizeChosen.current)setWarehousePageSize(media.matches ? 20 : 100);};
     update();
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
@@ -11275,34 +11328,22 @@ export function WarehouseView({
   const [stockSortDirection, setStockSortDirection] = useState<"asc" | "desc">(
     "asc",
   );
-  const [movementSort, setMovementSort] = useState<
-    | "type"
-    | "date"
-    | "warehouse"
-    | "item"
-    | "quantity"
-    | "lot"
-    | "requester"
-    | "deliverer"
-    | "keeper"
-  >("date");
-  const [movementSortDirection, setMovementSortDirection] = useState<
-    "asc" | "desc"
-  >("desc");
-  useEffect(() => { setHistoryPage(0); }, [historyQuery, movementSort, movementSortDirection, warehousePageSize]);
+  const movementSort=historyFilters.sort;
+  const movementSortDirection=historyFilters.direction;
+  useEffect(() => { setHistoryPage(0); }, [warehousePageSize]);
   useEffect(() => {
-    if (activeSection !== "history") return;
+    if (activeSection !== "history" || !historyReady) return;
     const controller = new AbortController();
     setHistoryRecords([]);
     setHistoryTotal(0);
     setHistoryError("");
+    if(historyFilterError){setHistoryLoading(false);return;}
     setHistoryLoading(true);
     const timer = window.setTimeout(async () => {
       try {
-        const params = new URLSearchParams({ action: "movement-history", page: String(historyPage), pageSize: String(warehousePageSize),
-          sort: movementSort, direction: movementSortDirection, q: historyQuery.trim() });
+        const params = writeWarehouseLedgerFilters(new URLSearchParams({action:"movement-history",page:String(historyPage),pageSize:String(warehousePageSize)}),historyFilters);
         const response = await fetch(`/api/warehouses?${params}`, { cache: "no-store", signal: controller.signal });
-        const data = await response.json() as { movements?: InventoryMovement[]; total?: number; error?: string };
+        const data = await response.json() as { movements?: (InventoryMovement & {ledgerType?:string})[]; total?: number; error?: string };
         if (!response.ok) throw new Error(data.error || "دریافت سوابق انبار انجام نشد.");
         if (!controller.signal.aborted) {
           setHistoryRecords(data.movements || []);
@@ -11315,7 +11356,7 @@ export function WarehouseView({
       }
     }, historyQuery ? 250 : 0);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [activeSection, historyPage, warehousePageSize, movementSort, movementSortDirection, historyQuery, historyRetry, movements[0]?.id]);
+  }, [activeSection, historyReady, historyPage, warehousePageSize, historyFilters, historyFilterError, currentUser.id, historyScopeKey, historyRetry, movements[0]?.id]);
   const [cardex, setCardex] = useState<InventoryCardex | null>(null);
   const [cardexLoading, setCardexLoading] = useState(false);
   const [editingWarehouseId, setEditingWarehouseId] = useState("");
@@ -11342,7 +11383,7 @@ export function WarehouseView({
               quantity: record.acceptedCount,
               unit: "عدد",
               target: "انبار کلین‌روم",
-              reason: "قطعه سالم اعلام‌شده؛ QC مستقل و اطلاعاتی است",
+              reason: "قطعه سالم تزریق پس از تأیید QC",
               lotNumber: record.materialLot,
               workDate: record.workDate,
             },
@@ -12029,14 +12070,7 @@ export function WarehouseView({
     }
   };
   const toggleMovementSort = (key: typeof movementSort) => {
-    if (movementSort === key)
-      setMovementSortDirection((direction) =>
-        direction === "asc" ? "desc" : "asc",
-      );
-    else {
-      setMovementSort(key);
-      setMovementSortDirection(key === "date" ? "desc" : "asc");
-    }
+    updateHistoryFilters({sort:key,direction:movementSort===key?(movementSortDirection==='asc'?'desc':'asc'):key==='date'?'desc':'asc'});
   };
   const sortedStockItems = [...stockSummaryRows].sort((left, right) => {
     const leftCatalog = catalogById.get(left.catalogItemId);
@@ -12195,6 +12229,34 @@ export function WarehouseView({
     );
     await writeRtlWorkbook(book, `BPA-cardex-${cardex.catalogItem.code}.xlsx`);
   };
+
+  const ledgerHeadings=['نوع','تاریخ','انبار','کالا','مقدار','واحد','Lot','درخواست‌کننده','تحویل‌دهنده','انباردار','سند','توضیحات'];
+  const ledgerCells=(r:InventoryMovement)=>[r.ledgerType==='transfer'?`انتقال — ${movementLabels[r.movementType]||r.movementType}`:movementLabels[r.movementType]||r.movementType,r.movementDate,r.warehouseName,r.itemName,r.quantity,r.unit,r.lotNumber,r.requesterName,r.delivererName,r.keeperName,r.referenceNo,r.notes];
+  const readCompleteHistory=async()=>{
+    if(historyFilterError)throw Error(historyFilterError);
+    const key=historyExportKey.current;
+    const rows=await loadWarehouseLedgerExport<InventoryMovement>(writeWarehouseLedgerFilters(new URLSearchParams(),historyFilters),async params=>{
+      const response=await fetch('/api/warehouses?'+params,{cache:'no-store'});const data=await response.json();if(!response.ok)throw Error(data.error||'دریافت خروجی کامل انجام نشد.');return data;
+    });
+    if(key!==historyExportKey.current)throw Error('فیلتر یا حساب کاربری هنگام ساخت خروجی تغییر کرد؛ دوباره تلاش کنید.');
+    historyExportRows.current=rows;return rows;
+  };
+  const exportCompleteHistory=async()=>{setHistoryExporting(true);setHistoryError('');try{const rows=await readCompleteHistory(),xlsx=await loadXlsx(),book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,xlsx.utils.aoa_to_sheet([ledgerHeadings,...rows.map(ledgerCells)]),'گردش انبار');await writeRtlWorkbook(book,'BPA-warehouse-ledger.xlsx');}catch(e){setHistoryError(readableError(e));}finally{setHistoryExporting(false);}};
+  const printCompleteHistory=async()=>{
+    const preview=window.open('','_blank');if(!preview){setHistoryError('اجازه بازشدن پنجره چاپ را در مرورگر فعال کنید.');return;}
+    setHistoryExporting(true);setHistoryError('');try{
+      const rows=await readCompleteHistory(),doc=preview.document;doc.documentElement.lang='fa';doc.documentElement.dir='rtl';doc.title='گردش انبار';
+      const style=doc.createElement('style');style.textContent=`@font-face{font-family:Vazir;src:url(${new URL('/fonts/Vazir.ttf',location.origin).href})}body{font-family:Vazir,sans-serif;direction:rtl;padding:16px}table{border-collapse:collapse;width:100%;font-size:10px}td,th{border:1px solid #999;padding:5px;text-align:right}thead{display:table-header-group}@page{size:A4 landscape;margin:10mm}`;doc.head.append(style);
+      const title=doc.createElement('h1');title.textContent='گردش انبار';doc.body.append(title);const scope=doc.createElement('p');scope.textContent=`انبار: ${warehouses.find(w=>w.id===historyFilters.warehouseId)?.name||'همه انبارهای مجاز'}؛ از ${historyFilters.from||'ابتدای سوابق'} تا ${historyFilters.to||'آخرین سوابق'}؛ ${rows.length} گردش`;doc.body.append(scope);
+      const table=doc.createElement('table'),head=doc.createElement('thead'),header=doc.createElement('tr');for(const label of ledgerHeadings){const th=doc.createElement('th');th.textContent=label;header.append(th);}head.append(header);table.append(head);const body=doc.createElement('tbody');for(const row of rows){const tr=doc.createElement('tr');for(const value of ledgerCells(row)){const td=doc.createElement('td');td.textContent=String(value??'');tr.append(td);}body.append(tr);}table.append(body);doc.body.append(table);await doc.fonts.ready;preview.addEventListener('afterprint',()=>preview.close(),{once:true});preview.focus();preview.print();
+    }catch(e){preview.close();setHistoryError(readableError(e));}finally{setHistoryExporting(false);}
+  };
+  useEffect(()=>{
+    if(activeSection!=='history')return;
+    const prepare=(e:Event)=>{const jobs=(e as CustomEvent<Promise<void>[]>).detail;jobs.push(readCompleteHistory().then(()=>{}));};
+    const collect=(e:Event)=>{const table=document.querySelector<HTMLTableElement>('.warehouse-history table');if(table)(e as CustomEvent<Map<HTMLTableElement,{headings:string[];rows:unknown[][]}>>).detail.set(table,{headings:ledgerHeadings,rows:historyExportRows.current.map(ledgerCells)});};
+    document.addEventListener('bpa:prepare-workbook',prepare);document.addEventListener('bpa:collect-workbook',collect);return()=>{document.removeEventListener('bpa:prepare-workbook',prepare);document.removeEventListener('bpa:collect-workbook',collect);};
+  },[activeSection,currentUser.id,historyFilters,historyFilterError]);
 
   const importInitial = async () => {
     setMovementError("");
@@ -13286,7 +13348,7 @@ export function WarehouseView({
             <h3>پیشنهادهای انبار از تولید و QC</h3>
             <p>
               این‌ها موجودی را جابه‌جا نمی‌کنند؛ مسئول انبار پس از کنترل فیزیکی
-              و QC، گردش واقعی را دستی ثبت می‌کند.
+              گردش واقعی را ثبت می‌کند. این پیشنهادها تأیید اجباری QC نیستند.
             </p>
           </div>
           <span className="badge amber">
@@ -13387,7 +13449,7 @@ export function WarehouseView({
                         <b>{catalog?.code || "بدون کد مرکزی"}</b>
                       </td>
                       <td>
-                        <b>{item.itemName}</b>
+                        <button type="button" className="row-edit" disabled={cardexLoading||!item.catalogItemId} onClick={()=>void openCardex(item)}>{item.itemName}</button>
                         <small className="table-subline">
                           {item.lots.size
                             ? `${formatNumber(item.lots.size)} Lot`
@@ -13467,7 +13529,7 @@ export function WarehouseView({
           {displayedStockItems.length < sortedStockItems.length && <button type="button" className="secondary" onClick={() => setStockVisibleCount(count => count + warehousePageSize)}>نمایش {formatNumber(warehousePageSize)} قلم دیگر</button>}
         </div>}
       </article>}
-      {activeSection === "stock" && cardex && (
+      {(activeSection === "stock" || activeSection === "history") && cardex && (
         <article className="panel table-panel inventory-cardex-panel">
           {(cardex.reconciliation||[]).map(row=><div key={row.id} className="notice"><span>Lot {row.lotNumber||'ثبت نشده'} · اختلاف اسناد: {formatNumber(row.difference)} {row.unit}</span>{permissions.canManage&&userCan(currentUser,'warehouse','approve')&&<button type="button" className="secondary" onClick={()=>void reconcileCardexItem(row)}>بررسی و ثبت سند مبنا</button>}</div>)}
 
@@ -13602,7 +13664,30 @@ export function WarehouseView({
           <span className="badge blue">
             {formatNumber(historyTotal)} گردش
           </span>
+          <button type="button" className="secondary" disabled={historyExporting||!!historyFilterError||!historyTotal} onClick={()=>void exportCompleteHistory()}>اکسل همه نتایج</button>
+          <button type="button" className="secondary" disabled={historyExporting||!!historyFilterError||!historyTotal} onClick={()=>void printCompleteHistory()}>چاپ همه نتایج</button>
         </div>
+        <div className="fields four warehouse-ledger-filters">
+          <label>نوع گردش<select aria-label="نوع گردش" value={historyFilters.type} onChange={e=>updateHistoryFilters({type:e.target.value})}>
+            <option value="all">همهٔ انواع</option><option value="in">ورود</option><option value="out">خروج</option><option value="transfer">انتقال با سند قطعی</option><option value="other">سایر گردش‌ها</option>
+            {!['all','in','out','transfer','other'].includes(historyFilters.type)&&<option value={historyFilters.type}>نوع نامعتبر</option>}
+          </select></label>
+          <label>انبار گردش<select aria-label="انبار گردش" value={historyFilters.warehouseId} onChange={e=>updateHistoryFilters({warehouseId:e.target.value})}>
+            <option value="">همهٔ انبارهای مجاز</option>{warehouses.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}
+            {historyFilters.warehouseId&&!warehouses.some(w=>w.id===historyFilters.warehouseId)&&<option value={historyFilters.warehouseId}>شناسهٔ انبار نامعتبر یا خارج از دسترسی</option>}
+          </select></label>
+          <label>کالای مرکزی گردش<select aria-label="کالای مرکزی گردش" value={historyFilters.catalogItemId} onChange={e=>updateHistoryFilters({catalogItemId:e.target.value})}>
+            <option value="">همهٔ کالاها، همراه نگاشت نامشخص</option>{historyCatalogOptions.map(c=><option key={c.id} value={c.id}>{c.code} — {c.name}</option>)}
+            {historyFilters.catalogItemId&&!historyCatalogOptions.some(c=>c.id===historyFilters.catalogItemId)&&<option value={historyFilters.catalogItemId}>شناسهٔ کالا نامعتبر یا نگاشت نامشخص</option>}
+          </select></label>
+          <div className="fields two" style={{gridColumn:'1 / -1'}}>
+            <JalaliDatePicker label="گردش از تاریخ" value={historyFilters.from} onChange={from=>updateHistoryFilters({from})} allowTextInput/>
+            <JalaliDatePicker label="گردش تا تاریخ" value={historyFilters.to} onChange={to=>updateHistoryFilters({to})} allowTextInput/>
+          </div>
+          <button type="button" className="secondary" onClick={()=>writeHistoryFilters(readWarehouseLedgerFilters(new URLSearchParams()).filters)}>پاک‌کردن فیلتر گردش</button>
+        </div>
+        <p className="form-hint">ابتدا و انتهای بازه شامل همان روزند. کالا با شناسهٔ مرکزی در همهٔ Lotها فیلتر می‌شود؛ نگاشت تاریخی نامشخص حدس زده نمی‌شود. انتقال فقط با سند قطعی جدا می‌شود و جهت ورود/خروج آن محفوظ است.</p>
+        {historyFilterError&&<p className="form-error" role="alert">{historyFilterError}</p>}
         {historyError && <p className="form-error" role="alert">{readableError(historyError)} <button type="button" className="secondary" onClick={() => setHistoryRetry(value => value + 1)}>تلاش دوباره</button></p>}
         {historyLoading && <p role="status">در حال دریافت گردش‌های انبار…</p>}
         <div className="responsive-table">
@@ -13623,18 +13708,21 @@ export function WarehouseView({
             <tbody>
               {historyRecords.length ? (
                 historyRecords.map((movement) => (
-                  <tr key={movement.id}>
+                  <tr key={movement.id} data-movement-id={movement.id}>
                     <td>
                       <span
                         className={`status ${movement.movementType === "out" ? "pending" : "done"}`}
                       >
-                        {movementLabels[movement.movementType]}
+                        {movement.ledgerType==='transfer'?`انتقال — ${movementLabels[movement.movementType]}`:movementLabels[movement.movementType]||'نوع نامشخص'}
                       </span>
                     </td>
                     <td>{displayDigits(normalizeJalaliDate(movement.movementDate))}</td>
                     <td>{movement.warehouseName}</td>
                     <td>
-                      <b>{movement.itemName}</b>
+                      {items.find(i=>i.id===movement.itemId&&i.warehouseId===movement.warehouseId)?.catalogItemId
+                        ? <button type="button" className="row-edit" disabled={cardexLoading} onClick={()=>void openCardex(items.find(i=>i.id===movement.itemId&&i.warehouseId===movement.warehouseId)!)}>{movement.itemName}</button>
+                        : <b>{movement.itemName}</b>}
+                      <button type="button" className="secondary" aria-label={`جزئیات سند ${movement.referenceNo||movement.id}`} onClick={e=>{historyDetailButton.current=e.currentTarget;setHistoryDetail(movement);}}>جزئیات سند</button>
                     </td>
                     <td>
                       {formatNumber(movement.quantity)} {movement.unit}
@@ -13648,7 +13736,7 @@ export function WarehouseView({
               ) : (
                 <tr>
                   <td colSpan={9} className="empty-cell">
-                    {historyLoading ? "در حال دریافت…" : historyTotal ? "گردشی در این صفحه پیدا نشد." : historyQuery ? "گردشی مطابق جست‌وجو پیدا نشد." : "هنوز گردش انباری ثبت نشده است."}
+                    {historyLoading ? "در حال دریافت…" : historyTotal ? "گردشی در این صفحه پیدا نشد." : historyHasFilters ? "گردشی مطابق فیلترهای انتخاب‌شده پیدا نشد." : "هنوز گردش انباری ثبت نشده است."}
                   </td>
                 </tr>
               )}
@@ -13656,12 +13744,21 @@ export function WarehouseView({
           </SortableTable>
         </div>
         {!historyLoading && !historyError && historyTotal > 0 && <div className="warehouse-stock-pagination">
+          <label>تعداد در صفحه<select aria-label="تعداد گردش در صفحه" value={warehousePageSize} onChange={e=>{historySizeChosen.current=true;setWarehousePageSize(Number(e.target.value));}}>{[20,50,100].map(n=><option key={n} value={n}>{formatNumber(n)}</option>)}</select></label>
           <span role="status">نمایش {formatNumber(historyPage * warehousePageSize + 1)} تا {formatNumber(Math.min((historyPage + 1) * warehousePageSize, historyTotal))} از {formatNumber(historyTotal)} گردش مجاز</span>
           <div className="row-actions">
+            <button type="button" className="secondary" disabled={historyPage===0} onClick={()=>setHistoryPage(0)}>صفحه اول</button>
             {historyPage > 0 && <button type="button" className="secondary" onClick={() => setHistoryPage(page => page - 1)}>صفحهٔ قبل</button>}
             {(historyPage + 1) * warehousePageSize < historyTotal && <button type="button" className="secondary" onClick={() => setHistoryPage(page => page + 1)}>صفحهٔ بعد</button>}
+            <label>صفحه<select aria-label="شماره صفحه گردش" value={historyPage} onChange={e=>setHistoryPage(Number(e.target.value))}>{Array.from({length:Math.ceil(historyTotal/warehousePageSize)},(_,i)=><option key={i} value={i}>{formatNumber(i+1)}</option>)}</select></label>
+            <button type="button" className="secondary" disabled={(historyPage+1)*warehousePageSize>=historyTotal} onClick={()=>setHistoryPage(Math.max(0,Math.ceil(historyTotal/warehousePageSize)-1))}>صفحه آخر</button>
           </div>
         </div>}
+        {historyDetail&&<section className="panel" aria-label="جزئیات گردش">
+          <h3>جزئیات سند {historyDetail.referenceNo||historyDetail.id}</h3>
+          <dl>{[['شناسه گردش',historyDetail.id],['انبار',historyDetail.warehouseName],['کالا',historyDetail.itemName],['مقدار',`${formatNumber(historyDetail.quantity)} ${historyDetail.unit}`],['تاریخ',historyDetail.movementDate],['Lot',historyDetail.lotNumber||'ثبت نشده'],['ثبت‌کننده',historyDetail.createdByName],['توضیحات',historyDetail.notes||'—']].map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
+          <button type="button" onClick={()=>{setHistoryDetail(null);historyDetailButton.current?.focus();}}>بستن جزئیات سند</button>
+        </section>}
       </article>}
       {dialogNode}
     </section>
@@ -17610,7 +17707,7 @@ export function UserAdminView({
   const passwordPolicyKey = `${selected?.id || ""}|${adminPasswordRole}`;
   const adminPasswordMinimum = adminPasswordPolicy?.key === passwordPolicyKey ? adminPasswordPolicy.minLength : undefined;
 
-  const [adminTab, setAdminTab] = useState<"roles" | "users">(permissionAllows(currentUser,'admin:roles')?'roles':'users');
+  const [adminTab, setAdminTab] = useState<"roles" | "users" | "logs">(permissionAllows(currentUser,'admin:roles')?'roles':'users');
   const changeAccessContext=(change:()=>void)=>{if(document.querySelector('.detailed-access[data-access-dirty="true"]')&&!window.confirm('تغییرات دسترسی ذخیره نشده است. کنار گذاشته شود؟'))return;change();};
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -17808,6 +17905,8 @@ export function UserAdminView({
           <span>{message}</span>
         </div>
       )}
+      {currentUser.id === "usr-milad-zamani" && <button type="button" className="row-edit" aria-pressed={adminTab === "logs"} onClick={()=>changeAccessContext(()=>setAdminTab("logs"))}>سوابق روزانهٔ مدیر</button>}
+      {adminTab === "logs" && currentUser.id === "usr-milad-zamani" && <ManagerDailyLog DatePicker={JalaliDatePicker}/>}
       {adminTab === "roles" && permissionAllows(currentUser,'admin:roles') && (
         <article className="panel role-access-panel">
           <div className="panel-head">
@@ -19899,7 +19998,7 @@ export function PerformanceReviewView({
   useEffect(()=>{if(focusRecordId)setTab('production');},[focusRecordId]);
   if(currentUser.id!=='usr-milad-zamani')return <ProductionPerformanceReviewView focusRecordId={focusRecordId} records={records} currentUser={currentUser} onChanged={onChanged}/>;
   return <section><nav className="section-tabs" aria-label="بخش‌های عملکرد پرسنل">
-    <button type="button" className={tab==='reports'?'active':''} aria-pressed={tab==='reports'} onClick={()=>setTab('reports')}>امتیاز گزارش‌های روزانه</button>
+    <button type="button" className={tab==='reports'?'active':''} aria-pressed={tab==='reports'} onClick={()=>setTab('reports')}>آرشیو ارزیابی گزارش‌های روزانه</button>
     <button type="button" className={tab==='production'?'active':''} aria-pressed={tab==='production'} onClick={()=>setTab('production')}>راندمان تولید و مونتاژ</button>
   </nav>{tab==='reports'?<DailyWorkReports user={currentUser} DatePicker={JalaliDatePicker} performanceOnly/>:<ProductionPerformanceReviewView focusRecordId={focusRecordId} records={records} currentUser={currentUser} onChanged={onChanged}/>}</section>;
 }
@@ -23127,7 +23226,7 @@ export function ManagementReportsView({
         ))}
       </div>
       {tab==="flow"?<FlowReconciliationReport user={currentUser} DatePicker={JalaliDatePicker}/>:<>
-      {tab!=="production"&&<><p className="report-updated" role="status">{pending?"در حال دریافت اطلاعات گزارش…":loadError?"دریافت ناموفق؛ اعداد نمایش داده نمی‌شوند.":<span style={{minWidth:0}}>آخرین دریافت موفق: <bdi dir="ltr" style={{whiteSpace:'nowrap'}}>{formatReportInstant(loadedInstant)}</bdi> {loadedClock&&<small style={{display:'block'}} data-clock-status={loadedClock.status} data-clock-source={loadedClock.source} data-clock-sampled-at={loadedClock.sampledAtUtc||undefined} data-clock-age-ms={loadedClock.sampleAgeMs??undefined} data-clock-uncertainty-ms={loadedClock.uncertaintyMs??undefined}>{displayClockLabel(loadedClock)}؛ پایان دریافت گزارش</small>}</span>} <button type="button" className="secondary no-print" disabled={pending} onClick={()=>setReload(n=>n+1)}>تازه‌سازی گزارش</button></p>
+      {tab!=="production"&&<><p className="report-updated" role="status">{pending?"در حال دریافت اطلاعات گزارش…":loadError?"دریافت ناموفق؛ اعداد نمایش داده نمی‌شوند.":<span style={{minWidth:0}}>آخرین دریافت موفق: <bdi dir="ltr" style={{whiteSpace:'nowrap'}}>{formatReportInstant(loadedInstant)}</bdi> {loadedClock&&<small style={{display:'block'}} data-clock-status={loadedClock.status} data-clock-source={loadedClock.source} data-clock-sampled-at={loadedClock.sampledAtUtc||undefined} data-clock-age-ms={loadedClock.sampleAgeMs??undefined} data-clock-uncertainty-ms={loadedClock.uncertaintyMs??undefined}>{loadedClock.status==='fresh'?'پایان دریافت گزارش':`${displayClockLabel(loadedClock)}؛ پایان دریافت گزارش`}</small>}</span>} <button type="button" className="secondary no-print" disabled={pending} onClick={()=>setReload(n=>n+1)}>تازه‌سازی گزارش</button></p>
       <div className={`report-filter-panel ${filtersOpen?"is-open":""}`}
         aria-label="فیلتر گزارش"
       >
@@ -24633,18 +24732,18 @@ export function PayrollView({
         کارکرد_ثبت_شده: Number(recordedWorkDays(entry).toFixed(3)),
         اضافه_کار_دقیقه: entry.overtimeMinutes,
         کسر_کار_دقیقه: entry.undertimeMinutes,
-        هزینه_ناهار: entry.lunchCost,
-        جریمه_انضباطی: entry.disciplinaryFine,
-        جریمه_عدم_گزارش_روزانه:entry.dailyReportFine||0,
-        جریمه_عملکرد: entry.performanceFine,
-        پاداش_عملکرد: entry.performanceReward,
-        کسر_مساعده: entry.advanceDeduction,
+        "هزینه_ناهار (ریال)": entry.lunchCost,
+        "جریمه_انضباطی (ریال)": entry.disciplinaryFine,
+        "جریمه_عدم_گزارش_روزانه (ریال)":entry.dailyReportFine||0,
+        "جریمه_عملکرد (ریال)": entry.performanceFine,
+        "پاداش_عملکرد (ریال)": entry.performanceReward,
+        "کسر_مساعده (ریال)": entry.advanceDeduction,
         نوبت_مساعده_سال: entry.advanceSequence,
-        سایر_کسورات: entry.otherDeductions,
-        هزینه_سرویس_راننده: entry.serviceDriverCost,
-        ناخالص: entry.grossPay,
-        کسورات: entry.totalDeductions,
-        خالص: entry.netPay,
+        "سایر_کسورات (ریال)": entry.otherDeductions,
+        "هزینه_سرویس_راننده (ریال)": entry.serviceDriverCost,
+        "ناخالص (ریال)": entry.grossPay,
+        "کسورات (ریال)": entry.totalDeductions,
+        "خالص (ریال)": entry.netPay,
         توضیحات: entry.notes,
       };
     });
@@ -24677,6 +24776,26 @@ export function PayrollView({
       workbook,
       `BPA-Payroll-${periodLabel.replaceAll("/", "-")}.xlsx`,
     );
+  };
+  const downloadPayrollInputTemplate = async () => {
+    const spreadsheet=await loadXlsx();
+    const workbook=spreadsheet.utils.book_new();
+    const columns=PAYROLL_INPUT_COLUMNS;
+    const sheet=spreadsheet.utils.aoa_to_sheet([columns.map(column=>column.label)]);
+    sheet["!cols"]=columns.map(()=>({wch:24}));
+    spreadsheet.utils.book_append_sheet(workbook,sheet,"قالب حقوق");
+    spreadsheet.utils.book_append_sheet(workbook,spreadsheet.utils.aoa_to_sheet([
+      ["راهنمای قالب ورودی حقوق",periodLabel],
+      ["دوره", "فایل در دوره انتخاب‌شده وارد می‌شود؛ پیش از انتخاب فایل دوره را بررسی کنید."],
+      ["واحد مالی","تمام مبالغ ریال؛ صفر صریح معتبر است. حقوق توافقی پرونده با کارکرد ماه مبنای محاسبه است."],
+      ["ستون حذف‌شده","در همان شخص و ماه مقدار قبلی حفظ می‌شود؛ در ماه جدید همه ستون‌های مالی الزامی‌اند."],
+      ["زمان","اضافه کار، کسر کار و مرخصی ساعتی: دقیقه عددی؛ روزهای کارکرد و مرخصی: روز عددی."],
+      ["تاریخ شروع به کار","متن شمسی به صورت 1405/07/01؛ شماره پرسنلی، کارت و شبا را متن وارد کنید."],
+      ["تهیه ورودی","سطر اول عنوان ستون است؛ هر پرسنل یک سطر. هیچ فرد یا مبلغ نمونه‌ای درج نشده است."],
+      ["محاسبات","ناخالص، خالص و جریمه خودکار گزارش ورودی نیستند؛ گزارش خروجی سامانه قالب ورودی نیست."],
+      ["مشخصات ثابت","مشخصات ثابت پرونده فقط با مقدار غیرخالی تغییر می‌کند؛ ستون تاهل/فرزند به صورت متاهل/2 است."],
+    ]),"راهنما");
+    await writeRtlWorkbook(workbook,`BPA-Payroll-Input-${periodLabel.replaceAll("/","-")}.xlsx`);
   };
   const tabs =
     leaveOnly ? [{id:"leaves",label:"ثبت مرخصی"},{id:"absences",label:"ثبت غیبت"},...(canRecordWork?[{id:"work",label:"اضافه‌کاری"}]:[])] : initialTab === "shifts"
@@ -24722,15 +24841,17 @@ export function PayrollView({
       const importPeriod = detectedYear >= 1300 && detectedYear <= 1499 && sheetMonth
         ? `${detectedYear}/${String(sheetMonth).padStart(2, "0")}`
         : periodLabel;
-      if (importPeriod !== periodLabel) setPeriodLabel(importPeriod);
       const matrix = spreadsheet.utils.sheet_to_json<unknown[]>(
         workbook.Sheets[workbook.SheetNames[0]],
         { header: 1, raw: false, defval: "" },
       );
       const headerIndex = matrix.findIndex((row) =>
-        row.some((cell) => normalizeWorkbookText(cell).includes("نامونامخانوادگی")),
+        row.some((cell) => ["نامونامخانوادگی","نامپرسنل"].some(alias=>normalizeWorkbookText(cell).startsWith(alias))||normalizeWorkbookText(cell)==="پرسنل"),
       );
       if (headerIndex < 0) throw new Error("ستون «نام و نام خانوادگی» در فایل حقوق پیدا نشد.");
+      assertPayrollInputTemplate(matrix[headerIndex]);
+      assertPayrollRialHeaders(matrix[headerIndex]);
+      if (importPeriod !== periodLabel) setPeriodLabel(importPeriod);
       const headers = matrix[headerIndex].map(normalizeWorkbookText);
       const columnIndex = (...aliases: string[]) => {
         const normalizedAliases = aliases.map(normalizeWorkbookText);
@@ -24752,17 +24873,30 @@ export function PayrollView({
         bankName: columnIndex("بانک"),
         workDays: columnIndex("روزهای کارکرد"),
         overtime: columnIndex("ساعات اضافه کاری", "اضافه کاری"),
+        overtimeMinutes: columnIndex("اضافه کار دقیقه"),
+        undertimeMinutes: columnIndex("کسر کار دقیقه"),
         monthlyLeave: columnIndex("مرخصی مرداد", "مرخصی ماه"),
         totalLeave: columnIndex("کل مرخصی استفاده شده"),
-        lunchCost: columnIndex("هزینه ناهار"),
-        disciplinaryFine: columnIndex("جریمه انضباطی"),
-        performanceFine: columnIndex("جریمه عملکرد"),
-        performanceReward: columnIndex("پاداش عملکرد"),
-        incentiveReward: columnIndex("پاداش تشویقی"),
-        supplementaryInsurance: columnIndex("کسر بیمه تکمیلی"),
-        advanceDeduction: columnIndex("کسر مساعده"),
+        baseSalary: columnIndex(...PAYROLL_MONEY_COLUMNS.baseSalary),
+        overtimeAmount: columnIndex(...PAYROLL_MONEY_COLUMNS.overtimeAmount),
+        undertimeAmount: columnIndex(...PAYROLL_MONEY_COLUMNS.undertimeAmount),
+        taxDeduction: columnIndex(...PAYROLL_MONEY_COLUMNS.taxDeduction),
+        lunchCost: columnIndex(...PAYROLL_MONEY_COLUMNS.lunchCost),
+        disciplinaryFine: columnIndex(...PAYROLL_MONEY_COLUMNS.disciplinaryFine),
+        performanceFine: columnIndex(...PAYROLL_MONEY_COLUMNS.performanceFine),
+        performanceReward: columnIndex(...PAYROLL_MONEY_COLUMNS.performanceReward),
+        incentiveReward: columnIndex(...PAYROLL_MONEY_COLUMNS.otherEarnings),
+        supplementaryInsurance: columnIndex(...PAYROLL_MONEY_COLUMNS.insuranceDeduction),
+        otherDeductions: columnIndex(...PAYROLL_MONEY_COLUMNS.otherDeductions),
+        serviceDriverCost: columnIndex(...PAYROLL_MONEY_COLUMNS.serviceDriverCost),
+        advanceDeduction: columnIndex(...PAYROLL_MONEY_COLUMNS.advanceDeduction),
+        advanceSequence: columnIndex("نوبت مساعده سال"),
+        reportedLeaveDays: columnIndex("مرخصی گزارش روز"),
+        reportedLeaveMinutes: columnIndex("مرخصی گزارش دقیقه"),
+        accountHolderName: columnIndex("نام صاحب حساب"),
         notes: columnIndex("توضیحات"),
       };
+      if(indexes.overtime>=0&&indexes.overtimeMinutes>=0)throw new Error("ستون اضافه‌کاری مبهم است؛ فقط یکی از ساعت یا دقیقه را در فایل حقوق نگه دارید.");
       const cell = (row: unknown[], index: number) => (index >= 0 ? row[index] : "");
       const rows = matrix.slice(headerIndex + 1).flatMap((row) => {
         const personnelName = String(cell(row, indexes.personnelName) || "").trim();
@@ -24780,20 +24914,29 @@ export function PayrollView({
           cardNo: String(cell(row, indexes.cardNo) || "").trim(),
           iban: String(cell(row, indexes.iban) || "").trim(),
           bankName: String(cell(row, indexes.bankName) || "").trim(),
-          workDays: localizedNumber(cell(row, indexes.workDays)),
-          overtimeMinutes: Math.round(localizedNumber(cell(row, indexes.overtime)) * 60),
-          reportedLeaveDays: monthlyLeave.days,
-          reportedLeaveMinutes: monthlyLeave.minutes,
-          totalLeaveUsedText: String(cell(row, indexes.totalLeave) || "").trim(),
-          lunchCost: localizedNumber(cell(row, indexes.lunchCost)),
-          disciplinaryFine: localizedNumber(cell(row, indexes.disciplinaryFine)),
-          performanceFine: localizedNumber(cell(row, indexes.performanceFine)),
-          performanceReward: localizedNumber(cell(row, indexes.performanceReward)),
-          otherEarnings: localizedNumber(cell(row, indexes.incentiveReward)),
-          insuranceDeduction: localizedNumber(cell(row, indexes.supplementaryInsurance)),
-          advanceDeduction: localizedNumber(cell(row, indexes.advanceDeduction)),
-          netPay: localizedNumber(cell(row, indexes.netPay)),
-          notes: String(cell(row, indexes.notes) || "").trim(),
+          ...(indexes.workDays>=0?{workDays:localizedNumber(cell(row,indexes.workDays))}:{}),
+          ...(indexes.overtimeMinutes>=0||indexes.overtime>=0?{overtimeMinutes:indexes.overtimeMinutes>=0?localizedNumber(cell(row,indexes.overtimeMinutes)):Math.round(localizedNumber(cell(row,indexes.overtime))*60)}:{}),
+          ...(indexes.undertimeMinutes>=0?{undertimeMinutes:localizedNumber(cell(row,indexes.undertimeMinutes))}:{}),
+          ...(indexes.reportedLeaveDays>=0?{reportedLeaveDays:localizedNumber(cell(row,indexes.reportedLeaveDays))}:indexes.monthlyLeave>=0?{reportedLeaveDays:monthlyLeave.days}:{}),
+          ...(indexes.reportedLeaveMinutes>=0?{reportedLeaveMinutes:localizedNumber(cell(row,indexes.reportedLeaveMinutes))}:indexes.monthlyLeave>=0?{reportedLeaveMinutes:monthlyLeave.minutes}:{}),
+          ...(indexes.totalLeave>=0?{totalLeaveUsedText:String(cell(row,indexes.totalLeave)||"").trim()}:{}),
+          ...(indexes.advanceSequence>=0?{advanceSequence:localizedNumber(cell(row,indexes.advanceSequence))}:{}),
+          ...(indexes.accountHolderName>=0?{accountHolderName:String(cell(row,indexes.accountHolderName)||"").trim()}:{}),
+          ...(indexes.baseSalary>=0?{baseSalary:localizedNumber(cell(row,indexes.baseSalary))}:{}),
+          ...(indexes.overtimeAmount>=0?{overtimeAmount:localizedNumber(cell(row,indexes.overtimeAmount))}:{}),
+          ...(indexes.undertimeAmount>=0?{undertimeAmount:localizedNumber(cell(row,indexes.undertimeAmount))}:{}),
+          ...(indexes.taxDeduction>=0?{taxDeduction:localizedNumber(cell(row,indexes.taxDeduction))}:{}),
+          ...(indexes.lunchCost>=0?{lunchCost:localizedNumber(cell(row,indexes.lunchCost))}:{}),
+          ...(indexes.disciplinaryFine>=0?{disciplinaryFine:localizedNumber(cell(row,indexes.disciplinaryFine))}:{}),
+          ...(indexes.performanceFine>=0?{performanceFine:localizedNumber(cell(row,indexes.performanceFine))}:{}),
+          ...(indexes.performanceReward>=0?{performanceReward:localizedNumber(cell(row,indexes.performanceReward))}:{}),
+          ...(indexes.incentiveReward>=0?{otherEarnings:localizedNumber(cell(row,indexes.incentiveReward))}:{}),
+          ...(indexes.supplementaryInsurance>=0?{insuranceDeduction:localizedNumber(cell(row,indexes.supplementaryInsurance))}:{}),
+          ...(indexes.advanceDeduction>=0?{advanceDeduction:localizedNumber(cell(row,indexes.advanceDeduction))}:{}),
+          ...(indexes.otherDeductions>=0?{otherDeductions:localizedNumber(cell(row,indexes.otherDeductions))}:{}),
+          ...(indexes.serviceDriverCost>=0?{serviceDriverCost:localizedNumber(cell(row,indexes.serviceDriverCost))}:{}),
+          ...(indexes.netPay>=0?{netPay:localizedNumber(cell(row,indexes.netPay))}:{}),
+          ...(indexes.notes>=0?{notes:String(cell(row,indexes.notes)||"").trim()}:{}),
         }];
       });
       if (!rows.length) throw new Error("ردیف پرسنلی معتبری در فایل حقوق پیدا نشد.");
@@ -25071,6 +25214,7 @@ export function PayrollView({
         <div>
           <p className="eyebrow">{leaveOnly?"مرخصی پرسنل":"پرونده پرسنلی، کارکرد و کسورات"}</p>
           <h1>{leaveOnly?"مرخصی و غیبت پرسنل":tab === "shifts" ? "تعریف شیفت‌ها" : "حقوق و دستمزد"}</h1>
+          {!leaveOnly&&initialTab!=="shifts"&&<p className="muted" data-payroll-money-policy>واحد ذخیره و ورود مبالغ حقوق و مساعده: {PAYROLL_MONEY_POLICY.label}؛ فایل دارای تومان یا واحد دیگر پذیرفته نمی‌شود.</p>}
           <p className="muted">
             {leaveOnly?"پرسنل و نوع مرخصی یا غیبت را انتخاب کنید؛ سوابق همهٔ پرسنل پایین همین صفحه مشترک نمایش داده می‌شوند.":"پرونده ثابت پرسنل یک‌بار تکمیل می‌شود؛ فایل حقوق و حضور‌وغیاب هر ماه وارد و ردیف‌های متفاوت برای بررسی جدا می‌شوند."}
           </p>
@@ -25145,10 +25289,10 @@ export function PayrollView({
                 <span className="payroll-step">۱</span>
                 <h3>فایل حقوق ماه</h3>
                 <p>
-                  قالب فایل «حقوق مرداد ۰۵» شناخته می‌شود. اطلاعات ثابت پرونده
-                  فقط در صورت وجود مقدار جدید به‌روزرسانی می‌شوند.
+                  مبالغ ریال و زمان‌ها دقیقه‌اند. ستون حذف‌شده در همان ماه حفظ می‌شود؛ ردیف جدید به همه ستون‌های مالی نیاز دارد. اطلاعات ثابت پرونده فقط با مقدار جدید تغییر می‌کند.
                 </p>
               </div>
+              <button type="button" className="secondary" onClick={()=>void downloadPayrollInputTemplate()}>دریافت قالب کامل ورودی حقوق</button>
               <label className="backup-file">
                 انتخاب فایل حقوق
                 <input
@@ -25316,12 +25460,12 @@ export function PayrollView({
             <CollectionFilterStatus resultCount={filteredAdvances.length} loadedCount={advances.length} recordLabel="مساعده" active={missingAdvanceOnly||!!advanceQuery.trim()||advanceSearchScope!=='record'} onClear={()=>{setMissingAdvanceOnly(false);setAdvanceQuery('');setAdvanceSearchScope('record');}}/>
             <p className="muted">نام دریافت‌کننده با نام ثبت‌کننده متفاوت است؛ برای یافتن ثبت‌های یک کاربر، «فقط ثبت‌کننده» را انتخاب کنید.</p>
             <div className="responsive-table"><SortableTable className="mobile-card-table" rowLimit={advanceVisibleCount}>
-              <thead><tr><th>ردیف</th><th>شماره / تاریخ</th><th>پرسنل</th><th>مبلغ</th><th>اقساط</th><th>شروع کسر</th><th>وضعیت</th><th>توضیحات</th><th>عملیات</th></tr></thead>
+              <thead><tr><th>ردیف</th><th>شماره / تاریخ</th><th>پرسنل</th><th>مبلغ (ریال)</th><th>اقساط (ریال)</th><th>شروع کسر</th><th>وضعیت</th><th>توضیحات</th><th>عملیات</th></tr></thead>
               <tbody>{filteredAdvances.length?filteredAdvances.map((advance,index)=>(
                 <tr key={advance.id} data-advance-id={advance.id}>
                   <td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="شماره / تاریخ"><b>{advance.advanceNo}</b><small className="table-subline">شناسه: <bdi dir="ltr">{advance.id}</bdi></small><small className="table-subline">{displayDigits(advance.requestDate)}</small></td>
                   <td data-label="پرسنل">{advance.personnelName}<small className="table-subline">{personnel.find(p=>p.id===advance.personnelId)?.personnelNo||"—"}</small></td>
-                  <td data-label="مبلغ">{formatNumber(advance.amount)} ریال</td><td data-label="اقساط">{formatNumber(advance.installmentCount)} × {formatNumber(advance.installmentAmount)}</td><td data-label="شروع کسر">{advance.firstDeductionPeriod}</td>
+                  <td data-label="مبلغ (ریال)">{formatNumber(advance.amount)} ریال</td><td data-label="اقساط (ریال)">{formatNumber(advance.installmentCount)} × {formatNumber(advance.installmentAmount)}</td><td data-label="شروع کسر">{advance.firstDeductionPeriod}</td>
                   <td data-label="وضعیت"><span className={`status ${advance.status === "active" ? "pending" : advance.status === "settled" ? "done" : "rejected"}`}>{advance.status === "active" ? "فعال" : advance.status === "settled" ? "تسویه‌شده" : "لغوشده"}</span></td>
                   <td data-label="توضیحات">{advance.notes||"—"}<small className="table-subline">ثبت‌کننده: {advance.createdByName||"—"}</small></td>
                   <td data-label="عملیات"><div className="row-actions">{permissions.canEditPersonnel&&<button type="button" className="row-edit" disabled={saving} aria-label={`ویرایش مساعده ${advance.advanceNo}`} onClick={()=>editAdvance(advance)}>ویرایش</button>}
@@ -25843,7 +25987,7 @@ export function PayrollView({
       )}
       {tab === "payroll" && (
         <>
-          <article className="panel table-panel"><h3>دفتر جرایم گزارش روزانه</h3><p>از ۲۷ مهر ۱۴۰۵؛ مهلت ساعت {dailyReportPolicy.displayCutoff} روز کاری. شمارش ابتدای هر ماه شمسی صفر می‌شود. بار اول ۲۰۰ هزار تومان و هر بار ۱۰۰ هزار تومان بیشتر؛ مبالغ حقوق به ریال محاسبه می‌شوند.</p><div className="table-wrap"><SortableTable className="mobile-card-table"><thead><tr><th>ردیف</th><th>کاربر / پرسنل</th><th>روز گزارش</th><th>دوره</th><th>نوبت</th><th>جریمه (تومان)</th><th>وضعیت</th></tr></thead><tbody>{dailyReportPenalties.map((f,i)=><tr key={f.id}><td>{formatNumber(i+1)}</td><td>{f.userName}<small className="table-subline">{f.personnelName||"نیازمند اتصال به پرسنل"}</small></td><td>{displayDigits(toJalaliString(new Date(f.reportDate+'T12:00:00Z')))}</td><td>{f.periodLabel}</td><td>{formatNumber(f.ordinal)}</td><td>{formatNumber(f.amountRial/10)}</td><td>{f.status==='posted'?'ثبت در کسورات دوره':'منتظر اتصال پرسنلی'}</td></tr>)}{!dailyReportPenalties.length&&<tr><td colSpan={7}>هنوز جریمه‌ای ثبت نشده است.</td></tr>}</tbody></SortableTable></div></article>
+          <article className="panel table-panel"><h3>دفتر جرایم گزارش روزانه</h3><p>از ۲۷ مهر ۱۴۰۵؛ مهلت ساعت {dailyReportPolicy.displayCutoff} روز کاری. شمارش ابتدای هر ماه شمسی صفر می‌شود. بار اول ۲۰۰ هزار تومان و هر بار ۱۰۰ هزار تومان بیشتر؛ مبالغ حقوق به ریال محاسبه می‌شوند.</p><div className="table-wrap"><SortableTable className="mobile-card-table"><thead><tr><th>ردیف</th><th>کاربر / پرسنل</th><th>روز گزارش</th><th>دوره</th><th>نوبت</th><th>جریمه (ریال)</th><th>وضعیت</th></tr></thead><tbody>{dailyReportPenalties.map((f,i)=><tr key={f.id}><td>{formatNumber(i+1)}</td><td>{f.userName}<small className="table-subline">{f.personnelName||"نیازمند اتصال به پرسنل"}</small></td><td>{displayDigits(toJalaliString(new Date(f.reportDate+'T12:00:00Z')))}</td><td>{f.periodLabel}</td><td>{formatNumber(f.ordinal)}</td><td data-label="جریمه (ریال)">{formatNumber(f.amountRial)}</td><td>{f.status==='posted'?'ثبت در کسورات دوره':'منتظر اتصال پرسنلی'}</td></tr>)}{!dailyReportPenalties.length&&<tr><td colSpan={7}>هنوز جریمه‌ای ثبت نشده است.</td></tr>}</tbody></SortableTable></div></article>
           <form
             id="payroll-entry-form"
             key={selectedEntry?.id || `new-payroll-${payrollDraftPersonId}`}
@@ -25930,7 +26074,7 @@ export function PayrollView({
                 />
               </label></>:<p className="muted">به اطلاعات مرخصی این پرسنل دسترسی ندارید.</p>}
               <label>
-                حقوق پایه
+                حقوق پایه (ریال)
                 <input
                   name="baseSalary"
                   type="number"
@@ -25948,7 +26092,7 @@ export function PayrollView({
                 />
               </label>
               <label>
-                مبلغ اضافه‌کار
+                مبلغ اضافه‌کار (ریال)
                 <input
                   name="overtimeAmount"
                   type="number"
@@ -25966,7 +26110,7 @@ export function PayrollView({
                 />
               </label>
               <label>
-                مبلغ کسرکار
+                مبلغ کسرکار (ریال)
                 <input
                   name="undertimeAmount"
                   type="number"
@@ -25975,7 +26119,7 @@ export function PayrollView({
                 />
               </label>
               <label>
-                هزینه ناهار
+                هزینه ناهار (ریال)
                 <input
                   name="lunchCost"
                   type="number"
@@ -25985,7 +26129,7 @@ export function PayrollView({
               </label>
               <label>جریمهٔ خودکار گزارش روزانه (ریال)<input readOnly value={formatNumber(dailyReportPenalties.filter(f=>f.personnelId===(selectedEntry?.personnelId||payrollPersonId)&&f.periodLabel===(selectedEntry?.periodLabel||periodLabel)).reduce((n,f)=>n+f.amountRial,0))}/><small>از دفتر جرایم همین ماه؛ علاوه بر جریمهٔ دستی در حقوق نهایی کسر می‌شود.</small></label>
               <label>
-                جریمه انضباطی دستی
+                جریمه انضباطی دستی (ریال)
                 <input
                   name="disciplinaryFine"
                   type="number"
@@ -25994,7 +26138,7 @@ export function PayrollView({
                 />
               </label>
               <label>
-                جریمه عملکرد
+                جریمه عملکرد (ریال)
                 <input
                   name="performanceFine"
                   type="number"
@@ -26003,7 +26147,7 @@ export function PayrollView({
                 />
               </label>
               <label>
-                پاداش عملکرد
+                پاداش عملکرد (ریال)
                 <input
                   name="performanceReward"
                   type="number"
@@ -26012,7 +26156,7 @@ export function PayrollView({
                 />
               </label>
               <label>
-                کسر مساعده
+                کسر مساعده (ریال)
                 <input
                   name="advanceDeduction"
                   type="number"
@@ -26030,7 +26174,7 @@ export function PayrollView({
                 />
               </label>
               <label>
-                بیمه
+                بیمه (ریال)
                 <input
                   name="insuranceDeduction"
                   type="number"
@@ -26039,7 +26183,7 @@ export function PayrollView({
                 />
               </label>
               <label>
-                مالیات
+                مالیات (ریال)
                 <input
                   name="taxDeduction"
                   type="number"
@@ -26048,7 +26192,7 @@ export function PayrollView({
                 />
               </label>
               <label>
-                سایر مزایا
+                سایر مزایا (ریال)
                 <input
                   name="otherEarnings"
                   type="number"
@@ -26057,7 +26201,7 @@ export function PayrollView({
                 />
               </label>
               <label>
-                سایر کسورات
+                سایر کسورات (ریال)
                 <input
                   name="otherDeductions"
                   type="number"
@@ -26066,7 +26210,7 @@ export function PayrollView({
                 />
               </label>
               <label>
-                هزینه سرویس راننده
+                هزینه سرویس راننده (ریال)
                 <input
                   name="serviceDriverCost"
                   type="number"
@@ -26107,11 +26251,11 @@ export function PayrollView({
                     <th>مصرف استحقاقی ماه</th>
                     <th>اضافه‌کار</th>
                     <th>کسرکار</th>
-                    <th>پاداش</th>
-                    <th>مساعده</th>
-                    <th>ناخالص</th>
-                    <th>کسورات</th>
-                    <th>خالص</th>
+                    <th>پاداش (ریال)</th>
+                    <th>مساعده (ریال)</th>
+                    <th>ناخالص (ریال)</th>
+                    <th>کسورات (ریال)</th>
+                    <th>خالص (ریال)</th>
                     <th>عملیات</th>
                   </tr>
                 </thead>
@@ -26142,16 +26286,16 @@ export function PayrollView({
                         </td>
                         <td>{formatNumber(entry.overtimeMinutes)} دقیقه</td>
                         <td>{formatNumber(entry.undertimeMinutes)} دقیقه</td>
-                        <td>{formatNumber(entry.performanceReward)}</td>
-                        <td>
+                        <td data-label="پاداش (ریال)">{formatNumber(entry.performanceReward)}</td>
+                        <td data-label="مساعده (ریال)">
                           {formatNumber(entry.advanceDeduction)}
                           <small className="table-subline">
                             نوبت {formatNumber(entry.advanceSequence)}
                           </small>
                         </td>
-                        <td>{formatNumber(entry.grossPay)}</td>
-                        <td>{formatNumber(entry.totalDeductions)}<small className="table-subline">جریمه گزارش روزانه: {formatNumber(entry.dailyReportFine||0)} ریال</small></td>
-                        <td className="green-text">
+                        <td data-label="ناخالص (ریال)">{formatNumber(entry.grossPay)}</td>
+                        <td data-label="کسورات (ریال)">{formatNumber(entry.totalDeductions)}<small className="table-subline">جریمه گزارش روزانه: {formatNumber(entry.dailyReportFine||0)} ریال</small></td>
+                        <td className="green-text" data-label="خالص (ریال)">
                           {formatNumber(entry.netPay)}
                         </td>
                         <td>
@@ -28074,8 +28218,7 @@ export default function Home() {
     };
     if (response.ok) setUserNotifications(data.notifications ?? []);
   };
-  const warehouseTabs = auditWarehouseTabs.map(([id, label]) => ({ id, label })).filter(tab=>permissionAllows(currentUser,"warehouse:"+tab.id)).filter(tab => tab.id === "injection" ? allowedViews.has("forms") || userCan(currentUser, "warehouse", "approve")
-    : ["in", "out", "return"].includes(tab.id) ? warehousePermissions.canMove
+  const warehouseTabs = auditWarehouseTabs.map(([id, label]) => ({ id, label })).filter(tab=>permissionAllows(currentUser,"warehouse:"+tab.id)).filter(tab => ["in", "out", "return"].includes(tab.id) ? warehousePermissions.canMove
     : tab.id === "import" ? warehousePermissions.canImport
     : tab.id === "access" ? warehousePermissions.canManage
     : ["define", "catalog"].includes(tab.id) ? warehousePermissions.canManage || warehousePermissions.canCreate : true);
@@ -28583,8 +28726,8 @@ export default function Home() {
             <img src="/persian-arsa-logo.png" alt="لوگوی پرشین ارسا" />
           </div>
           <div>
-            <b>BPA ERP</b>
-            <small>سامانه یکپارچه کارخانه</small>
+            <b>کارخانه پرشین ارسا</b>
+            <small dir="ltr">EVOTEC</small>
           </div>
           <button
             type="button"
@@ -28701,9 +28844,9 @@ export default function Home() {
             onReadAll={()=>void markAllNotifications()} formatDate={normalizeJalaliDate}/>
           <div className="top-date">
             <b>{today}</b>
-            <span>کارخانه تجهیزات پزشکی BPA</span>
+            <span>کارخانه پرشین ارسا <small dir="ltr">EVOTEC</small></span>
             <time dir="ltr">{currentTime}</time>
-            <small style={{display:'block',fontSize:9,lineHeight:1.3}} data-clock-status={clockReading.status}>{displayClockLabel(clockReading)}</small>
+            <small style={{display:clockReading.status==='fresh'?'none':'block',fontSize:9,lineHeight:1.3}} data-clock-status={clockReading.status}>{clockReading.status==='fresh'?'':displayClockLabel(clockReading)}</small>
           </div>
           <div className="top-actions">
             {hasExportableTable && activeView !== "reports" && (

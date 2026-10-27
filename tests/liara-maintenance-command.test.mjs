@@ -4,7 +4,7 @@ test('direct maintenance exec preserves Persian text, quotes and newlines in one
 });
 
 import {createHash} from 'node:crypto';
-import {gunzipSync} from 'node:zlib';
+import {gunzipSync,brotliDecompressSync} from 'node:zlib';
 import vm from 'node:vm';
 import {createIntent,releasePaths,persistIntentScript,verifyIntentScript,finalizeIntentScript} from '../scripts/lib/liara-release-intent.mjs';
 const digest=value=>createHash('sha256').update(value).digest('hex');
@@ -19,7 +19,7 @@ test('actual generated release scripts fit conservative authenticated request bu
   let decoded;vm.runInNewContext(argument,{require,Buffer,eval:value=>{decoded=value;}});assert.equal(decoded,script,name);
  }
 });
-function require(name){assert.equal(name,'node:zlib');return {gunzipSync};}
+function require(name){assert.equal(name,'node:zlib');return {gunzipSync,brotliDecompressSync};}
 test('adversarial source remains data through shell-like quote stripping and whitespace splitting',()=>{
  const value='فارسی 😃 / \\ " \' ` $() ; & | < >\n\r\t',script='console.log('+JSON.stringify(value)+')';
  const command=liaraMaintenanceCommand(script),args=command.replace(/[\x22\x27]/g,'').split(/\s+/);

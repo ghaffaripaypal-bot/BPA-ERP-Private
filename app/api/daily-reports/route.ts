@@ -18,7 +18,7 @@ function unpack(row:Report){return {...row,attachments:JSON.parse(row.attachment
 const failure=(error:unknown)=>{const text=error instanceof Error?error.message:'';const status=text==='AUTH_REQUIRED'?401:text==='ROLE_PERMISSION_DENIED'?403:500;return Response.json({error:status===401?'ابتدا وارد سامانه شوید.':status===403?'اجازهٔ این عملیات را ندارید.':'عملیات گزارش انجام نشد؛ پیش از ارسال دوباره، سابقه را بررسی کنید.'},{status});};
 async function discussionReport(db:D1Database,id:string,userId:string){
  return db.prepare(`SELECT id,user_id AS userId,recipient_user_id AS recipientUserId,report_date AS reportDate,
- EXISTS(SELECT 1 FROM daily_report_approvals a JOIN daily_report_reviews v ON v.report_id=a.report_id WHERE a.report_id=r.id) AS approved
+ EXISTS(SELECT 1 FROM daily_report_approvals a WHERE a.report_id=r.id) AS approved
  FROM daily_work_reports r WHERE id=? AND status='submitted' AND (user_id=? OR recipient_user_id=?)`).bind(id,userId,userId===DAILY_REPORT_RECIPIENT?userId:'').first<{id:string;userId:string;recipientUserId:string;reportDate:string;approved:number}>();
 }
 export async function GET(request:Request) {
@@ -28,7 +28,7 @@ export async function GET(request:Request) {
     const query=new URL(request.url).searchParams,date=query.get('date')||tehranDay();
     if(query.get('unread')==='1'){
       const unread=await db.prepare(`SELECT m.report_id AS reportId,COUNT(*) AS count FROM daily_report_messages m
-        JOIN daily_work_reports r ON r.id=m.report_id JOIN daily_report_approvals a ON a.report_id=r.id JOIN daily_report_reviews v ON v.report_id=r.id
+        JOIN daily_work_reports r ON r.id=m.report_id JOIN daily_report_approvals a ON a.report_id=r.id
         WHERE r.status='submitted' AND (r.user_id=? OR r.recipient_user_id=?) AND m.sender_user_id<>?
         AND NOT EXISTS(SELECT 1 FROM daily_report_message_reads x WHERE x.user_id=? AND x.message_id=m.id) GROUP BY m.report_id`)
         .bind(user.id,user.id===DAILY_REPORT_RECIPIENT?user.id:'',user.id,user.id).all();
@@ -79,7 +79,7 @@ export async function GET(request:Request) {
     }
     const visibleReports=[...rows.results.slice(0,50),...(mine?[mine]:[]),...(focused?[focused]:[])],reportIds=[...new Set(visibleReports.map(r=>r.id))];
     const unread=reportIds.length?(await db.prepare(`SELECT m.report_id AS reportId,COUNT(*) AS count FROM daily_report_messages m
-      JOIN daily_report_approvals a ON a.report_id=m.report_id JOIN daily_report_reviews v ON v.report_id=m.report_id
+      JOIN daily_report_approvals a ON a.report_id=m.report_id
       WHERE m.report_id IN (${reportIds.map(()=>'?').join(',')}) AND m.sender_user_id<>?
       AND NOT EXISTS(SELECT 1 FROM daily_report_message_reads x WHERE x.user_id=? AND x.message_id=m.id) GROUP BY m.report_id`).bind(...reportIds,user.id,user.id).all<{reportId:string;count:number}>()).results:[];
     const unpackUnread=(row:Report)=>({...unpack(row),discussionUnreadCount:unread.find(r=>r.reportId===row.id)?.count||0});
@@ -112,14 +112,14 @@ export async function POST(request:Request) {
     if(action==='reply'){
       const id=String(payload.id||''),report=await discussionReport(db,id,user.id);
       if(!report)return Response.json({error:'گزارش پیدا نشد.'},{status:404});
-      if(!report.approved)return Response.json({error:'گفتگو پس از تأیید و امتیازدهی مدیر فعال می‌شود.'},{status:409});
+      if(!report.approved)return Response.json({error:'گفتگو پس از بررسی مدیر فعال می‌شود.'},{status:409});
       const body=typeof payload.body==='string'?payload.body.trim():'',requestId=String(payload.requestId||'');
       if(!body||body.length>5000||! /^[a-zA-Z0-9-]{10,100}$/.test(requestId))return Response.json({error:'متن پاسخ باید بین ۱ تا ۵۰۰۰ نویسه باشد.'},{status:400});
       const messageId='DRM-'+user.id+'-'+requestId,hash=await payloadHash({id,body,sender:user.id});
       const previous=await db.prepare('SELECT request_hash FROM daily_report_messages WHERE id=?').bind(messageId).first<{request_hash:string}>();
       if(previous)return previous.request_hash===hash?Response.json({ok:true,replayed:true}):Response.json({error:'شناسهٔ تکراری با متن متفاوت است.'},{status:409});
       await db.batch([
-        db.prepare(`INSERT OR IGNORE INTO daily_report_messages(id,report_id,sender_user_id,sender_name,body,request_hash,created_at) SELECT ?,r.id,?,?,?,?,? FROM daily_work_reports r JOIN daily_report_approvals a ON a.report_id=r.id JOIN daily_report_reviews v ON v.report_id=r.id WHERE r.id=? AND r.status='submitted' AND (r.user_id=? OR r.recipient_user_id=?)`).bind(messageId,user.id,user.displayName,body,hash,stamp,id,user.id,user.id===DAILY_REPORT_RECIPIENT?user.id:''),
+        db.prepare(`INSERT OR IGNORE INTO daily_report_messages(id,report_id,sender_user_id,sender_name,body,request_hash,created_at) SELECT ?,r.id,?,?,?,?,? FROM daily_work_reports r JOIN daily_report_approvals a ON a.report_id=r.id WHERE r.id=? AND r.status='submitted' AND (r.user_id=? OR r.recipient_user_id=?)`).bind(messageId,user.id,user.displayName,body,hash,stamp,id,user.id,user.id===DAILY_REPORT_RECIPIENT?user.id:''),
         db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view,created_at) SELECT ?,?,?,'پاسخ به گزارش روزانه',?,'daily-reports',? FROM daily_report_messages WHERE id=? AND request_hash=?`).bind('N-'+messageId,'daily-report-message:'+id+':'+messageId,user.id===report.recipientUserId?report.userId:report.recipientUserId,report.reportDate+' — '+(user.id===report.recipientUserId?'مدیر':user.displayName)+'؛ پاسخ جدید به گزارش شما',stamp,messageId,hash),
         db.prepare(`INSERT OR IGNORE INTO audit_events(id,area,action,entity_type,entity_id,summary,created_by_user_id,created_by_name,created_at) SELECT ?,'daily-reports','reply','daily-work-report',report_id,'پاسخ در گفتگو گزارش روزانه',?,?,? FROM daily_report_messages WHERE id=? AND request_hash=?`).bind('AUD-'+messageId,user.id,user.displayName,stamp,messageId,hash)
       ]);
@@ -127,49 +127,30 @@ export async function POST(request:Request) {
       if(saved?.request_hash!==hash)return Response.json({error:'پاسخ ثبت نشد یا هم‌زمان تغییر کرد؛ گفتگو را تازه‌سازی کنید.'},{status:409});
       return Response.json({ok:true});
     }
-    if(action==='review'){
-      if(user.id!==DAILY_REPORT_RECIPIENT)return Response.json({error:'امتیازدهی فقط برای مدیر مجاز است.'},{status:403});
-      const id=String(payload.id||''),scoreBand=payload.scoreBand,score=scoreBand===undefined?payload.score:typeof scoreBand==='number'?scoreBand*20:undefined,expected=payload.expectedReviewRevision,requestId=String(payload.requestId||'');
-      if(scoreBand!==undefined&&(!Number.isInteger(scoreBand)||typeof scoreBand!=='number'||scoreBand<1||scoreBand>5||payload.score!==undefined))return Response.json({error:'یکی از پنج بازهٔ امتیاز را انتخاب کنید.'},{status:400});
-      if(typeof score!=='number'||!Number.isInteger(score)||score<0||score>100||typeof expected!=='number'||!Number.isInteger(expected)||expected<0||! /^[a-zA-Z0-9-]{10,100}$/.test(requestId))return Response.json({error:'امتیاز باید عدد صحیح از صفر تا صد باشد.'},{status:400});
+    if(action==='review')return Response.json({error:'امتیازدهی گزارش غیرفعال شده است؛ گزارش را بدون امتیاز بررسی و پاسخ دهید.'},{status:409});
+    if(action==='approve'){
+      if(user.id!==DAILY_REPORT_RECIPIENT)return Response.json({error:'بررسی گزارش فقط برای مدیر مجاز است.'},{status:403});
+      const id=String(payload.id||''),requestId=String(payload.requestId||''),reply=typeof payload.reply==='string'?payload.reply.trim():'';
+      if(!/^[a-zA-Z0-9-]{10,100}$/.test(requestId)||reply.length>5000||payload.score!==undefined||payload.scoreBand!==undefined)return Response.json({error:'شناسه درخواست یا پاسخ معتبر نیست؛ امتیازدهی غیرفعال است.'},{status:400});
       const report=await db.prepare(`SELECT ${fields} FROM daily_work_reports WHERE id=? AND recipient_user_id=? AND status='submitted'`).bind(id,user.id).first<Report>();
       if(!report)return Response.json({error:'گزارش ارسال‌شده پیدا نشد.'},{status:404});
-      const approve=payload.approve===true,reply=typeof payload.reply==='string'?payload.reply.trim():'';
-      if((payload.reply!==undefined&&typeof payload.reply!=='string')||reply.length>5000||reply&&!approve||payload.approve!==undefined&&typeof payload.approve!=='boolean')return Response.json({error:'پاسخ و تأیید معتبر نیست.'},{status:400});
-      const reviewHash=await payloadHash({id,score,approve,reply,...(scoreBand!==undefined?{scoreBand}:{})});
-      const receipt=await db.prepare('SELECT request_hash FROM daily_report_review_receipts WHERE request_id=?').bind(requestId).first<{request_hash:string}>();
-      if(receipt){if(receipt.request_hash!==reviewHash)return Response.json({error:'شناسهٔ تکراری با ارزیابی متفاوت است.'},{status:409});return Response.json({ok:true,report:unpack(report),replayed:true});}
-      const before=await db.prepare('SELECT * FROM daily_report_reviews WHERE report_id=?').bind(id).first<{score:number;revision:number;last_request_id:string}>();
-      const beforeBand=before?await db.prepare('SELECT band FROM daily_report_review_bands WHERE report_id=?').bind(id).first<{band:number}>():null;
-      if(before?.last_request_id===requestId){if(beforeBand?.band!==scoreBand||before.score!==score||approve||reply)return Response.json({error:'شناسهٔ تکراری با ارزیابی متفاوت است.'},{status:409});return Response.json({ok:true,report:unpack(report),replayed:true});}
-      if(before&&(beforeBand?.band!==scoreBand||before.score!==score||!approve))return Response.json({error:'امتیاز این گزارش ثبت شده و قابل ویرایش نیست؛ پاسخ را در گفتگوی گزارش بنویسید.'},{status:409});
-      if((before?.revision||0)!==expected)return Response.json({error:'وضعیت ارزیابی تغییر کرده است؛ گزارش را دوباره باز کنید.'},{status:409});
-      if(before&&await db.prepare('SELECT report_id FROM daily_report_approvals WHERE report_id=?').bind(id).first())return Response.json({error:'گزارش قبلاً تأیید و امتیاز آن قفل شده است؛ پاسخ را در گفتگو بنویسید.'},{status:409});
-      const statements:D1PreparedStatement[]=[];
-      if(!before)statements.push(db.prepare(`INSERT OR IGNORE INTO daily_report_reviews(report_id,score,revision,reviewed_by_user_id,reviewed_by_name,reviewed_at,last_request_id)
-        SELECT id,?,1,?,?,?,? FROM daily_work_reports WHERE id=? AND recipient_user_id=? AND status='submitted' AND NOT EXISTS(SELECT 1 FROM daily_report_review_receipts WHERE request_id=? AND request_hash<>?)`)
-        .bind(score,user.id,user.displayName,stamp,requestId,id,user.id,requestId,reviewHash));
-      // A legacy rating may be approved without modifying its score or reviewer history.
-      const claim=before?'v.score=? AND v.revision=? AND NOT EXISTS(SELECT 1 FROM daily_report_approvals WHERE report_id=v.report_id)':'v.last_request_id=?';
-      statements.push(db.prepare(`INSERT OR IGNORE INTO daily_report_review_receipts(request_id,report_id,request_hash) SELECT ?,v.report_id,? FROM daily_report_reviews v WHERE v.report_id=? AND ${claim}`)
-        .bind(requestId,reviewHash,id,...(before?[score,expected]:[requestId])));
-      const committed=`EXISTS(SELECT 1 FROM daily_report_review_receipts WHERE request_id=? AND report_id=? AND request_hash=?)`;
-      const guardArgs=[requestId,id,reviewHash];
-      if(scoreBand!==undefined&&!before)statements.push(db.prepare(`INSERT OR IGNORE INTO daily_report_review_bands(report_id,band) SELECT ?,? WHERE ${committed}`).bind(id,scoreBand,...guardArgs));
-      if(approve)statements.push(db.prepare(`INSERT OR IGNORE INTO daily_report_approvals(report_id,approved_by,approved_at) SELECT ?,?,? WHERE ${committed}`).bind(id,user.id,stamp,...guardArgs));
-      if(approve&&reply)statements.push(db.prepare(`INSERT OR IGNORE INTO daily_report_messages(id,report_id,sender_user_id,sender_name,body,request_hash,created_at) SELECT ?,?,?,?,?,?,? WHERE ${committed}`)
-        .bind('DRM-REVIEW-'+requestId,id,user.id,user.displayName,reply,reviewHash,stamp,...guardArgs));
-      statements.push(db.prepare(`INSERT OR IGNORE INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name,created_at)
-        SELECT ?,'daily-reports',?,'daily-work-report',?,'تأیید و ارزیابی گزارش روزانه',?,?,?,?,? WHERE ${committed}`)
-        .bind('DREV-'+id+'-'+requestId,before?'approve':'review',id,JSON.stringify(before||{}),JSON.stringify({score,...(scoreBand!==undefined?{scoreBand}:{}),approved:approve}),user.id,user.displayName,stamp,...guardArgs));
-      statements.push(db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view,created_at)
-        SELECT ?,?,r.user_id,?,r.report_date||' — امتیاز '||CASE WHEN EXISTS(SELECT 1 FROM daily_report_review_bands b WHERE b.report_id=r.id) THEN (SELECT ((b.band-1)*20)||' تا '||(b.band*20) FROM daily_report_review_bands b WHERE b.report_id=r.id) ELSE CAST(v.score AS TEXT) END||' از ۱۰۰'||?,'daily-reports',? FROM daily_work_reports r JOIN daily_report_reviews v ON v.report_id=r.id WHERE r.id=? AND ${committed}`)
-        .bind('N-DREV-'+id+'-'+requestId,'daily-report-review:'+id+':'+requestId,reply?'امتیاز و پاسخ مدیر به گزارش':'امتیاز گزارش روزانه',reply?'؛ پاسخ تازهٔ مدیر را در گزارش ببینید.':'',stamp,id,...guardArgs));
-      await db.batch(statements);
-      const committedReceipt=await db.prepare('SELECT request_hash FROM daily_report_review_receipts WHERE request_id=?').bind(requestId).first<{request_hash:string}>();
-      if(committedReceipt?.request_hash!==reviewHash)return Response.json({error:'این گزارش هم‌زمان ارزیابی شده است؛ دوباره باز کنید.'},{status:409});
+      const hash=await payloadHash({action:'approve',id,reply}),prior=await db.prepare('SELECT report_id,request_hash FROM daily_report_review_receipts WHERE request_id=?').bind(requestId).first<{report_id:string;request_hash:string}>();
+      if(prior)return prior.report_id===id&&prior.request_hash===hash?Response.json({ok:true,report:unpack(report),replayed:true}):Response.json({error:'شناسه درخواست با محتوای متفاوت استفاده شده است.'},{status:409});
+      if(await db.prepare('SELECT report_id FROM daily_report_approvals WHERE report_id=?').bind(id).first())return Response.json({error:'گزارش قبلاً بررسی شده است؛ پاسخ بعدی را در گفتگو بنویسید.'},{status:409});
+      const committed=`EXISTS(SELECT 1 FROM daily_report_review_receipts WHERE request_id=? AND report_id=? AND request_hash=?)`,args=[requestId,id,hash],messageId='DRM-REVIEW-'+requestId;
+      const ss:D1PreparedStatement[]=[
+        db.prepare(`INSERT OR IGNORE INTO daily_report_review_receipts(request_id,report_id,request_hash) SELECT ?,r.id,? FROM daily_work_reports r WHERE r.id=? AND r.recipient_user_id=? AND r.status='submitted' AND r.revision=? AND NOT EXISTS(SELECT 1 FROM daily_report_approvals WHERE report_id=r.id)`).bind(requestId,hash,id,user.id,report.revision),
+        db.prepare(`INSERT OR IGNORE INTO daily_report_approvals(report_id,approved_by,approved_at) SELECT ?,?,? WHERE ${committed}`).bind(id,user.id,stamp,...args),
+      ];
+      if(reply)ss.push(db.prepare(`INSERT OR IGNORE INTO daily_report_messages(id,report_id,sender_user_id,sender_name,body,request_hash,created_at) SELECT ?,?,?,?,?,?,? WHERE ${committed}`).bind(messageId,id,user.id,user.displayName,reply,hash,stamp,...args));
+      ss.push(db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view,created_at) SELECT ?,?,r.user_id,?,r.report_date||?,'daily-reports',? FROM daily_work_reports r WHERE r.id=? AND ${committed}`).bind('N-DREV-'+id+'-'+requestId,'daily-report-review:'+id+':'+requestId,reply?'پاسخ مدیر به گزارش':'گزارش روزانه بررسی شد',reply?'؛ پاسخ تازه مدیر را در گزارش ببینید.':'؛ گفتگو درباره گزارش فعال شد.',stamp,id,...args));
+      ss.push(db.prepare(`INSERT OR IGNORE INTO audit_events(id,area,action,entity_type,entity_id,summary,created_by_user_id,created_by_name,created_at) SELECT ?,'daily-reports','approve','daily-work-report',?,'گزارش بدون امتیاز بررسی شد',?,?,? WHERE ${committed}`).bind('AUD-DREV-'+requestId,id,user.id,user.displayName,stamp,...args));
+      await db.batch(ss);
+      const receipt=await db.prepare('SELECT report_id,request_hash FROM daily_report_review_receipts WHERE request_id=?').bind(requestId).first<{report_id:string;request_hash:string}>();
+      if(receipt?.report_id!==id||receipt?.request_hash!==hash)return Response.json({error:'گزارش هم‌زمان تغییر کرد یا بررسی شد؛ فهرست را تازه کنید.'},{status:409});
       return Response.json({ok:true,report:unpack((await db.prepare(`SELECT ${fields} FROM daily_work_reports WHERE id=?`).bind(id).first<Report>())!)});
     }
+
     if(action==='mark-seen'){
       if(user.id!==DAILY_REPORT_RECIPIENT)return Response.json({error:'این عملیات فقط برای مدیر مجاز است.'},{status:403});
       await db.prepare(`UPDATE daily_work_reports SET seen_at=CASE WHEN seen_at='' THEN ? ELSE seen_at END WHERE id=? AND recipient_user_id=? AND status='submitted'`).bind(stamp,String(payload.id||''),user.id).run();

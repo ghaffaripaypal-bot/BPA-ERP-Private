@@ -1,3 +1,4 @@
+import * as physical from '../app/lib/physical-packaging.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';import {readFileSync,readdirSync} from 'node:fs';
 import ts from 'typescript';import vm from 'node:vm';
@@ -11,10 +12,12 @@ import {readyPackingData,recordReadyPacking,receiveReadyTransfer,ensureReadyPack
 import {READY_BOM_VERSION,READY_PACKING_VERSION} from '../app/lib/ready-product-packaging-policy.mjs';
 import {createOperationClient} from '../app/lib/operation-request.mjs';
 import {payloadHash} from '../app/lib/operation-payload.mjs';
+import {PHYSICAL_PACKAGING_VERSION} from '../app/lib/physical-packaging-policy.mjs';
 const root=new URL('../',import.meta.url),user={id:'usr-danesh',displayName:'دانش',roleTitle:'مسئول بسته‌بندی'};
 function fixture(t){const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());for(const f of readdirSync(new URL('drizzle/',root)).filter(f=>/^\d{4}_.*\.sql$/.test(f)).sort())sql.exec(readFileSync(new URL('drizzle/'+f,root),'utf8'));sql.exec("ALTER TABLE bom_lines ADD COLUMN catalog_item_id TEXT NOT NULL DEFAULT '';ALTER TABLE bom_revisions ADD COLUMN bom_name TEXT NOT NULL DEFAULT ''");let beforeBatch,batchMatch='';
  const db={prepare(q){let a=[];return{sql:q,bind(...v){a=v;return this;},async first(){return sql.prepare(q).get(...a)||null;},async all(){return{results:sql.prepare(q).all(...a)};},async run(){return{meta:{changes:sql.prepare(q).run(...a).changes}};},args:()=>a};},async batch(st){if(beforeBatch&&(!batchMatch||st.some(s=>s.sql.includes(batchMatch)))){const h=beforeBatch;beforeBatch=null;h();}sql.exec('BEGIN');try{const r=st.map(s=>{const stmt=sql.prepare(s.sql);return stmt.columns().length?{results:stmt.all(...s.args()),meta:{changes:0}}:{meta:{changes:stmt.run(...s.args()).changes}};});sql.exec('COMMIT');return r;}catch(e){sql.exec('ROLLBACK');throw e;}}};
  sql.exec("INSERT INTO warehouses(id,code,name,is_active) VALUES('P','WH-PACK','بسته‌بندی',1),('F','WH-FP','نهایی',1),('CR','WH-CLEAN','کلین‌روم',1)");
+ sql.exec("UPDATE warehouses SET keeper_user_id='usr-danesh' WHERE id='P'");
  const mats=[['PA-BF-18','فورسپس سایز 18','عدد'],['EL009','لیبل هشت در ده','رول'],['EL012','لیبل چهار تکه','رول'],['EO863','اندیکاتور چسب‌دار','عدد'],['EP002','رول بسته‌بندی','رول'],['EP049','جعبه فورسپس','عدد'],['EP042','کارتن فورسپس','عدد'],['EHL001','هندل بالک','عدد'],['HPB-L','هندل نهایی','عدد']];
  for(const [code,name,unit] of mats){sql.prepare('INSERT INTO inventory_catalog(id,code,name,base_unit,is_active) VALUES(?,?,?,?,1)').run('C-'+code,code,name,unit);sql.prepare('INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty) VALUES(?,?,?,?,?,?,?)').run('I-'+code,'P','C-'+code,name,unit,'LOT-'+code,code==='PA-BF-18'?200:1000);}
  sql.exec("INSERT INTO products(id,code,name) VALUES('READY-18','PA-BF-18','فورسپس سایز 18');INSERT INTO bom_revisions(id,product_id,revision_no) VALUES('BOM-TEST-18','READY-18',1)");
@@ -22,7 +25,7 @@ function fixture(t){const sql=new DatabaseSync(':memory:');t.after(()=>sql.close
  sql.exec("INSERT INTO bom_lines(id,bom_revision_id,section,item_name,quantity,unit) VALUES('AUTH','BOM-TEST-18','بسته‌بندی','برچسب اصالت','1','عدد')");
  return{sql,db,race:(h,match='')=>{beforeBatch=h;batchMatch=match;},snapshot:()=>JSON.stringify(['inventory_items','inventory_movements','packaging_batches','ready_packaging_evidence','packaging_consumptions','quality_releases','audit_events','operation_requests'].map(tab=>sql.prepare('SELECT * FROM '+tab+' ORDER BY rowid').all()))};
 }
-const body=(extra={})=>({productCode:'PA-BF-18',ruleVersion:READY_BOM_VERSION,bomRevisionId:'BOM-TEST-18',bomRevisionNo:1,sourceInventoryItemId:'I-PA-BF-18',packedQty:101,packagingDate:'1405/08/01',finalLot:'FINAL-LOCAL',widths:{width15:60,width20:41},materials:Object.fromEntries(['EL009','EL012','EO863','EP002','EP049','EP042'].map(c=>['L-'+c,'I-'+c])),...extra});
+const body=(extra={})=>({flowVersion:PHYSICAL_PACKAGING_VERSION,productCode:'PA-BF-18',ruleVersion:READY_BOM_VERSION,bomRevisionId:'BOM-TEST-18',bomRevisionNo:1,sourceInventoryItemId:'I-PA-BF-18',packedQty:101,packagingDate:'1405/08/01',finalLot:'FINAL-LOCAL',widths:{width15:60,width20:41},materials:Object.fromEntries(['EL009','EL012','EO863','EP002','EP049'].map(c=>['L-'+c,'I-'+c])),...extra});
 const request=key=>new Request('http://localhost/api/ready-product-packaging',{method:'POST',headers:{'Idempotency-Key':key||crypto.randomUUID()}});
 
 test('Danesh packs ready goods once without a production order/module, preserves widths and creates pending final warehouse handoff',async t=>{
@@ -30,7 +33,7 @@ test('Danesh packs ready goods once without a production order/module, preserves
  assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='I-PA-BF-18'").get().n,99);
  assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='I-EP002'").get().n,999.8485);
  assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='I-EL009'").get().n,888.9);
- const q=f.sql.prepare("SELECT * FROM quality_releases WHERE source_type='packaging'").get();assert.equal(q.source_record_id,id);assert.equal(q.target_warehouse_id,'F');assert.equal(q.quantity,101);assert.equal(q.lot_number,'FINAL-LOCAL');assert.equal(q.status,'pending_qc');
+ const q=f.sql.prepare("SELECT * FROM quality_releases WHERE source_type='packaging'").get();assert.equal(q.source_record_id,id);assert.equal(q.target_warehouse_id,'F');assert.equal(q.quantity,101);assert.equal(q.lot_number,'FINAL-LOCAL');assert.equal(q.status,'pending_carton');assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='I-EP042'").get().n,1000);
  const evidence=f.sql.prepare('SELECT * FROM ready_packaging_evidence').get();assert.equal(evidence.width15_count,60);assert.equal(evidence.width20_count,41);assert.equal(evidence.authenticity_label_count,101);assert.equal(evidence.rule_version,READY_BOM_VERSION);
  assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM workflow_records').get().n,0);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM module_records').get().n,0);
  const saved=f.snapshot();r=await recordReadyPacking(f.db,user,input,request(key));assert.equal(r.status,201);assert.equal(r.headers.get('Idempotency-Status'),'replayed');assert.equal(f.snapshot(),saved);
@@ -58,7 +61,7 @@ test('ready transfer count mismatch still blocks but rejected QC permits one phy
 });
 
 function api(f,name,actor=user,denied=new Set()){
- const module={exports:{}},mocks={'../../../db':{getD1:()=>f.db},'../../../db/auth':{requireSessionUser:async()=>actor,hasRolePermission:async(_u,v,a='view')=>!denied.has(v+':'+a),requireRolePermission:async(_u,v,a='view')=>{if(denied.has(v+':'+a))throw Error('ROLE_PERMISSION_DENIED');},isProductionManager:()=>actor.id==='usr-milad-zamani'},'../../../db/warehouse-access':{warehouseActionScope:async(_db,_u,id)=>(actor.id==='usr-ghavamzadeh'&&id==='F')||(actor.id==='usr-vahedi'&&id==='CR'),transferCapabilities:async()=>({recordWarehouseIds:actor.id==='usr-vahedi'?['CR']:[],approveWarehouseIds:[],canQc:actor.id==='usr-milad-zamani'})},'../../lib/ready-product-packaging.mjs':ready,'../../lib/qc-receipt-policy.mjs':qcPolicy,'../../lib/operation-guard.mjs':operations,'../../lib/stock-transaction-guard.mjs':stockGuard,'../../lib/factory-integrity.mjs':integrity,'../../lib/component-processing-ledger.mjs':processing};
+ const module={exports:{}},mocks={'../../../db':{getD1:()=>f.db},'../../../db/auth':{requireSessionUser:async()=>actor,hasRolePermission:async(_u,v,a='view')=>!denied.has(v+':'+a),requireRolePermission:async(_u,v,a='view')=>{if(denied.has(v+':'+a))throw Error('ROLE_PERMISSION_DENIED');},isProductionManager:()=>actor.id==='usr-milad-zamani'},'../../../db/warehouse-access':{warehouseActionScope:async(_db,_u,id)=>(actor.id==='usr-danesh'&&id==='P')||(actor.id==='usr-ghavamzadeh'&&id==='F')||(actor.id==='usr-vahedi'&&id==='CR'),transferCapabilities:async()=>({recordWarehouseIds:actor.id==='usr-vahedi'?['CR']:[],approveWarehouseIds:[],canQc:actor.id==='usr-milad-zamani'})},'../../lib/physical-packaging.mjs':physical,'../../lib/ready-product-packaging.mjs':ready,'../../lib/qc-receipt-policy.mjs':qcPolicy,'../../lib/operation-guard.mjs':operations,'../../lib/stock-transaction-guard.mjs':stockGuard,'../../lib/factory-integrity.mjs':integrity,'../../lib/component-processing-ledger.mjs':processing};
  vm.runInNewContext(ts.transpileModule(readFileSync(new URL('app/api/'+name+'/route.ts',root),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module,exports:module.exports,require:id=>{if(!(id in mocks))throw Error('Unexpected import '+id);return mocks[id];},Request,Response,Date,Intl,crypto,console,Error,URL});return module.exports;
 }
 test('HTTP ready packing checks exact actor, both grants and origin before writes and returns scoped choices',async t=>{
@@ -69,8 +72,8 @@ test('HTTP ready packing checks exact actor, both grants and origin before write
  let r=await route.GET(new Request('http://localhost/api/ready-product-packaging'));assert.equal(r.status,200);const data=await r.json();assert.equal(data.products.length,3);assert.ok(data.products[0].blockers.some(s=>/بلیستر/.test(s)));assert.equal(data.products[1].sources.length,1);assert.equal(data.canRecord,true);
  denied.add('packaging:view');r=await route.GET(new Request('http://localhost/api/ready-product-packaging'));assert.equal(r.status,403);
 });
-test('final warehouse keeper receives the existing ready packing release once without crediting historical finished stock again',async t=>{
- const f=fixture(t);await ensureReadyPackingSchema(f.db);const made=await recordReadyPacking(f.db,user,body(),request());assert.equal(made.status,201);const release=f.sql.prepare("SELECT id FROM quality_releases WHERE source_type='packaging'").get();
+test('legacy final warehouse keeper receives the existing ready packing release once without crediting historical finished stock again',async t=>{
+ const f=fixture(t);await ensureReadyPackingSchema(f.db);const made=await recordReadyPacking(f.db,user,body(),request());assert.equal(made.status,201);f.sql.exec('DELETE FROM packaging_carton_stages');const release=f.sql.prepare("SELECT id FROM quality_releases WHERE source_type='packaging'").get();
  f.sql.exec("UPDATE quality_releases SET status='qc_approved',qc_status='qc_approved'");
  const keeper={id:'usr-ghavamzadeh',displayName:'قوام‌زاده',roleTitle:'مسئول انبار'},route=api(f,'quality-releases',keeper),call=(receiptDate='1405/08/02')=>route.POST(new Request('http://localhost/api/quality-releases',{method:'POST',body:JSON.stringify({action:'receive',id:release.id,receiptDate})}));
  assert.equal((await call('1405/07/30')).status,400,'final warehouse receipt cannot precede the actual packing date');
@@ -85,8 +88,8 @@ test('ready packing never silently substitutes another finished warehouse when W
  const f=fixture(t);await ensureReadyPackingSchema(f.db);f.sql.exec("UPDATE warehouses SET is_active=0 WHERE id='F';INSERT INTO warehouses(id,code,name,warehouse_type,is_active) VALUES('OTHER','OTHERFIN','دیگر','finished',1)");
  const before=f.snapshot(),r=await recordReadyPacking(f.db,user,body(),request()).catch(e=>e);assert.ok(r.status>=400&&r.status<500,'must refuse a different target warehouse');assert.equal(f.snapshot(),before);
 });
-test('final receipt pins the packed output catalog and rejects preflight or concurrent identity drift atomically',async t=>{
- for(const mode of ['renamed','race','wrong-target-stock']){const f=fixture(t);await ensureReadyPackingSchema(f.db);assert.equal((await recordReadyPacking(f.db,user,body(),request())).status,201);const release=f.sql.prepare("SELECT id FROM quality_releases WHERE source_type='packaging'").get();f.sql.exec("UPDATE quality_releases SET status='qc_approved',qc_status='qc_approved'");
+test('legacy final receipt pins the packed output catalog and rejects preflight or concurrent identity drift atomically',async t=>{
+ for(const mode of ['renamed','race','wrong-target-stock']){const f=fixture(t);await ensureReadyPackingSchema(f.db);assert.equal((await recordReadyPacking(f.db,user,body(),request())).status,201);f.sql.exec('DELETE FROM packaging_carton_stages');const release=f.sql.prepare("SELECT id FROM quality_releases WHERE source_type='packaging'").get();f.sql.exec("UPDATE quality_releases SET status='qc_approved',qc_status='qc_approved'");
   if(mode==='renamed')f.sql.exec("UPDATE inventory_catalog SET name='نام جدید' WHERE code='PA-BF-18'");
   if(mode==='race')f.race(()=>f.sql.exec("UPDATE inventory_catalog SET name='تغییر هم‌زمان' WHERE code='PA-BF-18'"),'INSERT INTO inventory_movements');
   if(mode==='wrong-target-stock')f.sql.exec("INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty) VALUES('WRONG','F','C-EO863','فورسپس سایز 18','عدد','FINAL-LOCAL',9)");
@@ -130,10 +133,33 @@ test('legacy committed request replays without BOM fields and does not reinterpr
 });
 
 test('distinct BOM purposes sharing stock round before aggregation and shortage preserves every record',async t=>{
- const f=fixture(t);await ensureReadyPackingSchema(f.db);f.sql.exec("DELETE FROM bom_lines WHERE id NOT IN ('L-PA-BF-18','L-EP049');UPDATE bom_lines SET quantity='1/10' WHERE id='L-EP049';INSERT INTO bom_lines(id,bom_revision_id,section,item_name,item_code,catalog_item_id,quantity,unit) SELECT 'EXTRA',bom_revision_id,'جعبه جدا',item_name,item_code,catalog_item_id,'1/10',unit FROM bom_lines WHERE id='L-EP049';UPDATE inventory_items SET current_qty=1 WHERE id='I-EP049'");
+ const f=fixture(t);await ensureReadyPackingSchema(f.db);f.sql.exec("DELETE FROM bom_lines WHERE id NOT IN ('L-PA-BF-18','L-EP049','L-EP042');UPDATE bom_lines SET quantity='1/10' WHERE id='L-EP049';INSERT INTO bom_lines(id,bom_revision_id,section,item_name,item_code,catalog_item_id,quantity,unit) SELECT 'EXTRA',bom_revision_id,'جعبه جدا',item_name,item_code,catalog_item_id,'1/10',unit FROM bom_lines WHERE id='L-EP049';UPDATE inventory_items SET current_qty=1 WHERE id='I-EP049'");
  const input=body({packedQty:1,widths:undefined,materials:{'L-EP049':'I-EP049',EXTRA:'I-EP049'}}),before=f.snapshot();let r=await recordReadyPacking(f.db,user,input,request());assert.equal(r.status,400);assert.equal(f.snapshot(),before);
  f.sql.exec("UPDATE inventory_items SET current_qty=2 WHERE id='I-EP049'");r=await recordReadyPacking(f.db,user,input,request());assert.equal(r.status,201);assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='I-EP049'").get().n,0);assert.deepEqual(f.sql.prepare('SELECT bom_line_id id,quantity FROM packaging_consumptions ORDER BY bom_line_id').all().map(x=>({...x})),[{id:'EXTRA',quantity:1},{id:'L-EP049',quantity:1}]);
 });
 test('legacy batch/evidence/history stays immutable alongside new selected-BOM packing and replay',async t=>{
  const f=fixture(t);await ensureReadyPackingSchema(f.db);f.sql.exec("INSERT INTO packaging_batches(id,batch_no,source_release_id,source_workflow_record_id,source_inventory_item_id,product_name,bom_revision_id,bom_revision_no,source_lot,final_lot,packed_qty,packaging_date,created_by_user_id,created_by_name) VALUES('OLD','OLD','ready-stock:I-PA-BF-18','','I-PA-BF-18','فورسپس سایز 18','',0,'OLD-SOURCE','OLD-FINAL',7,'1405/07/30','usr-danesh','دانش')");const historical=JSON.stringify({ruleVersion:READY_PACKING_VERSION,productCode:'PA-BF-18',materials:[{code:'EL009',quantity:9.99}],marker:'immutable-legacy'});f.sql.prepare('INSERT INTO ready_packaging_evidence(packaging_batch_id,product_code,rule_version,authenticity_label_count,snapshot_json) VALUES(?,?,?,?,?)').run('OLD','PA-BF-18',READY_PACKING_VERSION,7,historical);const before=f.sql.prepare("SELECT * FROM packaging_batches WHERE id='OLD'").get();assert.equal((await recordReadyPacking(f.db,user,body(),request())).status,201);const data=await readyPackingData(f.db,user,{canRecord:true});assert.equal(data.history.find(h=>h.id==='OLD').packedQty,7);assert.equal(f.sql.prepare("SELECT snapshot_json FROM ready_packaging_evidence WHERE packaging_batch_id='OLD'").get().snapshot_json,historical);assert.deepEqual(f.sql.prepare("SELECT * FROM packaging_batches WHERE id='OLD'").get(),before);
+});
+
+
+test('new staged release cannot bypass counted carton custody through generic receive or its GET action',async t=>{
+ const f=fixture(t);await ensureReadyPackingSchema(f.db);assert.equal((await recordReadyPacking(f.db,user,body(),request())).status,201);
+ const route=api(f,'quality-releases',{id:'usr-ghavamzadeh',displayName:'قوام‌زاده',roleTitle:'سرپرست انبارها'}),q=f.sql.prepare("SELECT id FROM quality_releases WHERE source_type='packaging'").get();
+ const r=await route.POST(new Request('http://localhost/api/quality-releases',{method:'POST',body:JSON.stringify({action:'receive',id:q.id,receiptDate:'1405/08/02'})}));assert.equal(r.status,409);assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM inventory_items WHERE warehouse_id='F'").get().n,0);
+ const read=await route.GET(new Request('http://localhost/api/quality-releases'));assert.equal(read.status,200);assert.equal((await read.json()).releases.find(r=>r.id===q.id).canReceive,0);
+});
+
+test('Danesh cannot consume reserved stock in the prospective product stage',async t=>{
+ const f=fixture(t);await ensureReadyPackingSchema(f.db);f.sql.exec("INSERT INTO stock_reservations(id,warehouse_id,catalog_item_id,item_name,source_type,source_id,source_line_id,quantity,created_by_user_id,created_by_name) VALUES('R','P','C-EP049','جعبه فورسپس','manual','REF','LINE',1000,'test','آزمون')");
+ const before=f.snapshot(),response=await recordReadyPacking(f.db,user,body(),request());assert.equal(response.status,409);assert.equal(f.snapshot(),before);
+});
+
+
+test('ready packing refuses missing carton BOM or changed custody before consumption and rolls back custody races',async t=>{
+ for(const kind of ['carton','keeper','race']){const f=fixture(t);await ensureReadyPackingSchema(f.db);if(kind==='carton')f.sql.exec("DELETE FROM bom_lines WHERE id='L-EP042'");if(kind==='keeper')f.sql.exec("UPDATE warehouses SET keeper_user_id='usr-ghavamzadeh' WHERE id='P'");if(kind==='race')f.race(()=>f.sql.exec("UPDATE warehouses SET keeper_user_id='usr-ghavamzadeh' WHERE id='P'"));const response=await recordReadyPacking(f.db,user,body(),request());assert.equal(response.status,kind==='keeper'?403:409);assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='I-PA-BF-18'").get().n,200);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM packaging_batches').get().n,0);}
+});
+
+
+test('invalid deferred ready carton and carton label definitions preserve source, materials, and stage evidence',async t=>{
+ for(const kind of ['zero','unit','label']){const f=fixture(t);await ensureReadyPackingSchema(f.db);if(kind==='zero')f.sql.exec("UPDATE bom_lines SET quantity='0' WHERE id='L-EP042'");if(kind==='unit')f.sql.exec("UPDATE bom_lines SET unit='گرم' WHERE id='L-EP042'");if(kind==='label')f.sql.exec("INSERT INTO inventory_catalog(id,code,name,base_unit) VALUES('LABEL-C','LABEL-C','لیبل کارتن','عدد');INSERT INTO bom_lines(id,bom_revision_id,section,item_name,item_code,catalog_item_id,quantity,unit) VALUES('LABEL-C','BOM-TEST-18','بسته‌بندی','لیبل کارتن','LABEL-C','LABEL-C','invalid','عدد')");const response=await recordReadyPacking(f.db,user,body(),request());assert.ok(response.status>=400&&response.status<500);assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='I-PA-BF-18'").get().n,200);assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='I-EP049'").get().n,1000);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM packaging_carton_stages').get().n,0);}
 });

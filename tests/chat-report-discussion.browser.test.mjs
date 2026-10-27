@@ -12,13 +12,13 @@ test('chat keeps application frame, uses compact panes and inherits site colors'
  }finally{await browser.close();}
 });
 
-test('manager approves score and first answer together; staff can reply in the same report',async()=>{
+test('manager reviews without scoring and sends first answer together; staff can reply in the same report',async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});try{for(const width of [1440,390]){
   const page=await browser.newPage({viewport:{width,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base+'/tests/fixtures/daily-work-reports.html?manager');await page.getByRole('button',{name:/خانم عزیزی.*پیگیری مونتاژ/}).click();
-  assert.match(await page.locator('.dr-discussion').innerText(),/پس از تأیید/);assert.equal(await page.locator('[name=reportReply]').count(),0);
-  await page.getByRole('radio',{name:'۸۰ تا ۱۰۰٪',exact:true}).check();await page.locator('[name=reviewReply]').fill('گزارش خوب بود؛ نتیجهٔ تأمین را پیگیری کنید.');await page.getByRole('button',{name:'تأیید و ارسال پاسخ',exact:true}).click();
-  await page.locator('.dr-thread-message').waitFor();assert.match(await page.locator('.dr-thread-messages').innerText(),/گزارش خوب بود/);assert.equal(await page.evaluate(()=>window.lastPayload.approve),true);assert.equal(await page.evaluate(()=>window.lastPayload.scoreBand),5);assert.equal(await page.locator('.dr-score input[type=radio]').count(),0);assert.equal(await page.locator('[name=reviewReply]').count(),0);
+  assert.match(await page.locator('.dr-discussion').innerText(),/پس از بررسی/);assert.equal(await page.locator('[name=reportReply]').count(),0);
+  assert.equal(await page.locator('.dr-score input[type=radio]').count(),0);await page.locator('[name=reviewReply]').fill('گزارش خوب بود؛ نتیجهٔ تأمین را پیگیری کنید.');await page.getByRole('button',{name:'تأیید بررسی و ارسال پاسخ',exact:true}).click();
+  await page.locator('.dr-thread-message').waitFor();assert.match(await page.locator('.dr-thread-messages').innerText(),/گزارش خوب بود/);assert.equal(await page.evaluate(()=>window.lastPayload.action),'approve');assert.equal(await page.evaluate(()=>('scoreBand' in window.lastPayload)||('score' in window.lastPayload)),false);assert.equal(await page.locator('.dr-score input[type=radio]').count(),0);assert.equal(await page.locator('[name=reviewReply]').count(),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);assert.deepEqual(errors,[]);await page.close();
  }
  const page=await browser.newPage({viewport:{width:390,height:844}});await page.goto(base+'/tests/fixtures/daily-work-reports.html?reviewed');await page.locator('.dr-thread-message').waitFor();await page.getByLabel('پاسخ به گزارش',{exact:true}).fill('پیگیری انجام شد و فردا تحویل می‌شود.');await page.getByRole('button',{name:'ارسال پاسخ',exact:true}).click();await page.getByText('پیگیری انجام شد و فردا تحویل می‌شود.',{exact:true}).waitFor();assert.equal(await page.locator('form form').count(),0);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
@@ -32,7 +32,7 @@ test('daily report filters fit one compact desktop row and stay usable on mobile
 });
 
 test('a legacy zero score is readonly and can open discussion without being changed',async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});try{const page=await browser.newPage({viewport:{width:1440,height:1000}});await page.goto(base+'/tests/fixtures/daily-work-reports.html?manager&focus&legacy');await page.locator('[name=reviewReply]').waitFor();assert.equal(await page.locator('.dr-score input[type=radio]').count(),0);await page.locator('[name=reviewReply]').fill('پیگیری گزارش قبلی');await page.getByRole('button',{name:'تأیید و ارسال پاسخ',exact:true}).click();await page.getByLabel('پاسخ به گزارش',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.lastPayload.score),0);assert.equal(await page.locator('.dr-score form,.dr-score input[type=radio],[name=reviewReply]').count(),0);
+ const browser=await chromium.launch({channel:'chrome',headless:true});try{const page=await browser.newPage({viewport:{width:1440,height:1000}});await page.goto(base+'/tests/fixtures/daily-work-reports.html?manager&focus&legacy');await page.locator('[name=reviewReply]').waitFor();assert.equal(await page.locator('.dr-score input[type=radio]').count(),0);await page.locator('[name=reviewReply]').fill('پیگیری گزارش قبلی');await page.getByRole('button',{name:'تأیید بررسی و ارسال پاسخ',exact:true}).click();await page.getByLabel('پاسخ به گزارش',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>('score' in window.lastPayload)),false);assert.equal(await page.locator('.dr-score form,.dr-score input[type=radio],[name=reviewReply]').count(),0);
  }finally{await browser.close();}
 });
 
@@ -50,8 +50,8 @@ test('chat composer stays usable on short desktop and mobile in both site themes
 test('notification approval stays selected, pagination preserves draft, refresh retains access to gap messages',async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}});
- await page.goto(base+'/tests/fixtures/daily-work-reports.html?manager&focus&more');await page.getByRole('radio',{name:'۶۰ تا ۸۰٪',exact:true}).check();await page.getByRole('button',{name:'تأیید و ارسال پاسخ',exact:true}).click();await page.getByLabel('پاسخ به گزارش',{exact:true}).waitFor({timeout:3000});
- await page.getByLabel('پاسخ به گزارش',{exact:true}).fill('پاسخ ذخیره‌نشده');await page.getByRole('button',{name:'دریافت گزارش‌های بیشتر'}).click();assert.equal(await page.getByLabel('پاسخ به گزارش',{exact:true}).inputValue(),'پاسخ ذخیره‌نشده');
+ await page.goto(base+'/tests/fixtures/daily-work-reports.html?manager&focus&more');await page.getByRole('button',{name:'تأیید بررسی و ارسال پاسخ',exact:true}).click();await page.getByLabel('پاسخ به گزارش',{exact:true}).waitFor({timeout:3000});
+ await page.getByLabel('پاسخ به گزارش',{exact:true}).fill('پاسخ ذخیره‌نشده');await page.getByRole('button',{name:'دریافت گزارش‌های بیشتر'}).click();assert.equal(await page.getByLabel('پاسخ به گزارش',{exact:true}).inputValue(),'پاسخ ذخیره‌نشده');assert.equal(await page.locator('.dr-report-list>button:has(.dr-avatar)').count(),3,'overlapping pages must not duplicate existing report cards');
  await page.goto(base+'/tests/fixtures/daily-work-reports.html?reviewed');await page.locator('.dr-thread-message').waitFor();await page.evaluate(()=>window.addThreadMessages(60));await page.getByRole('button',{name:'تازه‌سازی گفتگو'}).click();await page.getByRole('button',{name:'پاسخ‌های قدیمی‌تر'}).waitFor({timeout:3000});await page.getByRole('button',{name:'پاسخ‌های قدیمی‌تر'}).click();await page.getByText('پاسخ میانی 0',{exact:true}).waitFor();assert.equal(await page.locator('.dr-thread-message').count(),61);
  }finally{await browser.close();}
 });

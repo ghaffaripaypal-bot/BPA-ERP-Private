@@ -27,13 +27,13 @@ export async function routePushNotice(db,user,n,can,{executorId='usr-arefnia',nc
   if(parts[1]==='message'){
    const peer=user.id===report.user_id?report.recipient_user_id:report.user_id;
    current=peer!==user.id&&!!await one(`SELECT m.id FROM daily_report_messages m
-    JOIN daily_report_approvals a ON a.report_id=m.report_id JOIN daily_report_reviews v ON v.report_id=m.report_id
+    JOIN daily_report_approvals a ON a.report_id=m.report_id
     WHERE m.report_id=? AND m.id=? AND m.sender_user_id=? AND NOT EXISTS
     (SELECT 1 FROM daily_report_message_reads x WHERE x.user_id=? AND x.message_id=m.id)`,record,parts[3],peer,user.id);
   }else if(user.id===report.user_id&&report.recipient_user_id===DAILY_REPORT_RECIPIENT&&user.id!==report.recipient_user_id){
-   current=!!await one(`SELECT v.report_id FROM daily_report_reviews v
+   current=!!await one(`SELECT v.report_id FROM daily_report_approvals v
     JOIN daily_report_review_receipts receipt ON receipt.report_id=v.report_id AND receipt.request_id=?
-    WHERE v.report_id=? AND v.reviewed_by_user_id=? AND NOT EXISTS
+    WHERE v.report_id=? AND v.approved_by=? AND NOT EXISTS
     (SELECT 1 FROM daily_report_messages m JOIN daily_report_message_reads x ON x.message_id=m.id
      WHERE m.report_id=v.report_id AND m.id=? AND x.user_id=?)`,parts[3],record,report.recipient_user_id,'DRM-REVIEW-'+parts[3],user.id);
   }

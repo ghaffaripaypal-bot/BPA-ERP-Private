@@ -17,6 +17,8 @@ let source=readFileSync(new URL('app/api/payroll/route.ts',root),'utf8')
 const api=await import(data(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));
 const get=async(scope='leaves')=>api.GET(new Request('http://localhost/api/payroll'+(scope?'?scope='+scope:'')));
 const post=payload=>api.POST(new Request('http://localhost/api/payroll?scope=leaves',{method:'POST',body:JSON.stringify(payload)}));
+// New-month bank/privacy scenarios supply the approved complete monetary inputs.
+const completePayrollInputs={baseSalary:0,overtimeAmount:0,undertimeAmount:0,lunchCost:0,disciplinaryFine:0,performanceFine:0,performanceReward:0,advanceDeduction:0,insuranceDeduction:0,taxDeduction:0,otherEarnings:0,otherDeductions:0,serviceDriverCost:0};
 const leave=(personnelId,date='1405/07/20')=>({action:'save-leave',personnelId,leaveType:'daily',leaveCategory:'annual',leaveDate:date});
 async function fixture(){
  db?.close();db=new DatabaseSync(':memory:');denied=new Set();beforeWriteBatch=null;actor={id:'usr-milad-zamani',roleTitle:'ممیز جامع سامانه',displayName:'مدیر'};
@@ -70,7 +72,7 @@ test('forged foreign payroll leave values never override historical private valu
 });
 test('new foreign payroll rows cannot introduce private leave values but own and fixed managerial rows retain authorized entry',async()=>{
  await fixture();for(const action of ['save-payroll','import-payroll']){
-  const periodLabel=action==='save-payroll'?'1405/08':'1405/09',row={personnelId:'OTHER',personnelNo:'OTHER',personnelName:'دیگری',workDays:10,reportedLeaveDays:99,reportedLeaveMinutes:999,totalLeaveUsedText:'جعلی'};
+  const periodLabel=action==='save-payroll'?'1405/08':'1405/09',row={...completePayrollInputs,personnelId:'OTHER',personnelNo:'OTHER',personnelName:'دیگری',workDays:10,reportedLeaveDays:99,reportedLeaveMinutes:999,totalLeaveUsedText:'جعلی'};
   assert.equal((await post(action==='save-payroll'?{action,periodLabel,...row}:{action,periodLabel,rows:[row]})).status,200);
   const saved=db.prepare('SELECT reported_leave_days,reported_leave_minutes,total_leave_used_text FROM payroll_entries WHERE personnel_id=? AND period_label=?').get('OTHER',periodLabel);assert.equal(saved.reported_leave_days,0);assert.equal(saved.reported_leave_minutes,0);assert.equal(saved.total_leave_used_text,'');
  }

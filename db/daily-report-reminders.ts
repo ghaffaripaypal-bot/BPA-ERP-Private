@@ -18,8 +18,6 @@ async function deliver(db:D1Database,recipient:Recipient,date:string,now:Date,te
  catch{result={sent:false,reason:'transport_outcome_unknown'};}
  await db.prepare('UPDATE daily_report_reminders SET status=?,finished_at=?,provider=?,reason=? WHERE id=?')
  .bind(result.sent?'accepted':'failed',new Date().toISOString(),result.provider||'',(result.reason||'').slice(0,300),id).run();
- if(!result.sent)await db.prepare(`INSERT OR IGNORE INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view) VALUES(?,?,?,'یادآور پیامکی گزارش ارسال نشد',?,'daily-reports')`)
- .bind('DRSMS-'+id,'daily-report-sms:'+id,DAILY_REPORT_RECIPIENT,recipient.name+' — '+date+'؛ نتیجه ارسال را بررسی کنید.').run();
  return {sent:result.sent,skipped:false,reason:result.reason||'',provider:result.provider||''};
 }
 export async function runDailyReportReminders(db:D1Database,now=new Date()){

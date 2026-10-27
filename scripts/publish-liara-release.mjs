@@ -1,5 +1,6 @@
 // Normal releases only. Bounded migrations run after backup in maintenance.
 import fs from 'node:fs/promises';
+import {assertMaintenancePublisherAllowed} from './lib/liara-publication-safety.mjs';
 import path from 'node:path';
 import os from 'node:os';
 import {fileURLToPath} from 'node:url';
@@ -12,6 +13,7 @@ import {snapshotStage,assertStageFrozen,createIntent,persistIntent,verifyIntentS
 const root=fileURLToPath(new URL('../',import.meta.url)),output=path.join(root,'output/liara-migration');
 const active=JSON.parse(await fs.readFile(path.join(root,'deployment/active-platform.json'),'utf8'));
 if(active.platform!=='liara'||active.app!==liaraApp||active.origin!=='https://erp.evotecmed.com'||active.cutoverAccepted!==true)throw Error('Accepted Liara production required; initial migration is a separate operation');
+assertMaintenancePublisherAllowed(active);
 const artifact=JSON.parse(await fs.readFile(path.join(output,'code-release.json'),'utf8'));
 if(artifact.containsSeed!==false||artifact.app!==liaraApp||!/^deploy-release-\d+$/.test(artifact.stage))throw Error('Reviewed code-only artifact required');
 const stage=path.join(output,artifact.stage);try{await fs.access(path.join(stage,'seed'));throw Error('Code releases must never contain factory seed');}catch(e){if(e.code!=='ENOENT')throw e;}

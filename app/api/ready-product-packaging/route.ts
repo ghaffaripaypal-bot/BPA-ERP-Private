@@ -1,3 +1,4 @@
+import {warehouseActionScope} from "../../../db/warehouse-access";
 import {getD1} from '../../../db';
 import {requireSessionUser,hasRolePermission,requireRolePermission} from '../../../db/auth';
 import {readyPackingData,recordReadyPacking,receiveReadyTransfer,ensureReadyPackingSchema,ReadyPackingError} from '../../lib/ready-product-packaging.mjs';
@@ -25,7 +26,7 @@ export async function POST(request:Request){try{
  const raw=await request.text();if(raw.length>16384)return Response.json({error:'حجم درخواست بیشتر از حد مجاز است.'},{status:413,headers});
  const input=JSON.parse(raw);if(!input||typeof input!=='object'||Array.isArray(input))throw new SyntaxError();
  const db=await database();
- if(input.action==='receive-ready')return await receiveReadyTransfer(db,user,input,request);
+ if(input.action==='receive-ready')return await receiveReadyTransfer(db,user,input,request,{canUseWarehouse:async(id:string)=>warehouseActionScope(db,user,id,'record')});
  if(input.action&&input.action!=='create')throw new ReadyPackingError('عملیات بسته‌بندی شناخته نشد.');
- return await recordReadyPacking(db,user,input,request);
+ return await recordReadyPacking(db,user,input,request,{canUseWarehouse:async(id:string)=>warehouseActionScope(db,user,id,'record')});
  }catch(e){return failure(e);}}

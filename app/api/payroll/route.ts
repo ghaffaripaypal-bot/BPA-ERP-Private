@@ -1,3 +1,4 @@
+import {mergePayrollImport} from "../../lib/payroll-input-template.mjs";
 import {maskPersonnelIban,isMaskedPersonnelBank} from "../../lib/personnel-bank.mjs";
 import {ensureReportPenaltySchema,reportPenaltyAmount,reportPenaltyFence,reportPenaltyData} from '../../lib/daily-report-penalties.mjs';
 import {canRecordPersonnelWork,workRecordData,saveWorkRecord,updateWorkRecord,PersonnelWorkError} from '../../lib/personnel-work.mjs';
@@ -539,9 +540,18 @@ export async function POST(request: Request) {
       const periodLabel = text(payload, "periodLabel");
       if (!rows.length || !/^1[34]\d{2}\/\d{2}$/.test(periodLabel)) return Response.json({ error: "دوره و ردیف‌های معتبر فایل حقوق الزامی است." }, { status: 400 });
       const personnel = await d1.prepare("SELECT id, personnel_no as personnelNo, full_name as fullName, agreed_salary as agreedSalary, service_route as serviceRoute FROM personnel").all<{ id: string; personnelNo: string; fullName: string; agreedSalary:number; serviceRoute:string }>();
+      // Validate every matched new period before queuing any personnel or payroll writes.
+      const preparedRows: Array<Record<string, unknown>> = [];
+      for (const sourceRow of rows) {
+        const person = findPersonnelIdentityMatch(personnel.results, sourceRow.personnelNo, sourceRow.personnelName) as typeof personnel.results[number] | undefined;
+        if (!person) { preparedRows.push(sourceRow); continue; }
+        const existing = await d1.prepare("SELECT * FROM payroll_entries WHERE period_label=? AND personnel_id=?").bind(periodLabel, person.id).first<Record<string,unknown>>();
+        try { preparedRows.push(mergePayrollImport(sourceRow, existing)); }
+        catch (error) { return Response.json({error:error instanceof Error?error.message:"ستون‌های مالی الزامی کامل نیست."},{status:400}); }
+      }
       const statements: D1PreparedStatement[] = []; const unmatched = new Set<string>(); let matchedRows = 0;
       const importedBankChanges:Array<{id:string;before:Record<string,unknown>;after:Record<string,unknown>}>=[];
-      for (const sourceRow of rows) {
+      for (const sourceRow of preparedRows) {
         const row={...sourceRow};
         const person = findPersonnelIdentityMatch(personnel.results, row.personnelNo, row.personnelName) as typeof personnel.results[number] | undefined;
         if (!person) { unmatched.add(String(row.personnelName || row.personnelNo || "ردیف بدون شناسه")); continue; }
@@ -601,7 +611,7 @@ export async function POST(request: Request) {
             number(row, "lunchCost"), number(row, "disciplinaryFine"), number(row, "performanceFine"), number(row, "performanceReward"), number(row, "advanceDeduction"),
             integer(row, "advanceSequence"), number(row, "insuranceDeduction"), number(row, "taxDeduction"), number(row, "otherEarnings"),
             number(row, "otherDeductions"), calculated.serviceCost, grossPay, totalDeductions, netPay,
-            String(row.notes || `ورود از ${text(payload, "sourceFile")}`), user.id, user.displayName,automatic));
+            String(row.notes ?? `ورود از ${text(payload, "sourceFile")}`), user.id, user.displayName,automatic));
       }
       for (let index = 0; index < statements.length; index += 60) await d1.batch(statements.slice(index, index + 60));
       const batchId = `IMP-${crypto.randomUUID()}`; const unmatchedRows = rows.length - matchedRows;

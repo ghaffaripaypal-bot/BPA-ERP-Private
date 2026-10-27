@@ -6,6 +6,11 @@ import {readyPackingOutputPin,ReadyPackingError} from '../../lib/ready-product-p
 import { getD1 } from "../../../db";
 import { hasRolePermission, isProductionManager, requireRolePermission, requireSessionUser } from "../../../db/auth";
 
+async function hasCartonStage(db:D1Database,batchId:string){
+ const table=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='packaging_carton_stages'").first();
+ return table?await db.prepare('SELECT packaging_batch_id FROM packaging_carton_stages WHERE packaging_batch_id=?').bind(batchId).first():null;
+}
+
 function releaseFields(hasQcStatus=true){return `SELECT q.id, q.release_no as releaseNo, CASE WHEN q.source_type LIKE 'injection%' THEN 'injection' WHEN q.source_type LIKE 'packaging%' THEN 'packaging' ELSE 'production' END as sourceType, q.source_type as rawSourceType, q.source_record_id as sourceRecordId,
   q.target_warehouse_id as targetWarehouseId, q.item_name as itemName, q.unit,
   CASE WHEN q.status='received' THEN COALESCE((SELECT r.received_quantity FROM component_processing_receipts r WHERE r.release_id=q.id),q.quantity) ELSE q.quantity END AS quantity,
@@ -83,8 +88,9 @@ export async function GET(request: Request) {
     const values: (string|number)[] = [Number(canSeeAll),user.id,user.id,user.id];
     if (cursor) values.push(cursor[0],cursor[0],cursor[1]);
     const result = await d1.prepare(`${readFields} WHERE ${scope}${filter} ORDER BY q.created_at DESC, q.id DESC LIMIT ?`)
-      .bind(...values,pageSize+1).all<{id:string;createdAt:string}>();
+      .bind(...values,pageSize+1).all<{id:string;createdAt:string;rawSourceType:string;sourceRecordId:string;canReceive:number}>();
     const releases = result.results.slice(0,pageSize);
+    for(const release of releases)if(release.rawSourceType==='packaging'&&await hasCartonStage(d1,release.sourceRecordId))release.canReceive=0;
     const last = releases.at(-1);
     return Response.json({releases,qcGracePolicy:await readQcGracePolicy(d1),nextCursor:result.results.length>pageSize&&last?JSON.stringify([last.createdAt,last.id]):null});
   } catch (error) {
@@ -107,6 +113,7 @@ export async function POST(request: Request) {
     const current = id ? await d1.prepare(`${fields} WHERE q.id = ?`).bind(id).first<{ id: string; releaseNo: string; status: string; qcStatus:string; rawSourceType: string; sourceRecordId: string; targetWarehouseId: string; targetKeeperUserId: string; itemName: string; unit: string; quantity: number; lotNumber: string; createdByUserId: string; createdByName: string }>() : null;
     if (!current) return Response.json({ error: "بچ کنترل کیفیت پیدا نشد." }, { status: 404 });
     if (action === "receive") {
+      if(current.rawSourceType==='packaging' && await hasCartonStage(d1,current.sourceRecordId))return Response.json({error:"این بچ از مسیر دریافت شمارش‌شده و تکمیل کارتن قوام‌زاده وارد محصول نهایی می‌شود."},{status:409});
       const canReceive = await warehouseActionScope(d1, user, current.targetWarehouseId, "approve");
       if (!canReceive) return Response.json({ error: "ثبت دریافت فقط برای مسئول انبار مقصد فعال است." }, { status: 403 });
       if (current.status === 'received') return Response.json({release:current,replayed:true});

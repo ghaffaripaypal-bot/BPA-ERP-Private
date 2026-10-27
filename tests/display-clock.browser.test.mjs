@@ -14,7 +14,7 @@ test('actual shared header/report clock renders Tehran at 1440/390 with device s
    const page=await browser.newPage({viewport:{width,height:950},timezoneId,acceptDownloads:true}),errors=[];page.setDefaultTimeout(15000);page.on('pageerror',error=>errors.push(error.message));
    await page.goto(server.url+'/tests/fixtures/display-clock.html?report=performance&skew='+skew,{waitUntil:'domcontentloaded',timeout:60000});
    const metadata=page.locator('.report-updated [data-clock-status]');await metadata.waitFor();
-   await page.locator('.top-date [data-clock-status="fresh"]').waitFor();
+   await page.locator('.top-date [data-clock-status="fresh"]').waitFor({state:'attached'});assert.doesNotMatch(await page.locator('.report-updated').innerText(),/همگام با پاسخ سرور/);
    assert.match(await page.locator('.top-date b').innerText(),/سه‌شنبه ۵ آبان ۱۴۰۵/);assert.match(await page.locator('.top-date time').innerText(),/^۰۰:۰۰:/);
    const stamp=page.locator('.report-updated bdi');assert.match(await stamp.innerText(),/^۱۴۰۵\/۰۸\/۰۵ ۰۰:۰۰:/);assert.equal(await stamp.getAttribute('dir'),'ltr');assert.equal(await stamp.evaluate(el=>getComputedStyle(el).unicodeBidi),'isolate');
    assert.equal(await metadata.getAttribute('data-clock-source'),'http-date');assert.equal(await metadata.getAttribute('data-clock-status'),'fresh');

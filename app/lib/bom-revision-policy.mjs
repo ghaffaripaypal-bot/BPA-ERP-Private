@@ -9,9 +9,9 @@ export async function assertEditableBomRevision(db,id){
  const revision=await db.prepare(`SELECT r.*,p.is_active AS product_active FROM bom_revisions r JOIN products p ON p.id=r.product_id WHERE r.id=?`).bind(id).first();
  if(!revision)throw Error('BOM_REVISION_MISSING');
  if(await revisionIsUsed(db,id))throw Error('BOM_REVISION_USED');
- if(!revision.product_active||revision.status!=='active')throw Error('BOM_REVISION_INACTIVE');
+ if(!revision.product_active||!['active','available','draft'].includes(revision.status))throw Error('BOM_REVISION_INACTIVE');
  const active=await db.prepare("SELECT COUNT(*) AS total FROM bom_revisions WHERE product_id=? AND status='active'").bind(revision.product_id).first();
- if(Number(active?.total)!==1)throw Error('BOM_REVISION_AMBIGUOUS');
+ if(revision.status!=='draft'&&Number(active?.total)!==1)throw Error('BOM_REVISION_AMBIGUOUS');
  return revision;
 }
 // Never ignore cancelled/returned records: their history still fixes the BOM.

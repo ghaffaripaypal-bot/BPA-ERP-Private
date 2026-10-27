@@ -18,6 +18,10 @@ const operationActions = {
   },
   '/api/packaging-batches':{receive:{scope:'packaging:receive',view:'packaging',permission:'record'}},
   '/api/ready-product-packaging':{'receive-ready':{scope:'packaging:ready-receive',view:'packaging',permission:'record'}},
+  '/api/physical-packaging':{
+    'receive-carton':{scope:'packaging:carton:receive-carton',view:'packaging',permission:'record'},
+    'complete-carton':{scope:'packaging:carton:complete-carton',view:'packaging',permission:'record'},
+  },
   '/api/module-records':{update:{scope:'module:update',view:'module',permission:'edit'}},
   '/api/workflow-records':{update:{scope:'workflow:update',view:'forms',permission:'edit'},'cancel-duplicate':{scope:'workflow:cancel-duplicate',view:'forms',permission:'edit'}},
   '/api/injection-weekly-plans': {

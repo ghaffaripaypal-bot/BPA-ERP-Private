@@ -20,7 +20,7 @@ function ScoreTrend({person}:{person:PerformancePerson}){
 export function ReportPerformance({data}:{data:ReportPerformanceData}){
  const totals=data.totals,coverage=totals.submitted?totals.rated/totals.submitted*100:0;
  return <section className="dr-performance" aria-label="گزارش عملکرد امتیازها">
- <p className="dr-notice">بر اساس آخرین امتیاز گزارش‌های ارسال‌شده و مطابق فیلتر بالا. ارزیابی‌های جدید بازه‌ای هستند؛ میانگین آن‌ها با دو کران و با عنوان بازه نمایش داده می‌شود. امتیاز دقیق قدیمی حفظ است. گزارش بدون ارزیابی در میانگین حساب نمی‌شود؛ صفرِ ثبت‌شده حساب می‌شود. آمار ماه‌ها فقط شامل روزهای همین بازه است و امتیازها روی حقوق یا جریمه اثر ندارند.</p>
+ <p className="dr-notice">بر اساس آخرین امتیاز گزارش‌های ارسال‌شده و مطابق فیلتر بالا. این بخش فقط ارزیابی‌های قبلی را نشان می‌دهد؛ گزارش‌های جدید بدون امتیاز بررسی می‌شوند. ارزیابی‌های بازه‌ای و امتیازهای دقیق قبلی حفظ شده‌اند. گزارش بدون ارزیابی در میانگین حساب نمی‌شود؛ صفرِ ثبت‌شده حساب می‌شود. آمار ماه‌ها فقط شامل روزهای همین بازه است و امتیازها روی حقوق یا جریمه اثر ندارند.</p>
  <div className="dr-performance-kpis">{[['میانگین امتیاز بازه',bucketAverage(totals)],['گزارش ارسال‌شده',number(totals.submitted)],['گزارش ارزیابی‌شده',number(totals.rated)],['گزارش بدون امتیاز',number(totals.unrated)],['پوشش ارزیابی',`${number(coverage)}٪`]].map(([label,value])=><article className="dr-card" key={label}><small>{label}</small><b>{value}</b></article>)}</div>
  {!!data.invalidDates&&<p role="status" className="dr-notice is-late">تاریخ {number(data.invalidDates)} گزارش نامعتبر است؛ ماه آن‌ها نامشخص نشان داده می‌شود.</p>}
  {!totals.submitted?<p className="dr-card dr-empty">گزارش ارسال‌شده‌ای مطابق این فیلتر وجود ندارد.</p>:<>

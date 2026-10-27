@@ -39,7 +39,7 @@ export function DailyReportDiscussion({reportId,approved,userId,formRef,onBusy,o
  useEffect(()=>{formRef.current?.dispatchEvent(new Event(body.trim()?'bpa:form-unsaved':'bpa:form-saved',{bubbles:true}));},[body,formRef]);
  useEffect(()=>{onBusy(busy);return()=>onBusy(false);},[busy,onBusy]);
  useEffect(()=>{const leave=(e:BeforeUnloadEvent)=>{if(body.trim()||busy){e.preventDefault();e.returnValue='';}};window.addEventListener('beforeunload',leave);return()=>window.removeEventListener('beforeunload',leave);},[body,busy]);
- if(!approved)return <section className="dr-discussion"><h3>گفتگو دربارهٔ گزارش</h3><p className="dr-hint">پس از تأیید و ثبت امتیاز مدیر، پاسخ‌گویی دوطرفه همین‌جا فعال می‌شود.</p></section>;
+ if(!approved)return <section className="dr-discussion"><h3>گفتگو دربارهٔ گزارش</h3><p className="dr-hint">پس از بررسی مدیر، پاسخ‌گویی دوطرفه همین‌جا فعال می‌شود.</p></section>;
  return <section className="dr-discussion" aria-label="گفتگو دربارهٔ گزارش"><header><h3>گفتگو دربارهٔ گزارش</h3><button type="button" disabled={loading} onClick={()=>void load()}>تازه‌سازی گفتگو</button></header>
   {error&&<p className="dr-notice is-late" role="alert">{error}</p>}
   <div className="dr-thread-messages" ref={list} role="log" aria-label="پاسخ‌های گزارش" aria-live="polite" aria-relevant="additions">
