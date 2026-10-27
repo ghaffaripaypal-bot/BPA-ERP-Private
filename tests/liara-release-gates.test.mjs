@@ -7,7 +7,7 @@ import {spawnSync} from 'node:child_process';
 test('ordinary publication refuses an unfinished migration and seeded artifacts before contacting Liara',async t=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-release-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
  await fs.mkdir(path.join(root,'scripts/lib'),{recursive:true});await fs.mkdir(path.join(root,'deployment'));await fs.mkdir(path.join(root,'output/liara-migration'),{recursive:true});
- for(const file of ['publish-liara-release.mjs','lib/liara-api.mjs','lib/liara-maintenance-command.mjs'])await fs.copyFile(new URL('../scripts/'+file,import.meta.url),path.join(root,'scripts',file));
+ for(const file of ['publish-liara-release.mjs','lib/liara-api.mjs','lib/liara-maintenance-command.mjs','lib/liara-release-backup.mjs','lib/liara-release-exec.mjs','lib/liara-release-intent.mjs'])await fs.copyFile(new URL('../scripts/'+file,import.meta.url),path.join(root,'scripts',file));
  await fs.mkdir(path.join(root,'deployment/node-host'),{recursive:true});
  await fs.copyFile(new URL('../deployment/node-host/release-migrations.mjs',import.meta.url),path.join(root,'deployment/node-host/release-migrations.mjs'));
  const target={platform:'liara',app:'bpa-erp-copy-20261015',origin:'https://erp.evotecmed.com',cutoverAccepted:false};

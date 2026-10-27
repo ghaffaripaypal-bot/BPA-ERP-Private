@@ -1,4 +1,5 @@
 "use client";
+import {PurchaseCatalogPicker} from "./components/PurchaseCatalogPicker";
 import {NewPasswordConditions} from "./components/NewPasswordConditions";
 import {PersonnelIban} from "./components/PersonnelIban";
 import {dailyReportPolicy} from './lib/daily-report-policy.mjs';
@@ -165,7 +166,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.88"
+const APP_VERSION = "0.22.89"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -16435,6 +16436,7 @@ export function PurchaseView({
   const { active: activeDefinitions } = useMasterDefinitions();
   const purchaseUnits = activeDefinitions("unit").map((row) => row.name);
   type PurchaseItem = {
+    catalogItemId?: string; itemCode?: string; lineId?: string; snapshotVersion?: number;
     itemName: string;
     quantity: string;
     unit: string;
@@ -17093,9 +17095,11 @@ export function PurchaseView({
     const setField=(field:keyof PurchaseItem,value:string)=>update(all=>all.map((item,i)=>i===index?{...item,[field]:value}:item));
     return <fieldset className="purchase-line-editor" data-review-target={`purchase-line-${index}`} tabIndex={-1} disabled={saving||uploading>0} key={index}>
       <legend>قلم {(index+1).toLocaleString('fa-IR')}</legend>
-      <label><span>نام کالا <span className="field-required" aria-hidden="true">*</span></span><input className="purchase-item-name" value={row.itemName} onChange={event=>setField('itemName',event.currentTarget.value)} placeholder="نام کالا" required/></label>
+      <PurchaseCatalogPicker onSelect={selected=>update(all=>all.map((item,i)=>i===index?{...item,catalogItemId:selected.id,itemCode:selected.code,itemName:selected.name,unit:selected.baseUnit}:item))}/>
+      <small style={{gridColumn:'1 / -1'}}>{row.catalogItemId?`${row.itemCode} · ${row.itemName} · ${row.unit}`:'بدون پیوند به کالای پایه — متن آزاد / خدمت'}</small>
+      <label><span>نام کالا <span className="field-required" aria-hidden="true">*</span></span><input className="purchase-item-name" readOnly={Boolean(row.catalogItemId)} value={row.itemName} onChange={event=>setField('itemName',event.currentTarget.value)} placeholder="نام کالا" required/></label>
       <label><span>مقدار <span className="field-required" aria-hidden="true">*</span></span><input value={row.quantity} onChange={event=>setField('quantity',event.currentTarget.value)} type="text" inputMode="decimal" dir="ltr" aria-label={`مقدار قلم ${index+1}`} placeholder="مثلاً ۱۰۰ یا ۰٫۵" required/></label>
-      <label><span>واحد <span className="field-required" aria-hidden="true">*</span></span><select value={row.unit} onChange={event=>setField('unit',event.currentTarget.value)} required>{[...new Set([...(purchaseUnits.length?purchaseUnits:["عدد"]),row.unit].filter(Boolean))].map(unit=><option key={unit}>{unit}</option>)}</select></label>
+      <label><span>واحد <span className="field-required" aria-hidden="true">*</span></span><select disabled={Boolean(row.catalogItemId)} value={row.unit} onChange={event=>setField('unit',event.currentTarget.value)} required>{[...new Set([...(purchaseUnits.length?purchaseUnits:["عدد"]),row.unit].filter(Boolean))].map(unit=><option key={unit}>{unit}</option>)}</select></label>
       <label><span>انبار مقصد <span className="field-required" aria-hidden="true">*</span></span><select value={row.warehouseId} onChange={event=>setField('warehouseId',event.currentTarget.value)} required><option value="">انتخاب انبار مقصد</option>{warehouses.filter(warehouse=>warehouse.isActive).map(warehouse=><option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></label>
       <label>تأمین‌کننده <small>(اختیاری)</small><input value={row.supplierName} onChange={event=>setField('supplierName',event.currentTarget.value)} placeholder="نام تأمین‌کننده"/></label>
       <label className="purchase-file-field">{uploading?"در حال بارگذاری…":row.attachmentData||row.attachmentUrl?"تغییر پیوست":"بارگذاری پیوست"}<input type="file" disabled={saving||uploading>0} onChange={event=>void uploadLineAttachment(event.currentTarget.files?.[0],index,update)}/></label>
@@ -17369,7 +17373,7 @@ export function PurchaseView({
               <tbody>
                 {detailLines.map((line, index) => (
                   <tr key={index}>
-                    <td>{line.itemName}</td>
+                    <td>{line.itemCode&&<b>{line.itemCode} · </b>}{line.itemName}{!line.catalogItemId&&<small> · بدون پیوند</small>}</td>
                     <td>{formatNumber(Number(line.quantity))}</td>
                     <td>{line.unit}</td>
                     <td>
@@ -17413,7 +17417,7 @@ export function PurchaseView({
                       : "";
                   return (
                     <tr key={`print-${index}`}>
-                      <td><b>{line.itemName}</b></td>
+                      <td><b>{line.itemCode?`${line.itemCode} · `:""}{line.itemName}</b></td>
                       <td>
                         <b>{formatNumber(Number(line.quantity))}</b>
                         <small>{line.unit}</small>
