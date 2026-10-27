@@ -494,11 +494,28 @@ export async function POST(request: Request) {
       let lot = text(payload, "lotNumber");
       const requestedCatalog = requestedCatalogItemId ? await d1.prepare("SELECT id, name, category, base_unit as baseUnit FROM inventory_catalog WHERE id = ? AND is_active = 1").bind(requestedCatalogItemId).first<{ id: string; name: string; category: string; baseUnit: string }>() : null;
       if (requestedCatalog) { itemName = requestedCatalog.name; unit = requestedCatalog.baseUnit; }
-      let item = requestedItemId
-        ? await d1.prepare(`${selectItems} WHERE id = ? AND warehouse_id = ? LIMIT 1`).bind(requestedItemId, warehouseId).first<{ id: string; catalogItemId: string; itemName: string; lotNumber: string; currentQty: number; unit: string }>()
-        : requestedCatalogItemId
-          ? await d1.prepare(`${selectItems} WHERE warehouse_id = ? AND catalog_item_id = ? AND lot_number = ? AND supplier = ? LIMIT 1`).bind(warehouseId, requestedCatalogItemId, lot, text(payload, "supplier")).first<{ id: string; catalogItemId: string; itemName: string; lotNumber: string; currentQty: number; unit: string }>()
-          : await d1.prepare(`${selectItems} WHERE warehouse_id = ? AND item_name = ? AND lot_number = ? AND supplier = ? LIMIT 1`).bind(warehouseId, itemName, lot, text(payload, "supplier")).first<{ id: string; catalogItemId: string; itemName: string; lotNumber: string; currentQty: number; unit: string }>();
+      type MovementItem = { id: string; catalogItemId: string; itemName: string; lotNumber: string; currentQty: number; unit: string };
+      const fallbackWhere = `warehouse_id = ? AND ${requestedCatalogItemId ? "catalog_item_id" : "item_name"} = ? AND lot_number = ? AND supplier = ?`;
+      const fallbackValues = [warehouseId, requestedCatalogItemId || itemName, lot, text(payload, "supplier")];
+      let fallbackIdentityGuard: D1PreparedStatement | null = null;
+      let item: MovementItem | null;
+      if (requestedItemId) {
+        item = await d1.prepare(`${selectItems} WHERE id = ? AND warehouse_id = ? LIMIT 1`).bind(requestedItemId, warehouseId).first<MovementItem>();
+      } else if (movementType === "out") {
+        const matches = await d1.prepare(`${selectItems} WHERE ${fallbackWhere} LIMIT 2`).bind(...fallbackValues).all<MovementItem>();
+        if (matches.results.length > 1) return Response.json({ error: "چند ردیف موجودی با این مشخصات وجود دارد؛ ردیف دقیق کالا را برای خروج انتخاب کنید." }, { status: 409 });
+        item = matches.results[0] || null;
+        if (item) {
+          // Recheck the same bounded identity inside the stock transaction: a
+          // concurrent duplicate or replacement must never select another row.
+          fallbackIdentityGuard = d1.prepare(`SELECT CASE WHEN (
+            SELECT COUNT(*) = 1 AND COUNT(CASE WHEN id = ? THEN 1 END) = 1
+            FROM (SELECT id FROM inventory_items WHERE ${fallbackWhere} LIMIT 2)
+          ) THEN 1 ELSE json('STOCK_TRANSACTION_CONFLICT') END`).bind(item.id, ...fallbackValues);
+        }
+      } else {
+        item = await d1.prepare(`${selectItems} WHERE ${fallbackWhere} LIMIT 1`).bind(...fallbackValues).first<MovementItem>();
+      }
       if (movementType === "out" && item && lot && lot !== item.lotNumber) return Response.json({error:"Lot واردشده با موجودی انتخاب‌شده تطابق ندارد؛ ردیف موجودی همان Lot را انتخاب کنید."},{status:409});
       if (requestedItemId && item) { itemName = item.itemName; lot = item.lotNumber; unit = item.unit; }
       if (movementType === "out") {
@@ -525,6 +542,7 @@ export async function POST(request: Request) {
       const delta = movementType === "out" ? -qty : qty;
       const movementId = `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
       await d1.batch([
+        ...(fallbackIdentityGuard ? [fallbackIdentityGuard] : []),
         ...(movementType === 'out' ? [await qcStockMovementGuard(d1,itemName,lot)] : []),
         stockResultGuard(d1, item.id, warehouseId, delta),
         stockTransactionGuard(d1, item.id, warehouseId, movementType === "out" ? qty : 0),

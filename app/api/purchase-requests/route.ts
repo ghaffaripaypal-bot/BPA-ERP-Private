@@ -89,16 +89,25 @@ async function ensureSchema() {
     d1.prepare("CREATE INDEX IF NOT EXISTS idx_user_notifications_user_created ON user_notifications(user_id, created_at DESC)"),
   ]);
   const purchaseColumns = await d1.prepare("PRAGMA table_info(purchase_requests)").all<{ name: string }>();
-  if (!purchaseColumns.results.some((column) => column.name === "approval_comment")) {
-    await d1.prepare("ALTER TABLE purchase_requests ADD COLUMN approval_comment TEXT NOT NULL DEFAULT ''").run();
-  }
-  const attachmentColumns = [
+  const legacyColumns = [
+    ["approval_comment", "ALTER TABLE purchase_requests ADD COLUMN approval_comment TEXT NOT NULL DEFAULT ''"],
     ["attachment_name", "ALTER TABLE purchase_requests ADD COLUMN attachment_name TEXT NOT NULL DEFAULT ''"],
     ["attachment_type", "ALTER TABLE purchase_requests ADD COLUMN attachment_type TEXT NOT NULL DEFAULT ''"],
     ["attachment_data", "ALTER TABLE purchase_requests ADD COLUMN attachment_data TEXT NOT NULL DEFAULT ''"],
   ] as const;
-  const missingAttachmentColumns = attachmentColumns.filter(([name]) => !purchaseColumns.results.some((column) => column.name === name));
-  if (missingAttachmentColumns.length) await d1.batch(missingAttachmentColumns.map(([, sql]) => d1.prepare(sql)));
+  for (const [name, sql] of legacyColumns) {
+    if (purchaseColumns.results.some((column) => column.name === name)) continue;
+    try {
+      await d1.prepare(sql).run();
+    } catch (error) {
+      // Another initializer may have won after our snapshot. Accept only that exact column/definition.
+      const message = error instanceof Error ? error.message : String(error);
+      if (!new RegExp("^(?:D1_ERROR:\\s*)?duplicate column name: " + name + "(?:: SQLITE_ERROR)?$", "i").test(message)) throw error;
+      const current = await d1.prepare("PRAGMA table_info(purchase_requests)").all<{ name: string; type: string; notnull: number; dflt_value: string; pk: number }>();
+      const winner = current.results.find((column) => column.name === name);
+      if (!winner || winner.type.toUpperCase() !== "TEXT" || winner.notnull !== 1 || winner.dflt_value !== "''" || winner.pk !== 0) throw error;
+    }
+  }
   return d1;
 }
 

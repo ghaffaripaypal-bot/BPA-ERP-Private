@@ -36,6 +36,7 @@ import {loadReportData} from './lib/management-report-data.mjs';
 import {matchesPurchaseList,purchasePersonKey} from './lib/purchase-list-filters.mjs';
 import {reportRangeError,inReportRange} from './lib/management-report-filters.mjs';
 import {reportLabel,reportTimestamp} from './lib/report-labels.mjs';
+import {formatReportInstant} from './lib/report-time.mjs';
 import {ReportTable} from './components/ReportTable';
 
 import {performanceStandards} from './lib/production-standards.mjs';
@@ -167,7 +168,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.92"
+const APP_VERSION = "0.22.93"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -6580,7 +6581,7 @@ export function CleanroomRequestsView({
         <p>{formatNumber(filteredRequests.length)} درخواست مطابق فیلتر از {formatNumber(requests.length)} · باز: {formatNumber(openRequestCount)} · تکمیل‌شده / لغوشده: {formatNumber(closedRequestCount)} · برای مشاهده اقلام، روی درخواست بزنید.</p>
         {(requestSearch || requestStatus!=='all' || focusedOnlyId) && <button type="button" className="secondary" onClick={()=>{setRequestSearch('');setRequestStatus('all');setFocusedOnlyId('');}}>نمایش همه درخواست‌ها</button>}
         {focusedOnlyId && <p className="form-hint" role="status">درخواست مرتبط باز شد. برای دیدن فهرست کامل، جست‌وجو را پاک کنید.</p>}
-        {loadedAt && <p className="form-hint">آخرین دریافت موفق: {loadedAt}{loadError ? " · اطلاعات ممکن است قدیمی باشد" : loading ? " · در حال تازه‌سازی…" : ""}</p>}
+        {loadedAt && <p className="form-hint">آخرین دریافت موفق: <bdi dir="ltr">{loadedAt}</bdi>{loadError ? " · اطلاعات ممکن است قدیمی باشد" : loading ? " · در حال تازه‌سازی…" : ""}</p>}
       </div>
       {focusRequestId && !loading && !loadError && !requests.some(row=>row.id===focusRequestId) && <p className="panel notice" role="status">درخواست مرتبط در فهرست مجاز پیدا نشد؛ ممکن است حذف شده یا دسترسی آن تغییر کرده باشد.</p>}
       {!filteredRequests.length && <p role="status" className="panel">{loading && !loadedAt ? "در حال دریافت درخواست‌های کلین‌روم…" : loadError ? "دریافت درخواست‌ها ناموفق بود؛ فهرست فعلی قابل اتکا نیست. از «تلاش دوباره» استفاده کنید." : "درخواستی با این وضعیت و جست‌وجو پیدا نشد."}</p>}
@@ -22840,6 +22841,7 @@ export function ManagementReportsView({
   const requestKey=tab==='audit'?`${tab}:${fromDate}:${toDate}`:tab;
   const pending=loading||(!loadError&&loadedKey!==requestKey);
   const [loadedAt,setLoadedAt]=useState(''),[reload,setReload]=useState(0);
+  const [loadedInstant,setLoadedInstant]=useState<Date|null>(null);
 
   const tabs: Array<{ id: ManagementReportTab; label: string; hint: string }> =
     [
@@ -22879,7 +22881,9 @@ export function ManagementReportsView({
       if(data.injectionRequests)setInjectionRequests(data.injectionRequests);
       if(data.inspections)setInspections(data.inspections);if(data.ncrs)setNcrs(data.ncrs);if(data.auditEvents)setAuditEvents(data.auditEvents);
       setLoadedKey(requestKey);
-      setLoadedAt(new Date().toLocaleString('fa-IR',{timeZone:'Asia/Tehran'}));
+      const receivedAt = new Date();
+      setLoadedAt(receivedAt.toLocaleString('fa-IR',{timeZone:'Asia/Tehran'}));
+      setLoadedInstant(receivedAt);
     }).catch(error=>{if(!controller.signal.aborted)setLoadError(readableError(error));})
       .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return ()=>controller.abort();
@@ -23162,7 +23166,7 @@ export function ManagementReportsView({
         ))}
       </div>
       {tab==="flow"?<FlowReconciliationReport user={currentUser} DatePicker={JalaliDatePicker}/>:<>
-      {tab!=="production"&&<><p className="report-updated" role="status">{pending?"در حال دریافت اطلاعات گزارش…":loadError?"دریافت ناموفق؛ اعداد نمایش داده نمی‌شوند.":`آخرین دریافت موفق: ${loadedAt}`} <button type="button" className="secondary no-print" disabled={pending} onClick={()=>setReload(n=>n+1)}>تازه‌سازی گزارش</button></p>
+      {tab!=="production"&&<><p className="report-updated" role="status">{pending?"در حال دریافت اطلاعات گزارش…":loadError?"دریافت ناموفق؛ اعداد نمایش داده نمی‌شوند.":<>آخرین دریافت موفق: <bdi dir="ltr">{formatReportInstant(loadedInstant)}</bdi></>} <button type="button" className="secondary no-print" disabled={pending} onClick={()=>setReload(n=>n+1)}>تازه‌سازی گزارش</button></p>
       <div className={`report-filter-panel ${filtersOpen?"is-open":""}`}
         aria-label="فیلتر گزارش"
       >
@@ -27256,7 +27260,7 @@ export default function Home() {
       if(background && !canBackgroundRefresh(document))return;
       if (generation === cleanroomRefreshGeneration.current) {
         setCleanroomCanDeliver(canDeliver);setCleanroomRequests(allRequests);setCleanroomRequestHistory(allHistory);setCleanroomStock(stock);
-        setCleanroomLoadedAt(new Date().toLocaleString("fa-IR"));setCleanroomLoadError("");
+        setCleanroomLoadedAt(formatReportInstant(new Date()));setCleanroomLoadError("");
       }
     } catch (error) { if (generation === cleanroomRefreshGeneration.current) setCleanroomLoadError(error instanceof Error ? error.message : "ارتباط با سرور برقرار نشد؛ فهرست ممکن است قدیمی باشد."); }
     finally { if (generation === cleanroomRefreshGeneration.current) if(!background)setCleanroomLoading(false); }
