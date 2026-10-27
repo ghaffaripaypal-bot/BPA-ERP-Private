@@ -32,7 +32,9 @@ import "./reports-uiux.css";
 import {CollectionFilterStatus} from './components/CollectionFilterStatus';
 import './components/collection-filter-status.css';
 import {SortableTable} from './components/SortableTable';
-import {loadReportData} from './lib/management-report-data.mjs';
+import {loadReportData,reportSources} from './lib/management-report-data.mjs';
+import {createDisplayClock,observeDisplayFetch,bindDisplayClockLifecycle,displayClockLabel} from './lib/display-clock.mjs';
+import type {DisplayClock,ClockReading,DisplayClockSample} from './lib/display-clock.mjs';
 import {matchesPurchaseList,purchasePersonKey} from './lib/purchase-list-filters.mjs';
 import {reportRangeError,inReportRange} from './lib/management-report-filters.mjs';
 import {reportLabel,reportTimestamp} from './lib/report-labels.mjs';
@@ -168,7 +170,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.93"
+const APP_VERSION = "0.22.94"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -22803,6 +22805,7 @@ type ManagementReportTab =
 export function ManagementReportsView({
   initialTab = "cleanroom",
   currentUser,
+  displayClock: suppliedDisplayClock,
 }: {
   records: ModuleRecord[];
   plans: ProductionPlanRecord[];
@@ -22813,7 +22816,10 @@ export function ManagementReportsView({
   warehouses: Warehouse[];
   initialTab?: ManagementReportTab;
   currentUser?: FactoryUser;
+  displayClock?: DisplayClock;
 }) {
+  const [localDisplayClock]=useState(()=>createDisplayClock());
+  const displayClock=suppliedDisplayClock||localDisplayClock;
   const boot=typeof window==='undefined'?new URLSearchParams():new URLSearchParams(window.location.search);
   const [tab, setTab] = useState<ManagementReportTab>(()=>{const requested=boot.get("report")||initialTab;if(requested==="production"&&!canReadScopedKpis(currentUser))return "cleanroom";return requested==="flow"?canReadFlowReport(currentUser)?"flow":"cleanroom":["cleanroom","production","injection","quality","inventory","performance","labor","audit"].includes(requested)?requested as ManagementReportTab:"cleanroom";});
   const [fromDate, setFromDate] = useState(reportRangeError(boot.get('from'),boot.get('to'))?'':boot.get('from')||'');
@@ -22842,6 +22848,7 @@ export function ManagementReportsView({
   const pending=loading||(!loadError&&loadedKey!==requestKey);
   const [loadedAt,setLoadedAt]=useState(''),[reload,setReload]=useState(0);
   const [loadedInstant,setLoadedInstant]=useState<Date|null>(null);
+  const [loadedClock,setLoadedClock]=useState<ClockReading|null>(null);
 
   const tabs: Array<{ id: ManagementReportTab; label: string; hint: string }> =
     [
@@ -22871,7 +22878,9 @@ export function ManagementReportsView({
     if(tab==="flow")return;
     if(tab==="production"){setLoading(false);setLoadError('');setLoadedKey('production');return;}
     const controller=new AbortController();setLoading(true);setLoadError('');
-    void loadReportData(deadlineFetch(fetch,20000,'دریافت گزارش بیش از حد طول کشید؛ دوباره تلاش کنید.'),tab,{signal:controller.signal,params:tab==='audit'?{from:fromDate,to:toDate}:{}}).then(raw=>{
+    const reportPaths=new Set(reportSources(tab).map((source:{path:string})=>source.path));
+    const reportFetch=observeDisplayFetch(fetch,displayClock,{origin:window.location.origin,allowPath:path=>reportPaths.has(path)});
+    void loadReportData(deadlineFetch(reportFetch,20000,'دریافت گزارش بیش از حد طول کشید؛ دوباره تلاش کنید.'),tab,{signal:controller.signal,params:tab==='audit'?{from:fromDate,to:toDate}:{}}).then(raw=>{
       if(controller.signal.aborted)return;
       const data=raw as {records?:ModuleRecord[];plans?:ProductionPlanRecord[];workflowRecords?:WorkflowRecord[];items?:InventoryItem[];movements?:InventoryMovement[];purchaseRequests?:PurchaseRequest[];warehouses?:Warehouse[];injectionRequests?:InjectionMaterialRequest[];inspections?:QcInspection[];ncrs?:Nonconformity[];auditEvents?:AuditEvent[]};
       if(data.records)setRecords(data.records);if(data.plans)setPlans(data.plans);
@@ -22881,13 +22890,15 @@ export function ManagementReportsView({
       if(data.injectionRequests)setInjectionRequests(data.injectionRequests);
       if(data.inspections)setInspections(data.inspections);if(data.ncrs)setNcrs(data.ncrs);if(data.auditEvents)setAuditEvents(data.auditEvents);
       setLoadedKey(requestKey);
-      const receivedAt = new Date();
-      setLoadedAt(receivedAt.toLocaleString('fa-IR',{timeZone:'Asia/Tehran'}));
-      setLoadedInstant(receivedAt);
+      const receivedAtDevice = new Date();
+      setLoadedAt(receivedAtDevice.toLocaleString('fa-IR',{timeZone:'Asia/Tehran'}));
+      const receivedClock=displayClock.read();
+      setLoadedInstant(new Date(receivedClock.epochMs));
+      setLoadedClock(receivedClock);
     }).catch(error=>{if(!controller.signal.aborted)setLoadError(readableError(error));})
       .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return ()=>controller.abort();
-  },[tab,reload,tab==='audit'?fromDate:'',tab==='audit'?toDate:'']);
+  },[tab,reload,tab==='audit'?fromDate:'',tab==='audit'?toDate:'',displayClock]);
   const inRange = (value: string) => inReportRange(value,fromDate,toDate);
   const rangeError=reportRangeError(draftFrom,draftTo);
   const updateLocation=(nextTab:ManagementReportTab,from=fromDate,to=toDate,nextProduct=product,nextPerson=person,nextPart=materialPart)=>{
@@ -23166,7 +23177,7 @@ export function ManagementReportsView({
         ))}
       </div>
       {tab==="flow"?<FlowReconciliationReport user={currentUser} DatePicker={JalaliDatePicker}/>:<>
-      {tab!=="production"&&<><p className="report-updated" role="status">{pending?"در حال دریافت اطلاعات گزارش…":loadError?"دریافت ناموفق؛ اعداد نمایش داده نمی‌شوند.":<>آخرین دریافت موفق: <bdi dir="ltr">{formatReportInstant(loadedInstant)}</bdi></>} <button type="button" className="secondary no-print" disabled={pending} onClick={()=>setReload(n=>n+1)}>تازه‌سازی گزارش</button></p>
+      {tab!=="production"&&<><p className="report-updated" role="status">{pending?"در حال دریافت اطلاعات گزارش…":loadError?"دریافت ناموفق؛ اعداد نمایش داده نمی‌شوند.":<span style={{minWidth:0}}>آخرین دریافت موفق: <bdi dir="ltr" style={{whiteSpace:'nowrap'}}>{formatReportInstant(loadedInstant)}</bdi> {loadedClock&&<small style={{display:'block'}} data-clock-status={loadedClock.status} data-clock-source={loadedClock.source} data-clock-sampled-at={loadedClock.sampledAtUtc||undefined} data-clock-age-ms={loadedClock.sampleAgeMs??undefined} data-clock-uncertainty-ms={loadedClock.uncertaintyMs??undefined}>{displayClockLabel(loadedClock)}؛ پایان دریافت گزارش</small>}</span>} <button type="button" className="secondary no-print" disabled={pending} onClick={()=>setReload(n=>n+1)}>تازه‌سازی گزارش</button></p>
       <div className={`report-filter-panel ${filtersOpen?"is-open":""}`}
         aria-label="فیلتر گزارش"
       >
@@ -27075,7 +27086,14 @@ export default function Home() {
   const [ordersLoading,setOrdersLoading]=useState(true),[ordersLoadError,setOrdersLoadError]=useState("");
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogLoadError, setCatalogLoadError] = useState("");
-  const [clock, setClock] = useState(() => new Date());
+  const [displayClock]=useState(()=>createDisplayClock());
+  const displayClockOwner=useRef(currentUser?.id||'');
+  if(displayClockOwner.current!==(currentUser?.id||'')){
+    displayClockOwner.current=currentUser?.id||'';
+    displayClock.reset();
+  }
+  const [clockReading,setClockReading]=useState(()=>displayClock.read());
+  const [clock, setClock] = useState(() => new Date(clockReading.epochMs));
   const today = useMemo(() => {
     const parts = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
       timeZone: "Asia/Tehran",
@@ -27109,16 +27127,20 @@ export default function Home() {
     }});
   },[loggedIn,currentUser?.id]);
   useEffect(() => {
-    const timer = window.setInterval(() => setClock(new Date()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
+    // Register before notification visibility listeners so their ordinary GET uses the new epoch.
+    const unbind=bindDisplayClockLifecycle(displayClock,{window,document});
+    const tick=()=>{const reading=displayClock.read();setClockReading(reading);setClock(new Date(reading.epochMs));};
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => {window.clearInterval(timer);unbind();displayClock.reset();};
+  }, [displayClock]);
 
   useEffect(() => {
     let active = true;
     setSessionError("");
     void (async () => {
       try {
-        const sessionUser = await loadInitialSession(fetch) as FactoryUser | null;
+        const sessionUser = await loadInitialSession(observeDisplayFetch(fetch,displayClock,{origin:window.location.origin,allowPath:path=>path==='/api/auth/me',allowUnauthorized:true})) as FactoryUser | null;
         if (!active) return;
         if (sessionUser) {
           const sessionData = {user: sessionUser};
@@ -27499,10 +27521,14 @@ export default function Home() {
     } finally {if(request === sterileRequest.current)if(!background)setSterileLoading(false);}
   }, [currentUser?.id]);
 
+  const notificationGeneration=useRef(0);
   const refreshNotifications = useCallback(async () => {
     const owner=notificationUser.current;if(!owner)return;
+    const generation=++notificationGeneration.current;
+    let clockSample:DisplayClockSample|null=null;
     try {
-    const response = await fetch("/api/notifications", { cache: "no-store" });
+    const notificationFetch=observeDisplayFetch(fetch,displayClock,{origin:window.location.origin,allowPath:path=>path==='/api/notifications',onSample:sample=>{clockSample=sample;}});
+    const response = await notificationFetch("/api/notifications", { cache: "no-store" });
     const data = (await response.json()) as {
       notifications?: UserNotification[];
     };
@@ -27512,9 +27538,10 @@ export default function Home() {
       if(incoming)setNewNotification(incoming);
       notificationSeen.current=new Set(notices.map(notice=>notice.id));
       setUserNotifications(notices);
+      if(generation===notificationGeneration.current&&document.visibilityState==='visible'&&clockSample)displayClock.observe(clockSample);
     }
     }catch{/* retain the last successful inbox while offline */}
-  }, []);
+  }, [displayClock]);
   useEffect(()=>{
     if(!loggedIn||!currentUser||currentUser.mustChangePin)return;
     const refresh=()=>{if(document.visibilityState==='visible')void refreshNotifications();};
@@ -28483,6 +28510,7 @@ export default function Home() {
     reports: (
       <ManagementReportsView
         key={reportSection}
+        displayClock={displayClock}
         initialTab={reportSection}
         currentUser={currentUser}
         records={records}
@@ -28685,6 +28713,7 @@ export default function Home() {
             <b>{today}</b>
             <span>کارخانه تجهیزات پزشکی BPA</span>
             <time dir="ltr">{currentTime}</time>
+            <small style={{display:'block',fontSize:9,lineHeight:1.3}} data-clock-status={clockReading.status}>{displayClockLabel(clockReading)}</small>
           </div>
           <div className="top-actions">
             {hasExportableTable && activeView !== "reports" && (

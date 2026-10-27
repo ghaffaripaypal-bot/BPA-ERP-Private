@@ -9,7 +9,7 @@ const helper=new URL('../app/lib/report-time.mjs',import.meta.url);
 // Execute the actual three production expressions: removing any adapter catches the old timezone/format bug.
 const expressions=[
  flow.match(/زمان دریافت: (?:<bdi[^>]*>)?{([^}]+)}/)[1],
- page.match(/آخرین دریافت موفق: <bdi[^>]*>\{([^}]+)\}/g).map(block=>block.match(/\{([^}]+)\}/)[1]).find(expression=>expression.includes('formatReportInstant')),
+ page.match(/آخرین دریافت موفق: <bdi[^>]*>\{([^}]+)\}/g).map(block=>block.match(/>\{([^}]+)\}/)[1]).find(expression=>expression.includes('formatReportInstant')),
  page.match(/setCleanroomLoadedAt\(([^;]+)\);/)[1],
 ];
 function child(zone,instant,body){
@@ -40,26 +40,28 @@ test('strict report instant accepts only finite known instants and rejects inven
  assert.equal(formatReportInstant('2024-02-29T20:30:00Z'),'۱۴۰۲/۱۲/۱۱ ۰۰:۰۰:۰۰');
 });
 
-test('management fetch captures display/export at the same instant and keeps it on failure or stale response',async()=>{
+test('management fetch freezes server display quality while legacy export retains device format after failure or stale response',async()=>{
  const [{default:vm},{default:ts}]=await Promise.all([import('node:vm'),import('typescript')]);
  const start=page.indexOf('  useEffect(() => {\n    if(tab==="flow")return;',page.indexOf('export function ManagementReportsView'));
  const end=page.indexOf('  const inRange = ',start);
  assert.ok(start>0&&end>start);
  const code=ts.transpileModule(page.slice(start,end),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
- let resolve,reject,cleanup,legacy='old',anchor=null,dateCalls=0;
- class FixedDate extends Date {constructor(){super('2026-10-26T20:35:07Z');dateCalls++;}}
+ let resolve,reject,cleanup,legacy='old',anchor=null,quality=null,dateCalls=0,clockReads=0;
+ const reading={epochMs:Date.parse('2026-10-26T20:30:00Z'),status:'fresh',source:'http-date',sampledAtUtc:'2026-10-26T20:29:59.500Z',sampleAgeMs:500,uncertaintyMs:594,reason:null};
+ class FixedDate extends Date {constructor(...args){super(...(args.length?args:['2026-10-26T20:35:07Z']));dateCalls++;}}
  const context={tab:'inventory',reload:0,fromDate:'',toDate:'',requestKey:'inventory',Date:FixedDate,AbortController,fetch:()=>{},deadlineFetch:fn=>fn,
+  window:{location:{origin:'https://fixture.test'}},Set,reportSources:()=>[{path:'/api/warehouses'}],observeDisplayFetch:fn=>fn,displayClock:{read:()=>{clockReads++;return {...reading};}},
   useEffect:fn=>{cleanup=fn();},loadReportData:()=>new Promise((yes,no)=>{resolve=yes;reject=no;}),
-  setLoading:()=>{},setLoadError:()=>{},setLoadedKey:()=>{},setLoadedAt:value=>{legacy=value;},setLoadedInstant:value=>{anchor=value;},readableError:error=>error.message};
+  setLoading:()=>{},setLoadError:()=>{},setLoadedKey:()=>{},setLoadedAt:value=>{legacy=value;},setLoadedInstant:value=>{anchor=value;},setLoadedClock:value=>{quality=value;},readableError:error=>error.message};
  vm.runInNewContext(code,context);resolve({});await new Promise(setImmediate);
- assert.equal(dateCalls,1,'one clock read anchors both display and unchanged legacy export');
+ assert.equal(dateCalls,2,'separate server UI instant and unchanged legacy device export');assert.equal(clockReads,1,'one immutable clock reading for UI instant and quality');
  assert.equal(legacy,new Date('2026-10-26T20:35:07Z').toLocaleString('fa-IR',{timeZone:'Asia/Tehran'}));
- assert.equal(anchor.toISOString(),'2026-10-26T20:35:07.000Z');
- const previousAnchor=anchor,previousLegacy=legacy;
+ assert.equal(anchor.toISOString(),'2026-10-26T20:30:00.000Z');assert.deepEqual(quality,reading);
+ const previousAnchor=anchor,previousLegacy=legacy,previousQuality=quality;reading.epochMs+=60000;reading.status='stale';
  vm.runInNewContext(code,context);reject(new Error('source unavailable'));await new Promise(setImmediate);
- assert.equal(anchor,previousAnchor);assert.equal(legacy,previousLegacy);assert.equal(dateCalls,1);
+ assert.equal(anchor,previousAnchor);assert.equal(legacy,previousLegacy);assert.equal(quality,previousQuality);assert.equal(quality.status,'fresh');assert.equal(dateCalls,2);assert.equal(clockReads,1);
  vm.runInNewContext(code,context);cleanup();resolve({});await new Promise(setImmediate);
- assert.equal(anchor,previousAnchor);assert.equal(legacy,previousLegacy);assert.equal(dateCalls,1);
+ assert.equal(anchor,previousAnchor);assert.equal(legacy,previousLegacy);assert.equal(quality,previousQuality);assert.equal(dateCalls,2);assert.equal(clockReads,1);
 });
 
 test('strict unknown and explicit-offset behavior also remains identical in three device zones',()=>{
