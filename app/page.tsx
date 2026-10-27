@@ -65,7 +65,7 @@ import {CatalogIdentityPanel} from './sections/CatalogIdentityPanel';
 import {CollectionTable} from "./components/CollectionTable";
 import {LazyDetails} from "./components/LazyDetails";
 import {readableError,statusText,traceText,installPersianValidation,tableSearchText} from "./lib/ui-feedback.mjs";
-import {advanceMatchesSearch} from "./lib/payroll-advance.mjs";
+import {advanceMatchesSearch,summarizePayrollAdvances} from "./lib/payroll-advance.mjs";
 import {moneyEdit,normalizeFinanceSearch} from "./lib/money-input.mjs";
 import {financeLedgerWindow} from "./lib/finance-ledger-window.mjs";
 import {PersonnelSummary} from "./sections/PersonnelSummary";
@@ -170,7 +170,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.94"
+const APP_VERSION = "0.22.95"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -24258,6 +24258,7 @@ export function PayrollView({
   const [advances, setAdvances] = useState<PayrollAdvance[]>([]);
   const [selectedAdvance,setSelectedAdvance]=useState<PayrollAdvance|null>(null);
   const [advanceQuery,setAdvanceQuery]=useState("");
+  const [missingAdvanceOnly,setMissingAdvanceOnly]=useState(false);
   const [advanceSearchScope,setAdvanceSearchScope]=useState<"record"|"personnel"|"recorder">("record");
   const [advanceVisibleCount,setAdvanceVisibleCount]=useState(50);
   useEffect(()=>setAdvanceVisibleCount(50),[advanceQuery,advanceSearchScope]);
@@ -24282,8 +24283,9 @@ export function PayrollView({
   const openPersonnelEditor=(person:PersonnelRecord|null)=>void requestFormContextChange(personnelForm.current,()=>{setSelectedPerson(person);if(personnelEditor.current)personnelEditor.current.open=true;requestAnimationFrame(()=>{personnelEditor.current?.scrollIntoView({block:"start",behavior:"smooth"});personnelForm.current?.querySelector<HTMLInputElement>("input")?.focus({preventScroll:true});});});
   const [selectedShift, setSelectedShift] = useState<WorkShift | null>(null);
   const [selectedEntry, setSelectedEntry] = useState<PayrollEntry | null>(null);
+  const [payrollDraftPersonId,setPayrollDraftPersonId]=useState("");
   const canViewPayrollLeave=leavePersonnel.some(person=>person.id===payrollPersonId);
-  useEffect(()=>setPayrollPersonId(selectedEntry?.personnelId||""),[selectedEntry]);
+  useEffect(()=>setPayrollPersonId(selectedEntry?.personnelId||payrollDraftPersonId),[selectedEntry,payrollDraftPersonId]);
   const [periodLabel, setPeriodLabel] = useState(
     toJalaliString(new Date()).slice(0, 7),
   );
@@ -24294,6 +24296,8 @@ export function PayrollView({
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
+  const advanceContextRef=useRef({advances,entries,periodLabel,personnel,permissions});
+  advanceContextRef.current={advances,entries,periodLabel,personnel,permissions};
   useEffect(() => {
     const attachList = (fieldName: string, id: string, values: string[]) => {
       let list = document.getElementById(id) as HTMLDataListElement | null;
@@ -24591,6 +24595,7 @@ export function PayrollView({
         notes: form.get("notes"),
       });
       setSelectedEntry(null);
+      setPayrollDraftPersonId("");
       formElement.reset();
     } catch (saveError) {
       setError(
@@ -24627,7 +24632,10 @@ export function PayrollView({
     }
   };
   const editAdvance=(advance:PayrollAdvance)=>void requestWorkspaceChange(workspaceRef.current,()=>{
-    setSelectedAdvance(advance);document.getElementById("payroll-advance-form")?.scrollIntoView({behavior:"smooth",block:"start"});
+    const current=advanceContextRef.current;
+    const fresh=current.advances.find(row=>row.id===advance.id);
+    if(!fresh||!current.permissions.canEditPersonnel)return;
+    setSelectedAdvance(fresh);document.getElementById("payroll-advance-form")?.scrollIntoView({behavior:"smooth",block:"start"});
   });
   const setAdvanceStatus = async (advance: PayrollAdvance, status: PayrollAdvance["status"]) => {
     if (status !== "active") {
@@ -25082,10 +25090,27 @@ export function PayrollView({
   const attendanceOnlyCount = reconciliationRows.filter(
     (row) => row.status === "attendance-only",
   ).length;
-  const activeAdvances = advances.filter((advance) => advance.status === "active");
-  const advancesWithoutPayroll=activeAdvances.filter(advance=>advance.firstDeductionPeriod<=periodLabel&&!entries.some(entry=>entry.periodLabel===periodLabel&&entry.personnelId===advance.personnelId));
+  const advanceSummary=summarizePayrollAdvances(advances,entries,periodLabel);
+  const missingAdvanceIds=new Set(advanceSummary.missingPayrollIds);
+  const showFinancialSummary=!leaveOnly&&tab!=="shifts"&&tab!=="work";
+  const changeSummaryPeriod=(value:string)=>void requestWorkspaceChange(workspaceRef.current,()=>{setSelectedEntry(null);setPayrollDraftPersonId("");setPeriodLabel(value);});
+  const showMissingAdvances=()=>void requestWorkspaceChange(workspaceRef.current,()=>{
+    setAdvanceQuery("");setAdvanceSearchScope("record");setAdvanceVisibleCount(50);setMissingAdvanceOnly(true);
+    setTab("advances");onTabChange?.("advances");
+    requestAnimationFrame(()=>document.getElementById("payroll-advance-history")?.scrollIntoView({block:"start",behavior:"smooth"}));
+  });
+  const openAdvancePayroll=(advanceId:string)=>void requestWorkspaceChange(workspaceRef.current,()=>{
+    const current=advanceContextRef.current,advance=current.advances.find(row=>row.id===advanceId);
+    if(!advance||!current.permissions.canRecord)return;
+    // Recheck current state after the guard; never create a second row or guess deductions.
+    const existing=current.entries.find(row=>row.personnelId===advance.personnelId&&row.periodLabel===current.periodLabel);
+    if(!existing&&(!summarizePayrollAdvances(current.advances,current.entries,current.periodLabel).missingPayrollIds.includes(advanceId)||!current.personnel.some(person=>person.id===advance.personnelId&&Boolean(person.isActive))))return;
+    setSelectedEntry(existing||null);setPayrollDraftPersonId(existing?"":advance.personnelId);
+    setTab("payroll");onTabChange?.("payroll");
+    requestAnimationFrame(()=>document.getElementById("payroll-entry-form")?.scrollIntoView({block:"start",behavior:"smooth"}));
+  });
   const advancePeople = new Map(personnel.map(person => [person.id,person]));
-  const filteredAdvances=advances.filter(advance=>advanceMatchesSearch(advance,advancePeople.get(advance.personnelId),advanceQuery,advanceSearchScope));
+  const filteredAdvances=advances.filter(advance=>missingAdvanceOnly?missingAdvanceIds.has(advance.id):advanceMatchesSearch(advance,advancePeople.get(advance.personnelId),advanceQuery,advanceSearchScope));
   const filteredLeaves=leaves.filter(leave=>
     (tab==="absences"?leave.leaveCategory==="absence":leave.leaveCategory!=="absence")&&
     (showCancelledLeaves||leave.status==="registered")&&
@@ -25125,9 +25150,24 @@ export function PayrollView({
         </div>
       )}
       {tab==='work'&&canRecordWork&&<PersonnelWorkRecords DatePicker={JalaliDatePicker}/>}
-      {(tab === "payroll" || tab === "reconciliation") && (
-        <PayrollPeriodPicker value={periodLabel} onChange={setPeriodLabel} />
-      )}
+      {showFinancialSummary&&<div className="payroll-advance-summary">
+        <div data-advance-period><PayrollPeriodPicker value={periodLabel} onChange={changeSummaryPeriod}/></div>
+        <div className="payroll-kpis">
+          <article className="panel" data-active-advance-count={advanceSummary.activeCount}>
+            <span>مساعده‌های فعال — کل سابقه</span><strong>{formatNumber(advanceSummary.activeCount)} رکورد</strong>
+            <small>جمع اصل مبلغ ثبت‌شده: {formatNumber(advanceSummary.originalAmountAllTime)} ریال؛ مانده بدهی نیست.</small>
+          </article>
+          <article className="panel" data-missing-advance-count={advanceSummary.missingPayrollCount} data-missing-personnel-count={advanceSummary.missingPayrollPersonnelCount}>
+            <span>فاقد ردیف حقوق دورهٔ {displayDigits(periodLabel)}</span><strong>{formatNumber(advanceSummary.missingPayrollCount)} رکورد مساعده</strong>
+            <small>{formatNumber(advanceSummary.missingPayrollPersonnelCount)} پرسنل؛ شروع دورهٔ کسر رسیده است.</small>
+          </article>
+        </div>
+        {!advanceSummary.isValidPeriod&&<p className="form-error" role="status">برای بررسی مساعده، دورهٔ معتبر انتخاب کنید.</p>}
+        {advanceSummary.missingPayrollCount>0&&<div className="notice" role="status">
+          <p>{formatNumber(advanceSummary.missingPayrollCount)} رکورد مساعده برای {formatNumber(advanceSummary.missingPayrollPersonnelCount)} پرسنل در دورهٔ {displayDigits(periodLabel)}: شروع دورهٔ کسر رسیده؛ فاقد ردیف حقوق این دوره. وجود ردیف حقوق، حتی با کسر صفر، این هشدار را رفع می‌کند و اثبات کسر یا تسویه نیست.</p>
+          <button type="button" className="secondary" data-show-missing-advances disabled={saving} onClick={showMissingAdvances}>نمایش همین {formatNumber(advanceSummary.missingPayrollCount)} مورد</button>
+        </div>}
+      </div>}
       {!leaveOnly&&["payroll","reconciliation"].includes(tab) && (
         <div className="payroll-kpis">
           <article className="panel">
@@ -25139,11 +25179,6 @@ export function PayrollView({
             <span>خالص پرداختی ثبت‌شده</span>
             <strong>{formatNumber(visibleEntries.reduce((sum, entry) => sum + Number(entry.netPay || 0), 0))}</strong>
             <small>ریال</small>
-          </article>
-          <article className="panel">
-            <span>مساعده فعال</span>
-            <strong>{formatNumber(activeAdvances.length)}</strong>
-            <small>{formatNumber(activeAdvances.reduce((sum, advance) => sum + Number(advance.amount || 0), 0))} ریال</small>
           </article>
           <article className={`panel ${reconciliationMismatchCount ? "warning-card" : "ok-card"}`}>
             <span>نیازمند بررسی</span>
@@ -25306,10 +25341,9 @@ export function PayrollView({
           </article>
         </div>
       )}
-      {advancesWithoutPayroll.length>0&&<p className="notice" role="status">{formatNumber(advancesWithoutPayroll.length)} مساعدهٔ سررسیدشده برای دورهٔ {displayDigits(periodLabel)} ردیف حقوق متناظر ندارد؛ ثبت مساعده به معنی کسر آن از حقوق نیست. دورهٔ کسر و محاسبات پرسنل را بررسی کنید.</p>}
       {tab === "advances" && (
         <>
-          <form id="payroll-advance-form" key={selectedAdvance?.id||"new"} className="panel warehouse-form" onSubmit={saveAdvance}>
+          <form id="payroll-advance-form" key={selectedAdvance?.id||`new-advance-${periodLabel}`} className="panel warehouse-form" onSubmit={saveAdvance}>
             <fieldset disabled={saving||(selectedAdvance?!permissions.canEditPersonnel:!permissions.canRecord)}><legend>مساعده پرسنل</legend>
             <div className="panel-head"><div><h3>{selectedAdvance?"ویرایش مساعده":"ثبت مساعده پرسنل"}</h3><p>مبلغ هر قسط از مبلغ کل و تعداد اقساط محاسبه می‌شود. ویرایش، حقوق‌های قبلاً ثبت‌شده را خودکار تغییر نمی‌دهد.</p>{selectedAdvance&&<small>{selectedAdvance.advanceNo} — شماره و وضعیت مساعده حفظ می‌شود.</small>}</div></div>
             <div className="fields four">
@@ -25322,29 +25356,34 @@ export function PayrollView({
             </div>
             <div className="form-actions"><button className="primary" disabled={saving}>{selectedAdvance?"ذخیره ویرایش مساعده":"ثبت مساعده"}</button>{selectedAdvance&&<button type="button" className="secondary" onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>setSelectedAdvance(null))}>انصراف از ویرایش</button>}</div>
           </fieldset></form>
-          <article className="panel table-panel payroll-advance-history">
-            <div className="panel-head"><div><h3>دفتر مساعده‌ها</h3><p>{formatNumber(activeAdvances.length)} مساعده فعال از {formatNumber(advances.length)} سابقه · {formatNumber(filteredAdvances.length)} نتیجه</p></div></div>
+          <article id="payroll-advance-history" className="panel table-panel payroll-advance-history">
+            <div className="panel-head"><div><h3>دفتر مساعده‌ها</h3><p>{formatNumber(advanceSummary.activeCount)} مساعده فعال در کل سابقه از {formatNumber(advances.length)} سابقه · {formatNumber(filteredAdvances.length)} نتیجه</p></div></div>
+            {missingAdvanceOnly&&<p className="notice">فقط همان رکوردهای فاقد ردیف حقوق دورهٔ {displayDigits(periodLabel)}؛ جست‌وجوی قبلی پاک شده و در این حالت اعمال نمی‌شود. <button type="button" className="secondary" onClick={()=>setMissingAdvanceOnly(false)}>نمایش کل دفتر مساعده‌ها</button></p>}
             <div className="fields two">
-              <label>جست‌وجو در دفتر مساعده‌ها<input type="search" value={advanceQuery} onChange={event=>setAdvanceQuery(event.target.value)} placeholder={advanceSearchScope==="recorder"?"نام ثبت‌کننده":advanceSearchScope==="personnel"?"نام یا شماره پرسنلی دریافت‌کننده":"نام دریافت‌کننده، شماره مساعده، تاریخ، مبلغ یا توضیحات"}/></label>
-              <label>جست‌وجو بر اساس<select value={advanceSearchScope} onChange={event=>setAdvanceSearchScope(event.target.value as "record"|"personnel"|"recorder")}><option value="record">پرسنل و مشخصات مساعده</option><option value="personnel">فقط دریافت‌کنندهٔ مساعده</option><option value="recorder">فقط ثبت‌کننده</option></select></label>
+              <label>جست‌وجو در دفتر مساعده‌ها<input type="search" disabled={missingAdvanceOnly} value={advanceQuery} onChange={event=>setAdvanceQuery(event.target.value)} placeholder={advanceSearchScope==="recorder"?"نام ثبت‌کننده":advanceSearchScope==="personnel"?"نام یا شماره پرسنلی دریافت‌کننده":"نام دریافت‌کننده، شماره مساعده، تاریخ، مبلغ یا توضیحات"}/></label>
+              <label>جست‌وجو بر اساس<select disabled={missingAdvanceOnly} value={advanceSearchScope} onChange={event=>setAdvanceSearchScope(event.target.value as "record"|"personnel"|"recorder")}><option value="record">پرسنل و مشخصات مساعده</option><option value="personnel">فقط دریافت‌کنندهٔ مساعده</option><option value="recorder">فقط ثبت‌کننده</option></select></label>
             </div>
-            <CollectionFilterStatus resultCount={filteredAdvances.length} loadedCount={advances.length} recordLabel="مساعده" active={!!advanceQuery.trim()||advanceSearchScope!=='record'} onClear={()=>{setAdvanceQuery('');setAdvanceSearchScope('record');}}/>
+            <CollectionFilterStatus resultCount={filteredAdvances.length} loadedCount={advances.length} recordLabel="مساعده" active={missingAdvanceOnly||!!advanceQuery.trim()||advanceSearchScope!=='record'} onClear={()=>{setMissingAdvanceOnly(false);setAdvanceQuery('');setAdvanceSearchScope('record');}}/>
             <p className="muted">نام دریافت‌کننده با نام ثبت‌کننده متفاوت است؛ برای یافتن ثبت‌های یک کاربر، «فقط ثبت‌کننده» را انتخاب کنید.</p>
             <div className="responsive-table"><SortableTable className="mobile-card-table" rowLimit={advanceVisibleCount}>
               <thead><tr><th>ردیف</th><th>شماره / تاریخ</th><th>پرسنل</th><th>مبلغ</th><th>اقساط</th><th>شروع کسر</th><th>وضعیت</th><th>توضیحات</th><th>عملیات</th></tr></thead>
               <tbody>{filteredAdvances.length?filteredAdvances.map((advance,index)=>(
-                <tr key={advance.id}>
-                  <td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="شماره / تاریخ"><b>{advance.advanceNo}</b><small className="table-subline">{displayDigits(advance.requestDate)}</small></td>
+                <tr key={advance.id} data-advance-id={advance.id}>
+                  <td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="شماره / تاریخ"><b>{advance.advanceNo}</b><small className="table-subline">شناسه: <bdi dir="ltr">{advance.id}</bdi></small><small className="table-subline">{displayDigits(advance.requestDate)}</small></td>
                   <td data-label="پرسنل">{advance.personnelName}<small className="table-subline">{personnel.find(p=>p.id===advance.personnelId)?.personnelNo||"—"}</small></td>
                   <td data-label="مبلغ">{formatNumber(advance.amount)} ریال</td><td data-label="اقساط">{formatNumber(advance.installmentCount)} × {formatNumber(advance.installmentAmount)}</td><td data-label="شروع کسر">{advance.firstDeductionPeriod}</td>
                   <td data-label="وضعیت"><span className={`status ${advance.status === "active" ? "pending" : advance.status === "settled" ? "done" : "rejected"}`}>{advance.status === "active" ? "فعال" : advance.status === "settled" ? "تسویه‌شده" : "لغوشده"}</span></td>
                   <td data-label="توضیحات">{advance.notes||"—"}<small className="table-subline">ثبت‌کننده: {advance.createdByName||"—"}</small></td>
                   <td data-label="عملیات"><div className="row-actions">{permissions.canEditPersonnel&&<button type="button" className="row-edit" disabled={saving} aria-label={`ویرایش مساعده ${advance.advanceNo}`} onClick={()=>editAdvance(advance)}>ویرایش</button>}
+                    {missingAdvanceOnly&&missingAdvanceIds.has(advance.id)&&<>
+                      {permissions.canRecord&&Boolean(advancePeople.get(advance.personnelId)?.isActive)?<button type="button" className="secondary" data-create-payroll style={{whiteSpace:"normal",overflowWrap:"normal",minWidth:0,minHeight:44,flex:"1 1 160px"}} disabled={saving} onClick={()=>openAdvancePayroll(advance.id)}>ایجاد پیش‌نویس ردیف حقوق</button>:<small>{!Boolean(advancePeople.get(advance.personnelId)?.isActive)?"ایجاد ردیف حقوق برای پرسنل غیرفعال یا ناموجود مجاز نیست.":"فقط مشاهده؛ برای ایجاد ردیف حقوق مجوز ثبت لازم است."}</small>}
+                      {permissions.canEditPersonnel?<button type="button" className="secondary" data-defer-advance style={{whiteSpace:"normal",overflowWrap:"normal",minWidth:0,minHeight:44,flex:"1 1 160px"}} disabled={saving} onClick={()=>editAdvance(advance)}>اصلاح / تعویق اولین دورهٔ کسر</button>:<small>برای اصلاح دورهٔ کسر مجوز ویرایش لازم است.</small>}
+                    </>}
                     {permissions.canRecord&&(advance.status==="active"?<><button type="button" className="row-edit" disabled={saving} onClick={()=>void setAdvanceStatus(advance,"settled")}>تسویه</button><button type="button" className="row-delete" disabled={saving} onClick={()=>void setAdvanceStatus(advance,"cancelled")}>لغو</button></>:<button type="button" className="secondary" disabled={saving} onClick={()=>void setAdvanceStatus(advance,"active")}>بازفعال‌سازی</button>)}
                     {!permissions.canRecord&&!permissions.canEditPersonnel&&"فقط مشاهده"}
                   </div></td>
                 </tr>
-              )):<tr><td colSpan={9} className="empty-cell">{advances.length?"مساعده‌ای با این جست‌وجو پیدا نشد.":"هنوز مساعده‌ای ثبت نشده است."}</td></tr>}</tbody>
+              )):<tr><td colSpan={9} className="empty-cell">{missingAdvanceOnly?"برای دورهٔ انتخاب‌شده موردی باقی نمانده است.":advances.length?"مساعده‌ای با این جست‌وجو پیدا نشد.":"هنوز مساعده‌ای ثبت نشده است."}</td></tr>}</tbody>
             </SortableTable></div>
             {filteredAdvances.length>advanceVisibleCount&&<button type="button" className="secondary" onClick={()=>setAdvanceVisibleCount(count=>count+50)}>نمایش ۵۰ مساعدهٔ بیشتر</button>}
           </article>
@@ -25856,7 +25895,8 @@ export function PayrollView({
         <>
           <article className="panel table-panel"><h3>دفتر جرایم گزارش روزانه</h3><p>از ۲۷ مهر ۱۴۰۵؛ مهلت ساعت {dailyReportPolicy.displayCutoff} روز کاری. شمارش ابتدای هر ماه شمسی صفر می‌شود. بار اول ۲۰۰ هزار تومان و هر بار ۱۰۰ هزار تومان بیشتر؛ مبالغ حقوق به ریال محاسبه می‌شوند.</p><div className="table-wrap"><SortableTable className="mobile-card-table"><thead><tr><th>ردیف</th><th>کاربر / پرسنل</th><th>روز گزارش</th><th>دوره</th><th>نوبت</th><th>جریمه (تومان)</th><th>وضعیت</th></tr></thead><tbody>{dailyReportPenalties.map((f,i)=><tr key={f.id}><td>{formatNumber(i+1)}</td><td>{f.userName}<small className="table-subline">{f.personnelName||"نیازمند اتصال به پرسنل"}</small></td><td>{displayDigits(toJalaliString(new Date(f.reportDate+'T12:00:00Z')))}</td><td>{f.periodLabel}</td><td>{formatNumber(f.ordinal)}</td><td>{formatNumber(f.amountRial/10)}</td><td>{f.status==='posted'?'ثبت در کسورات دوره':'منتظر اتصال پرسنلی'}</td></tr>)}{!dailyReportPenalties.length&&<tr><td colSpan={7}>هنوز جریمه‌ای ثبت نشده است.</td></tr>}</tbody></SortableTable></div></article>
           <form
-            key={selectedEntry?.id || "new-payroll"}
+            id="payroll-entry-form"
+            key={selectedEntry?.id || `new-payroll-${payrollDraftPersonId}`}
             className="panel warehouse-form"
             onSubmit={savePayroll}
           >
@@ -25888,7 +25928,7 @@ export function PayrollView({
                 پرسنل
                 <select
                   name="personnelId"
-                  defaultValue={selectedEntry?.personnelId || ""}
+                  defaultValue={selectedEntry?.personnelId || payrollDraftPersonId}
                   onChange={e=>setPayrollPersonId(e.target.value)}
                   required
                 >

@@ -3,6 +3,19 @@ export function advanceRevision(row) {
   return JSON.stringify(['id','personnelId','personnelName','requestDate','amount','installmentCount','installmentAmount','firstDeductionPeriod','status','notes','updatedAt'].map(key=>row[key]));
 }
 
+// A payroll row, including a zero-deduction row, satisfies this presence check.
+// Counts are advance records, not people, installments, balances or settlements.
+export function summarizePayrollAdvances(advances, entries, periodLabel) {
+ const isValidPeriod=/^1[34][0-9]{2}\/(0[1-9]|1[0-2])$/.test(periodLabel);
+ const active=advances.filter(row=>row.status==='active');
+ const payrollPeople=new Set(entries.filter(row=>row.periodLabel===periodLabel).map(row=>row.personnelId));
+ const missing=isValidPeriod?active.filter(row=>row.firstDeductionPeriod<=periodLabel&&!payrollPeople.has(row.personnelId)):[];
+ return {periodLabel,isValidPeriod,activeIds:active.map(row=>row.id),activeCount:active.length,
+  originalAmountAllTime:active.reduce((sum,row)=>sum+Number(row.amount||0),0),
+  missingPayrollIds:missing.map(row=>row.id),missingPayrollCount:missing.length,
+  missingPayrollPersonnelCount:new Set(missing.map(row=>row.personnelId)).size};
+}
+
 // Search displayed history and current personnel identity without modifying snapshots.
 function searchText(value) {
  return normalizeFinanceSearch(String(value ?? '').normalize('NFKC'))
