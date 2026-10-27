@@ -1,4 +1,4 @@
-import { requestPinRecovery, resetPinWithSmsCode } from "../../../../db/auth";
+import { requestPinRecovery, resetPinWithSmsCode, passwordPolicyErrorPayload } from "../../../../db/auth";
 
 import {sendLoginCodeSms} from "../../../../db/login-sms";
 
@@ -14,6 +14,8 @@ export async function POST(request: Request) {
     await resetPinWithSmsCode(String(payload.identity || ""), String(payload.code || ""), String(payload.newPin || ""));
     return Response.json({ reset: true, message: "رمز با موفقیت تغییر کرد؛ اکنون با رمز جدید وارد شوید." });
   } catch (error) {
+    const policy = passwordPolicyErrorPayload(error);
+    if (policy) return Response.json({ error: `رمز جدید باید حداقل ${policy.minLength} نویسه باشد و شرایط رمز امن را داشته باشد.`, ...policy }, { status: 400 });
     const message = error instanceof Error && error.message === "PIN_SHORT" ? "رمز ورود جدید حداقل ۶ رقم باشد." : "کد بازیابی نادرست یا منقضی شده است.";
     return Response.json({ error: message }, { status: 400 });
   }

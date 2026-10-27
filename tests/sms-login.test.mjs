@@ -1,3 +1,4 @@
+import * as passwordPolicy from '../app/lib/password-policy.mjs';
 import * as monthlyPlanPolicy from '../app/lib/monthly-plan-policy.mjs';
 import * as accessPolicy from '../app/lib/access-policy.mjs';
 import test from 'node:test';
@@ -15,7 +16,7 @@ import {totpAt,matchingTotpStep,decryptFactorSecret} from '../app/lib/totp.mjs';
 async function load(file,mocks){
  const source=await readFile(new URL('../'+file,import.meta.url),'utf8'),module={exports:{}};
  const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
- vm.runInNewContext(code,{module,exports:module.exports,require:key=>{if(key==='../app/lib/monthly-plan-policy.mjs')return monthlyPlanPolicy;if(!(key in mocks))throw Error('Unexpected import '+key);return mocks[key];},crypto,TextEncoder,Uint8Array,Request,Response,Headers,URL,Date,Error,console});return module.exports;
+ vm.runInNewContext(code,{module,exports:module.exports,require:key=>{if(key==='../app/lib/password-policy.mjs')return passwordPolicy;if(key==='../app/lib/monthly-plan-policy.mjs')return monthlyPlanPolicy;if(!(key in mocks))throw Error('Unexpected import '+key);return mocks[key];},crypto,TextEncoder,Uint8Array,Request,Response,Headers,URL,Date,Error,console});return module.exports;
 }
 async function fixture(){
  const sql=new DatabaseSync(':memory:');

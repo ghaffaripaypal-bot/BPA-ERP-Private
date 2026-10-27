@@ -1,13 +1,15 @@
+import { evaluateNewPassword } from "../../lib/password-policy.mjs";
 import { env } from "cloudflare:workers";
 import { getD1 } from "../../../db";
-import { createApiToken, getSessionUser, listApiTokens, revokeApiToken, updateUserProfile } from "../../../db/auth";
+import { createApiToken, getSessionUser, listApiTokens, revokeApiToken, updateUserProfile, newPasswordPolicyForUser, passwordPolicyErrorPayload } from "../../../db/auth";
 
 function unauthorized() { return Response.json({ error: "ابتدا وارد سامانه شوید." }, { status: 401 }); }
 
 export async function GET(request: Request) {
   const user = await getSessionUser(request);
   if (!user) return unauthorized();
-  return Response.json({ user, apiTokens: user.id === "usr-milad-zamani" ? await listApiTokens(user) : [] });
+  const authority = await newPasswordPolicyForUser(user);
+  return Response.json({ user, passwordPolicy: { minLength: evaluateNewPassword("", { authority }).minLength }, apiTokens: user.id === "usr-milad-zamani" ? await listApiTokens(user) : [] }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function PATCH(request: Request) {
@@ -31,6 +33,8 @@ export async function PATCH(request: Request) {
     }
     return Response.json({ user: updatedUser });
   } catch (error) {
+    const policy = passwordPolicyErrorPayload(error);
+    if (policy) return Response.json({ error: `رمز جدید باید حداقل ${policy.minLength} نویسه باشد و شرایط رمز امن را داشته باشد.`, ...policy }, { status: 400 });
     const message = error instanceof Error ? error.message : "PROFILE_UPDATE_FAILED";
     const errors: Record<string, string> = { USERNAME_INVALID: "نام کاربری باید ۳ تا ۳۲ کاراکتر انگلیسی، عدد، نقطه، خط تیره یا زیرخط باشد.", USERNAME_TAKEN: "این نام کاربری قبلاً استفاده شده است.", EMAIL_TAKEN: "این ایمیل قبلاً استفاده شده است.", MOBILE_TAKEN: "این شماره موبایل برای حساب دیگری ثبت شده است.", EMAIL_INVALID: "ایمیل معتبر نیست.", MOBILE_INVALID: "شماره موبایل معتبر نیست.", PIN_SHORT: "رمز ورود جدید حداقل ۶ کاراکتر باشد.", PIN_CURRENT_INVALID: "رمز ورود فعلی صحیح نیست.", AVATAR_INVALID: "فرمت عکس پروفایل معتبر نیست.", AVATAR_TOO_LARGE: "حجم عکس پروفایل حداکثر ۲ مگابایت است.", AVATAR_STORAGE_UNAVAILABLE: "فضای فایل برای عکس پروفایل فعال نیست." };
     return Response.json({ error: errors[message] ?? "ذخیره تغییرات انجام نشد." }, { status: 400 });

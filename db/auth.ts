@@ -1,3 +1,4 @@
+import { evaluateNewPassword, passwordPolicyErrorPayload } from "../app/lib/password-policy.mjs";
 import {monthlyPlanPermission} from "../app/lib/monthly-plan-policy.mjs";
 import {accessParent, permissionAllows, resolveAccess} from "../app/lib/access-policy.mjs";
 import { getRuntimeD1 } from "./runtime-schema";
@@ -296,6 +297,28 @@ export function canViewManagementReports(user: AuthUser) {
   return isProductionPlanner(user) || user.roleTitle.includes("سرپرست تولید");
 }
 
+/** Resolve the target through the same effective grants as protected operations.
+ * Never classify the requester, a role label, or client-supplied flags. */
+export async function newPasswordPolicyForUser(target: Pick<AuthUser, "id" | "displayName" | "roleTitle">) {
+  const permissions = await permissionsForUser(target);
+  const effective = { ...target, permissions };
+  return {
+    isOwner: target.id === "usr-milad-zamani",
+    financeView: permissionAllows(effective, "finance", "view"),
+    financeRecord: permissionAllows(effective, "finance", "record"),
+    financeEdit: permissionAllows(effective, "finance", "edit"),
+    purchaseApprove: permissionAllows(effective, "purchase", "approve"),
+  };
+}
+
+async function validateNewPassword(password: string, target: Pick<AuthUser, "id" | "displayName" | "roleTitle" | "username" | "mobile">) {
+  const policy = evaluateNewPassword(password, { username: target.username, mobile: target.mobile, authority: await newPasswordPolicyForUser(target) });
+  if (!policy.valid) throw Object.assign(new Error("WEAK_PASSWORD"), { passwordPolicy: { code: "WEAK_PASSWORD", reasons: policy.reasons, minLength: policy.minLength } });
+}
+
+// API routes use this bounded projection; no credential or identity fields escape.
+export { passwordPolicyErrorPayload };
+
 export async function adminSaveUser(manager: AuthUser, payload: Record<string, unknown>) {
   if (!await hasRolePermission(manager, "admin:users", "edit")) throw new Error("FORBIDDEN");
   const d1 = getRuntimeD1();
@@ -304,17 +327,19 @@ export async function adminSaveUser(manager: AuthUser, payload: Record<string, u
   const displayName = String(payload.displayName ?? "").trim();
   const roleTitle = String(payload.roleTitle ?? "").trim();
   const email = String(payload.email ?? "").trim().toLowerCase();
-  const newPin = String(payload.newPin ?? "").trim();
+  const newPin = String(payload.newPin ?? "");
   if (!username || !displayName || !roleTitle) throw new Error("USER_FIELDS_REQUIRED");
   if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(username)) throw new Error("USERNAME_INVALID");
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("EMAIL_INVALID");
-  if (newPin && newPin.length < 6) throw new Error("PIN_SHORT");
   const previous = id ? await d1.prepare("SELECT mobile FROM factory_users WHERE id=?").bind(id).first<{mobile:string}>() : null;
   if (id && !previous) throw new Error("USER_NOT_FOUND");
   const rawMobile = String(payload.mobile ?? previous?.mobile ?? "").trim();
   const mobile = normalizedMobile(rawMobile);
   if (rawMobile && !mobile) throw new Error("MOBILE_INVALID");
   await assertIdentityAvailable(id, username, email, mobile);
+  const targetId = id || `usr-${crypto.randomUUID().slice(0, 10)}`;
+  if (!id && !newPin) throw new Error("PIN_REQUIRED");
+  if (newPin) await validateNewPassword(newPin, { id: targetId, username, displayName, roleTitle, mobile });
   if (id) {
     if (id === manager.id && payload.isActive === false) throw new Error("CANNOT_DISABLE_SELF");
     const updates = [];
@@ -326,8 +351,7 @@ export async function adminSaveUser(manager: AuthUser, payload: Record<string, u
     if (mobile !== normalizedMobile(previous?.mobile || "")) updates.push(d1.prepare("UPDATE sms_login_settings SET enabled=0,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(id));
     await d1.batch(updates);
   } else {
-    const newId = `usr-${crypto.randomUUID().slice(0, 10)}`;
-    if (!newPin) throw new Error("PIN_REQUIRED");
+    const newId = targetId;
     const salt = randomSalt();
     await d1.prepare("INSERT INTO factory_users (id, username, display_name, role_title, email, mobile, is_active, pin_hash, pin_salt, pin_iterations, must_change_pin) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 1)")
       .bind(newId, username, displayName, roleTitle, email, mobile, await strongPinHash(newPin, salt), salt, PIN_ITERATIONS).run();
@@ -348,7 +372,6 @@ export async function updateUserProfile(user: AuthUser, payload: { username?: st
   await assertIdentityAvailable(user.id, username, email, mobile);
   if(normalizedMobile(mobile)!==normalizedMobile(user.mobile))await checkCurrentPassword(user,String(payload.currentPin||""));
   const newPin = String(payload.newPin ?? "");
-  if (newPin && newPin.length < 6) throw new Error("PIN_SHORT");
   if (newPin) {
     const current = await d1.prepare("SELECT pin_hash as pinHash, pin_salt as pinSalt, pin_iterations as pinIterations FROM factory_users WHERE id = ?").bind(user.id).first<{ pinHash: string; pinSalt: string; pinIterations: number }>();
     const currentPin = String(payload.currentPin ?? "");
@@ -356,6 +379,7 @@ export async function updateUserProfile(user: AuthUser, payload: { username?: st
       ? current.pinHash === await strongPinHash(currentPin, current.pinSalt, Number(current.pinIterations))
       : current?.pinHash === await pinHash(currentPin);
     if (!valid) throw new Error("PIN_CURRENT_INVALID");
+    await validateNewPassword(newPin, { ...user, username, mobile });
     const salt = randomSalt();
     await d1.prepare("UPDATE factory_users SET username = ?, email = ?, mobile = ?, pin_hash = ?, pin_salt = ?, pin_iterations = ?, must_change_pin = 0 WHERE id = ?")
       .bind(username, email, mobile, await strongPinHash(newPin, salt), salt, PIN_ITERATIONS, user.id).run();
@@ -421,8 +445,7 @@ export async function requestPinRecovery(identityValue: string, contactValue: st
 
 export async function resetPinWithSmsCode(identityValue: string, codeValue: string, newPinValue: string) {
   const d1 = getRuntimeD1();
-  const identity = String(identityValue || "").trim().toLowerCase(); const code = String(codeValue || "").trim(); const newPin = String(newPinValue || "").trim();
-  if (newPin.length < 6) throw new Error("PIN_SHORT");
+  const identity = String(identityValue || "").trim().toLowerCase(); const code = String(codeValue || "").trim(); const newPin = String(newPinValue || "");
   const user = await findLoginUser(identity);
   if (!user) throw new Error("RESET_CODE_INVALID");
   const token = await d1.prepare(`SELECT id, code_hash as codeHash, code_salt as codeSalt, expires_at as expiresAt, attempt_count as attemptCount
@@ -430,6 +453,7 @@ export async function resetPinWithSmsCode(identityValue: string, codeValue: stri
   if (!token || Date.parse(token.expiresAt) <= Date.now() || Number(token.attemptCount) >= 5) throw new Error("RESET_CODE_INVALID");
   const valid = token.codeHash === await strongPinHash(code, token.codeSalt);
   if (!valid) { await d1.prepare("UPDATE pin_reset_tokens SET attempt_count = attempt_count + 1 WHERE id = ?").bind(token.id).run(); throw new Error("RESET_CODE_INVALID"); }
+  await validateNewPassword(newPin, user);
   const salt = randomSalt();
   // The batch serializes writers: recheck the verified token at the password write,
   // then consume it only if that write won. A stale reader changes neither row.

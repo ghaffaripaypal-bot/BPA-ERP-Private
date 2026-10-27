@@ -1,3 +1,4 @@
+import * as passwordPolicy from '../app/lib/password-policy.mjs';
 import * as monthlyPlanPolicy from '../app/lib/monthly-plan-policy.mjs';
 import * as accessPolicy from '../app/lib/access-policy.mjs';
 import { DatabaseSync } from "node:sqlite";
@@ -39,6 +40,7 @@ async function loadTypeScriptModule(relativePath, mocks) {
     module,
     exports: module.exports,
     require(specifier) {
+      if(specifier==='../app/lib/password-policy.mjs')return passwordPolicy;
       if(specifier==='../app/lib/monthly-plan-policy.mjs')return monthlyPlanPolicy;
       if (specifier==='../app/lib/access-policy.mjs')return accessPolicy;
       if (Object.hasOwn(mocks, specifier)) return mocks[specifier];

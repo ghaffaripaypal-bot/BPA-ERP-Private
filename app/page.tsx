@@ -1,4 +1,5 @@
 "use client";
+import {NewPasswordConditions} from "./components/NewPasswordConditions";
 import {PersonnelIban} from "./components/PersonnelIban";
 import {dailyReportPolicy} from './lib/daily-report-policy.mjs';
 import {flushSync} from "react-dom";
@@ -164,7 +165,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.86"
+const APP_VERSION = "0.22.87"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -3767,11 +3768,12 @@ export function Login({
                     onChange={(event) => setRecoveryNewPin(event.target.value)}
                     type="password"
                 style={{ textAlign: "right" }}
-                    inputMode="numeric"
-                    minLength={6}
+                    autoComplete="new-password"
+                    minLength={10}
                     required
                   />
                 </label>
+                <NewPasswordConditions password={recoveryNewPin} username={recoveryIdentity} mobile={recoveryContact} />
                 <label>
                   تکرار رمز ورود جدید
                   <input
@@ -3781,8 +3783,8 @@ export function Login({
                     }
                     type="password"
                 style={{ textAlign: "right" }}
-                    inputMode="numeric"
-                    minLength={6}
+                    autoComplete="new-password"
+                    minLength={10}
                     required
                   />
                 </label>
@@ -17585,6 +17587,14 @@ export function UserAdminView({
   onSessionChanged: (user: FactoryUser) => void;
 }) {
   const [selected, setSelected] = useState<FactoryUser | null>(null);
+  const [adminNewPassword, setAdminNewPassword] = useState("");
+  const [adminPasswordUsername, setAdminPasswordUsername] = useState("");
+  const [adminPasswordMobile, setAdminPasswordMobile] = useState("");
+  const [adminPasswordRole, setAdminPasswordRole] = useState("کارمند اداری");
+  const [adminPasswordPolicy, setAdminPasswordPolicy] = useState<{key:string;minLength:10|12}|null>(null);
+  const passwordPolicyKey = `${selected?.id || ""}|${adminPasswordRole}`;
+  const adminPasswordMinimum = adminPasswordPolicy?.key === passwordPolicyKey ? adminPasswordPolicy.minLength : undefined;
+
   const [adminTab, setAdminTab] = useState<"roles" | "users">(permissionAllows(currentUser,'admin:roles')?'roles':'users');
   const changeAccessContext=(change:()=>void)=>{if(document.querySelector('.detailed-access[data-access-dirty="true"]')&&!window.confirm('تغییرات دسترسی ذخیره نشده است. کنار گذاشته شود؟'))return;change();};
   const [error, setError] = useState("");
@@ -17619,6 +17629,24 @@ export function UserAdminView({
     void refreshRoleAccess();
   }, [refreshRoleAccess]);
 
+  useEffect(() => {
+    setAdminNewPassword("");
+    setAdminPasswordUsername(selected?.username || "");
+    setAdminPasswordMobile(selected?.mobile || "");
+    setAdminPasswordRole(selected?.roleTitle || (roles.includes("کارمند اداری") ? "کارمند اداری" : roles[0] || "کارمند اداری"));
+  }, [selected, roles]);
+  useEffect(() => {
+    let active = true;
+    setAdminPasswordPolicy(null);
+    if (!permissionAllows(currentUser, 'admin:users', 'edit') || !adminPasswordRole) return;
+    const query = new URLSearchParams({passwordPolicy:'1',id:selected?.id || '',roleTitle:adminPasswordRole});
+    void fetch(`/api/admin/users?${query}`, {cache:'no-store'}).then(async response => {
+      const data = await response.json() as {passwordPolicy?:{minLength?:number}};
+      if (active && response.ok && (data.passwordPolicy?.minLength === 10 || data.passwordPolicy?.minLength === 12)) setAdminPasswordPolicy({key:passwordPolicyKey,minLength:data.passwordPolicy.minLength});
+    }).catch(() => { /* Generic conditions remain visible; server still enforces. */ });
+    return () => { active = false; };
+  }, [currentUser, selected?.id, adminPasswordRole, passwordPolicyKey]);
+
   const accessNavItems = navItems.filter((item) => item.id !== "profile" && item.id !== "injection-materials");
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -17650,6 +17678,7 @@ export function UserAdminView({
       if (!response.ok) throw new Error(data.error || "ذخیره انجام نشد.");
       onChanged(data.users || []);
       setSelected(null);
+      setAdminNewPassword("");
       setMessage("اطلاعات کاربر ذخیره شد.");
       formElement.reset();
       await refreshRoleAccess();
@@ -17844,6 +17873,7 @@ export function UserAdminView({
                 نام کاربری انگلیسی
                 <input
                   name="username"
+                  onChange={event => setAdminPasswordUsername(event.target.value)}
                   defaultValue={selected?.username || ""}
                   required
                 />
@@ -17852,7 +17882,8 @@ export function UserAdminView({
                 نقش
                 <select
                   name="roleTitle"
-                  defaultValue={selected?.roleTitle || "کارمند اداری"}
+                  value={adminPasswordRole}
+                  onChange={event => setAdminPasswordRole(event.target.value)}
                 >
                   {(roles.length
                     ? roles
@@ -17877,18 +17908,22 @@ export function UserAdminView({
                 رمز ورود جدید
                 <input
                   name="newPin"
+                  autoComplete="new-password"
+                  value={adminNewPassword}
+                  onChange={event => setAdminNewPassword(event.target.value)}
                   type="password"
                 style={{ textAlign: "right" }}
-                  minLength={6}
+                  minLength={adminPasswordMinimum ?? 10}
                   required={!selected}
-                  placeholder={selected ? "بدون تغییر" : "حداقل ۶ رقم"}
+                  placeholder={selected ? "بدون تغییر" : "حداقل ۱۰ نویسه؛ حساب حساس ۱۲"}
                 />
               </label>
             </div>
+            <NewPasswordConditions password={adminNewPassword} username={adminPasswordUsername} mobile={adminPasswordMobile} minLength={adminPasswordMinimum} />
             <div className="fields three">
               <label>
                 شماره موبایل برای ورود
-                <input name="mobile" type="tel" inputMode="tel" autoComplete="tel" dir="ltr" defaultValue={selected?.mobile || ""} placeholder="09xxxxxxxxx" />
+                <input name="mobile" onChange={event => setAdminPasswordMobile(event.target.value)} type="tel" inputMode="tel" autoComplete="tel" dir="ltr" defaultValue={selected?.mobile || ""} placeholder="09xxxxxxxxx" />
               </label>
               <label>
                 ایمیل
@@ -17990,6 +18025,8 @@ export function ProfileView({
   const [mobile, setMobile] = useState(currentUser.mobile || "");
   const [currentPin, setCurrentPin] = useState("");
   const [newPin, setNewPin] = useState("");
+  const [profilePasswordPolicy, setProfilePasswordPolicy] = useState<{id:string;minLength:10|12}|null>(null);
+  const profilePasswordMinimum = profilePasswordPolicy?.id === currentUser.id ? profilePasswordPolicy.minLength : undefined;
   const [confirmPin, setConfirmPin] = useState("");
   const [avatarData, setAvatarData] = useState("");
   const [saving, setSaving] = useState(false);
@@ -18007,6 +18044,7 @@ export function ProfileView({
     const data = (await response.json()) as {
       user?: FactoryUser;
       apiTokens?: ApiToken[];
+      passwordPolicy?: {minLength?: number};
     };
     if (response.ok) {
       if (data.user) {
@@ -18015,6 +18053,7 @@ export function ProfileView({
         setEmail(data.user.email || "");
         setMobile(data.user.mobile || "");
       }
+      if (data.user && (data.passwordPolicy?.minLength === 10 || data.passwordPolicy?.minLength === 12)) setProfilePasswordPolicy({id:data.user.id,minLength:data.passwordPolicy.minLength});
       setTokens(data.apiTokens ?? []);
     }
   }, [onChanged]);
@@ -18232,7 +18271,7 @@ export function ProfileView({
               <input
                 type="password"
                 style={{ textAlign: "right" }}
-                minLength={6}
+                minLength={profilePasswordMinimum ?? 10}
                 name="newPin" autoComplete="new-password" value={newPin}
                 onChange={(event) => setNewPin(event.target.value)}
               />
@@ -18242,12 +18281,13 @@ export function ProfileView({
               <input
                 type="password"
                 style={{ textAlign: "right" }}
-                minLength={6}
+                minLength={profilePasswordMinimum ?? 10}
                 name="confirmPin" autoComplete="new-password" value={confirmPin}
                 onChange={(event) => setConfirmPin(event.target.value)}
               />
             </label>
           </div>
+          <NewPasswordConditions password={newPin} username={username} mobile={mobile} minLength={profilePasswordMinimum} />
           {error && <div className="form-error" role="alert">{readableError(error)}</div>}
           {message && <div className="profile-success" role="status">{message}</div>}
           <div className="form-actions">
