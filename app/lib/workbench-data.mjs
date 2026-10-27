@@ -1,3 +1,4 @@
+import {qcReceiptAllowedSql} from './qc-receipt-policy.mjs';
 import {activeCleanroomCustody} from "./cleanroom-custody.mjs";
 import {openStateSql} from './factory-integrity.mjs';
 import {normalizeDateSql, productionPeriod, productionMonthForDate} from './production-period.mjs';
@@ -61,19 +62,15 @@ export async function loadWorkbench(d1, user, can, {executorId=null,globalWareho
   if(tables.has('warehouse_transfers')&&tables.has('warehouses')&&can('transfer')&&can('transfer','approve')) {
     for(const [id,status,column,title] of [['transfer-dispatch','requested','source_warehouse_id','حواله‌های منتظر ارسال'],['transfer-receive','dispatched','target_warehouse_id','حواله‌های منتظر دریافت']]) {
       add(id,title,'transfer','','',`warehouse_transfers t JOIN warehouses w ON w.id=t.${column}`,
-        `t.status=? AND w.is_active=1 AND ${warehouseScope}${status==='dispatched'?" AND t.qc_status IN ('approved','not_required')":''}`,[status,...warehouseArgs],
+        `t.status=? AND w.is_active=1 AND ${warehouseScope}`,[status,...warehouseArgs],
         `t.id,t.transfer_no AS label,t.item_name||' · '||w.name AS detail,t.status,t.requested_at AS createdAt,'' AS dueDate`);
     }
   }
   if(tables.has('quality_releases')&&tables.has('warehouses')&&can('transfer')) {
-    if(can('transfer','approve'))add('quality-receive','بچ‌های تأییدشدهٔ منتظر دریافت','transfer','','quality-release','quality_releases q JOIN warehouses w ON w.id=q.target_warehouse_id',
-      `q.status='qc_approved' AND w.is_active=1 AND ${warehouseScope}`,warehouseArgs,
+    if(can('transfer','approve'))add('quality-receive','بچ‌های منتظر دریافت فیزیکی','transfer','','quality-release','quality_releases q JOIN warehouses w ON w.id=q.target_warehouse_id',
+      `${qcReceiptAllowedSql('q')} AND w.is_active=1 AND ${warehouseScope}`,warehouseArgs,
       `q.id,q.release_no AS label,q.item_name||' · '||w.name AS detail,q.status,q.created_at AS createdAt,'' AS dueDate`);
-    if(can('transfer','approve')&&can('qc-inspections')&&can('qc-inspections','approve'))add('quality-review','بچ‌های منتظر کنترل کیفیت','transfer','','quality-release','quality_releases q',"q.status='pending_qc'",[],
-      `q.id,q.release_no AS label,q.item_name AS detail,q.status,q.created_at AS createdAt,'' AS dueDate`);
   }
-  if(tables.has('warehouse_transfers')&&can('transfer')&&can('transfer','approve')&&can('qc-inspections','approve'))add('transfer-quality','حواله‌های منتظر کنترل کیفیت','transfer','','','warehouse_transfers t',"t.status='dispatched' AND t.qc_status='pending'",[],
-    `t.id,t.transfer_no AS label,t.item_name AS detail,t.status,t.requested_at AS createdAt,'' AS dueDate`);
   if(tables.has('injection_material_requests')&&tables.has('inventory_items')&&tables.has('warehouses')&&can('warehouse:injection')&&can('warehouse:injection','approve'))add('injection-material','تأیید و تحویل مواد تزریق','injection-materials','','','injection_material_requests r JOIN inventory_items i ON i.id=r.material_item_id JOIN warehouses w ON w.id=i.warehouse_id',
     `r.status IN ('requested','approved') AND w.is_active=1 AND ${warehouseScope}`,warehouseArgs,
     `r.id,r.request_no AS label,r.material_name||' · '||w.name AS detail,r.status,r.created_at AS createdAt,'' AS dueDate`);

@@ -1,3 +1,4 @@
+import {qcReceiptAllowedSql} from '../app/lib/qc-receipt-policy.mjs';
 import {workbenchTarget} from '../app/lib/workbench-navigation.mjs';
 import {DAILY_REPORT_RECIPIENT} from '../app/lib/daily-work-report.mjs';
 export async function routePushNotice(db,user,n,can,{executorId='usr-arefnia',ncrOwner=false,globalWarehouse=false}={}){
@@ -61,13 +62,11 @@ export async function routePushNotice(db,user,n,can,{executorId='usr-arefnia',nc
    WHERE r.id=? AND r.status IN (${material?"'requested','approved'":"'requested','partially_delivered'"}) AND w.is_active=1
    AND (w.keeper_user_id=? OR ?=1 OR EXISTS(SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id=w.id AND a.user_id=? AND a.can_view=1 AND a.can_approve=1))`,id,user.id,Number(globalWarehouse),user.id);
  }else if(view==='transfer'){
-  const quality=key.startsWith('quality-');if(quality&&key.startsWith('quality-review-')&&user.id==='usr-milad-zamani')return null;
+  const quality=key.startsWith('quality-');if(key.startsWith('quality-review-')||key.startsWith('transfer-quality-'))return null;
   if(!await can('transfer','approve'))return null;
   const scope=`(w.keeper_user_id=? OR ?=1 OR EXISTS(SELECT 1 FROM warehouse_user_access a WHERE a.warehouse_id=w.id AND a.user_id=? AND a.can_view=1 AND a.can_approve=1))`;
-  if(quality&&key.startsWith('quality-review-'))current=await can('qc-inspections','approve')&&!!await one("SELECT id FROM quality_releases WHERE id=? AND status='pending_qc'",id);
-  else if(quality&&key.startsWith('quality-receive-'))current=!!await one(`SELECT q.id FROM quality_releases q JOIN warehouses w ON w.id=q.target_warehouse_id WHERE q.id=? AND q.status='qc_approved' AND w.is_active=1 AND ${scope}`,id,user.id,Number(globalWarehouse),user.id);
-  else if(key.startsWith('transfer-requested-')||key.startsWith('transfer-dispatched-')){const incoming=key.startsWith('transfer-dispatched-');current=!!await one(`SELECT t.id FROM warehouse_transfers t JOIN warehouses w ON w.id=t.${incoming?'target':'source'}_warehouse_id WHERE t.id=? AND t.status=? AND w.is_active=1 ${incoming?"AND t.qc_status IN ('approved','not_required')":''} AND ${scope}`,id,incoming?'dispatched':'requested',user.id,Number(globalWarehouse),user.id);}
-  else if(key.startsWith('transfer-quality-'))current=await can('qc-inspections','approve')&&!!await one("SELECT id FROM warehouse_transfers WHERE id=? AND status='dispatched' AND qc_status='pending'",id);
+  if(quality&&key.startsWith('quality-receive-'))current=!!await one(`SELECT q.id FROM quality_releases q JOIN warehouses w ON w.id=q.target_warehouse_id WHERE q.id=? AND ${qcReceiptAllowedSql('q')} AND w.is_active=1 AND ${scope}`,id,user.id,Number(globalWarehouse),user.id);
+  else if(key.startsWith('transfer-requested-')||key.startsWith('transfer-dispatched-')){const incoming=key.startsWith('transfer-dispatched-');current=!!await one(`SELECT t.id FROM warehouse_transfers t JOIN warehouses w ON w.id=t.${incoming?'target':'source'}_warehouse_id WHERE t.id=? AND t.status=? AND w.is_active=1  AND ${scope}`,id,incoming?'dispatched':'requested',user.id,Number(globalWarehouse),user.id);}
  }
  if(!current)return null;
  return{key,category,target:workbenchTarget({id,targetView:view,targetRecordType:n.targetRecordType||'',section:view==='injection-plan'?(category==='approval'?'approval':'schedule'):''})};

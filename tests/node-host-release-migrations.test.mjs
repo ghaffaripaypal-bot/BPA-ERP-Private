@@ -49,7 +49,7 @@ test('wrong cancellation sidecar100 schema rolls back with no marker and preserv
   assert.equal(db.prepare('SELECT COUNT(*) n FROM host_schema_updates WHERE id=?').get(cancellationMigration).n,0);
   assert.deepEqual(snapshot(),before);assert.deepEqual(db.prepare("SELECT sql FROM sqlite_schema WHERE name='finance_transaction_cancellations'").get(),schemaBefore);assert.deepEqual(db.prepare('SELECT * FROM finance_transaction_cancellations').all(),wrongRows);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM host_schema_updates WHERE id='0099-full-backup-runs'").get().n,1,'Earlier independently committed migration remains valid');
-  db.exec('DROP TABLE finance_transaction_cancellations');const recovered=await applyPublisherReleaseMigrations(db,{sqlDirectory,...maintenance});assert.deepEqual(recovered.applied,[cancellationMigration,'0101-purchase-shortage-sources','0102-purchase-receipts']);assert.deepEqual(snapshot(),before);
+  db.exec('DROP TABLE finance_transaction_cancellations');const recovered=await applyPublisherReleaseMigrations(db,{sqlDirectory,...maintenance});assert.deepEqual(recovered.applied,[cancellationMigration,'0101-purchase-shortage-sources','0102-purchase-receipts','0103-qc-informational-processing']);assert.deepEqual(snapshot(),before);
  }finally{db.close();}
 });
 

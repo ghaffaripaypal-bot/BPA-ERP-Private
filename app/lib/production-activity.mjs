@@ -27,7 +27,7 @@ export function requestStockLabel(item) {
  return /پین پلی.?کربنات/.test(name)?`${name} — پین PC`: /شفت پلی.?کربنات/.test(name)?`${name} — شفت PC`:name;
 }
 
-export const supportActivities=['نظافت','پلیسه‌گیری','تزریق','دمونتاژ کانولا','دمونتاژ ماندرن'];
+export const supportActivities=['نظافت','پلیسه‌گیری','تزریق','دمونتاژ کانولا','دمونتاژ ماندرن','اصلاح پک‌های مرجوعی'];
 export const disassemblyActivity=name=>['دمونتاژ کانولا','دمونتاژ ماندرن'].includes(name);
 export function validateModuleOperation(input,counts,{allowLegacySupport=false,productName=counts.productName??input.productName??'',allowLegacyLeakTests=false}={}) {
  const moduleName=counts.moduleName,needleType=String(input.needleType||'').trim();
@@ -52,7 +52,7 @@ export function validateModuleOperation(input,counts,{allowLegacySupport=false,p
   if(!size||size.length>80)throw Error('سایز قطعه را وارد کنید؛ اگر سایز ندارد «ندارد» بنویسید.');
   if(productName.length>200)throw Error('نام محصول فعالیت جانبی بیش از حد مجاز است.');
   result.supportWork={partName,quantity:supportWork.quantity,size,productName};
- }else if(counts.activityName==='پلیسه‌گیری'&&!allowLegacySupport)throw Error('نام قطعه، تعداد و سایز پلیسه‌گیری را وارد کنید.');
+ }else if(['پلیسه‌گیری','اصلاح پک‌های مرجوعی'].includes(counts.activityName)&&!allowLegacySupport)throw Error('نام قطعه، تعداد و سایز فعالیت جانبی را وارد کنید.');
  if(['مونتاژ فک فلزی','QC مرحلهٔ نهایی'].includes(moduleName)){
   const jawCondition=String(input.jawCondition||'');if(!['new','disassembled'].includes(jawCondition))throw Error('وضعیت فک فلزی را انتخاب کنید: نو یا دمونتاژی.');result.jawCondition=jawCondition;
  }

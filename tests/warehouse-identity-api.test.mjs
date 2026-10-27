@@ -201,19 +201,19 @@ const grace = (db, active) => db.prepare(`INSERT INTO qc_receipt_policies(id,sta
   VALUES('finished-products-7-days','2000-01-01T00:00:00Z',?)`).run(active ? '2999-01-01T00:00:00Z' : '2001-01-01T00:00:00Z');
 const ncr = db => db.exec(`INSERT INTO quality_nonconformities(id,ncr_no,inspection_id,source_release_id,product_name,lot_number,status,created_by_user_id,created_by_name)
   VALUES('N','N','I','Q','Synthetic Part','LOT-1','quarantined','synthetic-manager','Synthetic manager')`);
-test('rejected QC still blocks unique fallback', () => exercise('qc-rejected', [stock('A')], payload(), 409, undefined, {
+test('rejected QC does not block unique fallback', () => exercise('qc-rejected', [stock('A')], payload(), 201, 'A', {
   setup: db => quality(db, 'qc_rejected'),
 }));
 test('pending QC within existing grace stays usable', () => exercise('qc-grace-active', [stock('A')], payload(), 201, 'A', {
   setup: db => { quality(db, 'pending_qc'); grace(db, true); },
 }));
-test('expired grace still blocks pending QC', () => exercise('qc-grace-expired', [stock('A')], payload(), 409, undefined, {
+test('expired grace does not block pending QC', () => exercise('qc-grace-expired', [stock('A')], payload(), 201, 'A', {
   setup: db => { quality(db, 'pending_qc'); grace(db, false); },
 }));
-test('open NCR still blocks despite approved QC', () => exercise('ncr-open', [stock('A')], payload(), 409, undefined, {
+test('open NCR is informational for stockout', () => exercise('ncr-open', [stock('A')], payload(), 201, 'A', {
   setup: db => { quality(db, 'qc_approved'); ncr(db); },
 }));
-test('NCR inserted after preflight still aborts without undoing external NCR', () => exercise('race-ncr', [stock('A')], payload(), 409, undefined, {race: ncr}));
+test('NCR inserted after preflight remains recorded while valid stockout proceeds', () => exercise('race-ncr', [stock('A')], payload(), 201, 'A', {race: ncr}));
 test('unsafe existing physical balance still fails the atomic result guard', () => exercise('unsafe-balance', [stock('A', {qty: Number.MAX_SAFE_INTEGER + 1})], payload(), 409));
 for (const movementType of ['in', 'return']) {
   test(movementType + ' fallback keeps fractional headroom guard at safe boundary', () => exercise('headroom-' + movementType, [stock('A', {qty: Number.MAX_SAFE_INTEGER})], payload({movementType, quantity: '0.125'}), 409));

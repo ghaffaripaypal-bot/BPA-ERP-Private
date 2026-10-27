@@ -151,7 +151,8 @@ test('all-role workbench avoids large compound SELECTs and keeps every source in
   };
   state.adapter.batch=async rows=>{batchCalls++;statementCount=rows.length;return originalBatch(rows);};
   const result=await loadWorkbench(state.adapter,user('usr-yazdan','سرپرست تولید'),()=>true,{executorId:'usr-yazdan',globalWarehouse:true,qaOwner:true,now});
-  assert.ok(result.groups.length>=10,'exercise the broad role, not one purchase-only source');
+  assert.ok(result.groups.length>=8,'exercise all operational groups after removing the two obsolete QC approval queues');
+  assert.equal(result.groups.some(group=>['quality-review','transfer-quality'].includes(group.id)),false);
   assert.equal(batchCalls,1);
   assert.equal(statementCount,result.groups.length*2);
   assert.equal(result.totalTasks,0);

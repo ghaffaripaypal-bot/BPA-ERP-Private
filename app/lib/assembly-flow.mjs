@@ -87,7 +87,7 @@ export async function assemblyRouteOptions(db,productName,{includeRetired=false}
  if((single(productName)&&dual(e.name))||(dual(productName)&&single(e.name)))return false;
  if(/استیل/.test(productName)!==/استیل/.test(e.name))return false;
  const valve=n=>/ولو\s*(?:یک|1)\s*تکه/.test(n)?'one':/ولو\s*(?:4|چهار)\s*تکه/.test(n)?'four':'';const v=valve(productName);if(v&&valve(e.name)!==v)return false;
- }if(size==='5'&&['مونتاژ ناخنی','پیش تولید در کانولا','پیش تولید ولو 4 تکه','پیش تولید ولو یک تکه'].includes(e.name))return false;if(/اپتیک/.test(e.name)!==/اپتیک/.test(productName))return false;const s=/(?:سایز\s*|بسته بندی\s*)(5|10|12)(?:\D|$)/.exec(e.name)?.[1];return !size||!s||s===size;}).map(e=>({label:e.name,title:e.name,family:e.family,group:e.kind==='ready'?'packaging':'main',entityKey:e.entity_key,parts:inputs.filter(i=>i.parent_key===e.entity_key).map(i=>i.name)}));
+ }if(size==='5'&&['مونتاژ ناخنی','پیش تولید در کانولا','پیش تولید ولو 4 تکه','پیش تولید ولو یک تکه'].includes(e.name))return false;if(/اپتیک/.test(e.name)!==/اپتیک/.test(productName)&&!(['10','12'].includes(size)&&e.kind==='module'&&['trocar:پیش تولید ولو یک تکه','trocar:پیش تولید ولو 4 تکه'].includes(e.entity_key)))return false;const s=/(?:سایز\s*|بسته بندی\s*)(5|10|12)(?:\D|$)/.exec(e.name)?.[1];return !size||!s||s===size;}).map(e=>({label:e.name,title:e.name,family:e.family,group:e.kind==='ready'?'packaging':'main',entityKey:e.entity_key,parts:inputs.filter(i=>i.parent_key===e.entity_key).map(i=>i.name)}));
  if(family==='trocar'&&['10','12'].includes(size)&&!/اپتیک/.test(productName)){
   const nail=await readNailExtension(db,version.id);
   if(nail){if(!routes.some(r=>r.entityKey===nail.entity.entity_key))routes.push(nail.routeOption);

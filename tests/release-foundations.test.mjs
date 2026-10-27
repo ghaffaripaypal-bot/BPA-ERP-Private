@@ -214,7 +214,7 @@ test('quality release pages keep old authorized batches and notification targets
   do{const params=new URLSearchParams({pageSize:'100'});if(cursor)params.set('cursor',cursor);const response=await api.GET(new Request(`http://localhost/api/quality-releases?${params}`));assert.equal(response.status,200,await response.clone().text());const page=await response.json();all.push(...page.releases);cursor=page.nextCursor;}while(cursor);
   assert.equal(all.length,300);assert.equal(new Set(all.map(row=>row.id)).size,300);assert.ok(all.every(row=>row.targetWarehouseId==='TEST-RAW'));
   db.prepare("INSERT INTO user_notifications(id,dedupe_key,user_id,title,detail,target_view) VALUES(?,?,?,?,?,'transfer')")
-    .run('NOTICE-QUALITY',`quality-review-VISIBLE-Q-299-${user.id}`,user.id,'بچ QC','VISIBLE-Q-299');
+    .run('NOTICE-QUALITY',`quality-receive-VISIBLE-Q-299-${user.id}`,user.id,'بچ آماده دریافت فیزیکی','VISIBLE-Q-299');
   const notices=(await(await(await route('notifications')).GET(new Request('http://localhost/api/notifications'))).json()).notifications;
   assert.equal(notices.find(row=>row.id==='NOTICE-QUALITY')?.targetRecordId,'VISIBLE-Q-299');
   assert.equal(notices.find(row=>row.id==='NOTICE-QUALITY')?.targetRecordType,'quality-release');
@@ -1026,15 +1026,13 @@ test('transfer dispatch and receipt retries preserve quantity, Lot and one movem
  assert.deepEqual({...db.prepare("SELECT current_qty,lot_number,unit FROM inventory_items WHERE warehouse_id='TEST-DST'").get()},{current_qty:10,lot_number:'LOT-TRANSFER',unit:'کیلوگرم'});
  assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_movements').get().n,2);
 });
-test('opposing concurrent transfer QC decisions have one winner; pending QC cannot be received',async()=>{
+test('stale transfer QC approval actions do not mutate and pending QC receives through ordinary custody',async()=>{
  const {api,payload}=await transferOperationFixture(true);const id=(await(await post(api,payload)).json()).documentId;
- await post(api,{action:'dispatch',id});const reviewer={id:user.id,roleTitle:user.roleTitle};actAsCleanroomKeeper();assert.equal((await post(api,{action:'receive',id})).status,400);Object.assign(user,reviewer);
+ await post(api,{action:'dispatch',id});const reviewer={id:user.id,roleTitle:user.roleTitle};actAsCleanroomKeeper();assert.equal((await post(api,{action:'receive',id})).status,200);Object.assign(user,reviewer);
  const approve={action:'qc-approve',id},key=crypto.randomUUID();
- beforeBatch=async()=>assert.equal((await post(api,approve,key)).status,200);
- assert.equal((await post(api,{action:'qc-reject',id,comment:'رد هم‌زمان'})).status,409);
- assert.equal(db.prepare('SELECT qc_status FROM warehouse_transfers').get().qc_status,'approved');
- assert.equal((await post(api,approve,key)).headers.get('Idempotency-Status'),'replayed');
- assert.equal(db.prepare("SELECT COUNT(*) n FROM operation_requests WHERE scope LIKE 'transfer:qc-%'").get().n,1);
+ assert.equal((await post(api,approve,key)).status,409);assert.equal((await post(api,{action:'qc-reject',id,comment:'درخواست قدیمی'})).status,409);
+ assert.equal(db.prepare('SELECT qc_status FROM warehouse_transfers').get().qc_status,'pending');
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM operation_requests WHERE scope LIKE 'transfer:qc-%'").get().n,0);
 });
 test('revoked transfer role and warehouse scope deny replay before returning a receipt',async()=>{
  const {api,payload}=await transferOperationFixture();const key=crypto.randomUUID();await post(api,payload,key);

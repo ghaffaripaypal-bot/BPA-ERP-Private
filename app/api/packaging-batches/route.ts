@@ -325,7 +325,7 @@ async function receivePackaging(request:Request,user:{id:string;displayName:stri
     if(receivedQty>Number(q.quantity))return Response.json({error:'تعداد واقعی از اعلام تولید بیشتر است؛ ابتدا سند تولید اصلاح شود.'},{status:400});
     if(receivedQty!==Number(q.quantity)&&!reason)return Response.json({error:'علت رفع مغایرت شمارش با تحویل‌دهنده الزامی است.'},{status:400});
     const allowed=await d1.prepare(`SELECT id FROM quality_releases q WHERE q.id=? AND ${qcReceiptAllowedSql('q')}`).bind(id).first();
-    if(!allowed)return Response.json({error:'وضعیت QC اجازه دریافت این بچ را نمی‌دهد.'},{status:400});
+    if(!allowed)return Response.json({error:'این سند برای دریافت جدید باز نیست؛ دریافت یا ابطال قبلی را بررسی کنید.'},{status:400});
     const catalogs=await d1.prepare('SELECT id FROM inventory_catalog WHERE name=? AND base_unit=? AND is_active=1').bind(q.item_name,q.unit).all<{id:string}>();
     if(catalogs.results.length>1)return Response.json({error:'نگاشت کالای مرجع این بچ چندمعناست.'},{status:409});
     const catalogId=catalogs.results[0]?.id||'';
@@ -340,7 +340,7 @@ async function receivePackaging(request:Request,user:{id:string;displayName:stri
     if(!existing.results.length)statements.push(d1.prepare(`INSERT INTO inventory_items(id,warehouse_id,item_name,unit,lot_number,current_qty,last_movement_at,catalog_item_id) VALUES(?,?,?,?,?,0,?,?)`).bind(itemId,q.target_warehouse_id,q.item_name,q.unit,q.lot_number,date,catalogId));
     statements.push(d1.prepare('UPDATE inventory_items SET current_qty=current_qty+?,last_movement_at=? WHERE id=?').bind(receivedQty,date,itemId),
       d1.prepare(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,lot_number,movement_date,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,'in',?,?,?,?,?,?,?,?,?,?,?)`).bind(`MOV-${crypto.randomUUID()}`,q.target_warehouse_id,itemId,q.item_name,q.unit,receivedQty,q.lot_number,date,q.release_no,`دریافت شمارش‌شده؛ اعلام ${q.quantity}؛ دریافت ${receivedQty}؛ ${reason}`,user.id,user.displayName),
-      d1.prepare(`UPDATE quality_releases SET qc_status=CASE WHEN status='pending_qc' THEN 'pending_qc' ELSE 'qc_approved' END,status='received',received_by_user_id=?,received_by_name=?,received_at=CURRENT_TIMESTAMP WHERE id=?`).bind(user.id,user.displayName,id));
+      d1.prepare(`UPDATE quality_releases SET qc_status=CASE WHEN status IN ('qc_rejected','rejected','quarantine','quarantined','hold') THEN status WHEN qc_status<>'' THEN qc_status ELSE status END,status='received',received_by_user_id=?,received_by_name=?,received_at=CURRENT_TIMESTAMP WHERE id=?`).bind(user.id,user.displayName,id));
     await operation.commit(statements,{id});
     return Response.json(await loadData(d1,user.id==='usr-danesh'),{status:201});
   },async()=>Response.json({...await loadData(d1,user.id==='usr-danesh'),replayed:true},{status:201}));

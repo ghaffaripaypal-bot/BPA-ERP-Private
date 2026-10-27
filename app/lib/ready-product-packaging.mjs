@@ -77,7 +77,7 @@ export async function readyPackingData(db,user,{canRecord=false}={}){
  t.qc_status AS qcStatus,t.dispatched_at AS dispatchedAt,i.catalog_item_id AS catalogItemId,w.name AS sourceWarehouseName
  FROM warehouse_transfers t JOIN inventory_items i ON i.id=t.item_id JOIN warehouses w ON w.id=t.source_warehouse_id
  WHERE t.target_warehouse_id=? AND t.status='dispatched' AND w.is_active=1 ORDER BY t.dispatched_at DESC,t.id`).bind(ctx.pack.id).all()).results:[];
- const incoming=transfers.filter(t=>readyProducts.some(p=>identities(ctx,p).bulk?.id===t.catalogItemId)).map(t=>({...t,canReceive:canRecord&&user.id==='usr-danesh'&&['approved','not_required'].includes(t.qcStatus)}));
+ const incoming=transfers.filter(t=>readyProducts.some(p=>identities(ctx,p).bulk?.id===t.catalogItemId)).map(t=>({...t,canReceive:canRecord&&user.id==='usr-danesh'}));
  const history=(await db.prepare(`SELECT b.id,b.batch_no AS batchNo,b.product_name AS productName,b.packed_qty AS packedQty,b.final_lot AS finalLot,
  b.packaging_date AS packagingDate,b.box_consumed_qty AS boxes,b.carton_consumed_qty AS cartons,b.created_by_name AS createdByName,
  e.product_code AS productCode,e.rule_version AS ruleVersion,e.width15_count AS width15,e.width20_count AS width20,
@@ -158,7 +158,7 @@ export async function receiveReadyTransfer(db,user,input,request){
   const t=await db.prepare(`SELECT t.*,i.catalog_item_id AS catalogItemId,i.item_name AS sourceItemName,i.lot_number AS sourceItemLot,i.unit AS sourceItemUnit,w.code AS sourceWarehouseCode
    FROM warehouse_transfers t JOIN inventory_items i ON i.id=t.item_id AND i.warehouse_id=t.source_warehouse_id JOIN warehouses w ON w.id=t.source_warehouse_id AND w.is_active=1 WHERE t.id=? AND t.target_warehouse_id=?`).bind(String(input.transferId||''),ctx.pack.id).first();
   const def=t&&readyProducts.find(p=>identities(ctx,p).bulk?.id===t.catalogItemId);
-  if(!t||!def||t.status!=='dispatched'||!['approved','not_required'].includes(t.qc_status))fail('حوالهٔ ارسال‌شده و مجازِ محصول آماده برای انبار بسته‌بندی را انتخاب کنید.',409);
+  if(!t||!def||t.status!=='dispatched')fail('حوالهٔ ارسال‌شده و مجازِ محصول آماده برای انبار بسته‌بندی را انتخاب کنید.',409);
   if(typeof input.receivedQty!=='number'||!Number.isSafeInteger(input.receivedQty)||input.receivedQty<=0||input.receivedQty!==t.quantity)fail('تعداد شمارش‌شده با حواله یکسان نیست؛ پیش از دریافت، سند تحویل باید توسط انبار مبدأ اصلاح و تعیین تکلیف شود.',409);
   if(t.unit!=='عدد'||t.sourceItemUnit!==t.unit||t.sourceItemName!==t.item_name||t.sourceItemLot!==t.lot_number)fail('هویت کالا و لات حواله با موجودی مبدأ تطبیق ندارد.',409);
   const date=dateValue(input.movementDate,t.dispatched_at),bulk=identities(ctx,def).bulk;
@@ -167,7 +167,7 @@ export async function receiveReadyTransfer(db,user,input,request){
   const itemId=same[0]?.id||'ITEM-'+crypto.randomUUID(),statements=[catalogFence(db,bulk,def.bulkCodes),
    await qcStockMovementGuard(db,t.item_name,t.lot_number),
    db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM warehouse_transfers t JOIN warehouses w ON w.id=t.target_warehouse_id JOIN inventory_items i ON i.id=t.item_id
-    WHERE t.id=? AND t.status='dispatched' AND t.qc_status IN ('approved','not_required') AND t.quantity=? AND t.item_name=? AND t.unit='عدد' AND t.lot_number=? AND t.target_warehouse_id=? AND t.item_id=? AND i.catalog_item_id=? AND i.item_name=t.item_name AND i.unit=t.unit AND i.lot_number=t.lot_number AND w.code='WH-PACK' AND w.is_active=1)
+    WHERE t.id=? AND t.status='dispatched' AND t.quantity=? AND t.item_name=? AND t.unit='عدد' AND t.lot_number=? AND t.target_warehouse_id=? AND t.item_id=? AND i.catalog_item_id=? AND i.item_name=t.item_name AND i.unit=t.unit AND i.lot_number=t.lot_number AND w.code='WH-PACK' AND w.is_active=1)
     AND (SELECT COUNT(*) FROM inventory_items WHERE warehouse_id=? AND item_name=? AND lot_number=?)=? THEN 1 ELSE json('PACKAGING_TRANSACTION_CONFLICT') END`).bind(t.id,t.quantity,t.item_name,t.lot_number,ctx.pack.id,t.item_id,t.catalogItemId,ctx.pack.id,t.item_name,t.lot_number,same.length)];
   if(same.length)statements.push(itemFence(db,same[0],ctx.pack.id));
   else statements.push(db.prepare('INSERT INTO inventory_items(id,warehouse_id,catalog_item_id,item_name,unit,lot_number,current_qty) VALUES(?,?,?,?,?,?,0)').bind(itemId,ctx.pack.id,t.catalogItemId,t.item_name,t.unit,t.lot_number));

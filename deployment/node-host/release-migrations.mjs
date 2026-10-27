@@ -20,6 +20,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0100-finance-transaction-cancellations',file:'0100_finance_transaction_cancellations.sql',mode:'publisher'},
  {id:'0101-purchase-shortage-sources',file:'0101_purchase_shortage_sources.sql',mode:'publisher'},
  {id:'0102-purchase-receipts',file:'0102_purchase_receipts.sql',mode:'publisher'},
+ {id:'0103-qc-informational-processing',file:'0103_qc_informational_processing.sql',mode:'publisher'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 async function apply(database,migrations,sqlDirectory=defaultDirectory){

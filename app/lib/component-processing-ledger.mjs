@@ -1,4 +1,5 @@
 import {processingRule,requiredProcessing,processingRuleVersion} from './component-processing.mjs';
+import {releaseCanReceive} from './qc-receipt-policy.mjs';
 import {actualDateError} from './factory-integrity.mjs';
 const actors=new Set(['usr-milad-zamani','usr-yazdan','usr-azizi']);
 const problem=message=>{throw Error(message);};
@@ -39,7 +40,7 @@ export async function recordProcessing(db,input,user){
  const matches=e=>e&&e.release_id===input.releaseId&&e.stage===input.stage&&e.good===input.good&&e.scrap===input.scrap&&e.reason===input.reason.trim()&&e.work_date===input.workDate&&e.actor_id===user.id&&e.expected_version===input.expectedVersion;
  if(saved){if(!matches(saved))problem('شناسهٔ تکراری با اطلاعات تغییرکرده است.');return {replayed:true};}
  const state=await readProcessingBatch(db,input.releaseId);
- if(state.inactive||state.grandfathered||['received','qc_rejected','cancelled'].includes(state.source.status))problem('این بچ برای عملیات جدید باز نیست.');
+ if(state.inactive||state.grandfathered||!releaseCanReceive(state.source.status))problem('این بچ برای عملیات جدید باز نیست.');
  const hasWorkflow=await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workflow_records'").first();
  const sourceDate=hasWorkflow?await db.prepare('SELECT work_date FROM workflow_records WHERE id=?').bind(state.source.source_record_id||'').first():null;
  if(sourceDate&&input.workDate<sourceDate.work_date)problem('تاریخ عملیات نمی‌تواند قبل از تولید باشد.');

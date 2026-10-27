@@ -77,7 +77,8 @@ async function pendingMonthlyPlans(d1: D1Database, user: Awaited<ReturnType<type
 export async function notificationList(d1: D1Database, user: Awaited<ReturnType<typeof requireSessionUser>>) {
   const stored = await d1.prepare(`SELECT id, dedupe_key as dedupeKey, title, detail, target_view as targetView, is_read as isRead,
     read_at as readAt, created_at as createdAt FROM user_notifications WHERE user_id = ?
-    AND NOT (?='usr-milad-zamani' AND (dedupe_key LIKE 'quality-review-%' OR title='بچ منتظر تأیید QC'))
+    AND dedupe_key NOT LIKE 'quality-review-%' AND dedupe_key NOT LIKE 'transfer-quality-%'
+    AND NOT (?='usr-milad-zamani' AND title='بچ منتظر تأیید QC')
     ORDER BY julianday(created_at) DESC, id DESC LIMIT 100`).bind(user.id,user.id).all<Record<string,unknown>>();
   const access=new Map<string,Promise<boolean>>();
   const canView=(view:string,action='view')=>{const key=view+':'+action;if(!access.has(key))access.set(key,hasRolePermission(user,view,action as 'view'|'approve'));return access.get(key)!;};

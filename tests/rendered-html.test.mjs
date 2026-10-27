@@ -217,7 +217,7 @@ test("traces a finished-product Lot back through QC, assembly, injection, and ma
   assert.match(route, /sterile_dispatches/);
 });
 
-test("uses product-specific QC templates to gate warehouse receipt", async () => {
+test("preserves product-specific QC templates while receipt is independent of QC approval", async () => {
   const [page, qcRoute, qualityRoute, schema, migration, incomingSeedFile] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/api/qc-inspections/route.ts", import.meta.url), "utf8"),
@@ -249,7 +249,8 @@ test("uses product-specific QC templates to gate warehouse receipt", async () =>
   assert.ok(incomingSeeds.reduce((sum, template) => sum + template.items.length, 0) >= 350);
   assert.match(qcRoute, /min_value as minValue/);
   assert.match(qcRoute, /UPDATE quality_releases SET status/);
-  assert.match(qualityRoute, /تکمیل فرم کنترل کیفیت تخصصی/);
+  assert.match(qualityRoute, /QC مانع عملیات نیست/);
+  assert.match(qualityRoute, /physicalReceiptLineageAvailableSql/);
   assert.match(schema, /qcInspectionResults/);
   assert.match(migration, /CREATE TABLE `qc_inspections`/);
 });
@@ -296,8 +297,8 @@ test("closes production months only after reconciliation blockers are cleared", 
   assert.match(page, /MonthlyClosingView/);
   assert.match(page, /monthly-closing/);
   assert.match(route, /readyToClose/);
-  assert.match(route, /pendingQc/);
-  assert.match(route, /openNcr/);
+  assert.match(route, /pendingReceipt/);
+  assert.doesNotMatch(route, /report\.blockers\.(pendingQc|openNcr)/);
   assert.match(route, /openCleanroom/);
   assert.match(route, /snapshot_json/);
   assert.match(route, /varianceNotes/);

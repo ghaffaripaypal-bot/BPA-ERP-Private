@@ -1,3 +1,4 @@
+import {releaseCanReceive} from './qc-receipt-policy.mjs';
 import { productionPeriod, inPeriodSql, periodArgs, normalizeTextSql, latinDigits } from './production-period.mjs';
 import {openStateSql} from './factory-integrity.mjs';
 
@@ -52,10 +53,10 @@ export async function buildMonthlyProductionReport(d1, planMonth) {
     const found=materials.find(m=>m.source==='تزریق'&&m.productName===r.productName&&m.itemName===r.materialName);
     if(found)found.quantity+=Number(r.materialKg);else materials.push({productName:r.productName,itemName:r.materialName||'ماده ثبت‌نشده',unit:'kg',quantity:Number(r.materialKg),source:'تزریق'});
   }
-  const blockers={pendingQc:quality.filter(r=>['pending_qc','qc_approved'].includes(r.status)).length,openNcr:sum(quality,'openNcr'),openCleanroom:Number(openCleanroom[0]?.total||0),openInjection:Number(openInjection[0]?.total||0),unresolvedSources:Number(unresolved[0]?.total||0),pendingOutput:Number(pendingOutput[0]?.total||0)};
+  const blockers={pendingReceipt:quality.filter(r=>releaseCanReceive(r.status)).length,pendingQc:quality.filter(r=>['pending_qc','qc_approved'].includes(r.status)).length,openNcr:sum(quality,'openNcr'),openCleanroom:Number(openCleanroom[0]?.total||0),openInjection:Number(openInjection[0]?.total||0),unresolvedSources:Number(unresolved[0]?.total||0),pendingOutput:Number(pendingOutput[0]?.total||0)};
   return {planMonth,period,evidenceVersion:1,recordCounts:{production:workflows.filter(r=>r.formType==='production').length,injection:workflows.filter(r=>r.formType==='injection').length,
     packaging:packaging.length+quality.filter(r=>['module_stapler_packaging','packaging_stapler'].includes(r.sourceType)).length,
     finalReceived:quality.filter(r=>['packaging','module_stapler_packaging','packaging_stapler'].includes(r.sourceType)&&r.status==='received').length},planStates:plans.map(p=>({id:p.id,status:p.status})),rows,materials,
     totals:{target:sum(rows,'target'),production:sum(rows,'production'),packed:sum(rows,'packed'),finalReceived:sum(rows,'finalReceived'),scrap:sum(rows,'productionScrap')+sum(rows,'injectionScrap')+sum(rows,'packagingScrap'),modulePartScrap:sum(rows,'modulePartScrap')},
-    blockers,warnings:{lowStock:Number(lowStock[0]?.total||0),openPurchases:Number(openPurchases[0]?.total||0)},readyToClose:rows.length>0&&!Object.values(blockers).some(Boolean)};
+    blockers,warnings:{lowStock:Number(lowStock[0]?.total||0),openPurchases:Number(openPurchases[0]?.total||0)},readyToClose:rows.length>0&&![blockers.pendingReceipt,blockers.openCleanroom,blockers.openInjection,blockers.unresolvedSources,blockers.pendingOutput].some(Boolean)};
 }

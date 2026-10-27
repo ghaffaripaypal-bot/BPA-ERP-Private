@@ -1,5 +1,5 @@
 import {productionDateKey,actualDateError} from '../../lib/factory-integrity.mjs';
-import {ensureQcReceiptSchema,readQcGracePolicy,effectiveQcStatusSql,pendingQcSql,qcReceiptAllowedSql,hasQcStatusColumn} from '../../lib/qc-receipt-policy.mjs';
+import {ensureQcReceiptSchema,readQcGracePolicy,effectiveQcStatusSql,qcReceiptAllowedSql,hasQcStatusColumn,physicalReceiptLineageAvailableSql} from '../../lib/qc-receipt-policy.mjs';
 import { warehouseActionScope } from "../../../db/warehouse-access";
 import {processingReceipt} from '../../lib/component-processing-ledger.mjs';
 import {readyPackingOutputPin,ReadyPackingError} from '../../lib/ready-product-packaging.mjs';
@@ -10,7 +10,7 @@ function releaseFields(hasQcStatus=true){return `SELECT q.id, q.release_no as re
   q.target_warehouse_id as targetWarehouseId, q.item_name as itemName, q.unit,
   CASE WHEN q.status='received' THEN COALESCE((SELECT r.received_quantity FROM component_processing_receipts r WHERE r.release_id=q.id),q.quantity) ELSE q.quantity END AS quantity,
   q.quantity AS declaredQuantity,COALESCE((SELECT r.scrap_quantity FROM component_processing_receipts r WHERE r.release_id=q.id),0) AS processingScrap,q.lot_number as lotNumber,
-  q.status, ${effectiveQcStatusSql('q',hasQcStatus)} as qcStatus, q.qc_by_name as qcByName, q.qc_comment as qcComment, q.qc_at as qcAt,
+  q.status, CASE WHEN ${qcReceiptAllowedSql('q')} AND ${physicalReceiptLineageAvailableSql('q')} THEN 1 ELSE 0 END AS canReceive, ${effectiveQcStatusSql('q',hasQcStatus)} as qcStatus, q.qc_by_name as qcByName, q.qc_comment as qcComment, q.qc_at as qcAt,
   q.received_by_name as receivedByName, q.received_at as receivedAt, q.created_by_user_id as createdByUserId,
   q.created_by_name as createdByName, q.created_at as createdAt, w.name as targetWarehouseName, w.keeper_user_id as targetKeeperUserId
   FROM quality_releases q JOIN warehouses w ON w.id = q.target_warehouse_id`;}
@@ -100,31 +100,18 @@ export async function POST(request: Request) {
     const payload = await request.json() as Record<string, unknown>;
     const action = String(payload.action ?? "");
     await requireRolePermission(user, action === "receive" ? "transfer" : "qc-inspections", "approve");
+    if (action === "approve" || action === "reject") return Response.json({error:"تأیید یا رد مرحله QC غیرفعال است؛ نتیجه واقعی را در فرم بازرسی ثبت کنید. QC مانع عملیات نیست."},{status:409});
     const id = String(payload.id ?? "");
     const comment = String(payload.comment ?? "").trim();
     const d1 = await ensureSchema();
     const current = id ? await d1.prepare(`${fields} WHERE q.id = ?`).bind(id).first<{ id: string; releaseNo: string; status: string; qcStatus:string; rawSourceType: string; sourceRecordId: string; targetWarehouseId: string; targetKeeperUserId: string; itemName: string; unit: string; quantity: number; lotNumber: string; createdByUserId: string; createdByName: string }>() : null;
     if (!current) return Response.json({ error: "بچ کنترل کیفیت پیدا نشد." }, { status: 404 });
-    if (action === "approve" || action === "reject") {
-      const inspection = await d1.prepare("SELECT result FROM qc_inspections i WHERE source_release_id = ? AND NOT EXISTS(SELECT 1 FROM production_record_revisions v JOIN json_each(json_extract(v.before_data,'$.invalidatedInspectionIds')) old ON old.value=i.id WHERE v.source_type='workflow' AND v.source_id=(SELECT source_record_id FROM quality_releases WHERE id=i.source_release_id)) ORDER BY inspected_at DESC LIMIT 1").bind(id).first<{ result: string }>();
-      if (!inspection) return Response.json({ error: "تأیید یا رد بچ فقط با تکمیل فرم کنترل کیفیت تخصصی انجام می‌شود." }, { status: 400 });
-      if ((action === "approve") !== (inspection.result === "pass")) return Response.json({ error: "عملیات با نتیجه آخرین بازرسی تخصصی QC تطابق ندارد." }, { status: 400 });
-
-      if (current.qcStatus !== "pending_qc" || !['pending_qc','received'].includes(current.status)) return Response.json({ error: "این بچ قبلاً توسط QC تعیین تکلیف شده است." }, { status: 400 });
-      if (action === "reject" && !comment) return Response.json({ error: "علت رد QC را در توضیحات ثبت کنید." }, { status: 400 });
-      const decision=action === "approve" ? "qc_approved" : "qc_rejected";
-      await d1.batch([
-        d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM quality_releases q WHERE q.id=? AND ${pendingQcSql('q')}) THEN 1 ELSE json('QUALITY_RECEIVE_CONFLICT') END`).bind(id),
-        d1.prepare("UPDATE quality_releases SET status = CASE WHEN status='received' THEN status ELSE ? END, qc_status=?, qc_by_user_id = ?, qc_by_name = ?, qc_comment = ?, qc_at = CURRENT_TIMESTAMP WHERE id = ?")
-          .bind(decision,decision,user.id,user.displayName,comment,id),
-      ]);
-    } else if (action === "receive") {
+    if (action === "receive") {
       const canReceive = await warehouseActionScope(d1, user, current.targetWarehouseId, "approve");
       if (!canReceive) return Response.json({ error: "ثبت دریافت فقط برای مسئول انبار مقصد فعال است." }, { status: 403 });
       if (current.status === 'received') return Response.json({release:current,replayed:true});
       const receiptAllowed=await d1.prepare(`SELECT id FROM quality_releases q WHERE q.id=? AND ${qcReceiptAllowedSql('q')}`).bind(id).first();
-      if (!receiptAllowed) return Response.json({ error: "دریافت فقط پس از تأیید QC یا در مهلت هفت‌روزهٔ بچ محصولِ منتظر QC ممکن است؛ مردود و قرنطینه مجاز نیست." }, { status: 400 });
-      const graceReceipt=current.qcStatus==='pending_qc';
+      if (!receiptAllowed) return Response.json({ error: "این سند برای دریافت جدید باز نیست؛ وضعیت دریافت یا ابطال را بررسی کنید." }, { status: 400 });
       const followup = await d1.prepare(`SELECT n.id, n.status as ncrStatus, original.id as originalId, original.status as originalStatus,
         original.target_warehouse_id as originalWarehouseId, original.item_name as originalItemName, original.unit as originalUnit,
         original.lot_number as originalLotNumber, original.quantity as originalQuantity
@@ -136,7 +123,7 @@ export async function POST(request: Request) {
         if(existingStock)return Response.json({error:'این تعیین تکلیف مستقل با موجودی فعلی همان محصول و Lot هم‌پوشانی دارد و بچ اصلی آن قابل احراز نیست؛ دریافت دوباره تا تعیین سند جابه‌جایی مجاز نیست.'},{status:409});
       }
       if(followup?.originalStatus==='received'){
-        if(current.rawSourceType==='ncr_disposal' || followup.ncrStatus!=='closed_released' || current.qcStatus!=='qc_approved'
+        if(current.rawSourceType==='ncr_disposal'
           || current.targetWarehouseId!==followup.originalWarehouseId || current.itemName!==followup.originalItemName
           || current.unit!==followup.originalUnit || current.lotNumber!==followup.originalLotNumber || current.quantity>followup.originalQuantity)
           return Response.json({error:'موجودی بچ اصلی قبلاً دریافت شده است؛ دریافت مجدد تعیین تکلیف بدون سند جابه‌جاییِ تأییدشده مجاز نیست و موجودی دوباره اضافه نشد.'},{status:409});
@@ -145,14 +132,16 @@ export async function POST(request: Request) {
         await d1.batch([
           d1.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM quality_releases q JOIN quality_nonconformities n ON n.followup_release_id=q.id
             JOIN quality_releases original ON original.id=n.source_release_id WHERE q.id=? AND q.source_record_id=n.id AND ${qcReceiptAllowedSql('q')}
-            AND n.status='closed_released' AND original.status='received' AND original.id=?
+            AND q.source_type<>'ncr_disposal' AND original.status='received' AND original.id=?
             AND q.quantity<=original.quantity AND q.target_warehouse_id=original.target_warehouse_id AND q.item_name=original.item_name AND q.unit=original.unit AND q.lot_number=original.lot_number)
             THEN 1 ELSE json('QUALITY_RECEIVE_CONFLICT') END`).bind(id,followup.originalId),
-          d1.prepare("UPDATE quality_releases SET status='received',qc_status='qc_approved',received_by_user_id=?,received_by_name=?,received_at=CURRENT_TIMESTAMP,qc_comment=qc_comment || '؛ کنترل مجدد موجودی دریافت‌شده؛ بدون ورود فیزیکی دوباره' WHERE id=?")
+          d1.prepare("UPDATE quality_releases SET qc_status=CASE WHEN status IN ('qc_rejected','rejected','quarantine','quarantined','hold') THEN status WHEN qc_status<>'' THEN qc_status ELSE status END,status='received',received_by_user_id=?,received_by_name=?,received_at=CURRENT_TIMESTAMP WHERE id=?")
             .bind(user.id,user.displayName,id),
         ]);
         return Response.json({release:await d1.prepare(`${fields} WHERE q.id=?`).bind(id).first(),reinspectionOnly:true});
       }
+      if(!await d1.prepare(`SELECT id FROM quality_releases q WHERE q.id=? AND ${physicalReceiptLineageAvailableSql('q')}`).bind(id).first())
+        return Response.json({error:'بخشی از همین بچ با سند تعیین تکلیف دریافت شده است؛ ثبت دوباره موجودی مجاز نیست. برای مانده باید سند تفکیک و تطبیق ثبت شود.'},{status:409});
       let processing;
       try{processing=await processingReceipt(d1,id);}catch(e){return Response.json({error:e instanceof Error?e.message:'عملیات پیش از ورود کامل نیست.'},{status:409});}
       const receiptQuantity=processing.quantity??current.quantity;
@@ -170,6 +159,7 @@ export async function POST(request: Request) {
       if(!sourceDate)sourceDate=await d1.prepare('SELECT work_date AS workDate FROM workflow_records WHERE id=?').bind(current.sourceRecordId).first<{workDate:string}>();
       if(sourceDate&&productionDateKey(date)<productionDateKey(sourceDate.workDate))return Response.json({error:'تاریخ دریافت انبار نمی‌تواند پیش از تاریخ واقعی تولید باشد.'},{status:400});
       const statements: D1PreparedStatement[] = [...(readyPin?[readyPin.fence(existing?.id||'')]:[]),d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM quality_releases q WHERE q.id = ? AND q.quantity=? AND q.item_name=? AND q.lot_number=? AND q.target_warehouse_id=? AND q.unit=? AND ${qcReceiptAllowedSql('q')}
+        AND ${physicalReceiptLineageAvailableSql('q')}
         AND NOT EXISTS(SELECT 1 FROM quality_nonconformities n JOIN quality_releases original ON original.id=n.source_release_id WHERE n.id=q.source_record_id AND n.followup_release_id=q.id AND original.status='received'))
         THEN 1 ELSE json('QUALITY_RECEIVE_CONFLICT') END`).bind(id,current.quantity,current.itemName,current.lotNumber,current.targetWarehouseId,current.unit)];
       if(followup && !followup.originalId)statements.push(d1.prepare(`SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM inventory_items WHERE item_name=? AND lot_number=? AND current_qty>0)
@@ -184,12 +174,12 @@ export async function POST(request: Request) {
           VALUES (?, 'in', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
           `MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`, current.targetWarehouseId, itemId, current.itemName, current.unit, receiptQuantity, current.lotNumber, date,
           current.createdByUserId, current.createdByName, current.createdByUserId, current.createdByName, user.id, user.displayName,
-          current.releaseNo, `${graceReceipt?'دریافت در مهلت هفت‌روزه؛ همچنان در انتظار QC':'ورود پس از تأیید QC'}${processing.scrap?`؛ ضایعات ثبت‌شدهٔ عملیات پیش از ورود: ${processing.scrap}`:''}${comment ? `؛ ${comment}` : ""}`, user.id, user.displayName,
+          current.releaseNo, `دریافت فیزیکی؛ نتیجه QC مستقل و اطلاعاتی است${processing.scrap?`؛ ضایعات ثبت‌شدهٔ عملیات پیش از ورود: ${processing.scrap}`:''}${comment ? `؛ ${comment}` : ""}`, user.id, user.displayName,
         ),
       );
       if(!processing.inactive&&!processing.grandfathered)statements.push(d1.prepare('INSERT INTO component_processing_receipts(release_id,declared_quantity,received_quantity,scrap_quantity,actor_id,actor_name) VALUES(?,?,?,?,?,?)').bind(id,current.quantity,receiptQuantity,processing.scrap||0,user.id,user.displayName));
       statements.push(
-        d1.prepare("UPDATE quality_releases SET qc_status=CASE WHEN status='pending_qc' THEN 'pending_qc' ELSE 'qc_approved' END,status = 'received', received_by_user_id = ?, received_by_name = ?, received_at = CURRENT_TIMESTAMP WHERE id = ?").bind(user.id, user.displayName, id),
+        d1.prepare("UPDATE quality_releases SET qc_status=CASE WHEN status IN ('qc_rejected','rejected','quarantine','quarantined','hold') THEN status WHEN qc_status<>'' THEN qc_status ELSE status END,status = 'received', received_by_user_id = ?, received_by_name = ?, received_at = CURRENT_TIMESTAMP WHERE id = ?").bind(user.id, user.displayName, id),
       );
       if (current.rawSourceType === "ncr_disposal") statements.push(
         d1.prepare(`UPDATE quality_nonconformities SET status = 'closed_disposed', closed_by_name = ?,

@@ -108,7 +108,7 @@ export async function POST(request: Request) {
         followupReleaseId = `QREL-${crypto.randomUUID().slice(0, 10).toUpperCase()}`; const releaseNo = `QR-${String(Date.now()).slice(-9)}`;
         statements.push(d1.prepare(`INSERT INTO quality_releases (id, release_no, source_type, source_record_id,
           target_warehouse_id, item_name, unit, quantity, lot_number, status, qc_by_user_id, qc_by_name, qc_comment,
-          qc_at, created_by_user_id, created_by_name) VALUES (?, ?, 'ncr_disposal', ?, ?, ?, ?, ?, ?, 'qc_approved', ?, ?, ?, CURRENT_TIMESTAMP, ?, ?)`)
+          qc_at, created_by_user_id, created_by_name) VALUES (?, ?, 'ncr_disposal', ?, ?, ?, ?, ?, ?, 'pending_qc', ?, ?, ?, CURRENT_TIMESTAMP, ?, ?)`)
           .bind(followupReleaseId, releaseNo, current.id, warehouse.id, current.productName, current.unit,
             current.rejectedQty, current.lotNumber, user.id, user.displayName, `${current.ncrNo} · تعیین تکلیف ${disposition === "mill" ? "آسیاب" : "ضایعات"}`, user.id, user.displayName));
         status = "awaiting_warehouse";

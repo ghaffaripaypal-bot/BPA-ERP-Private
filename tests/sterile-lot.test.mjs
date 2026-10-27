@@ -37,11 +37,12 @@ test('WH-02 missing-lot dispatch succeeds once with real stock movements and ret
  for(const n of [1,2,3,4,5]){r=await f.call({...f.payload,inventoryItemId:'I'+n});assert.equal(r.status,201,await r.clone().text());}
 });
 
-test('WH-02 preserves quantity, required fields, permission, QC rejection and atomic stock guard',async t=>{
+test('WH-02 preserves quantity, fields, permission and atomic stock guard while QC rejection is informational',async t=>{
  const f=await fixture();t.after(()=>f.sql.close());
  for(const change of [{quantity:11},{quantity:1.5},{quantity:0},{dispatchDate:''},{destinationName:''},{recipientName:''}])assert.equal((await f.call({...f.payload,...change})).status,400);
  f.sql.exec("INSERT INTO quality_releases(id,release_no,source_type,source_record_id,target_warehouse_id,item_name,unit,quantity,lot_number,status,qc_status,created_by_user_id,created_by_name) VALUES('Q','Q','packaging','SOURCE','F','محصول آزمایشی 0','عدد',10,'','qc_rejected','qc_rejected','LOCAL','آزمون');");
- assert.equal((await f.call(f.payload)).status,409);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM sterile_dispatches').get().n,0);
- f.sql.exec("UPDATE quality_releases SET status='qc_approved',qc_status='qc_approved' WHERE id='Q'");f.race();assert.equal((await f.call(f.payload)).status,409);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM sterile_dispatches').get().n,0);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM operation_requests').get().n,0);
+ assert.equal((await f.call(f.payload)).status,201);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM sterile_dispatches').get().n,1);
+ assert.equal(f.sql.prepare("SELECT qc_status FROM quality_releases WHERE id='Q'").get().qc_status,'qc_rejected');
+ f.race();assert.equal((await f.call(f.payload)).status,409);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM sterile_dispatches').get().n,1);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM operation_requests').get().n,1);
  f.deny();assert.equal((await f.call(f.payload)).status,403);
 });

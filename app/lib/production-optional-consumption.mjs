@@ -2,11 +2,12 @@ import {assemblyConversionStatements,AssemblyInputAuthorityError} from './assemb
 import {ModuleInventoryShortageError} from './module-inventory-error.mjs';
 import {reservationStock} from './production-supply.mjs';
 import {productionDateKey} from './factory-integrity.mjs';
+import {canRecordIndependentStatistics} from './production-record-mode.mjs';
 const installed=db=>db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='production_consumption_receipts'").first();
 export function validateConsumptionPolicy(user,payload,statistics){
  if(payload.inventoryPolicy===undefined)return;
  if(payload.inventoryPolicy!=='if_available'||!statistics)throw Object.assign(Error('سیاست مصرف فقط برای آمار مستقل معتبر است.'),{status:400});
- if(user?.id!=='usr-azizi')throw Object.assign(Error('مجوز مصرف اختیاری آمار مستقل ندارید.'),{status:403});
+ if(!canRecordIndependentStatistics(user))throw Object.assign(Error('مجوز مصرف اختیاری آمار مستقل ندارید.'),{status:403});
 }
 export async function readConsumption(db,id){
  if(!await installed(db))return null;
@@ -82,7 +83,7 @@ export async function optionalConsumptionStatements(db,user,p){
 export async function reviseConsumptionStatements(db,user,p,{cancel=false}={}){
  const previous=await readConsumption(db,p.recordId);
  if(!previous||previous.status!=='applied')return [];
- if(user.id!=='usr-azizi')throw Object.assign(Error('مجوز اصلاح مصرف آمار مستقل ندارید.'),{status:403});
+ if(!canRecordIndependentStatistics(user))throw Object.assign(Error('مجوز اصلاح مصرف آمار مستقل ندارید.'),{status:403});
  const lines=(await db.prepare('SELECT * FROM production_consumption_lines WHERE receipt_id=? ORDER BY id').bind(previous.receiptId).all()).results;
  const reverseId='PCR-'+crypto.randomUUID(),restored=new Map();
  const ss=[db.prepare("SELECT CASE WHEN (SELECT id FROM production_consumption_receipts WHERE record_id=? ORDER BY revision DESC LIMIT 1)=? THEN 1 ELSE json('PRODUCTION_REVISION_CONFLICT') END").bind(p.recordId,previous.receiptId),db.prepare("INSERT INTO production_consumption_receipts(id,record_id,source_type,revision,policy,status,reason,message,source_kind,source_id,authority_version,actor_id,actor_name) VALUES(?,?,?,?,'if_available','reversed','compensated','مصرف قبلی با سند جبرانی برگشت شد',?,?,?,?,?)").bind(reverseId,p.recordId,p.sourceType,previous.revision+1,previous.sourceKind,previous.sourceId,previous.authorityVersion,user.id,user.displayName)];

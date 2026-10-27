@@ -1,3 +1,4 @@
+import {releaseCanReceive,qcReceiptAllowedSql,physicalReceiptLineageAvailableSql} from './qc-receipt-policy.mjs';
 import {readConsumption,reviseConsumptionStatements} from './production-optional-consumption.mjs';
 import {validateModuleOperation} from './production-activity.mjs';
 import {helperMinutes} from './module-labor.mjs';
@@ -20,7 +21,7 @@ const guard=(d1,condition,args=[])=>d1.prepare(`SELECT CASE WHEN ${condition} TH
 // example QC on a received grace-period batch). Fence the whole decision.
 export function qualityReleaseRevisionGuard(d1,release){
  const fields=['status','quantity','lot_number','qc_by_user_id','qc_by_name','qc_at','qc_comment',...(Object.hasOwn(release,'qc_status')?['qc_status']:[])];
- return guard(d1,`EXISTS(SELECT 1 FROM quality_releases WHERE id=? AND ${fields.map(field=>`${field}=?`).join(' AND ')})`,[release.id,...fields.map(field=>release[field])]);
+ return guard(d1,`EXISTS(SELECT 1 FROM quality_releases revision_release WHERE id=? AND ${fields.map(field=>`${field}=?`).join(' AND ')} AND ${physicalReceiptLineageAvailableSql('revision_release')})`,[release.id,...fields.map(field=>release[field])]);
 }
 export function revisionStatements(d1,user,type,before,after,input) {
  const revision=Number(input.expectedRevision);
@@ -160,8 +161,6 @@ export async function editProductionOutput(d1,user,input,commit) {
  statements.push(qualityReleaseRevisionGuard(d1,release));
  if(structural){
   statements.push(guard(d1,'NOT EXISTS(SELECT 1 FROM packaging_batches WHERE source_workflow_record_id=?)',[before.id]));
-  const openNcr=await d1.prepare("SELECT id FROM quality_nonconformities WHERE source_release_id=? AND status NOT LIKE 'closed_%' LIMIT 1").bind(release.id).first();if(openNcr)fail('این بچ پرونده عدم انطباق باز دارد؛ ابتدا QC باید آن را تعیین تکلیف کند.',409);
-  statements.push(guard(d1,"NOT EXISTS(SELECT 1 FROM quality_nonconformities WHERE source_release_id=? AND status NOT LIKE 'closed_%')",[release.id]));
   const packed=await d1.prepare('SELECT id FROM packaging_batches WHERE source_workflow_record_id=? LIMIT 1').bind(before.id).first();if(packed)fail('این خروج به بسته‌بندی بعدی متصل است؛ ابتدا سند بسته‌بندی مرتبط را تعیین تکلیف کنید تا Lot و موجودی پایین‌دست خراب نشود.',409);
   if(await d1.prepare("SELECT 1 FROM sqlite_master WHERE name='assembly_ready_allocations'").first()){
    const allocation=await d1.prepare('SELECT * FROM assembly_ready_allocations WHERE workflow_id=?').bind(before.id).first();
@@ -198,7 +197,7 @@ export async function editProductionOutput(d1,user,input,commit) {
  await commit(statements,{id:before.id});return before.id;
 }
 
-// A duplicate is cancelled, never erased. Only a pristine QC-pending chain is eligible.
+// A duplicate is cancelled, never erased. Only an undelivered chain without downstream use is eligible.
 export async function cancelDuplicateProduction(d1,user,input,commit){
  const id=String(input.id||''),keepId=String(input.duplicateOfId||'');
  const before=await d1.prepare("SELECT * FROM workflow_records WHERE id=? AND form_type='production'").bind(id).first();
@@ -218,7 +217,7 @@ export async function cancelDuplicateProduction(d1,user,input,commit){
   await commit(statements,{id,duplicateOfId:keepId});return id;
  }
  const releases=(await d1.prepare('SELECT * FROM quality_releases WHERE source_record_id=?').bind(id).all()).results;
- if(!releases.length||releases.some(r=>r.status!=='pending_qc'))fail('این سند از مرحلهٔ انتظار QC عبور کرده است؛ ابتدا سند پایین‌دست باید با مجوز اصلاح شود.',409);
+ if(!releases.length||releases.some(r=>!releaseCanReceive(r.status)))fail('این سند دریافت یا ابطال شده است؛ ابتدا سند پایین‌دست باید با مجوز اصلاح شود.',409);
  if(await d1.prepare('SELECT 1 FROM packaging_batches WHERE source_workflow_record_id=? LIMIT 1').bind(id).first())fail('سند بسته‌بندی مرتبط دارد؛ ابطال مستقیم مجاز نیست.',409);
  const order=await d1.prepare('SELECT * FROM production_orders WHERE order_code=? LIMIT 1').bind(before.work_order_code).first();
  if(order?.status==='closed'&&(order.completed_date||order.closed_at))fail('دستور به‌صورت رسمی بسته شده؛ پیش از ابطال با مجوز بازگشایی شود.',409);
@@ -228,9 +227,8 @@ export async function cancelDuplicateProduction(d1,user,input,commit){
  statements.push(guard(d1,"COALESCE((SELECT details_json FROM record_operation_details WHERE record_id=?),'{}')=?",[keepId,keptDetails?.details_json||'{}']));
  statements.push(guard(d1,'EXISTS(SELECT 1 FROM workflow_records WHERE id=? AND result<>? AND total_count=? AND work_date=? AND work_order_code=?)',[keepId,'cancelled',keep.total_count,keep.work_date,keep.work_order_code]),guard(d1,"EXISTS(SELECT 1 FROM workflow_records WHERE id=? AND result<>? AND total_count=?)",[id,'cancelled',before.total_count]),guard(d1,'NOT EXISTS(SELECT 1 FROM packaging_batches WHERE source_workflow_record_id=?)',[id]));
  for(const release of releases){
- if(await d1.prepare('SELECT 1 FROM qc_inspections WHERE source_release_id=? LIMIT 1').bind(release.id).first())fail('سند دارای بازرسی QC است؛ پیش از ابطال، بازرسی مرتبط باید تعیین تکلیف شود.',409);
- statements.push(guard(d1,"EXISTS(SELECT 1 FROM quality_releases WHERE id=? AND status='pending_qc' AND quantity=?)",[release.id,release.quantity]),guard(d1,'NOT EXISTS(SELECT 1 FROM qc_inspections WHERE source_release_id=?)',[release.id]));
- statements.push(d1.prepare("UPDATE quality_releases SET quantity=0,status='cancelled' WHERE id=?").bind(release.id));
+ statements.push(qualityReleaseRevisionGuard(d1,release),guard(d1,`EXISTS(SELECT 1 FROM quality_releases q WHERE q.id=? AND ${qcReceiptAllowedSql('q')} AND q.quantity=?)`,[release.id,release.quantity]));
+ statements.push(d1.prepare(`UPDATE quality_releases SET quantity=0${Object.hasOwn(release,'qc_status')?",qc_status=CASE WHEN status IN ('qc_rejected','rejected','quarantine','quarantined','hold') THEN status WHEN qc_status<>'' THEN qc_status ELSE status END":''},status='cancelled' WHERE id=?`).bind(release.id));
  }
  const movements=(await d1.prepare('SELECT i.*,SUM(m.quantity) AS net FROM inventory_movements m JOIN inventory_items i ON i.id=m.item_id WHERE m.reference_no=? GROUP BY i.id').bind(id).all()).results;
  if(movements.some(m=>Number(m.net)>0))fail('سند خروجی انبار دارد؛ ابتدا گردش وابسته باید اصلاح شود.',409);

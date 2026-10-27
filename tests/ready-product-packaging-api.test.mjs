@@ -51,10 +51,10 @@ test('only dispatched approved ready-product transfer to WH-PACK can be counted 
  assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE warehouse_id='P' AND catalog_item_id='C-PA-BF-18'").get().n,10);assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='I-PA-BF-18'").get().n,0);
  const saved=f.snapshot();r=await receiveReadyTransfer(f.db,user,input,request(key));assert.equal(r.status,201);assert.equal(r.headers.get('Idempotency-Status'),'replayed');assert.equal(f.snapshot(),saved);
 });
-test('ready transfer count mismatch and quarantine do not credit stock or consume a receipt',async t=>{
+test('ready transfer count mismatch still blocks but rejected QC permits one physical receipt',async t=>{
  const f=fixture(t);await ensureReadyPackingSchema(f.db);f.sql.exec("UPDATE inventory_items SET warehouse_id='CR' WHERE id='I-PA-BF-18';INSERT INTO warehouse_transfers(id,transfer_no,source_warehouse_id,target_warehouse_id,item_id,item_name,unit,quantity,lot_number,status,qc_status,requested_by_user_id,requested_by_name) VALUES('T','T-LOCAL','CR','P','I-PA-BF-18','فورسپس سایز 18','عدد',10,'LOT-PA-BF-18','dispatched','not_required','usr-vahedi','واحدی')");
  for(const extra of [{receivedQty:9},{receivedQty:11}]){const r=await receiveReadyTransfer(f.db,user,{transferId:'T',movementDate:'1405/08/01',...extra},request()).catch(e=>e);assert.ok(r.status>=400&&r.status<500);}
- f.sql.exec("UPDATE warehouse_transfers SET qc_status='rejected'");const r=await receiveReadyTransfer(f.db,user,{transferId:'T',receivedQty:10,movementDate:'1405/08/01'},request()).catch(e=>e);assert.ok(r.status>=400&&r.status<500);assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM inventory_movements").get().n,0);
+ f.sql.exec("UPDATE warehouse_transfers SET qc_status='rejected'");const r=await receiveReadyTransfer(f.db,user,{transferId:'T',receivedQty:10,movementDate:'1405/08/01'},request()).catch(e=>e);assert.equal(r.status,201);assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM inventory_movements").get().n,1);assert.equal(f.sql.prepare("SELECT qc_status FROM warehouse_transfers WHERE id='T'").get().qc_status,'rejected');
 });
 
 function api(f,name,actor=user,denied=new Set()){
@@ -99,9 +99,9 @@ test('Vahedi dispatch to Danesh follows the real transfer API and preserves its 
  const actor={id:'usr-vahedi',displayName:'واحدی',roleTitle:'مسئول انبار کلین‌روم'},transfers=api(f,'warehouse-transfers',actor),post=p=>transfers.POST(new Request('http://localhost/api/warehouse-transfers',{method:'POST',headers:{'Idempotency-Key':crypto.randomUUID()},body:JSON.stringify(p)}));
  let r=await post({action:'create',sourceWarehouseId:'CR',targetWarehouseId:'P',itemId:'I-PA-BF-18',quantity:10,movementDate:'1405/08/01'});assert.equal(r.status,200,await r.clone().text());const id=f.sql.prepare('SELECT id FROM warehouse_transfers').get().id;
  r=await post({action:'dispatch',id,movementDate:'1405/08/01'});assert.equal(r.status,200,await r.clone().text());assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='I-PA-BF-18'").get().n,190);
- const input={transferId:id,receivedQty:10,movementDate:'1405/08/01'};r=await receiveReadyTransfer(f.db,user,input,request()).catch(e=>e);assert.equal(r.status,409,'pending transfer QC must not be bypassed');
- actor.id='usr-milad-zamani';r=await post({action:'qc-approve',id,comment:'تصمیم کنترل کیفیت در آزمون مصنوعی'});assert.equal(r.status,200,await r.clone().text());
- r=await receiveReadyTransfer(f.db,user,input,request());assert.equal(r.status,201,await r.clone().text());const source=f.sql.prepare("SELECT id FROM inventory_items WHERE warehouse_id='P' AND catalog_item_id='C-PA-BF-18'").get();
+ const input={transferId:id,receivedQty:10,movementDate:'1405/08/01'};r=await receiveReadyTransfer(f.db,user,input,request()).catch(e=>e);assert.equal(r.status,201,'pending QC does not block a physical receipt');
+ actor.id='usr-milad-zamani';r=await post({action:'qc-approve',id,comment:'درخواست قدیمی تأیید مرحله'});assert.equal(r.status,409,await r.clone().text());assert.equal(f.sql.prepare('SELECT qc_status FROM warehouse_transfers WHERE id=?').get(id).qc_status,'pending');
+ const source=f.sql.prepare("SELECT id FROM inventory_items WHERE warehouse_id='P' AND catalog_item_id='C-PA-BF-18'").get();
  r=await recordReadyPacking(f.db,user,body({sourceInventoryItemId:source.id,packedQty:10,authenticityLabelCount:10,widths:{width15:10,width20:0}}),request());assert.equal(r.status,201,await r.clone().text());assert.equal(f.sql.prepare('SELECT current_qty n FROM inventory_items WHERE id=?').get(source.id).n,0);assert.equal(f.sql.prepare("SELECT current_qty n FROM inventory_items WHERE id='I-PA-BF-18'").get().n,190);
 });
 test('legacy packaging releases without a batch retain their previous workflow date boundary',async t=>{

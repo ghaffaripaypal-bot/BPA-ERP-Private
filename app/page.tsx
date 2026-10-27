@@ -1,4 +1,5 @@
 "use client";
+import {releaseCanReceive} from "./lib/qc-receipt-policy.mjs";
 import {PurchaseCatalogPicker} from "./components/PurchaseCatalogPicker";
 import {NewPasswordConditions} from "./components/NewPasswordConditions";
 import {PersonnelIban} from "./components/PersonnelIban";
@@ -50,7 +51,7 @@ import {InjectionConsumptionFields} from './components/InjectionConsumptionField
 import {InjectionColorDescriptions,InjectionStopsEditor,InjectionDailySummary} from "./components/InjectionDailyFields";
 import {InjectionStatsEditor} from './sections/InjectionStatsEditor';
 import {IndependentProductionStatistics} from './sections/IndependentProductionStatistics';
-import {RECORD_MODE_STATISTICS,canRecordIndependentStatistics,isStatisticsRecord} from './lib/production-record-mode.mjs';
+import {RECORD_MODE_STATISTICS,canRecordIndependentStatistics,productionRecordModeForUser,isStatisticsRecord} from './lib/production-record-mode.mjs';
 import {DuplicateProductionCancel,ProductionRecordEditor,ProductionEditHistory,PersonnelWorkRecords,ProductionConsumptionStatus,type ProductionConsumption} from './sections/ProductionEdits';
 import {canBackgroundRefresh,installBackgroundRefresh} from "./lib/background-refresh.mjs";
 import {committedPurchase,mergeCommittedPurchases,purchaseSnapshotCaughtUp} from "./lib/purchase-committed-state.mjs";
@@ -1346,7 +1347,8 @@ type QualityRelease = {
   unit: string;
   quantity: number;
   lotNumber: string;
-  status: "pending_qc" | "qc_approved" | "qc_rejected" | "received" | "voided";
+  status: "pending_qc" | "qc_approved" | "qc_rejected" | "received" | "voided" | "cancelled" | "rejected" | "quarantine" | "quarantined" | "hold";
+  canReceive?: number | boolean;
   qcStatus?: string;
   qcGracePolicy?: {active:boolean;startsAt:string|null;expiresAt:string|null};
   qcByName: string;
@@ -1505,7 +1507,7 @@ type MonthlyReport = {
     finalReceived: number;
     scrap: number;
   };
-  blockers: { pendingQc: number; openNcr: number; openCleanroom: number; openInjection?: number; unresolvedSources?: number; pendingOutput?: number };
+  blockers: { pendingReceipt?: number; pendingQc: number; openNcr: number; openCleanroom: number; openInjection?: number; unresolvedSources?: number; pendingOutput?: number };
   warnings: { lowStock: number; openPurchases: number };
   readyToClose: boolean;
 };
@@ -3988,8 +3990,8 @@ export function ModuleForm({
     (row) => row.name,
   );
   const canChoosePhysicalMode=canRecordIndependentStatistics(currentUser);
-  const [physicalMode,setPhysicalMode]=useState(false);
-  useEffect(()=>setPhysicalMode(false),[currentUser.id]);
+  const [physicalMode,setPhysicalMode]=useState(()=>productionRecordModeForUser(currentUser)==='operational');
+  useEffect(()=>setPhysicalMode(productionRecordModeForUser(currentUser)==='operational'),[currentUser.id]);
   const statisticsOnly=canChoosePhysicalMode&&!physicalMode;
   const moduleProducts = activityProducts(products);
   const [productName, setProductName] = useState(moduleProducts[0]?.name || "");
@@ -4125,7 +4127,7 @@ export function ModuleForm({
   }
   if(isSupportActivity&&disassemblyActivity(activityName)&&!disassemblySize)reviewIssues.push({target:"module-work",message:"سایز قطعهٔ دمونتاژ را انتخاب کنید."});
   const hasSupportWork=Boolean(supportWork.partName||supportWork.quantity||supportWork.size||supportWork.productName);
-  if(isSupportActivity&&(activityName==='پلیسه‌گیری'||hasSupportWork)&&(!supportWork.partName.trim()||!supportWork.size.trim()||!Number.isSafeInteger(supportWork.quantity)||supportWork.quantity<=0))reviewIssues.push({target:'module-work',message:'نام قطعه، تعداد صحیح مثبت و سایز فعالیت جانبی را تکمیل کنید.'});
+  if(isSupportActivity&&(['پلیسه‌گیری','اصلاح پک‌های مرجوعی'].includes(activityName)||hasSupportWork)&&(!supportWork.partName.trim()||!supportWork.size.trim()||!Number.isSafeInteger(supportWork.quantity)||supportWork.quantity<=0))reviewIssues.push({target:'module-work',message:'نام قطعه، تعداد صحیح مثبت و سایز فعالیت جانبی را تکمیل کنید.'});
   if(!isSupportActivity&&module==='تست نشتی')for(const part of leakTestParts(productName))if(leakCounts[part]>leakTotals[part])reviewIssues.push({target:'module-counts',message:`نشتی ${part==='canula'?'کانولا':'اولتراسونیک'} بیشتر از تعداد کل همان قطعه است.`});
   if(!isSupportActivity){
     if(!countsBalanced)reviewIssues.push({target:"module-counts",message:"جمع سالم و تعمیری باید برابر تعداد کل باشد."});
@@ -4221,7 +4223,7 @@ export function ModuleForm({
     try {
       const saved = JSON.parse(localStorage.getItem(`bpa-module-draft-${currentUser.id}`) || "null");
       if (!saved || typeof saved !== "object" || !moduleProducts.some(product => product.name === saved.productName)) throw new Error("محصول پیش‌نویس در فهرست جاری نیست؛ ابتدا تعاریف را بررسی کنید.");
-      if(canChoosePhysicalMode)setPhysicalMode(saved.recordMode==='operational');
+      if(canChoosePhysicalMode)setPhysicalMode(productionRecordModeForUser(currentUser,saved.recordMode)==='operational');
       restoringContext.current = { product: saved.productName, module: String(saved.module || "") };
       setProductName(saved.productName); setModule(String(saved.module || ""));
       const count = (value: unknown) => Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : 0;
@@ -4519,7 +4521,7 @@ export function ModuleForm({
 
           {!isSupportActivity && isSharedTrocar(productName) && <p className="form-hint">این انتخاب فقط برای فعالیت مشترک است؛ موجودی و خروج سینگل/دوقلو مستقل می‌مانند. برای بسته‌بندی محصول مشخص را انتخاب کنید.</p>}
           {isSupportActivity&&disassemblyActivity(activityName)&&<label>سایز قطعهٔ دمونتاژ<select name="disassemblySize" required value={disassemblySize} onChange={e=>setDisassemblySize(e.target.value)}><option value="">انتخاب سایز</option>{['5','10','12'].map(size=><option value={size} key={size}>{displayDigits(size)}</option>)}</select></label>}
-          {isSupportActivity&&!disassemblyActivity(activityName)&&<SupportWorkFields value={supportWork} onChange={setSupportWork} products={moduleProducts} partNames={bomLines.map(line=>line.itemName)} required={activityName==='پلیسه‌گیری'}/>}
+          {isSupportActivity&&!disassemblyActivity(activityName)&&<SupportWorkFields value={supportWork} onChange={setSupportWork} products={moduleProducts} partNames={bomLines.map(line=>line.itemName)} required={['پلیسه‌گیری','اصلاح پک‌های مرجوعی'].includes(activityName)}/>}
           {!statisticsOnly&&!isSupportActivity&&<p className="form-hint">پیش‌تولید ماژول به برنامه یا دستور ابلاغ‌شده وابسته نیست؛ مواد از موجودی آزاد مونتاژ مصرف می‌شوند. اعلام تولید محصول نهایی همچنان از دستور تولید انجام می‌شود.</p>}
           {!isSupportActivity && module==='تست نشتی' && <section className="panel"><h3>آمار مستقل تست نشتی</h3>{leakTestParts(productName).map(part=><div className="fields three" key={part}><label>تعداد کل {part==='canula'?'کانولا':'اولتراسونیک'}<IntegerInput value={leakTotals[part]} onValueChange={value=>setLeakTotals(c=>({...c,[part]:value}))}/></label><label>نشتی {part==='canula'?'کانولا':'اولتراسونیک'}<IntegerInput value={leakCounts[part]} onValueChange={value=>setLeakCounts(c=>({...c,[part]:value}))}/></label><p>سالم: {formatNumber(Math.max(0,leakTotals[part]-leakCounts[part]))}</p></div>)}<p className="form-hint">هر ایراد با تعداد کل همان قطعه کنترل می‌شود؛ آمار پایین جمع آزمون‌هاست و موجودی جدید ایجاد نمی‌کند.</p></section>}
           {!isSupportActivity && STAPLER_STAGES.find(stage => stage.name === module)?.qualityOnly && <p className="form-hint">این عملیات، تعداد انجام‌شده و نفرـساعت را ثبت می‌کند؛ تعداد ثبت‌شده دوباره به موجودی محصول یا ماژول اضافه نمی‌شود.</p>}
@@ -9433,8 +9435,8 @@ export function FormsView({
 }) {
   const { openDialog, dialogNode } = useActionDialog();
   const canChoosePhysicalMode=canRecordIndependentStatistics(currentUser);
-  const [physicalMode,setPhysicalMode]=useState(false);
-  useEffect(()=>setPhysicalMode(false),[currentUser.id]);
+  const [physicalMode,setPhysicalMode]=useState(()=>productionRecordModeForUser(currentUser)==='operational');
+  useEffect(()=>setPhysicalMode(productionRecordModeForUser(currentUser)==='operational'),[currentUser.id]);
   const statisticsOnly=canChoosePhysicalMode&&!physicalMode;
   const entryAvailability = productionEntryAvailability(products, productionOrders);
   const exitForm=useRef<HTMLFormElement>(null);
@@ -11340,7 +11342,7 @@ export function WarehouseView({
               quantity: record.acceptedCount,
               unit: "عدد",
               target: "انبار کلین‌روم",
-              reason: "قطعه سالم تزریق پس از تأیید QC",
+              reason: "قطعه سالم اعلام‌شده؛ QC مستقل و اطلاعاتی است",
               lotNumber: record.materialLot,
               workDate: record.workDate,
             },
@@ -15798,7 +15800,6 @@ export function TransfersView({
   focusReleaseId?: string;
   releaseFocusToken?: number;
 }) {
-  const displayedGrace=releases.find(row=>row.qcGracePolicy)?.qcGracePolicy;
   const formRef=useRef<HTMLFormElement>(null);
   const [receiptDates,setReceiptDates]=useState<Record<string,string>>({});
   const operationBusy=useRef(false);
@@ -15809,7 +15810,6 @@ export function TransfersView({
   const [targetWarehouseId, setTargetWarehouseId] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [qcComments, setQcComments] = useState<Record<string, string>>({});
   const [transferQuery, setTransferQuery] = useState("");
   const [focusedOnlyId, setFocusedOnlyId] = useState("");
   const [transferPageSize, setTransferPageSize] = useState(20);
@@ -15869,7 +15869,6 @@ export function TransfersView({
     (item) =>
       item.warehouseId === sourceWarehouseId && Number(item.currentQty) > 0,
   );
-  const isQc = permissions.canQc;
   const recordWarehouses = activeWarehouses.filter(w => permissions.recordWarehouseIds.includes(w.id));
   const selectedItem=sourceItems.find(item=>item.id===itemId);
   const issues=warehouseFormReview({warehouses:recordWarehouses,targets:activeWarehouses,sourceId:sourceWarehouseId,targetId:targetWarehouseId,items:sourceItems,itemId,quantity,stock:true,transfer:true});
@@ -15911,7 +15910,7 @@ export function TransfersView({
   };
   const act = async (
     transfer: WarehouseTransfer,
-    action: "dispatch" | "receive" | "qc-approve" | "qc-reject",
+    action: "dispatch" | "receive",
   ) => {
     if(operationBusy.current)return;operationBusy.current=true;
     setError("");setMessage("");setSaving(true);
@@ -15923,7 +15922,6 @@ export function TransfersView({
         action,
         id: transfer.id,
         movementDate: toJalaliString(new Date()),
-        comment: qcComments[`transfer-${transfer.id}`] || "",
       }),
     }, currentUser.id);
     const data = (await response.json()) as { error?: string };
@@ -15947,7 +15945,7 @@ export function TransfersView({
         action: "receive",
         receiptDate:receiptDates[release.id]||toJalaliString(new Date()),
         id: release.id,
-        comment: release.status === "pending_qc" ? "دریافت در مهلت موقت؛ تأیید QC همچنان الزامی است" : "دریافت پس از بازرسی تخصصی QC",
+        comment: "دریافت فیزیکی؛ QC صرفاً اطلاعاتی است",
       }),
     });
     const data = (await response.json()) as { error?: string; reinspectionOnly?: boolean };
@@ -15955,7 +15953,7 @@ export function TransfersView({
       setError(data.error || "ثبت ورود بچ انجام نشد.");
       return;
     }
-    setMessage(data.reinspectionOnly ? "نتیجهٔ بازرسی مجدد ثبت شد؛ موجودی دوباره افزایش نیافت. تعیین تکلیف Lot مردود همچنان لازم است." : "دریافت بچ و ورود به انبار ثبت شد.");
+    setMessage(data.reinspectionOnly ? "پیگیری دریافت‌شده ثبت شد؛ موجودی دوباره افزایش نیافت و نتیجهٔ QC تغییر نکرد." : "دریافت بچ و ورود به انبار ثبت شد.");
     const warning=await refreshCommittedRecord(onChanged);if(warning)setMessage(previous=>`${previous} ${warning}`);
     }catch(error){setError(error instanceof Error?error.message:"ثبت ورود بچ انجام نشد.");}
     finally{operationBusy.current=false;setSaving(false);}
@@ -15980,7 +15978,7 @@ export function TransfersView({
           <p className="eyebrow">حواله، QC و تأیید دریافت مقصد</p>
           <h1>انتقال بین انبارها</h1>
           <p className="muted">
-            ورود مقصد با تأیید QC انجام می‌شود. فقط در مهلت موقت اعلام‌شده، بچ منتظر تأیید قابل دریافت است؛ بچ مردود یا قرنطینه مسدود می‌ماند و Lot حفظ می‌شود.
+            ورود مقصد با ثبت دریافت فیزیکی انجام می‌شود؛ QC صرفاً اطلاعاتی است و هیچ وضعیت QC مانع گردش نیست. Lot و کنترل موجودی حفظ می‌شوند.
           </p>
         </div>
         <span className="revision-chip">چرخه کنترل‌شده</span>
@@ -16112,7 +16110,6 @@ export function TransfersView({
         </fieldset>
       </form>}
       <article className="panel table-panel quality-release-table">
-        {displayedGrace?.active && displayedGrace.expiresAt && <p className="notice" role="status">مهلت موقت دریافتِ بچ منتظر QC تا {new Date(displayedGrace.expiresAt).toLocaleString('fa-IR',{timeZone:'Asia/Tehran'})} فعال است. بچ مردود یا قرنطینه همچنان مسدود است؛ پس از این زمان، کنترل انتظار QC خودکار بازمی‌گردد.</p>}
         {releaseLoadError && <div className="form-error" role="alert">{readableError(releaseLoadError)}{onRetryReleases&&<button type="button" onClick={()=>void onRetryReleases()}>تلاش دوباره</button>}</div>}
         {releaseLoading && <p role="status">در حال دریافت بچ‌های مجاز…</p>}
         {focusReleaseId && !releaseLoading && !releaseLoadError && !releases.some(row=>row.id===focusReleaseId) && <p className="notice" role="status">بچ مرتبط با اعلان در فهرست مجاز پیدا نشد؛ ممکن است وضعیت یا دسترسی آن تغییر کرده باشد.</p>}
@@ -16125,7 +16122,7 @@ export function TransfersView({
             <h3>بچ‌های خروجی تولید و QC</h3>
             <p>
               تعیین نتیجه فقط در منوی «کنترل کیفیت تخصصی» انجام می‌شود؛ اینجا
-              انبار مقصد با تأیید کیفیت یا در مهلت موقتِ اعلام‌شده دریافت می‌کند؛ دریافت به معنی تأیید QC نیست.
+              انبار مقصد مستقل از نتیجه QC دریافت می‌کند؛ دریافت فیزیکی به معنی تأیید کیفیت نیست.
             </p>
           </div>
           <span className="badge amber">
@@ -16152,8 +16149,6 @@ export function TransfersView({
             <tbody>
               {filteredReleases.length ? (
                 filteredReleases.slice(0,releaseVisibleCount).map((release) => {
-                  const grace=release.qcGracePolicy;
-                  const pendingGrace=release.status==="pending_qc" && (!release.qcStatus || release.qcStatus==="pending_qc") && ["production","packaging","packaging_stapler","module_stapler_packaging"].includes(release.sourceType) && grace?.active && Boolean(grace.expiresAt && Date.parse(grace.expiresAt)>Date.now());
                   const canReceiveRelease =
                     permissions.approveWarehouseIds.includes(release.targetWarehouseId);
                   return (
@@ -16186,12 +16181,12 @@ export function TransfersView({
                           className={`status ${release.status === "received" ? "done" : release.status === "qc_rejected" ? "pending" : "active"}`}
                         >
                           {release.status === "pending_qc"
-                            ? "در انتظار QC تخصصی"
+                            ? "نتیجه QC ثبت نشده"
                             : release.status === "qc_approved"
-                              ? "تأیید QC؛ آماده دریافت"
+                              ? "نتیجه QC: قبول"
                               : release.status === "qc_rejected"
-                                ? "رد QC"
-                                : release.status === "voided" ? "باطل‌شده پس از اصلاح آمار" : release.qcStatus === "pending_qc" ? "وارد انبار؛ تأیید QC باقی است" : release.qcStatus === "qc_rejected" ? "وارد انبار؛ رد QC و توقف گردش" : "وارد انبار شد"}
+                                ? "نتیجه QC: رد"
+                                : release.status === "voided" || release.status === "cancelled" ? "باطل‌شده؛ سابقه محفوظ" : release.status !== "received" ? `وضعیت QC: ${release.qcStatus || release.status} (اطلاعاتی)` : (!release.qcStatus || ["pending_qc","unknown"].includes(release.qcStatus)) ? "وارد انبار؛ نتیجه QC ثبت نشده" : release.qcStatus === "qc_rejected" ? "وارد انبار؛ نتیجه QC: رد (اطلاعاتی)" : "وارد انبار شد"}
                         </span>
                       </td>
                       <td>
@@ -16202,18 +16197,15 @@ export function TransfersView({
                       </td>
                       <td>
                         <div className="row-actions">
-                          {release.status === "pending_qc" && (
-                            <span className="muted">منتظر چک‌لیست QC</span>
-                          )}
-                          {(release.status === "qc_approved" || pendingGrace) &&
+                          {(release.canReceive === undefined ? releaseCanReceive(release.status) : Boolean(release.canReceive)) &&
                             canReceiveRelease && (
                               <><JalaliDatePicker label="تاریخ خروج / ورود انبار" value={receiptDates[release.id]||toJalaliString(new Date())} onChange={date=>setReceiptDates(all=>({...all,[release.id]:date}))}/><button
                                 type="button"
                                 className="row-edit"
                                 disabled={saving} onClick={() => void receiveRelease(release)}
                               >
-                                {pendingGrace ? "دریافت با مهلت موقت QC" : "ثبت ورود انبار"}
-                              </button>{pendingGrace && <small role="status">این دریافت تأیید QC نیست. مهلت تا {new Date(grace!.expiresAt!).toLocaleString("fa-IR",{timeZone:"Asia/Tehran"})}؛ پس از آن گردش موجودی تأییدنشده متوقف می‌شود.</small>}</>
+                                ثبت ورود انبار
+                              </button></>
                             )}
                         </div>
                       </td>
@@ -16246,8 +16238,7 @@ export function TransfersView({
           <div>
             <h3>کارپوشه حواله‌های انبار</h3>
             <p>
-              پس از ارسال مبدا، حواله‌های حساس باید توسط QC تأیید شوند و سپس
-              مسئول مقصد دریافت را ثبت کند.
+              پس از ارسال مبدا، مسئول مقصد دریافت را مستقل از نتیجه QC ثبت می‌کند.
             </p>
           </div>
           <span className="badge blue">
@@ -16279,8 +16270,7 @@ export function TransfersView({
                   const canDispatch =
                     permissions.recordWarehouseIds.includes(transfer.sourceWarehouseId);
                   const canReceive =
-                    permissions.approveWarehouseIds.includes(transfer.targetWarehouseId) &&
-                    ["approved", "not_required"].includes(transfer.qcStatus);
+                    permissions.approveWarehouseIds.includes(transfer.targetWarehouseId);
                   return (
                     <tr key={transfer.id} id={`transfer-${transfer.id}`} tabIndex={-1} className={transfer.id === focusTransferId ? "notification-target-row" : undefined}>
                       <td>
@@ -16311,9 +16301,9 @@ export function TransfersView({
                         </span>
                         {transfer.qcStatus !== "not_required" && (
                           <small className="table-subline">
-                            QC:{" "}
+                            سابقه QC (اطلاعاتی):{" "}
                             {transfer.qcStatus === "pending"
-                              ? "در انتظار"
+                              ? "نتیجه ثبت نشده"
                               : transfer.qcStatus === "approved"
                                 ? `تأیید ${transfer.qcByName}`
                                 : `رد ${transfer.qcByName}`}
@@ -16331,46 +16321,6 @@ export function TransfersView({
                               ارسال از مبدا
                             </button>
                           )}
-                          {transfer.status === "dispatched" &&
-                            transfer.qcStatus === "pending" &&
-                            isQc && (
-                              <>
-                                <textarea
-                                  className="approval-comment compact-comment"
-                                  value={
-                                    qcComments[`transfer-${transfer.id}`] || ""
-                                  }
-                                  onChange={(event) =>
-                                    setQcComments((comments) => ({
-                                      ...comments,
-                                      [`transfer-${transfer.id}`]:
-                                        event.target.value,
-                                    }))
-                                  }
-                                  placeholder="توضیح QC…"
-                                />
-                                <button
-                                  type="button"
-                                  className="row-edit"
-                                  onClick={() =>
-                                    void act(transfer, "qc-approve")
-                                  }
-                                  disabled={saving}
-                                >
-                                  تأیید QC
-                                </button>
-                                <button
-                                  type="button"
-                                  className="row-delete"
-                                  onClick={() =>
-                                    void act(transfer, "qc-reject")
-                                  }
-                                  disabled={saving}
-                                >
-                                  رد QC
-                                </button>
-                              </>
-                            )}
                           {transfer.status === "dispatched" && canReceive && (
                             <button
                               type="button"
@@ -21968,16 +21918,16 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
           <div className="monthly-blockers">
             {[["درخواست تزریق باز",report.blockers.openInjection],["مصرف با منبع نامشخص",report.blockers.unresolvedSources],["خروجی ماژول اعلام‌نشده",report.blockers.pendingOutput]].map(([label,count])=><article className={`panel ${count ? "blocked" : "clear"}`} key={String(label)}><b>{formatNumber(Number(count || 0))}</b><span>{label}</span></article>)}
             <article
-              className={`panel ${report.blockers.pendingQc ? "blocked" : "clear"}`}
+              className={`panel ${report.blockers.pendingReceipt ? "blocked" : "clear"}`}
             >
-              <b>{formatNumber(report.blockers.pendingQc)}</b>
-              <span>منتظر QC یا دریافت انبار</span>
+              <b>{report.blockers.pendingReceipt===undefined?"نامشخص":formatNumber(report.blockers.pendingReceipt)}</b>
+              <span>بچ دریافت‌نشده در انبار</span>
             </article>
             <article
-              className={`panel ${report.blockers.openNcr ? "blocked" : "clear"}`}
+              className="panel"
             >
               <b>{formatNumber(report.blockers.openNcr)}</b>
-              <span>NCR باز</span>
+              <span>NCR باز (اطلاعاتی؛ مانع بستن ماه نیست)</span>
             </article>
             <article
               className={`panel ${report.blockers.openCleanroom ? "blocked" : "clear"}`}
@@ -22138,7 +22088,7 @@ export function MonthlyClosingView({ onChanged }: { onChanged: () => Promise<voi
                     <p>
                       {report.readyToClose
                         ? "کارهای کنترلی باز وجود ندارد."
-                        : "ابتدا بچ‌های QC، NCR و درخواست‌های کلین‌روم را ببندید."}
+                        : "ابتدا دریافت‌های فیزیکی و درخواست‌های باز عملیاتی را تکمیل کنید؛ QC و NCR اطلاعاتی‌اند."}
                     </p>
                   </div>
                 </div>

@@ -12,7 +12,7 @@ export async function GET(request:Request){try{
  if(id)return Response.json({state:await readProcessingBatch(db,id)});
  const rows=(await db.prepare(`SELECT q.id,q.release_no AS releaseNo,q.item_name AS itemName,q.quantity,q.unit,q.lot_number AS lotNumber,q.status,q.source_type AS sourceType
  FROM quality_releases q JOIN warehouses w ON w.id=q.target_warehouse_id CROSS JOIN component_processing_policy p
- WHERE p.id=1 AND w.code='WH-CLEAN' AND datetime(q.created_at)>=datetime(p.activated_at) AND q.status NOT IN ('received','cancelled','qc_rejected')
+ WHERE p.id=1 AND w.code='WH-CLEAN' AND datetime(q.created_at)>=datetime(p.activated_at) AND q.status IN ('pending_qc','qc_approved','qc_rejected','rejected','quarantine','quarantined','hold')
  ORDER BY q.created_at DESC,q.id DESC LIMIT 250`).all()).results;
  const catalog=(await db.prepare('SELECT code,name,base_unit AS unit FROM inventory_catalog WHERE is_active=1').all<{code:string;name:string;unit:string}>()).results;
  const moduleWashes=await clipWashBatches(db);

@@ -1,3 +1,4 @@
+import {qcReceiptAllowedSql} from './qc-receipt-policy.mjs';
 export function injectionStageNotices({action,id,partName,executorId=null,creatorId='',eventId=id}) {
   const recipients=action==='submit'?['usr-yazdan']:action==='approve'?[executorId,creatorId]:action==='complete'?[creatorId,'usr-yazdan']:[];
   const title=action==='submit'?'برنامه تزریق منتظر تأیید':action==='approve'?'برنامه تزریق تأیید شد؛ آماده اجرا':'برنامه تزریق تکمیل شد';
@@ -46,28 +47,16 @@ export async function pendingAssignments(d1,user,canView,executorId,globalWareho
     for(const [stage,warehouseColumn,title] of [['requested','source_warehouse_id','درخواست خروج از انبار'],['dispatched','target_warehouse_id','محموله منتظر دریافت']]) {
       const rows=await d1.prepare(`SELECT t.id,t.transfer_no as transferNo,t.item_name as itemName,t.requested_at as createdAt FROM warehouse_transfers t
         JOIN warehouses w ON w.id=t.${warehouseColumn} WHERE t.status=? AND w.is_active=1 AND ${warehouseScope}
-        ${stage==='dispatched'?"AND t.qc_status IN ('approved','not_required')":''}
+
         AND NOT EXISTS(SELECT 1 FROM user_notifications n WHERE n.user_id=? AND n.dedupe_key='transfer-'||?||'-'||t.id||'-'||?)
         ORDER BY julianday(t.requested_at) DESC, t.id DESC LIMIT 100`).bind(stage,...scopeArgs,user.id,stage,user.id).all();
       for(const row of rows.results)add(row.id,`transfer-${stage}-${row.id}-${user.id}`,title,`${row.transferNo} · ${row.itemName}`,'transfer',row.createdAt);
     }
-    if(await canView('qc-inspections','approve')) {
-      const rows=await d1.prepare(`SELECT id,transfer_no as transferNo,item_name as itemName,requested_at as createdAt FROM warehouse_transfers t
-        WHERE status='dispatched' AND qc_status='pending'
-        AND NOT EXISTS(SELECT 1 FROM user_notifications n WHERE n.user_id=? AND n.dedupe_key='transfer-quality-'||t.id||'-'||?) ORDER BY julianday(requested_at) DESC, id DESC LIMIT 100`).bind(user.id,user.id).all();
-      for(const row of rows.results)add(row.id,`transfer-quality-${row.id}-${user.id}`,'حواله منتظر QC',`${row.transferNo} · ${row.itemName}`,'transfer',row.createdAt);
-    }
     if(tables.has('quality_releases')) {
       const rows=await d1.prepare(`SELECT q.id,q.release_no as releaseNo,q.item_name as itemName,q.created_at as createdAt FROM quality_releases q
-        JOIN warehouses w ON w.id=q.target_warehouse_id WHERE q.status='qc_approved' AND w.is_active=1 AND ${warehouseScope}
+        JOIN warehouses w ON w.id=q.target_warehouse_id WHERE ${qcReceiptAllowedSql('q')} AND w.is_active=1 AND ${warehouseScope}
         AND NOT EXISTS(SELECT 1 FROM user_notifications n WHERE n.user_id=? AND n.dedupe_key='quality-receive-'||q.id||'-'||?) ORDER BY julianday(q.created_at) DESC, q.id DESC LIMIT 100`).bind(...scopeArgs,user.id,user.id).all();
-      for(const row of rows.results)add(row.id,`quality-receive-${row.id}-${user.id}`,'بچ QC شده آماده دریافت',`${row.releaseNo} · ${row.itemName}`,'transfer',row.createdAt);
-      // The owner opted out of batch-review reminders, not QC access or other warehouse notices.
-      if(user.id!=='usr-milad-zamani'&&await canView('qc-inspections','approve')) {
-        const pending=await d1.prepare(`SELECT id,release_no as releaseNo,item_name as itemName,created_at as createdAt FROM quality_releases q WHERE status='pending_qc'
-          AND NOT EXISTS(SELECT 1 FROM user_notifications n WHERE n.user_id=? AND n.dedupe_key='quality-review-'||q.id||'-'||?) ORDER BY julianday(created_at) DESC, id DESC LIMIT 100`).bind(user.id,user.id).all();
-        for(const row of pending.results)add(row.id,`quality-review-${row.id}-${user.id}`,'بچ منتظر تأیید QC',`${row.releaseNo} · ${row.itemName}`,'transfer',row.createdAt);
-      }
+      for(const row of rows.results)add(row.id,`quality-receive-${row.id}-${user.id}`,'بچ آماده دریافت فیزیکی',`${row.releaseNo} · ${row.itemName}`,'transfer',row.createdAt);
     }
   }
   if(tables.has('injection_material_requests')&&tables.has('inventory_items')&&tables.has('warehouses')&&await canView('warehouse:injection')&&await canView('warehouse:injection','approve')) {
