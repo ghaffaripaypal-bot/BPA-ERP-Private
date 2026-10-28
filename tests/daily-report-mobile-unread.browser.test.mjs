@@ -1,10 +1,14 @@
+import {startPushFixtureServer} from './fixtures/push-vite-server.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
-const base=process.env.BPA_REPORT_PREVIEW||'http://127.0.0.1:4185';
-if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(base))throw Error('Local preview only');
+let base=process.env.BPA_REPORT_PREVIEW||'';
+let ownedServer;
+test.before(async()=>{if(!base){ownedServer=await startPushFixtureServer({dependencyEntries:['react','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']});base=ownedServer.url;}});
+test.after(async()=>{await ownedServer?.close();});
+if(base&&!/^http:\/\/127\.0\.0\.1:\d+$/.test(base))throw Error('Local preview only');
 const output=new URL('../output/daily-report-mobile-unread/',import.meta.url);await mkdir(output,{recursive:true});
 test('long mobile inbox reveals selected report immediately and keeps author-specific unread and draft when returning',async()=>{
  const browser=await chromium.launch({headless:true,channel:'msedge'});

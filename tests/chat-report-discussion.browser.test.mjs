@@ -1,7 +1,11 @@
+import {startPushFixtureServer} from './fixtures/push-vite-server.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
-const base=process.env.BPA_PREVIEW_ORIGIN||'http://127.0.0.1:4173';
-if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(base))throw Error('Local preview only');
+let base=process.env.BPA_PREVIEW_ORIGIN||'';
+let ownedServer;
+test.before(async()=>{if(!base){ownedServer=await startPushFixtureServer({dependencyEntries:['react','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']});base=ownedServer.url;}});
+test.after(async()=>{await ownedServer?.close();});
+if(base&&!/^http:\/\/127\.0\.0\.1:\d+$/.test(base))throw Error('Local preview only');
 test('chat keeps application frame, uses compact panes and inherits site colors',async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});try{const page=await browser.newPage({viewport:{width:1440,height:1000}});await page.goto(base+'/tests/fixtures/chat-redesign.html');await page.locator('.chat-layout').waitFor();
  assert.equal(await page.locator('.chat-fullscreen').count(),0);assert.ok((await page.locator('.chat-list').boundingBox()).width<=300);
