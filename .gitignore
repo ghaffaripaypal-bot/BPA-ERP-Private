@@ -63,3 +63,8 @@ yarn-error.log*
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
+
+# Local screenshots and tool attachments
+/*.png
+/.playwright-mcp/
+/.codex-remote-attachments/

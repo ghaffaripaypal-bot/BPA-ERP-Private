@@ -78,3 +78,32 @@ This protocol applies when ending a Beads implementation workflow. It is subordi
 - Do not commit or push without clear authority from the active profile or the current user request.
 - If a required sync or push is blocked, stop and report the exact command and error.
 <!-- END BEADS INTEGRATION -->
+
+
+## پیش از شروع هر کار
+
+- `bd ready` و `bd show <id>` را اجرا و وضعیت، وابستگی‌ها و شواهد کارت را بررسی کن.
+- با `git log --grep` و جست‌وجوی Beads مطمئن شو کار قبلاً انجام یا منتشر نشده است.
+- ابتدا تست‌های موجود همان مسیر را اجرا و نتیجه را ثبت کن؛ نبود تست یا مانع اجرا را گزارش کن.
+- از اسکیل [.agents/skills/erp-task-start/SKILL.md](.agents/skills/erp-task-start/SKILL.md) استفاده کن.
+
+## ممنوع‌ها
+
+- بازنویسی کد منتشرشده، مگر با بازتولید پس‌رفت.
+- انجام دوبارهٔ کارت بسته.
+- بستن کارت بدون مدرک commit و تست؛ حذف از دامنه با تصمیم صریح مالک و ثبت دلیل، اتمام کار نیست.
+- بستن والد با اتمام یک فرزند.
+- push یا انتشار بدون تأیید صریح مالک.
+- ساخت داده، کد کالا یا BOM حدسی.
+
+## تصمیم‌های نهایی مالک ۱۴۰۵/۰۸/۰۶
+
+- رمز حداقل ۶ کاراکتر، بدون اجبار به تغییر رمز.
+- QC فعلاً اطلاعاتی است و جلوی عملیات را نمی‌گیرد.
+- بکاپ روزانهٔ واقعی از دادهٔ زنده اجباری است و باید حفظ شود.
+- انتقال به Codex Cloud و اثبات انتشار بدون قطعی از دامنه حذف شده‌اند و دوباره پیشنهاد نشوند.
+
+## پایان هر کار
+
+- تست‌های مسیر و پس‌رفت را اجرا و نتیجه را ثبت کن.
+- یک commit کوچک محلی بساز و کارت Beads را با هش commit و مدرک به‌روزرسانی کن؛ محدودیت‌های جاری مالک مقدم‌اند.
