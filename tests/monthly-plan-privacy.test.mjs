@@ -75,3 +75,16 @@ test('backup grants retain metadata listing without confidential snapshot payloa
  globalThis.__monthlyPrivacy.user.id='usr-ghavamzadeh';const backups=await load('admin/backups'),maintenance=await load('admin/system-maintenance');
  for(const response of [await backups.GET(new Request('http://test/api')),await maintenance.GET(new Request('http://test/api'))]){assert.equal(response.status,200);const body=await response.json();assert.equal(body.backup,undefined);}
 });
+
+// FIN-07: planning read is not authority to retrieve payroll/family backup rows.
+test('FIN-07 every complete backup transport denies the planning reader before database access',async()=>{
+ globalThis.__monthlyPrivacy.user.id='usr-abdoli';
+ const backups=await load('admin/backups'),maintenance=await load('admin/system-maintenance');
+ for(const [name,run] of [
+ ['legacy backup',()=>maintenance.GET(new Request('http://test/api?action=backup'))],
+ ['JSON export',()=>backups.POST(new Request('http://test/api',{method:'POST',body:'{"action":"export"}'}))],
+ ['stored JSON',()=>backups.POST(new Request('http://test/api',{method:'POST',body:'{"action":"stored","key":"backups/manual/test.json"}'}))],
+ ['encrypted archive',()=>backups.GET(new Request('http://test/api?download=FULL-test'))]]){
+ globalThis.__monthlyPrivacy.queries=[];const r=await run();assert.equal(r.status,403,name);assert.equal(globalThis.__monthlyPrivacy.queries.length,0,name);assert.equal((await r.text()).includes('CANARY-'),false);
+ }
+});

@@ -89,6 +89,7 @@ async function apiFixture() {
     .replaceAll('"../../../../db/backups"',JSON.stringify(engineUrl))
     .replaceAll('"../../../lib/monthly-plan-policy.mjs"',JSON.stringify(new URL('app/lib/monthly-plan-policy.mjs',root).href))
     .replaceAll('"../../../lib/backup-restore-plan.mjs"',JSON.stringify(new URL('app/lib/backup-restore-plan.mjs',root).href));
+  source=source.replace("'../../../lib/backup-artifact-catalog.mjs'",JSON.stringify(new URL('app/lib/backup-artifact-catalog.mjs',root).href));
   return {api:await import(moduleUrl(compile(source))),d1,objects,corrupt(){corruptRead=true;}};
 }
 const post=(api,payload)=>api.POST(new Request('http://localhost/api/admin/backups',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}));

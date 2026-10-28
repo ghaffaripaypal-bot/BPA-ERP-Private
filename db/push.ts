@@ -6,7 +6,7 @@ import {injectionExecutorUserId} from '../app/lib/injection-workflow-policy.mjs'
 import {routePushNotice} from './push-routing.mjs';
 type PushCandidate={key:string;category:string;target:string};
 export async function listPushCandidates(userId:string):Promise<PushCandidate[]>{
- const db=getRuntimeD1();const row=await db.prepare('SELECT id,username,display_name AS displayName,role_title AS roleTitle,must_change_pin AS mustChangePin FROM factory_users WHERE id=? AND is_active=1').bind(userId).first<AuthUser>();if(!row||row.mustChangePin)return[];
+ const db=getRuntimeD1();const row=await db.prepare('SELECT id,username,display_name AS displayName,role_title AS roleTitle,0 AS mustChangePin FROM factory_users WHERE id=? AND is_active=1').bind(userId).first<AuthUser>();if(!row)return[];
  const user={...row,accessResolved:true,permissions:await permissionsForUser(row)};
  const can=(view:string,action='view')=>hasRolePermission(user,view,action as 'view'|'record'|'approve');
  const notices:Record<string,unknown>[]=await notificationList(db,user);

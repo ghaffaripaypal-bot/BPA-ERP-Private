@@ -6,7 +6,6 @@ async function targetAccount(user:AuthUser,value:unknown){
  if(value===undefined||value==='')return user.id;
  if(typeof value!=='string'||value.length>128)throw Object.assign(Error('SESSION_TARGET_INVALID'),{status:400});
  if(value!==user.id){
-  if(user.mustChangePin)throw Object.assign(Error('PIN_CHANGE_REQUIRED'),{status:403});
   await requireRolePermission(user,'admin:users','view');
   await requireRolePermission(user,'admin:users','edit');
  }

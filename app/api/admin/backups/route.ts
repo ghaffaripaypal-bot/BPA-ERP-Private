@@ -1,5 +1,5 @@
 import {listFullBackupArtifacts,findFullBackupDownload} from '../../../lib/backup-artifact-catalog.mjs';
-import {canReadMonthlyPlan,canManageMonthlyPlan} from "../../../lib/monthly-plan-policy.mjs";
+import {canManageMonthlyPlan} from "../../../lib/monthly-plan-policy.mjs";
 import { env } from "cloudflare:workers";
 import { getD1 } from "../../../../db";
 import { writeAudit } from "../../../../db/audit";
@@ -84,7 +84,7 @@ async function handleBackupTransfer(request: Request, action: string, requestedK
   try {
     const user = await requireSessionUser(request);
     if (!await hasRolePermission(user, "backup", "view")) return Response.json({ error: "دسترسی پشتیبان‌گیری برای نقش شما فعال نیست." }, { status: 403 });
-    if(["stored","export"].includes(action) && !canReadMonthlyPlan(user)) return Response.json({error:"دسترسی به پشتیبان کامل برنامه ماهانه مجاز نیست."},{status:403});
+    if(["stored","export"].includes(action) && !canManageMonthlyPlan(user)) return Response.json({error:"دسترسی به پشتیبان کامل برنامه ماهانه مجاز نیست."},{status:403});
     const d1 = await ensureSchema();
     if (!action) {
       const files = (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES;

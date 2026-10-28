@@ -112,8 +112,8 @@ test('only admin users with effective view AND edit may manage an explicitly sel
 test('an inactive account has no active login sessions even if an old row has not expired',async()=>{
  const f=await fixture();try{f.admin();f.sql.exec("UPDATE factory_users SET is_active=0 WHERE id='B'");const response=await f.route.GET(f.req(undefined,'current-secret','https://erp.test','B'));assert.equal(response.status,200);assert.deepEqual((await response.json()).sessions,[]);}finally{f.close();}
 });
-test('restricted next-login users can revoke their own security sessions but cannot open another account administration',async()=>{
- const f=await fixture();try{f.restrict();f.admin();assert.equal((await f.route.GET(f.req())).status,200);assert.equal((await f.route.GET(f.req(undefined,'current-secret','https://erp.test','B'))).status,403);}finally{f.close();}
+test('legacy password flag does not override explicit session-administration permissions',async()=>{
+ const f=await fixture();try{f.restrict();f.admin();assert.equal((await f.route.GET(f.req())).status,200);assert.equal((await f.route.GET(f.req(undefined,'current-secret','https://erp.test','B'))).status,200);}finally{f.close();}
 });
 test('metadata classifies actual sanitized UA without persisting UA, addresses, versions or fabricated device identifiers',async()=>{
  const f=await fixture();try{

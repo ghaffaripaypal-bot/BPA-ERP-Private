@@ -1,4 +1,4 @@
-import {canReadMonthlyPlan,canManageMonthlyPlan} from "../../../lib/monthly-plan-policy.mjs";
+import {canManageMonthlyPlan} from "../../../lib/monthly-plan-policy.mjs";
 import { getD1 } from "../../../../db";
 import { writeAudit } from "../../../../db/audit";
 import { hasRolePermission, requireSessionUser } from "../../../../db/auth";
@@ -51,7 +51,7 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     if (!await hasRolePermission(user, "backup", "record")) return Response.json({ error: "اجازه تهیه نسخه ایمنی برای نقش شما فعال نیست." }, { status: 403 });
     const url = new URL(request.url);
-    if(url.searchParams.get("action")==="backup" && !canReadMonthlyPlan(user)) return Response.json({error:"دسترسی به پشتیبان کامل برنامه ماهانه مجاز نیست."},{status:403});
+    if(url.searchParams.get("action")==="backup" && !canManageMonthlyPlan(user)) return Response.json({error:"دسترسی به پشتیبان کامل برنامه ماهانه مجاز نیست."},{status:403});
     const d1 = await ensureSchema();
     const tableCounts = await counts(d1);
     if (url.searchParams.get("action") !== "backup") return Response.json({ counts: tableCounts, total: tableCounts.reduce((sum, row) => sum + row.total, 0) });

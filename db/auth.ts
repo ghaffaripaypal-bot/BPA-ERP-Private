@@ -34,7 +34,7 @@ export type PermissionAction = "view" | "record" | "edit" | "approve";
 
 const permissionViews = ["dashboard", "daily-reports", "chat", "ppc", "module", "plan", "work-orders", "production-dossier", "progress", "injection-plan", "qc-inspections", "nonconformities", "bom", "master-definitions", "material-needs", "warehouse", "inventory-counts", "cleanroom-requests", "packaging", "sterile-dispatch", "transfer", "purchase", "finance", "forms", "reports", "monthly-closing", "consumption-variance", "lot-traceability", "performance", "payroll", "leave", "shift-definitions", "system-alerts", "admin", "backup"] as const;
 
-const userFields = `id, username, display_name as displayName, role_title as roleTitle, email, mobile, avatar_key as avatarKey, must_change_pin as mustChangePin`;
+const userFields = `id, username, display_name as displayName, role_title as roleTitle, email, mobile, avatar_key as avatarKey, 0 as mustChangePin`;
 
 async function pinHash(pin: string) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pin));
@@ -176,7 +176,7 @@ export async function getSessionUser(request: Request): Promise<AuthUser | null>
   const d1 = getRuntimeD1();
   const user = await d1.prepare(`SELECT u.id as id, u.username as username,
     u.display_name as displayName, u.role_title as roleTitle, u.email as email, u.mobile as mobile,
-    u.avatar_key as avatarKey, CASE WHEN u.must_change_pin <> 0 OR s.password_policy_version > u.password_policy_version THEN 1 ELSE 0 END as mustChangePin FROM app_sessions s
+    u.avatar_key as avatarKey, 0 as mustChangePin FROM app_sessions s
     JOIN factory_users u ON u.id = s.user_id
     WHERE s.id = ? AND s.expires_at > CURRENT_TIMESTAMP AND s.revoked_at = '' AND u.is_active = 1`).bind(id).first<AuthUser>();
   return user ? { ...user, accessResolved:true, permissions: await permissionsForUser(user) } : null;
@@ -185,7 +185,6 @@ export async function getSessionUser(request: Request): Promise<AuthUser | null>
 export async function requireSessionUser(request: Request) {
   const user = await getSessionUser(request);
   if (!user) throw new Error("AUTH_REQUIRED");
-  if (Number(user.mustChangePin)) throw new Error("PIN_CHANGE_REQUIRED");
   return user;
 }
 
@@ -242,9 +241,7 @@ async function createUserSession(user: AuthUser, request?:Request) {
   } catch (cause) {
     throw new Error("AUTH_SESSION_CREATE_FAILED", { cause });
   }
-  const policy=await d1.prepare("SELECT CASE WHEN must_change_pin <> 0 OR password_policy_version < ? THEN 1 ELSE 0 END AS mustChangePin FROM factory_users WHERE id=? AND is_active=1").bind(CURRENT_PASSWORD_POLICY_VERSION,user.id).first<{mustChangePin:number}>();
-  if(!policy)throw new Error("AUTH_SESSION_CREATE_FAILED");
-  return { id, user: { id: user.id, username: user.username, displayName: user.displayName, roleTitle: user.roleTitle, email: user.email, mobile: user.mobile, avatarKey: user.avatarKey, mustChangePin: policy.mustChangePin, accessResolved:true, permissions: await permissionsForUser(user) } };
+  return { id, user: { id: user.id, username: user.username, displayName: user.displayName, roleTitle: user.roleTitle, email: user.email, mobile: user.mobile, avatarKey: user.avatarKey, mustChangePin: 0, accessResolved:true, permissions: await permissionsForUser(user) } };
 }
 
 export async function endSession(request: Request) {
@@ -349,7 +346,7 @@ export async function adminSaveUser(manager: AuthUser, payload: Record<string, u
     const updates = [];
     if (newPin) {
       const salt = randomSalt();
-      updates.push(d1.prepare("UPDATE factory_users SET username = ?, display_name = ?, role_title = ?, email = ?, mobile = ?, is_active = ?, pin_hash = ?, pin_salt = ?, pin_iterations = ?, must_change_pin = 1, password_policy_version = 0 WHERE id = ?")
+      updates.push(d1.prepare("UPDATE factory_users SET username = ?, display_name = ?, role_title = ?, email = ?, mobile = ?, is_active = ?, pin_hash = ?, pin_salt = ?, pin_iterations = ?, must_change_pin = 0, password_policy_version = 0 WHERE id = ?")
         .bind(username, displayName, roleTitle, email, mobile, payload.isActive === false ? 0 : 1, await strongPinHash(newPin, salt), salt, PIN_ITERATIONS, id));
     } else updates.push(d1.prepare("UPDATE factory_users SET username = ?, display_name = ?, role_title = ?, email = ?, mobile = ?, is_active = ? WHERE id = ?").bind(username, displayName, roleTitle, email, mobile, payload.isActive === false ? 0 : 1, id));
     if (mobile !== normalizedMobile(previous?.mobile || "")) updates.push(d1.prepare("UPDATE sms_login_settings SET enabled=0,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(id));
@@ -357,11 +354,11 @@ export async function adminSaveUser(manager: AuthUser, payload: Record<string, u
   } else {
     const newId = targetId;
     const salt = randomSalt();
-    await d1.prepare("INSERT INTO factory_users (id, username, display_name, role_title, email, mobile, is_active, pin_hash, pin_salt, pin_iterations, must_change_pin) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 1)")
+    await d1.prepare("INSERT INTO factory_users (id, username, display_name, role_title, email, mobile, is_active, pin_hash, pin_salt, pin_iterations, must_change_pin) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 0)")
       .bind(newId, username, displayName, roleTitle, email, mobile, await strongPinHash(newPin, salt), salt, PIN_ITERATIONS).run();
   }
   await writeAudit(manager, { area: "access", action: id ? "update_user" : "create_user", entityType: "user", entityId: id || username, summary: `${id ? "کاربر ویرایش شد" : "کاربر جدید ساخته شد"}: ${displayName}`, after: { username, displayName, roleTitle, email, hasMobile: Boolean(mobile), isActive: payload.isActive !== false, pinReset: Boolean(newPin) } });
-  return d1.prepare("SELECT id, username, display_name as displayName, role_title as roleTitle, email, mobile, avatar_key as avatarKey, is_active as isActive, must_change_pin as mustChangePin FROM factory_users ORDER BY rowid").all();
+  return d1.prepare("SELECT id, username, display_name as displayName, role_title as roleTitle, email, mobile, avatar_key as avatarKey, is_active as isActive, 0 as mustChangePin FROM factory_users ORDER BY rowid").all();
 }
 
 export async function updateUserProfile(user: AuthUser, payload: { username?: string; email?: string; mobile?: string; currentPin?: string; newPin?: string }) {
@@ -397,10 +394,8 @@ export async function updateUserProfile(user: AuthUser, payload: { username?: st
   if(normalizedMobile(mobile)!==normalizedMobile(user.mobile))await d1.prepare("UPDATE sms_login_settings SET enabled=0,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(user.id).run();
   const stored = await d1.prepare(`SELECT ${userFields}, password_policy_version as passwordPolicyVersion FROM factory_users WHERE id = ?`).bind(user.id).first<AuthUser & {passwordPolicyVersion:number}>();
   const updated = stored ? (() => {
-    const {passwordPolicyVersion,...profile}=stored;
-    // An ordinary profile save cannot dismiss the gate on a freshly authenticated
-    // session. Only a validated password commit acknowledges its policy version.
-    return {...profile,mustChangePin:Number(Boolean(profile.mustChangePin) || Boolean(user.mustChangePin) && passwordPolicyVersion < CURRENT_PASSWORD_POLICY_VERSION)};
+    const {passwordPolicyVersion: _historicalVersion,...profile}=stored;
+    return {...profile,mustChangePin:0};
   })() : null;
   if (username !== user.username.toLowerCase()) {
     await writeAudit(user, { area: "access", action: "self_update_username", entityType: "user", entityId: user.id,

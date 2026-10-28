@@ -19,7 +19,7 @@ function fixture(){
 }
 test('actual PIN handler captures sanitized request device/browser and preserves next-login gate; GET cannot renew and revoked auth/activity fail',async()=>{
  const f=fixture();try{
-  const response=await f.login.POST(f.request('/api/auth/login',{identity:'synthetic.user',pin:'legacy'}));assert.equal(response.status,200,await response.clone().text());const cookie=response.headers.get('set-cookie').split(';')[0],user=(await response.json()).user;assert.equal(user.mustChangePin,1);
+  const response=await f.login.POST(f.request('/api/auth/login',{identity:'synthetic.user',pin:'legacy'}));assert.equal(response.status,200,await response.clone().text());const cookie=response.headers.get('set-cookie').split(';')[0],user=(await response.json()).user;assert.equal(user.mustChangePin,0);
   const row=f.sql.prepare('SELECT * FROM app_sessions').get();assert.equal(row.device_label,'رایانه ویندوز');assert.equal(row.browser_label,'Chrome');assert.ok(row.last_active_at);assert.equal(row.password_policy_version,1);
   const req=f.request('/api/profile/sessions',undefined,{cookie}),before=JSON.stringify(f.sql.prepare('SELECT * FROM app_sessions').all());const listed=await(await f.management.GET(req)).json();assert.equal(listed.sessions.length,1);assert.equal(JSON.stringify(f.sql.prepare('SELECT * FROM app_sessions').all()),before);
   assert.equal((await f.management.POST(f.request('/api/profile/sessions',{action:'revoke',id:listed.sessions[0].id,confirmed:true},{cookie}))).status,200);
@@ -40,7 +40,7 @@ test('actual SMS handler captures the verifying request metadata without acknowl
   f.sql.exec("INSERT INTO sms_login_settings(user_id,mobile,enabled,verified_at) VALUES('A','09120000000',1,CURRENT_TIMESTAMP)");
   const requested=await f.smsLogin.POST(f.request('/api/auth/sms-login',{action:'request',identity:'synthetic.user'}));assert.equal(requested.status,200);const challenge=await requested.json();
   const response=await f.smsLogin.POST(f.request('/api/auth/sms-login',{action:'verify',challengeId:challenge.challengeId,code:f.sent[0].code},{ua:'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Version/17.0 Mobile Safari/604.1'}));assert.equal(response.status,200,await response.clone().text());
-  assert.equal((await response.json()).user.mustChangePin,1);const row=f.sql.prepare('SELECT * FROM app_sessions').get();assert.equal(row.device_label,'گوشی iPhone');assert.equal(row.browser_label,'Safari');assert.equal(f.sql.prepare('SELECT password_policy_version FROM factory_users').get().password_policy_version,0);
+  assert.equal((await response.json()).user.mustChangePin,0);const row=f.sql.prepare('SELECT * FROM app_sessions').get();assert.equal(row.device_label,'گوشی iPhone');assert.equal(row.browser_label,'Safari');assert.equal(f.sql.prepare('SELECT password_policy_version FROM factory_users').get().password_policy_version,0);
  }finally{f.close();}
 });
 test('full password + MFA HTTP handlers capture only final verification UA, create no premature session, and keep replay/policy protections',async()=>{
@@ -49,7 +49,7 @@ test('full password + MFA HTTP handlers capture only final verification UA, crea
   const enabled=await mfaService.confirmFactorChallenge(f.d1,f.key,enrollment.token,await totpAt(enrollment.secret,step-1),'enroll',{userId:'A'});
   const initial=await f.login.POST(f.request('/api/auth/login',{identity:'synthetic.user',pin:'legacy'}));assert.equal(initial.status,200,await initial.clone().text());assert.equal((await initial.json()).secondFactorRequired,true);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM app_sessions').get().n,0);
   const cookie=initial.headers.get('set-cookie').split(';')[0],request=f.request('/api/auth/mfa',{code:enabled.recoveryCodes[0]},{cookie,ua:'Mozilla/5.0 (Android 15; Mobile) Firefox/131.0'});
-  const response=await f.mfaLogin.POST(request);assert.equal(response.status,200,await response.clone().text());const user=(await response.json()).user;assert.equal(user.mustChangePin,1);
+  const response=await f.mfaLogin.POST(request);assert.equal(response.status,200,await response.clone().text());const user=(await response.json()).user;assert.equal(user.mustChangePin,0);
   const row=f.sql.prepare('SELECT * FROM app_sessions').get();assert.equal(row.device_label,'دستگاه Android');assert.equal(row.browser_label,'Firefox');assert.ok(row.last_active_at);assert.equal(row.password_policy_version,1);
   assert.equal((await f.mfaLogin.POST(f.request('/api/auth/mfa',{code:enabled.recoveryCodes[0]},{cookie}))).status,410);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM app_sessions').get().n,1);
   assert.equal(f.sql.prepare('SELECT password_policy_version FROM factory_users').get().password_policy_version,0);

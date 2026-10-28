@@ -1,7 +1,9 @@
+import {startPushFixtureServer} from './fixtures/push-vite-server.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
+let ownedServer;test.before(async()=>{if(!process.env.BPA_BANK_TEST_BASE){ownedServer=await startPushFixtureServer();process.env.BPA_BANK_TEST_BASE=ownedServer.url;}});test.after(async()=>{await ownedServer?.close();});
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
 const output=new URL('../output/payroll-bank-02280/',import.meta.url);await mkdir(output,{recursive:true});
 for(const width of [1440,390])test(`personnel IBAN explicit reveal and print privacy ${width}`,async()=>{

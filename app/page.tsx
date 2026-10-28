@@ -3806,7 +3806,7 @@ export function Login({
                     type="password"
                 style={{ textAlign: "right" }}
                     autoComplete="new-password"
-                    minLength={10}
+                    minLength={6}
                     required
                   />
                 </label>
@@ -3821,7 +3821,7 @@ export function Login({
                     type="password"
                 style={{ textAlign: "right" }}
                     autoComplete="new-password"
-                    minLength={10}
+                    minLength={6}
                     required
                   />
                 </label>
@@ -17716,7 +17716,7 @@ export function UserAdminView({
   const [adminPasswordUsername, setAdminPasswordUsername] = useState("");
   const [adminPasswordMobile, setAdminPasswordMobile] = useState("");
   const [adminPasswordRole, setAdminPasswordRole] = useState("کارمند اداری");
-  const [adminPasswordPolicy, setAdminPasswordPolicy] = useState<{key:string;minLength:10|12}|null>(null);
+  const [adminPasswordPolicy, setAdminPasswordPolicy] = useState<{key:string;minLength:6}|null>(null);
   const passwordPolicyKey = `${selected?.id || ""}|${adminPasswordRole}`;
   const adminPasswordMinimum = adminPasswordPolicy?.key === passwordPolicyKey ? adminPasswordPolicy.minLength : undefined;
 
@@ -17767,7 +17767,7 @@ export function UserAdminView({
     const query = new URLSearchParams({passwordPolicy:'1',id:selected?.id || '',roleTitle:adminPasswordRole});
     void fetch(`/api/admin/users?${query}`, {cache:'no-store'}).then(async response => {
       const data = await response.json() as {passwordPolicy?:{minLength?:number}};
-      if (active && response.ok && (data.passwordPolicy?.minLength === 10 || data.passwordPolicy?.minLength === 12)) setAdminPasswordPolicy({key:passwordPolicyKey,minLength:data.passwordPolicy.minLength});
+      if (active && response.ok && (data.passwordPolicy?.minLength === 6)) setAdminPasswordPolicy({key:passwordPolicyKey,minLength:data.passwordPolicy.minLength});
     }).catch(() => { /* Generic conditions remain visible; server still enforces. */ });
     return () => { active = false; };
   }, [currentUser, selected?.id, adminPasswordRole, passwordPolicyKey]);
@@ -18040,9 +18040,9 @@ export function UserAdminView({
                   onChange={event => setAdminNewPassword(event.target.value)}
                   type="password"
                 style={{ textAlign: "right" }}
-                  minLength={adminPasswordMinimum ?? 10}
+                  minLength={adminPasswordMinimum ?? 6}
                   required={!selected}
-                  placeholder={selected ? "بدون تغییر" : "حداقل ۱۰ نویسه؛ حساب حساس ۱۲"}
+                  placeholder={selected ? "بدون تغییر" : "حداقل ۶ نویسه"}
                 />
               </label>
             </div>
@@ -18153,7 +18153,7 @@ export function ProfileView({
   const [mobile, setMobile] = useState(currentUser.mobile || "");
   const [currentPin, setCurrentPin] = useState("");
   const [newPin, setNewPin] = useState("");
-  const [profilePasswordPolicy, setProfilePasswordPolicy] = useState<{id:string;minLength:10|12}|null>(null);
+  const [profilePasswordPolicy, setProfilePasswordPolicy] = useState<{id:string;minLength:6}|null>(null);
   const profilePasswordMinimum = profilePasswordPolicy?.id === currentUser.id ? profilePasswordPolicy.minLength : undefined;
   const [confirmPin, setConfirmPin] = useState("");
   const [avatarData, setAvatarData] = useState("");
@@ -18181,7 +18181,7 @@ export function ProfileView({
         setEmail(data.user.email || "");
         setMobile(data.user.mobile || "");
       }
-      if (data.user && (data.passwordPolicy?.minLength === 10 || data.passwordPolicy?.minLength === 12)) setProfilePasswordPolicy({id:data.user.id,minLength:data.passwordPolicy.minLength});
+      if (data.user && (data.passwordPolicy?.minLength === 6)) setProfilePasswordPolicy({id:data.user.id,minLength:data.passwordPolicy.minLength});
       setTokens(data.apiTokens ?? []);
     }
   }, [onChanged]);
@@ -18281,15 +18281,6 @@ export function ProfileView({
 
   return (
     <section className="profile-workspace">
-      {Boolean(currentUser.mustChangePin) && (
-        <div className="notice">
-          <div className="pulse" />
-          <b>تغییر رمز ورود الزامی است</b>
-          <span>
-            برای ادامهٔ کار، رمز خود را مطابق شرایط رمز امن به‌روز کنید.
-          </span>
-        </div>
-      )}
       <div className="welcome-row compact">
         <div>
           <p className="eyebrow">حساب کاربری و اتصال‌ها</p>
@@ -18398,7 +18389,7 @@ export function ProfileView({
               <input
                 type="password"
                 style={{ textAlign: "right" }}
-                minLength={profilePasswordMinimum ?? 10}
+                minLength={profilePasswordMinimum ?? 6}
                 name="newPin" autoComplete="new-password" value={newPin}
                 onChange={(event) => setNewPin(event.target.value)}
               />
@@ -18408,7 +18399,7 @@ export function ProfileView({
               <input
                 type="password"
                 style={{ textAlign: "right" }}
-                minLength={profilePasswordMinimum ?? 10}
+                minLength={profilePasswordMinimum ?? 6}
                 name="confirmPin" autoComplete="new-password" value={confirmPin}
                 onChange={(event) => setConfirmPin(event.target.value)}
               />
@@ -27204,9 +27195,7 @@ export default function Home() {
             setReleaseFocusId(requestedView === "transfer" ? new URLSearchParams(window.location.search).get("release") || "" : "");
             setCleanroomFocusId(requestedView === "cleanroom-requests" ? new URLSearchParams(window.location.search).get("cleanroom") || "" : "");
             setView(
-              sessionData.user.mustChangePin
-                ? "profile"
-                : requestedView &&
+              requestedView &&
                     navItems.some((item) => item.id === requestedView)
                   ? requestedView
                   : "dashboard",
@@ -27593,11 +27582,11 @@ export default function Home() {
     }catch{/* retain the last successful inbox while offline */}
   }, [displayClock]);
   useEffect(()=>{
-    if(!loggedIn||!currentUser||currentUser.mustChangePin)return;
+    if(!loggedIn||!currentUser)return;
     const refresh=()=>{if(document.visibilityState==='visible')void refreshNotifications();};
     const timer=window.setInterval(refresh,10000);window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh);
     return()=>{window.clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};
-  },[loggedIn,currentUser?.id,currentUser?.mustChangePin,refreshNotifications]);
+  },[loggedIn,currentUser?.id,refreshNotifications]);
 
   const refreshInjectionWeeklyPlans = useCallback(async () => {
     const generation = ++injectionRefreshGeneration.current;
@@ -27635,7 +27624,7 @@ export default function Home() {
   const isReportView=view==='reports';
   const isMaterialNeedsView=view==='material-needs';
   useEffect(() => {
-    if (loggedIn && currentUser && !currentUser.mustChangePin) {
+    if (loggedIn && currentUser) {
       if(isReportView||isMaterialNeedsView){void refreshNotifications();return;}
       // ورود فقط داده‌های لازم برای نمای کلی را می‌گیرد؛ داده‌های عملیاتی سنگین هنگام بازشدن همان بخش دریافت می‌شوند.
       void Promise.all([
@@ -27655,7 +27644,7 @@ export default function Home() {
   ]);
 
   useEffect(() => {
-    if (!loggedIn || !currentUser || currentUser.mustChangePin) return;
+    if (!loggedIn || !currentUser) return;
     const deferred = window.setTimeout(() => {
       if (view === "material-needs") return; // The scoped workspace owns all MRP inputs.
       if (view === "qc-inspections") void refreshCatalog();
@@ -27738,7 +27727,7 @@ export default function Home() {
   }, [loggedIn, refreshWarehouses, view]);
 
   useEffect(() => {
-    if (!loggedIn || !currentUser || currentUser.mustChangePin) return;
+    if (!loggedIn || !currentUser) return;
     const refreshVisibleData = async () => {
       if (document.visibilityState !== "visible") return;
       if (view === "material-needs") return; // Scoped MRP refresh runs inside its workspace.
@@ -27865,7 +27854,7 @@ export default function Home() {
   if (!loggedIn || !currentUser)
     return (
       <Login sessionExpired={sessionExpired}
-        onSmsLogin={user=>{try{localStorage.setItem('bpa:last-activity:'+user.id,String(Date.now()));}catch{}setSessionExpired(false);setCurrentUser(user);replaceAppLocation({},"","/?view=dashboard");setView(user.mustChangePin?"profile":"dashboard");setLoggedIn(true);}}
+        onSmsLogin={user=>{try{localStorage.setItem('bpa:last-activity:'+user.id,String(Date.now()));}catch{}setSessionExpired(false);setCurrentUser(user);replaceAppLocation({},"","/?view=dashboard");setView("dashboard");setLoggedIn(true);}}
         onLogin={async (identity, pin) => {
           try {
             const response = await fetch("/api/auth/login", {
@@ -27884,10 +27873,9 @@ export default function Home() {
             try{localStorage.setItem('bpa:last-activity:'+data.user.id,String(Date.now()));}catch{}
             setSessionExpired(false);
             setCurrentUser(data.user);
-            // A fresh login always starts from the overview. The only exception is
-            // the mandatory first-login PIN change, which must remain blocking.
+            // A fresh login starts from the overview; owner removed the password-change gate.
             replaceAppLocation({}, "", "/?view=dashboard");
-            setView(data.user.mustChangePin ? "profile" : "dashboard");
+            setView("dashboard");
             setLoggedIn(true);
             return null;
           } catch {
@@ -27957,9 +27945,7 @@ export default function Home() {
     (target !== "forms" || canUseForms) &&
     (target !== "performance" || canReviewPerformance);
   historyPermission.current=canOpenView;
-  const activeView: View = currentUser.mustChangePin
-    ? "profile"
-    : !canOpenView(view)
+  const activeView: View = !canOpenView(view)
       ? "dashboard"
       : view;
   const activeNavItem = visibleNavItems.find((item) => item.id === activeView && (!item.qcSection || item.qcSection===qcTab));

@@ -205,12 +205,12 @@ test('ambiguous mobiles and numeric usernames fail closed; disabled accounts can
  }finally{f.sql.close();}
 });
 
-test('admin creates phone-enabled accounts with forced password change, prevents collisions and preserves omitted mobile',async()=>{
+test('admin creates phone-enabled accounts without forced password change, prevents collisions and preserves omitted mobile',async()=>{
  const f=await fixture();try{
   const manager={id:'local-admin',displayName:'مدیر آزمون',roleTitle:'مدیر',accessResolved:true,permissions:[{viewId:'admin',canView:1,canRecord:1,canEdit:1,canApprove:0},{viewId:'admin:users',canView:1,canRecord:1,canEdit:1,canApprove:0}]};
   const payload={username:'new.employee',displayName:'همکار آزمون',roleTitle:'مسئول QC',mobile:'۰۹۱۳۰۰۰۰۰۰۰',newPin:'test-initial-password'};
   await f.auth.adminSaveUser(manager,payload);
-  const saved=f.sql.prepare("SELECT id,mobile,must_change_pin FROM factory_users WHERE username='new.employee'").get();assert.equal(saved.mobile,'09130000000');assert.equal(saved.must_change_pin,1);
+  const saved=f.sql.prepare("SELECT id,mobile,must_change_pin FROM factory_users WHERE username='new.employee'").get();assert.equal(saved.mobile,'09130000000');assert.equal(saved.must_change_pin,0);
   assert.equal((await f.auth.startSession('09130000000','test-initial-password')).user.id,saved.id);
   await assert.rejects(f.auth.adminSaveUser(manager,{...payload,username:'other.employee',mobile:'+989130000000'}),/MOBILE_TAKEN/);
   await assert.rejects(f.auth.adminSaveUser(manager,{...payload,username:'09130000000',mobile:''}),/USERNAME_TAKEN/);

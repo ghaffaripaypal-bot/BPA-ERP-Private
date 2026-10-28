@@ -27,6 +27,7 @@ async function fixture({owner=false}={}){
  const d1=new SqliteBinding(':memory:'),sql=d1.database;
  sql.exec(`CREATE TABLE factory_users(id TEXT PRIMARY KEY,username TEXT,display_name TEXT,role_title TEXT,email TEXT DEFAULT '',mobile TEXT DEFAULT '',avatar_key TEXT DEFAULT '',must_change_pin INTEGER DEFAULT 0,is_active INTEGER DEFAULT 1,pin_hash TEXT,pin_salt TEXT DEFAULT '',pin_iterations INTEGER DEFAULT 0,failed_login_count INTEGER DEFAULT 0,locked_until TEXT DEFAULT '',password_policy_version INTEGER NOT NULL DEFAULT 0);
  CREATE TABLE app_sessions(id TEXT PRIMARY KEY,user_id TEXT,expires_at TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP,password_policy_version INTEGER NOT NULL DEFAULT 0);
+ CREATE TABLE user_appearance_preferences(user_id TEXT PRIMARY KEY,theme TEXT DEFAULT 'light',background_key TEXT DEFAULT '');
  CREATE TABLE role_permissions(role_title TEXT,view_id TEXT,can_view INTEGER,can_record INTEGER,can_edit INTEGER,can_approve INTEGER);
  CREATE TABLE audit_events(id TEXT PRIMARY KEY,area TEXT,action TEXT,entity_type TEXT,entity_id TEXT,summary TEXT,before_data TEXT,after_data TEXT,created_by_user_id TEXT,created_by_name TEXT);
  CREATE TABLE pin_reset_tokens(id TEXT PRIMARY KEY,user_id TEXT,code_hash TEXT,code_salt TEXT,expires_at TEXT,attempt_count INTEGER DEFAULT 0,used_at TEXT DEFAULT '',requested_at TEXT DEFAULT CURRENT_TIMESTAMP);`);
@@ -41,15 +42,15 @@ async function fixture({owner=false}={}){
  return {d1,sql,id,auth,user,request,close:()=>d1.close(),snapshot:()=>JSON.stringify(['factory_users','app_sessions','audit_events','pin_reset_tokens'].map(table=>sql.prepare('SELECT * FROM '+table).all()))};
 }
 
-test('next password login restricts legacy accounts while their existing sessions remain usable',async()=>{
+test('owner reversal: new and existing password sessions remain usable without forced change',async()=>{
  const f=await fixture();try{
   assert.equal((await f.auth.requireSessionUser(f.request())).id,f.id);
   const expires=f.sql.prepare("SELECT expires_at FROM app_sessions WHERE id='existing'").get().expires_at;
   const login=await f.auth.startSession('synthetic.user','legacy');
-  assert.equal(login.user.mustChangePin,1);
+  assert.equal(login.user.mustChangePin,0);
   const fresh=f.request(login.id);
-  assert.equal((await f.auth.getSessionUser(fresh)).mustChangePin,1);
-  await assert.rejects(f.auth.requireSessionUser(fresh),/PIN_CHANGE_REQUIRED/);
+  assert.equal((await f.auth.getSessionUser(fresh)).mustChangePin,0);
+  assert.equal((await f.auth.requireSessionUser(fresh)).id,f.id);
   assert.equal((await f.auth.requireSessionUser(f.request())).id,f.id);
   assert.equal(f.sql.prepare("SELECT expires_at FROM app_sessions WHERE id='existing'").get().expires_at,expires);
   assert.equal(f.sql.prepare('SELECT must_change_pin,password_policy_version FROM factory_users').get().must_change_pin,0);
@@ -76,26 +77,26 @@ test('strong self password change and audit atomically acknowledge the policy an
  }finally{f.close();}
 });
 
-test('SMS login also restricts legacy accounts without acknowledging the password policy',async()=>{
+test('SMS login does not force a password change or acknowledge policy',async()=>{
  const f=await fixture();try{
   f.sql.prepare("INSERT INTO sms_login_settings(user_id,mobile,enabled,verified_at) VALUES(?,?,1,CURRENT_TIMESTAMP)").run(f.id,'09120000000');
   const challenge=await f.auth.createSmsLoginChallenge(f.user,'login'),login=await f.auth.finishSmsLogin(challenge.id,challenge.code);
-  assert.equal(login.user.mustChangePin,1);await assert.rejects(f.auth.requireSessionUser(f.request(login.id)),/PIN_CHANGE_REQUIRED/);
+  assert.equal(login.user.mustChangePin,0);assert.equal((await f.auth.requireSessionUser(f.request(login.id))).id,f.id);
   assert.equal(f.sql.prepare('SELECT password_policy_version FROM factory_users').get().password_policy_version,0);
  }finally{f.close();}
 });
 
-test('owner MFA stays optional and both TOTP and factor recovery logins retain the password-change gate',async()=>{
+test('optional MFA and recovery verification remain required without a password-change gate',async()=>{
  const f=await fixture({owner:true});try{
-  assert.equal((await f.auth.startSession('synthetic.user','legacy')).user.mustChangePin,1);
+  assert.equal((await f.auth.startSession('synthetic.user','legacy')).user.mustChangePin,0);
   const begin=(purpose)=>mfa.beginFactorChallenge(f.d1,f.id,purpose,'totp',key,async()=>{throw Error('no SMS');});
   const enrollment=await begin('enroll');const step=Math.floor(Date.now()/30000);
   const enabled=await mfa.confirmFactorChallenge(f.d1,key,enrollment.token,await totpAt(enrollment.secret,step-1),'enroll',{userId:f.id,keepSessionId:'existing'});
   const pending=await f.auth.startSession('synthetic.user','legacy');assert.equal(pending.secondFactorRequired,true);assert.equal(pending.id,undefined);
   for(const code of [await totpAt(enrollment.secret,step),enabled.recoveryCodes[0]]){
    const challenge=await begin('login'),login=await mfa.confirmFactorChallenge(f.d1,key,challenge.token,code,'login');
-   assert.equal((await f.auth.getSessionUser(f.request(login.sessionId))).mustChangePin,1);
-   await assert.rejects(f.auth.requireSessionUser(f.request(login.sessionId)),/PIN_CHANGE_REQUIRED/);
+   assert.equal((await f.auth.getSessionUser(f.request(login.sessionId))).mustChangePin,0);
+   assert.equal((await f.auth.requireSessionUser(f.request(login.sessionId))).id,f.id);
   }
   assert.equal(f.sql.prepare('SELECT password_policy_version FROM factory_users').get().password_policy_version,0);
  }finally{f.close();}
@@ -117,32 +118,27 @@ test('verified SMS password recovery acknowledges only with atomic password+toke
  }finally{f.close();}
 });
 
-test('admin resets keep a mandatory personal change and clear a previous policy acknowledgement',async()=>{
+test('new admin reset does not schedule a forced personal password change',async()=>{
  const f=await fixture();try{
   f.sql.exec('UPDATE factory_users SET password_policy_version=1');
   const manager={id:'synthetic-admin',roleTitle:'admin',accessResolved:true,permissions:[{viewId:'admin',canView:1,canEdit:1}]};
   await f.auth.adminSaveUser(manager,{id:f.id,username:'synthetic.user',displayName:'Synthetic',roleTitle:'ordinary',newPin:safePassword});
-  const row=f.sql.prepare('SELECT password_policy_version,must_change_pin FROM factory_users').get();assert.equal(row.must_change_pin,1);assert.equal(row.password_policy_version,0);
-  assert.equal((await f.auth.startSession('synthetic.user',safePassword)).user.mustChangePin,1);
+  const row=f.sql.prepare('SELECT password_policy_version,must_change_pin FROM factory_users').get();assert.equal(row.must_change_pin,0);assert.equal(row.password_policy_version,0);
+  assert.equal((await f.auth.startSession('synthetic.user',safePassword)).user.mustChangePin,0);
  }finally{f.close();}
 });
 
-test('restricted profile cannot create API tokens as an escape from ERP restrictions',async()=>{
- const f=await fixture({owner:true});try{
-  const login=await f.auth.startSession('synthetic.user','legacy');
-  const profile=await load('app/api/profile/route.ts',{'../../lib/password-policy.mjs':password,'cloudflare:workers':{env:{}},'../../../db':{getD1:()=>f.d1},'../../../db/auth':f.auth});
-  const response=await profile.POST(f.request(login.id,'/api/profile',{label:'escape'}));assert.equal(response.status,403);
-  const payload=await response.json();assert.equal(payload.code,'PIN_CHANGE_REQUIRED');
- }finally{f.close();}
+test('legacy forced-change flags are ignored by read-only auth without mutating any stored row',async()=>{
+ const f=await fixture();try{f.sql.exec("UPDATE factory_users SET must_change_pin=1,password_policy_version=0;UPDATE app_sessions SET password_policy_version=99");const before=f.snapshot();for(let i=0;i<2;i++){const user=await f.auth.requireSessionUser(f.request());assert.equal(user.id,f.id);assert.equal(user.mustChangePin,0);}assert.equal(f.snapshot(),before);}finally{f.close();}
 });
 
-test('profile updates without a new password preserve the restricted user response and ERP denial',async()=>{
+test('profile update and optional password change both return an unrestricted response',async()=>{
  const f=await fixture();try{
   const login=await f.auth.startSession('synthetic.user','legacy');
   const profile=await load('app/api/profile/route.ts',{'../../lib/password-policy.mjs':password,'cloudflare:workers':{env:{}},'../../../db':{getD1:()=>f.d1},'../../../db/auth':f.auth});
   const noPassword=await profile.PATCH(f.request(login.id,'/api/profile',{email:'synthetic@example.invalid'}));
-  assert.equal(noPassword.status,200);assert.equal((await noPassword.json()).user.mustChangePin,1);
-  await assert.rejects(f.auth.requireSessionUser(f.request(login.id)),/PIN_CHANGE_REQUIRED/);
+  assert.equal(noPassword.status,200);assert.equal((await noPassword.json()).user.mustChangePin,0);
+  assert.equal((await f.auth.requireSessionUser(f.request(login.id))).id,f.id);
   const changed=await profile.PATCH(f.request(login.id,'/api/profile',{currentPin:'legacy',newPin:safePassword}));
   assert.equal(changed.status,200);assert.equal((await changed.json()).user.mustChangePin,0);
   assert.equal((await f.auth.requireSessionUser(f.request(login.id))).id,f.id);
@@ -158,20 +154,19 @@ test('migration preserves every existing credential/session and business record 
  }finally{d1.close();}
 });
 
-test('real login/me/profile and ERP handlers preserve read-only auth and deny restricted ERP requests',async()=>{
+test('real login/me/profile and ERP reads accept legacy flags without writing auth rows',async()=>{
  const f=await fixture();try{
   const noMfa={mfaFailure:()=>Response.json({error:'auth failed'},{status:503})};
   const loginApi=await load('app/api/auth/login/route.ts',{'../../../../db/auth':f.auth,'../../../../db/mfa':noMfa});
-  const response=await loginApi.POST(f.request('existing','/api/auth/login',{identity:'synthetic.user',pin:'legacy'}));assert.equal(response.status,200);assert.equal((await response.json()).user.mustChangePin,1);
+  const response=await loginApi.POST(f.request('existing','/api/auth/login',{identity:'synthetic.user',pin:'legacy'}));assert.equal(response.status,200);assert.equal((await response.json()).user.mustChangePin,0);
   const sessionId=response.headers.get('set-cookie').match(/bpa_session=([^;]+)/)[1];
   const me=await load('app/api/auth/me/route.ts',{'../../../../db/auth':f.auth});
   const profile=await load('app/api/profile/route.ts',{'../../lib/password-policy.mjs':password,'cloudflare:workers':{env:{}},'../../../db':{getD1:()=>f.d1},'../../../db/auth':f.auth});
   const erp=await load('app/api/appearance/route.ts',{'cloudflare:workers':{env:{}},'../../../db':{getD1:()=>f.d1},'../../../db/auth':f.auth,'../../lib/appearance.mjs':appearance});
   const before=f.snapshot();
-  assert.equal((await (await me.GET(f.request(sessionId))).json()).user.mustChangePin,1);
-  const ownProfile=await profile.GET(f.request(sessionId));assert.equal(ownProfile.status,200);assert.equal((await ownProfile.json()).user.mustChangePin,1);
-  assert.equal((await erp.GET(f.request(sessionId))).status,403);
-  assert.equal((await erp.PATCH(f.request(sessionId,'/api/appearance',{theme:'dark'}))).status,403);
+  assert.equal((await (await me.GET(f.request(sessionId))).json()).user.mustChangePin,0);
+  const ownProfile=await profile.GET(f.request(sessionId));assert.equal(ownProfile.status,200);assert.equal((await ownProfile.json()).user.mustChangePin,0);
+  assert.equal((await erp.GET(f.request(sessionId))).status,200);
   assert.equal(f.snapshot(),before,'auth and forbidden ERP reads must not write credentials/session/audit');
  }finally{f.close();}
 });

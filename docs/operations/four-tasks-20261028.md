@@ -10,6 +10,7 @@ Authority: owner explicit four-task instruction; base accepted runtime0.22.98 co
 Completion ledger:
 - Task1 COMPLETE: commit 8a1945bd; fresh53/53focused+hostmigration+2/2browserPASS; finalregistrationfix included, no livewrites/push/deploy. Parentnsn.20 residualdata staysopen.
 - Task2 local acceptance contract COMPLETE: commit76cb217;90tests+actualUI1440/390+type/buildPASS;fullcopy151tables31415rows24objects restored. Failure-haltpreflightkeepshealthy98. Successfulonlinecutover itself isNOTproven,2.10.8BLOCKED; no deploy.
-- Task3 ACTIVE; task4 not started.
-- Previous local Handle39+2 results require fresh rerun.
+- Task3 COMPLETE: commit285d834b;340freshpassed across54unique testfiles+4extrainteractivecases, typecheckPASS;17closed/11exactresiduals, no operationalsourcechanges. Beadstransitions recordedtask3/beads-results.json.
+- Task4 LOCAL COMPLETE: security inventory,230unique scoped/regression/browser tests PASS;typecheck/buildPASS; independentreviewPASS after fixing residualPushgate. FIN07 remainsOPEN solely awaiting authorized publication/liveacceptance; BASE12 forced-change card superseded per datedownerdecision. No livechanges/deploy.
+- Task1 fresh rerun completed; no additional Handle data/source change was inferred.
 - No in-repo AGENTS.md; ancestor applies.

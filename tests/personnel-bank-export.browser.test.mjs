@@ -1,4 +1,6 @@
+import {startPushFixtureServer} from './fixtures/push-vite-server.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import {mkdir} from 'node:fs/promises';import XLSX from 'xlsx-js-style';
+let ownedServer;test.before(async()=>{if(!process.env.BPA_BANK_TEST_BASE){ownedServer=await startPushFixtureServer();process.env.BPA_BANK_TEST_BASE=ownedServer.url;}});test.after(async()=>{await ownedServer?.close();});
 const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
 const out='output/payroll-bank-02280',raw='IR123456789012345678901234';
 for(const width of [1440,390])test('bank raw editor/reveal never enters binary Excel or PDF '+width,async()=>{

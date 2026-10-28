@@ -17,7 +17,7 @@ export async function GET(request: Request) {
       const authority = await newPasswordPolicyForUser(target);
       return Response.json({ passwordPolicy: { minLength: evaluateNewPassword("", { authority }).minLength } }, { headers: { "Cache-Control": "no-store" } });
     }
-    const users = await d1.prepare("SELECT id, username, display_name as displayName, role_title as roleTitle, email, mobile, is_active as isActive, must_change_pin as mustChangePin FROM factory_users ORDER BY rowid").all();
+    const users = await d1.prepare("SELECT id, username, display_name as displayName, role_title as roleTitle, email, mobile, is_active as isActive, 0 as mustChangePin FROM factory_users ORDER BY rowid").all();
     return Response.json({ users: users.results });
   } catch { return Response.json({ error: "دریافت کاربران انجام نشد." }, { status: 500 }); }
 }

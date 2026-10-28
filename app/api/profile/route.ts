@@ -9,7 +9,7 @@ export async function GET(request: Request) {
   const user = await getSessionUser(request);
   if (!user) return unauthorized();
   const authority = await newPasswordPolicyForUser(user);
-  return Response.json({ user, passwordPolicy: { minLength: evaluateNewPassword("", { authority }).minLength }, apiTokens: !user.mustChangePin && user.id === "usr-milad-zamani" ? await listApiTokens(user) : [] }, { headers: { "Cache-Control": "no-store" } });
+  return Response.json({ user, passwordPolicy: { minLength: evaluateNewPassword("", { authority }).minLength }, apiTokens: user.id === "usr-milad-zamani" ? await listApiTokens(user) : [] }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function PATCH(request: Request) {
@@ -45,7 +45,6 @@ export async function POST(request: Request) {
   try {
     const user = await getSessionUser(request);
     if (!user) return unauthorized();
-    if (user.mustChangePin) return Response.json({ code: "PIN_CHANGE_REQUIRED", error: "ابتدا رمز شخصی امن را در پروفایل ثبت کنید." }, { status: 403 });
     if (user.id !== "usr-milad-zamani") return Response.json({ error: "مدیریت API فقط برای مدیر فعال است." }, { status: 403 });
     const payload = await request.json() as { action?: string; label?: string; id?: string };
     if (payload.action === "revoke-token") {

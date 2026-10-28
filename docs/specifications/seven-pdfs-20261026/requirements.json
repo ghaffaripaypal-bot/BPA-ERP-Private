@@ -6027,11 +6027,11 @@
       "effectiveAcceptanceChecks": [
         {
           "id": "BASE-12-AC01",
-          "check": "حداقل ۱۰ نویسه و نقش حساس ۱۲"
+          "check": "تصمیم مدیر ۱۴۰۵/۰۸/۰۶: حداقل ۶ کاراکتر برای همه نقش‌ها؛ شرط ۱۰ و ۱۲ حذف شود."
         },
         {
           "id": "BASE-12-AC02",
-          "check": "رد رمز رایج و شامل نام‌کاربری/موبایل"
+          "check": "تصمیم مدیر ۱۴۰۵/۰۸/۰۶: قاعده قبلی حداقل ۶ کاراکتر؛ شرط جدید رمز رایج و نام‌کاربری یا موبایل حذف شود."
         },
         {
           "id": "BASE-12-AC03",
@@ -6055,7 +6055,7 @@
         },
         {
           "id": "BASE-12-AC08",
-          "check": "اجبار تغییر رمز کاربران موجود طبق rollout مصوب"
+          "check": "تصمیم مدیر ۱۴۰۵/۰۸/۰۶: هیچ اجبار تغییر رمز در ورود بعدی نباشد؛ رمزها، نشست‌ها و پرچم‌های ذخیره‌شده فعلی بازنویسی نشوند."
         },
         {
           "id": "BASE-12-AC09",
@@ -6063,7 +6063,7 @@
         },
         {
           "id": "BASE-12-AC10",
-          "check": "اعتبارسنجی رمز در اولین ورود هم اعمال شود"
+          "check": "ورود با رمز فعلی ادامه یابد؛ حداقل ۶ فقط هنگام ایجاد یا تغییر اختیاری رمز اعتبارسنجی شود."
         },
         {
           "id": "BASE-12-AC11",
@@ -6074,7 +6074,20 @@
           "check": "hash upgrade در ورود بعد در صورت نیاز؛ بدون نمایش یا logging رمز"
         }
       ],
-      "ownerOverrides": [],
+      "ownerOverrides": [
+        {
+          "date": "2026-10-28",
+          "decision": "BASE12-20261028-six-no-force",
+          "source": "Explicit owner four-task request, task4(b)",
+          "scope": [
+            "BASE-12-AC01",
+            "BASE-12-AC02",
+            "BASE-12-AC08",
+            "BASE-12-AC10"
+          ],
+          "preserve": "Original PDF criteria retained; no live credential/session mutation; optional MFA unchanged."
+        }
+      ],
       "observedClaim": "Historical PDF observation only; not verified current/live: سیاست رمز عبور ضعیف فقط حداقل ۶ رقم",
       "requestedBehavior": [
         "حداقل ۱۰ نویسه و نقش حساس ۱۲",
