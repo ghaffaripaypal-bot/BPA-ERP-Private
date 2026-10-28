@@ -67,7 +67,6 @@ export async function readyPackingData(db,user,{canRecord=false}={}){
   const blockers=[...identity.errors];if(user.id==='usr-danesh'&&ctx.pack?.keeperUserId!==user.id)blockers.push('انبار بسته‌بندی فعال تحت مسئولیت دانش نیست؛ دریافت و مصرف مجاز نیست.');
   if(!master?.is_active)blockers.push('تعریف فعال محصول در محصولات و BOM موجود نیست.');
   if(revisions.length!==1)blockers.push('BOM فعال و کامل بسته‌بندی را در محصولات و BOM تعریف کنید.');
-  if(!revisions.length&&def.code==='HPB-L')blockers.push('بلیستر اختصاصی هندل در انبار تعریف نشده است.','کارتن مادر هندل در انبار تعریف نشده است.','نگاشت و واحد EP020 هنوز تعیین نشده است.');
   const boms=revisions.map(revision=>{const bom=bomContext(ctx,def,identity,revision);let errors=[];try{const plan=readyBomPlan(def.code,1,bom,publicCatalog(ctx.catalog)),carton=splitPhysicalPackaging(plan.lines).carton;if(!carton.some(l=>packagingMaterialKind(l)==='carton'))throw Error('ردیف واقعی کارتن در BOM این محصول مشخص نیست؛ مرجع محصول را پیش از مصرف تکمیل کنید.');validateDeferredPackagingLines(carton.map(l=>l.rawLine),1,publicCatalog(ctx.catalog),identity.output?.name||'');}catch(e){errors=[e.message];}return{...bom,blockers:errors};});
   const linkedCodes=new Set(ctx.catalog.filter(c=>boms.some(b=>b.lines.some(l=>l.catalogItemId===c.id))).map(c=>c.code));
   const catalogItems=publicCatalog(ctx.catalog.filter(c=>linkedCodes.has(c.code)));

@@ -30,6 +30,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0110-finance-counterparties',file:'0110_finance_counterparties.sql',mode:'publisher'},
  {id:'0111-bank-reconciliation',file:'0111_bank_reconciliation.sql',mode:'publisher'},
  {id:'0112-purchase-shortage-coverage',file:'0112_purchase_shortage_coverage.sql',mode:'publisher'},
+ {id:'0113-handle-box-master',file:'0113_handle_box_master.sql',mode:'publisher'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 async function apply(database,migrations,sqlDirectory=defaultDirectory){

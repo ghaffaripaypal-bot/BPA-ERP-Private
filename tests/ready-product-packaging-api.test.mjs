@@ -70,7 +70,7 @@ test('HTTP ready packing checks exact actor, both grants and origin before write
  const before=f.snapshot();actor.id='usr-milad-zamani';assert.equal((await post()).status,403);actor.id='usr-danesh';
  for(const grant of ['packaging:record','packaging:batches:record']){denied.add(grant);assert.equal((await post()).status,403);denied.clear();}
  assert.equal((await post(body(),'https://foreign.invalid')).status,403);assert.equal((await post({...body(),productCode:'EFC02'})).status,400);assert.equal(f.snapshot(),before);
- let r=await route.GET(new Request('http://localhost/api/ready-product-packaging'));assert.equal(r.status,200);const data=await r.json();assert.equal(data.products.length,3);assert.ok(data.products[0].blockers.some(s=>/بلیستر/.test(s)));assert.equal(data.products[1].sources.length,1);assert.equal(data.canRecord,true);
+ let r=await route.GET(new Request('http://localhost/api/ready-product-packaging'));assert.equal(r.status,200);const data=await r.json();assert.equal(data.products.length,3);assert.ok(data.products[0].blockers.some(s=>/BOM فعال/.test(s)));assert.equal(data.products[1].sources.length,1);assert.equal(data.canRecord,true);
  denied.add('packaging:view');r=await route.GET(new Request('http://localhost/api/ready-product-packaging'));assert.equal(r.status,403);
 });
 test('legacy final warehouse keeper receives the existing ready packing release once without crediting historical finished stock again',async t=>{
@@ -221,4 +221,14 @@ test('Forceps18 and23 consume selected product, box and carton BOM purposes at t
   assert.equal(f.sql.prepare('SELECT snapshot_json FROM ready_packaging_evidence WHERE packaging_batch_id=?').get(id).snapshot_json,evidence);
   assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM module_records').get().n,0);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM workflow_records').get().n,0);
  }
+});
+
+ test('missing Handle BOM reports its actual prerequisite without claiming absent catalog definitions',async t=>{
+ const f=fixture(t);await ensureReadyPackingSchema(f.db);
+ assert.equal(f.sql.prepare("SELECT base_unit FROM inventory_catalog WHERE code='EP020'").get().base_unit,'عدد');
+ const before=f.snapshot(),data=await readyPackingData(f.db,user,{canRecord:true});
+ const handle=data.products.find(p=>p.code==='HPB-L');
+ assert.ok(handle.blockers.some(s=>s.includes('BOM فعال')));
+ assert.ok(!handle.blockers.some(s=>/EP020|بلیستر اختصاصی|کارتن مادر هندل/.test(s)),JSON.stringify(handle.blockers));
+ assert.equal(f.snapshot(),before);
 });
