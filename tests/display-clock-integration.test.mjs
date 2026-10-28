@@ -30,7 +30,7 @@ test('actual notification callback accepts only parsed visible current owner/gen
  const displayClock=clock(),notificationUser={current:'A'},notificationGeneration={current:0},doc={visibilityState:'visible'};let replies=[],calls=0,callback;
  const context={displayClock,notificationUser,notificationGeneration,notificationSeen:{current:null},document:doc,window:{location:{origin:'https://local.test'}},observeDisplayFetch,
   useCallback:fn=>{callback=fn;return fn;},fetch:async()=>{calls++;return new Promise(resolve=>replies.push(resolve));},setNewNotification:()=>{},setUserNotifications:()=>{},Set};
- vm.runInNewContext(code('  const refreshNotifications = useCallback','  useEffect(()=>{\n    if(!loggedIn||!currentUser||currentUser.mustChangePin)return;'),context);
+ vm.runInNewContext(code('  const refreshNotifications = useCallback','  useEffect(()=>{'),context);
  const run=()=>callback(),deliver=(index,body={notifications:[]})=>replies[index](response(body,'/api/notifications'));
  let pending=run();deliver(0);await pending;assert.equal(displayClock.read().status,'fresh');
  displayClock.markUncertain('offline');pending=run();notificationUser.current='B';deliver(1);await pending;assert.equal(displayClock.read().status,'stale');
@@ -51,7 +51,7 @@ test('actual notification deferred JSON cannot consume a detectable sleep gap be
   if(anchored){const sample=displayClock.beginSample();mono+=100;wall+=100;assert.ok(displayClock.observe({...displayClock.finishSample(sample),date,cacheControl:'no-store'}));}
   const context={displayClock,notificationUser:{current:'A'},notificationGeneration:{current:0},notificationSeen:{current:null},document:{visibilityState:'visible'},window:{location:{origin:'https://local.test'}},observeDisplayFetch,Set,
    useCallback:fn=>{callback=fn;return fn;},setNewNotification:()=>{},setUserNotifications:()=>{},fetch:async()=>{calls++;mono+=100;wall+=100;const res=response({notifications:[]},'/api/notifications');res.headers.set('date',new Date(wall).toUTCString());res.json=()=>{bodyStarted();return new Promise(resolve=>{releaseBody=resolve;});};return res;}};
-  vm.runInNewContext(code('  const refreshNotifications = useCallback','  useEffect(()=>{\n    if(!loggedIn||!currentUser||currentUser.mustChangePin)return;'),context);
+  vm.runInNewContext(code('  const refreshNotifications = useCallback','  useEffect(()=>{'),context);
   let headerReady=new Promise(resolve=>{bodyStarted=resolve;});let pending=callback();await headerReady;
   const expectedAnchor=epoch+550+(anchored?100:0);wall+=3600000;releaseBody({notifications:[]});await pending;
   // This is the first read after the callback committed: no tick/visibility event detected the gap for it.

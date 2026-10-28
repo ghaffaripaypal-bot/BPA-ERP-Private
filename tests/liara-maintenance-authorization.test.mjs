@@ -10,8 +10,8 @@ test('one-off owner exception authorizes only the exact reviewed version while r
  assert.equal(active.publicationPolicy,'online-only');
 });
 
-test('actual publisher rejects missing, wrong and duplicate authorizations before network or credentials',()=>{
- for(const args of [[],['--authorized-maintenance-version=0.22.96'],['--authorized-maintenance-version=0.22.97','--authorized-maintenance-version=0.22.97']]){
+test('actual publisher rejects invalid and duplicate one-off authorizations before network or credentials',()=>{
+ for(const args of [['--authorized-maintenance-version=0.22.96'],['--authorized-maintenance-version=0.22.97','--authorized-maintenance-version=0.22.97']]){
   const result=spawnSync(process.execPath,['scripts/publish-liara-release.mjs',...args],{encoding:'utf8',timeout:10000,windowsHide:true,env:{...process.env,LIARA_API_TOKEN:'unusable-test-token'}});
   assert.notEqual(result.status,0);assert.match(result.stderr,/ONLINE_ONLY_PUBLICATION_REQUIRED|MAINTENANCE_AUTHORIZATION/);
   assert.doesNotMatch(result.stderr,/fetch failed|Liara API|credential|ENOTFOUND/);assert.doesNotMatch(result.stdout,/maintenanceRequested|preparedIntent|exec/);
@@ -36,3 +36,5 @@ test('explicit98 approval matches only98 artifact while standing online-only pol
  assert.throws(()=>safety.assertMaintenancePublisherAllowed(active,{authorizedMaintenanceVersion:'0.22.98',artifactVersion:'0.22.99'}),/MISMATCH/);
  assert.throws(()=>safety.maintenanceAuthorization(['--authorized-maintenance-version=0.22.99']),/INVALID/);
 });
+
+test('2026-10-28 owner lifts standing online-only condition while quota and backup gates remain',()=>{assert.doesNotThrow(()=>safety.assertMaintenancePublisherAllowed({publicationPolicy:'backup-gated-maintenance'}));assert.throws(()=>safety.assertMaintenancePublisherAllowed({publicationPolicy:'online-only'}),/ONLINE_ONLY/);assert.throws(()=>safety.assertMaintenanceQuota({project:{status:'ACTIVE',scale:1},maxDaily:20,releases:[]}),/QUOTA_UNKNOWN/);});

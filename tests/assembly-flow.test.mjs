@@ -71,8 +71,8 @@ test('insufficient stock rolls back all inputs and output; prior modules offset 
  const ready=sql.prepare("SELECT current_qty FROM inventory_items WHERE id='ASMOUT-PACK'").get();assert.equal(ready.current_qty,2);
 });
 test('unsupported units fail closed and no artificial master code is created',async()=>{
- const m=fixture();sql.exec("UPDATE inventory_catalog SET base_unit='رول' WHERE id='P'");await importAssemblyFlow(db,m,owner);await assert.rejects(assemblyConversionStatements(db,params),/واحد/);
- assert.equal(sql.prepare('SELECT COUNT(*) n FROM inventory_catalog').get().n,1);
+ const m=fixture();sql.exec("UPDATE inventory_catalog SET base_unit='رول' WHERE id='P'");const catalogBefore=JSON.stringify(sql.prepare('SELECT * FROM inventory_catalog ORDER BY id').all());await importAssemblyFlow(db,m,owner);await assert.rejects(assemblyConversionStatements(db,params),/واحد/);
+ assert.equal(JSON.stringify(sql.prepare('SELECT * FROM inventory_catalog ORDER BY id').all()),catalogBefore);
 });
 
 test('owner-approved label roll consumes recorded stock once while preserving the frozen route',async()=>{

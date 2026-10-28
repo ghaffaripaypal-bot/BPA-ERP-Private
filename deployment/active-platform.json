@@ -5,5 +5,5 @@
   "cutoverAccepted": true,
   "acceptedAt": "2026-10-16T09:17:34.191411+00:00",
   "fallbackResourcesPreserved": true,
-  "publicationPolicy": "online-only"
+  "publicationPolicy": "backup-gated-maintenance"
 }
