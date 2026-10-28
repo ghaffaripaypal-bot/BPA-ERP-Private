@@ -18,7 +18,10 @@ async function fixture({id='target',roleTitle='ordinary',finance=false,override=
  CREATE TABLE user_permission_overrides(user_id TEXT,view_id TEXT,can_view INTEGER,can_record INTEGER,can_edit INTEGER,can_approve INTEGER);
  CREATE TABLE pin_reset_tokens(id TEXT PRIMARY KEY,user_id TEXT,code_hash TEXT,code_salt TEXT,expires_at TEXT,attempt_count INTEGER DEFAULT 0,used_at TEXT DEFAULT '',requested_at TEXT DEFAULT CURRENT_TIMESTAMP);
  CREATE TABLE sms_login_settings(user_id TEXT,enabled INTEGER,updated_at TEXT);
- CREATE TABLE app_sessions(id TEXT,user_id TEXT,expires_at TEXT);`);
+ CREATE TABLE app_sessions(id TEXT,user_id TEXT,expires_at TEXT);
+ CREATE TABLE audit_events(id TEXT PRIMARY KEY,area TEXT,action TEXT,entity_type TEXT,entity_id TEXT,summary TEXT,before_data TEXT,after_data TEXT,created_by_user_id TEXT,created_by_name TEXT);`);
+ sql.exec(await readFile(new URL('../drizzle/0107_password_policy_rollout.sql',import.meta.url),'utf8'));
+ sql.exec(await readFile(new URL('../drizzle/0109_session_management.sql',import.meta.url),'utf8'));
  const old='legacy'; const hash=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(old))).toString('hex');
  sql.prepare('INSERT INTO factory_users(id,username,display_name,role_title,mobile,pin_hash) VALUES(?,?,?,?,?,?)').run(id,'synthetic.user','Synthetic',roleTitle,'09120000000',hash);
  sql.prepare('INSERT INTO role_permissions VALUES(?,?,?,?,?,?)').run(roleTitle,'finance',finance?1:0,finance?1:0,finance?1:0,0);
@@ -26,6 +29,7 @@ async function fixture({id='target',roleTitle='ordinary',finance=false,override=
  const audit=[]; const imported=[];
  const observedCrypto={...crypto,getRandomValues:crypto.getRandomValues.bind(crypto),randomUUID:crypto.randomUUID.bind(crypto),subtle:{digest:crypto.subtle.digest.bind(crypto.subtle),deriveBits:crypto.subtle.deriveBits.bind(crypto.subtle),importKey(...args){imported.push(new TextDecoder().decode(args[1]));return crypto.subtle.importKey(...args);}}};
  const mocks={'../app/lib/monthly-plan-policy.mjs':monthly,'../app/lib/access-policy.mjs':access,'../app/lib/role-policy.mjs':role,'../app/lib/qa-role.mjs':qa,'../app/lib/injection-workflow-policy.mjs':injection,'../app/lib/password-policy.mjs':policy,'./runtime-schema':{getRuntimeD1:()=>binding},'./audit':{writeAudit:async(_user,event)=>audit.push(event)}};
+ mocks['./session-management.mjs']=await import('../db/session-management.mjs');
  const module={exports:{}};vm.runInNewContext(ts.transpileModule(await readFile(new URL('../db/auth.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module,exports:module.exports,require:key=>{assert.ok(key in mocks,key);return mocks[key];},crypto:observedCrypto,TextEncoder,Uint8Array,Date,Error});
  const user=()=>sql.prepare('SELECT id,username,display_name as displayName,role_title as roleTitle,email,mobile,must_change_pin as mustChangePin FROM factory_users WHERE id=?').get(id);
  const manager={id:'synthetic-admin',roleTitle:'admin',accessResolved:true,permissions:[{viewId:'admin',canView:1,canEdit:1}]};

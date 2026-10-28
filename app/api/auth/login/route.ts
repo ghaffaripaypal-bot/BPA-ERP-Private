@@ -5,7 +5,7 @@ export async function POST(request: Request) {
   if(request.headers.get('origin')!==new URL(request.url).origin)return Response.json({error:'مبدأ درخواست معتبر نیست.'},{status:403});
   try {
     const payload = await request.json() as { identity?: string; pin?: string };
-    const session = await startSession(String(payload.identity ?? ""), String(payload.pin ?? ""));
+    const session = await startSession(String(payload.identity ?? ""), String(payload.pin ?? ""), request);
     if (session && "locked" in session) return Response.json({ error: "حساب به‌دلیل تلاش ناموفق موقتاً قفل شده است. ۱۵ دقیقه بعد دوباره تلاش کنید." }, { status: 429 });
     if (!session) return Response.json({ error: "نام کاربری، شماره موبایل یا رمز ورود صحیح نیست." }, { status: 401 });
     if('secondFactorRequired' in session){

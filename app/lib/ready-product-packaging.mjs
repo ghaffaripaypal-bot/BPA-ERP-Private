@@ -1,5 +1,5 @@
 import {packagingMaterialKind} from './packaging-consumption.mjs';
-import {PHYSICAL_PACKAGING_VERSION,splitPhysicalPackaging,packagingFreeStockGuard} from './physical-packaging-policy.mjs';
+import {PHYSICAL_PACKAGING_VERSION,splitPhysicalPackaging,packagingFreeStockGuard,validateDeferredPackagingLines} from './physical-packaging-policy.mjs';
 import {cartonStageInsert} from './physical-packaging.mjs';
 import {readyProducts,readyBomPlan,READY_BOM_VERSION} from './ready-product-packaging-policy.mjs';
 import {actualDateError,productionDateKey} from './factory-integrity.mjs';
@@ -68,7 +68,7 @@ export async function readyPackingData(db,user,{canRecord=false}={}){
   if(!master?.is_active)blockers.push('تعریف فعال محصول در محصولات و BOM موجود نیست.');
   if(revisions.length!==1)blockers.push('BOM فعال و کامل بسته‌بندی را در محصولات و BOM تعریف کنید.');
   if(!revisions.length&&def.code==='HPB-L')blockers.push('بلیستر اختصاصی هندل در انبار تعریف نشده است.','کارتن مادر هندل در انبار تعریف نشده است.','نگاشت و واحد EP020 هنوز تعیین نشده است.');
-  const boms=revisions.map(revision=>{const bom=bomContext(ctx,def,identity,revision);let errors=[];try{const plan=readyBomPlan(def.code,1,bom,publicCatalog(ctx.catalog));if(!splitPhysicalPackaging(plan.lines).carton.some(l=>packagingMaterialKind(l)==='carton'))throw Error('ردیف واقعی کارتن در BOM این محصول مشخص نیست؛ مرجع محصول را پیش از مصرف تکمیل کنید.');}catch(e){errors=[e.message];}return{...bom,blockers:errors};});
+  const boms=revisions.map(revision=>{const bom=bomContext(ctx,def,identity,revision);let errors=[];try{const plan=readyBomPlan(def.code,1,bom,publicCatalog(ctx.catalog)),carton=splitPhysicalPackaging(plan.lines).carton;if(!carton.some(l=>packagingMaterialKind(l)==='carton'))throw Error('ردیف واقعی کارتن در BOM این محصول مشخص نیست؛ مرجع محصول را پیش از مصرف تکمیل کنید.');validateDeferredPackagingLines(carton.map(l=>l.rawLine),1,publicCatalog(ctx.catalog),identity.output?.name||'');}catch(e){errors=[e.message];}return{...bom,blockers:errors};});
   const linkedCodes=new Set(ctx.catalog.filter(c=>boms.some(b=>b.lines.some(l=>l.catalogItemId===c.id))).map(c=>c.code));
   const catalogItems=publicCatalog(ctx.catalog.filter(c=>linkedCodes.has(c.code)));
   const ids=new Set(catalogItems.map(c=>c.id));
@@ -126,6 +126,9 @@ export async function recordReadyPacking(db,user,input,request,{canUseWarehouse=
   let plan;try{plan=readyBomPlan(input.productCode,input.packedQty,bom,publicCatalog(ctx.catalog));}catch(e){fail(e.message);}
   const split=splitPhysicalPackaging(plan.lines);
   if(!split.carton.some(l=>packagingMaterialKind(l)==='carton'))fail('ردیف واقعی کارتن در BOM این محصول مشخص نیست؛ مرجع محصول را پیش از مصرف تکمیل کنید.',409);
+  // Validate the later executor's unit contract before consuming Danesh stock.
+  // Carton availability remains the receiving warehouse's responsibility.
+  let cartonLines;try{cartonLines=validateDeferredPackagingLines(split.carton.map(l=>l.rawLine),plan.count,publicCatalog(ctx.catalog),identity.output.name);}catch(e){fail(e.message);}
   plan={...plan,lines:split.product,cartons:0};
   const materials=materialsFor(ctx,plan);
   const source=ctx.items.find(i=>i.id===input.sourceInventoryItemId&&i.catalogItemId===identity.bulk.id&&i.unit==='عدد');
@@ -156,7 +159,7 @@ export async function recordReadyPacking(db,user,input,request,{canUseWarehouse=
   const aggregate=new Map([[source.itemName,plan.count]]);for(const m of chosen)aggregate.set(m.item.itemName,(aggregate.get(m.item.itemName)||0)+m.quantity);
   for(const line of split.carton){const catalog=ctx.catalog.find(c=>c.id===line.catalogItemId);statements.unshift(catalogFence(db,catalog,[catalog.code]));}
   statements.unshift(...[...aggregate].map(([name,qty])=>packagingFreeStockGuard(db,ctx.pack.id,name,qty)));
-  statements.push(cartonStageInsert(db,id,plan.count,{lines:split.carton.map(l=>({...l.rawLine,quantity:l.rawLine.quantity})),output:identity.output,productCode:plan.product.code,bomRevisionId:bom.id,bomRevisionNo:bom.revisionNo}),db.prepare("UPDATE packaging_batches SET status='ready_carton' WHERE id=?").bind(id),db.prepare("UPDATE quality_releases SET status='pending_carton' WHERE source_type='packaging' AND source_record_id=?").bind(id));
+  statements.push(cartonStageInsert(db,id,plan.count,{lines:cartonLines,output:identity.output,productCode:plan.product.code,bomRevisionId:bom.id,bomRevisionNo:bom.revisionNo}),db.prepare("UPDATE packaging_batches SET status='ready_carton' WHERE id=?").bind(id),db.prepare("UPDATE quality_releases SET status='pending_carton' WHERE source_type='packaging' AND source_record_id=?").bind(id));
   statements.push(audit(db,user,'pack_ready',id,{sourceStock:source.currentQty},snapshot));commitStarted=true;await operation.commit(statements,{id});
   return Response.json({documentId:id,batchNo,boxes:plan.boxes,cartons:plan.cartons},{status:201});
   }catch(error){if(!commitStarted&&error instanceof ReadyPackingError)return Response.json({error:error.message},{status:error.status});throw error;}

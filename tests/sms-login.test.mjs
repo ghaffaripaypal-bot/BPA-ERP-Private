@@ -14,6 +14,7 @@ import * as injection from '../app/lib/injection-workflow-policy.mjs';
 import * as mfa from '../app/lib/mfa-service.mjs';
 import {totpAt,matchingTotpStep,decryptFactorSecret} from '../app/lib/totp.mjs';
 async function load(file,mocks){
+ mocks={'./session-management.mjs':await import('../db/session-management.mjs'),...mocks};
  const source=await readFile(new URL('../'+file,import.meta.url),'utf8'),module={exports:{}};
  const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
  vm.runInNewContext(code,{module,exports:module.exports,require:key=>{if(key==='../app/lib/password-policy.mjs')return passwordPolicy;if(key==='../app/lib/monthly-plan-policy.mjs')return monthlyPlanPolicy;if(!(key in mocks))throw Error('Unexpected import '+key);return mocks[key];},crypto,TextEncoder,Uint8Array,Request,Response,Headers,URL,Date,Error,console});return module.exports;
@@ -27,13 +28,15 @@ async function fixture(){
  sql.exec(await readFile(new URL('../drizzle/0067_sms_login.sql',import.meta.url),'utf8'));
  sql.exec(await readFile(new URL('../drizzle/0070_optional_mfa.sql',import.meta.url),'utf8'));
  sql.exec(await readFile(new URL('../drizzle/0072_detailed_access.sql',import.meta.url),'utf8'));
+ sql.exec(await readFile(new URL('../drizzle/0107_password_policy_rollout.sql',import.meta.url),'utf8'));
+ sql.exec(await readFile(new URL('../drizzle/0109_session_management.sql',import.meta.url),'utf8'));
  sql.prepare('INSERT INTO factory_users(id,username,display_name,role_title,mobile,pin_hash) VALUES(?,?,?,?,?,?)').run('test-user','test.user','کاربر آزمایشی','آزمایشی','09120000000',createHash('sha256').update('test-password').digest('hex'));
  const d1={prepare(text){let args=[];const statement={bind(...v){args=v;return statement;},async first(){return sql.prepare(text).get(...args)||null;},async all(){return {results:sql.prepare(text).all(...args)};},async run(){const r=sql.prepare(text).run(...args);return {meta:{changes:Number(r.changes)}};}};return statement;},async batch(queries){sql.exec('BEGIN');try{const result=[];for(const q of queries)result.push(await q.run());sql.exec('COMMIT');return result;}catch(e){sql.exec('ROLLBACK');throw e;}}};
  const auth=await load('db/auth.ts',{'../app/lib/access-policy.mjs':accessPolicy,'./runtime-schema':{getRuntimeD1:()=>d1},'./audit':{writeAudit:async()=>{}},'../app/lib/role-policy.mjs':{roleAllowsView},'../app/lib/qa-role.mjs':qa,'../app/lib/injection-workflow-policy.mjs':injection});
  const user=await auth.smsLoginUser('test.user'),sent=[],audits=[];
  const profile=await load('app/api/profile/login-methods/route.ts',{'../../../../db/auth':auth,'../../../../db':{getD1:()=>d1},'../../../../db/audit':{writeAudit:async(_u,a)=>audits.push(a)},'../../../../db/login-sms':{sendLoginCodeSms:async(mobile,code)=>sent.push({mobile,code})}});
  const login=await load('app/api/auth/sms-login/route.ts',{'../../../../db/auth':auth,'../../../../db/login-sms':{sendLoginCodeSms:async(mobile,code)=>sent.push({mobile,code})}});
- sql.prepare("INSERT INTO app_sessions VALUES('local-session','test-user',datetime('now','+3 hours'),CURRENT_TIMESTAMP)").run();
+ sql.prepare("INSERT INTO app_sessions(id,user_id,expires_at,created_at) VALUES('local-session','test-user',datetime('now','+3 hours'),CURRENT_TIMESTAMP)").run();
  const request=(path,payload,origin='https://erp.invalid')=>new Request('https://erp.invalid'+path,{method:'POST',headers:{cookie:'bpa_session=local-session',origin,'Content-Type':'application/json'},body:JSON.stringify(payload)});
  return {sql,d1,auth,user,profile,login,sent,audits,request};
 }
@@ -145,7 +148,7 @@ test('MFA audit failure rolls back activation; password changes and disabled acc
 test('disabling MFA requires its current factor, invalidates old challenges, and preserves only current session',async()=>{
  const f=await fixture();try{
   const setup=await begin(f,'enroll');const enabled=await mfa.confirmFactorChallenge(f.d1,key,setup.token,await totpAt(setup.secret,currentStep()),'enroll',{userId:f.user.id,keepSessionId:'local-session'});
-  f.sql.exec("INSERT INTO app_sessions VALUES('other','test-user',datetime('now','+3 hours'),CURRENT_TIMESTAMP)");const pending=await begin(f,'login'),disable=await begin(f,'disable');await assert.rejects(mfa.confirmFactorChallenge(f.d1,key,disable.token,'test-password','disable',{userId:f.user.id}));
+  f.sql.exec("INSERT INTO app_sessions(id,user_id,expires_at,created_at) VALUES('other','test-user',datetime('now','+3 hours'),CURRENT_TIMESTAMP)");const pending=await begin(f,'login'),disable=await begin(f,'disable');await assert.rejects(mfa.confirmFactorChallenge(f.d1,key,disable.token,'test-password','disable',{userId:f.user.id}));
   await mfa.confirmFactorChallenge(f.d1,key,disable.token,enabled.recoveryCodes[0],'disable',{userId:f.user.id,keepSessionId:'local-session'});assert.equal((await mfa.publicMfaSettings(f.d1,f.user.id,key)).enabled,false);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM app_sessions').get().n,1);assert.equal(f.sql.prepare('SELECT id FROM app_sessions').get().id,'local-session');await assert.rejects(mfa.confirmFactorChallenge(f.d1,key,pending.token,enabled.recoveryCodes[1],'login'),e=>e.status===409);
  }finally{f.sql.close();}
 });

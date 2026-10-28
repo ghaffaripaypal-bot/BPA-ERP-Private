@@ -12,6 +12,7 @@ import * as qa from '../app/lib/qa-role.mjs';
 import * as injection from '../app/lib/injection-workflow-policy.mjs';
 const grant=(viewId,flags={})=>({viewId,canView:1,canRecord:1,canEdit:1,canApprove:1,...flags});
 async function load(file,mocks){
+ mocks={'./session-management.mjs':await import('../db/session-management.mjs'),...mocks};
  const module={exports:{}};
  const source=await readFile(new URL('../'+file,import.meta.url),'utf8');
  const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;

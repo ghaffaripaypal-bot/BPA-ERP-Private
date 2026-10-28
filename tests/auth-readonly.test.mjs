@@ -26,6 +26,7 @@ function functionBody(source, name, nextName) {
 }
 
 async function loadTypeScriptModule(relativePath, mocks) {
+  mocks={"./session-management.mjs":await import('../db/session-management.mjs'),...mocks};
   const source = await readFile(new URL(relativePath, import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, {
     compilerOptions: {

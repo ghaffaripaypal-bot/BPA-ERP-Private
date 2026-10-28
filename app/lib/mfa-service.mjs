@@ -1,4 +1,6 @@
 import {randomBase32,normalizeFactorCode,matchingTotpStep,factorHash,encryptFactorSecret,decryptFactorSecret} from './totp.mjs';
+import {CURRENT_PASSWORD_POLICY_VERSION} from './password-policy.mjs';
+import {sessionRequestMetadata} from '../../db/session-management.mjs';
 export class MfaError extends Error{constructor(message,status=400){super(message);this.status=status;}}
 export const readMfa=async(db,userId)=>await db.prepare('SELECT * FROM user_mfa WHERE user_id=?').bind(userId).first();
 export async function publicMfaSettings(db,userId,key){const row=await readMfa(db,userId);return {enabled:!!row&&row.method!=='none',method:row?.method||'none',totpAvailable:!!key&&key.length>=32,recoveryRemaining:JSON.parse(row?.recovery_hashes||'[]').length};}
@@ -25,7 +27,7 @@ export async function beginFactorChallenge(db,userId,purpose,method,key,sendSms,
  if(method==='sms')try{await Promise.race([sendSms(phone,code),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('SMS_RESPONSE_TIMEOUT')),10000);})]);}catch{smsSent=false;}finally{clearTimeout(timer);}
  return {token,method,smsSent,...(secret?{secret,uri:`otpauth://totp/${encodeURIComponent('BPA ERP:'+user.username)}?secret=${secret}&issuer=BPA%20ERP&algorithm=SHA1&digits=6&period=30`}:{}),message:method==='sms'?(smsSent?'کد تأیید به شمارهٔ ثبت‌شدهٔ این روش ارسال شد؛ پنج دقیقه اعتبار دارد.':purpose==='enroll'?'ارسال پیامک تأیید نشد. اگر کد رسید وارد کنید؛ فعال‌سازی بدون تأیید کد انجام نمی‌شود. برای درخواست دوباره یک دقیقه صبر کنید.':'ارسال پیامک تأیید نشد. اگر کد رسید وارد کنید یا از کد بازیابی استفاده کنید. برای درخواست دوباره یک دقیقه صبر کنید.'):'کد شش‌رقمی برنامهٔ Authenticator را وارد کنید.'};
 }
-export async function confirmFactorChallenge(db,key,token,input,purpose,{userId,keepSessionId=''}={}){
+export async function confirmFactorChallenge(db,key,token,input,purpose,{userId,keepSessionId='',request}={}){
  const id=await factorHash(String(token||'')),code=normalizeFactorCode(input);
  const challenge=await db.prepare("SELECT * FROM mfa_challenges WHERE id=? AND purpose=? AND used_at='' AND attempts<5 AND expires_at>CURRENT_TIMESTAMP").bind(id,purpose).first();
  if(!challenge||userId&&challenge.user_id!==userId)throw new MfaError('مرحلهٔ تأیید منقضی یا مصرف شده است؛ از ابتدا شروع کنید.',410);
@@ -40,6 +42,7 @@ export async function confirmFactorChallenge(db,key,token,input,purpose,{userId,
  const recoveryCodes=purpose==='enroll'?Array.from({length:8},()=>randomBase32(12)):[];
  const newHashes=purpose==='enroll'?await Promise.all(recoveryCodes.map(value=>factorHash(user.id+':'+value))):hashes.filter(value=>value!==recoveryHash);
  const sessionId=purpose==='login'?crypto.randomUUID()+crypto.randomUUID().replaceAll('-',''):'';
+ const metadata=sessionRequestMetadata(request);
  const statements=[db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM mfa_challenges WHERE id=? AND used_at='' AND attempts<5 AND expires_at>CURRENT_TIMESTAMP)
  AND EXISTS(SELECT 1 FROM factory_users WHERE id=? AND is_active=1 AND pin_hash=?)
  AND EXISTS(SELECT 1 FROM user_mfa WHERE user_id=? AND revision=? AND method=? AND locked_until<=CURRENT_TIMESTAMP AND recovery_hashes=? AND (?<0 OR last_totp_step<?)) THEN 1 ELSE json('MFA_CONFLICT') END`)
@@ -47,7 +50,7 @@ export async function confirmFactorChallenge(db,key,token,input,purpose,{userId,
  if(purpose==='enroll'){
   statements.push(db.prepare("UPDATE user_mfa SET method=?,secret_cipher=?,mobile=?,revision=revision+1,last_totp_step=?,recovery_hashes=?,failed_attempts=0,locked_until='',updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(challenge.method,challenge.secret_cipher,challenge.mobile,step,JSON.stringify(newHashes),user.id),db.prepare('UPDATE sms_login_settings SET enabled=0,updated_at=CURRENT_TIMESTAMP WHERE user_id=?').bind(user.id));
  }else if(purpose==='disable')statements.push(db.prepare("UPDATE user_mfa SET method='none',secret_cipher='',mobile='',revision=revision+1,last_totp_step=-1,recovery_hashes='[]',failed_attempts=0,locked_until='',updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(user.id));
- else statements.push(db.prepare("UPDATE user_mfa SET last_totp_step=CASE WHEN ?>=0 THEN ? ELSE last_totp_step END,recovery_hashes=?,failed_attempts=0,locked_until='' WHERE user_id=?").bind(step,step,JSON.stringify(newHashes),user.id),db.prepare("INSERT INTO app_sessions(id,user_id,expires_at) VALUES(?,?,datetime('now','+3 hours'))").bind(sessionId,user.id));
+ else statements.push(db.prepare("UPDATE user_mfa SET last_totp_step=CASE WHEN ?>=0 THEN ? ELSE last_totp_step END,recovery_hashes=?,failed_attempts=0,locked_until='' WHERE user_id=?").bind(step,step,JSON.stringify(newHashes),user.id),db.prepare("INSERT INTO app_sessions(id,user_id,expires_at,password_policy_version,device_label,browser_label,last_active_at) VALUES(?,?,datetime('now','+3 hours'),?,?,?,CURRENT_TIMESTAMP)").bind(sessionId,user.id,CURRENT_PASSWORD_POLICY_VERSION,metadata.device,metadata.browser));
  if(purpose!=='login')statements.push(db.prepare('DELETE FROM app_sessions WHERE user_id=? AND id<>?').bind(user.id,keepSessionId));
  statements.push(db.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name) VALUES(?,'access',?,'user',?,?,'{}',?,?,?)`).bind(crypto.randomUUID(),'mfa_'+purpose,user.id,purpose==='login'?'ورود با تأیید دومرحله‌ای':purpose==='enroll'?'تأیید دومرحله‌ای فعال شد':'تأیید دومرحله‌ای غیرفعال شد',JSON.stringify({method:challenge.method,recoveryUsed:recovery}),user.id,'صاحب حساب'));
  try{await db.batch(statements);}catch(error){if(/MFA_CONFLICT|malformed JSON|UNIQUE constraint/.test(String(error)))throw new MfaError('کد یا تنظیمات هم‌زمان استفاده یا تغییر کرده است؛ از ابتدا شروع کنید.',409);throw error;}

@@ -17,14 +17,17 @@ async function fixture({race=false,beforeBatch,failBatch=false,ignoreConsume=fal
  CREATE TABLE pin_reset_tokens(id TEXT PRIMARY KEY,user_id TEXT,code_hash TEXT,code_salt TEXT,expires_at TEXT,attempt_count INTEGER DEFAULT 0,used_at TEXT DEFAULT '',requested_at TEXT DEFAULT CURRENT_TIMESTAMP);
  CREATE TABLE app_sessions(id TEXT,user_id TEXT,expires_at TEXT); CREATE TABLE role_permissions(role_title TEXT,view_id TEXT,can_view INTEGER,can_record INTEGER,can_edit INTEGER,can_approve INTEGER); CREATE TABLE user_permission_overrides(user_id TEXT,view_id TEXT,can_view INTEGER,can_record INTEGER,can_edit INTEGER,can_approve INTEGER);`);
  sql.exec("INSERT INTO factory_users(id,username,display_name,role_title,mobile,pin_hash) VALUES('synthetic','synthetic','test','test','09120000000','unchanged'); INSERT INTO app_sessions VALUES('synthetic-session','synthetic','2099-01-01')");
+ sql.exec(await readFile(new URL('../drizzle/0107_password_policy_rollout.sql',import.meta.url),'utf8'));
+ sql.exec('CREATE TABLE audit_events(id TEXT PRIMARY KEY,area TEXT,action TEXT,entity_type TEXT,entity_id TEXT,summary TEXT,before_data TEXT,after_data TEXT,created_by_user_id TEXT,created_by_name TEXT)');
  let reads=0,release;const barrier=new Promise(r=>release=r);let queue=Promise.resolve(),batches=0;
  if(failBatch)sql.exec("CREATE TRIGGER synthetic_failure BEFORE UPDATE OF used_at ON pin_reset_tokens BEGIN SELECT RAISE(ABORT,'synthetic batch failure'); END");
  if(ignoreConsume)sql.exec("CREATE TRIGGER synthetic_ignore BEFORE UPDATE OF used_at ON pin_reset_tokens BEGIN SELECT RAISE(IGNORE); END");
  const d1={prepare(text){let actual=binding.prepare(text);const q={get actual(){return actual;},bind(...values){actual=actual.bind(...values);return q;},async first(){const row=await actual.first();if(race&&text.includes('FROM pin_reset_tokens')&&text.includes('codeHash')){if(++reads===2)release();await barrier;}return row;},all(){return actual.all();},run(){return actual.run();}};return q;},batch(queries){const run=queue.then(async()=>{++batches;await beforeBatch?.(sql);return binding.batch(queries.map(q=>q.actual));});queue=run.catch(()=>{});return run;}};
  const mocks={'../app/lib/monthly-plan-policy.mjs':monthly,'../app/lib/access-policy.mjs':access,'../app/lib/role-policy.mjs':role,'../app/lib/qa-role.mjs':qa,'../app/lib/injection-workflow-policy.mjs':injection,'./runtime-schema':{getRuntimeD1:()=>d1},'./audit':{writeAudit:async()=>{}}};
+ mocks['./session-management.mjs']=await import('../db/session-management.mjs');
  const module={exports:{}};vm.runInNewContext(ts.transpileModule(await readFile(new URL('../db/auth.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module,exports:module.exports,require:key=>{if(key==='../app/lib/password-policy.mjs')return passwordPolicy;assert.ok(key in mocks);return mocks[key];},crypto,TextEncoder,Uint8Array,Date,Error});
  const auth=module.exports;const token=await auth.requestPinRecovery('synthetic','09120000000');
- const snapshot=()=>JSON.stringify([sql.prepare('SELECT * FROM factory_users').all(),sql.prepare('SELECT * FROM pin_reset_tokens').all(),sql.prepare('SELECT * FROM app_sessions').all()]);
+ const snapshot=()=>JSON.stringify([sql.prepare('SELECT * FROM factory_users').all(),sql.prepare('SELECT * FROM pin_reset_tokens').all(),sql.prepare('SELECT * FROM app_sessions').all(),sql.prepare('SELECT * FROM audit_events').all()]);
  return {sql,auth,token,snapshot,reads:()=>reads,batches:()=>batches};
 }
 

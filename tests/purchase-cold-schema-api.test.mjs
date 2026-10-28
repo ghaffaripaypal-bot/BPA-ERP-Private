@@ -68,6 +68,7 @@ async function sourceLine(ids = ['O1', 'O2']) {
   return {
     catalogItemId: 'C', itemName: 'synthetic part', unit: 'عدد', quantity: 2, warehouseId: 'W',
     sourceType: 'production_shortage', workOrderIds: ids,
+    orderQuantities: ids.map(orderId => ({orderId, quantity: 2 / ids.length})),
     expectedShortage: projection.orders.filter(order => ids.includes(order.id))
       .reduce((total, order) => total + order.lines.find(line => line.catalogItemId === 'C').shortage, 0),
     readRevision: projection.orders[0].readRevision,
@@ -116,7 +117,7 @@ for (let repeat = 1; repeat <= 3; repeat++) {
   test('actual host cold Promise.all independent keys preserve downstream overlap 201/409 (' + repeat + ')', async () => {
     fixture();
     assert.ok(legacyColumns.every(name => !columns().some(column => column.name === name)));
-    const item = await sourceLine();
+    const item = {...await sourceLine(), quantity: 6, orderQuantities: [{orderId:'O1',quantity:3},{orderId:'O2',quantity:3}]};
     await assertStatuses(await Promise.all([linked(item), linked(item)]), [201, 409]);
     assertCounts();
     assert.deepEqual(db.prepare('SELECT order_id,active FROM purchase_shortage_claims ORDER BY order_id').all(),
@@ -127,7 +128,7 @@ for (let repeat = 1; repeat <= 3; repeat++) {
 test('actual host warm overlap keeps one document and exact claims', async () => {
   fixture();
   assert.equal((await read()).status, 200);
-  const item = await sourceLine();
+  const item = {...await sourceLine(), quantity: 6, orderQuantities: [{orderId:'O1',quantity:3},{orderId:'O2',quantity:3}]};
   await assertStatuses(await Promise.all([linked(item), linked(item)]), [201, 409]);
   assertCounts();
 });

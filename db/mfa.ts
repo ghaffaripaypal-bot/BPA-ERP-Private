@@ -6,7 +6,7 @@ import {sendLoginCodeSms} from './login-sms';
 export const mfaKey=()=>String((env as unknown as {BPA_MFA_KEY?:string}).BPA_MFA_KEY||'');
 export const factorSettings=(user:AuthUser)=>publicMfaSettings(getRuntimeD1(),user.id,mfaKey());
 export const beginMfa=(userId:string,purpose:string,method='',expectedCredentialHash?:string)=>beginFactorChallenge(getRuntimeD1(),userId,purpose,method,mfaKey(),sendLoginCodeSms,expectedCredentialHash);
-export const confirmMfa=(token:string,code:string,purpose:string,options?:{userId?:string;keepSessionId?:string})=>confirmFactorChallenge(getRuntimeD1(),mfaKey(),token,code,purpose,options);
+export const confirmMfa=(token:string,code:string,purpose:string,options?:{userId?:string;keepSessionId?:string;request?:Request})=>confirmFactorChallenge(getRuntimeD1(),mfaKey(),token,code,purpose,options);
 export async function verifyFactorPassword(user:AuthUser,pin:string){
  const db=getRuntimeD1();const locked=await db.prepare('SELECT id FROM factory_users WHERE id=? AND locked_until>CURRENT_TIMESTAMP').bind(user.id).first();if(locked)throw new MfaError('حساب موقتاً قفل شده است؛ ۱۵ دقیقه بعد تلاش کنید.',429);
  try{return await checkCurrentPassword(user,pin);}catch(error){if(error instanceof Error&&error.message==='PIN_CURRENT_INVALID'){await db.prepare("UPDATE factory_users SET failed_login_count=failed_login_count+1,locked_until=CASE WHEN failed_login_count+1>=5 THEN datetime('now','+15 minutes') ELSE locked_until END WHERE id=?").bind(user.id).run();throw new MfaError('رمز عبور فعلی صحیح نیست.');}throw error;}

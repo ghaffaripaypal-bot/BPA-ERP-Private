@@ -58,6 +58,9 @@ async function route(name) {
     .replaceAll('"../../../db/audit"', JSON.stringify(moduleUrl('export const writeAudit = async () => {}; export const ensureAuditSchema = async () => globalThis.__releaseTest.adapter;')));
   source = source.replace(/(['"])(\.\.\/\.\.\/lib\/[^'"\n]+\.mjs)\1/g, (_, _quote, relative) => JSON.stringify(new URL(relative, new URL(`app/api/${name}/route.ts`, root)).href));
   source = source.replaceAll('"../../../db/purchase-review-reminders.mjs"', JSON.stringify(new URL('db/purchase-review-reminders.mjs', root).href));
+  source = source.replaceAll('"../../../db/purchase-stage-reminders.mjs"', JSON.stringify(new URL('db/purchase-stage-reminders.mjs', root).href));
+  // Legacy foundation fixtures contain no stage reminders; do not invent stage authority.
+  source = source.replaceAll('"../../../db/purchase-stage-reminders"', JSON.stringify(moduleUrl('export const currentPurchaseStageReminderForUser=async()=>false;')));
   return import(moduleUrl(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText));
 }
 function setup() {

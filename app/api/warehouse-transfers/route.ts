@@ -1,3 +1,4 @@
+import {exactTransferAvailability,exactTransferBalance} from '../../lib/warehouse-transfer-exact.mjs';
 import { stockResultGuard } from "../../lib/stock-transaction-guard.mjs";
 import { warehouseActionScope, transferCapabilities } from "../../../db/warehouse-access";
 import { getD1 } from "../../../db";
@@ -70,11 +71,18 @@ async function warehouse(d1: D1Database, id: string) {
 
 const hasWarehouseAccess = (d1: D1Database, user: AuthUser, id: string, approval = false) => warehouseActionScope(d1, user, id, approval ? "approve" : "record");
 
+async function markPurchaseCustody(d1:D1Database,rows:Record<string,unknown>[]){
+  if(!rows.length||!await d1.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='purchase_cleanroom_handoffs'").first())return rows;
+  const ids=rows.map(r=>String(r.id));
+  const linked=(await d1.prepare(`SELECT transfer_id FROM purchase_cleanroom_handoffs WHERE transfer_id IN (${ids.map(()=>'?').join(',')})`).bind(...ids).all<{transfer_id:string}>()).results;
+  const selected=new Set(linked.map(r=>r.transfer_id));return rows.map(r=>selected.has(String(r.id))?{...r,isPurchaseCleanroom:true}:r);
+}
+
 async function visibleTransfers(d1: D1Database, user: AuthUser) {
   const allowed = `SELECT w.id FROM warehouses w LEFT JOIN warehouse_user_access a ON a.warehouse_id = w.id AND a.user_id = ? WHERE w.keeper_user_id = ? OR a.can_view = 1`;
   const result = await d1.prepare(`${transferFields} WHERE ? = 1 OR t.source_warehouse_id IN (${allowed}) OR t.target_warehouse_id IN (${allowed}) ORDER BY t.requested_at DESC LIMIT 200`)
     .bind(Number(isManager(user) || await hasRolePermission(user, "qc-inspections", "view")), user.id, user.id, user.id, user.id).all();
-  return result.results;
+  return markPurchaseCustody(d1,result.results);
 }
 
 async function pagedVisibleTransfers(d1: D1Database, user: AuthUser, cursor: [string,string] | null, pageSize: number) {
@@ -88,7 +96,7 @@ async function pagedVisibleTransfers(d1: D1Database, user: AuthUser, cursor: [st
     .bind(...values,pageSize+1).all<{id:string;requestedAt:string}>();
   const transfers = result.results.slice(0,pageSize);
   const last = transfers.at(-1);
-  return {transfers,nextCursor:result.results.length > pageSize && last ? JSON.stringify([last.requestedAt,last.id]) : null};
+  return {transfers:await markPurchaseCustody(d1,transfers),nextCursor:result.results.length > pageSize && last ? JSON.stringify([last.requestedAt,last.id]) : null};
 }
 
 export async function GET(request: Request) {
@@ -132,6 +140,7 @@ export async function POST(request: Request) {
     const operation=await beginOperation(d1,request,user.id,`transfer:${action}`,payload);
     const respond=async(id:string)=>Response.json({documentId:id,transfers:await visibleTransfers(d1,user),permissions:await transferCapabilities(d1,user)});
     return await operation.run(async()=>{
+    if(existingTransfer && await d1.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='purchase_cleanroom_handoffs'").first() && await d1.prepare('SELECT transfer_id FROM purchase_cleanroom_handoffs WHERE transfer_id=?').bind(text(payload,'id')).first())return Response.json({error:'حوالهٔ خرید کلین‌روم فقط از بخش تحویل خرید و دریافت شمارش‌شده قابل ثبت است.'},{status:409});
     let documentId=text(payload,"id");
     if (action === "create") {
       const sourceWarehouseId = text(payload, "sourceWarehouseId");
@@ -143,12 +152,13 @@ export async function POST(request: Request) {
       if (!await hasWarehouseAccess(d1, user, sourceWarehouseId)) return Response.json({ error: "برای درخواست حواله از این انبار دسترسی ندارید." }, { status: 403 });
       const item = await d1.prepare("SELECT id, item_name as itemName, unit, lot_number as lotNumber, supplier, current_qty as currentQty FROM inventory_items WHERE id = ? AND warehouse_id = ?").bind(itemId, sourceWarehouseId).first<{ id: string; itemName: string; unit: string; lotNumber: string; supplier: string; currentQty: number }>();
       if (!item || Number(item.currentQty) < quantity) return Response.json({ error: "کالای انتخابی یا موجودی آن در انبار مبدا کافی نیست." }, { status: 400 });
+      const availability=await exactTransferAvailability(d1,item.id,sourceWarehouseId,quantity);
       const target = await warehouse(d1, targetWarehouseId);
       if (!target) return Response.json({ error: "انبار مقصد فعال نیست." }, { status: 400 });
       const qcStatus = ["WH-CLEAN", "WH-PACK", "WH-FIN"].includes(target.code) ? "pending" : "not_required";
       const id = `TR-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
       const transferNo = `HVL-${String(Date.now()).slice(-8)}-${id.slice(-6)}`;
-      await operation.commit([d1.prepare(`INSERT INTO warehouse_transfers (id, transfer_no, source_warehouse_id, target_warehouse_id, item_id, item_name, unit, quantity, lot_number, supplier, notes, requested_by_user_id, requested_by_name, requested_at, qc_status)
+      await operation.commit([...availability.guards,d1.prepare(`INSERT INTO warehouse_transfers (id, transfer_no, source_warehouse_id, target_warehouse_id, item_id, item_name, unit, quantity, lot_number, supplier, notes, requested_by_user_id, requested_by_name, requested_at, qc_status)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, transferNo, sourceWarehouseId, targetWarehouseId, item.id, item.itemName, item.unit, quantity, item.lotNumber, item.supplier, text(payload, "notes"), user.id, user.displayName, movementDate, qcStatus)],{id});
       documentId=id;
     } else {
@@ -162,12 +172,15 @@ export async function POST(request: Request) {
         if (current.status !== "requested") return Response.json({ error: "این حواله قبلا ارسال یا تعیین تکلیف شده است." }, { status: 400 });
         const item = await d1.prepare("SELECT id, current_qty as currentQty FROM inventory_items WHERE id = ? AND warehouse_id = ?").bind(current.itemId, current.sourceWarehouseId).first<{ id: string; currentQty: number }>();
         if (!item || Number(item.currentQty) < Number(current.quantity)) return Response.json({ error: "موجودی مبدا برای ارسال این حواله کافی نیست." }, { status: 400 });
+        const availability=await exactTransferAvailability(d1,item.id,current.sourceWarehouseId,Number(current.quantity));
+        const balance=exactTransferBalance(d1,item.id,current.sourceWarehouseId,availability.currentQuantity,-Number(current.quantity));
         await operation.commit([
+          ...availability.guards,balance.guard,
           await qcStockMovementGuard(d1,current.itemName,current.lotNumber),
           d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM warehouse_transfers t JOIN inventory_items i ON i.id = t.item_id
             WHERE t.id = ? AND t.status = 'requested' AND i.warehouse_id = t.source_warehouse_id AND i.current_qty >= t.quantity)
             THEN 1 ELSE json('TRANSFER_DISPATCH_CONFLICT') END`).bind(id),
-          d1.prepare("UPDATE inventory_items SET current_qty = current_qty - ?, last_movement_at = ? WHERE id = ?").bind(current.quantity, movementDate, item.id),
+          d1.prepare("UPDATE inventory_items SET current_qty = ?, last_movement_at = ? WHERE id = ?").bind(balance.nextQuantity, movementDate, item.id),
           d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, supplier, lot_number, movement_date, requester_name, deliverer_user_id, deliverer_name, keeper_user_id, keeper_name, reference_no, notes, created_by_user_id, created_by_name)
             VALUES (?, 'out', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(`MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`, current.sourceWarehouseId, item.id, current.itemName, current.unit, current.quantity, current.supplier, current.lotNumber, movementDate, current.requestedByName, user.id, user.displayName, source?.keeperUserId || user.id, source?.keeperName || user.displayName, current.transferNo, current.notes || "ارسال انتقال بین انبارها", user.id, user.displayName),
           d1.prepare("UPDATE warehouse_transfers SET status = 'dispatched', dispatched_by_user_id = ?, dispatched_by_name = ?, dispatched_at = ? WHERE id = ?").bind(user.id, user.displayName, movementDate, id),
@@ -177,16 +190,18 @@ export async function POST(request: Request) {
         if (!await hasWarehouseAccess(d1, user, current.targetWarehouseId, true)) return Response.json({ error: "تأیید دریافت فقط برای انباردار مقصد یا کاربر تأییدکننده این انبار فعال است." }, { status: 403 });
         if (current.status !== "dispatched") return Response.json({ error: "فقط حواله ارسال شده قابل تایید دریافت است." }, { status: 400 });
         const sourceItem = await d1.prepare("SELECT catalog_item_id as catalogItemId FROM inventory_items WHERE id = ?").bind(current.itemId).first<{ catalogItemId: string | null }>();
-        const existing = await d1.prepare("SELECT id FROM inventory_items WHERE warehouse_id = ? AND item_name = ? AND lot_number = ? AND unit = ? AND COALESCE(catalog_item_id, '') = ? LIMIT 1").bind(current.targetWarehouseId, current.itemName, current.lotNumber, current.unit, sourceItem?.catalogItemId || "").first<{ id: string }>();
+        const existing = await d1.prepare("SELECT id,current_qty AS currentQty FROM inventory_items WHERE warehouse_id = ? AND item_name = ? AND lot_number = ? AND unit = ? AND COALESCE(catalog_item_id, '') = ? LIMIT 1").bind(current.targetWarehouseId, current.itemName, current.lotNumber, current.unit, sourceItem?.catalogItemId || "").first<{ id: string; currentQty: number }>();
         const itemId = existing?.id || `ITEM-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
         const statements: D1PreparedStatement[] = [
           await qcStockMovementGuard(d1,current.itemName,current.lotNumber),
           d1.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM warehouse_transfers WHERE id = ? AND status = 'dispatched') THEN 1 ELSE json('TRANSFER_RECEIVE_CONFLICT') END`).bind(id)];
         if (!existing) statements.push(d1.prepare(`INSERT INTO inventory_items (id, warehouse_id, item_name, item_category, unit, supplier, lot_number, current_qty, min_qty, last_movement_at, catalog_item_id)
           VALUES (?, ?, ?, 'transfer', ?, ?, ?, 0, 0, ?, ?)`).bind(itemId, current.targetWarehouseId, current.itemName, current.unit, current.supplier, current.lotNumber, movementDate, sourceItem?.catalogItemId || ""));
+        const balance=exactTransferBalance(d1,itemId,current.targetWarehouseId,Number(existing?.currentQty||0),Number(current.quantity));
         statements.push(
+          balance.guard,
           stockResultGuard(d1, itemId, current.targetWarehouseId, current.quantity),
-          d1.prepare("UPDATE inventory_items SET current_qty = current_qty + ?, last_movement_at = ? WHERE id = ?").bind(current.quantity, movementDate, itemId),
+          d1.prepare("UPDATE inventory_items SET current_qty = ?, last_movement_at = ? WHERE id = ?").bind(balance.nextQuantity, movementDate, itemId),
           d1.prepare(`INSERT INTO inventory_movements (id, movement_type, warehouse_id, item_id, item_name, unit, quantity, supplier, lot_number, movement_date, requester_name, deliverer_name, keeper_user_id, keeper_name, reference_no, notes, created_by_user_id, created_by_name)
             VALUES (?, 'in', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(`MOV-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`, current.targetWarehouseId, itemId, current.itemName, current.unit, current.quantity, current.supplier, current.lotNumber, movementDate, current.requestedByName, current.dispatchedByName || "انبار مبدا", target?.keeperUserId || user.id, target?.keeperName || user.displayName, current.transferNo, current.notes || "دریافت انتقال بین انبارها", user.id, user.displayName),
           d1.prepare("UPDATE warehouse_transfers SET status = 'received', received_by_user_id = ?, received_by_name = ?, received_at = ? WHERE id = ?").bind(user.id, user.displayName, movementDate, id),

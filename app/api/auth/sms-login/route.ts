@@ -12,7 +12,7 @@ export async function POST(request:Request){
    return Response.json({challengeId:challenge.id,message:'رمز یک‌بارمصرف به شمارهٔ تأییدشدهٔ حساب ارسال شد؛ پنج دقیقه اعتبار دارد.'});
   }
   if(payload.action!=='verify')return Response.json({error:'عملیات معتبر نیست.'},{status:400});
-  const session=await finishSmsLogin(String(payload.challengeId||''),String(payload.code||'').replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))));
+  const session=await finishSmsLogin(String(payload.challengeId||''),String(payload.code||'').replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))),request);
   const secure=new URL(request.url).protocol==='https:'?'; Secure':'';
   return Response.json({user:session.user},{headers:{'Set-Cookie':`bpa_session=${session.id}; Path=/; HttpOnly; SameSite=Strict${secure}; Max-Age=10800`}});
  }catch(error){

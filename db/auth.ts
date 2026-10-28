@@ -1,7 +1,8 @@
-import { evaluateNewPassword, passwordPolicyErrorPayload } from "../app/lib/password-policy.mjs";
+import { CURRENT_PASSWORD_POLICY_VERSION, evaluateNewPassword, passwordPolicyErrorPayload } from "../app/lib/password-policy.mjs";
 import {monthlyPlanPermission} from "../app/lib/monthly-plan-policy.mjs";
 import {accessParent, permissionAllows, resolveAccess} from "../app/lib/access-policy.mjs";
 import { getRuntimeD1 } from "./runtime-schema";
+import {sessionRequestMetadata} from './session-management.mjs';
 import { writeAudit } from "./audit";
 import { roleAllowsView } from "../app/lib/role-policy.mjs";
 import { isQaOwner, QA_ROLE_TITLE } from "../app/lib/qa-role.mjs";
@@ -175,9 +176,9 @@ export async function getSessionUser(request: Request): Promise<AuthUser | null>
   const d1 = getRuntimeD1();
   const user = await d1.prepare(`SELECT u.id as id, u.username as username,
     u.display_name as displayName, u.role_title as roleTitle, u.email as email, u.mobile as mobile,
-    u.avatar_key as avatarKey, u.must_change_pin as mustChangePin FROM app_sessions s
+    u.avatar_key as avatarKey, CASE WHEN u.must_change_pin <> 0 OR s.password_policy_version > u.password_policy_version THEN 1 ELSE 0 END as mustChangePin FROM app_sessions s
     JOIN factory_users u ON u.id = s.user_id
-    WHERE s.id = ? AND s.expires_at > CURRENT_TIMESTAMP AND u.is_active = 1`).bind(id).first<AuthUser>();
+    WHERE s.id = ? AND s.expires_at > CURRENT_TIMESTAMP AND s.revoked_at = '' AND u.is_active = 1`).bind(id).first<AuthUser>();
   return user ? { ...user, accessResolved:true, permissions: await permissionsForUser(user) } : null;
 }
 
@@ -188,7 +189,7 @@ export async function requireSessionUser(request: Request) {
   return user;
 }
 
-export async function startSession(identity: string, pin: string) {
+export async function startSession(identity: string, pin: string, request?:Request) {
   const d1 = getRuntimeD1();
   const account = await findLoginUser(identity);
   const user = account ? await d1.prepare(`SELECT ${userFields}, pin_hash as pinHash, pin_salt as pinSalt,
@@ -228,19 +229,22 @@ export async function startSession(identity: string, pin: string) {
   }
   const factor=await d1.prepare("SELECT method FROM user_mfa WHERE user_id=? AND method<>'none'").bind(user.id).first<{method:string}>();
   if(factor)return {secondFactorRequired:true as const,userId:user.id,credentialHash:verifiedHash};
-  return createUserSession(user);
+  return createUserSession(user,request);
 }
 
-async function createUserSession(user: AuthUser) {
+async function createUserSession(user: AuthUser, request?:Request) {
   const d1=getRuntimeD1();
+  const metadata=sessionRequestMetadata(request);
   const id = `${crypto.randomUUID()}${crypto.randomUUID().replaceAll("-", "")}`;
   try {
     await d1.prepare("DELETE FROM app_sessions WHERE expires_at <= CURRENT_TIMESTAMP").run();
-    await d1.prepare("INSERT INTO app_sessions (id, user_id, expires_at) VALUES (?, ?, datetime('now', '+3 hours'))").bind(id, user.id).run();
+    await d1.prepare("INSERT INTO app_sessions (id, user_id, expires_at, password_policy_version, device_label, browser_label, last_active_at) VALUES (?, ?, datetime('now', '+3 hours'), ?, ?, ?, CURRENT_TIMESTAMP)").bind(id, user.id, CURRENT_PASSWORD_POLICY_VERSION,metadata.device,metadata.browser).run();
   } catch (cause) {
     throw new Error("AUTH_SESSION_CREATE_FAILED", { cause });
   }
-  return { id, user: { id: user.id, username: user.username, displayName: user.displayName, roleTitle: user.roleTitle, email: user.email, mobile: user.mobile, avatarKey: user.avatarKey, mustChangePin: user.mustChangePin, accessResolved:true, permissions: await permissionsForUser(user) } };
+  const policy=await d1.prepare("SELECT CASE WHEN must_change_pin <> 0 OR password_policy_version < ? THEN 1 ELSE 0 END AS mustChangePin FROM factory_users WHERE id=? AND is_active=1").bind(CURRENT_PASSWORD_POLICY_VERSION,user.id).first<{mustChangePin:number}>();
+  if(!policy)throw new Error("AUTH_SESSION_CREATE_FAILED");
+  return { id, user: { id: user.id, username: user.username, displayName: user.displayName, roleTitle: user.roleTitle, email: user.email, mobile: user.mobile, avatarKey: user.avatarKey, mustChangePin: policy.mustChangePin, accessResolved:true, permissions: await permissionsForUser(user) } };
 }
 
 export async function endSession(request: Request) {
@@ -345,7 +349,7 @@ export async function adminSaveUser(manager: AuthUser, payload: Record<string, u
     const updates = [];
     if (newPin) {
       const salt = randomSalt();
-      updates.push(d1.prepare("UPDATE factory_users SET username = ?, display_name = ?, role_title = ?, email = ?, mobile = ?, is_active = ?, pin_hash = ?, pin_salt = ?, pin_iterations = ?, must_change_pin = 1 WHERE id = ?")
+      updates.push(d1.prepare("UPDATE factory_users SET username = ?, display_name = ?, role_title = ?, email = ?, mobile = ?, is_active = ?, pin_hash = ?, pin_salt = ?, pin_iterations = ?, must_change_pin = 1, password_policy_version = 0 WHERE id = ?")
         .bind(username, displayName, roleTitle, email, mobile, payload.isActive === false ? 0 : 1, await strongPinHash(newPin, salt), salt, PIN_ITERATIONS, id));
     } else updates.push(d1.prepare("UPDATE factory_users SET username = ?, display_name = ?, role_title = ?, email = ?, mobile = ?, is_active = ? WHERE id = ?").bind(username, displayName, roleTitle, email, mobile, payload.isActive === false ? 0 : 1, id));
     if (mobile !== normalizedMobile(previous?.mobile || "")) updates.push(d1.prepare("UPDATE sms_login_settings SET enabled=0,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(id));
@@ -381,13 +385,23 @@ export async function updateUserProfile(user: AuthUser, payload: { username?: st
     if (!valid) throw new Error("PIN_CURRENT_INVALID");
     await validateNewPassword(newPin, { ...user, username, mobile });
     const salt = randomSalt();
-    await d1.prepare("UPDATE factory_users SET username = ?, email = ?, mobile = ?, pin_hash = ?, pin_salt = ?, pin_iterations = ?, must_change_pin = 0 WHERE id = ?")
-      .bind(username, email, mobile, await strongPinHash(newPin, salt), salt, PIN_ITERATIONS, user.id).run();
+    await d1.batch([
+      d1.prepare("UPDATE factory_users SET username = ?, email = ?, mobile = ?, pin_hash = ?, pin_salt = ?, pin_iterations = ?, must_change_pin = 0, password_policy_version = ? WHERE id = ? AND is_active = 1 AND pin_hash = ?")
+        .bind(username, email, mobile, await strongPinHash(newPin, salt), salt, PIN_ITERATIONS, CURRENT_PASSWORD_POLICY_VERSION, user.id, current!.pinHash),
+      d1.prepare("SELECT CASE WHEN changes() = 1 THEN 1 ELSE abs(-9223372036854775808) END AS password_change_guard"),
+      passwordChangeAudit(d1,user,"self_change_password"),
+    ]);
   } else {
     await d1.prepare("UPDATE factory_users SET username = ?, email = ?, mobile = ? WHERE id = ?").bind(username, email, mobile, user.id).run();
   }
   if(normalizedMobile(mobile)!==normalizedMobile(user.mobile))await d1.prepare("UPDATE sms_login_settings SET enabled=0,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(user.id).run();
-  const updated = await d1.prepare(`SELECT ${userFields} FROM factory_users WHERE id = ?`).bind(user.id).first<AuthUser>();
+  const stored = await d1.prepare(`SELECT ${userFields}, password_policy_version as passwordPolicyVersion FROM factory_users WHERE id = ?`).bind(user.id).first<AuthUser & {passwordPolicyVersion:number}>();
+  const updated = stored ? (() => {
+    const {passwordPolicyVersion,...profile}=stored;
+    // An ordinary profile save cannot dismiss the gate on a freshly authenticated
+    // session. Only a validated password commit acknowledges its policy version.
+    return {...profile,mustChangePin:Number(Boolean(profile.mustChangePin) || Boolean(user.mustChangePin) && passwordPolicyVersion < CURRENT_PASSWORD_POLICY_VERSION)};
+  })() : null;
   if (username !== user.username.toLowerCase()) {
     await writeAudit(user, { area: "access", action: "self_update_username", entityType: "user", entityId: user.id,
       summary: "نام کاربری حساب تغییر کرد", before: { username: user.username }, after: { username } });
@@ -458,18 +472,26 @@ export async function resetPinWithSmsCode(identityValue: string, codeValue: stri
   // The batch serializes writers: recheck the verified token at the password write,
   // then consume it only if that write won. A stale reader changes neither row.
   const result = await d1.batch([
-    d1.prepare(`UPDATE factory_users SET pin_hash = ?, pin_salt = ?, pin_iterations = ?, must_change_pin = 0, failed_login_count = 0, locked_until = ''
+    d1.prepare(`UPDATE factory_users SET pin_hash = ?, pin_salt = ?, pin_iterations = ?, must_change_pin = 0, password_policy_version = ?, failed_login_count = 0, locked_until = ''
       WHERE id = ? AND is_active = 1 AND EXISTS (SELECT 1 FROM pin_reset_tokens
         WHERE id = ? AND user_id = ? AND used_at = '' AND attempt_count < 5
           AND julianday(expires_at) > julianday('now') AND code_hash = ? AND code_salt = ?)`)
-      .bind(await strongPinHash(newPin, salt), salt, PIN_ITERATIONS, user.id, token.id, user.id, token.codeHash, token.codeSalt),
+      .bind(await strongPinHash(newPin, salt), salt, PIN_ITERATIONS, CURRENT_PASSWORD_POLICY_VERSION, user.id, token.id, user.id, token.codeHash, token.codeSalt),
     d1.prepare("UPDATE pin_reset_tokens SET used_at = CURRENT_TIMESTAMP WHERE id = ? AND changes() = 1").bind(token.id),
     // SQLite raises on abs(min-int); a missing consumption aborts the entire batch,
     // including a password update, rather than detecting failure after commit.
     d1.prepare("SELECT CASE WHEN changes() = 1 THEN 1 ELSE abs(-9223372036854775808) END AS recovery_claim_guard"),
+    passwordChangeAudit(d1,user,"recover_password"),
   ]).catch((cause) => { throw new Error("RESET_CODE_INVALID", { cause }); });
   if (!Number(result[0].meta.changes) || !Number(result[1].meta.changes)) throw new Error("RESET_CODE_INVALID");
   return { reset: true };
+}
+
+function passwordChangeAudit(d1: D1Database, user: AuthUser, action: "self_change_password" | "recover_password") {
+  return d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name)
+    VALUES(?,'access',?,'user',?,?,'{}',?,?,?)`).bind(`AUD-${crypto.randomUUID()}`,action,user.id,
+    action === "recover_password" ? "رمز حساب با کد تأیید بازیابی شد" : "رمز شخصی حساب تغییر کرد",
+    JSON.stringify({passwordPolicyVersion:CURRENT_PASSWORD_POLICY_VERSION}),user.id,user.displayName);
 }
 
 function temporaryPin() { const value = crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000; return String(value).padStart(6, "0"); }
@@ -518,7 +540,7 @@ export async function authenticateApiRequest(request: Request) {
 export async function recordSessionActivity(request:Request) {
   const id=sessionId(request),db=getRuntimeD1();
   if(!id)return false;
-  const result=await db.prepare("UPDATE app_sessions SET expires_at=datetime('now','+3 hours') WHERE id=? AND expires_at>CURRENT_TIMESTAMP AND user_id IN (SELECT id FROM factory_users WHERE is_active=1)").bind(id).run();
+  const result=await db.prepare("UPDATE app_sessions SET expires_at=datetime('now','+3 hours'),last_active_at=CASE WHEN last_active_at IS NULL OR last_active_at<=datetime('now','-5 minutes') THEN CURRENT_TIMESTAMP ELSE last_active_at END WHERE id=? AND revoked_at='' AND expires_at>CURRENT_TIMESTAMP AND user_id IN (SELECT id FROM factory_users WHERE is_active=1)").bind(id).run();
   return Number(result.meta.changes)>0;
 }
 
@@ -568,8 +590,8 @@ export async function consumeSmsLoginChallenge(id:string,code:string,purpose:'en
   return user;
 }
 
-export async function finishSmsLogin(id:string,code:string) {
+export async function finishSmsLogin(id:string,code:string,request?:Request) {
   const user=await consumeSmsLoginChallenge(id,code,'login');
   if(!(await smsLoginSettings(user)).smsEnabled)throw Error('RESET_CODE_INVALID');
-  return createUserSession(user);
+  return createUserSession(user,request);
 }

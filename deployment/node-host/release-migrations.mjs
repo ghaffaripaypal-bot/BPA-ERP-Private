@@ -23,6 +23,13 @@ export const releaseMigrations=Object.freeze([
  {id:'0103-qc-informational-processing',file:'0103_qc_informational_processing.sql',mode:'publisher'},
  {id:'0104-bom-display-labels',file:'0104_bom_display_labels.sql',mode:'publisher'},
  {id:'0105-physical-packaging-stages',file:'0105_physical_packaging_stages.sql',mode:'additive'},
+ {id:'0106-purchase-cleanroom-custody',file:'0106_purchase_cleanroom_custody.sql',mode:'publisher'},
+ {id:'0107-password-policy-rollout',file:'0107_password_policy_rollout.sql',mode:'publisher'},
+ {id:'0108-purchase-stage-reminders',file:'0108_purchase_stage_reminders.sql',mode:'publisher'},
+ {id:'0109-session-management',file:'0109_session_management.sql',mode:'publisher'},
+ {id:'0110-finance-counterparties',file:'0110_finance_counterparties.sql',mode:'publisher'},
+ {id:'0111-bank-reconciliation',file:'0111_bank_reconciliation.sql',mode:'publisher'},
+ {id:'0112-purchase-shortage-coverage',file:'0112_purchase_shortage_coverage.sql',mode:'publisher'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 async function apply(database,migrations,sqlDirectory=defaultDirectory){
@@ -45,6 +52,28 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
      if(database.prepare(`PRAGMA table_info(${table})`).all().some(column=>column.name==='record_mode'))
       executable=executable.replace(new RegExp(`ALTER TABLE ${table} ADD COLUMN record_mode[^;]+;`),'');
     }
+    if(migration.id==='0107-password-policy-rollout')for(const table of ['factory_users','app_sessions']){
+     const column=database.prepare(`PRAGMA table_info(${table})`).all().find(c=>c.name==='password_policy_version');
+     if(column){
+      if(column.type!=='INTEGER'||column.notnull!==1||column.dflt_value!=='0'||column.pk!==0)throw Error('PASSWORD_POLICY_SCHEMA_MISMATCH');
+      executable=executable.replace(new RegExp(`ALTER TABLE ${table} ADD COLUMN password_policy_version[^;]+;`),'');
+     }
+    }
+    if(migration.id==='0109-session-management')for(const [name,type,required,defaultValue] of [['device_label','TEXT',1,"''"],['browser_label','TEXT',1,"''"],['last_active_at','TEXT',0,null],['revoked_at','TEXT',1,"''"]]){
+     const column=database.prepare('PRAGMA table_info(app_sessions)').all().find(c=>c.name===name);
+     if(column){
+      if(column.type!==type||column.notnull!==required||column.dflt_value!==defaultValue||column.pk!==0)throw Error('SESSION_MANAGEMENT_SCHEMA_MISMATCH');
+      executable=executable.replace(new RegExp(`ALTER TABLE app_sessions ADD COLUMN ${name}[^;]+;`),'');
+     }
+    }
+    if(migration.id==='0110-finance-counterparties'){
+     const column=database.prepare('PRAGMA table_info(finance_transactions)').all().find(c=>c.name==='counterparty_id');
+     if(column){
+      const foreign=database.prepare('PRAGMA foreign_key_list(finance_transactions)').all().find(f=>f.from==='counterparty_id');
+      if(column.type!=='TEXT'||column.notnull!==0||column.dflt_value!==null||column.pk!==0||foreign?.table!=='finance_counterparties'||foreign?.to!=='id'||foreign?.on_delete!=='RESTRICT')throw Error('FINANCE_COUNTERPARTY_SCHEMA_MISMATCH');
+      executable=executable.replace(/ALTER TABLE finance_transactions ADD COLUMN counterparty_id[^;]+;/,'');
+     }
+    }
     if(migration.id==='0102-purchase-receipts'){
      const column=database.prepare('PRAGMA table_info(purchase_requests)').all().find(column=>column.name==='receipt_tracking_version');
      const definition=database.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='purchase_requests'").get()?.sql||'';
@@ -55,6 +84,7 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
       executable=executable.replace(/ALTER TABLE purchase_requests ADD COLUMN receipt_tracking_version[^;]+;/,'');
     }
     database.exec(executable);
+    if(migration.id==='0109-session-management'&&database.prepare("PRAGMA index_info('idx_app_sessions_user_active')").all().map(c=>c.name).join(',')!=='user_id,revoked_at,expires_at')throw Error('SESSION_MANAGEMENT_SCHEMA_MISMATCH');
     if(migration.id==='0087-cleanroom-vahedi-custody'&&!database.prepare(`SELECT 1 FROM warehouses w JOIN factory_users u ON u.id=w.keeper_user_id
       WHERE w.code='WH-CLEAN' AND w.is_active=1 AND u.id='usr-vahedi' AND u.is_active=1
       AND EXISTS(SELECT 1 FROM user_permission_overrides o WHERE o.user_id=u.id AND o.view_id='transfer' AND o.can_view=1 AND o.can_approve=1)`).get())throw Error('RELEASE_CUSTODY_POSTCONDITION_FAILED');

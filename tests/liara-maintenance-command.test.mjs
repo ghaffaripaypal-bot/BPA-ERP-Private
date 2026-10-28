@@ -10,6 +10,12 @@ import {createIntent,releasePaths,persistIntentScript,verifyIntentScript,finaliz
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const prepared=createIntent({version:'0.22.89',commit:'a'.repeat(40),hashes:Object.fromEntries(releasePaths.map(p=>[p,digest(p)])),backup:{key:'full/production/predeploy-compact-test.bpaenc',sha256:digest('backup'),restored:true}});
 const scripts={persist:persistIntentScript(prepared),verify:verifyIntentScript(prepared.id),finalize:finalizeIntentScript(prepared.id)};
+
+test('intent persistence includes complete validators but excludes unused runtime and migration finalizers',()=>{
+ assert.match(scripts.persist,/function validateBackup\(/);assert.match(scripts.persist,/function validateIntent\(/);assert.match(scripts.persist,/function persistIntent\(/);
+ assert.doesNotMatch(scripts.persist,/function (?:loadIntent|verifyRuntime|finalizeRelease)\(/);
+ assert.match(scripts.verify,/function verifyRuntime\(/);assert.match(scripts.finalize,/function finalizeRelease\(/);
+});
 test('actual generated release scripts fit conservative authenticated request budget and decode identically',()=>{
  for(const [name,script] of Object.entries(scripts)){
   const command=liaraMaintenanceCommand(script),url=new URL('wss://api.iran.liara.ir/v1/exec');

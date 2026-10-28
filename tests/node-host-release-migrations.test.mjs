@@ -15,7 +15,7 @@ const sqlDirectory=new URL('drizzle/',root),maintenance={environment:'liara-prod
 const cancellationMigration='0100-finance-transaction-cancellations';
 function seedFinance(db){
  db.exec("INSERT INTO finance_accounts(id,account_type,name,opening_balance,created_by_user_id,created_by_name) VALUES('FIN-OLD','bank','Original finance account',100,'ORIGINAL','Original actor');INSERT INTO finance_transactions(id,account_id,transaction_date,transaction_type,debit,credit,category,entry_source,is_official_invoice,invoice_received,created_by_user_id,created_by_name) VALUES('FIN-RECEIPT','FIN-OLD','1405/07/01','receipt',30,0,'Original category','account',1,0,'ORIGINAL','Original actor'),('FIN-TEHRAN','','1405/07/02','payment',0,20,'','tehran',1,0,'ORIGINAL','Original actor')");
- return ()=>({accounts:db.prepare('SELECT * FROM finance_accounts ORDER BY id').all(),transactions:db.prepare('SELECT * FROM finance_transactions ORDER BY id').all()});
+ return ()=>({accounts:db.prepare('SELECT * FROM finance_accounts ORDER BY id').all(),transactions:db.prepare('SELECT * FROM finance_transactions ORDER BY id').all().map(row=>{if(Object.hasOwn(row,'counterparty_id')){assert.equal(row.counterparty_id,null,'Migration must not infer a counterparty for historical rows');const {counterparty_id,...original}=row;return original;}return {...row};})});
 }
 test('cancellation sidecar100 is publisher-only, maintenance/backup gated, immutable for original finance rows and idempotent',async()=>{
  const {releaseMigrations,applyAdditiveReleaseMigrations,applyPublisherReleaseMigrations}=await runner(),db=fixture();
@@ -49,7 +49,7 @@ test('wrong cancellation sidecar100 schema rolls back with no marker and preserv
   assert.equal(db.prepare('SELECT COUNT(*) n FROM host_schema_updates WHERE id=?').get(cancellationMigration).n,0);
   assert.deepEqual(snapshot(),before);assert.deepEqual(db.prepare("SELECT sql FROM sqlite_schema WHERE name='finance_transaction_cancellations'").get(),schemaBefore);assert.deepEqual(db.prepare('SELECT * FROM finance_transaction_cancellations').all(),wrongRows);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM host_schema_updates WHERE id='0099-full-backup-runs'").get().n,1,'Earlier independently committed migration remains valid');
-  db.exec('DROP TABLE finance_transaction_cancellations');const recovered=await applyPublisherReleaseMigrations(db,{sqlDirectory,...maintenance});assert.deepEqual(recovered.applied,[cancellationMigration,'0101-purchase-shortage-sources','0102-purchase-receipts','0103-qc-informational-processing','0104-bom-display-labels','0105-physical-packaging-stages']);assert.deepEqual(snapshot(),before);
+  db.exec('DROP TABLE finance_transaction_cancellations');const recovered=await applyPublisherReleaseMigrations(db,{sqlDirectory,...maintenance});assert.deepEqual(recovered.applied,[cancellationMigration,'0101-purchase-shortage-sources','0102-purchase-receipts','0103-qc-informational-processing','0104-bom-display-labels','0105-physical-packaging-stages','0106-purchase-cleanroom-custody','0107-password-policy-rollout','0108-purchase-stage-reminders','0109-session-management','0110-finance-counterparties','0111-bank-reconciliation','0112-purchase-shortage-coverage']);assert.deepEqual(snapshot(),before);
  }finally{db.close();}
 });
 

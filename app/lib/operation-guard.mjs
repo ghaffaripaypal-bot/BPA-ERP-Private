@@ -64,7 +64,7 @@ export async function beginOperation(d1, request, userId, scope, payload) {
         // These errors abort the database batch. A corrected form is a new
         // operation; authentication failures outside this boundary are not.
         if (error instanceof Error && error.message.includes('PERIOD_CLOSED')) return rejected(Response.json({error:'این سند به ماه بسته‌شده مربوط است. ابتدا ماه را با مجوز و ثبت علت بازگشایی کنید.'},{status:409}));
-        if (isStockTransactionConflict(error) || error instanceof Error && /STAPLER_OUTPUT_CONFLICT|STAPLER_OUTPUT_IMMUTABLE/.test(error.message)) return rejected(Response.json({error:conflictMessage},{status:409}));
+        if (isStockTransactionConflict(error) || error instanceof Error && /STAPLER_OUTPUT_CONFLICT|STAPLER_OUTPUT_IMMUTABLE/.test(error.message)) return rejected(Response.json({error:error instanceof Error&&error.message.includes('purchase cleanroom custody')?'این مقدار برای تحویل و شمارش خرید کلین‌روم رزرو است؛ فقط موجودی آزاد را خارج کنید یا تحویل اختصاصی خرید را ثبت کنید.':conflictMessage},{status:409}));
         throw error;
       }
     },

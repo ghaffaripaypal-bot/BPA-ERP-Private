@@ -117,3 +117,19 @@ test('restore API leaves data and authorization untouched if the safety copy can
   assert.equal(response.status,503);assert.equal(database.prepare("SELECT COUNT(*) n FROM maintenance_reset_tokens WHERE used_at<>''").get().n,0);
   assert.equal(database.prepare("SELECT COUNT(*) n FROM maintenance_backup_history WHERE action='restore'").get().n,0);
 });
+
+
+test('full in-app restore preserves current immutable SMS attempt while replacing ordinary purchase fields',async()=>{
+ const d1=setup(true);database.exec("INSERT OR IGNORE INTO factory_users(id,username,display_name,role_title) VALUES('usr-saghian','stage-fixture','fixture','fixture');INSERT INTO purchase_requests(id,request_no,subject,status,requested_by_user_id,requested_by_name) VALUES('P-1','DRK-1','current','approved','fixture','fixture');INSERT INTO purchase_request_history(id,purchase_request_id,request_no,action,before_data,after_data,created_by_user_id,created_by_name) VALUES('H-1','P-1','DRK-1','approve','{\"status\":\"pending\"}','{\"status\":\"approved\"}','usr-milad-zamani','fixture')");
+ const target=await engine.createBackupSnapshot(d1,'fixture');target.data.purchase_requests.find(r=>r.id==='P-1').subject='restored';
+ const key='purchase-stage:P-1:H-1:buyer:1:usr-saghian',stamp='2026-10-20T06:00:00.000Z';
+ database.prepare("INSERT INTO purchase_stage_reminder_claims VALUES(?,'P-1','H-1','buyer','usr-saghian',1,?)").run(key,stamp);
+ for(const status of ['attempted','accepted'])database.prepare("INSERT INTO purchase_stage_reminder_events VALUES(?,?,'P-1',?,'',?)").run(key+':'+status,key,status,stamp);
+ const before=database.prepare('SELECT * FROM purchase_stage_reminder_events ORDER BY id').all(),current=await engine.createBackupSnapshot(d1,'fixture');
+ const plan=await prepareBackupRestore(d1,target,current,current.tables);await d1.batch(plan.statements);
+ assert.equal(database.prepare("SELECT subject FROM purchase_requests WHERE id='P-1'").get().subject,'restored');
+ assert.deepEqual(database.prepare('SELECT * FROM purchase_stage_reminder_events ORDER BY id').all(),before);
+ assert.equal(database.prepare('SELECT COUNT(*) n FROM purchase_stage_reminder_claims').get().n,1);
+ assert.throws(()=>database.prepare("INSERT INTO purchase_stage_reminder_claims VALUES(?,'P-1','H-1','buyer','usr-saghian',1,?)").run(key,stamp),/UNIQUE/);
+ assert.deepEqual(database.prepare('PRAGMA foreign_key_check').all(),[]);
+});

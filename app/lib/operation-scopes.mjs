@@ -12,6 +12,7 @@ export const operationScopes = Object.freeze({
 });
 
 const operationActions = {
+  '/api/purchase-cleanroom-custody':{dispatch:{scope:'purchase-cleanroom:dispatch',view:'transfer',permission:'record'},receive:{scope:'purchase-cleanroom:receive',view:'transfer',permission:'approve'}},
   '/api/sterile-dispatches':{
     'add-document':{scope:'sterile:add-document',view:'sterile-dispatch',permission:'record'},
     'close-case':{scope:'sterile:close-case',view:'sterile-dispatch',permission:'record'},

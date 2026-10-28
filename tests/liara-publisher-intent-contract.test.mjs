@@ -18,3 +18,12 @@ test('resume is an explicit intent operation that cannot stage or deploy an imag
  assert.doesNotMatch(source,/prepareOfflineDependencies|spawn\(|'deploy'/);
  assert.ok(shared.indexOf('finalizeIntentScript(intent,{resumeBackup:backup})')<shared.indexOf('await enable(result)'));
 });
+
+test('publisher proves only the reviewed current97 baseline before maintenance and never derives old identity from a candidate',async()=>{
+ const source=await fs.readFile(new URL('../scripts/publish-liara-release.mjs',import.meta.url),'utf8');
+ assert.match(source,/import\s*\{[^}]*reviewedCurrentRecoveryBaseline[^}]*\}\s*from\s*['"]\.\/lib\/liara-release-recovery\.mjs['"]/);
+ assert.match(source,/const oldVersion=reviewedCurrentRecoveryBaseline\.version/);
+ assert.match(source,/oldProof\.commit!==reviewedCurrentRecoveryBaseline\.commit/);
+ assert.doesNotMatch(source,/const oldVersion\s*=\s*(?:artifact|snapshot|prepared|project|active)\./);
+ assert.ok(source.indexOf('oldProof.commit!==reviewedCurrentRecoveryBaseline.commit')<source.indexOf("await setEnabled('0')"));
+});

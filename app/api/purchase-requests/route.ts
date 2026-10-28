@@ -1,3 +1,5 @@
+import {purchaseCoverageReceiptLineStatements} from '../../lib/purchase-shortage-coverage.mjs';
+import {purchaseReceiptCustodyReadback,purchaseReceiptPhysicalWarehouse,purchaseReceiptCustodyStatements} from '../../lib/purchase-cleanroom-custody.mjs';
 import {refreshPurchaseSourceDraft,purchaseSourceWarehouses,redactPurchaseSourceHistory,purchaseSourceInstalled,purchaseSourceStatements,purchaseSourceReadback,readPurchaseSourceType} from '../../lib/purchase-shortage-source.mjs';
 import {canonicalPurchaseItems,purchaseStockIdentity} from "../../lib/purchase-catalog.mjs";
 import {purchaseReceiptReadback,purchaseReceiptInput,purchaseReceiptSnapshotGuard,exactQuantitySum,compareExactQuantity} from '../../lib/purchase-receipts.mjs';
@@ -133,7 +135,7 @@ async function addHistory(d1: D1Database, requestId: string, requestNo: string, 
 
 const text = (payload: Record<string, unknown>, key: string) => String(payload[key] ?? "").trim();
 
-type PurchaseItem = { sourceType?:string; workOrderIds?:string[]; expectedShortage?:number; readRevision?:number; orderReferences?:{id:string;orderCode:string}[]; catalogItemId?: string; itemCode?: string; lineId?: string; snapshotVersion?: number; itemName: string; quantity: number; unit: string; description: string; warehouseId: string; supplierName: string; attachmentUrl: string; attachmentName: string; attachmentType: string; attachmentData: string };
+type PurchaseItem = { sourceType?:string; orderQuantities?:{orderId:string;quantity:number}[]; workOrderIds?:string[]; expectedShortage?:number; readRevision?:number; orderReferences?:{id:string;orderCode:string}[]; catalogItemId?: string; itemCode?: string; lineId?: string; snapshotVersion?: number; itemName: string; quantity: number; unit: string; description: string; warehouseId: string; supplierName: string; attachmentUrl: string; attachmentName: string; attachmentType: string; attachmentData: string };
 
 function readItems(value: string): PurchaseItem[] {
   try {
@@ -143,7 +145,7 @@ function readItems(value: string): PurchaseItem[] {
       const item = row as Record<string, unknown>;
       return {
         ...(String(item.catalogItemId??'').trim()?{catalogItemId:String(item.catalogItemId).trim(),itemCode:String(item.itemCode??''),lineId:String(item.lineId??''),snapshotVersion:Number(item.snapshotVersion)||0}:String(item.lineId??'').trim()?{lineId:String(item.lineId).trim()}:{}),
-        ...(item.sourceType||item.workOrderIds?{sourceType:String(item.sourceType||''),workOrderIds:item.workOrderIds as string[],expectedShortage:Number(item.expectedShortage),readRevision:Number(item.readRevision)}:{}),
+        ...(item.sourceType||item.workOrderIds?{sourceType:String(item.sourceType||''),orderQuantities:item.orderQuantities as {orderId:string;quantity:number}[],workOrderIds:item.workOrderIds as string[],expectedShortage:Number(item.expectedShortage),readRevision:Number(item.readRevision)}:{}),
         itemName: String(item.itemName ?? "").trim(), quantity: Number(item.quantity) || 0,
         unit: String(item.unit ?? "عدد").trim() || "عدد", description: String(item.description ?? "").trim(),
         warehouseId: String(item.warehouseId ?? "").trim(), supplierName: String(item.supplierName ?? "").trim(),
@@ -213,7 +215,8 @@ export async function GET(request: Request) {
     const destinations = await d1.prepare("SELECT id, code, name, is_active as isActive FROM warehouses WHERE is_active = 1 ORDER BY name").all();
     const canReadSupply=await hasRolePermission(user,'material-needs','view');
     await purchaseReceiptReadback(d1,requests.results);
-    await purchaseSourceReadback(d1,requests.results,canReadSupply);
+    await purchaseReceiptCustodyReadback(d1,requests.results);
+    await purchaseSourceReadback(d1,requests.results,canReadSupply,user.id==='usr-ghavamzadeh'&&await hasRolePermission(user,'purchase','record'));
     const sourceWarehouses=canReadSupply?await purchaseSourceWarehouses(d1,user,isProductionManager(user)):[];
     return Response.json({ requests: requests.results, history:canReadSupply?history.results:redactPurchaseSourceHistory(history.results), destinations:destinations.results.map((warehouse:any)=>({...warehouse,shortageAuthorized:canReadSupply&&(!sourceWarehouses||sourceWarehouses.includes(warehouse.id))})) });
   } catch (error) {
@@ -260,11 +263,16 @@ export async function POST(request: Request) {
     const respond=async(documentId:string,relayRequest:unknown=null,smsStatus=['under-review','mark-received'].includes(action)?"not_requested":"unknown")=>{
       const row=await d1.prepare(`${selectFields} WHERE id=?`).bind(documentId).first();
       await purchaseReceiptReadback(d1,[row]);
-      const [purchaseRequest]=await purchaseSourceReadback(d1,[row],await hasRolePermission(user,'material-needs','view'));
+      await purchaseReceiptCustodyReadback(d1,[row]);
+      const [purchaseRequest]=await purchaseSourceReadback(d1,[row],await hasRolePermission(user,'material-needs','view'),user.id==='usr-ghavamzadeh'&&await hasRolePermission(user,'purchase','record'));
       const receipt=action==='mark-received'?purchaseRequest.receiptState.receipts.find((receipt:any)=>receipt.receivedByUserId===user.id&&receipt.operationKey===request.headers.get('Idempotency-Key')):undefined;
       return Response.json({documentId,smsStatus,purchaseRequest,relayRequest,...(receipt?{receipt,receiptId:receipt.id}:{})},{status:action==='create'?201:200});
     };
-    return await operation.run(async()=>{
+    const attachmentWrites=new Map<string,Promise<string>>();
+    const cachedAttachment=(name:string,type:string,data:string)=>{const key=JSON.stringify([name,type,data]);let stored=attachmentWrites.get(key);if(!stored){stored=storePrivateAttachment({kind:'purchase',ownerUserId:user.id,requestId:id},name,type,data);attachmentWrites.set(key,stored);}return stored;};
+    let coverageConflictProbe:(()=>Promise<boolean>)|null=null;
+    const perform=async()=>{
+      coverageConflictProbe=null;
       const statements:D1PreparedStatement[]=[];
       let requestNo=String(current?.requestNo||''),subject=String(current?.subject||'');
       let smsTarget:{id:string;mobile:string}|null=null;
@@ -284,6 +292,7 @@ export async function POST(request: Request) {
         const stableLineIds=new Set<string>();
         for(const item of items){item.lineId ||= crypto.randomUUID();if(stableLineIds.has(item.lineId))return Response.json({error:'شناسهٔ ردیف خرید تکراری است.'},{status:400});stableLineIds.add(item.lineId);}
         const source=await purchaseSourceStatements(d1,{id,items,sourceType,user,manager:isProductionManager(user),canReadSupply:await hasRolePermission(user,'material-needs','view')});
+        coverageConflictProbe=Array.isArray(source)?null:source.coverageConflictChanged;
         const sourceStatements=Array.isArray(source)?[]:source.persist;
         if(!Array.isArray(source))statements.push(...source.guards);
         const oldReferences=new Set(current?readItems(current.items).map(item=>item.attachmentData).filter(Boolean):[]);
@@ -291,7 +300,7 @@ export async function POST(request: Request) {
           if(!await d1.prepare('SELECT id FROM warehouses WHERE id=? AND is_active=1').bind(item.warehouseId).first())return Response.json({error:'انبار مقصد فعال نیست.'},{status:400});
           if(item.attachmentData&&!oldReferences.has(item.attachmentData)){
             if(!item.attachmentName||! /^(r2:|data:)/.test(item.attachmentData)||item.attachmentData.startsWith('data:')&&item.attachmentData.length>2800000)return Response.json({error:'پیوست معتبر نیست.'},{status:400});
-            item.attachmentData=await storePrivateAttachment({kind:'purchase',ownerUserId:user.id,requestId:id},item.attachmentName,item.attachmentType,item.attachmentData);
+            item.attachmentData=await cachedAttachment(item.attachmentName,item.attachmentType,item.attachmentData);
           }
           if(item.attachmentUrl&&!/^https?:\/\//i.test(item.attachmentUrl))return Response.json({error:'نشانی پیوست معتبر نیست.'},{status:400});
         }
@@ -302,7 +311,7 @@ export async function POST(request: Request) {
           const attachment=payload.attachment as {name?:string;type?:string;data?:string}|undefined;
           const attachmentData=String(attachment?.data||'');
           if(attachmentData&&(!attachment?.name||! /^(r2:|data:)/.test(attachmentData)||attachmentData.startsWith('data:')&&attachmentData.length>2800000))return Response.json({error:'پیوست معتبر نیست.'},{status:400});
-          const stored=attachmentData?await storePrivateAttachment({kind:'purchase',ownerUserId:user.id,requestId:id},String(attachment?.name||''),String(attachment?.type||''),attachmentData):'';
+          const stored=attachmentData?await cachedAttachment(String(attachment?.name||''),String(attachment?.type||''),attachmentData):'';
           statements.push(d1.prepare(`INSERT INTO purchase_requests(id,request_no,status,subject,warehouse_id,supplier_name,priority,items,notes,attachment_url,attachment_name,attachment_type,attachment_data,requested_by_user_id,requested_by_name,receipt_tracking_version)
             VALUES(?,?,'pending',?,?,?,?,?,?,'',?,?,?,?,?,1)`).bind(id,requestNo,subject,warehouses.length===1?warehouses[0]:'',suppliers.length===1?suppliers[0]:'',text(payload,'priority')||'normal',JSON.stringify(items),text(payload,'notes'),String(attachment?.name||''),String(attachment?.type||''),stored,user.id,user.displayName));
           statements.push(...sourceStatements);
@@ -340,13 +349,15 @@ export async function POST(request: Request) {
         statements.push(d1.prepare(`INSERT INTO purchase_receipts(id,request_id,receipt_no,operation_key,received_by_user_id,received_by_name,movement_date) VALUES(?,?,?,?,?,?,?)`).bind(receiptId,id,receiptNo,request.headers.get('Idempotency-Key'),user.id,user.displayName,date));
         const planned=new Map<string,{id:string;catalogId:string}>();
         const quantities=new Map<string,number>();
+        const plannedHolds=new Map();
         // Pre-receipt evidence guards run atomically before any stock write in this receipt.
         // This preserves the old unique-name target without letting our newly planned linked rows become legacy candidates.
         const receiptGuards:D1PreparedStatement[]=[];
         const receiptStart=statements.length;
         for(const receiptItem of receiptItems){
           const {item,quantity,quantityText,lot}=receiptItem;
-          const warehouse=await d1.prepare('SELECT id,keeper_user_id as keeperUserId,keeper_name as keeperName FROM warehouses WHERE id=? AND is_active=1').bind(item.warehouseId||current!.warehouseId).first<{id:string;keeperUserId:string;keeperName:string}>();
+          const destinationId=item.warehouseId||current!.warehouseId;
+          const warehouse=await purchaseReceiptPhysicalWarehouse(d1,user,destinationId,payload.stagingWarehouseId,statements);
           if(!warehouse)return Response.json({error:'انبار مقصد فعال نیست.'},{status:400});
           const supplier=item.supplierName||current!.supplierName;
           if(item.catalogItemId){
@@ -385,9 +396,11 @@ export async function POST(request: Request) {
           if(!Number.isFinite(nextQuantity)||compareExactQuantity(nextQuantity,exactNext)!==0)return Response.json({error:'مقدار این دریافت با دقت موجودی مقصد قابل ثبت نیست؛ مقدار و موجودی را بررسی کنید.'},{status:409});
           quantities.set(itemId,nextQuantity);
           statements.push(d1.prepare('UPDATE inventory_items SET current_qty=?,last_movement_at=? WHERE id=?').bind(nextQuantity,date,itemId));
-          const movementId=`MOV-${crypto.randomUUID()}`;
+          const movementId=`MOV-${crypto.randomUUID()}`,receiptLineId=`PRRL-${crypto.randomUUID()}`;
           statements.push(d1.prepare(`INSERT INTO inventory_movements(id,movement_type,warehouse_id,item_id,item_name,unit,quantity,supplier,lot_number,movement_date,requester_user_id,requester_name,deliverer_user_id,deliverer_name,keeper_user_id,keeper_name,reference_no,notes,created_by_user_id,created_by_name) VALUES(?,'in',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(movementId,warehouse.id,itemId,item.itemName,item.unit,quantity,supplier,lot,date,current!.requestedByUserId,current!.requestedByName,current!.buyerUserId,current!.buyerName,warehouse.keeperUserId||user.id,warehouse.keeperName||user.displayName,requestNo,item.description||current!.notes||'رسید خرید',user.id,user.displayName));
-          statements.push(d1.prepare(`INSERT INTO purchase_receipt_lines(id,receipt_id,request_id,request_line_id,catalog_item_id,item_code,item_name,unit,warehouse_id,supplier_name,lot_number,quantity,quantity_text,inventory_item_id,movement_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(`PRRL-${crypto.randomUUID()}`,receiptId,id,item.lineId,item.catalogItemId||'',item.itemCode||'',item.itemName,item.unit,warehouse.id,supplier,lot,quantity,quantityText,itemId,movementId));
+          statements.push(d1.prepare(`INSERT INTO purchase_receipt_lines(id,receipt_id,request_id,request_line_id,catalog_item_id,item_code,item_name,unit,warehouse_id,supplier_name,lot_number,quantity,quantity_text,inventory_item_id,movement_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(receiptLineId,receiptId,id,item.lineId,item.catalogItemId||'',item.itemCode||'',item.itemName,item.unit,destinationId,supplier,lot,quantity,quantityText,itemId,movementId));
+          statements.push(...await purchaseCoverageReceiptLineStatements(d1,id,receiptItem,(payload.receiptLines as any[]|undefined)?.find(row=>row.lineId===item.lineId),receiptLineId));
+          statements.push(...await purchaseReceiptCustodyStatements(d1,receiptLineId,warehouse.id,destinationId,itemId,item,quantityText,user,date,plannedHolds));
         }
         statements.splice(receiptStart,0,...receiptGuards);
         statements.push(d1.prepare("UPDATE purchase_requests SET status=?,received_at=CASE WHEN ? THEN CURRENT_TIMESTAMP ELSE '' END,receipt_tracking_version=1 WHERE id=?").bind(completed?'received':'partially_received',completed?1:0,id));
@@ -408,7 +421,16 @@ export async function POST(request: Request) {
         } catch { console.error('PURCHASE_SMS_POST_COMMIT_FAILED',{id,action}); }
       }
       return respond(id,relayRequest,smsStatus);
-    },async(result)=>respond(result.id));
+    };
+    const run=()=>operation.run(async()=>{try{return await perform();}catch(error){const known=operationErrorResponse(error);if(known)return known;throw error;}},async(result)=>respond(result.id));
+    let outcome=await run();
+    // Retry only a confirmed rolled-back coverage race, with the same operation identity.
+    for(let attempt=0;attempt<2&&outcome.status===409&&outcome.headers.get('Idempotency-Status')==='rejected'&&outcome.headers.get('Idempotency-Key')===request.headers.get('Idempotency-Key');attempt++){
+      const probe=coverageConflictProbe as (()=>Promise<boolean>)|null;
+      if(!probe||!await probe())break;
+      outcome=await run();
+    }
+    return outcome;
 
   } catch (error) {
     const known=operationErrorResponse(error);if(known)return known;

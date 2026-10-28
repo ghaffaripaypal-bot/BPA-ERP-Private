@@ -8,6 +8,7 @@ import * as reminders from '../db/purchase-review-reminders.mjs';
 import * as targets from '../app/lib/notification-target.mjs';
 import * as monthly from '../app/lib/monthly-plan-policy.mjs';
 import * as time from '../app/lib/notification-time.mjs';
+import * as stageTargets from '../db/purchase-stage-reminders.mjs';
 import {productionJobHandlers} from '../deployment/node-host/jobs.mjs';
 import {routePushNotice} from '../db/push-routing.mjs';
 
@@ -73,17 +74,20 @@ test('a changed review episode before insertion cannot create a reminder on the 
 
 test('the production host job creates reminders through the active manager and effective permission resolver',async t=>{
  const f=fixture(t);f.purchase();
- const module={exports:{}},mocks={'./purchase-review-reminders.mjs':reminders,'./auth':{permissionsForUser:async user=>[{viewId:'purchase',canView:Number(!f.denied.has('view')),canApprove:Number(!f.denied.has('approve')),roleTitle:user.roleTitle}],hasRolePermission:async(user,view,action)=>!!user.accessResolved&&user.permissions.some(row=>row.viewId===view&&row[action==='approve'?'canApprove':'canView']===1)}};
+ let stageRuns=0;
+ const module={exports:{}},mocks={'./purchase-stage-reminders':{runPurchaseStageReminders:async()=>{stageRuns++;return {created:0,attempted:0};}},'./purchase-review-reminders.mjs':reminders,'./auth':{permissionsForUser:async user=>[{viewId:'purchase',canView:Number(!f.denied.has('view')),canApprove:Number(!f.denied.has('approve')),roleTitle:user.roleTitle}],hasRolePermission:async(user,view,action)=>!!user.accessResolved&&user.permissions.some(row=>row.viewId===view&&row[action==='approve'?'canApprove':'canView']===1)}};
  vm.runInNewContext(ts.transpileModule(readFileSync(new URL('db/purchase-review-reminders.ts',root),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module,exports:module.exports,require:id=>{if(!(id in mocks))throw Error(id);return mocks[id];},Date});
  const applicationJobs={runPurchaseReviewReminders:db=>module.exports.runPurchaseReviewReminders(db,day7)};
  const jobs=productionJobHandlers({db:f.db,barrier:{run:task=>task()},data:'unused',store:{},applicationJobs});
  f.denied.add('approve');await jobs['purchase-review-reminder']();assert.equal(f.notices().length,0);f.denied.clear();
  f.sql.exec('UPDATE factory_users SET is_active=0');await jobs['purchase-review-reminder']();assert.equal(f.notices().length,0);f.sql.exec('UPDATE factory_users SET is_active=1');
  await jobs['purchase-review-reminder']();assert.equal(f.notices().length,2);await jobs['purchase-review-reminder']();assert.equal(f.notices().length,2);
+ assert.equal(stageRuns,4);
 });
 
 function api(f){
- const mocks={'../../../db/purchase-review-reminders.mjs':reminders,'../../lib/notification-time.mjs':time,'../../lib/monthly-plan-policy.mjs':monthly,'../../lib/cleanroom-custody.mjs':{activeCleanroomCustody:async()=>null},'../../../db':{getD1:()=>f.db},'../../../db/runtime-schema':{getRuntimeD1:()=>f.db},'../../../db/auth':{requireSessionUser:async()=>f.user,hasRolePermission:async(_user,view,action)=>f.can(view,action),isProductionManager:()=>true},'../../lib/notification-target.mjs':targets,'../../lib/assigned-notifications.mjs':{pendingAssignments:async()=>[]},'../../lib/injection-workflow-policy.mjs':{injectionExecutorUserId:async()=>''}};
+ // These review-only fixtures have no staged reminders; current-stage notices stay excluded.
+ const mocks={'../../../db/purchase-stage-reminders.mjs':stageTargets,'../../../db/purchase-stage-reminders':{currentPurchaseStageReminderForUser:async()=>false},'../../../db/purchase-review-reminders.mjs':reminders,'../../lib/notification-time.mjs':time,'../../lib/monthly-plan-policy.mjs':monthly,'../../lib/cleanroom-custody.mjs':{activeCleanroomCustody:async()=>null},'../../../db':{getD1:()=>f.db},'../../../db/runtime-schema':{getRuntimeD1:()=>f.db},'../../../db/auth':{requireSessionUser:async()=>f.user,hasRolePermission:async(_user,view,action)=>f.can(view,action),isProductionManager:()=>true},'../../lib/notification-target.mjs':targets,'../../lib/assigned-notifications.mjs':{pendingAssignments:async()=>[]},'../../lib/injection-workflow-policy.mjs':{injectionExecutorUserId:async()=>''}};
  const module={exports:{}};vm.runInNewContext(ts.transpileModule(readFileSync(new URL('app/api/notifications/route.ts',root),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module,exports:module.exports,require:id=>{if(!(id in mocks))throw Error(id);return mocks[id];},Request,Response,Date,Intl,console});return module.exports;
 }
 

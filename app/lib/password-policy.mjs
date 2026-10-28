@@ -3,6 +3,8 @@
  * This module never mutates, returns, hashes or logs credential text.
  */
 const common = new Set(['password','password1','password123','password123!','123456','123456789','1234567890','123456789012','qwerty','qwerty123','qwerty123456','letmein','admin','admin123','admin123456','welcome','welcome123','welcome123!','iloveyou','1111111111','0000000000']);
+// Acknowledged only when a validated personal password is committed.
+export const CURRENT_PASSWORD_POLICY_VERSION = 1;
 function comparison(value) {
  return String(value ?? '').normalize('NFKC').toLowerCase()
   .replace(/[۰-۹]/g, c => String(c.charCodeAt(0)-1776))

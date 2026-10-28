@@ -15,3 +15,14 @@ test('daily log API requires manager plus view permission and never opens databa
  vm.runInNewContext(source,{module:m,exports:m.exports,require:id=>mocks[id],Response,URL,Error});const request=()=>new Request('http://test/api/manager-daily-log');
  assert.equal((await m.exports.GET(request())).status,403);assert.equal(opens,0);user=null;assert.equal((await m.exports.GET(request())).status,401);user={id:'usr-milad-zamani'};deny=true;assert.equal((await m.exports.GET(request())).status,403);assert.equal(opens,0);deny=false;const r=await m.exports.GET(request());assert.equal(r.status,200);assert.equal(r.headers.get('cache-control'),'private, no-store');assert.equal(opens,1);
 });
+
+
+test('purchase-stage attempts appear in manager SMS log with exact outcome and without provider payload',async()=>{
+ const {db,adapter}=fixture();try{
+ db.exec("CREATE TABLE purchase_stage_reminder_events(id TEXT PRIMARY KEY,claim_key TEXT,request_id TEXT,status TEXT,reason TEXT,created_at TEXT)");
+ for(const [i,status] of ['attempted','ambiguous','failed'].entries())db.prepare('INSERT INTO purchase_stage_reminder_events VALUES(?,?,?,?,?,?)').run('E'+i,'private-key','REQ-1',status,'09123456789 token=PRIVATE','2026-10-27T12:00:00Z');
+ const before=db.prepare('SELECT total_changes() n').get().n, result=await readManagerDailyLog(adapter,{date:'2026-10-27',kind:'sms'});
+ assert.deepEqual(result.rows.map(r=>r.status).sort(),['ambiguous','attempted','failed']);assert.ok(result.rows.every(r=>r.reference==='REQ-1'));
+ assert.doesNotMatch(JSON.stringify(result),/09123456789|PRIVATE|private-key/);assert.equal(db.prepare('SELECT total_changes() n').get().n,before);
+ }finally{db.close();}
+});

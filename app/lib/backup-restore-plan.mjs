@@ -1,3 +1,8 @@
+import {preparePurchaseCoverageBackup} from './purchase-coverage-backup.mjs';
+import {prepareBankReconciliationBackup} from './bank-reconciliation-backup.mjs';
+import {purchaseStageTables,mergePurchaseStageReminderSnapshot} from './purchase-stage-backup.mjs';
+import {prepareFinanceCounterpartyBackup} from './finance-counterparty-backup.mjs';
+import {purchaseCustodyTables,purchaseCustodyGroup,validatePurchaseCustodySnapshot} from './purchase-cleanroom-backup.mjs';
 import {purchaseReceiptState,purchaseReceiptOriginalLines} from './purchase-receipts.mjs';
 export class BackupValidationError extends Error {}
 const invalid = message => { throw new BackupValidationError(message); };
@@ -59,7 +64,8 @@ function validateReceiptSnapshot(data){
       if(!header||!original||!movement||!item||usedMovements.has(line.movement_id)||!line.lot_number||line.quantity_text!==String(line.quantity)||line.supplier_name!==(original.supplierName||request.supplier_name||''))fail();
       usedMovements.add(line.movement_id);
       if(movement.item_id!==line.inventory_item_id||movement.movement_type!=='in'||movement.quantity!==line.quantity||movement.movement_date!==header.movement_date||movement.reference_no!==request.request_no)fail();
-      for(const [field,lineField] of [['warehouse_id','warehouse_id'],['unit','unit'],['supplier','supplier_name'],['lot_number','lot_number']])if(movement[field]!==line[lineField]||item[field]!==line[lineField])fail();
+      const custody=data.purchase_cleanroom_custody?.find(c=>c.receipt_line_id===line.id);
+      for(const [field,lineField] of [['warehouse_id','warehouse_id'],['unit','unit'],['supplier','supplier_name'],['lot_number','lot_number']]){const value=field==='warehouse_id'&&custody?custody.source_warehouse_id:line[lineField];if(movement[field]!==value||item[field]!==value)fail();}
       if(movement.item_name!==line.item_name||!line.catalog_item_id&&item.item_name!==line.item_name)fail();
       // A legacy name-based original can reuse an existing canonical stock row.
       // Canonical originals always keep their exact catalog identity.
@@ -70,6 +76,15 @@ function validateReceiptSnapshot(data){
 
 /** Produce a single transaction plan. The caller adds token consumption and audit in the same batch. */
 export async function prepareBackupRestore(d1, target, current, allowed) {
+  target=await prepareFinanceCounterpartyBackup(d1,target,allowed,invalid);
+  target=await prepareBankReconciliationBackup(d1,target,allowed,invalid);
+  target=mergePurchaseStageReminderSnapshot(target,current,allowed,invalid);
+  const custodyInstalled=await d1.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('purchase_cleanroom_custody','purchase_cleanroom_handoffs','purchase_cleanroom_counts')").all();
+  const selectedCustody=purchaseCustodyTables.filter(name=>allowed.includes(name));
+  if(selectedCustody.length&&(selectedCustody.length!==3||custodyInstalled.results.length!==3||!purchaseCustodyGroup.every(name=>allowed.includes(name))))invalid('بازیابی تحویل خرید کلین‌روم باید دفتر خرید، هر سه دفتر تحویل و شمارش، حواله‌ها، موجودی و گردش همان نسخه را شامل شود.');
+  const liveCustody={};
+  if(custodyInstalled.results.length===3)for(const name of purchaseCustodyTables)liveCustody[name]=(await d1.prepare(`SELECT * FROM ${quote(name)}`).all()).results;
+  if(selectedCustody.length===3&&target?.data&&Array.isArray(target.tables)&&purchaseCustodyTables.every(name=>!Object.hasOwn(target.data,name))&&['purchase_requests','warehouse_transfers','inventory_items','inventory_movements'].every(name=>Array.isArray(target.data[name]))){target={...target,tables:[...target.tables,...purchaseCustodyTables],data:{...target.data,...Object.fromEntries(purchaseCustodyTables.map(name=>[name,[]]))}};}
   const purchaseTables=['purchase_requests','purchase_request_sources','purchase_shortage_claims'];
   const selectedPurchase=purchaseTables.filter(name=>allowed.includes(name));
   const selectedReceipt=receiptTables.filter(name=>allowed.includes(name));
@@ -110,6 +125,14 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
     equalNames(target.tables,allowed.filter(name=>name!==cancellationTable))&&equalNames(Object.keys(target.data),target.tables)){
     target={...target,tables:[...target.tables,cancellationTable],data:{...target.data,[cancellationTable]:[]}};
   }
+  if(!selectedCustody.length&&liveCustody.purchase_cleanroom_custody?.length){
+    const handoffs=liveCustody.purchase_cleanroom_handoffs,counts=liveCustody.purchase_cleanroom_counts;
+    const linkedLines=(await d1.prepare('SELECT id,request_id,receipt_id,inventory_item_id,movement_id FROM purchase_receipt_lines WHERE id IN (SELECT receipt_line_id FROM purchase_cleanroom_custody)').all()).results;
+    const liveHolds=(await d1.prepare("SELECT id FROM stock_reservations WHERE source_type='purchase_cleanroom'").all()).results;
+    const protectedIds={stock_reservations:new Set(liveHolds.map(r=>r.id)),purchase_requests:new Set(linkedLines.map(l=>l.request_id)),purchase_receipts:new Set(linkedLines.map(l=>l.receipt_id)),purchase_receipt_lines:new Set(linkedLines.map(l=>l.id)),warehouse_transfers:new Set(handoffs.map(h=>h.transfer_id)),inventory_items:new Set([...linkedLines.map(l=>l.inventory_item_id),...counts.map(c=>c.inventory_item_id)]),inventory_movements:new Set([...linkedLines.map(l=>l.movement_id),...handoffs.map(h=>h.dispatch_movement_id),...counts.map(c=>c.movement_id)])};
+    for(const [name,ids] of Object.entries(protectedIds))if(allowed.includes(name)&&Array.isArray(target?.data?.[name])&&Array.isArray(current?.data?.[name])&&!sameRecords(target.data[name].filter(r=>ids.has(r.id)),current.data[name].filter(r=>ids.has(r.id))))invalid('بازیابی رکورد متصل به تحویل خرید بدون دفتر تحویل و شمارش همان نسخه مجاز نیست.');
+  }
+  target=await preparePurchaseCoverageBackup(d1,target,allowed,invalid);
   const recordCount = validateSnapshot(target, allowed); validateSnapshot(current, allowed);
   if(allowed.includes(cancellationTable)){
     const ids=new Set(target.data[transactionsTable].map(row=>row.id));
@@ -172,6 +195,7 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
     const foreignKeys = await d1.prepare(`PRAGMA foreign_key_list(${quote(name)})`).all();
     tables.set(name, { columns, dependencies: [...new Set(foreignKeys.results.map(row => row.table))].filter(table => table !== name && allowed.includes(table)) });
   }
+  if(selectedCustody.length===3){tables.get('purchase_cleanroom_custody').dependencies.push('stock_reservations');tables.get('stock_reservations').dependencies.push('inventory_items');}
   if(tables.has(cancellationTable))tables.get(cancellationTable).dependencies.push(transactionsTable);
   if(selectedPurchase.length===purchaseTables.length){
     tables.get('purchase_request_sources').dependencies.push('purchase_requests');
@@ -183,7 +207,9 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
     if(tracked&&logical.some(name=>!sameRecords(target.data[name],current.data[name]))&&!physicalTables.every(name=>allowed.includes(name)))invalid('بازیابی خرید دارای رسید بدون موجودی و گردش همان نسخه مجاز نیست.');
     const data={...target.data};
     for(const name of physicalTables)if(!allowed.includes(name))data[name]=(await d1.prepare(`SELECT * FROM ${quote(name)}`).all()).results;
+    if(custodyInstalled.results.length===3){for(const name of purchaseCustodyTables)if(!allowed.includes(name))data[name]=liveCustody[name];if(!allowed.includes('warehouse_transfers'))data.warehouse_transfers=(await d1.prepare('SELECT * FROM warehouse_transfers').all()).results;if(!allowed.includes('stock_reservations'))data.stock_reservations=(await d1.prepare('SELECT * FROM stock_reservations').all()).results;}
     validateReceiptSnapshot(data);
+    validatePurchaseCustodySnapshot(data,invalid);
   }else if(physicalSelected&&hasReceiptSchema){
     // A partial inventory restore may change unrelated rows, but may never
     // detach or rewind the physical evidence of an excluded purchase receipt.
@@ -213,12 +239,12 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
         AND NOT EXISTS (SELECT ${fields} FROM ${quote(name)} EXCEPT SELECT ${fields} FROM saved)
         AND NOT EXISTS (SELECT ${fields} FROM saved EXCEPT SELECT ${fields} FROM ${quote(name)})
       THEN 1 ELSE json('BACKUP_RESTORE_CONFLICT') END`).bind(...currentChunks));
-    if (changed.has(name) && target.data[name].length) for (const part of chunks(target.data[name])) inserts.push(d1.prepare(`INSERT INTO ${quote(name)} (${fields}) SELECT ${projection(columns)} FROM json_each(?)`).bind(part));
+    if (changed.has(name) && target.data[name].length) for (const part of chunks(target.data[name])) inserts.push(d1.prepare(`INSERT ${purchaseStageTables.includes(name)?'OR IGNORE ':''}INTO ${quote(name)} (${fields}) SELECT ${projection(columns)} FROM json_each(?)`).bind(part));
   }
   const statements = [
     ...guards,
     d1.prepare('PRAGMA defer_foreign_keys = ON'),
-    ...[...order].reverse().filter(name => changed.has(name)).map(name => d1.prepare(`DELETE FROM ${quote(name)}`)),
+    ...[...order].reverse().filter(name => changed.has(name)&&!purchaseStageTables.includes(name)).map(name => d1.prepare(`DELETE FROM ${quote(name)}`)),
     ...inserts,
     d1.prepare("SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM pragma_foreign_key_check) THEN 1 ELSE json('BACKUP_RESTORE_FOREIGN_KEY_CONFLICT') END"),
   ];

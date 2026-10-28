@@ -2,10 +2,11 @@ export function summarizeSupply(orders){
  const grouped=new Map(),issues=[];
  for(const order of orders){for(const issue of order.issues||[])issues.push({...issue,orderId:order.id,orderCode:order.orderCode});
   for(const line of order.lines||[]){const key=line.catalogItemId+'|'+line.unit;
-   const row=grouped.get(key)||{itemName:line.itemName,itemCode:line.itemCode,catalogItemId:line.catalogItemId,catalogItemIds:[line.catalogItemId],itemCodes:[line.itemCode],unit:line.unit,required:0,moduleOffset:0,rawRequired:0,allocated:0,shortage:0,stock:0,reserved:0,plans:[],products:[],orderIds:[],purchaseEligible:true,purchaseReason:"",workOrderIds:[],orderReferences:[],openPurchases:[],expectedShortage:0,readRevision:order.readRevision};
+   const row=grouped.get(key)||{itemName:line.itemName,itemCode:line.itemCode,catalogItemId:line.catalogItemId,catalogItemIds:[line.catalogItemId],itemCodes:[line.itemCode],unit:line.unit,required:0,moduleOffset:0,rawRequired:0,allocated:0,shortage:0,stock:0,reserved:0,plans:[],products:[],orderIds:[],purchaseUncoveredQuantity:0,purchaseCoverageLegacyBlocked:false,orderCoverage:[],purchaseEligible:true,purchaseReason:"",workOrderIds:[],orderReferences:[],openPurchases:[],expectedShortage:0,readRevision:order.readRevision};
    if(Number(line.shortage)>0){
     row.purchaseEligible=row.purchaseEligible&&line.purchaseEligible===true;
     if(line.purchaseReason)row.purchaseReason=line.purchaseReason;
+    row.purchaseUncoveredQuantity+=Number(line.purchaseUncoveredQuantity??line.shortage);row.purchaseCoverageLegacyBlocked=row.purchaseCoverageLegacyBlocked||Boolean(line.purchaseCoverageLegacyBlocked);row.orderCoverage.push({orderId:order.id,remainingQuantity:Number(line.purchaseUncoveredQuantity??line.shortage)});
     row.expectedShortage+=Number(line.shortage);if(!row.workOrderIds.includes(order.id)){row.workOrderIds.push(order.id);row.orderReferences.push({id:order.id,orderCode:order.orderCode});}
    }
     for(const claim of line.openPurchases||[])if(!row.openPurchases.some(c=>c.requestId===claim.requestId&&Boolean(c.blocked)===Boolean(claim.blocked)))row.openPurchases.push(claim);

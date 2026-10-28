@@ -1,14 +1,17 @@
+import * as purchaseStageReminders from '../db/purchase-stage-reminders.mjs';
 import * as notificationTarget from '../app/lib/notification-target.mjs';
 import * as monthlyPlanPolicy from '../app/lib/monthly-plan-policy.mjs';
 import * as notificationTime from '../app/lib/notification-time.mjs';
 import * as purchaseReviewReminders from '../db/purchase-review-reminders.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import {DatabaseSync} from 'node:sqlite';import {readFileSync} from 'node:fs';import vm from 'node:vm';import ts from 'typescript';
-function fixture(userId='manager'){
+function fixture(userId='manager',stageVisible=()=>false,purchaseAccess=false){
  const db=new DatabaseSync(':memory:');db.exec(`CREATE TABLE user_notifications(id TEXT PRIMARY KEY,dedupe_key TEXT,user_id TEXT,title TEXT,detail TEXT,target_view TEXT,is_read INTEGER,read_at TEXT,created_at TEXT);CREATE TABLE daily_work_reports(id TEXT PRIMARY KEY,user_id TEXT,recipient_user_id TEXT,author_name TEXT,report_date TEXT,status TEXT);INSERT INTO daily_work_reports VALUES('r1','a','manager','خانم الف','2026-10-19','submitted'),('r2','b','manager','آقای ب','2026-10-19','submitted'),('secret','c','other-manager','نباید دیده شود','2026-10-19','submitted');`);
  const insert=db.prepare("INSERT INTO user_notifications VALUES(?,?,?,'پاسخ به گزارش روزانه','2026-10-19 — پاسخ جدید به گزارش شما','daily-reports',0,'','2026-10-19T12:00:00Z')");insert.run('n1','daily-report-message:r1:m1',userId);insert.run('n2','daily-report-message:r2:m2',userId);insert.run('n-secret','daily-report-message:secret:m3',userId);
  let writes=0;const adapter={prepare(sql){let args=[];return{bind(...values){assert.ok(values.length<=100);args=values;return this;},async all(){return{results:db.prepare(sql).all(...args)};},async first(){return db.prepare(sql).get(...args)||null;},async run(){writes++;throw Error('Unexpected write');}};}};
- const mocks={'../../lib/monthly-plan-policy.mjs':monthlyPlanPolicy,'../../lib/cleanroom-custody.mjs':{activeCleanroomCustody:async()=>null},'../../lib/notification-time.mjs':notificationTime,'../../../db':{getD1:()=>adapter},'../../../db/runtime-schema':{getRuntimeD1:()=>adapter},'../../../db/auth':{isProductionManager:()=>false,requireSessionUser:async()=>({id:userId,roleTitle:'مدیر'}),hasRolePermission:async(_u,view)=>view==='daily-reports'},'../../lib/notification-target.mjs':notificationTarget,'../../lib/assigned-notifications.mjs':{pendingAssignments:async()=>[]},'../../lib/injection-workflow-policy.mjs':{injectionExecutorUserId:async()=>''}};
+ const mocks={'../../lib/monthly-plan-policy.mjs':monthlyPlanPolicy,'../../lib/cleanroom-custody.mjs':{activeCleanroomCustody:async()=>null},'../../lib/notification-time.mjs':notificationTime,'../../../db':{getD1:()=>adapter},'../../../db/runtime-schema':{getRuntimeD1:()=>adapter},'../../../db/auth':{isProductionManager:()=>false,requireSessionUser:async()=>({id:userId,roleTitle:'مدیر'}),hasRolePermission:async(_u,view,action)=>view==='daily-reports'||purchaseAccess&&view==='purchase'&&action==='view'},'../../lib/notification-target.mjs':notificationTarget,'../../lib/assigned-notifications.mjs':{pendingAssignments:async()=>[]},'../../lib/injection-workflow-policy.mjs':{injectionExecutorUserId:async()=>''}};
  mocks['../../../db/purchase-review-reminders.mjs']=purchaseReviewReminders;
+ mocks['../../../db/purchase-stage-reminders.mjs']=purchaseStageReminders;
+ mocks['../../../db/purchase-stage-reminders']={currentPurchaseStageReminderForUser:async(_db,_user,key)=>stageVisible(key)};
  const source=ts.transpileModule(readFileSync(new URL('../app/api/notifications/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,m={exports:{}};vm.runInNewContext(source,{module:m,exports:m.exports,require:id=>{if(!(id in mocks))throw Error('Unexpected import '+id);return mocks[id];},Response,Request,Date,Intl,console});return{db,api:m.exports,adapter,writes:()=>writes};
 }
 test('report reply notices identify the peer by name and preserve the exact report target without writes',async()=>{
@@ -20,3 +23,16 @@ test('a report author sees manager identity without learning another reporters n
 test('one hundred report notices stay within the D1 parameter limit',async()=>{const f=fixture();f.db.exec('DELETE FROM user_notifications;DELETE FROM daily_work_reports;');for(let i=0;i<105;i++){f.db.prepare("INSERT INTO daily_work_reports VALUES(?,?,'manager',?,'2026-10-19','submitted')").run('r'+i,'a'+i,'همکار '+i);f.db.prepare("INSERT INTO user_notifications VALUES(?,?,?,'پاسخ','توضیح','daily-reports',0,'','2026-10-19T12:00:00Z')").run('n'+i,'daily-report-message:r'+i+':m'+i,'manager');}const rows=await f.api.notificationList(f.adapter,{id:'manager',roleTitle:'مدیر'});assert.equal(rows.length,100);assert.ok(rows.every(r=>r.title.includes('همکار')));assert.equal(f.writes(),0);f.db.close();});
 
 test('obsolete stage QC approval reminders are hidden without deleting them or other notices',async()=>{const f=fixture();try{for(const [id,key] of [['Q','quality-review-Q-manager'],['T','transfer-quality-T-manager']])f.db.prepare("INSERT INTO user_notifications VALUES(?,?,?,'درخواست قدیمی QC','اطلاعات تاریخی','daily-reports',0,'','2026-10-19T12:00:00Z')").run(id,key,'manager');const rows=await f.api.notificationList(f.adapter,{id:'manager',roleTitle:'مدیر'});assert.equal(rows.some(r=>r.id==='Q'||r.id==='T'),false);assert.ok(rows.some(r=>r.id==='n1'));assert.equal(f.db.prepare('SELECT COUNT(*) n FROM user_notifications').get().n,5);assert.equal(f.writes(),0);}finally{f.db.close();}});
+
+
+test('stage reminder links exact purchase and preserves read state only while current recipient remains authorized',async()=>{
+ let current=true;const user='usr-milad-zamani',key='purchase-stage:REQ-1:EP-1:manager:1:'+user;
+ const f=fixture(user,()=>current,true);
+ try{
+  f.db.prepare("INSERT INTO user_notifications VALUES(?,?,?,'یادآوری بررسی خرید','پیگیری نتیجه','purchase',1,'2026-10-19T12:10:00Z','2026-10-19T12:00:00Z')").run('stage',key,user);
+  const rows=await f.api.notificationList(f.adapter,{id:user,roleTitle:'مدیر'});const found=rows.find(r=>r.id==='stage');
+  assert.ok(found);assert.equal(found.targetRecordId,'REQ-1');assert.equal(Number(found.isRead),1);
+  current=false;assert.equal((await f.api.notificationList(f.adapter,{id:user,roleTitle:'مدیر'})).some(r=>r.id==='stage'),false);
+  assert.equal(f.db.prepare("SELECT COUNT(*) n FROM user_notifications WHERE id='stage'").get().n,1);assert.equal(f.writes(),0);
+ }finally{f.db.close();}
+});

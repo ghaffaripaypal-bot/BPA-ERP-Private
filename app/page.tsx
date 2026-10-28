@@ -1,4 +1,7 @@
 "use client";
+import {createPayrollResponseGate,payrollFormSnapshot} from "./lib/payroll-response-state.mjs";
+import {BankReconciliationPanel} from './components/BankReconciliation';
+import {FinanceCounterpartyPicker,FinanceCounterpartiesPanel} from "./components/FinanceCounterparties";
 import {PhysicalPackagingPanel} from './components/PhysicalPackagingPanel';
 import {isDaneshDeferredLine} from './lib/assembly-label-handoff.mjs';
 import {PHYSICAL_PACKAGING_VERSION,splitPhysicalPackaging} from './lib/physical-packaging-policy.mjs';
@@ -10,6 +13,7 @@ import {readWarehouseLedgerFilters,writeWarehouseLedgerFilters,type WarehouseLed
 import {releaseCanReceive} from "./lib/qc-receipt-policy.mjs";
 import {PurchaseCatalogPicker} from "./components/PurchaseCatalogPicker";
 import {NewPasswordConditions} from "./components/NewPasswordConditions";
+import {ActiveSessions} from './components/ActiveSessions';
 import {PersonnelIban} from "./components/PersonnelIban";
 import {dailyReportPolicy} from './lib/daily-report-policy.mjs';
 import {flushSync} from "react-dom";
@@ -91,9 +95,10 @@ import {FormReview,focusReviewTarget,type FormIssue} from "./components/FormRevi
 import {refreshCommittedRecord,productionExitReview} from "./lib/form-review.mjs";
 import {formFingerprint,markFormSaved,requestFormContextChange,changeFormSelect,requestWorkspaceChange} from "./lib/form-context.mjs";
 import {installAppHistory,pushAppLocation,replaceAppLocation} from "./lib/app-history.mjs";
-import {purchaseItemsReview,purchaseQuantity,purchaseProgress,purchaseReceiptDraft} from "./lib/purchase-form.mjs";
+import {purchaseReceiptQuantity,purchaseItemsReview,purchaseQuantity,purchaseProgress,purchaseReceiptDraft} from "./lib/purchase-form.mjs";
 import {PurchaseProgress} from "./components/PurchaseProgress";
 import {PurchaseReceiptEditor,PurchaseReceiptReadback,type PurchaseReceiptState,type PurchaseReceiptInput} from "./components/purchase-receipt";
+import {PurchaseCleanroomCustody} from "./components/PurchaseCleanroomCustody";
 import {warehouseQuantity,warehouseFormReview,clearDeliveredDraft} from "./lib/warehouse-form.mjs";
 import {selectCleanroomRequests} from './lib/cleanroom-request-list.mjs';
 import {warehouseCatalog} from './lib/warehouse-catalog.mjs';
@@ -179,7 +184,7 @@ import type {
   ProductionWasteRow,
 } from "./lib/production-inspection";
 
-const APP_VERSION = "0.22.97"
+const APP_VERSION = "0.22.98"
 const LazyChatView = lazy(() => import("./sections/chat-view"));
 const QcWorkspace = lazy(() => import('./sections/QcWorkspace').then(module => ({default: module.QcWorkspace})));
 const QcTraceForm = lazy(() => import('./sections/QcTraceForm').then(module => ({default: module.QcTraceForm})));
@@ -924,6 +929,7 @@ type FinanceTransaction = {
   transactionDate: string;
   transactionType: string;
   counterparty: string;
+  counterpartyId?: string | null;
   description: string;
   category: string;
   debit: number;
@@ -1321,6 +1327,7 @@ type PurchaseHistory = {
   createdAt: string;
 };
 type WarehouseTransfer = {
+  isPurchaseCleanroom?: boolean;
   id: string;
   transferNo: string;
   status: "requested" | "dispatched" | "received";
@@ -16070,6 +16077,7 @@ export function TransfersView({
   return (
     <section>
       <ComponentProcessing />
+      {["usr-ghavamzadeh","usr-vahedi"].includes(currentUser.id)&&<PurchaseCleanroomCustody currentUser={currentUser} DatePicker={JalaliDatePicker} onChanged={onChanged}/>}
       <div className="welcome-row compact">
         <div>
           <p className="eyebrow">حواله، QC و تأیید دریافت مقصد</p>
@@ -16409,7 +16417,8 @@ export function TransfersView({
                       </td>
                       <td>
                         <div className="row-actions">
-                          {transfer.status === "requested" && canDispatch && (
+                          {transfer.isPurchaseCleanroom&&<small>دریافت شمارش‌شده از بخش «تحویل خرید به کلین‌روم» بالای صفحه</small>}
+                          {transfer.status === "requested" && canDispatch && !transfer.isPurchaseCleanroom && (
                             <button
                               type="button"
                               className="row-edit"
@@ -16418,7 +16427,7 @@ export function TransfersView({
                               ارسال از مبدا
                             </button>
                           )}
-                          {transfer.status === "dispatched" && canReceive && (
+                          {transfer.status === "dispatched" && canReceive && !transfer.isPurchaseCleanroom && (
                             <button
                               type="button"
                               className="row-edit"
@@ -16495,7 +16504,7 @@ export function PurchaseView({
   const purchaseUnits = activeDefinitions("unit").map((row) => row.name);
   type PurchaseItem = {
     catalogItemId?: string; itemCode?: string; lineId?: string; snapshotVersion?: number;
-    sourceType?: string; workOrderIds?: string[]; expectedShortage?: number; readRevision?: number; orderReferences?: {id:string;orderCode:string}[];
+    sourceType?: string; orderQuantities?: {orderId:string;quantity:number|string}[]; orderCoverage?: {orderId:string;remainingQuantity:number}[]; workOrderIds?: string[]; expectedShortage?: number; readRevision?: number; orderReferences?: {id:string;orderCode:string}[];
     itemName: string;
     quantity: string;
     unit: string;
@@ -16716,7 +16725,7 @@ export function PurchaseView({
     setSaving(true);
     setError("");
     const form = new FormData(event.currentTarget);
-    const items=rows.map(row=>({...row,itemName:row.itemName.trim(),quantity:purchaseQuantity(row.quantity)}));
+    const items=rows.map(row=>({...row,itemName:row.itemName.trim(),quantity:purchaseQuantity(row.quantity),orderQuantities:row.orderQuantities?.map(a=>({...a,quantity:purchaseReceiptQuantity(a.quantity)}))}));
     try {
       const response = await operationFetch("/api/purchase-requests", {
         method: "POST",
@@ -16803,10 +16812,10 @@ export function PurchaseView({
     } catch(cause){setError(cause instanceof Error?cause.message:"عملیات انجام نشد.");} finally{setSaving(false);}
     } finally {decisionLock.current=false;}
   };
-  const submitReceipt = async (request:PurchaseRequest,receiptLines:PurchaseReceiptInput[],submittedForm:HTMLFormElement) => {
+  const submitReceipt = async (request:PurchaseRequest,receiptLines:PurchaseReceiptInput[],submittedForm:HTMLFormElement,stagingWarehouseId?:string) => {
     if(saving||decisionLock.current)return;decisionLock.current=true;setSaving(true);setError("");setMessage("");
     try {
-      const response=await operationFetch("/api/purchase-requests",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"mark-received",id:request.id,receiptLines})},currentUser.id);
+      const response=await operationFetch("/api/purchase-requests",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"mark-received",id:request.id,receiptLines,...(stagingWarehouseId?{stagingWarehouseId}:{})})},currentUser.id);
       const data=await response.json() as {error?:string;purchaseRequest?:PurchaseRequest;receiptId?:string};
       if(!response.ok)throw Error(data.error||"ثبت دریافت انجام نشد.");
       if(!data.purchaseRequest?.receiptState||!data.receiptId||!data.purchaseRequest.receiptState.receipts.some(receipt=>receipt.id===data.receiptId))throw Error("پاسخ رسید کامل نیست؛ نتیجهٔ ثبت قبلی را بررسی کنید و دوباره ثبت نکنید.");
@@ -16861,11 +16870,11 @@ export function PurchaseView({
         const matches=draft.items.filter(fresh=>fresh.lineId===row.lineId&&fresh.catalogItemId===row.catalogItemId&&fresh.unit===row.unit&&orderKey(fresh.workOrderIds)===orderKey(row.workOrderIds));
         const fresh=matches[0];
         if(!row.lineId||matches.length!==1||fresh.sourceType!=="production_shortage"||!Number.isSafeInteger(fresh.readRevision)||!Number.isFinite(fresh.expectedShortage)||Number(fresh.expectedShortage)<=0)throw Error("هویت یا کسری منبع تغییر کرده است؛ دستور، BOM و واحد را بررسی کنید. مقادیر فرم حفظ شدند.");
-        return {...row,sourceType:fresh.sourceType,workOrderIds:fresh.workOrderIds,expectedShortage:fresh.expectedShortage,readRevision:fresh.readRevision,orderReferences:fresh.orderReferences};
+        return {...row,sourceType:fresh.sourceType,workOrderIds:fresh.workOrderIds,expectedShortage:fresh.expectedShortage,readRevision:fresh.readRevision,orderReferences:fresh.orderReferences,orderCoverage:fresh.orderCoverage};
       });
       setEditRows(current=>editingRequestIdRef.current!==requestId?current:current.map(row=>{
         const fresh=refreshed.find(candidate=>candidate.lineId===row.lineId&&candidate.catalogItemId===row.catalogItemId&&candidate.unit===row.unit&&orderKey(candidate.workOrderIds)===orderKey(row.workOrderIds));
-        return fresh?{...row,sourceType:fresh.sourceType,workOrderIds:fresh.workOrderIds,expectedShortage:fresh.expectedShortage,readRevision:fresh.readRevision,orderReferences:fresh.orderReferences}:row;
+        return fresh?{...row,sourceType:fresh.sourceType,workOrderIds:fresh.workOrderIds,expectedShortage:fresh.expectedShortage,readRevision:fresh.readRevision,orderReferences:fresh.orderReferences,orderCoverage:fresh.orderCoverage}:row;
       }));
       setMessage(`مبنای کسری تازه شد؛ کسری و نسخهٔ تازهٔ هر قلم را بررسی کنید و سپس ذخیره کنید. نسخه: ${[...new Set(refreshed.map(row=>row.readRevision))].join("، ")}`);
       editFormRef.current?.dispatchEvent(new Event("bpa:form-unsaved",{bubbles:true}));
@@ -16884,7 +16893,7 @@ export function PurchaseView({
     setError("");setMessage("");
     const form = new FormData(event.currentTarget);
     if(!String(form.get("editComment")||"").trim()){setError("علت ویرایش درخواست را وارد کنید.");submittedForm.querySelector<HTMLTextAreaElement>('[name="editComment"]')?.focus();setSaving(false);return;}
-    const items=editRows.map(row=>({...row,itemName:row.itemName.trim(),quantity:purchaseQuantity(row.quantity)}));
+    const items=editRows.map(row=>({...row,itemName:row.itemName.trim(),quantity:purchaseQuantity(row.quantity),orderQuantities:row.orderQuantities?.map(a=>({...a,quantity:purchaseReceiptQuantity(a.quantity)}))}));
     try {
       const response = await operationFetch("/api/purchase-requests", {
         method: "POST",
@@ -17194,6 +17203,7 @@ export function PurchaseView({
     return <fieldset className="purchase-line-editor" data-review-target={`purchase-line-${index}`} tabIndex={-1} disabled={saving||uploading>0} key={index}>
       <legend>قلم {(index+1).toLocaleString('fa-IR')}</legend>
       {row.sourceType==="production_shortage"&&<p className="info-note">از کسری تولید · {row.orderReferences?.map(order=>order.orderCode).join('، ')||'دستورهای مرتبط'} · کسری مبنا {formatStockQuantity(row.expectedShortage||0)} {row.unit} · نسخه {row.readRevision}</p>}
+      {row.sourceType==="production_shortage"&&(row.workOrderIds?.length||0)>1&&row.workOrderIds?.map(orderId=><label key={orderId}>مقدار خرید دستور {row.orderReferences?.find(r=>r.id===orderId)?.orderCode||orderId} · مانده مجاز {row.orderCoverage?.find(r=>r.orderId===orderId)?.remainingQuantity??'نیازمند تازه‌سازی'}<input inputMode="decimal" value={row.orderQuantities?.find(r=>r.orderId===orderId)?.quantity??''} onChange={event=>{const quantity=event.currentTarget.value;update(all=>all.map((r,i)=>i===index?{...r,orderQuantities:(r.workOrderIds||[]).map(id=>({orderId:id,quantity:id===orderId?quantity:r.orderQuantities?.find(a=>a.orderId===id)?.quantity??''}))}:r));}} required/></label>)}
       {row.sourceType!=="production_shortage"&&<PurchaseCatalogPicker onSelect={selected=>update(all=>all.map((item,i)=>i===index?{...item,catalogItemId:selected.id,itemCode:selected.code,itemName:selected.name,unit:selected.baseUnit}:item))}/>}
       <small style={{gridColumn:'1 / -1'}}>{row.catalogItemId?`${row.itemCode} · ${row.itemName} · ${row.unit}`:'بدون پیوند به کالای پایه — متن آزاد / خدمت'}</small>
       <label><span>نام کالا <span className="field-required" aria-hidden="true">*</span></span><input className="purchase-item-name" readOnly={Boolean(row.catalogItemId)} value={row.itemName} onChange={event=>setField('itemName',event.currentTarget.value)} placeholder="نام کالا" required/></label>
@@ -17439,7 +17449,7 @@ export function PurchaseView({
           <OperationFeedback error={error} message={message}/>
           <PurchaseProgress status={detailRequest.status}/>
           {isWarehouseReceiver&&canRecordPurchase&&["purchased","partially_received"].includes(detailRequest.status)&&!receiptEditing&&<button type="button" className="primary no-print" disabled={saving||uploading>0} onClick={()=>void changeStatus(detailRequest,"mark-received")}>{detailRequest.status==="partially_received"?"دریافت مانده":"تحویل انبار"}</button>}
-          {receiptEditing&&["purchased","partially_received"].includes(detailRequest.status)&&<PurchaseReceiptEditor key={`${detailRequest.id}:${detailRequest.receiptState?.receipts.map(row=>row.id).join(",")||"new"}`} request={detailRequest} warehouses={warehouses} busy={saving} onSubmit={(lines,form)=>submitReceipt(detailRequest,lines,form)} onCancel={()=>closeReceiptContext(false)}/>}
+          {receiptEditing&&["purchased","partially_received"].includes(detailRequest.status)&&<PurchaseReceiptEditor key={`${detailRequest.id}:${detailRequest.receiptState?.receipts.map(row=>row.id).join(",")||"new"}`} request={detailRequest} warehouses={warehouses} busy={saving} onSubmit={(lines,form,stagingWarehouseId)=>submitReceipt(detailRequest,lines,form,stagingWarehouseId)} onCancel={()=>closeReceiptContext(false)}/>}
           <PurchaseReceiptReadback request={detailRequest} warehouses={warehouses} selectedReceiptId={selectedReceiptId} onSelect={setSelectedReceiptId} formatReceivedAt={value=>displayDigits(formatJalaliDateTime(value))}/>
 
           <div className="report-kpis">
@@ -18068,6 +18078,7 @@ export function UserAdminView({
             </div>
           </form>
           {selected && <article className="panel"><DetailedAccessEditor key={selected.id} kind="user" id={selected.id} items={accessNavItems} canEdit={permissionAllows(currentUser,'admin:users','edit')} onSaved={async()=>{if(selected.id===currentUser.id){const response=await fetch('/api/auth/me',{cache:'no-store'});const data=await response.json();if(response.ok&&data.user)onSessionChanged(data.user);}}}/></article>}
+          {selected && permissionAllows(currentUser,'admin:users','view') && permissionAllows(currentUser,'admin:users','edit') && <ActiveSessions key={'sessions:'+selected.id} targetUserId={selected.id}/>}
           <article className="panel table-panel">
             <div className="panel-head">
               <div>
@@ -18272,8 +18283,7 @@ export function ProfileView({
           <div className="pulse" />
           <b>تغییر رمز ورود الزامی است</b>
           <span>
-            برای ادامه کار در سامانه، رمز ورود اولیه را همین حالا به رمز شخصی تغییر
-            دهید.
+            برای ادامهٔ کار، رمز خود را مطابق شرایط رمز امن به‌روز کنید.
           </span>
         </div>
       )}
@@ -18412,7 +18422,7 @@ export function ProfileView({
         </form>      </details>
       <details className="profile-section" id="profile-appearance"><summary>ظاهر و پس‌زمینه</summary><AppearanceSettings /></details>
       <details className="profile-section" id="profile-notifications"><summary>اعلان‌ها و دستگاه‌های من</summary><PushPreferences /></details>
-      <details className="profile-section" id="profile-security"><summary>روش ورود و تأیید دومرحله‌ای</summary><LoginMethods /><SecondFactorSettings /></details>
+      <details className="profile-section" id="profile-security"><summary>روش ورود، نشست‌ها و تأیید دومرحله‌ای</summary><ActiveSessions key={currentUser.id}/><LoginMethods /><SecondFactorSettings /></details>
         {canManageApi && (<details className="profile-section" id="profile-connections"><summary>اتصال‌های نرم‌افزاری</summary>
           <article className="panel api-panel">
             <div className="panel-head">
@@ -24028,7 +24038,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
             <option value="">انتخاب حساب</option>{accounts.filter(a=>a.isActive || a.id===record?.accountId).map(a=><option key={a.id} value={a.id}>{a.name}{a.isActive?"":" (غیرفعال)"}</option>)}
           </select></label>}
           <JalaliDatePicker label="تاریخ" name="transactionDate" required defaultValue={record?.transactionDate||(tehran?today:undefined)}/>
-          <label>طرف حساب<input name="counterparty" required={tehran} defaultValue={record?.counterparty}/></label>
+          <FinanceCounterpartyPicker initialId={record?.counterpartyId} originalText={record?.counterparty||""} required={tehran} readOnly={!!record}/>
           {!tehran&&<label>دسته‌بندی<select name="category" defaultValue={record?.category || ""}><option value="">انتخاب</option>{[...new Set([...categories,...(record?.category?[record.category]:[])])].map(c=><option key={c}>{c}</option>)}</select></label>}
         </div>
         <p className="form-hint">فیلدهای دارای * الزامی‌اند؛ در هر ردیف فقط دریافت یا پرداخت را وارد کنید. واحد مبالغ ریال است.</p>
@@ -24051,6 +24061,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
     <WorkspaceSubnav label="بخش مالی" items={auditFinanceTabs.filter(([id]) => id !== "transaction" || loading || permissions.canRecord).map(([id, label]) => ({ id, label }))} active={tab} onChange={value=>{if(!saving&&value!==tab)void requestWorkspaceChange(workspaceRef.current,()=>{setTab(value);setEditingTransaction(null);onTabChange?.(value);});}}/>
     {error&&<div className="form-error" role="alert">{readableError(error)} <button type="button" disabled={saving} onClick={()=>{setRefresh(n=>n+1);}}>دریافت دوباره فهرست</button></div>}
     {message&&<div className="profile-success" role="status">{message}</div>}
+    <FinanceCounterpartiesPanel/>
     <details className="panel"><summary>سابقهٔ گردش‌های باطل‌شده — فقط مشاهده</summary><button type="button" className="secondary" disabled={historyLoading} onClick={()=>void loadCancelledHistory()}>دریافت سابقهٔ ابطال</button>
       {cancelledHistory.length>0&&<div className="responsive-table"><SortableTable className="mobile-card-table"><thead><tr><th>وضعیت</th><th>تاریخ</th><th>شرح</th><th>دریافت</th><th>پرداخت</th><th>دلیل</th><th>ابطال‌کننده</th><th>زمان ابطال</th></tr></thead><tbody>{cancelledHistory.map(row=><tr key={row.id}><td>باطل‌شده؛ فقط مشاهده</td><td>{displayDigits(row.transactionDate)}</td><td>{row.description}</td><td>{formatFinanceNumber(row.debit)}</td><td>{formatFinanceNumber(row.credit)}</td><td>{row.cancellationReason}</td><td>{row.cancelledByName}</td><td>{displayDigits(row.cancelledAt||'')}</td></tr>)}</tbody></SortableTable></div>}{historyCursor&&<button type="button" disabled={historyLoading} onClick={()=>void loadCancelledHistory(true)}>سابقهٔ بیشتر</button>}
     </details>
@@ -24125,127 +24136,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
         {!visibleLedger.length&&<tr><td colSpan={10} className="empty-cell">{loading?"در حال دریافت گردش…":!ready?"اطلاعات حساب دریافت نشد.":selected?(ledger.length?"گردشی مطابق جست‌وجو پیدا نشد.":"برای این حساب هنوز گردشی ثبت نشده است."):"حساب یا تنخواه را انتخاب کنید."}</td></tr>}</tbody>
       </SortableTable></div>{displayedLedger.length<visibleLedger.length&&<div className="finance-ledger-more"><button className="secondary" type="button" onClick={()=>setLedgerLimit(limit=>limit+10)}>نمایش ۱۰ گردش دیگر</button></div>}</article>
     </>}
-      {tab==="reconciliation"&&<article className="panel">
-        <div className="panel-head">
-          <div>
-            <h3>مغایرت‌گیری صورت‌حساب بانک</h3>
-            <p>
-              تطبیق بر اساس تاریخ و مبلغ دقیق با جهت دریافت/پرداخت است؛ شرح و دسته دخالت ندارند. تاریخ‌ها شمسی و مبالغ ریال باشند. در فایل تک‌ستونی مبلغ، دریافت مثبت و پرداخت منفی است. ردیف‌های تکراری یک‌به‌یک تطبیق می‌خورند؛ فقط بازه اولین تا آخرین تاریخ فایل مقایسه می‌شود.
-            </p>
-          </div>
-        </div>
-        <div className="fields two">
-          <label>
-            حساب سیستم
-            <select
-              value={reconcileAccountId}
-              onChange={(event) => {
-                setReconcileAccountId(event.target.value);
-                setReconciliation(null);
-              }}
-            >
-              <option value="">انتخاب حساب</option>
-              {accounts
-                .filter((account) => account.isActive)
-                .map((account) => (
-                  <option value={account.id} key={account.id}>
-                    {account.name}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <label>
-            صورت‌حساب Excel
-            <input
-              type="file"
-              accept=".xlsx,.xls,.csv"
-              onChange={(event) =>
-                void reconcileStatement(event.target.files?.[0])
-              }
-            />
-          </label>
-        </div>
-        {reconciliation && (
-          <>
-            <p>بازه مقایسه: {reconciliation.from} تا {reconciliation.to}</p>
-            <div className="report-kpis">
-              <article className="panel">
-                <span>تعداد بانک / سیستم</span>
-                <strong>
-                  {formatFinanceNumber(reconciliation.bankCount)} /{" "}
-                  {formatFinanceNumber(reconciliation.systemCount)}
-                </strong>
-              </article>
-              <article className="panel">
-                <span>جمع خالص بانک / سیستم</span>
-                <strong>
-                  {formatFinanceNumber(reconciliation.bankTotal)} /{" "}
-                  {formatFinanceNumber(reconciliation.systemTotal)}
-                </strong>
-              </article>
-              <article className="panel">
-                <span>ردیف‌های مغایر</span>
-                <strong
-                  className={
-                    reconciliation.unmatchedBank.length ||
-                    reconciliation.unmatchedSystem.length
-                      ? "red-text"
-                      : "green-text"
-                  }
-                >
-                  {formatFinanceNumber(
-                    reconciliation.unmatchedBank.length +
-                      reconciliation.unmatchedSystem.length,
-                  )}
-                </strong>
-              </article>
-            </div>
-            <div className="responsive-table">
-              <SortableTable>
-                <thead>
-                  <tr>
-                    <th>ردیف</th>
-                    <th>منبع</th>
-                    <th>تاریخ</th>
-                    <th>مبلغ خالص</th>
-                    <th>شرح</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {reconciliation.unmatchedBank.map((row, index) => (
-                    <tr key={`bank-${index}`}>
-                      <td>{formatFinanceNumber(index+1)}</td>
-                      <td>صورت‌حساب بانک</td>
-                      <td>{row.date}</td>
-                      <td>{formatFinanceNumber(row.amount)}</td>
-                      <td>{row.description || "—"}</td>
-                    </tr>
-                  ))}
-                  {reconciliation.unmatchedSystem.map((row,index) => (
-                    <tr key={row.id}>
-                      <td>{formatFinanceNumber(reconciliation.unmatchedBank.length+index+1)}</td>
-                      <td>ثبت سیستم</td>
-                      <td>{displayDigits(row.transactionDate)}</td>
-                      <td>
-                        {formatFinanceNumber(Number(row.debit) - Number(row.credit))}
-                      </td>
-                      <td>{row.description}</td>
-                    </tr>
-                  ))}
-                  {!reconciliation.unmatchedBank.length &&
-                    !reconciliation.unmatchedSystem.length && (
-                      <tr>
-                        <td colSpan={5} className="empty-cell">
-                          صورت‌حساب و ثبت‌های سیستم تطبیق دارند.
-                        </td>
-                      </tr>
-                    )}
-                </tbody>
-              </SortableTable>
-            </div>
-          </>
-        )}
-      </article>}
+      {tab==="reconciliation"&&<BankReconciliationPanel accounts={accounts}/>}
     </div></section>
   );
 }
@@ -24345,6 +24236,8 @@ export function PayrollView({
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
+  const [refreshingPayroll,setRefreshingPayroll]=useState(false);
+  const payrollResponses=useRef(createPayrollResponseGate());
   const advanceContextRef=useRef({advances,entries,periodLabel,personnel,permissions});
   advanceContextRef.current={advances,entries,periodLabel,personnel,permissions};
   useEffect(() => {
@@ -24387,6 +24280,8 @@ export function PayrollView({
     };
   }, [tab, selectedPerson, personnelDepartments, personnelJobTitles]);
   const load = useCallback(async () => {
+    const ticket=payrollResponses.current.begin();
+    setRefreshingPayroll(true);
     try {
       const response = await fetch(leaveOnly?"/api/payroll?scope=leaves":"/api/payroll", { cache: "no-store" });
       const data = (await response.json()) as {
@@ -24403,6 +24298,7 @@ export function PayrollView({
         permissions?: { canManage: boolean; canRecord:boolean; canEditPersonnel: boolean; canEditLeaves: boolean };
         error?: string;
       };
+      if(!payrollResponses.current.isCurrent(ticket))return;
       if (!response.ok)
         throw new Error(data.error || "دریافت اطلاعات حقوق انجام نشد.");
       setCanRecordWork(Boolean(data.canRecordWork));
@@ -24419,17 +24315,24 @@ export function PayrollView({
         data.permissions || { canManage: false, canRecord:false, canEditPersonnel: false, canEditLeaves: false },
       );
     } catch (loadError) {
+      if(!payrollResponses.current.isCurrent(ticket))return;
       setError(
         loadError instanceof Error
           ? loadError.message
           : "دریافت اطلاعات حقوق انجام نشد.",
       );
+    } finally {
+      if(payrollResponses.current.isCurrent(ticket))setRefreshingPayroll(false);
     }
   }, [leaveOnly]);
   useEffect(() => {
+    setSaving(false);
     void load();
+    return()=>payrollResponses.current.invalidate();
   }, [load]);
   const mutate = async (payload: Record<string, unknown>) => {
+    const ticket=payrollResponses.current.begin();
+    setRefreshingPayroll(false);
     setSaving(true);
     setError("");
     setMessage("");
@@ -24462,6 +24365,7 @@ export function PayrollView({
         };
         error?: string;
       };
+      if(!payrollResponses.current.isCurrent(ticket))return data.operationSummary;
       if (!response.ok) throw new Error(data.error || "ذخیره انجام نشد.");
       setPersonnel(sortPersonnel(data.personnel || []));
       setLeavePersonnel(sortPersonnel(data.leavePersonnel || []));
@@ -24475,8 +24379,11 @@ export function PayrollView({
       if(data.permissions)setPermissions(data.permissions);
       setMessage("اطلاعات با سابقه ممیزی ذخیره شد.");
       return data.operationSummary;
+    } catch (cause) {
+      if(!payrollResponses.current.isCurrent(ticket))return;
+      throw cause;
     } finally {
-      setSaving(false);
+      if(payrollResponses.current.isCurrent(ticket))setSaving(false);
     }
   };
   const savePersonnel = async (event: FormEvent<HTMLFormElement>) => {
@@ -24617,6 +24524,7 @@ export function PayrollView({
     event.preventDefault();
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
+    const submittedDraft=payrollFormSnapshot(form);
     try {
       await mutate({
         action: "save-payroll",
@@ -24643,6 +24551,7 @@ export function PayrollView({
         serviceDriverCost: form.get("serviceDriverCost"),
         notes: form.get("notes"),
       });
+      if(!formElement.isConnected||payrollFormSnapshot(new FormData(formElement))!==submittedDraft)return;
       setSelectedEntry(null);
       setPayrollDraftPersonId("");
       formElement.reset();
@@ -25219,6 +25128,7 @@ export function PayrollView({
             {leaveOnly?"پرسنل و نوع مرخصی یا غیبت را انتخاب کنید؛ سوابق همهٔ پرسنل پایین همین صفحه مشترک نمایش داده می‌شوند.":"پرونده ثابت پرسنل یک‌بار تکمیل می‌شود؛ فایل حقوق و حضور‌وغیاب هر ماه وارد و ردیف‌های متفاوت برای بررسی جدا می‌شوند."}
           </p>
         </div>
+        <button type="button" className="secondary" data-payroll-refresh disabled={saving||refreshingPayroll} onClick={()=>{setError("");void load();}}>{refreshingPayroll?"در حال تازه‌سازی…":"تازه‌سازی اطلاعات"}</button>
         {!leaveOnly&&<div className="row-actions">
           <button type="button" className="secondary" onClick={exportPayroll}>
             خروجی Excel
