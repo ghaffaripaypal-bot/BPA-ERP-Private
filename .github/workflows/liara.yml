@@ -1,7 +1,7 @@
-name: ERP checks and Liara release
+name: ERP checks
 on:
   push:
-    branches: [codex/release-02116]
+    branches: [codex/production-warehouse-20261027]
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
@@ -28,14 +28,3 @@ jobs:
       # A fresh checkout has no dist/server import for the Worker type checker.
       - run: pnpm run build
       - run: pnpm run typecheck && pnpm run test:unit
-      - name: Prepare code-only Liara release
-        if: vars.BPA_LIARA_PRODUCTION_ACCEPTED == 'true'
-        run: node scripts/prepare-liara-release.mjs
-      - name: Install official deployment client
-        if: vars.BPA_LIARA_PRODUCTION_ACCEPTED == 'true'
-        run: npm --prefix deployment/liara-tools ci --no-audit --no-fund
-      - name: Publish only after completed migration
-        if: vars.BPA_LIARA_PRODUCTION_ACCEPTED == 'true'
-        env:
-          LIARA_API_TOKEN: ${{ secrets.LIARA_API_TOKEN }}
-        run: node scripts/publish-liara-release.mjs
