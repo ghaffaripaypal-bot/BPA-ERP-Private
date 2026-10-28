@@ -126,6 +126,9 @@ if(!production){
  }else if(process.env.BPA_BACKUP_MODE==='s3'){
   const {LiaraBackupStore}=await import('./cloud-backups.mjs');store=new LiaraBackupStore({endpoint:process.env.BPA_BACKUP_ENDPOINT,bucket:process.env.BPA_BACKUP_BUCKET,accessKeyId:process.env.BPA_BACKUP_ACCESS_KEY,secretAccessKey:process.env.BPA_BACKUP_SECRET_KEY});
  }else throw Error('Explicit independent backup mode required');
+ const {readBackupReceiptCatalog}=await import('./disk-backups.mjs');
+ env.BPA_BACKUP_RECEIPTS={list:()=>readBackupReceiptCatalog(path.join(data,'maintenance/release-receipts'))};
+ env.BPA_BACKUP_READER={read:key=>store.read(key)};
  let replica;
  if(process.env.BPA_GOOGLE_DRIVE_BACKUP==='1'){
   const {GoogleDriveBackupStore}=await import('./drive-backups.mjs');

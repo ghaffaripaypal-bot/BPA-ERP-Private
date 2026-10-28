@@ -753,6 +753,9 @@ type RolePermission = {
 
 type ChatMode = "direct" | "group" | "channel";
 type BackupHistory = {
+  bytes?: number | null;
+  backupStatus?: string;
+  downloadAvailable?: boolean;
   metadataUnknown?: boolean;
   id: string;
   action: string;
@@ -26240,7 +26243,7 @@ export function PayrollView({
   );
 }
 
-function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
+export function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
   const { openDialog, dialogNode } = useActionDialog();
   const [backupHealth,setBackupHealth]=useState<{status:string;lastSuccess:string;lastFailure:string;message:string}|null>(null);
   const [maintenanceScreen,setMaintenanceScreen]=useState(false);
@@ -26270,16 +26273,17 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
       const data = (await response.json()) as {
         health?: {status:string;lastSuccess:string;lastFailure:string;message:string};
         historyError?: string;
+        fullHistory?: Array<{id:string;kind:string;status?:string;fileName:string;bytes:number;createdAt:string;tableCount:number;recordCount:number;downloadAvailable:boolean}>;
         history?: BackupHistory[];
         error?: string;
       };
       if (!response.ok)
         throw new Error(data.error || "دریافت تاریخچه انجام نشد.");
-      if(!data.historyError)setHistory(data.history || []);
+      if(!data.historyError)setHistory([...(data.fullHistory||[]).map(row=>({...row,action:'full_'+row.kind,backupStatus:row.status||'verified',schemaVersion:0,detail:'پشتیبان کامل رمزگذاری‌شده',createdByName:'سامانه'})),...(data.history||[])]);
       setBackupHealth(data.health||null);setError(data.historyError||'');
       if (announce&&!data.historyError)
         setMessage(
-          `فهرست به‌روز شد؛ ${formatNumber(data.history?.length || 0)} نسخه پشتیبان نگهداری می‌شود.`,
+          `فهرست به‌روز شد؛ ${formatNumber((data.history?.length || 0)+(data.fullHistory?.length || 0))} نسخه پشتیبان ثبت شده است.`,
         );
     } catch (loadError) {
       setBackupHealth(null);
@@ -26607,7 +26611,7 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
       )}
       {!maintenanceScreen && <>
       {backupHealth&&!refreshing&&<article className={backupHealth.status==='healthy'||backupHealth.status==='pending'||backupHealth.status==='unknown'?"notice":"form-error"} role="status"><b>{backupHealth.message}</b><span>آخرین پشتیبان کامل روزانهٔ تأییدشده: {backupHealth.lastSuccess?formatJalaliDateTime(backupHealth.lastSuccess):'نامشخص؛ تا نخستین اجرای روزانه با ثبت شواهد کامل'}</span>{backupHealth.lastFailure&&<span>آخرین شکست: {formatJalaliDateTime(backupHealth.lastFailure)}</span>}</article>}
-      <p className="notice">سلامت بالا از شواهد پشتیبان کامل رمزگذاری‌شده خوانده می‌شود. فهرست و دانلودهای این صفحه خروجی محلی JSON هستند؛ تعداد جدول و رکورد آن‌ها معادل آرشیو کاملِ پایگاه داده و فایل‌های خصوصی نیست. خروجی JSON به‌تنهایی تأیید سلامت پشتیبان کامل نیست.</p>
+      <p className="notice">سلامت بالا از شواهد پشتیبان کامل رمزگذاری‌شده خوانده می‌شود. نوع هر ردیف در فهرست مشخص است؛ خروجی JSON با آرشیو کامل رمزگذاری‌شدهٔ پایگاه داده و فایل‌های خصوصی یکسان نیست. خروجی JSON به‌تنهایی تأیید سلامت پشتیبان کامل نیست.</p>
       <div className="notice">
         <span>✓</span>
         <b>
@@ -26675,8 +26679,8 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
             <h3>نسخه‌های پشتیبان نگهداری‌شده</h3>
             <span className="badge blue">{refreshing ? "در حال دریافت…" : error ? "نامشخص" : `${formatNumber(history.length)} نسخه`}</span>
             <p>
-              این فهرست مستقیماً از فایل‌های موجود در فضای خصوصی ساخته می‌شود؛
-              تعداد جدول و رکورد واقعی هر نسخه نیز نمایش داده می‌شود.
+              این فهرست از سوابق ثبت‌شده خوانده می‌شود و به پاسخ فضای فایل وابسته نیست؛
+              پشتیبان کامل و خروجی JSON جدا مشخص‌اند. اندازهٔ ثبت‌نشده «نامشخص» است.
             </p>
           </div>
           <button
@@ -26696,6 +26700,7 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
                 <th>زمان</th>
                 <th>عملیات</th>
                 <th>فایل</th>
+                <th>نوع و حجم</th>
                 <th>جدول</th>
                 <th>رکورد</th>
                 <th>کاربر</th>
@@ -26710,22 +26715,23 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
                     <td>{formatJalaliDateTime(row.createdAt)}</td>
                     <td>
                       <span
-                        className={`status ${row.action === "restore" ? "pending" : "done"}`}
+                        className={`status ${row.backupStatus === "failed" ? "rejected" : row.action === "restore" || row.backupStatus === "running" ? "pending" : "done"}`}
                       >
-                        {row.action === "restore"
+                        {row.backupStatus === "failed" ? "ناموفق" : row.backupStatus === "running" ? "در حال تهیه" : row.action === "restore"
                           ? "بازیابی"
                           : row.action === "auto_export"
                             ? "خودکار روزانه"
-                            : "پشتیبان دستی"}
+                            : row.action.startsWith("full_") ? (row.action==="full_daily"?"کامل روزانه":row.action==="full_predeployment"?"پیش از انتشار":"کامل دستی") : "پشتیبان دستی"}
                       </span>
                     </td>
-                    <td>{row.fileName || "—"}</td>
+                    <td>{row.fileName || "کلید فایل قدیمی ثبت نشده"}</td>
+                    <td>{row.action.startsWith("full_")?"کامل رمزگذاری‌شده":"خروجی JSON"}<small className="table-subline">{row.bytes?`${formatNumber(row.bytes)} بایت`:"حجم نامشخص"}</small></td>
                     <td>{row.metadataUnknown?'نامشخص':formatNumber(row.tableCount)}</td>
                     <td>{row.metadataUnknown?'نامشخص':formatNumber(row.recordCount)}</td>
                     <td>{row.createdByName}</td>
                     <td>{row.detail}</td>
                     <td>
-                      {row.fileName.startsWith("backups/") &&
+                      {row.action.startsWith("full_") ? (row.downloadAvailable && currentUser.id==="usr-milad-zamani" ? <a className="row-edit" href={`/api/admin/backups?download=${encodeURIComponent(row.id)}`}>دانلود رمزگذاری‌شده</a> : "دانلود در دسترس نیست") : row.fileName.startsWith("backups/") &&
                       ["auto_export", "export"].includes(row.action) ? (
                         <button
                           type="button"
@@ -26743,7 +26749,7 @@ function BackupRestoreView({ currentUser }: { currentUser: FactoryUser }) {
                 ))
               ) : (
                 <tr>
-                  <td colSpan={8} className="empty-cell">
+                  <td colSpan={9} className="empty-cell">
                     هنوز پشتیبان ثبت‌شده‌ای وجود ندارد.
                   </td>
                 </tr>

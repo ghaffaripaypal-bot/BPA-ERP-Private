@@ -12,6 +12,7 @@ export async function requireSeparateMount(data,backup,mountInfo){
 }
 export class SeparateDiskBackupStore {
  constructor(directory){if(!path.isAbsolute(directory))throw Error('Absolute backup directory required');this.directory=path.resolve(directory);}
+ async read(key){const target=this.target(key),stat=await fs.lstat(target);if(!stat.isFile()||stat.isSymbolicLink())throw Error('BACKUP_OBJECT_INVALID');return fs.readFile(target);}
  target(key){if(!/^full\/(?:copy|production)\/[a-zA-Z0-9._-]+\.bpaenc$/.test(key))throw Error('BACKUP_OBJECT_KEY_INVALID');const file=path.resolve(this.directory,...key.split('/'));if(!file.startsWith(this.directory+path.sep))throw Error('BACKUP_OBJECT_KEY_INVALID');return file;}
  async upload(file,key){
   const target=this.target(key),sha256=await fileDigest(file),bytes=(await fs.stat(file)).size;
@@ -41,4 +42,17 @@ export class SeparateDiskBackupStore {
   for(const name of names.slice(Math.max(1,keep))){await fs.unlink(path.join(directory,name));await fs.unlink(path.join(directory,name+'.json'));}
   return {kept:Math.min(names.length,Math.max(1,keep)),deleted:Math.max(0,names.length-Math.max(1,keep))};
  }
+}
+
+// Accepted publication receipts live on the runtime disk, not in the backup store.
+export async function readBackupReceiptCatalog(directory){
+ let names;try{names=await fs.readdir(directory);}catch(e){if(e.code==='ENOENT')return[];throw e;}
+ const result=[];
+ for(const name of names.filter(n=>/^0\.22\.\d+\.json$/.test(n)).sort().slice(-100)){
+  const target=path.join(directory,name),stat=await fs.lstat(target);if(!stat.isFile()||stat.isSymbolicLink()||stat.size>65536)continue;
+  let r;try{r=JSON.parse(await fs.readFile(target,'utf8'));}catch{continue;}
+  const b=r.backup;if(r.verified!==true||r.version+'.json'!==name||!b?.restored||!/^full\/production\/predeploy-[a-zA-Z0-9._-]+\.bpaenc$/.test(b.key||'')||!Number.isSafeInteger(b.bytes)||b.bytes<=0||!/^[a-f0-9]{64}$/.test(b.sha256||'')||!Number.isFinite(Date.parse(r.at)))continue;
+  result.push({id:'RELEASE-'+r.version.replaceAll('.','_'),kind:'predeployment',fileName:b.key,bytes:b.bytes,sha256:b.sha256,createdAt:r.at,tableCount:b.tables??0,recordCount:b.rows??0,objectCount:b.objects??0,downloadAvailable:true});
+ }
+ return result;
 }

@@ -1,3 +1,4 @@
+export {recordVerifiedBackupArtifact} from '../../app/lib/backup-artifact-catalog.mjs';
 // Bundled application jobs import this module; it contains no Node-only APIs.
 import {verifyBackupReceipts} from '../../app/lib/full-backup-health.mjs';
 const stages=new Set(['PREPARE','LOCAL_EXPORT','SNAPSHOT','ARCHIVE','PRIMARY_UPLOAD','PRIMARY_DOWNLOAD','PRIMARY_VERIFY','PRIMARY_RETENTION','DRIVE_UPLOAD','DRIVE_DOWNLOAD','DRIVE_VERIFY','DRIVE_RETENTION','RECEIPT','COMPLETE']);

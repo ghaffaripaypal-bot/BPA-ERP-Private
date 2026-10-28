@@ -1,3 +1,4 @@
+import {assertNoPublicationHalt,safePublicationPreflight} from './lib/liara-safe-preflight.mjs';
 // Normal releases only. Bounded migrations run after backup in maintenance.
 import fs from 'node:fs/promises';
 import {assertMaintenancePublisherAllowed,maintenanceAuthorization,assertMaintenanceQuota} from './lib/liara-publication-safety.mjs';
@@ -19,6 +20,8 @@ if(!authorizedMaintenanceVersion)assertMaintenancePublisherAllowed(active);
 const artifact=JSON.parse(await fs.readFile(path.join(output,'code-release.json'),'utf8'));
 assertMaintenancePublisherAllowed(active,authorizedMaintenanceVersion?{authorizedMaintenanceVersion,artifactVersion:artifact.version}:{});
 if(artifact.containsSeed!==false||artifact.app!==liaraApp||!/^deploy-release-\d+$/.test(artifact.stage))throw Error('Reviewed code-only artifact required');
+const haltCheckpoint=path.join(output,'publication-halt.json');
+await assertNoPublicationHalt(haltCheckpoint);
 const stage=path.join(output,artifact.stage);try{await fs.access(path.join(stage,'seed'));throw Error('Code releases must never contain factory seed');}catch(e){if(e.code!=='ENOENT')throw e;}
 const require=createRequire(new URL('../deployment/liara-tools/package.json',import.meta.url)),WebSocket=require('ws');
 const log=value=>console.log(JSON.stringify(value));
@@ -29,8 +32,8 @@ await probe(401);
 // Verify and transfer unchanged public software dependencies while users can
 // still work. Backup, request drain and migration gates remain below.
 const {prepareOfflineDependencies}=await import('./lib/liara-offline-dependencies.mjs');
-await prepareOfflineDependencies({stage,remote,log});
-const snapshot=await snapshotStage(stage);
+// Dependency preparation is gated below before any maintenance mutation.
+
 if(!/^0\.22\.\d+$/.test(artifact.version||'')||!/^[a-f0-9]{40}$/.test(artifact.commit||''))throw Error('Reviewed release identity required');
 if(JSON.parse(await fs.readFile(path.join(stage,'private-config.json'),'utf8')).version!==artifact.version)throw Error('Reviewed release version differs from prepared code');
 const setEnabled=async value=>{vars.set('BPA_PRODUCTION_ENABLED',value);await api('/v1/projects/update-envs',{method:'POST',body:{project:liaraApp,variables:[...vars].map(([key,value])=>({key,value}))}});await api('/v1/projects/'+liaraApp+'/actions/restart',{method:'POST'});};
@@ -38,10 +41,15 @@ const wait=async status=>{for(let n=0;n<45;n++){try{await probe(status);return;}
 const receipt=path.join(output,'code-publication-status.json');
 // Current provider metadata supplies the cap. A newest-first release page must
 // reach yesterday; otherwise today's count is incomplete and maintenance is refused.
-const me=await api('/v1/me'),{project:quotaProject}=await api('/v1/projects/'+liaraApp),history=await api('/v1/projects/'+liaraApp+'/releases');
-const quota=assertMaintenanceQuota({project:quotaProject,maxDaily:me?.plans?.projectBundlePlans?.[quotaProject.planID]?.[quotaProject.bundlePlanID]?.maxDeploymentCountInDay,releases:history?.releases});
-log({maintenanceQuotaPreflight:quota});
-const oldVersion=reviewedCurrentRecoveryBaseline.version,oldProof=await remote(recoveryProofScript({expectedVersion:oldVersion,enabled:'1'}));
+const oldVersion=reviewedCurrentRecoveryBaseline.version;
+const preflight=await safePublicationPreflight({checkpoint:haltCheckpoint,
+ inspectHealthy:async()=>{await probe(401);return remote(recoveryProofScript({expectedVersion:oldVersion,enabled:'1'}));},
+ checkQuota:async()=>{const me=await api('/v1/me'),{project:quotaProject}=await api('/v1/projects/'+liaraApp),history=await api('/v1/projects/'+liaraApp+'/releases');return assertMaintenanceQuota({project:quotaProject,maxDaily:me?.plans?.projectBundlePlans?.[quotaProject.planID]?.[quotaProject.bundlePlanID]?.maxDeploymentCountInDay,releases:history?.releases});},
+ prepare:()=>prepareOfflineDependencies({stage,remote,log})
+});
+log({maintenanceQuotaPreflight:preflight.quota,siteInterrupted:false});
+const snapshot=await snapshotStage(stage);
+const oldProof=preflight.before;
 if(oldProof.verified!==true||oldProof.version!==oldVersion||oldProof.commit!==reviewedCurrentRecoveryBaseline.commit)throw Error('Independent old-runtime proof required before maintenance');
 await fs.writeFile(path.join(output,'code-premaintenance-proof.json'),JSON.stringify(oldProof,null,2));
 await fs.writeFile(receipt,JSON.stringify({version:artifact.version,maintenanceRequested:true,active:false,at:new Date().toISOString()}));

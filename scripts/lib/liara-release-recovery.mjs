@@ -28,10 +28,23 @@ const knownOld97Paths=Object.freeze([...knownOld95Paths,
  'release-migrations/0104_bom_display_labels.sql',
  'release-migrations/0105_physical_packaging_stages.sql',
 ]);
-export const reviewedCurrentRecoveryBaseline=Object.freeze({version:'0.22.97',commit:'d277f8b13c5621b373d5524b263261b28d8a5513'});
+const reviewed97Commit='d277f8b13c5621b373d5524b263261b28d8a5513';
+// Accepted98 receipt, frozen independently of future candidate manifests.
+const knownOld98Migrations=Object.freeze([...knownOld97Migrations,
+ ['0106-purchase-cleanroom-custody','0106_purchase_cleanroom_custody.sql'],
+ ['0107-password-policy-rollout','0107_password_policy_rollout.sql'],
+ ['0108-purchase-stage-reminders','0108_purchase_stage_reminders.sql'],
+ ['0109-session-management','0109_session_management.sql'],
+ ['0110-finance-counterparties','0110_finance_counterparties.sql'],
+ ['0111-bank-reconciliation','0111_bank_reconciliation.sql'],
+ ['0112-purchase-shortage-coverage','0112_purchase_shortage_coverage.sql'],
+]);
+const knownOld98Paths=Object.freeze([...knownOld97Paths,...knownOld98Migrations.slice(knownOld97Migrations.length).map(([,file])=>'release-migrations/'+file)]);
+export const reviewedCurrentRecoveryBaseline=Object.freeze({version:'0.22.98',commit:'4b8469ff0787886a89d6ef1eb74f8b44768b67c5'});
 const recoveryContracts=Object.freeze({
  '0.22.95':Object.freeze({paths:knownOld95Paths,migrations:knownOld95Migrations,commit:null,maxMigration:102}),
- '0.22.97':Object.freeze({paths:knownOld97Paths,migrations:knownOld97Migrations,commit:reviewedCurrentRecoveryBaseline.commit,maxMigration:105}),
+ '0.22.97':Object.freeze({paths:knownOld97Paths,migrations:knownOld97Migrations,commit:reviewed97Commit,maxMigration:105}),
+ '0.22.98':Object.freeze({paths:knownOld98Paths,migrations:knownOld98Migrations,commit:reviewedCurrentRecoveryBaseline.commit,maxMigration:112}),
 });
 function knownRecoveryContract(version){if(!Object.hasOwn(recoveryContracts,version))throw Error('RECOVERY_VERSION');return recoveryContracts[version];}
 

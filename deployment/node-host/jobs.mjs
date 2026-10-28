@@ -49,7 +49,7 @@ export function productionJobHandlers({db,bucket,barrier,data,store,replica,encr
      stage='RECEIPT';
      await fs.writeFile(path.join(data,'backup-status.private.json'),JSON.stringify({...status,googleDriveVerified:true,googleDriveFileId:remote.id,at:new Date().toISOString()}),{mode:0o600});
     }
-    stage='COMPLETE';await barrier.run(()=>tracking.finishFullBackupRun(db,id));
+    stage='COMPLETE';await barrier.run(async()=>{await tracking.recordVerifiedBackupArtifact(db,{id,runId:id,kind:'daily',key,bytes:packed.bytes,sha256:packed.sha256,createdAt:status.at,tableCount:summary.tables,recordCount:summary.rows,objectCount:summary.objects});await tracking.finishFullBackupRun(db,id);});
     logger.info('HOST_FULL_BACKUP_VERIFIED',{tables:summary.tables,objects:summary.objects});
    }catch(error){
     try{await barrier.run(async()=>{await tracking.failFullBackupRun(db,id,stage);await tracking.notifyFullBackupFailure(db,id);});}

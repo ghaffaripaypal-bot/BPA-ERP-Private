@@ -31,3 +31,5 @@ test('second disk verifies downloaded bytes, detects corruption, refuses overwri
  await fs.appendFile(store.target(key),'corruption');
  await assert.rejects(store.download(key,path.join(root,'bad.bpaenc')),/HASH_MISMATCH/);
 });
+
+test('accepted predeployment receipts are listed from local metadata without opening the backup store',async()=>{const{readBackupReceiptCatalog}=await import('../deployment/node-host/disk-backups.mjs');const dir=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-receipt-catalog-'));try{const receipt={version:'0.22.98',verified:true,at:'2026-10-28T10:00:00Z',backup:{restored:true,key:'full/production/predeploy-copy.bpaenc',sha256:'a'.repeat(64),bytes:500,tables:154,rows:34922,objects:24}};await fs.writeFile(path.join(dir,'0.22.98.json'),JSON.stringify(receipt));await fs.writeFile(path.join(dir,'0.22.97.json'),JSON.stringify({...receipt,version:'0.22.97',verified:false}));const rows=await readBackupReceiptCatalog(dir);assert.equal(rows.length,1);assert.equal(rows[0].kind,'predeployment');assert.equal(rows[0].bytes,500);assert.equal(rows[0].downloadAvailable,true);}finally{await fs.rm(dir,{recursive:true,force:true});}});

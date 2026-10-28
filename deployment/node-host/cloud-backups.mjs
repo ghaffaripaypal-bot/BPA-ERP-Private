@@ -45,6 +45,7 @@ export async function restoreEncryptedBackup(archive,target,keyValue,expectedSha
  }finally{await handle.close();await fs.rm(temporary,{force:true});}
 }
 export class LiaraBackupStore {
+ async read(key){if(!/^full\/(?:production|copy)\/[a-zA-Z0-9._-]+\.bpaenc$/.test(key))throw Error('BACKUP_OBJECT_KEY_INVALID');const result=await this.client.send(new GetObjectCommand({Bucket:this.bucket,Key:key}));return Buffer.from(await result.Body.transformToByteArray());}
  constructor(config,{client}={}){
   const endpoint=new URL(config.endpoint);
   if(endpoint.protocol!=='https:'||!/(?:^|\.)(?:liara\.space|liara\.ir)$/.test(endpoint.hostname)||endpoint.username||endpoint.password)throw Error('LIARA_BACKUP_ENDPOINT_REQUIRED');

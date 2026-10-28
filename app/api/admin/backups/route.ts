@@ -1,3 +1,4 @@
+import {listFullBackupArtifacts,findFullBackupDownload} from '../../../lib/backup-artifact-catalog.mjs';
 import {canReadMonthlyPlan,canManageMonthlyPlan} from "../../../lib/monthly-plan-policy.mjs";
 import { env } from "cloudflare:workers";
 import { getD1 } from "../../../../db";
@@ -50,41 +51,10 @@ type BackupHistoryRow = {
   createdAt: string;
 };
 
-async function storedBackupHistory(d1: D1Database, files?: R2Bucket) {
-  if (!files) {
-    return ((await history(d1)) as BackupHistoryRow[])
-      .filter((row) => row.action === "export" || row.action === "auto_export")
-      .slice(0, 7);
-  }
-  const objects = (await listStoredBackups(files)).slice(0, 7);
-  const saved = await d1.prepare(`SELECT id, action, file_name as fileName, schema_version as schemaVersion,
-    table_count as tableCount, record_count as recordCount, detail, created_by_name as createdByName,
-    created_at as createdAt FROM maintenance_backup_history
-    WHERE action IN ('export', 'auto_export') ORDER BY created_at DESC LIMIT 100`).all<BackupHistoryRow>();
-  const savedByFile = new Map<string, BackupHistoryRow>();
-  for (const row of saved.results) if (!savedByFile.has(row.fileName)) savedByFile.set(row.fileName, row);
-
-  return Promise.all(objects.map(async (object): Promise<BackupHistoryRow> => {
-    const matched = savedByFile.get(object.key);
-    const metadata = object.customMetadata || {};
-    let schemaVersion = matched?.schemaVersion ?? Number(metadata.schemaVersion || 0);
-    let tableCount = matched?.tableCount ?? Number(metadata.tableCount || 0);
-    let recordCount = matched?.recordCount ?? Number(metadata.recordCount || 0);
-    // Listing must never open JSON/archive contents to reconstruct metadata.
-    const daily = object.key.startsWith("backups/daily/");
-    return {
-      metadataUnknown: !matched && (!metadata.tableCount || !metadata.recordCount),
-      id: matched?.id || `R2-${object.key}`,
-      action: daily ? "auto_export" : "export",
-      fileName: object.key,
-      schemaVersion,
-      tableCount,
-      recordCount,
-      detail: matched?.detail || (daily ? "نسخه خودکار موجود در فضای خصوصی R2" : "نسخه دستی موجود در فضای خصوصی R2"),
-      createdByName: matched?.createdByName || (daily ? "سامانه خودکار" : "مدیر سامانه"),
-      createdAt: matched?.createdAt || metadata.exportedAt || object.uploaded.toISOString(),
-    };
-  }));
+async function storedBackupHistory(d1: D1Database, _files?: R2Bucket) {
+  // The durable index is authoritative for listing; a store outage must not hide history.
+  const rows=((await history(d1)) as BackupHistoryRow[]).filter(row=>row.action==='export'||row.action==='auto_export');
+  return rows.map(row=>({...row,bytes:null,artifactKind:'legacy-local-json'}));
 }
 
 export async function GET(request: Request) {
@@ -92,8 +62,17 @@ export async function GET(request: Request) {
     const user = await requireSessionUser(request);
     if (!await hasRolePermission(user, "backup", "view")) return Response.json({ error: "دسترسی مشاهده پشتیبان فعال نیست." }, { status: 403 });
     if (new URL(request.url).searchParams.has("action")) return Response.json({ error: "ساخت یا آماده‌سازی پشتیبان باید با عملیات POST انجام شود." }, { status: 405, headers: { Allow: "POST" } });
-    const [listing,health]=await Promise.all([storedBackupHistory(getD1(), (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES).then(history=>({history,historyError:''}),()=>({history:[],historyError:'دریافت فهرست خروجی‌های JSON انجام نشد؛ دوباره تلاش کنید.'})),readBackupHealth(getD1())]);
-    return Response.json({ ...listing,health,historyArtifactKind:'legacy-local-json',healthArtifactKind:'full-encrypted-backup',
+    const downloadId=new URL(request.url).searchParams.get('download');
+    if(downloadId){
+      if(!canManageMonthlyPlan(user))return Response.json({error:'دریافت پشتیبان کامل فقط برای مدیر مجاز است.'},{status:403});
+      let item=await findFullBackupDownload(getD1(),downloadId);if(!item&&/^RELEASE-0_22_\d+$/.test(downloadId)){const receipts=(env as unknown as {BPA_BACKUP_RECEIPTS?:{list:()=>Promise<Array<{id:string;fileName:string;bytes:number;sha256?:string}>>}}).BPA_BACKUP_RECEIPTS;const row=(await receipts?.list()||[]).find(r=>r.id===downloadId);if(row)item={key:row.fileName,bytes:row.bytes,sha256:row.sha256};}if(!item)return Response.json({error:'نسخهٔ قابل دانلود پیدا نشد.'},{status:404});
+      const reader=(env as unknown as {BPA_BACKUP_READER?:{read:(key:string)=>Promise<Uint8Array>}}).BPA_BACKUP_READER;
+      if(!reader)return Response.json({error:'فضای دانلود پشتیبان در دسترس نیست؛ فهرست محفوظ است.'},{status:503});
+      try{const bytes=await reader.read(item.key);const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes as BufferSource)),b=>b.toString(16).padStart(2,'0')).join('');if(bytes.byteLength!==item.bytes||hash!==item.sha256)throw Error('BACKUP_DOWNLOAD_VERIFY');return new Response(bytes as BodyInit,{headers:{'Content-Type':'application/octet-stream','Content-Disposition':`attachment; filename="${item.key.split('/').pop()}"`,'Cache-Control':'no-store'}});}catch{return Response.json({error:'دانلود پشتیبان کامل نشد؛ نسخه یا فضای ذخیره را بررسی کنید.'},{status:503});}
+    }
+    const [listing,health,indexed,receipts]=await Promise.all([storedBackupHistory(getD1(), (env as unknown as { BPA_FILES?: R2Bucket }).BPA_FILES).then(history=>({history,historyError:''}),()=>({history:[],historyError:'دریافت فهرست خروجی‌های JSON انجام نشد؛ دوباره تلاش کنید.'})),readBackupHealth(getD1()),listFullBackupArtifacts(getD1()),(env as unknown as {BPA_BACKUP_RECEIPTS?:{list:()=>Promise<Array<{fileName:string;sha256?:string}>>}}).BPA_BACKUP_RECEIPTS?.list()||Promise.resolve([])]);
+    const fullHistory=[...indexed,...receipts.filter(r=>!indexed.some((i:{fileName:string})=>i.fileName===r.fileName)).map(({sha256,...row})=>row)];
+    return Response.json({ ...listing,health,fullHistory,historyArtifactKind:'legacy-local-json',healthArtifactKind:'full-encrypted-backup',
       artifactNotice:'سلامت بالا مربوط به پشتیبان کامل رمزگذاری‌شده است؛ فهرست زیر خروجی‌های محلی JSON است و تأیید بکاپ کامل نیست.' });
   } catch (error) {
     const unauthorized = error instanceof Error && error.message === "AUTH_REQUIRED";

@@ -79,7 +79,7 @@ test('backup GET denies unauthorized and lists only metadata without reading arc
  const readCount=listed;permitted=false;response=await route.GET(new Request('http://copy/api/admin/backups'));assert.equal(response.status,403);assert.equal(listed,readCount);
  permitted=true;globalThis.__fullBackupRouteTest.files.list=async()=>{throw Error('synthetic store unavailable');};
  response=await route.GET(new Request('http://copy/api/admin/backups'));assert.equal(response.status,200);
- const unavailable=await response.json();assert.equal(unavailable.health.status,'unknown');assert.ok(unavailable.historyError);
+ const unavailable=await response.json();assert.equal(unavailable.health.status,'unknown');assert.equal(unavailable.historyError,'');assert.equal(listed,0);
 });
 test('release preparation exact applicationJobs entry bundles and imports all tracking APIs without new flat runtime files',async t=>{
  const {folder}=await fixture(t),source=await fs.readFile(path.join(root,'scripts/prepare-liara-release.mjs'),'utf8');
