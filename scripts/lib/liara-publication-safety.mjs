@@ -8,18 +8,20 @@ export function assertSafePublication({project,maxDaily,releases,now=new Date(),
  if(used>=maxDaily)throw Error('QUOTA_EXHAUSTED');return{safe:true,used,limit:maxDaily,admissionGuaranteed:false};
 }
 
-// This exception is deliberately tied to the single release authorized by the owner.
+// Each exception is deliberately tied to an explicit release authorized by the owner.
+// Release98 short maintenance was authorized after its prepared commit was reviewed.
 // It does not edit the standing online-only policy or authorize later versions.
-const authorizedOneOffVersion='0.22.97';
+const authorizedOneOffVersions=Object.freeze(['0.22.97','0.22.98']);
 export function maintenanceAuthorization(argv){
  if(!Array.isArray(argv)||argv.length>1)throw Error('MAINTENANCE_AUTHORIZATION_INVALID');
  if(argv.length===0)return null;
- if(argv[0]!=='--authorized-maintenance-version='+authorizedOneOffVersion)throw Error('MAINTENANCE_AUTHORIZATION_INVALID');
- return authorizedOneOffVersion;
+ const version=argv[0].startsWith('--authorized-maintenance-version=')?argv[0].slice('--authorized-maintenance-version='.length):'';
+ if(!authorizedOneOffVersions.includes(version))throw Error('MAINTENANCE_AUTHORIZATION_INVALID');
+ return version;
 }
 export function assertMaintenancePublisherAllowed(active,{authorizedMaintenanceVersion,artifactVersion}={}){
  if(authorizedMaintenanceVersion!==undefined){
-  if(authorizedMaintenanceVersion!==authorizedOneOffVersion||artifactVersion!==authorizedOneOffVersion)throw Error('MAINTENANCE_AUTHORIZATION_VERSION_MISMATCH');
+  if(!authorizedOneOffVersions.includes(authorizedMaintenanceVersion)||artifactVersion!==authorizedMaintenanceVersion)throw Error('MAINTENANCE_AUTHORIZATION_VERSION_MISMATCH');
   return;
  }
  if(active?.publicationPolicy==='online-only')throw Error('ONLINE_ONLY_PUBLICATION_REQUIRED: maintenance publisher is disabled; production has not been changed');

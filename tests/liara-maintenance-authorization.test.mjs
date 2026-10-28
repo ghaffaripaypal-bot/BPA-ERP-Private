@@ -26,3 +26,13 @@ test('maintenance quota rejects incomplete history and full quota before disable
  assert.throws(()=>safety.assertMaintenanceQuota({project,maxDaily:20,releases:[today],now}),/QUOTA_UNKNOWN/);
  assert.throws(()=>safety.assertMaintenanceQuota({project,maxDaily:undefined,releases:[older],now}),/QUOTA_UNKNOWN/);
 });
+
+
+test('explicit98 approval matches only98 artifact while standing online-only policy remains',()=>{
+ const active={publicationPolicy:'online-only'};
+ assert.equal(safety.maintenanceAuthorization(['--authorized-maintenance-version=0.22.98']),'0.22.98');
+ assert.doesNotThrow(()=>safety.assertMaintenancePublisherAllowed(active,{authorizedMaintenanceVersion:'0.22.98',artifactVersion:'0.22.98'}));
+ assert.throws(()=>safety.assertMaintenancePublisherAllowed(active),/ONLINE_ONLY/);
+ assert.throws(()=>safety.assertMaintenancePublisherAllowed(active,{authorizedMaintenanceVersion:'0.22.98',artifactVersion:'0.22.99'}),/MISMATCH/);
+ assert.throws(()=>safety.maintenanceAuthorization(['--authorized-maintenance-version=0.22.99']),/INVALID/);
+});
