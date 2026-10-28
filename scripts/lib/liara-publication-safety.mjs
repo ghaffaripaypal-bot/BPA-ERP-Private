@@ -8,4 +8,35 @@ export function assertSafePublication({project,maxDaily,releases,now=new Date(),
  if(used>=maxDaily)throw Error('QUOTA_EXHAUSTED');return{safe:true,used,limit:maxDaily,admissionGuaranteed:false};
 }
 
-export function assertMaintenancePublisherAllowed(active){if(active?.publicationPolicy==='online-only')throw Error('ONLINE_ONLY_PUBLICATION_REQUIRED: maintenance publisher is disabled; production has not been changed');}
+// This exception is deliberately tied to the single release authorized by the owner.
+// It does not edit the standing online-only policy or authorize later versions.
+const authorizedOneOffVersion='0.22.97';
+export function maintenanceAuthorization(argv){
+ if(!Array.isArray(argv)||argv.length>1)throw Error('MAINTENANCE_AUTHORIZATION_INVALID');
+ if(argv.length===0)return null;
+ if(argv[0]!=='--authorized-maintenance-version='+authorizedOneOffVersion)throw Error('MAINTENANCE_AUTHORIZATION_INVALID');
+ return authorizedOneOffVersion;
+}
+export function assertMaintenancePublisherAllowed(active,{authorizedMaintenanceVersion,artifactVersion}={}){
+ if(authorizedMaintenanceVersion!==undefined){
+  if(authorizedMaintenanceVersion!==authorizedOneOffVersion||artifactVersion!==authorizedOneOffVersion)throw Error('MAINTENANCE_AUTHORIZATION_VERSION_MISMATCH');
+  return;
+ }
+ if(active?.publicationPolicy==='online-only')throw Error('ONLINE_ONLY_PUBLICATION_REQUIRED: maintenance publisher is disabled; production has not been changed');
+}
+export function assertMaintenanceQuota({project,maxDaily,releases,now=new Date()}){
+ if(project?.status!=='ACTIVE'||project.scale!==1)throw Error('MAINTENANCE_PROJECT_UNAVAILABLE');
+ if(!Number.isSafeInteger(maxDaily)||maxDaily<1||!Array.isArray(releases)||!releases.length)throw Error('QUOTA_UNKNOWN');
+ const day=now.toISOString().slice(0,10);let used=0,older=false,previous=Infinity;
+ for(const release of releases){
+  const raw=release.createdAt||release.created_at,time=Date.parse(raw);
+  if(typeof raw!=='string'||!Number.isFinite(time)||time>previous||time>now.getTime())throw Error('QUOTA_UNKNOWN');
+  previous=time;const date=new Date(time).toISOString().slice(0,10);
+  if(date===day)used++;else if(date<day)older=true;
+ }
+ if(used>=maxDaily)throw Error('QUOTA_EXHAUSTED');
+ // A newest-first page reaching a prior UTC day contains today's complete count.
+ // Failed unrecorded attempts and provider reset rules remain outside this proof.
+ if(!older)throw Error('QUOTA_UNKNOWN');
+ return {safe:true,used,limit:maxDaily,admissionGuaranteed:false};
+}
