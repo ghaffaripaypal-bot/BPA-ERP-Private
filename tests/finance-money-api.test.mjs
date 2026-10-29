@@ -1,3 +1,4 @@
+import {explicitFinancePayload} from './fixtures/finance-payload.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
@@ -18,7 +19,7 @@ async function api(){let s=readFileSync(new URL('app/api/finance/route.ts',root)
  return import(mod(ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));
 }
 const get=async h=>(await h.GET(new Request('http://test.invalid/api/finance?accountId=A'))).json();
-const post=(h,p)=>h.POST(new Request('http://test.invalid/api/finance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...p,ledgerAccountId:'A'})}));
+const post=(h,p)=>h.POST(new Request('http://test.invalid/api/finance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...explicitFinancePayload(p),ledgerAccountId:'A'})}));
 
 test('FIN-01 invalid transaction amounts return Persian422 before writing transaction or audit',async()=>{
  setup();const h=await api();const initial=await get(h),row=initial.transactions[0];

@@ -48,9 +48,11 @@ test("warehouse builds only the active section on desktop and mobile", async t =
   client = await context.newCDPSession(page);
   await page.goto(`http://127.0.0.1:${address.port}/tests/fixtures/warehouse-sections.html`, { waitUntil: "load", timeout: 15_000 });
   await client.send("Runtime.enable");
-  await eventually(() => evaluate(client, `document.querySelector('.audit-route-panel .badge')?.textContent.includes('۴۱')`), "complete audit subroute directory");
-  assert.equal(await evaluate(client, `document.querySelectorAll('.audit-route-panel button').length`), 41, "QC, warehouse, finance including official invoices and expenses, payroll, daily forms and injection plan tabs must be discoverable");
+  await eventually(() => evaluate(client, `document.querySelector('.audit-route-panel .badge')?.textContent.includes('۴۲')`), "complete audit subroute directory");
+  assert.equal(await evaluate(client, `document.querySelectorAll('.audit-route-panel button').length`), 42, "QC, warehouse, finance including official invoices and expenses, payroll, daily forms and injection plan tabs must be discoverable");
   assert.equal(await evaluate(client, `[...document.querySelectorAll('.audit-route-panel button')].filter(button=>/فاکتور رسمی|گزارش هزینه و دریافت/.test(button.textContent)).length`), 2);
+  await evaluate(client, `([...document.querySelectorAll('.audit-route-panel button')].find(button=>button.textContent.includes('تردد دستی و اصلاح'))).click()`);
+  assert.equal(await evaluate(client, `document.getElementById('audit-target').textContent`), 'payroll:manual-attendance');
   await evaluate(client, `([...document.querySelectorAll('.audit-route-panel button')].find(button=>button.textContent.includes('قطعات تزریقی'))).click()`);
   assert.equal(await evaluate(client, `document.getElementById('audit-target').textContent`), "qc-inspections:injection");
   await evaluate(client, `([...document.querySelectorAll('.audit-route-panel button')].find(button=>button.textContent.includes('آرشیو برنامه‌های تزریق'))).click()`);

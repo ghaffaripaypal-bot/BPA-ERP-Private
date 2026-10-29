@@ -116,21 +116,23 @@ async function pointerClick(client, selector) {
 }
 
 test('Vahedi list exposes all statuses and filters/sorts the complete collection at desktop and mobile widths',async(t)=>{
- let chrome,client,profileDirectory;
+ let browser,context,client;
  const vite=await createViteServer({root:repositoryRoot,cacheDir:path.resolve(repositoryRoot,'output/operational-fixes-02273/cleanroom/vite-cache'),configFile:false,appType:'spa',logLevel:'error',optimizeDeps:{noDiscovery:true,include:['react','react-dom','react-dom/client','react/jsx-runtime','react/jsx-dev-runtime','qrcode','xlsx','xlsx-js-style']},server:{host:'127.0.0.1',port:0,watch:null}});
  t.after(async()=>{
-  if(client)await client.close();
-  if(chrome?.exitCode===null)chrome.kill();
-  await vite.close();
+  const errors=[];
+  for(const cleanup of [()=>context?.close(),()=>browser?.close(),()=>vite.close()]){
+   try{await cleanup();}catch(error){errors.push(error);}
+  }
+  if(errors.length)throw new AggregateError(errors,'Cleanroom list fixture cleanup failed');
  });
  await vite.listen();
  const pageUrl=`http://127.0.0.1:${vite.httpServer.address().port}/tests/fixtures/cleanroom-request-list.html`;
- profileDirectory=await mkdtemp(path.join(tmpdir(),'bpa-cleanroom-list-'));
- const debuggingPort=await reservePort();
- chrome=spawn(chromePath,['--headless=new',`--remote-debugging-port=${debuggingPort}`,`--user-data-dir=${profileDirectory}`,'--no-first-run','--no-default-browser-check','--disable-extensions','--window-size=1440,1100','about:blank'],{stdio:'ignore',windowsHide:true});
- const target=await eventually(async()=>{try{return (await (await fetch(`http://127.0.0.1:${debuggingPort}/json/list`)).json()).find(row=>row.type==='page');}catch{return null;}},'browser target');
- client=connectToPage(target.webSocketDebuggerUrl);await client.ready;await client.send('Runtime.enable');await client.send('Page.enable');await client.send('Log.enable');
- await client.send('Page.navigate',{url:pageUrl});
+ const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
+ browser=await chromium.launch({channel:process.env.BPA_BROWSER_CHANNEL||'chrome',headless:true});
+ context=await browser.newContext();const page=await context.newPage();client=await context.newCDPSession(page);
+ client.on('Runtime.exceptionThrown',event=>console.error('BROWSER_EVENT',JSON.stringify(event)));
+ await client.send('Runtime.enable');await client.send('Page.enable');await client.send('Log.enable');
+ await page.goto(pageUrl);
  for(const width of [1440,390]){
   await client.send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<600});
   await eventually(()=>evaluate(client,"document.querySelector('select[aria-label=\"وضعیت درخواست‌ها\"]')!==null"),'request list ready',45000);
@@ -151,6 +153,4 @@ test('Vahedi list exposes all statuses and filters/sorts the complete collection
   await eventually(()=>evaluate(client,"document.querySelector('.cleanroom-request-card')?.id==='cleanroom-request-REQ-000'"),'Persian need date sorted before display limit');
   await screenshot(client,`complete-list-${width}.png`);
  }
- // Paths are verified before deleting the temporary Chrome profile.
- t.after(async()=>{const resolved=path.resolve(profileDirectory);if(path.dirname(resolved)===path.resolve(tmpdir())&&path.basename(resolved).startsWith('bpa-cleanroom-list-'))await rm(resolved,{recursive:true,force:true,maxRetries:5,retryDelay:100});});
 });

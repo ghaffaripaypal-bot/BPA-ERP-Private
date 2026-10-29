@@ -13,7 +13,7 @@ function money(v:unknown){
  return amount;
 }
 function checkDirection(p:Row,debit:number,credit:number){
- if(Object.prototype.hasOwnProperty.call(p,'direction')&&(!['debit','credit'].includes(p.direction as string)||(p.direction==='debit'?!(debit>0&&credit===0):!(credit>0&&debit===0))))throw new FinanceError('جهت دریافت یا پرداخت با مبلغ گردش مطابقت ندارد.',422);
+ if(!['debit','credit'].includes(p.direction as string)||(p.direction==='debit'?!(debit>0&&credit===0):!(credit>0&&debit===0)))throw new FinanceError('جهت دریافت یا پرداخت با مبلغ گردش مطابقت ندارد.',422);
 }
 function date(v:unknown) {
  const s=digits(v).replaceAll('-','/');
@@ -180,7 +180,7 @@ export async function GET(request:Request){try{
  if(query.get('cancelTransactionId')){const preview=await cancellationPreview(d1,query.get('cancelTransactionId')!);return Response.json({preview:{...preview,row:undefined}});}
  if(query.get('history')==='cancelled'){
   const accountId=query.get('accountId')||'',cursor=query.get('cursor')||'';
-  const rows=(await d1.prepare(`SELECT t.*,c.reason AS cancellation_reason,c.cancelled_at,c.cancelled_by_name FROM finance_transactions t JOIN finance_transaction_cancellations c ON c.transaction_id=t.id WHERE (?='' OR t.account_id=?) AND (?='' OR c.cancelled_at||'|'||t.id<?) ORDER BY c.cancelled_at DESC,t.id DESC LIMIT 51`).bind(accountId,accountId,cursor,cursor).all<Row>()).results;
+  const rows=(await d1.prepare(`SELECT t.*,a.name AS account_name,c.reason AS cancellation_reason,c.cancelled_at,c.cancelled_by_name FROM finance_transactions t JOIN finance_transaction_cancellations c ON c.transaction_id=t.id LEFT JOIN finance_accounts a ON a.id=t.account_id WHERE (?='' OR t.account_id=?) AND (?='' OR c.cancelled_at||'|'||t.id<?) ORDER BY c.cancelled_at DESC,t.id DESC LIMIT 51`).bind(accountId,accountId,cursor,cursor).all<Row>()).results;
   const page=rows.slice(0,50),last=page.at(-1);return Response.json({history:page.map(transactionData),nextCursor:rows.length>50&&last?`${last.cancelled_at}|${last.id}`:null});
  }
  if(query.get('report')==='expenses')return await expenseReport(d1,query);

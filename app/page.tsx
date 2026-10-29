@@ -1,4 +1,7 @@
 "use client";
+import LeaveEntitlement from './components/LeaveEntitlement';
+import ManualAttendance from './components/ManualAttendance';
+import type {EntitlementBalance} from './lib/leave-entitlement.mjs';
 import {createPayrollResponseGate,payrollFormSnapshot} from "./lib/payroll-response-state.mjs";
 import {BankReconciliationPanel} from './components/BankReconciliation';
 import {FinanceCounterpartyPicker,FinanceCounterpartiesPanel} from "./components/FinanceCounterparties";
@@ -849,13 +852,15 @@ type AttendanceRecord = {
   firstIn: string;
   lastOut: string;
   workedMinutes: number;
-  overtimeMinutes: number;
-  undertimeMinutes: number;
-  delayMinutes: number;
-  earlyLeaveMinutes: number;
-  hourlyLeaveMinutes: number;
+  overtimeMinutes: number|null;
+  undertimeMinutes: number|null;
+  delayMinutes: number|null;
+  earlyLeaveMinutes: number|null;
+  hourlyLeaveMinutes: number|null;
   sourceFile: string;
   createdAt: string;
+  calculationPending?:boolean;
+  attendanceSource?:string;
 };
 type PersonnelLeave = {
   id: string;
@@ -875,6 +880,8 @@ type PersonnelLeave = {
   createdAt: string;
   revision: string;
   leaveCategory?: "annual" | "sick" | "incentive" | "absence";
+  annualMinutes?:number|null;
+  unpaidMinutes?:number|null;
 };
 type PayrollAdvance = {
   id: string;
@@ -3868,7 +3875,7 @@ const auditFinanceTabs = [
 ] as const;
 const auditPayrollTabs = [
   ["reconciliation", "ورود و مغایرت‌گیری"], ["payroll", "محاسبات دوره"],
-  ["attendance", "حضور و غیاب"], ["leaves", "مرخصی"],
+  ["attendance", "حضور و غیاب"], ["manual-attendance", "تردد دستی و اصلاح"], ["leaves", "مرخصی"],
   ["absences", "ثبت غیبت"], ["summary", "گزارش پرسنل و مبنای مرخصی"],
   ["advances", "مساعده"], ["personnel", "فهرست پرسنل"],
 ] as const;
@@ -23770,6 +23777,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
   useEffect(()=>{const url=new URL(window.location.href);if(url.searchParams.get('view')!=='finance')return;for(const [key,value]of Object.entries({financeQ:ledgerSearch,financeCategory:ledgerCategory}))value?url.searchParams.set(key,value):url.searchParams.delete(key);replaceAppLocation(window.history.state,'',url.pathname+url.search+url.hash);},[ledgerSearch,ledgerCategory]);
   const [expandedLedger,setExpandedLedger]=useState<Set<string>>(new Set());
   const [ledgerLimit,setLedgerLimit]=useState(10);
+  const [ledgerPage,setLedgerPage]=useState(0);
   const [ledgerFrom,setLedgerFrom]=useState("");
   const [ledgerTo,setLedgerTo]=useState("");
   const {openDialog,dialogNode}=useActionDialog();
@@ -23847,7 +23855,10 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
   const ledger = ready ? transactions.filter(t=>t.accountId===selectedId&&t.status!=='cancelled'&&!t.cancelledAt) : editingTransaction?.accountId===selectedId ? [editingTransaction] : [];
   const normalizedLedgerSearch=normalizeFinanceSearch(ledgerSearch);
   const visibleLedger=ledger.filter(row=>(!ledgerCategory||row.category===ledgerCategory)&&normalizeFinanceSearch([row.transactionDate,row.counterparty,row.description,row.category,row.notes,row.referenceNo,row.debit,row.credit].join(" ")).includes(normalizedLedgerSearch));
-  const displayedLedger=visibleLedger.slice(0,ledgerLimit);
+  const ledgerPageCount=Math.max(1,Math.ceil(visibleLedger.length/ledgerLimit));
+  const effectiveLedgerPage=Math.min(ledgerPage,ledgerPageCount-1);
+  const displayedLedger=visibleLedger.slice(effectiveLedgerPage*ledgerLimit,(effectiveLedgerPage+1)*ledgerLimit);
+  useEffect(()=>setLedgerPage(0),[selectedId,ledgerSearch,ledgerCategory,ledgerLimit]);
   const chooseAccount = (id:string) => {setSelectedId(id);setLedgerLimit(10);setLedgerSearch("");setLedgerCategory("");setExpandedLedger(new Set());setEditingTransaction(null);setMessage("");};
   const mutate = async (payload:Record<string,unknown>) => {
     if (saving) return false;
@@ -23944,22 +23955,23 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
       setCancelledHistory(rows=>append?[...rows,...data.history]:data.history);setHistoryCursor(data.nextCursor);
     }catch(cause){setError(cause instanceof Error?cause.message:'دریافت سابقه انجام نشد.');}finally{setHistoryLoading(false);}
   };
-  const exportLedger = async () => {
+  const exportLedger = async (filtered=false) => {
     if (!selected || !ready) return;
     setError("");
     try {
       const period=financeLedgerWindow(selected,ledger,ledgerFrom,ledgerTo);
+      if(filtered){const ids=new Set(visibleLedger.map(row=>row.id));period.rows=period.rows.filter(row=>ids.has(row.id));}
       const xlsx=await loadXlsx();
       const sheet=xlsx.utils.aoa_to_sheet([
-        ["دفتر گردش حساب",selected.name,"واحد مبالغ","ریال","از تاریخ",ledgerFrom||"همه","تا تاریخ",ledgerTo||"همه"],
-        ["مانده ابتدای بازه",period.openingBalance,"مانده پایان بازه",period.closingBalance],
+        ["دفتر گردش حساب",selected.name,"واحد مبالغ","ریال","از تاریخ",ledgerFrom||"همه","تا تاریخ",ledgerTo||"همه","دامنه و فیلتر",filtered?`همه نتایج فیلتر؛ جست‌وجو: ${ledgerSearch||"همه"}؛ دسته: ${ledgerCategory||"همه"}`:"کل حساب در بازه"],
+        ["مانده حساب در ابتدای بازه",period.openingBalance,"مانده حساب در پایان بازه",period.closingBalance],
         ["ردیف","تاریخ","طرف حساب","شرح","دسته‌بندی","دریافت","پرداخت","مانده پس از گردش","شماره سند","توضیحات","ثبت‌کننده","وضعیت تحویل فاکتور"],
         ...period.rows.map((r,index)=>[index+1,r.transactionDate,r.counterparty,r.description,r.category,r.debit,r.credit,r.runningBalance===null?'نامشخص':r.runningBalance,r.referenceNo,r.notes,r.createdByName,r.invoiceReceived?"فاکتور دریافت شد":"(بدون فاکتور)"])
       ]);
       for(const address of ['B2','D2',...period.rows.flatMap((_,index)=>[`F${index+4}`,`G${index+4}`,`H${index+4}`])]){const cell=sheet[address];if(cell?.t==='n'){cell.z='#,##0';cell.s={...cell.s,numFmt:'#,##0'};}}
       sheet["!bpaHeaderRow"]=2;const book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,sheet,"دفتر گردش حساب");
       const rangeLabel=ledgerFrom?`-${ledgerFrom.replaceAll('/','-')}-تا-${ledgerTo.replaceAll('/','-')}`:'';
-      await writeRtlWorkbook(book,`گردش-${selected.name.replace(/[\\/:*?"<>|]/g,"-")}${rangeLabel}.xlsx`);
+      await writeRtlWorkbook(book,`گردش-${selected.name.replace(/[\\/:*?"<>|]/g,"-")}${rangeLabel}${filtered?"-فیلتر":""}.xlsx`);
     } catch(cause) {setError(cause instanceof Error?cause.message:"ساخت خروجی اکسل انجام نشد؛ دوباره تلاش کنید.");}
   };
   const reconcileStatement = async (file?: File) => {
@@ -24078,7 +24090,7 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
     {message&&<div className="profile-success" role="status">{message}</div>}
     <FinanceCounterpartiesPanel/>
     <details className="panel"><summary>سابقهٔ گردش‌های باطل‌شده — فقط مشاهده</summary><button type="button" className="secondary" disabled={historyLoading} onClick={()=>void loadCancelledHistory()}>دریافت سابقهٔ ابطال</button>
-      {cancelledHistory.length>0&&<div className="responsive-table"><SortableTable className="mobile-card-table"><thead><tr><th>وضعیت</th><th>تاریخ</th><th>شرح</th><th>دریافت</th><th>پرداخت</th><th>دلیل</th><th>ابطال‌کننده</th><th>زمان ابطال</th></tr></thead><tbody>{cancelledHistory.map(row=><tr key={row.id}><td>باطل‌شده؛ فقط مشاهده</td><td>{displayDigits(row.transactionDate)}</td><td>{row.description}</td><td>{formatFinanceNumber(row.debit)}</td><td>{formatFinanceNumber(row.credit)}</td><td>{row.cancellationReason}</td><td>{row.cancelledByName}</td><td>{displayDigits(row.cancelledAt||'')}</td></tr>)}</tbody></SortableTable></div>}{historyCursor&&<button type="button" disabled={historyLoading} onClick={()=>void loadCancelledHistory(true)}>سابقهٔ بیشتر</button>}
+      {cancelledHistory.length>0&&<div className="responsive-table"><SortableTable className="mobile-card-table"><thead><tr><th>شناسه اصل</th><th>حساب</th><th>وضعیت</th><th>تاریخ</th><th>شرح</th><th>دریافت</th><th>پرداخت</th><th>دلیل</th><th>ابطال‌کننده</th><th>زمان ابطال</th></tr></thead><tbody>{cancelledHistory.map(row=><tr key={row.id}><td dir="ltr">{row.id}</td><td>{row.accountName||row.accountId||"نامشخص"}</td><td>باطل‌شده؛ فقط مشاهده</td><td>{displayDigits(row.transactionDate)}</td><td>{row.description}</td><td>{formatFinanceNumber(row.debit)}</td><td>{formatFinanceNumber(row.credit)}</td><td>{row.cancellationReason}</td><td>{row.cancelledByName}</td><td>{displayDigits(row.cancelledAt||'')}</td></tr>)}</tbody></SortableTable></div>}{historyCursor&&<button type="button" disabled={historyLoading} onClick={()=>void loadCancelledHistory(true)}>سابقهٔ بیشتر</button>}
     </details>
     {loading&&<div className="loading-skeleton" role="status" aria-label="در حال دریافت اطلاعات حساب"><b>در حال دریافت اطلاعات حساب…</b><span/><span/><span/></div>}
     {tab==="tehran"&&<>
@@ -24140,16 +24152,16 @@ export function FinanceView({ initialTab = "ledger", onTabChange }: { initialTab
     </>}
     {tab==="transaction"&&permissions.canRecord&&<article className="panel">{transactionForm()}</article>}
     {tab==="ledger"&&<>
-      <article className="panel finance-ledger-heading"><label>انتخاب حساب یا تنخواه<select value={selectedId} disabled={saving || !!editingTransaction} onChange={e=>chooseAccount(e.target.value)}><option value="">انتخاب حساب</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}{a.isActive?"":" (غیرفعال)"}</option>)}</select></label><details className="finance-export-period"><summary>خروجی اکسل حساب و انتخاب دوره</summary><div className="finance-export-fields"><JalaliDatePicker label="از تاریخ خروجی" value={ledgerFrom} onChange={setLedgerFrom}/><JalaliDatePicker label="تا تاریخ خروجی" value={ledgerTo} onChange={setLedgerTo}/><button className="secondary" type="button" disabled={!ledgerFrom&&!ledgerTo} onClick={()=>{setLedgerFrom('');setLedgerTo('');}}>کل دوره</button><button className="secondary" type="button" disabled={!selected || !ready || saving} onClick={()=>void exportLedger()}>دریافت اکسل دفتر گردش</button><p className="muted">با انتخاب هر دو تاریخ، فقط گردش همان بازه صادر می‌شود و ماندهٔ ابتدای بازه از گردش‌های قبلی محاسبه می‌شود. با «کل دوره»، همهٔ گردش‌های این حساب صادر می‌شوند.</p></div></details></article>
+      <article className="panel finance-ledger-heading"><label>انتخاب حساب یا تنخواه<select value={selectedId} disabled={saving || !!editingTransaction} onChange={e=>chooseAccount(e.target.value)}><option value="">انتخاب حساب</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}{a.isActive?"":" (غیرفعال)"}</option>)}</select></label><details className="finance-export-period"><summary>خروجی اکسل حساب و انتخاب دوره</summary><div className="finance-export-fields"><JalaliDatePicker label="از تاریخ خروجی" value={ledgerFrom} onChange={setLedgerFrom}/><JalaliDatePicker label="تا تاریخ خروجی" value={ledgerTo} onChange={setLedgerTo}/><button className="secondary" type="button" disabled={!ledgerFrom&&!ledgerTo} onClick={()=>{setLedgerFrom('');setLedgerTo('');}}>کل دوره</button><button className="secondary" type="button" disabled={!selected || !ready || saving} onClick={()=>void exportLedger()}>دریافت اکسل دفتر گردش</button><button className="secondary" type="button" disabled={!selected || !ready || saving} onClick={()=>void exportLedger(true)}>دریافت اکسل نتایج فیلتر</button><p className="muted">با انتخاب هر دو تاریخ، فقط گردش همان بازه صادر می‌شود و ماندهٔ ابتدای بازه از گردش‌های قبلی محاسبه می‌شود. با «کل دوره»، همهٔ گردش‌های این حساب صادر می‌شوند.</p></div></details></article>
       {selected&&<><h2>گردش و مانده {selected.name}</h2><p className="muted">مانده و جمع‌های زیر مربوط به کل حساب‌اند.</p><div className="report-kpis">
         {[["موجودی فعلی",selected.balance],["مانده آغازین",selected.openingBalance],["جمع دریافت",ledger.reduce((n,r)=>n+Number(r.debit),0)],["جمع پرداخت",ledger.reduce((n,r)=>n+Number(r.credit),0)]].map(([label,amount])=><article className="panel" key={String(label)}><span>{label}</span><strong className={ready&&Number(amount)<0?"red-text":undefined}>{ready?formatFinanceNumber(amount):"…"}</strong><small>ریال{ready&&Number(amount)<0?" · مانده منفی":""}</small></article>)}
       </div></>}
-      <div className="panel finance-ledger-filters" role="search" aria-label="فیلتر گردش حساب"><label>جست‌وجو در گردش حساب<input type="search" value={ledgerSearch} disabled={!!editingTransaction} onChange={e=>{setLedgerSearch(e.target.value);setLedgerLimit(10);}} placeholder="شرح، طرف حساب، دسته، تاریخ یا شماره سند"/></label><label>دسته‌بندی<select value={ledgerCategory} disabled={!!editingTransaction} onChange={event=>{setLedgerCategory(event.target.value);setLedgerLimit(10);}}><option value="">همه دسته‌ها</option>{Array.from(new Set(ledger.map(row=>row.category))).filter(Boolean).sort((a,b)=>a.localeCompare(b,'fa')).map(category=><option key={category}>{category}</option>)}</select></label><button type="button" className="secondary" disabled={!!editingTransaction||(!ledgerSearch&&!ledgerCategory)} onClick={()=>{setLedgerSearch("");setLedgerCategory("");setLedgerLimit(10);}}>پاک‌کردن فیلترها</button><p className="muted">{ready ? <>نمایش {formatFinanceNumber(displayedLedger.length)} ردیف از {formatFinanceNumber(visibleLedger.length)} نتیجهٔ جست‌وجو و {formatFinanceNumber(ledger.length)} گردش این حساب؛ مانده مربوط به کل حساب است؛ اکسل بر اساس دورهٔ بخش خروجی ساخته می‌شود و تابع جست‌وجوی جدول نیست.</> : "در حال دریافت گردش این حساب…"}</p><div className="finance-filter-totals" role="status" aria-busy={!ready}>{ready?<><b>جمع نتایج فیلتر</b><span>{formatFinanceNumber(visibleLedger.length)} گردش</span><span>دریافت: {formatFinanceNumber(visibleLedger.reduce((sum,row)=>sum+Number(row.debit),0))} ریال</span><span>پرداخت: {formatFinanceNumber(visibleLedger.reduce((sum,row)=>sum+Number(row.credit),0))} ریال</span></>:<span>جمع نتایج تا دریافت موفق فهرست در دسترس نیست.</span>}</div>{editingTransaction&&<p className="muted">ابتدا اصلاح گردش را ذخیره کنید یا انصراف دهید؛ فیلترها هنگام ویرایش ثابت می‌مانند. هنگام دریافت دوباره، ارقام قبلی تا پایان دریافت نمایش داده می‌شوند.</p>}</div>
+      <div className="panel finance-ledger-filters" role="search" aria-label="فیلتر گردش حساب"><label>جست‌وجو در گردش حساب<input type="search" value={ledgerSearch} disabled={!!editingTransaction} onChange={e=>{setLedgerSearch(e.target.value);setLedgerLimit(10);}} placeholder="شرح، طرف حساب، دسته، تاریخ یا شماره سند"/></label><label>دسته‌بندی<select value={ledgerCategory} disabled={!!editingTransaction} onChange={event=>{setLedgerCategory(event.target.value);setLedgerLimit(10);}}><option value="">همه دسته‌ها</option>{Array.from(new Set(ledger.map(row=>row.category))).filter(Boolean).sort((a,b)=>a.localeCompare(b,'fa')).map(category=><option key={category}>{category}</option>)}</select></label><button type="button" className="secondary" disabled={!!editingTransaction||(!ledgerSearch&&!ledgerCategory)} onClick={()=>{setLedgerSearch("");setLedgerCategory("");setLedgerLimit(10);}}>پاک‌کردن فیلترها</button><p className="muted">{ready ? <>نمایش {formatFinanceNumber(displayedLedger.length)} ردیف از {formatFinanceNumber(visibleLedger.length)} نتیجهٔ جست‌وجو و {formatFinanceNumber(ledger.length)} گردش این حساب؛ مانده مربوط به کل حساب است؛ خروجی «نتایج فیلتر» همه نتایج جست‌وجو/دسته در بازه خروجی و «دفتر گردش» کل حساب در همان بازه را شامل می‌شود.</> : "در حال دریافت گردش این حساب…"}</p>{(!!ledgerSearch.trim()||!!ledgerCategory)&&<div className="finance-filter-totals" role="status" aria-busy={!ready}>{ready?<><b>جمع نتایج فیلتر</b><span>{formatFinanceNumber(visibleLedger.length)} گردش</span><span>دریافت: {formatFinanceNumber(visibleLedger.reduce((sum,row)=>sum+Number(row.debit),0))} ریال</span><span>پرداخت: {formatFinanceNumber(visibleLedger.reduce((sum,row)=>sum+Number(row.credit),0))} ریال</span></>:<span>جمع نتایج تا دریافت موفق فهرست در دسترس نیست.</span>}</div>}{editingTransaction&&<p className="muted">ابتدا اصلاح گردش را ذخیره کنید یا انصراف دهید؛ فیلترها هنگام ویرایش ثابت می‌مانند. هنگام دریافت دوباره، ارقام قبلی تا پایان دریافت نمایش داده می‌شوند.</p>}</div>
       <article className="panel table-panel"><div className="panel-head"><div><h3>دفتر گردش حساب{selected?` ${selected.name}`:""}</h3><p>جدیدترین گردش در بالا است؛ مانده هر ردیف پس از همان گردش محاسبه شده است. همه مبالغ به ریال.</p></div></div><div className="responsive-table"><SortableTable className="mobile-card-table finance-ledger-table">
         <thead><tr><th>ردیف</th><th>تاریخ</th><th>طرف حساب</th><th>شرح / دسته</th><th>دریافت</th><th>پرداخت</th><th>مانده</th><th>سند / ثبت‌کننده</th><th>تحویل فاکتور</th><th>عملیات</th></tr></thead>
-        <tbody>{displayedLedger.map((row,index)=><Fragment key={row.id}><tr className={expandedLedger.has(row.id)?"finance-row-expanded":""}><td data-label="ردیف">{formatFinanceNumber(index+1)}</td><td data-label="تاریخ">{displayDigits(row.transactionDate)}</td><td data-label="طرف حساب">{row.counterparty || "—"}</td><td data-label="شرح / دسته"><b>{row.description}</b>{row.isOfficialInvoice&&<small className="badge blue">فاکتور رسمی</small>}<small className="table-subline">{row.category}</small>{row.notes&&<small className="table-subline">{row.notes}</small>}</td><td data-label="دریافت" className="green-text">{formatFinanceNumber(row.debit)}</td><td data-label="پرداخت" className="red-text">{formatFinanceNumber(row.credit)}</td><td data-label="مانده" className={Number(row.runningBalance)<0?"red-text":undefined}>{formatFinanceNumber(row.runningBalance)}</td><td data-label="سند / ثبت‌کننده">{row.referenceNo || "—"}<small className="table-subline">{row.createdByName}</small></td><td data-label="تحویل فاکتور"><label className="finance-invoice-received"><input type="checkbox" checked={Boolean(row.invoiceReceived)} disabled={!permissions.canManage || row.can_edit===false || saving || deleting || !!editingTransaction} aria-label={`فاکتور دریافت شد؛ ${row.description}؛ ${row.referenceNo || row.id}`} onChange={e=>void mutate({action:"set-invoice-received",id:row.id,expectedRevision:row.revision,invoiceReceived:e.target.checked})}/><span>فاکتور دریافت شد</span></label>{!row.invoiceReceived&&<small className="table-subline">بدون فاکتور</small>}</td><td data-label="عملیات">{permissions.canManage?<div className="finance-row-actions"><button className="secondary" type="button" aria-label={`ویرایش گردش ${row.description}`} disabled={saving} onClick={()=>setEditingTransaction(row)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving || deleting} aria-label={`ابطال گردش ${row.description}`} onClick={()=>void deleteRecord(row,false)}>ابطال</button></div>:"فقط مشاهده"}<button type="button" className="secondary finance-row-toggle" aria-expanded={expandedLedger.has(row.id)} aria-label={`جزئیات گردش ${row.description}`} onClick={()=>setExpandedLedger(previous=>{const next=new Set(previous);next.has(row.id)?next.delete(row.id):next.add(row.id);return next;})}>{expandedLedger.has(row.id)?"بستن جزئیات":"جزئیات بیشتر"}</button></td></tr>{editingTransaction?.id===row.id&&<tr className="finance-edit-row"><td colSpan={10}>{transactionForm(editingTransaction)}</td></tr>}</Fragment>)}
+        <tbody>{displayedLedger.map((row,index)=><Fragment key={row.id}><tr className={expandedLedger.has(row.id)?"finance-row-expanded":""}><td data-label="ردیف">{formatFinanceNumber(effectiveLedgerPage*ledgerLimit+index+1)}</td><td data-label="تاریخ">{displayDigits(row.transactionDate)}</td><td data-label="طرف حساب">{row.counterparty || "—"}</td><td data-label="شرح / دسته"><b>{row.description}</b>{row.isOfficialInvoice&&<small className="badge blue">فاکتور رسمی</small>}<small className="table-subline">{row.category}</small>{row.notes&&<small className="table-subline">{row.notes}</small>}</td><td data-label="دریافت" className="green-text">{formatFinanceNumber(row.debit)}</td><td data-label="پرداخت" className="red-text">{formatFinanceNumber(row.credit)}</td><td data-label="مانده" className={Number(row.runningBalance)<0?"red-text":undefined}>{formatFinanceNumber(row.runningBalance)}</td><td data-label="سند / ثبت‌کننده">{row.referenceNo || "—"}<small className="table-subline">{row.createdByName}</small></td><td data-label="تحویل فاکتور"><label className="finance-invoice-received"><input type="checkbox" checked={Boolean(row.invoiceReceived)} disabled={!permissions.canManage || row.can_edit===false || saving || deleting || !!editingTransaction} aria-label={`فاکتور دریافت شد؛ ${row.description}؛ ${row.referenceNo || row.id}`} onChange={e=>void mutate({action:"set-invoice-received",id:row.id,expectedRevision:row.revision,invoiceReceived:e.target.checked})}/><span>فاکتور دریافت شد</span></label>{!row.invoiceReceived&&<small className="table-subline">بدون فاکتور</small>}</td><td data-label="عملیات">{permissions.canManage?<div className="finance-row-actions"><button className="secondary" type="button" aria-label={`ویرایش گردش ${row.description}`} disabled={saving} onClick={()=>setEditingTransaction(row)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving || deleting} aria-label={`ابطال گردش ${row.description}`} onClick={()=>void deleteRecord(row,false)}>ابطال</button></div>:"فقط مشاهده"}<button type="button" className="secondary finance-row-toggle" aria-expanded={expandedLedger.has(row.id)} aria-label={`جزئیات گردش ${row.description}`} onClick={()=>setExpandedLedger(previous=>{const next=new Set(previous);next.has(row.id)?next.delete(row.id):next.add(row.id);return next;})}>{expandedLedger.has(row.id)?"بستن جزئیات":"جزئیات بیشتر"}</button></td></tr>{editingTransaction?.id===row.id&&<tr className="finance-edit-row"><td colSpan={10}>{transactionForm(editingTransaction)}</td></tr>}</Fragment>)}
         {!visibleLedger.length&&<tr><td colSpan={10} className="empty-cell">{loading?"در حال دریافت گردش…":!ready?"اطلاعات حساب دریافت نشد.":selected?(ledger.length?"گردشی مطابق جست‌وجو پیدا نشد.":"برای این حساب هنوز گردشی ثبت نشده است."):"حساب یا تنخواه را انتخاب کنید."}</td></tr>}</tbody>
-      </SortableTable></div>{displayedLedger.length<visibleLedger.length&&<div className="finance-ledger-more"><button className="secondary" type="button" onClick={()=>setLedgerLimit(limit=>limit+10)}>نمایش ۱۰ گردش دیگر</button></div>}</article>
+      </SortableTable></div><nav className="finance-ledger-pagination" aria-label="صفحه‌بندی دفتر گردش"><label>تعداد ردیف دفتر در صفحه<select aria-label="تعداد ردیف دفتر در صفحه" value={ledgerLimit} disabled={!!editingTransaction} onChange={event=>setLedgerLimit(Number(event.target.value))}>{Array.from(new Set([10,25,50,100,ledgerLimit])).sort((a,b)=>a-b).map(size=><option key={size} value={size}>{formatFinanceNumber(size)}</option>)}</select></label><button className="secondary" type="button" aria-label="اولین صفحه دفتر" disabled={!!editingTransaction||effectiveLedgerPage===0} onClick={()=>setLedgerPage(0)}>اول</button><button className="secondary" type="button" aria-label="صفحه قبلی دفتر" disabled={!!editingTransaction||effectiveLedgerPage===0} onClick={()=>setLedgerPage(effectiveLedgerPage-1)}>قبلی</button><span role="status">صفحه {formatFinanceNumber(effectiveLedgerPage+1)} از {formatFinanceNumber(ledgerPageCount)}</span><button className="secondary" type="button" aria-label="صفحه بعدی دفتر" disabled={!!editingTransaction||effectiveLedgerPage>=ledgerPageCount-1} onClick={()=>setLedgerPage(effectiveLedgerPage+1)}>بعدی</button><button className="secondary" type="button" aria-label="آخرین صفحه دفتر" disabled={!!editingTransaction||effectiveLedgerPage>=ledgerPageCount-1} onClick={()=>setLedgerPage(ledgerPageCount-1)}>آخر</button></nav>{effectiveLedgerPage===0&&displayedLedger.length<visibleLedger.length&&<div className="finance-ledger-more"><button className="secondary" type="button" onClick={()=>setLedgerLimit(limit=>limit+10)}>نمایش ۱۰ گردش دیگر</button></div>}</article>
     </>}
       {tab==="reconciliation"&&<BankReconciliationPanel accounts={accounts}/>}
     </div></section>
@@ -24206,6 +24218,8 @@ export function PayrollView({
   }, []);
   useEffect(() => { setAttendanceVisibleCount(attendancePageSize); }, [attendanceQuery, attendancePageSize]);
   const [leaves, setLeaves] = useState<PersonnelLeave[]>([]);
+  const [leaveBalances,setLeaveBalances]=useState<EntitlementBalance[]>([]);
+  const [canManageLeaveEntitlements,setCanManageLeaveEntitlements]=useState(false);
   const [selectedLeave,setSelectedLeave]=useState<PersonnelLeave|null>(null);
   const [leaveQuery,setLeaveQuery]=useState("");
   const [showCancelledLeaves,setShowCancelledLeaves]=useState(false);
@@ -24308,6 +24322,8 @@ export function PayrollView({
         dailyReportPenalties?:any[];
         attendance?: AttendanceRecord[];
         leaves?: PersonnelLeave[];
+        leaveBalances?:EntitlementBalance[];
+        canManageLeaveEntitlements?:boolean;
         advances?: PayrollAdvance[];
         importBatches?: PayrollImportBatch[];
         permissions?: { canManage: boolean; canRecord:boolean; canEditPersonnel: boolean; canEditLeaves: boolean };
@@ -24324,6 +24340,7 @@ export function PayrollView({
       setDailyReportPenalties(data.dailyReportPenalties||[]);
       setAttendance(data.attendance || []);
       setLeaves(data.leaves || []);
+      setLeaveBalances(data.leaveBalances||[]);setCanManageLeaveEntitlements(Boolean(data.canManageLeaveEntitlements));
       setAdvances(data.advances || []);
       setImportBatches(data.importBatches || []);
       setPermissions(
@@ -24365,6 +24382,8 @@ export function PayrollView({
         dailyReportPenalties?:any[];
         attendance?: AttendanceRecord[];
         leaves?: PersonnelLeave[];
+        leaveBalances?:EntitlementBalance[];
+        canManageLeaveEntitlements?:boolean;
         advances?: PayrollAdvance[];
         importBatches?: PayrollImportBatch[];
         permissions?: { canManage:boolean; canRecord:boolean; canEditPersonnel:boolean; canEditLeaves:boolean };
@@ -24375,6 +24394,7 @@ export function PayrollView({
           unmatchedRows?: number;
           unmatched?: string[];
           durationDays?: number;
+          warning?:string;
           advanceNo?: string;
           installmentAmount?: number;
         };
@@ -24389,6 +24409,7 @@ export function PayrollView({
       setDailyReportPenalties(data.dailyReportPenalties||[]);
       setAttendance(data.attendance || []);
       setLeaves(data.leaves || []);
+      setLeaveBalances(data.leaveBalances||[]);setCanManageLeaveEntitlements(Boolean(data.canManageLeaveEntitlements));
       setAdvances(data.advances || []);
       setImportBatches(data.importBatches || []);
       if(data.permissions)setPermissions(data.permissions);
@@ -24496,7 +24517,7 @@ export function PayrollView({
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     try {
-      await mutate({
+      const summary=await mutate({
         action: selectedLeave ? "update-leave" : "save-leave",
         id: selectedLeave?.id,
         expectedRevision: selectedLeave?.revision,
@@ -24516,6 +24537,7 @@ export function PayrollView({
       setLeaveType("daily");
       setLeaveStartDate(todayJalali);
       setLeaveEndDate(todayJalali);
+      if(summary?.warning)setMessage(summary.warning);
     } catch (saveError) {
       setError(
         saveError instanceof Error ? saveError.message : "مرخصی ذخیره نشد.",
@@ -24683,13 +24705,13 @@ export function PayrollView({
       کارکرد_حقوق_روز: row.payrollWorkDays,
       کارکرد_حضور_روز: row.attendanceDays,
       اضافه_کار_حقوق_دقیقه: row.payrollOvertime,
-      اضافه_کار_دستگاه_دقیقه: row.attendanceOvertime,
+      اضافه_کار_دستگاه_دقیقه: row.attendanceOvertime??"نامشخص",
       کسرکار_حقوق_دقیقه: row.payrollUndertime,
-      کسرکار_دستگاه_دقیقه: row.attendanceUndertime,
+      کسرکار_دستگاه_دقیقه: row.attendanceUndertime??"نامشخص",
       مرخصی_حقوق_دقیقه: row.canViewLeave?row.reportedLeaveMinutes:"دسترسی ندارید",
-      مرخصی_دستگاه_دقیقه: row.canViewLeave?row.attendanceLeaveMinutes:"دسترسی ندارید",
+      مرخصی_دستگاه_دقیقه: row.canViewLeave?(row.attendanceLeaveMinutes??"نامشخص"):"دسترسی ندارید",
       مرخصی_ثبت_سامانه_دقیقه: row.canViewLeave?row.registeredLeaveMinutes:"دسترسی ندارید",
-      نتیجه: row.status === "matched" ? "تطبیق" : row.status === "attendance-only" ? "فقط در فایل دستگاه" : row.status === "attendance-missing" ? "فایل دستگاه وارد نشده" : `مغایرت: ${row.differences.join("، ")}`,
+      نتیجه: row.status==="calculation-pending"?"نیازمند محاسبه تردد دستی":row.status === "matched" ? "تطبیق" : row.status === "attendance-only" ? "فقط در فایل دستگاه" : row.status === "attendance-missing" ? "فایل دستگاه وارد نشده" : `مغایرت: ${row.differences.join("، ")}`,
     }));
     XLSX.utils.book_append_sheet(
       workbook,
@@ -24722,7 +24744,7 @@ export function PayrollView({
     await writeRtlWorkbook(workbook,`BPA-Payroll-Input-${periodLabel.replaceAll("/","-")}.xlsx`);
   };
   const tabs =
-    leaveOnly ? [{id:"leaves",label:"ثبت مرخصی"},{id:"absences",label:"ثبت غیبت"},...(canRecordWork?[{id:"work",label:"اضافه‌کاری"}]:[])] : initialTab === "shifts"
+    leaveOnly ? [{id:"leaves",label:"ثبت مرخصی"},{id:"absences",label:"ثبت غیبت"},{id:"manual-attendance",label:"تردد دستی و اصلاح"},...(canRecordWork?[{id:"work",label:"اضافه‌کاری"}]:[])] : initialTab === "shifts"
       ? [{ id: "shifts", label: "تعریف شیفت" }]
       : auditPayrollTabs.map(([id, label]) => ({ id, label }));
   const normalizeWorkbookText = (value: unknown) =>
@@ -24775,7 +24797,6 @@ export function PayrollView({
       if (headerIndex < 0) throw new Error("ستون «نام و نام خانوادگی» در فایل حقوق پیدا نشد.");
       assertPayrollInputTemplate(matrix[headerIndex]);
       assertPayrollRialHeaders(matrix[headerIndex]);
-      if (importPeriod !== periodLabel) setPeriodLabel(importPeriod);
       const headers = matrix[headerIndex].map(normalizeWorkbookText);
       const columnIndex = (...aliases: string[]) => {
         const normalizedAliases = aliases.map(normalizeWorkbookText);
@@ -24864,7 +24885,12 @@ export function PayrollView({
         }];
       });
       if (!rows.length) throw new Error("ردیف پرسنلی معتبری در فایل حقوق پیدا نشد.");
-      const summary = await mutate({ action: "import-payroll", periodLabel: importPeriod, sourceFile: file.name, rows });
+      if(importPeriod!==periodLabel){
+        const confirmed=await openDialog({title:"تفاوت دورهٔ فایل حقوق",description:`دورهٔ انتخابی ${periodLabel} است؛ دورهٔ فایل ${importPeriod} تشخیص داده شد. با تأیید، اطلاعات در دورهٔ فایل ثبت می‌شود.`,confirmLabel:"تأیید ورود در دورهٔ فایل"});
+        if(!confirmed)return;
+      }
+      const summary = await mutate({ action: "import-payroll", periodLabel: importPeriod, selectedPeriod:periodLabel,filePeriod:importPeriod,periodConfirmed:importPeriod!==periodLabel,sourceFile: file.name, rows });
+      if (importPeriod !== periodLabel) setPeriodLabel(importPeriod);
       const unmatchedDetail = summary?.unmatched?.length ? ` موارد بی‌تطبیق: ${summary.unmatched.join("، ")}` : "";
       setMessage(
         `${formatNumber(summary?.matchedRows || 0)} نفر از ${formatNumber(summary?.totalRows || rows.length)} ردیف فایل حقوق ثبت شدند؛ ${formatNumber(summary?.unmatchedRows || 0)} ردیف بی‌تطبیق بود.${unmatchedDetail}`,
@@ -25017,6 +25043,7 @@ export function PayrollView({
       undertimeMinutes: number;
       hourlyLeaveMinutes: number;
       attendanceLeaveMinutes: number;
+      calculationPending:boolean;
     };
     const attendanceByPerson = new Map<string, AttendanceAggregate>();
     for (const row of attendance.filter((item) => item.workDate.startsWith(`${periodLabel}/`))) {
@@ -25030,8 +25057,10 @@ export function PayrollView({
         undertimeMinutes: 0,
         hourlyLeaveMinutes: 0,
         attendanceLeaveMinutes: 0,
+        calculationPending:false,
       };
       if (row.workedMinutes > 0 || row.firstIn || row.lastOut) current.workDates.add(row.workDate);
+      current.calculationPending ||= Boolean(row.calculationPending);
       current.overtimeMinutes += Number(row.overtimeMinutes || 0);
       current.undertimeMinutes += Number(row.undertimeMinutes || 0);
       current.hourlyLeaveMinutes += Number(row.hourlyLeaveMinutes || 0);
@@ -25076,7 +25105,9 @@ export function PayrollView({
         ? "attendance-only"
         : !device
           ? "attendance-missing"
-          : differences.length
+          : device.calculationPending
+            ? "calculation-pending"
+            : differences.length
             ? "mismatch"
             : "matched";
       return {
@@ -25086,13 +25117,13 @@ export function PayrollView({
         payrollWorkDays: Number(payroll?.workDays || 0),
         attendanceDays: device?.workDates.size || 0,
         payrollOvertime: Number(payroll?.overtimeMinutes || 0),
-        attendanceOvertime: device?.overtimeMinutes || 0,
+        attendanceOvertime: device?.calculationPending?null:(device?.overtimeMinutes || 0),
         payrollUndertime: Number(payroll?.undertimeMinutes || 0),
-        attendanceUndertime: device?.undertimeMinutes || 0,
+        attendanceUndertime: device?.calculationPending?null:(device?.undertimeMinutes || 0),
         canViewLeave,
         reportedLeaveMinutes,
         registeredLeaveMinutes: registeredMinutes,
-        attendanceLeaveMinutes: device?.attendanceLeaveMinutes || 0,
+        attendanceLeaveMinutes: device?.calculationPending?null:(device?.attendanceLeaveMinutes || 0),
         differences,
         status,
       };
@@ -25102,7 +25133,7 @@ export function PayrollView({
     });
   }, [attendance, entries, leaves, leavePersonnel, periodLabel]);
   const reconciliationMismatchCount = reconciliationRows.filter((row) =>
-    row.status === "mismatch" || row.status === "attendance-missing",
+    row.status === "mismatch" || row.status === "attendance-missing" || row.status==="calculation-pending",
   ).length;
   const attendanceOnlyCount = reconciliationRows.filter(
     (row) => row.status === "attendance-only",
@@ -25125,6 +25156,11 @@ export function PayrollView({
     setSelectedEntry(existing||null);setPayrollDraftPersonId(existing?"":advance.personnelId);
     setTab("payroll");onTabChange?.("payroll");
     requestAnimationFrame(()=>document.getElementById("payroll-entry-form")?.scrollIntoView({block:"start",behavior:"smooth"}));
+  });
+  const openPayrollEntry=(entryId:string)=>void requestWorkspaceChange(workspaceRef.current,()=>{
+    const current=advanceContextRef.current,entry=current.entries.find(row=>row.id===entryId);
+    if(!current.permissions.canRecord||!entry)return;
+    setSelectedEntry(entry);setPeriodLabel(entry.periodLabel);
   });
   const advancePeople = new Map(personnel.map(person => [person.id,person]));
   const filteredAdvances=advances.filter(advance=>missingAdvanceOnly?missingAdvanceIds.has(advance.id):advanceMatchesSearch(advance,advancePeople.get(advance.personnelId),advanceQuery,advanceSearchScope));
@@ -25192,7 +25228,7 @@ export function PayrollView({
           <article className="panel">
             <span>ردیف حقوق دوره</span>
             <strong>{formatNumber(visibleEntries.length)}</strong>
-            <small>{periodLabel}</small>
+            <small>{displayDigits(periodLabel)}</small>
           </article>
           <article className="panel">
             <span>خالص پرداختی ثبت‌شده</span>
@@ -25278,15 +25314,15 @@ export function PayrollView({
                         <small className="table-subline">شناسه دستگاه: {row.deviceCode}</small>
                       </td>
                       <td>{formatNumber(row.payrollWorkDays)} / {formatNumber(row.attendanceDays)} روز</td>
-                      <td>{formatNumber(row.payrollOvertime)} / {formatNumber(row.attendanceOvertime)} دقیقه</td>
-                      <td>{formatNumber(row.payrollUndertime)} / {formatNumber(row.attendanceUndertime)} دقیقه</td>
+                      <td>{formatNumber(row.payrollOvertime)} / {(row.attendanceOvertime===null?"نامشخص":formatNumber(row.attendanceOvertime))} دقیقه</td>
+                      <td>{formatNumber(row.payrollUndertime)} / {(row.attendanceUndertime===null?"نامشخص":formatNumber(row.attendanceUndertime))} دقیقه</td>
                       <td>
-                        {row.canViewLeave?<>{formatNumber(row.reportedLeaveMinutes)} / {formatNumber(row.attendanceLeaveMinutes)} دقیقه
+                        {row.canViewLeave?<>{formatNumber(row.reportedLeaveMinutes)} / {(row.attendanceLeaveMinutes===null?"نامشخص":formatNumber(row.attendanceLeaveMinutes))} دقیقه
                         {row.registeredLeaveMinutes > 0 && <small className="table-subline">ثبت سامانه: {formatNumber(row.registeredLeaveMinutes)} دقیقه</small>}</>:"دسترسی ندارید"}
                       </td>
                       <td>
                         <span className={`reconciliation-status ${row.status}`}>
-                          {row.status === "matched" ? "تطبیق" : row.status === "mismatch" ? `مغایرت: ${row.differences.join("، ")}` : row.status === "attendance-only" ? "فقط در فایل دستگاه" : "فایل اثر انگشت وارد نشده"}
+                          {row.status==="calculation-pending"?"نیازمند محاسبه تردد دستی":row.status === "matched" ? "تطبیق" : row.status === "mismatch" ? `مغایرت: ${row.differences.join("، ")}` : row.status === "attendance-only" ? "فقط در فایل دستگاه" : "فایل اثر انگشت وارد نشده"}
                         </span>
                       </td>
                     </tr>
@@ -25311,7 +25347,7 @@ export function PayrollView({
                   <tbody>{importBatches.map((batch) => (
                     <tr key={batch.id}>
                       <td>{batch.importType === "payroll" ? "حقوق" : "اثر انگشت"}</td>
-                      <td><b>{batch.sourceFile}</b><small className="table-subline">{batch.periodLabel || "—"}</small></td>
+                      <td><b>{batch.sourceFile}</b><small className="table-subline">{displayDigits(batch.periodLabel || "—")}</small></td>
                       <td>{formatNumber(batch.totalRows)}</td>
                       <td>{formatNumber(batch.matchedRows)}</td>
                       <td>{formatNumber(batch.unmatchedRows)}</td>
@@ -25324,9 +25360,11 @@ export function PayrollView({
           )}
         </>
       )}
+      {tab === "manual-attendance"&&<ManualAttendance DatePicker={JalaliDatePicker} onChanged={load}/>}
       {tab === "summary" && <PersonnelSummary personnel={personnel} DatePicker={JalaliDatePicker} onChanged={load}/>}
       {(tab === "leaves" || tab === "absences") && (
         <div className="personnel-workspace">
+          {tab==="leaves"&&<LeaveEntitlement key={leavePersonnel.map(person=>person.id).join('|')} personnel={leavePersonnel} canManage={canManageLeaveEntitlements} embedded initialBalances={leaveBalances} onSaved={()=>void load()}/>}
           <form id="payroll-leave-form" key={`${tab}-${selectedLeave?.id||"new"}`} className="panel warehouse-form" onSubmit={saveLeave}>
             <fieldset disabled={saving || !permissions.canEditLeaves}><legend>{selectedLeave?"ویرایش سابقه":tab==="absences"?"غیبت":"مرخصی"}</legend>
             <div className="panel-head"><div><h3>{selectedLeave?"ویرایش مرخصی / غیبت":tab==="absences"?"ثبت غیبت پرسنل":"ثبت مرخصی پرسنل"}</h3><p>{tab === "absences" ? "غیبت روزانه یا ساعتی در کارکرد ثبت می‌شود؛ از سهمیهٔ مرخصی استحقاقی کم نمی‌شود. مبلغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شود." : "مرخصی روزانه یک روز یا یک بازه است؛ مرخصی ساعتی با شروع و پایان ثبت می‌شود. هر ۹ ساعت، یک روز مصرف استحقاقی محسوب می‌شود."}</p></div></div>
@@ -25338,24 +25376,24 @@ export function PayrollView({
               {leaveType==="daily"?<JalaliDatePicker label="تا تاریخ" name="leaveEndDate" value={leaveEndDate} onChange={setLeaveEndDate}/>:<><div className="time-field">شروع<Time24Picker name="startTime" label="شروع مرخصی" required defaultValue={selectedLeave?.startTime||""}/></div><div className="time-field">پایان<Time24Picker name="endTime" label="پایان مرخصی" required defaultValue={selectedLeave?.endTime||""}/></div></>}
               <label>توضیحات<input name="notes" defaultValue={selectedLeave?.notes||""}/></label>
             </div>
-            {leaveType==="daily"&&<div className={`leave-duration-summary ${jalaliDateRange(leaveStartDate,leaveEndDate).length?"valid":"invalid"}`}>{jalaliDateRange(leaveStartDate,leaveEndDate).length?`${formatNumber(jalaliDateRange(leaveStartDate,leaveEndDate).length)} روز پیوسته از ${leaveStartDate} تا ${leaveEndDate}`:"تاریخ پایان باید مساوی یا بعد از شروع باشد؛ بازه حداکثر ۳۶۶ روز است."}</div>}
+            {leaveType==="daily"&&<div className={`leave-duration-summary ${jalaliDateRange(leaveStartDate,leaveEndDate).length?"valid":"invalid"}`}>{jalaliDateRange(leaveStartDate,leaveEndDate).length?`${formatNumber(jalaliDateRange(leaveStartDate,leaveEndDate).length)} روز پیوسته از ${displayDigits(leaveStartDate)} تا ${displayDigits(leaveEndDate)}`:"تاریخ پایان باید مساوی یا بعد از شروع باشد؛ بازه حداکثر ۳۶۶ روز است."}</div>}
             <div className="form-actions"><button className="primary" disabled={saving}>{selectedLeave?"ذخیره ویرایش":tab==="absences"?"ثبت غیبت":"ثبت مرخصی"}</button>{selectedLeave&&<button type="button" className="secondary" onClick={()=>void requestWorkspaceChange(workspaceRef.current,()=>{setSelectedLeave(null);setLeaveType("daily");setLeaveStartDate(todayJalali);setLeaveEndDate(todayJalali);})}>انصراف از ویرایش</button>}</div>
           </fieldset></form>
           <article className="panel table-panel payroll-leave-history">
             <div className="panel-head"><div><h3>{tab==="absences"?"سوابق غیبت":"مرخصی‌های ثبت‌شده"}</h3><p>{leaveOnly?"فقط سوابق مجاز این حساب نمایش داده می‌شوند؛ ویرایش و حذف با حفظ سابقه و ثبت علت انجام می‌شود.":"ویرایش و حذف، گزارش مصرف را به‌روز می‌کنند؛ مبالغ حقوق ثبت‌شده خودکار بازنویسی نمی‌شوند."}</p></div><span className="badge blue">{formatNumber(filteredLeaves.length)} سابقه</span></div>
             <div className="fields"><label>{tab==='absences'?'جست‌وجوی سوابق غیبت':'جست‌وجوی سوابق مرخصی'}<input type="search" value={leaveQuery} onChange={e=>setLeaveQuery(e.target.value)} placeholder={tab==='absences'?'نام، شماره پرسنلی، تاریخ یا نوع غیبت':'نام، شماره پرسنلی، تاریخ یا نوع مرخصی'}/></label><label><input type="checkbox" checked={showCancelledLeaves} onChange={e=>setShowCancelledLeaves(e.target.checked)}/>نمایش سوابق حذف‌شده</label></div>
             <CollectionFilterStatus resultCount={filteredLeaves.length} loadedCount={leaves.filter(leave=>tab==='absences'?leave.leaveCategory==='absence':leave.leaveCategory!=='absence').length} recordLabel={tab==='absences'?'سابقهٔ غیبت':'سابقهٔ مرخصی'} active={!!leaveQuery.trim()||showCancelledLeaves} onClear={()=>{setLeaveQuery('');setShowCancelledLeaves(false);}}/>
-            <div className="responsive-table"><CollectionTable label={tab==="absences"?"سوابق غیبت":"سوابق مرخصی"} pageSize={20} compactMobile searchable={false}><thead><tr><th>ردیف</th><th>بازه</th><th>پرسنل</th><th>نوع</th><th>ساعت</th><th>مدت</th><th>توضیحات</th><th>ثبت‌کننده / وضعیت</th><th>عملیات</th></tr></thead><tbody>
+            <div className="responsive-table"><CollectionTable label={tab==="absences"?"سوابق غیبت":"سوابق مرخصی"} pageSize={20} compactMobile searchable={false}><thead><tr><th>ردیف</th><th>بازه</th><th>پرسنل</th><th>نوع</th><th>ساعت</th><th>مدت</th><th>مانده فعلی</th><th>توضیحات</th><th>ثبت‌کننده / وضعیت</th><th>عملیات</th></tr></thead><tbody>
               {filteredLeaves.map((leave,index)=><tr key={leave.id}>
-                <td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="بازه">{leave.leaveDate}{leave.leaveType==="daily"&&leave.leaveEndDate!==leave.leaveDate&&<small className="table-subline">تا {leave.leaveEndDate}</small>}</td>
+                <td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="بازه">{displayDigits(leave.leaveDate)}{leave.leaveType==="daily"&&leave.leaveEndDate!==leave.leaveDate&&<small className="table-subline">تا {displayDigits(leave.leaveEndDate)}</small>}</td>
                 <td data-label="پرسنل"><b>{leave.personnelName}</b><small className="table-subline">{personnel.find(p=>p.id===leave.personnelId)?.personnelNo||"—"}</small></td>
                 <td data-label="نوع">{leaveCategoryLabels[leave.leaveCategory||"annual"]} · {leave.leaveType==="hourly"?"ساعتی":"روزانه"}</td>
                 <td data-label="ساعت">{leave.leaveType==="hourly"?`${leave.startTime} تا ${leave.endTime}`:"تمام روز"}</td>
-                <td data-label="مدت">{leaveBalanceLabel(leave.leaveType==="daily"?leave.durationDays||1:0,leave.leaveType==="hourly"?leave.minutes:0)}</td>
-                <td data-label="توضیحات">{leave.notes||"—"}</td><td data-label="ثبت‌کننده / وضعیت">{leave.createdByName}<small className="table-subline">{leave.status==="registered"?"ثبت‌شده":"حذف‌شده از محاسبات"}</small></td>
+                <td data-label="مدت">{leaveBalanceLabel(leave.leaveType==="daily"?leave.durationDays||1:0,leave.leaveType==="hourly"?leave.minutes:0)}{Number(leave.unpaidMinutes)>0&&<small className="table-subline">بدون حقوق: {formatNumber(leave.unpaidMinutes||0)} دقیقه</small>}</td>
+                <td data-label="مانده فعلی">{(()=>{const balance=leaveBalances.find(row=>row.personnelId===leave.personnelId);return balance?.known?`${formatNumber(balance.availableMinutes??0)} دقیقه`:'نامشخص';})()}</td><td data-label="توضیحات">{leave.notes||"—"}</td><td data-label="ثبت‌کننده / وضعیت">{leave.createdByName}<small className="table-subline">{leave.status==="registered"?"ثبت‌شده":"حذف‌شده از محاسبات"}</small></td>
                 <td data-label="عملیات">{permissions.canEditLeaves&&leave.status==="registered"?<div className="finance-row-actions"><button type="button" className="secondary" disabled={saving} aria-label={`ویرایش مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>editLeave(leave)}>ویرایش</button><button type="button" className="secondary red-text" disabled={saving} aria-label={`حذف مرخصی ${leave.personnelName} ${leave.leaveDate}`} onClick={()=>void cancelLeave(leave)}>حذف</button></div>:"فقط مشاهده"}</td>
               </tr>)}
-              {!filteredLeaves.length&&<tr><td colSpan={9} className="empty-cell">سابقه‌ای با این فیلتر وجود ندارد.</td></tr>}
+              {!filteredLeaves.length&&<tr><td colSpan={10} className="empty-cell">سابقه‌ای با این فیلتر وجود ندارد.</td></tr>}
             </tbody></CollectionTable></div>
           </article>
         </div>
@@ -25390,7 +25428,7 @@ export function PayrollView({
                 <tr key={advance.id} data-advance-id={advance.id}>
                   <td data-label="ردیف">{formatNumber(index+1)}</td><td data-label="شماره / تاریخ"><b>{advance.advanceNo}</b><small className="table-subline">شناسه: <bdi dir="ltr">{advance.id}</bdi></small><small className="table-subline">{displayDigits(advance.requestDate)}</small></td>
                   <td data-label="پرسنل">{advance.personnelName}<small className="table-subline">{personnel.find(p=>p.id===advance.personnelId)?.personnelNo||"—"}</small></td>
-                  <td data-label="مبلغ (ریال)">{formatNumber(advance.amount)} ریال</td><td data-label="اقساط (ریال)">{formatNumber(advance.installmentCount)} × {formatNumber(advance.installmentAmount)}</td><td data-label="شروع کسر">{advance.firstDeductionPeriod}</td>
+                  <td data-label="مبلغ (ریال)">{formatNumber(advance.amount)} ریال</td><td data-label="اقساط (ریال)">{formatNumber(advance.installmentCount)} × {formatNumber(advance.installmentAmount)}</td><td data-label="شروع کسر">{displayDigits(advance.firstDeductionPeriod)}</td>
                   <td data-label="وضعیت"><span className={`status ${advance.status === "active" ? "pending" : advance.status === "settled" ? "done" : "rejected"}`}>{advance.status === "active" ? "فعال" : advance.status === "settled" ? "تسویه‌شده" : "لغوشده"}</span></td>
                   <td data-label="توضیحات">{advance.notes||"—"}<small className="table-subline">ثبت‌کننده: {advance.createdByName||"—"}</small></td>
                   <td data-label="عملیات"><div className="row-actions">{permissions.canEditPersonnel&&<button type="button" className="row-edit" disabled={saving} aria-label={`ویرایش مساعده ${advance.advanceNo}`} onClick={()=>editAdvance(advance)}>ویرایش</button>}
@@ -25487,14 +25525,14 @@ export function PayrollView({
                             {row.deviceCode}
                           </small>
                         </td>
-                        <td>{typeof row.status==="undefined"?"دسترسی ندارید":row.status}</td>
+                        <td>{typeof row.status==="undefined"?"دسترسی ندارید":row.status}{row.attendanceSource&&<small className="table-subline">{row.attendanceSource==="manual"?"تردد دستی":"اصلاح دستگاه با سابقه"}</small>}</td>
                         <td>
                           {row.firstIn || "—"} / {row.lastOut || "—"}
                         </td>
                         <td>{formatNumber(row.workedMinutes)} دقیقه</td>
-                        <td>{formatNumber(row.overtimeMinutes)}</td>
-                        <td>{formatNumber(row.undertimeMinutes)}</td>
-                        <td>{formatNumber(row.delayMinutes)}</td>
+                        <td>{(row.overtimeMinutes===null?"نامشخص":formatNumber(row.overtimeMinutes))}</td>
+                        <td>{(row.undertimeMinutes===null?"نامشخص":formatNumber(row.undertimeMinutes))}</td>
+                        <td>{(row.delayMinutes===null?"نامشخص":formatNumber(row.delayMinutes))}</td>
                       </tr>
                     ))
                   ) : (
@@ -25912,13 +25950,14 @@ export function PayrollView({
       )}
       {tab === "payroll" && (
         <>
-          <article className="panel table-panel"><h3>دفتر جرایم گزارش روزانه</h3><p>از ۲۷ مهر ۱۴۰۵؛ مهلت ساعت {dailyReportPolicy.displayCutoff} روز کاری. شمارش ابتدای هر ماه شمسی صفر می‌شود. بار اول ۲۰۰ هزار تومان و هر بار ۱۰۰ هزار تومان بیشتر؛ مبالغ حقوق به ریال محاسبه می‌شوند.</p><div className="table-wrap"><SortableTable className="mobile-card-table"><thead><tr><th>ردیف</th><th>کاربر / پرسنل</th><th>روز گزارش</th><th>دوره</th><th>نوبت</th><th>جریمه (ریال)</th><th>وضعیت</th></tr></thead><tbody>{dailyReportPenalties.map((f,i)=><tr key={f.id}><td>{formatNumber(i+1)}</td><td>{f.userName}<small className="table-subline">{f.personnelName||"نیازمند اتصال به پرسنل"}</small></td><td>{displayDigits(toJalaliString(new Date(f.reportDate+'T12:00:00Z')))}</td><td>{f.periodLabel}</td><td>{formatNumber(f.ordinal)}</td><td data-label="جریمه (ریال)">{formatNumber(f.amountRial)}</td><td>{f.status==='posted'?'ثبت در کسورات دوره':'منتظر اتصال پرسنلی'}</td></tr>)}{!dailyReportPenalties.length&&<tr><td colSpan={7}>هنوز جریمه‌ای ثبت نشده است.</td></tr>}</tbody></SortableTable></div></article>
+          <article className="panel table-panel"><h3>دفتر جرایم گزارش روزانه</h3><p>از ۲۷ مهر ۱۴۰۵؛ مهلت ساعت {dailyReportPolicy.displayCutoff} روز کاری. {dailyReportPolicy.penalty.label} مبنای ذخیره و محاسبه ریال است.</p><div className="table-wrap"><SortableTable className="mobile-card-table"><thead><tr><th>ردیف</th><th>کاربر / پرسنل</th><th>روز گزارش</th><th>دوره</th><th>نوبت</th><th>جریمه (ریال)</th><th>وضعیت</th></tr></thead><tbody>{dailyReportPenalties.map((f,i)=><tr key={f.id}><td>{formatNumber(i+1)}</td><td>{f.userName}<small className="table-subline">{f.personnelName||"نیازمند اتصال به پرسنل"}</small></td><td>{displayDigits(toJalaliString(new Date(f.reportDate+'T12:00:00Z')))}</td><td>{displayDigits(f.periodLabel)}</td><td>{formatNumber(f.ordinal)}</td><td data-label="جریمه (ریال)">{formatNumber(f.amountRial)}</td><td>{f.status==='posted'?'ثبت در کسورات دوره':'منتظر اتصال پرسنلی'}</td></tr>)}{!dailyReportPenalties.length&&<tr><td colSpan={7}>هنوز جریمه‌ای ثبت نشده است.</td></tr>}</tbody></SortableTable></div></article>
           <form
             id="payroll-entry-form"
             key={selectedEntry?.id || `new-payroll-${payrollDraftPersonId}`}
             className="panel warehouse-form"
             onSubmit={savePayroll}
           >
+            <fieldset disabled={!permissions.canRecord} style={{border:0,padding:0,margin:0,minWidth:0}}>
             <div className="panel-head">
               <div>
                 <h3>
@@ -26153,6 +26192,7 @@ export function PayrollView({
                 ذخیره ردیف حقوق
               </button>
             </div>
+            </fieldset>
           </form>
           <article className="panel table-panel">
             <div className="panel-head">
@@ -26191,7 +26231,7 @@ export function PayrollView({
                         <td>
                           <b>{entry.personnelName}</b>
                           <small className="table-subline">
-                            {entry.periodLabel}
+                            {displayDigits(entry.periodLabel)}
                           </small>
                         </td>
                         <td>
@@ -26227,10 +26267,9 @@ export function PayrollView({
                           <button
                             type="button"
                             className="row-edit"
-                            onClick={() => {
-                              setSelectedEntry(entry);
-                              setPeriodLabel(entry.periodLabel);
-                            }}
+                            hidden={!permissions.canRecord}
+                            disabled={saving||!permissions.canRecord}
+                            onClick={() => openPayrollEntry(entry.id)}
                           >
                             ویرایش
                           </button>

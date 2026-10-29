@@ -31,6 +31,42 @@ async function fixture(){
 test('employee sees only own linked personnel and leaves despite payroll grants or forged role/name',async()=>{
  await fixture();const body=await (await get()).json();assert.deepEqual(body.personnel.map(p=>p.id),['SELF']);assert.deepEqual(body.leaves.map(l=>l.personnelId),['SELF']);assert.equal(body.permissions.canEditLeaves,true);
 });
+
+test('FIN15 Rostami edits a directly registered leave with before/after audit and rejects a stale revision without approval gate',async()=>{
+ await fixture();actor={id:'usr-0a582200-0',displayName:'رستمی',roleTitle:'آزمون'};
+ const initial=(await (await get()).json()).leaves.find(row=>row.personnelId==='OTHER');
+ assert.equal(initial.status,'registered');
+ const payload={...initial,action:'update-leave',expectedRevision:initial.revision,leaveDate:'1405/07/22',leaveEndDate:'1405/07/22',notes:'اصلاح مستقیم آزمون'};
+ const response=await post(payload);assert.equal(response.status,200,await response.clone().text());
+ const changed=(await response.json()).leaves.find(row=>row.id===initial.id);
+ assert.equal(changed.status,'registered');assert.equal(changed.leaveDate,'1405/07/22');
+ const audit=db.prepare("SELECT before_data,after_data FROM audit_events WHERE entity_id=? AND action='update_leave'").get(initial.id);
+ assert.equal(JSON.parse(audit.before_data).leaveDate,initial.leaveDate);assert.equal(JSON.parse(audit.after_data).leaveDate,'1405/07/22');
+ const before=JSON.stringify(db.prepare('SELECT * FROM personnel_leaves').all());
+ assert.equal((await post(payload)).status,409);assert.equal(JSON.stringify(db.prepare('SELECT * FROM personnel_leaves').all()),before);
+});
+
+test('FIN14 direct registered leave allocates known surplus as unpaid and unknown basis stays unknown',async()=>{
+ await fixture();
+ db.exec("INSERT INTO personnel_leave_entitlements(personnel_id,effective_from,opening_minutes,annual_minutes,carry_minutes,revision,updated_by_user_id,updated_by_name) VALUES('SELF','1405/07/19',540,0,0,1,'TEST','TEST')");
+ let response=await post(leave('SELF','1405/07/22'));assert.equal(response.status,200,await response.clone().text());
+ let data=await response.json(),row=data.leaves.find(l=>l.leaveDate==='1405/07/22');
+ assert.equal(row.status,'registered');assert.equal(row.annualMinutes,0);assert.equal(row.unpaidMinutes,540);assert.match(data.operationSummary.warning,/بدون حقوق/);
+ assert.equal(data.leaveBalances.find(b=>b.personnelId==='SELF').availableMinutes,0);
+ assert.equal((await post({action:'save-payroll',periodLabel:'1405/07',personnelId:'SELF',...completePayrollInputs})).status,200);
+ const payroll=(await (await get('')).json()).payrollEntries.find(entry=>entry.personnelId==='SELF');assert.equal(payroll.leaveDays,1,'unpaid day must not consume annual leave again');assert.equal(payroll.leaveMinutes,0);
+ actor={id:'usr-0a582200-0',displayName:'رستمی',roleTitle:'آزمون'};
+ response=await post(leave('OTHER','1405/07/22'));assert.equal(response.status,200,await response.clone().text());data=await response.json();row=data.leaves.find(l=>l.personnelId==='OTHER'&&l.leaveDate==='1405/07/22');
+ assert.equal(row.annualMinutes,null);assert.equal(row.unpaidMinutes,null);assert.match(data.operationSummary.warning,/نامشخص/);
+});
+
+test('FIN14 fixed-cutoff personnel usage excludes both daily and hourly unpaid surplus',async()=>{
+ await fixture();db.exec("INSERT INTO personnel_leave_entitlements(personnel_id,effective_from,opening_minutes,annual_minutes,carry_minutes,revision,updated_by_user_id,updated_by_name) VALUES('SELF','1405/05/01',0,0,0,1,'TEST','TEST')");
+ assert.equal((await post(leave('SELF','1405/05/02'))).status,200);
+ assert.equal((await post({...leave('SELF','1405/05/03'),leaveType:'hourly',startTime:'07:00',endTime:'08:00'})).status,200);
+ const person=(await (await get('')).json()).personnel.find(row=>row.id==='SELF');
+ assert.equal(person.leaveUsedDaysTo14050601,0);assert.equal(person.leaveUsedMinutesTo14050601,0);
+});
 test('all full and operational directory responses hide foreign leave details and aggregates',async()=>{
  await fixture();db.exec(`INSERT INTO payroll_entries(id,period_label,personnel_id,personnel_name,net_pay,reported_leave_days,reported_leave_minutes,total_leave_used_text,created_by_user_id,created_by_name) VALUES('PAY','1405/07','OTHER','دیگری',123,9,42,'خصوصی','manager','مدیر');INSERT INTO attendance_records(id,personnel_id,personnel_name,device_code,work_date,hourly_leave_minutes,created_by_user_id,created_by_name) VALUES('ATT','OTHER','دیگری','OTHER','1405/07/20',42,'manager','مدیر');`);
  for(const full of [true,false]){if(!full)denied.add('payroll:view');const body=await (await get('')).json();assert.equal(body.leaves.some(l=>l.personnelId==='OTHER'),false);assert.equal('leaveUsedDaysTo14050601' in body.personnel.find(p=>p.id==='OTHER'),false);if(full){assert.equal(body.payrollEntries[0].netPay,123);for(const key of ['leaveDays','leaveMinutes','reportedLeaveDays','reportedLeaveMinutes','totalLeaveUsedText'])assert.equal(key in body.payrollEntries[0],false);assert.equal('hourlyLeaveMinutes' in body.attendance[0],false);}}

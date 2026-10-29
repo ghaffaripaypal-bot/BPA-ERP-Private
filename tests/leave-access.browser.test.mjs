@@ -16,7 +16,8 @@ test('leave-only accounts can edit, cancel and record absence on desktop and mob
   await page.goto(base+'/tests/fixtures/payroll-leave.html?leaveOnly',{waitUntil:'commit',timeout:90000});
   await page.getByRole('button',{name:'ویرایش مرخصی نفر یک 1405/07/01',exact:true,includeHidden:true}).waitFor({state:'attached'});
   if(width===390)await page.locator('.payroll-leave-history').getByRole('button',{name:'نمایش جزئیات'}).first().click();
-  assert.equal(await page.getByRole('tab').count(),2);
+  assert.equal(await page.getByRole('tab').count(),3);
+  assert.equal(await page.getByRole('tab',{name:'تردد دستی و اصلاح',exact:true}).count(),1);
   await page.getByRole('button',{name:'ویرایش مرخصی نفر یک 1405/07/01',exact:true}).click();
   await page.locator('#payroll-leave-form input[name=notes]').fill('اصلاح توسط ثبت‌کننده');
   await page.getByRole('button',{name:'ذخیره ویرایش',exact:true}).click();

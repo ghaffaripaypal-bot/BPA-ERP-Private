@@ -1,9 +1,10 @@
 import {DAILY_REPORT_RECIPIENT,displayReportDate,calendarStart,factoryWorkday} from './daily-work-report.mjs';
+import {dailyReportPolicy} from './daily-report-policy.mjs';
 // Owner-confirmed account identities; phone/full-name matches were checked in the source personnel master.
 export const approvedReportPersonnel={
  'usr-yazdan':'PER-HR-021','usr-arefnia':'PER-HR-012','usr-abdoli':'PER-HR-002','usr-karimi':'PER-HR-007','usr-ghavamzadeh':'PER-HR-003','usr-vahedi':'PER-HR-039','usr-danesh':'PER-HR-037','usr-azizi':'PER-HR-005','usr-saghian':'PER-HR-016','usr-0a582200-0':'PER-HR-001','usr-bc8e5274-9':'PER-HR-018','usr-d78c72f4-1':'PER-HR-015','usr-efa5be24-6':'PER-HR-011','usr-e4973021-6':'PER-HR-010'};
 export const penaltyPeriod=date=>displayReportDate(date).replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).slice(0,7);
-export const reportPenaltyRial=ordinal=>(200000+(ordinal-1)*100000)*10;
+export const reportPenaltyRial=ordinal=>dailyReportPolicy.penalty.firstRial+(ordinal-1)*dailyReportPolicy.penalty.stepRial;
 export async function ensureReportPenaltySchema(db){
  await db.batch([
  db.prepare(`CREATE TABLE IF NOT EXISTS daily_report_penalty_links(user_id TEXT PRIMARY KEY,personnel_id TEXT NOT NULL UNIQUE,source TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
@@ -22,7 +23,7 @@ export async function postDailyReportPenalties(db,now=new Date()){
  if(!factoryWorkday(row.report_date).working)continue;
  const period=penaltyPeriod(row.report_date),id='DRF-'+row.user_id+'-'+row.report_date,person=row.personnel_id||'',stamp=now.toISOString();
  const statements=[db.prepare(`INSERT OR IGNORE INTO daily_report_penalties(id,user_id,personnel_id,report_date,period_label,ordinal,amount_rial,status,created_at)
- SELECT ?,?,?,?,?,COUNT(*)+1,(200000+COUNT(*)*100000)*10,?,? FROM daily_report_penalties WHERE user_id=? AND period_label=?`)
+ SELECT ?,?,?,?,?,COUNT(*)+1,(${dailyReportPolicy.penalty.firstRial}+COUNT(*)*${dailyReportPolicy.penalty.stepRial}),?,? FROM daily_report_penalties WHERE user_id=? AND period_label=?`)
  .bind(id,row.user_id,person,row.report_date,period,person?'posted':'unmapped',stamp,row.user_id,period)];
  if(person)statements.push(db.prepare(`UPDATE payroll_entries SET total_deductions=total_deductions+(SELECT COALESCE(SUM(amount_rial),0) FROM daily_report_penalties WHERE personnel_id=? AND period_label=?)-daily_report_fine,net_pay=net_pay-((SELECT COALESCE(SUM(amount_rial),0) FROM daily_report_penalties WHERE personnel_id=? AND period_label=?)-daily_report_fine),daily_report_fine=(SELECT COALESCE(SUM(amount_rial),0) FROM daily_report_penalties WHERE personnel_id=? AND period_label=?),updated_at=CURRENT_TIMESTAMP WHERE personnel_id=? AND period_label=?`)
  .bind(person,period,person,period,person,period,person,period));

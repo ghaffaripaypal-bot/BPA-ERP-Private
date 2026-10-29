@@ -16,6 +16,8 @@ test('actual PayrollView Rial labels and binary import/export at 1440/390',{time
    await page.setViewportSize({width,height:1000});await page.goto(server.url+'/tests/fixtures/payroll-money96.html',{waitUntil:'domcontentloaded',timeout:60000});
    await page.locator('[data-advance-period] label:nth-child(2) select').selectOption('7');
    await page.locator('#payroll-entry-form').waitFor();
+   assert.equal(await page.locator('td').filter({hasText:/^1405\/07$/}).count(),0,'FIN11 periods displayed with Persian digits');
+   assert.ok(await page.locator('td').filter({hasText:/^۱۴۰۵\/۰۷$/}).count()>0);
    assert.match(await page.locator('[data-payroll-money-policy]').innerText(),/ذخیره.*ورود.*ریال/);
    for(const name of ['baseSalary','overtimeAmount','undertimeAmount','lunchCost','disciplinaryFine','performanceFine','performanceReward','advanceDeduction','insuranceDeduction','taxDeduction','otherEarnings','otherDeductions','serviceDriverCost'])assert.match(await page.locator(`#payroll-entry-form input[name=${name}]`).locator('..').innerText(),/ریال/,name);
    const ledger=page.locator('article').filter({has:page.getByRole('heading',{name:'دفتر جرایم گزارش روزانه',exact:true})});

@@ -20,18 +20,19 @@ async function api(){let s=readFileSync(new URL('app/api/finance/route.ts',root)
 const get=async h=>(await h.GET(new Request('http://test.invalid/api/finance?accountId=A'))).json();
 const post=(h,p)=>h.POST(new Request('http://test.invalid/api/finance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...p,ledgerAccountId:'A'})}));
 
-test('FIN02 supplied direction must agree with monetary side without writes on rejection; legacy unambiguous forms remain valid',async()=>{
+test('FIN02 explicit direction is required and must agree with monetary side without writes on rejection',async()=>{
  setup();const h=await api();await get(h);
  const base={action:'save-transaction',accountId:'A',transactionDate:'1405/08/05',description:'DIRECTION',debit:250,credit:0};
  const snapshot=()=>JSON.stringify({transactions:db.prepare('SELECT * FROM finance_transactions').all(),audits:db.prepare('SELECT * FROM audit_events').all()});
  for(const direction of ['credit','receipt','',null,{},'DEBIT']){
   const before=snapshot();const response=await post(h,{...base,direction});assert.equal(response.status,422,JSON.stringify(direction));assert.equal(snapshot(),before);
  }
- for(const body of [{...base,direction:'debit'},{...base,direction:'credit',debit:0,credit:250},base])assert.equal((await post(h,body)).status,200);
+ const unchanged=snapshot();assert.equal((await post(h,base)).status,422);assert.equal(snapshot(),unchanged);
+ for(const body of [{...base,direction:'debit'},{...base,direction:'credit',debit:0,credit:250}])assert.equal((await post(h,body)).status,200);
  const row=(await get(h)).transactions.find(r=>r.description==='DIRECTION');const before=snapshot();
  assert.equal((await post(h,{...base,action:'update-transaction',id:row.id,expectedRevision:row.revision,direction:'credit'})).status,422);assert.equal(snapshot(),before);
  const tehran={action:'save-tehran-payment',transactionDate:'1405/08/05',counterparty:'TEST',description:'TEHRAN',credit:100};
  assert.equal((await post(h,{...tehran,direction:'debit'})).status,422);
  assert.equal((await post(h,{...tehran,direction:'credit'})).status,200);
- assert.equal((await post(h,tehran)).status,200);
+ assert.equal((await post(h,tehran)).status,422);
 });

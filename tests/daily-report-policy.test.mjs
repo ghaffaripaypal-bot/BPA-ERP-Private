@@ -2,6 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createDailyReportPolicy, dailyReportPolicy} from '../app/lib/daily-report-policy.mjs';
 import {reportDeadline, reportDutyStatus, reportDutyLabels, dailyReminderMessage} from '../app/lib/daily-work-report.mjs';
+
+test('FIN08 approved penalty rule has canonical Rial values and explicit two-unit explanatory text',()=>{
+ assert.equal(dailyReportPolicy.penalty.currency,'IRR');
+ assert.equal(dailyReportPolicy.penalty.firstRial,2000000);
+ assert.equal(dailyReportPolicy.penalty.stepRial,1000000);
+ assert.match(dailyReportPolicy.penalty.label,/۲٬۰۰۰٬۰۰۰ ریال.*۲۰۰٬۰۰۰ تومان/);
+ assert.match(dailyReportPolicy.penalty.label,/۱٬۰۰۰٬۰۰۰ ریال.*۱۰۰٬۰۰۰ تومان/);
+ assert.equal(Object.isFrozen(dailyReportPolicy.penalty),true);
+});
 test('approved Tehran cutoff is shared by deadline, rule and reminder text',()=>{
  assert.equal(dailyReportPolicy.cutoff,'20:00');
  assert.equal(reportDeadline('2026-10-06'),dailyReportPolicy.deadline('2026-10-06'));

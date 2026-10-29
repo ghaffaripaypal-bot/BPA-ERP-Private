@@ -2,6 +2,7 @@ import {preparePurchaseCoverageBackup} from './purchase-coverage-backup.mjs';
 import {prepareBankReconciliationBackup} from './bank-reconciliation-backup.mjs';
 import {purchaseStageTables,mergePurchaseStageReminderSnapshot} from './purchase-stage-backup.mjs';
 import {prepareFinanceCounterpartyBackup} from './finance-counterparty-backup.mjs';
+import {prepareHrFinanceBackup,manualAttendanceBackupTables} from './hr-finance-backup.mjs';
 import {purchaseCustodyTables,purchaseCustodyGroup,validatePurchaseCustodySnapshot} from './purchase-cleanroom-backup.mjs';
 import {purchaseReceiptState,purchaseReceiptOriginalLines} from './purchase-receipts.mjs';
 export class BackupValidationError extends Error {}
@@ -133,6 +134,7 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
     for(const [name,ids] of Object.entries(protectedIds))if(allowed.includes(name)&&Array.isArray(target?.data?.[name])&&Array.isArray(current?.data?.[name])&&!sameRecords(target.data[name].filter(r=>ids.has(r.id)),current.data[name].filter(r=>ids.has(r.id))))invalid('بازیابی رکورد متصل به تحویل خرید بدون دفتر تحویل و شمارش همان نسخه مجاز نیست.');
   }
   target=await preparePurchaseCoverageBackup(d1,target,allowed,invalid);
+  target=await prepareHrFinanceBackup(d1,target,current,allowed,invalid);
   const recordCount = validateSnapshot(target, allowed); validateSnapshot(current, allowed);
   if(allowed.includes(cancellationTable)){
     const ids=new Set(target.data[transactionsTable].map(row=>row.id));
@@ -239,12 +241,16 @@ export async function prepareBackupRestore(d1, target, current, allowed) {
         AND NOT EXISTS (SELECT ${fields} FROM ${quote(name)} EXCEPT SELECT ${fields} FROM saved)
         AND NOT EXISTS (SELECT ${fields} FROM saved EXCEPT SELECT ${fields} FROM ${quote(name)})
       THEN 1 ELSE json('BACKUP_RESTORE_CONFLICT') END`).bind(...currentChunks));
-    if (changed.has(name) && target.data[name].length) for (const part of chunks(target.data[name])) inserts.push(d1.prepare(`INSERT ${purchaseStageTables.includes(name)?'OR IGNORE ':''}INTO ${quote(name)} (${fields}) SELECT ${projection(columns)} FROM json_each(?)`).bind(part));
+    // HR preflight requires every retained immutable original/decision to be
+    // identical in target. Append only missing IDs; never ignore invalid new rows.
+    const retainedIds=manualAttendanceBackupTables.includes(name)?new Set(current.data[name].map(row=>row.id)):null;
+    const restoredRows=retainedIds?target.data[name].filter(row=>!retainedIds.has(row.id)):target.data[name];
+    if (changed.has(name) && restoredRows.length) for (const part of chunks(restoredRows)) inserts.push(d1.prepare(`INSERT ${purchaseStageTables.includes(name)?'OR IGNORE ':''}INTO ${quote(name)} (${fields}) SELECT ${projection(columns)} FROM json_each(?)`).bind(part));
   }
   const statements = [
     ...guards,
     d1.prepare('PRAGMA defer_foreign_keys = ON'),
-    ...[...order].reverse().filter(name => changed.has(name)&&!purchaseStageTables.includes(name)).map(name => d1.prepare(`DELETE FROM ${quote(name)}`)),
+    ...[...order].reverse().filter(name => changed.has(name)&&!purchaseStageTables.includes(name)&&!manualAttendanceBackupTables.includes(name)).map(name => d1.prepare(`DELETE FROM ${quote(name)}`)),
     ...inserts,
     d1.prepare("SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM pragma_foreign_key_check) THEN 1 ELSE json('BACKUP_RESTORE_FOREIGN_KEY_CONFLICT') END"),
   ];

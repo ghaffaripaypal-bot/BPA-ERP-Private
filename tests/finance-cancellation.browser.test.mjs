@@ -17,7 +17,7 @@ for(const [name,width,height] of [['desktop',1440,1000],['mobile',390,844]])test
   await page.getByRole('status').filter({hasText:'تراکنش باطل شد'}).waitFor();assert.equal(await page.getByRole('button',{name:'ابطال گردش پرداخت آزمایشی 1',exact:true}).count(),0);
   await page.getByText('سابقهٔ گردش‌های باطل‌شده — فقط مشاهده',{exact:true}).click();await page.getByRole('button',{name:'دریافت سابقهٔ ابطال',exact:true}).click();
   const history=page.locator('details').filter({has:page.getByText('سابقهٔ گردش‌های باطل‌شده — فقط مشاهده',{exact:true})});await history.getByText('ثبت تکراری آزمایشی',{exact:true}).waitFor();
-  assert.equal(await history.locator('tbody button,tbody input').count(),0);assert.equal(await history.getByText('باطل‌شده؛ فقط مشاهده',{exact:true}).count(),1);
+  assert.equal(await history.getByRole('columnheader',{name:'شناسه اصل',exact:true}).count(),1);assert.equal(await history.getByRole('columnheader',{name:'حساب',exact:true}).count(),1);assert.equal(await history.getByText('TX-1',{exact:true}).count(),1);assert.equal(await history.locator('tbody button,tbody input').count(),0);assert.equal(await history.getByText('باطل‌شده؛ فقط مشاهده',{exact:true}).count(),1);
   await page.screenshot({path:path.join(out,`history-${name}.png`),fullPage:true});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);assert.deepEqual(errors,[]);
  }finally{await browser.close();}
 });

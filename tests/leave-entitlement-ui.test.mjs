@@ -1,0 +1,17 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {existsSync,readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import vm from 'node:vm';
+import ts from 'typescript';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+const path=new URL('../app/components/LeaveEntitlement.tsx',import.meta.url),require=createRequire(import.meta.url);let Component;
+if(existsSync(path)){const code=ts.transpileModule(readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;const context={exports:{},require,console};vm.runInNewContext(code,context);Component=context.exports.default;}
+const personnel=[{id:'P',fullName:'پرسنل آزمایشی'}];
+test('unknown balance is explicitly unknown and manual editor has no invented defaults',()=>{assert.equal(typeof Component,'function','entitlement component must exist');const html=renderToStaticMarkup(React.createElement(Component,{personnel,canManage:true,initialBalances:[{personnelId:'P',known:false,revision:0,availableMinutes:null}]}));assert.match(html,/نامشخص/);assert.match(html,/۹ ساعت/);assert.match(html,/dir="rtl"/);assert.doesNotMatch(html,/value="(?:0|540|1405\/)/);assert.match(html,/مانده افتتاحیه/);assert.match(html,/سهم سالانه/);assert.match(html,/انتقالی/);});
+test('viewer can see scoped balance card without manual edit controls',()=>{assert.equal(typeof Component,'function','entitlement component must exist');const html=renderToStaticMarkup(React.createElement(Component,{personnel,canManage:false,initialBalances:[{personnelId:'P',known:true,revision:1,openingMinutes:60,annualMinutes:540,carryMinutes:0,effectiveFrom:'1405/07/01',consumedMinutes:60,availableMinutes:540}]}));assert.match(html,/مانده قابل استفاده/);assert.match(html,/۱ روز/);assert.match(html,/مصرف/);assert.doesNotMatch(html,/type="submit"/);});
+
+test('embedded component synchronizes parent balance and does not issue duplicate GET',async()=>{assert.ok(existsSync(path));const effects=[],updates=[],requests=[];const mockReact={useState(value){return[value,next=>updates.push(next)];},useEffect(callback){effects.push(callback);}};const code=ts.transpileModule(readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;const context={exports:{},require:id=>id==='react'?mockReact:require(id),fetch:(...args)=>{requests.push(args);return Promise.resolve({ok:true,json:async()=>({balances:[]})});},AbortController,console};vm.runInNewContext(code,context);const balances=[{personnelId:'P',known:false,revision:0,availableMinutes:null}];context.exports.default({personnel,canManage:false,embedded:true,initialBalances:balances});for(const effect of effects)effect();await new Promise(resolve=>setImmediate(resolve));assert.equal(requests.length,0,'parent authoritative GET must be reused');assert.ok(updates.includes(balances),'embedded balances sync after parent refresh');});
+
+test('basis date uses Persian digits in the human-facing balance card',()=>{const html=renderToStaticMarkup(React.createElement(Component,{personnel,canManage:false,initialBalances:[{personnelId:'P',known:true,revision:1,effectiveFrom:'1405/07/20',openingMinutes:60,annualMinutes:0,carryMinutes:0,consumedMinutes:0,availableMinutes:60}]}));assert.match(html,/۱۴۰۵\/۰۷\/۲۰/);assert.doesNotMatch(html,/>1405\/07\/20</);});

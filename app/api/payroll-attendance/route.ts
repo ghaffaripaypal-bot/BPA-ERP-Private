@@ -2,6 +2,7 @@ import {getD1} from "../../../db";
 import {requireRolePermission,requireSessionUser} from "../../../db/auth";
 import {validSummaryDate} from "../../lib/personnel-summary.mjs";
 import {resolveLeaveAccess,scopeLeaveAttendance} from "../../lib/leave-access.mjs";
+import {decorateManualAttendance} from "../../lib/manual-attendance.mjs";
 
 export async function GET(request:Request){
  try{
@@ -25,7 +26,7 @@ export async function GET(request:Request){
     FROM attendance_records WHERE personnel_id=? AND work_date BETWEEN ? AND ? ORDER BY work_date DESC,id DESC`)
    .bind(personnelId,from,to).all()).results;
   const access=await resolveLeaveAccess(db,user,false);
-  return Response.json({person,from,to,attendance:scopeLeaveAttendance(attendance,access)});
+  return Response.json({person,from,to,attendance:scopeLeaveAttendance(await decorateManualAttendance(db,attendance),access)});
  }catch(error){
   const message=error instanceof Error?error.message:'';
   return Response.json({error:message==='ROLE_PERMISSION_DENIED'?'مجوز مشاهدهٔ حضور و غیاب ندارید.':'دریافت ریز حضور و غیاب انجام نشد.'},{status:message==='AUTH_REQUIRED'?401:message==='ROLE_PERMISSION_DENIED'?403:500});

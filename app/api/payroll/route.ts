@@ -8,6 +8,8 @@ import { writeAudit } from "../../../db/audit";
 import { authoritativePersonnel } from "../../data/factory-source-data";
 import { findPersonnelIdentityMatch } from "../../lib/personnel-identity.mjs";
 import { sortPersonnel, leaveBalance, leaveRevision, LEAVE_DAY_MINUTES } from "../../lib/payroll-leave.mjs";
+import {ensureLeaveEntitlementSchema,prepareLeaveAllocation,leaveEntitlementSummary} from "../../lib/leave-entitlement.mjs";
+import {manualAttendanceImportFence,decorateManualAttendance} from "../../lib/manual-attendance.mjs";
 
 import { advanceRevision } from "../../lib/payroll-advance.mjs";
 import { parseIntegerInput } from "../../lib/integer-input.mjs";
@@ -226,7 +228,13 @@ async function ensureSchema() {
     await d1.batch(statements);
   }
   await ensureReportPenaltySchema(d1);
+  await ensureLeaveEntitlementSchema(d1);
   return d1;
+}
+
+async function scopedLeaveBalances(d1:D1Database,access:Awaited<ReturnType<typeof leaveAccess>>){
+ const rows=await d1.prepare('SELECT id FROM personnel ORDER BY id').all<{id:string}>();
+ return Promise.all(rows.results.filter(row=>canAccessLeavePerson(access,row.id)).map(row=>leaveEntitlementSummary(d1,row.id)));
 }
 
 async function responseData(d1: D1Database, includePayroll: boolean, access: Awaited<ReturnType<typeof leaveAccess>>) {
@@ -237,8 +245,8 @@ async function responseData(d1: D1Database, includePayroll: boolean, access: Awa
       bank_name as bankName, card_no as cardNo, iban, account_holder_name as accountHolderName,
       service_route as serviceRoute, agreed_salary as agreedSalary, created_at as createdAt, updated_at as updatedAt,` : ""}
       default_shift_id as defaultShiftId, is_active as isActive,
-      COALESCE((SELECT used_days FROM personnel_leave_openings o WHERE o.personnel_id=personnel.id AND o.as_of_date<='1405/06/01'),0)+COALESCE((SELECT COUNT(*) FROM personnel_leaves l,json_each(CASE WHEN json_valid(l.covered_dates) AND json_array_length(l.covered_dates)>0 THEN l.covered_dates ELSE json_array(l.leave_date) END) covered WHERE l.personnel_id=personnel.id AND l.leave_category='annual' AND l.leave_type='daily' AND l.status='registered' AND covered.value<='1405/06/01' AND covered.value>COALESCE((SELECT as_of_date FROM personnel_leave_openings o WHERE o.personnel_id=personnel.id AND o.as_of_date<='1405/06/01'),'')),0) AS leaveUsedDaysTo14050601,
-      COALESCE((SELECT used_minutes FROM personnel_leave_openings o WHERE o.personnel_id=personnel.id AND o.as_of_date<='1405/06/01'),0)+COALESCE((SELECT SUM(l.minutes) FROM personnel_leaves l WHERE l.personnel_id=personnel.id AND l.leave_category='annual' AND l.leave_type='hourly' AND l.status='registered' AND l.leave_date<='1405/06/01' AND l.leave_date>COALESCE((SELECT as_of_date FROM personnel_leave_openings o WHERE o.personnel_id=personnel.id AND o.as_of_date<='1405/06/01'),'')),0) AS leaveUsedMinutesTo14050601
+      COALESCE((SELECT used_days FROM personnel_leave_openings o WHERE o.personnel_id=personnel.id AND o.as_of_date<='1405/06/01'),0)+COALESCE((SELECT SUM(CASE WHEN a.known_basis=1 THEN COALESCE((SELECT SUM(json_extract(portion.value,'$.annualMinutes')) FROM json_each(a.portions) portion WHERE json_extract(portion.value,'$.date')=covered.value),0)/540.0 ELSE 1 END) FROM personnel_leaves l LEFT JOIN personnel_leave_allocations a ON a.leave_id=l.id,json_each(CASE WHEN json_valid(l.covered_dates) AND json_array_length(l.covered_dates)>0 THEN l.covered_dates ELSE json_array(l.leave_date) END) covered WHERE l.personnel_id=personnel.id AND l.leave_category='annual' AND l.leave_type='daily' AND l.status='registered' AND covered.value<='1405/06/01' AND covered.value>COALESCE((SELECT as_of_date FROM personnel_leave_openings o WHERE o.personnel_id=personnel.id AND o.as_of_date<='1405/06/01'),'')),0) AS leaveUsedDaysTo14050601,
+      COALESCE((SELECT used_minutes FROM personnel_leave_openings o WHERE o.personnel_id=personnel.id AND o.as_of_date<='1405/06/01'),0)+COALESCE((SELECT SUM(CASE WHEN a.known_basis=1 THEN a.annual_minutes ELSE l.minutes END) FROM personnel_leaves l LEFT JOIN personnel_leave_allocations a ON a.leave_id=l.id WHERE l.personnel_id=personnel.id AND l.leave_category='annual' AND l.leave_type='hourly' AND l.status='registered' AND l.leave_date<='1405/06/01' AND l.leave_date>COALESCE((SELECT as_of_date FROM personnel_leave_openings o WHERE o.personnel_id=personnel.id AND o.as_of_date<='1405/06/01'),'')),0) AS leaveUsedMinutesTo14050601
       FROM personnel ORDER BY is_active DESC, full_name`).all(),
     d1.prepare(`SELECT id, code, name, start_time as startTime, end_time as endTime, break_minutes as breakMinutes,
       is_active as isActive, created_at as createdAt, updated_at as updatedAt FROM work_shifts ORDER BY is_active DESC, code`).all(),
@@ -254,12 +262,12 @@ async function responseData(d1: D1Database, includePayroll: boolean, access: Awa
     other_earnings as otherEarnings, other_deductions as otherDeductions,
     service_driver_cost as serviceDriverCost, gross_pay as grossPay, total_deductions as totalDeductions,
     net_pay as netPay, notes, created_by_name as createdByName, created_at as createdAt, updated_at as updatedAt,
-    (SELECT COUNT(*) FROM personnel_leaves l,
+    (SELECT COALESCE(SUM(CASE WHEN a.known_basis=1 THEN COALESCE((SELECT SUM(json_extract(portion.value,'$.annualMinutes')) FROM json_each(a.portions) portion WHERE json_extract(portion.value,'$.date')=covered.value),0)/540.0 ELSE 1 END),0) FROM personnel_leaves l LEFT JOIN personnel_leave_allocations a ON a.leave_id=l.id,
       json_each(CASE WHEN json_valid(l.covered_dates) AND json_array_length(l.covered_dates) > 0
         THEN l.covered_dates ELSE json_array(l.leave_date) END) covered
       WHERE l.personnel_id = payroll_entries.personnel_id AND l.leave_category = 'annual' AND l.leave_type = 'daily'
       AND l.status = 'registered' AND covered.value LIKE payroll_entries.period_label || '/%') as leaveDays,
-    COALESCE((SELECT SUM(l.minutes) FROM personnel_leaves l WHERE l.personnel_id = payroll_entries.personnel_id AND l.leave_category = 'annual' AND l.leave_type = 'hourly'
+    COALESCE((SELECT SUM(CASE WHEN a.known_basis=1 THEN a.annual_minutes ELSE l.minutes END) FROM personnel_leaves l LEFT JOIN personnel_leave_allocations a ON a.leave_id=l.id WHERE l.personnel_id = payroll_entries.personnel_id AND l.leave_category = 'annual' AND l.leave_type = 'hourly'
       AND l.status = 'registered' AND l.leave_date LIKE payroll_entries.period_label || '/%'), 0) as leaveMinutes
     FROM payroll_entries ORDER BY period_label DESC, personnel_name`).all() : { results: [] };
   const attendance = includePayroll ? await d1.prepare(`SELECT id, personnel_id as personnelId, personnel_name as personnelName, device_code as deviceCode,
@@ -270,7 +278,7 @@ async function responseData(d1: D1Database, includePayroll: boolean, access: Awa
   const leaves = includePayroll ? await d1.prepare(`SELECT id, personnel_id as personnelId, personnel_name as personnelName,
     leave_category as leaveCategory, leave_type as leaveType, leave_date as leaveDate, COALESCE(NULLIF(leave_end_date, ''), leave_date) as leaveEndDate,
     duration_days as durationDays, covered_dates as coveredDates, start_time as startTime, end_time as endTime, minutes, notes, status,
-    created_by_name as createdByName, created_at as createdAt FROM personnel_leaves ORDER BY leave_date DESC, created_at DESC, id`).all() : { results: [] };
+    created_by_name as createdByName, created_at as createdAt, (SELECT annual_minutes FROM personnel_leave_allocations a WHERE a.leave_id=personnel_leaves.id) AS annualMinutes,(SELECT unpaid_minutes FROM personnel_leave_allocations a WHERE a.leave_id=personnel_leaves.id) AS unpaidMinutes FROM personnel_leaves ORDER BY leave_date DESC, created_at DESC, id`).all() : { results: [] };
   const advances = includePayroll ? await d1.prepare(`SELECT id, advance_no as advanceNo, personnel_id as personnelId,
     personnel_name as personnelName, request_date as requestDate, amount, installment_count as installmentCount,
     installment_amount as installmentAmount, first_deduction_period as firstDeductionPeriod, status, notes,
@@ -288,8 +296,8 @@ async function responseData(d1: D1Database, includePayroll: boolean, access: Awa
     const balance=leaveBalance(row.leaveDays,row.leaveMinutes);
     return {...row,leaveDays:balance.days,leaveMinutes:balance.totalMinutes%LEAVE_DAY_MINUTES};
   });
-  return scopeLeaveResponse({ dailyReportPenalties:includePayroll?await reportPenaltyData(d1):[],personnel: normalizedPersonnel, shifts: shifts.results, payrollEntries: normalizedPayroll,
-    attendance: attendance.results, leaves: leaves.results.map(row=>({...row,revision:leaveRevision(row)})), advances: advances.results.map(row=>({...row,revision:advanceRevision(row)})), importBatches: importBatches.results }, access);
+  return scopeLeaveResponse({ leaveBalances:await scopedLeaveBalances(d1,access),canManageLeaveEntitlements:access.all,dailyReportPenalties:includePayroll?await reportPenaltyData(d1):[],personnel: normalizedPersonnel, shifts: shifts.results, payrollEntries: normalizedPayroll,
+    attendance: await decorateManualAttendance(d1,attendance.results), leaves: leaves.results.map(row=>({...row,revision:leaveRevision(row)})), advances: advances.results.map(row=>({...row,revision:advanceRevision(row)})), importBatches: importBatches.results }, access);
 }
 
 async function responseLeaveData(d1: D1Database, access: Awaited<ReturnType<typeof leaveAccess>>) {
@@ -298,9 +306,9 @@ async function responseLeaveData(d1: D1Database, access: Awaited<ReturnType<type
   const leaves=await d1.prepare(`SELECT id,personnel_id as personnelId,personnel_name as personnelName,
     leave_category as leaveCategory,leave_type as leaveType,leave_date as leaveDate,
     COALESCE(NULLIF(leave_end_date,''),leave_date) as leaveEndDate,duration_days as durationDays,covered_dates as coveredDates,
-    start_time as startTime,end_time as endTime,minutes,notes,status,created_by_name as createdByName,created_at as createdAt
+    start_time as startTime,end_time as endTime,minutes,notes,status,created_by_name as createdByName,created_at as createdAt, (SELECT annual_minutes FROM personnel_leave_allocations a WHERE a.leave_id=personnel_leaves.id) AS annualMinutes,(SELECT unpaid_minutes FROM personnel_leave_allocations a WHERE a.leave_id=personnel_leaves.id) AS unpaidMinutes
     FROM personnel_leaves ORDER BY leave_date DESC,created_at DESC,id`).all();
-  return {...scopeLeaveResponse({personnel:sortPersonnel(personnel.results),leaves:leaves.results.map(row=>({...row,revision:leaveRevision(row)})),
+  return {...scopeLeaveResponse({leaveBalances:await scopedLeaveBalances(d1,access),canManageLeaveEntitlements:access.all,personnel:sortPersonnel(personnel.results),leaves:leaves.results.map(row=>({...row,revision:leaveRevision(row)})),
     }, access, true), permissions:{canManage:false,canRecord:access.canEdit,canEditPersonnel:false,canEditLeaves:access.canEdit}};
 }
 
@@ -365,6 +373,7 @@ export async function POST(request: Request) {
       const personnelNo = text(payload, "personnelNo"); const fullName = text(payload, "fullName");
       if (!personnelNo || !fullName) return Response.json({ error: "شماره پرسنلی و نام کامل الزامی است." }, { status: 400 });
       const before = await d1.prepare("SELECT * FROM personnel WHERE id = ?").bind(id).first();
+      if(!before&&/^tmp/i.test(personnelNo))return Response.json({error:"ایجاد پروندهٔ آزمایشی با کد TMP در اطلاعات اصلی مجاز نیست؛ کد پرسنلی مصوب را وارد کنید."},{status:422});
       const bankFields={bankName:"bank_name",cardNo:"card_no",iban:"iban",accountHolderName:"account_holder_name"} as const;
       for(const key of Object.keys(bankFields))if(Object.hasOwn(payload,key)&&isMaskedPersonnelBank(payload[key]))return Response.json({error:"مقدار پوشانده‌شده قابل ذخیره نیست."},{status:400});
       const bankValue=(key:keyof typeof bankFields)=>Object.hasOwn(payload,key)?text(payload,key):String((before as Record<string,unknown>|null)?.[bankFields[key]]??"");
@@ -451,11 +460,15 @@ export async function POST(request: Request) {
         else statements.push(d1.prepare(`INSERT INTO personnel_leaves(id,personnel_id,personnel_name,leave_category,leave_type,leave_date,leave_end_date,duration_days,covered_dates,start_time,end_time,minutes,notes,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
           .bind(id,person.id,person.fullName,category,leaveType,leaveDate,leaveEndDate,coveredDates.length,JSON.stringify(coveredDates),startTime,endTime,minutes,text(payload,"notes"),user.id,user.displayName));
       }
+      const previousAllocation=before?await d1.prepare('SELECT * FROM personnel_leave_allocations WHERE leave_id=?').bind(id).first():null;
+      const preparedAllocation=await prepareLeaveAllocation(d1,{before,after});
+      statements.unshift(...preparedAllocation.fences);
+      statements.push(...preparedAllocation.statements);
       statements.push(d1.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?)`)
-        .bind(`AUD-${crypto.randomUUID()}`,"payroll",action.replaceAll("-","_"),"personnel_leave",id,action==="cancel-leave"?"حذف مرخصی با حفظ سابقه":action==="update-leave"?"ویرایش مرخصی":"ثبت مرخصی",JSON.stringify(before),JSON.stringify(after),user.id,user.displayName));
+        .bind(`AUD-${crypto.randomUUID()}`,"payroll",action.replaceAll("-","_"),"personnel_leave",id,action==="cancel-leave"?"حذف مرخصی با حفظ سابقه":action==="update-leave"?"ویرایش مرخصی":"ثبت مرخصی",JSON.stringify(before?{...before,allocation:previousAllocation}:null),JSON.stringify({...after,allocation:preparedAllocation.allocation}),user.id,user.displayName));
       if(action==="save-leave")statements.push(...newHrRecordNotification(d1,user,"leave",id));
       try { await d1.batch(statements); } catch (e) { if (String(e).includes("malformed JSON")) throw new Error("LEAVE_CONFLICT"); throw e; }
-      operationSummary={type:"leave",id,action};
+      operationSummary={type:"leave",id,action,warning:preparedAllocation.warning};
     } else if (["save-advance","update-advance"].includes(action)) {
       const updating=action==="update-advance",id=updating?text(payload,"id"):`ADV-${crypto.randomUUID()}`;
       if(!id)return Response.json({error:"شناسه مساعده الزامی است."},{status:400});
@@ -503,13 +516,15 @@ export async function POST(request: Request) {
       const personnel = await d1.prepare("SELECT id, personnel_no as personnelNo, full_name as fullName, agreed_salary as agreedSalary, service_route as serviceRoute FROM personnel").all<{ id: string; personnelNo: string; fullName: string; agreedSalary:number; serviceRoute:string }>();
       const unmatched = new Set<string>(); let matchedRows = 0;
       const statements: D1PreparedStatement[]=[];
-      for(const row of rows.filter((row) => String(row.workDate || "").trim())) {
+      const datedRows=rows.filter((row)=>String(row.workDate||'').trim());
+      for(const row of datedRows) {
         const deviceCode = String(row.deviceCode || row.personnelName || "").trim();
         const person = findPersonnelIdentityMatch(personnel.results, deviceCode, row.personnelName);
         const before=await d1.prepare("SELECT personnel_id,status,hourly_leave_minutes FROM attendance_records WHERE device_code=? AND work_date=?").bind(deviceCode,String(row.workDate || "")).first<Record<string,unknown>>();
         if(before && before.personnel_id!==(person?.id||"") && (Number(before.hourly_leave_minutes)>0||isPrivateLeaveStatus(before.status)) && (!canAccessLeavePerson(access,String(before.personnel_id))||!canAccessLeavePerson(access,person?.id||"")))return Response.json({error:"دسترسی تغییر هویت سابقهٔ خصوصی مرخصی فعال نیست."},{status:403});
         const leaveValues=attendanceLeaveWriteValues(access,person?.id||"",row,before);
         const canWriteLeaves=canAccessLeavePerson(access,person?.id||"");
+        statements.push(manualAttendanceImportFence(d1,deviceCode,String(row.workDate||''),person?.id||''));
         if(!access.all)statements.push(d1.prepare(`SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM attendance_records WHERE device_code=? AND work_date=? AND personnel_id!=? AND (hourly_leave_minutes>0 OR ${privateAttendanceStatusSql})) THEN 1 ELSE json('LEAVE_CONFLICT') END`).bind(deviceCode,String(row.workDate || ""),person?.id||""));
         if (person) matchedRows += 1; else unmatched.add(String(row.personnelName || deviceCode || "ردیف بدون شناسه"));
         statements.push(d1.prepare(`INSERT INTO attendance_records (id, personnel_id, personnel_name, device_code, work_date, weekday, status, first_in, last_out,
@@ -525,19 +540,23 @@ export async function POST(request: Request) {
             integer(row, "workedMinutes"), integer(row, "overtimeMinutes"), integer(row, "undertimeMinutes"), integer(row, "delayMinutes"),
             integer(row, "earlyLeaveMinutes"), integer(leaveValues, "hourlyLeaveMinutes"), text(payload, "sourceFile"), user.id, user.displayName));
       }
-      for (let index = 0; index < statements.length; index += 80) await d1.batch(statements.slice(index, index + 80));
-      const batchId = `IMP-${crypto.randomUUID()}`; const unmatchedRows = statements.length - matchedRows;
+      await d1.batch(statements);
+      const batchId = `IMP-${crypto.randomUUID()}`; const unmatchedRows = datedRows.length - matchedRows;
       await d1.prepare(`INSERT INTO payroll_import_batches (id, import_type, period_label, source_file, total_rows, matched_rows,
         unmatched_rows, detail_json, created_by_user_id, created_by_name) VALUES (?, 'attendance', ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .bind(batchId, text(payload, "periodLabel"), text(payload, "sourceFile"), statements.length, matchedRows, unmatchedRows,
+        .bind(batchId, text(payload, "periodLabel"), text(payload, "sourceFile"), datedRows.length, matchedRows, unmatchedRows,
           JSON.stringify([...unmatched].slice(0, 100)), user.id, user.displayName).run();
-      operationSummary = { type: "attendance-import", totalRows: statements.length, matchedRows, unmatchedRows, unmatched: [...unmatched].slice(0, 20) };
+      operationSummary = { type: "attendance-import", totalRows: datedRows.length, matchedRows, unmatchedRows, unmatched: [...unmatched].slice(0, 20) };
       await writeAudit(user, { area: "payroll", action: "import_attendance", entityType: "attendance", entityId: text(payload, "sourceFile"),
-        summary: `${statements.length} ردیف حضور‌وغیاب وارد شد؛ ${matchedRows} ردیف تطبیق یافت`,
-        after: { rows: statements.length, matchedRows, unmatchedRows, sourceFile: text(payload, "sourceFile") } });
+        summary: `${datedRows.length} ردیف حضور‌وغیاب وارد شد؛ ${matchedRows} ردیف تطبیق یافت`,
+        after: { rows: datedRows.length, matchedRows, unmatchedRows, sourceFile: text(payload, "sourceFile") } });
     } else if (action === "import-payroll") {
       const rows = Array.isArray(payload.rows) ? payload.rows.slice(0, 5000) as Array<Record<string, unknown>> : [];
       const periodLabel = text(payload, "periodLabel");
+      const validPeriod=(value:string)=>/^1[34]\d{2}\/(0[1-9]|1[0-2])$/.test(value);
+      const filePeriod=text(payload,"filePeriod"),selectedPeriod=text(payload,"selectedPeriod");
+      if(!validPeriod(periodLabel)||(filePeriod&&(!validPeriod(filePeriod)||filePeriod!==periodLabel))||(selectedPeriod&&!validPeriod(selectedPeriod)))return Response.json({error:"دورهٔ فایل و دورهٔ ثبت باید معتبر و یکسان باشند."},{status:422});
+      if(selectedPeriod&&selectedPeriod!==periodLabel&&payload.periodConfirmed!==true)return Response.json({error:"دورهٔ فایل با دورهٔ انتخابی متفاوت است؛ ابتدا تغییر دوره را صریح تأیید کنید.",code:"PAYROLL_PERIOD_MISMATCH",selectedPeriod,filePeriod:periodLabel},{status:409});
       if (!rows.length || !/^1[34]\d{2}\/\d{2}$/.test(periodLabel)) return Response.json({ error: "دوره و ردیف‌های معتبر فایل حقوق الزامی است." }, { status: 400 });
       const personnel = await d1.prepare("SELECT id, personnel_no as personnelNo, full_name as fullName, agreed_salary as agreedSalary, service_route as serviceRoute FROM personnel").all<{ id: string; personnelNo: string; fullName: string; agreedSalary:number; serviceRoute:string }>();
       // Validate every matched new period before queuing any personnel or payroll writes.

@@ -18,7 +18,7 @@ async function bankRow(db:D1Database,id:string,accountId:string){const r=await d
 const settingsGuard=`COALESCE((SELECT version FROM bank_reconciliation_settings WHERE account_id=?),0)=? AND COALESCE((SELECT date_tolerance_days FROM bank_reconciliation_settings WHERE account_id=?),3)=? AND COALESCE((SELECT amount_tolerance FROM bank_reconciliation_settings WHERE account_id=?),0)=?`;
 const settingsArgs=(accountId:string,s:Row)=>[accountId,s.revision,accountId,s.dateToleranceDays,accountId,s.amountTolerance];
 function audit(db:D1Database,user:Actor,id:string,action:string,entityId:string,before:unknown,after:unknown,guard='1',args:unknown[]=[]){return db.prepare(`INSERT INTO audit_events(id,area,action,entity_type,entity_id,summary,before_data,after_data,created_by_user_id,created_by_name) SELECT ?,'finance',?,'bank_reconciliation',?,'تطبیق بانکی',?,?,?,? WHERE ${guard}`).bind(id,action,entityId,JSON.stringify(before),JSON.stringify(after),user.id,user.displayName,...args);}
-async function checkedBatch(db:D1Database,statements:D1PreparedStatement[]){const r=await db.batch(statements);if(!r[0].meta.changes)throw conflict();}
+async function checkedBatch(db:D1Database,statements:D1PreparedStatement[]){try{const r=await db.batch(statements);if(!r[0].meta.changes)throw conflict();return r;}catch(error){if(String(error).includes('malformed JSON'))throw conflict();throw error;}}
 const accountGuard='EXISTS(SELECT 1 FROM finance_accounts WHERE id=? AND is_active=1)';
 export async function readBankReconciliation(db:D1Database,p:URLSearchParams){
  const accountId=idValue(p.get('accountId')),limitRaw=p.get('limit')??'50',cursor=p.get('cursor')??'';
@@ -59,11 +59,32 @@ export async function mutateBankReconciliation(db:D1Database,user:Actor,p:Row){
   const normalized=normalizeBankImport(p.rows),sourceName=bankText(p.sourceName,200);if(!sourceName)throw new BankError('نام فایل لازم است.');
   const bytes=new TextEncoder().encode(JSON.stringify(normalized)),hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
   const prior=await db.prepare('SELECT id FROM bank_statement_imports WHERE account_id=? AND content_hash=?').bind(accountId,hash).first<Row>();if(prior)return{importId:prior.id,duplicate:true,importedCount:0};
+  const ledgerPool=`SELECT COALESCE(json_group_array(json(revision)),'[]') AS revision FROM (SELECT ${jsonSql('t',ledgerColumns)} AS revision FROM finance_transactions t WHERE t.account_id=? AND t.entry_source='account' AND ${activeLedger} AND ${unpairedLedger} ORDER BY t.id)`;
+  const bankPool=`SELECT COALESCE(json_group_array(json(revision)),'[]') AS revision FROM (SELECT ${jsonSql('b',bankColumns)} AS revision FROM bank_statement_rows b WHERE b.account_id=? AND NOT EXISTS(SELECT 1 FROM bank_reconciliation_matches m WHERE m.bank_row_id=b.id AND m.revoked_at IS NULL) ORDER BY b.id)`;
+  const reads=await db.batch<Row>([db.prepare(ledgerPool).bind(accountId),db.prepare(bankPool).bind(accountId)]);
+  const ledgerToken=reads[0].results[0].revision,bankToken=reads[1].results[0].revision;
+  const ledger:Row[]=(JSON.parse(ledgerToken) as unknown[][]).map(values=>({...Object.fromEntries(ledgerColumns.map((key,i)=>[key,values[i]])),revision:JSON.stringify(values)}));
+  const bank=(JSON.parse(bankToken) as unknown[][]).map(values=>Object.fromEntries(bankColumns.map((key,i)=>[key,values[i]])));
+  const s=await settings(db,accountId),exactSettings={dateToleranceDays:0,amountTolerance:0};
+  const automatic=normalized.flatMap(row=>{
+   if(normalized.filter(other=>other.date===row.date&&other.amount===row.amount).length!==1||bank.some(other=>other.canonical_date===row.date&&other.amount===row.amount))return [];
+   const candidates=bankCandidates({...row,account_id:accountId,epoch_day:row.epochDay},ledger,exactSettings);
+   return candidates.length===1?[{row,ledger:ledger.find(t=>t.id===candidates[0].id)!}]:[];
+  });
   const importId='BI-'+crypto.randomUUID(),guard=`${accountGuard} AND NOT EXISTS(SELECT 1 FROM bank_statement_imports WHERE account_id=? AND content_hash=?)`;
   const ss=[audit(db,user,auditId,'import_bank_statement',importId,{}, {accountId,sourceName,hash,count:normalized.length},guard,[accountId,accountId,hash]),
    db.prepare('INSERT INTO bank_statement_imports(id,account_id,content_hash,source_name,created_by_user_id,created_by_name) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM audit_events WHERE id=?)').bind(importId,accountId,hash,sourceName,user.id,user.displayName,auditId)];
-  for(const r of normalized)ss.push(db.prepare('INSERT INTO bank_statement_rows(id,account_id,import_id,row_ordinal,canonical_date,epoch_day,amount,description,reference_no) SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM audit_events WHERE id=?)').bind('BR-'+crypto.randomUUID(),accountId,importId,r.ordinal,r.date,r.epochDay,r.amount,r.description,r.referenceNo,auditId));
-  await checkedBatch(db,ss);return{importId,importedCount:normalized.length,duplicate:false};
+  if(automatic.length)ss.push(db.prepare(`SELECT CASE WHEN (${ledgerPool})=? AND (${bankPool})=? AND ${settingsGuard} THEN 1 ELSE json('BANK_AUTO_CONFLICT') END`).bind(accountId,ledgerToken,accountId,bankToken,...settingsArgs(accountId,s)));
+  const bankIds=new Map<number,string>();
+  for(const r of normalized){const id='BR-'+crypto.randomUUID();bankIds.set(r.ordinal,id);ss.push(db.prepare('INSERT INTO bank_statement_rows(id,account_id,import_id,row_ordinal,canonical_date,epoch_day,amount,description,reference_no) SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM audit_events WHERE id=?)').bind(id,accountId,importId,r.ordinal,r.date,r.epochDay,r.amount,r.description,r.referenceNo,auditId));}
+  for(const pair of automatic){
+   const id=bankIds.get(pair.row.ordinal)!,matchId='BM-'+crypto.randomUUID(),autoAudit='AUD-'+crypto.randomUUID();
+   const bankSnapshot=snapshot({id,account_id:accountId,import_id:importId,row_ordinal:pair.row.ordinal,canonical_date:pair.row.date,epoch_day:pair.row.epochDay,amount:pair.row.amount,description:pair.row.description,reference_no:pair.row.referenceNo},bankColumns);
+   ss.push(audit(db,user,autoAudit,'confirm_bank_match',matchId,{}, {mode:'automatic_exact',accountId,bankRowId:id,transactionIds:[pair.ledger.id],bankSnapshot,ledgerSnapshots:[pair.ledger.revision],settings:s},'EXISTS(SELECT 1 FROM audit_events WHERE id=?)',[auditId]));
+   ss.push(db.prepare('INSERT INTO bank_reconciliation_matches(id,account_id,bank_row_id,bank_snapshot,settings_snapshot,confirmed_by_user_id,confirmed_by_name,audit_event_id) SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM audit_events WHERE id=?)').bind(matchId,accountId,id,bankSnapshot,JSON.stringify(s),user.id,user.displayName,autoAudit,autoAudit));
+   ss.push(db.prepare('INSERT INTO bank_reconciliation_match_members(match_id,account_id,transaction_id,ledger_snapshot) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM audit_events WHERE id=?)').bind(matchId,accountId,pair.ledger.id,pair.ledger.revision,autoAudit));
+  }
+  await checkedBatch(db,ss);return{importId,importedCount:normalized.length,automaticMatchedCount:automatic.length,duplicate:false};
  }
  if(p.action==='settings'){
   const before=await settings(db,accountId),dateToleranceDays=intValue(p.dateToleranceDays,0,366),amountTolerance=bankAmount(p.amountTolerance,{zero:true,signed:false});

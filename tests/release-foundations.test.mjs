@@ -1,3 +1,4 @@
+import {explicitFinancePayload} from './fixtures/finance-payload.mjs';
 import {PHYSICAL_PACKAGING_VERSION} from '../app/lib/physical-packaging-policy.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -462,7 +463,7 @@ test('packaging rechecks consumed source quantity even if warehouse stock was re
   assert.equal(db.prepare('SELECT COUNT(*) n FROM packaging_batches').get().n,1);
   assert.equal(db.prepare("SELECT current_qty q FROM inventory_items WHERE id='TEST-PACK'").get().q,8);
 });
-const post = (api, payload, key = payload.requestKey || crypto.randomUUID()) => api.POST(new Request('http://localhost/api/test', { method: 'POST', headers: { 'content-type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(payload) }));
+const post = (api, payload, key = payload.requestKey || crypto.randomUUID()) => api.POST(new Request('http://localhost/api/test', { method: 'POST', headers: { 'content-type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(explicitFinancePayload(payload)) }));
 
 async function recoveryFixture() {
   setup(); stock(10);

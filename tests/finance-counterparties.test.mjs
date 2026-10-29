@@ -1,3 +1,4 @@
+import {explicitFinancePayload} from './fixtures/finance-payload.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
@@ -23,7 +24,7 @@ async function api(finance=false){let s=readFileSync(new URL(finance?'app/api/fi
  return import(mod(transpile(s)));
 }
 const get=async(h,q='')=>{const r=await h.GET(new Request('http://test.invalid/api/finance-counterparties?'+q));return {status:r.status,...await r.json()};};
-const post=(h,p)=>h.POST(new Request('http://test.invalid/api/finance-counterparties',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)}));
+const post=(h,p)=>h.POST(new Request('http://test.invalid/api/finance-counterparties',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(explicitFinancePayload(p))}));
 async function create(h,name='علی',extra={}){const r=await post(h,{action:'create',name,kind:'other',...extra});assert.equal(r.status,200,await r.clone().text());return (await r.json()).counterparty;}
 test('FIN03 migration leaves legacy text and all business values intact, with null identity and zero seeded masters',async()=>{setup();assert.equal(db.prepare('SELECT counterparty_id FROM finance_transactions').get().counterparty_id,null);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_counterparties').get().n,0);const h=await api();const d=await get(h,'mode=unmatched');assert.equal(d.rows[0].originalText,'علي قدیمی');assert.equal(d.rows[0].referenceName,null);});
 test('typed name/code search and explicit similar-name warning never assign IDs automatically',async()=>{setup();const h=await api(),a=await create(h,'علی',{kind:'supplier',code:'SUP-EXISTING'});assert.match(a.id,/^[0-9a-f-]{36}$/);assert.equal((await get(h,'q=SUP-EXISTING&kind=supplier')).counterparties[0].id,a.id);assert.equal((await get(h,'q=علي&kind=supplier')).counterparties[0].id,a.id);assert.equal((await get(h,'q=SUP-EXISTING&kind=customer')).counterparties.length,0);let r=await post(h,{action:'create',name:'علی شرکت',kind:'other'});assert.equal(r.status,409);assert.equal((await r.json()).similar[0].id,a.id);await create(h,'علی شرکت',{acknowledgeSimilar:true});assert.equal(db.prepare('SELECT counterparty_id FROM finance_transactions').get().counterparty_id,null);});

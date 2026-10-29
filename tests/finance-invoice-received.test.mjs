@@ -1,3 +1,4 @@
+import {explicitFinancePayload} from './fixtures/finance-payload.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
@@ -18,7 +19,7 @@ async function api(){let s=readFileSync(new URL('app/api/finance/route.ts',root)
  return import(mod(ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText));
 }
 const get=async h=>(await h.GET(new Request('http://test.invalid/api/finance?accountId=A'))).json();
-const post=(h,p)=>h.POST(new Request('http://test.invalid/api/finance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...p,ledgerAccountId:'A'})}));
+const post=(h,p)=>h.POST(new Request('http://test.invalid/api/finance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...explicitFinancePayload(p),ledgerAccountId:'A'})}));
 test('invoice delivery flag persists independently, can be unchecked and does not alter amounts or balance',async()=>{
  setup();const h=await api();let d=await get(h),t=d.transactions[0];assert.equal(t.invoiceReceived,false);
  const before=db.prepare('SELECT * FROM finance_transactions WHERE id=?').get('T');

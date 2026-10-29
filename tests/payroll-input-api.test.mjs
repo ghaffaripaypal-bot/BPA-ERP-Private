@@ -17,6 +17,29 @@ async function actualPayrollApi(){
  return import('data:text/javascript;base64,'+Buffer.from(support+'\nexport {setup,route,post};export const sql=()=>database;').toString('base64'));
 }
 const seed={workDays:30,baseSalary:20000000,overtimeAmount:1000000,undertimeAmount:100000,lunchCost:10000,disciplinaryFine:20000,performanceFine:30000,performanceReward:500000,advanceDeduction:40000,insuranceDeduction:200000,taxDeduction:300000,otherEarnings:400000,otherDeductions:50000,serviceDriverCost:0,overtimeMinutes:95,undertimeMinutes:17,notes:'preserve'};
+
+test('FIN10 server rejects mismatched and invalid file periods before any payroll or personnel mutation',async()=>{
+ const fixture=await actualPayrollApi();await fixture.setup();const db=fixture.sql();
+ try{
+  const api=await fixture.route('payroll');await api.GET(new Request('http://test.invalid/api/payroll'));
+  const snapshot=()=>JSON.stringify(['personnel','payroll_entries','payroll_import_batches'].map(t=>db.prepare('SELECT * FROM '+t).all()));
+  const before=snapshot(),base={action:'import-payroll',periodLabel:'1405/08',filePeriod:'1405/08',selectedPeriod:'1405/05',sourceFile:'test',rows:[{personnelNo:'UNMATCHED-INPUT'}]};
+  for(const extra of [{},{periodConfirmed:false},{periodConfirmed:'true'}]){const r=await fixture.post(api,{...base,...extra});assert.equal(r.status,409);assert.equal((await r.json()).code,'PAYROLL_PERIOD_MISMATCH');assert.equal(snapshot(),before);}
+  for(const extra of [{filePeriod:'1405/07',periodConfirmed:true},{periodLabel:'1405/99'},{selectedPeriod:'invalid'}]){const r=await fixture.post(api,{...base,...extra});assert.equal(r.status,422);assert.equal(snapshot(),before);}
+  const r=await fixture.post(api,{...base,periodConfirmed:true});assert.equal(r.status,200,await r.clone().text());assert.equal(db.prepare('SELECT count(*) n FROM payroll_entries').get().n,0);
+ }finally{db.close();}
+});
+
+test('FIN11 new TMP personnel are rejected without creating a master or changing existing records',async()=>{
+ const fixture=await actualPayrollApi();await fixture.setup();const db=fixture.sql();
+ try{
+  const api=await fixture.route('payroll');await api.GET(new Request('http://test.invalid/api/payroll'));
+  const before=JSON.stringify(db.prepare('SELECT * FROM personnel').all());
+  for(const personnelNo of ['TMP-001','tmp001',' TMP_۰۱ ']){
+   const r=await fixture.post(api,{action:'save-personnel',personnelNo,fullName:'پرسنل ساختگی'});assert.equal(r.status,422);assert.equal(JSON.stringify(db.prepare('SELECT * FROM personnel').all()),before);
+  }
+ }finally{db.close();}
+});
 test('actual API preserves omitted same-month fields, explicit zero overwrites; new month fails whole file before writes',async()=>{
  const fixture=await actualPayrollApi();await fixture.setup();const db=fixture.sql();
  try{

@@ -42,3 +42,24 @@ test('annual baseline contributes to the report and nine hourly hours carry to a
  assert.deepEqual(report.categories.annual,{days:0,minutes:540});assert.equal(report.categories.sick.days,1);
  const baselineOnly=personnelSummary([],[],{asOfDate:'1405/06/01',usedDays:3,usedMinutes:1080},'1405/07/01','1405/07/30');assert.deepEqual(baselineOnly.cumulativeAnnual,{days:5,minutes:0});
 });
+
+test('known daily surplus splits annual and unpaid minutes while the used-opening is counted once',()=>{
+ const row=leave('annual',['1405/06/31','1405/07/01','1405/07/02'],{allocationKnownBasis:1,allocationPortions:JSON.stringify([{date:'1405/06/31',annualMinutes:540,unpaidMinutes:0},{date:'1405/07/01',annualMinutes:60,unpaidMinutes:480},{date:'1405/07/02',annualMinutes:0,unpaidMinutes:540}])});
+ const report=personnelSummary([row],[],{asOfDate:'1405/06/31',usedDays:4,usedMinutes:30},'1405/07/01','1405/07/02');
+ assert.deepEqual(report.categories.annual,{days:0,minutes:60});assert.deepEqual(report.categories.unpaid,{days:1,minutes:480});assert.deepEqual(report.cumulativeAnnual,{days:4,minutes:90});assert.deepEqual(report.annualBreakdown.afterOpening,{days:0,minutes:60});
+ assert.equal(report.categories.annual.days*540+report.categories.annual.minutes+report.categories.unpaid.days*540+report.categories.unpaid.minutes,1080);
+});
+test('hourly allocations and unknown legacy rows preserve physical duration and cancelled rows consume nothing',()=>{
+ const known=leave('annual',['1405/07/01'],{leaveType:'hourly',minutes:120,allocationKnownBasis:1,allocationPortions:'[{"date":"1405/07/01","annualMinutes":60,"unpaidMinutes":60}]'});
+ const unknown=leave('annual',['1405/07/02'],{leaveType:'hourly',minutes:90,allocationKnownBasis:0,allocationPortions:'[]'}),legacy=leave('annual',['1405/07/03']);
+ const report=personnelSummary([known,unknown,legacy,{...known,status:'cancelled'}],[],null,'1405/07/01','1405/07/30');
+ assert.deepEqual(report.categories.annual,{days:1,minutes:150});assert.deepEqual(report.categories.unpaid,{days:0,minutes:60});assert.deepEqual(report.cumulativeAnnual,{days:1,minutes:150});
+ assert.equal(report.categories.annual.days*540+report.categories.annual.minutes+report.categories.unpaid.minutes,750);
+});
+test('per-date allocation clips requested range without applying amounts from adjacent dates',()=>{
+ const row=leave('annual',['1405/07/01','1405/07/02'],{allocationKnownBasis:1,allocationPortions:'[{"date":"1405/07/01","annualMinutes":540,"unpaidMinutes":0},{"date":"1405/07/02","annualMinutes":0,"unpaidMinutes":540}]'});
+ const report=personnelSummary([row],[],null,'1405/07/02','1405/07/02');assert.deepEqual(report.categories.annual,{days:0,minutes:0});assert.deepEqual(report.categories.unpaid,{days:1,minutes:0});assert.deepEqual(report.cumulativeAnnual,{days:1,minutes:0});
+});
+test('malformed known allocations fail instead of silently fabricating annual or unpaid usage',()=>{
+ for(const allocationPortions of ['[]','bad json','[{"date":"1405/07/01","annualMinutes":1,"unpaidMinutes":1}]','[{"date":"1405/07/02","annualMinutes":540,"unpaidMinutes":0}]'])assert.throws(()=>personnelSummary([leave('annual',['1405/07/01'],{allocationKnownBasis:1,allocationPortions})],[],null,'1405/07/01','1405/07/30'),/تخصیص/);
+});

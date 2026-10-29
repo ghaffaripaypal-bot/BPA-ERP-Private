@@ -14,7 +14,7 @@ export async function GET(request:Request){try{
   const advances=await db.prepare('SELECT request_date as requestDate,amount,status FROM payroll_advances WHERE personnel_id=? AND request_date BETWEEN ? AND ?').bind(id,from,to).all();
   return Response.json({person,from,to,advances:personnelSummary([],advances.results,null,from,to).advances,canViewLeaves:false,canEdit:false});
  }
- const leaves=await db.prepare(`SELECT leave_type as leaveType,leave_category as leaveCategory,leave_date as leaveDate,covered_dates as coveredDates,minutes,status FROM personnel_leaves WHERE personnel_id=? AND leave_date<=?`).bind(id,to).all();
+ const leaves=await db.prepare(`SELECT l.leave_type as leaveType,l.leave_category as leaveCategory,l.leave_date as leaveDate,l.covered_dates as coveredDates,l.minutes,l.status,a.known_basis as allocationKnownBasis,a.portions as allocationPortions FROM personnel_leaves l LEFT JOIN personnel_leave_allocations a ON a.leave_id=l.id AND a.personnel_id=l.personnel_id WHERE l.personnel_id=? AND l.leave_date<=?`).bind(id,to).all();
  const advances=await db.prepare('SELECT request_date as requestDate,amount,status FROM payroll_advances WHERE personnel_id=? AND request_date BETWEEN ? AND ?').bind(id,from,to).all();
  const rawOpening=await db.prepare('SELECT * FROM personnel_leave_openings WHERE personnel_id=?').bind(id).first();
  const opening=rawOpening?{asOfDate:rawOpening.as_of_date,usedDays:rawOpening.used_days,usedMinutes:rawOpening.used_minutes,notes:rawOpening.notes}:null;
