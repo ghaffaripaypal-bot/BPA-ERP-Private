@@ -29,3 +29,22 @@ artifact آفلاین ۹۹ در `output/release-022100/readiness-1793270314353/r
 بنابراین تطبیق زندهٔ کامل artifact، مشاهدهٔ ظرفیت واقعی provider، ساخت candidate۱۰۰، rehearsal محلی اجرای۱۰۰/برگشت۹۹ و گیت کامل عادی/مرورگر روی۱۰۰ هنوز انجام نشده‌اند. بررسی فقط‌خواندنی پس از توقف، نسخه۹۹، commit `f80b7bbdf3997203e86560d2405bf290977f5603`، سرویس فعال، تطبیق receipt، SQLite سالم و FK صفر را تأیید کرد. هیچ push، deploy یا تغییر production انجام نشد.
 
 وضعیت جاری در `preparation-status.json` و گزارش وزیر/RTL در `output/release-022100/preparation-report.html` ثبت شده است. کارت آماده‌سازی مسدود باقی می‌ماند؛ ثبت commitهای محلی به‌معنی آماده‌بودن یا انتشار نسخه۱۰۰ نیست.
+
+
+## ادامهٔ آماده‌سازی محلی — ۲۹ اکتبر، بدون انتشار
+
+مالک اجازه داد خطای تست، harness و ابزار اصلاح، جداگانه commit و همان آزمون بازاجرا شود؛ توقف فقط برای باگ واقعی برنامه یا ریسک داده/سایت، و در هر حال پیش از push/deploy. در این نوبت رفتار برنامه تغییر نکرد.
+
+ابزار fingerprint و خواندن سهمیه در 5443e293 ثبت شد: فقط مسیرها روی سیم، مقایسهٔ محلی تمام۹۴ هش؛ پاسخ project فاقد currentRelease است و newest READY فعال فرض نمی‌شود. ابزار rehearsal در 713845a ثبت و در f26b822 با رسید اتمیک running/failed/passed و اتصال به commit/contextDigest هر دو artifact اصلاح شد. نام mountها expected هستند؛ mapping مستقل نام دیسک provider اثبات نشده و فقط filesystem جداگانهٔ دو مسیر مشاهده شده است. بازبینی مستقل هر دو P2 را حل‌شده و بدون P1/P2 باز تأیید کرد.
+
+گیت نهایی عادی روی نسخه۱۰۰، کد f26b822:۲۰۷۹مورد،۲۰۷۳موفق،صفرشکست و۶کنارگذاری تاریخی؛ TypeScript/build و exit0. پس از آن فقط یک فایل browser تغییر کرد که از کشف test:unit کنار گذاشته می‌شود؛ تطبیق۱۲۵۷ورودی تأیید می‌کند همهٔ کد برنامه و ورودی‌های عادی یکسان‌اند.
+
+پیمایش کامل۱۰۷فایل/۱۸۰سناریو تمام شد:۱۷۹موفق و یک timeout در payroll-attendance. شواهد render اولیه صفرردیف بدون exception، اجرای ناپایدار با دادهٔ ثابت۱۵۱۹، و دو اجرای fresh-cache موفق پس از اصلاح راه‌اندازی، طبقه‌بندی harness را پشتیبانی می‌کنند. commit مستقل aba98e0 فقط این تست را به CDP مدیریت‌شده، Vite/cache ایزوله و navigation هماهنگ برد؛ fixture، تمام assertionها و deadline۱۲ثانیه ثابت‌اند و بازبین مستقل تأیید کرد. دو بازاجرای تصحیح‌شده exit0/۱موفق/صفرشکست/صفرskip هستند. traversal اصلی و exit1 حفظ شده‌اند؛ browser-verified.json پوشش نهایی۱۰۷فایل/۱۸۰سناریو با SHA دقیق فایل اصلاح‌شده و صفرشکست حل‌نشده را ثبت می‌کند؛ این نتیجه یک traversal بی‌خطا نامیده نمی‌شود.
+
+candidate نهایی۰٫۲۲٫۱۰۰ با commit aba98e0677972db60bec7f5180c4c814bfd2d97e و contextDigest e05f5e3a4acfde1be3e86e307e6d83b69d01baf3337e2fae6e6f7dcaf65a5b8e آماده است. این context پس از اصلاح صرفاً harness بایت‌به‌بایت همان context گیت build است. artifact برگشت۹۹ با commit f80b7bbdf3997203e86560d2405bf290977f5603 و digest 91b12c226f026071728caf3890827482f53b8da7ee8fa72f8b61aad0863b357c منجمد و هر۹۴فایل دوباره با runtime زنده برابر شدند. محل artifact: C:\Users\milad\.codex\worktrees\production-warehouse\BPA ERP\output\release-022100\readiness-1793275342305\rollback99. سهمیه مشاهده‌شده تازه 0/20 با 20 ظرفیت باقی‌مانده است؛ رزرو یا تضمین admission نیست.
+
+اجرای واقعی server/routes/public روی Windows و کپی بکاپ: مسیرهای اصلی۲۰۰، ثبت آمار عزیزی در۱۰۰با۲۰۱، توقف و اجرای۹۹ روی همان داده، مشاهدهٔ رکورد جدید و حفظ۱۶۷جدول تجاری/۲۴object(۴۸فایل داده وmetadata)، integrity=ok/FK0؛ source backup و هر دو artifact ثابت. آخرین rehearsal به readiness و هر دو commit/digest وصل است. این شاهد ساخت image لینوکس یا deploy/rollback واقعی لیارا نیست.
+
+بررسی زنده تازه 2026-10-29T12:03:01.828Z: نسخه۹۹، commit f80b7bbdf3997203e86560d2405bf290977f5603، enabled1، receipt/hash برابر، SQLite سالم و FK0. هیچ business write، maintenance، push، deploy یا rollback زنده انجام نشد. بکاپ مستقل پیشین با SHA 9b59c072f10a616bde183a02e23609dd06da8b1fe152a025f7eb9ee07f80cb82 حفظ است؛ پیش از انتشار آینده باید بکاپ و ظرفیت تازه بازبینی شوند.
+
+شواهد: output/release-022100/{final-readiness.json,readiness-report.html,browser-verified.json,browser-final/summary.json,verify-release100-final.log,gate-inputs-after.json,local-rehearsal.json,preparation-review.json,attendance-repair-proof.json,live-preapproval-final.json}. کارت آماده‌سازی فقط در محدودهٔ محلی تکمیل؛ کارت انتشار/پذیرش زنده منتظر تأیید تازهٔ مالک باقی می‌ماند.
