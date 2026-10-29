@@ -5051,6 +5051,7 @@ export function ProductionPlan({
           startDate: form.get("startDate"),
           dueDate: form.get("dueDate"),
           lines: planLines.map((line) => ({
+            productId: line.productId,
             productName:
               activeProducts.find((product) => product.id === line.productId)
                 ?.name || "",

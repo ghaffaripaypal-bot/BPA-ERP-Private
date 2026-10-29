@@ -34,6 +34,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0114-leave-entitlement',file:'0114_leave_entitlement.sql',mode:'publisher'},
  {id:'0115-manual-attendance',file:'0115_manual_attendance.sql',mode:'publisher'},
  {id:'0116-audit-report-keyset',file:'0116_audit_report_keyset.sql',mode:'additive'},
+ {id:'0117-monthly-plan-product',file:'0117_monthly_plan_product.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 async function apply(database,migrations,sqlDirectory=defaultDirectory){
@@ -86,6 +87,14 @@ async function apply(database,migrations,sqlDirectory=defaultDirectory){
      // SQL postconditions still validate every column, FK and unique guard.
      if(column?.type==='INTEGER'&&column.notnull===1&&column.dflt_value==='0'&&column.pk===0&&/check\(receipt_tracking_versionin\(0,1\)\)/i.test(definition.replace(/["\s]/g,'').replace(/purchase_requests\./gi,'')))
       executable=executable.replace(/ALTER TABLE purchase_requests ADD COLUMN receipt_tracking_version[^;]+;/,'');
+    }
+    if(migration.id==='0117-monthly-plan-product'){
+     const column=database.prepare('PRAGMA table_info(production_plans)').all().find(c=>c.name==='product_id');
+     if(column){
+      const foreign=database.prepare('PRAGMA foreign_key_list(production_plans)').all().find(f=>f.from==='product_id');
+      if(column.type!=='TEXT'||column.notnull!==0||column.dflt_value!==null||column.pk!==0||foreign?.table!=='products'||foreign?.to!=='id'||foreign?.on_delete!=='RESTRICT')throw Error('MONTHLY_PLAN_PRODUCT_SCHEMA_MISMATCH');
+      executable=executable.replace(/ALTER TABLE production_plans ADD COLUMN product_id[^;]+;/,'');
+     }
     }
     database.exec(executable);
     if(migration.id==='0109-session-management'&&database.prepare("PRAGMA index_info('idx_app_sessions_user_active')").all().map(c=>c.name).join(',')!=='user_id,revoked_at,expires_at')throw Error('SESSION_MANAGEMENT_SCHEMA_MISMATCH');

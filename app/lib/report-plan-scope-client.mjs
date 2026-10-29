@@ -21,9 +21,10 @@ export function scopeProgress(target,produced,complete=true){
  if(percent===null)return null;
  return {percent,visualPercent:Math.min(100,Math.max(0,percent)),surplusPercent:Math.max(0,Math.round((percent-100)*10)/10),exactPercent:Number((produced/target*100).toPrecision(15))};
 }
-export const productResolutionLabel=value=>({plan_bom:'BOM خود برنامه',child_order_bom:'BOM دستور اجرایی مرتبط',unresolved:'هویت محصول نامشخص'}[value]||'منبع هویت مشخص نشده');
+export const productResolutionLabel=value=>({explicit_plan_product:'محصول منتخب برنامه',plan_bom:'BOM خود برنامه',child_order_bom:'BOM دستور اجرایی مرتبط',unresolved:'هویت محصول نامشخص'}[value]||'منبع هویت مشخص نشده');
 export const scopeIssueLabels=Object.freeze({invalid_plan_month:'ماه برنامه معتبر نیست؛ عضویت آن در دامنه نامشخص است.',unresolved_bom_product_id:'ارتباط شناسه محصول برنامه مشخص نیست.',invalid_parent_bom_product_id:'ارتباط BOM خود برنامه با محصول موجود معتبر نیست؛ سابقه بازنویسی نشده است.',unresolved_child_bom_product_id:'ارتباط BOM یا محصول یکی از دستورهای واقعی ناقص است؛ از ارتباط ناقص محصول حدس زده نمی‌شود.',conflicting_child_product_ids:'دستورهای واقعی این برنامه به بیش از یک شناسه محصول متصل‌اند؛ محصول واحد تعیین نشد.',conflicting_plan_order_product_id:'محصول دستور با BOM معتبر برنامه متفاوت است؛ هویت برنامه حفظ شده و تعارض باید بررسی شود.',invalid_target_quantity:'هدف برنامه معتبر نیست.',invalid_declared_quantity:'تعداد اعلام تولید معتبر نیست.',invalid_scrap_quantity:'تعداد ضایعات معتبر نیست.',invalid_declaration_date:'تاریخ اعلام تولید معتبر نیست.'});
-export const scopeIssueLabel=reason=>scopeIssueLabels[reason]||'مسئله در منبع گزارش';
+const explicitProductIssueLabels={invalid_explicit_plan_product_id:'شناسه صریح محصول برنامه نامعتبر است؛ هویت محصول نامشخص است.',conflicting_explicit_plan_bom_product_id:'محصول منتخب با BOM برنامه تعارض دارد؛ هویت محصول نامشخص است.',conflicting_explicit_plan_order_product_id:'محصول منتخب با دستور اجرایی تعارض دارد؛ هویت محصول نامشخص است.'};
+export const scopeIssueLabel=reason=>explicitProductIssueLabels[reason]||scopeIssueLabels[reason]||'مسئله در منبع گزارش';
 const planCodeOrder=new Intl.Collator('fa',{numeric:true,sensitivity:'base'});
 export const defaultScopePlans=plans=>[...plans].sort((a,b)=>String(b.period).localeCompare(String(a.period))||planCodeOrder.compare(a.plan_code||a.id,b.plan_code||b.id)||String(a.id).localeCompare(String(b.id)));
 export function scopeSheets(report){

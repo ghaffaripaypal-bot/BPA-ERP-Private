@@ -304,6 +304,7 @@ export const productionPlans = sqliteTable("production_plans", {
   planBatchCode: text("plan_batch_code").notNull().default(""),
   planMonth: text("plan_month").notNull(),
   productName: text("product_name").notNull(),
+  productId: text("product_id").references(() => products.id, { onDelete: "restrict" }),
   bomRevisionId: text("bom_revision_id").notNull().default(""),
   bomRevisionNo: integer("bom_revision_no").notNull().default(0),
   targetCount: integer("target_count").notNull(),
