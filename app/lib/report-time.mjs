@@ -31,3 +31,12 @@ export function formatReportInstant(value) {
   const padded = (key, length = 2) => parts[key].padStart(length, '۰');
   return padded('year', 4) + '/' + padded('month') + '/' + padded('day') + ' ' + padded('hour') + ':' + padded('minute') + ':' + padded('second');
 }
+
+// SQLite CURRENT_TIMESTAMP is UTC. Business dates and naive ISO values are
+// deliberately excluded: they do not identify a known absolute instant.
+export function reportInstantIso(value) {
+  const candidate = typeof value === 'string' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{1,9})?$/.test(value)
+    ? value.replace(' ', 'T') + 'Z' : value;
+  const date = instantDate(candidate);
+  return date ? date.toISOString() : null;
+}
