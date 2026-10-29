@@ -64,4 +64,20 @@
 
 **حدود:** full-unit/full-browser/typecheck/build نهایی اجرا نشده‌اند و طبق brief بر عهدهٔ هماهنگ‌کننده‌اند. هیچ `pnpm test` یا اجرای نامحدود انجام نشد. خروجی ۱۸۱۴ رکورد موفقِ اجرای مرکزی لغوشدهٔ پیش از این اصلاح همچنان **INTERRUPTED، نه PASS** است. بازبینی مستقلِ همین اصلاح، گیت‌های نهایی، انتشار و پذیرش زنده هنوز ادعا نمی‌شوند. معیار هم‌زمانی کل تاریخچه کمتر از یک دقیقه، مهاجرت‌های ۱۱۶/۱۱۷ و پیش‌نیاز ناشر، و هشدار شناخته‌شدهٔ اندازهٔ chunk تغییری نکرده‌اند. یادداشت باریک با `bd --sandbox comments add` روی کارت‌های `bpa_erp-apk.4.1` و `bpa_erp-apk.4.8` افزوده شد؛ هر دو OPEN ماندند. لاگ `final-fix-beads.log` شامل موفقیت هر دو و هشدار نبود remote برای auto-export است؛ هیچ تنظیم remote یا push انجام نشد. سرور Vite متعلق به همین آزمون با Ctrl+C بسته شد.
 
+## post-full-gate structural test correction
+
+پس از تحویل بالا، هماهنگ‌کننده گیت کامل واحد را روی **`6ab8c2adf00e1436fd07c693c80f744e714e57e2`** اجرا کرد: **۲۲۵۱ تست، ۲۲۳۱ موفق، ۱ شکست، ۱۹ کنارگذاری**. این اجرا همچنان **FAIL** است؛ `final-unit.log` و `final-unit-summary.json` تغییر نکرده‌اند. فرمان دقیق و کامل اجرای RED در فیلد `command` فایل `final-unit-summary.json` ثبت است (`node --test --test-concurrency=2 --test-reporter=tap` همراه فهرست صریح فایل‌ها).
+
+RED واقعی، `not ok 1920` در `final-unit.log:11941`، آزمون `organizes the ERP and protects QC, inventory masters, audit history, and go-live reset` در `tests/rendered-html.test.mjs:369` بود. انتظار قدیمی، عنوان «تاریخچه ممیزی سراسری» را داخل `app/page.tsx` جست‌وجو می‌کرد؛ عنوان پس از استخراج پذیرفته‌شدهٔ RPT07 در `app/components/AuditReport.tsx:66` قرار دارد. import واقعی در `app/page.tsx:4` و mount واقعی تب ممیزی در خط ۲۳۷۲۴ برقرارند.
+
+اصلاح **فقط تست** است: فایل واقعی AuditReport خوانده و همان عنوان به‌صورت `<h2>تاریخچه ممیزی سراسری</h2>` الزام شد؛ علاوه بر آن import از مسیر واقعی و mount تب audit با `fromDate`، `toDate` و `displayClock` بررسی می‌شوند. هیچ‌یک از assertionهای QC، موجودی، تاریخچه، schema، migration و reset حذف یا تضعیف نشد. کد اجرایی و استخراج مؤلفه تغییر نکردند.
+
+GREEN کل فایل پوشش‌دهنده با فرمان دقیق زیر: **۴۴ موفق، صفر شکست/کنارگذاری، exit=0**، مدت ۰٫۶۲ ثانیه؛ لاگ `final-fix-structural-test-green.log`:
+
+`node --test --test-concurrency=2 tests/rendered-html.test.mjs`
+
+اثبات `final-fix-structural-source-proof.json` هویت Git blob تمام **۷۹۴ فایل غیرتستی** را با مبنای `6ab8c2ad` مقایسه کرده است؛ فقط `tests/`، `docs/`، `output/` و `.beads/` خارج از این هش‌اند. هش SHA256 نگاشت فایل‌ها در مبنا و tree ثبت‌شده یکسان است: `ce8704e9b7ced20ce91bc785035e62b38915e617ed13b62225d14f793dfbcd1a`؛ `productionUnchanged=true` و `changed=[]`.
+
+این پیوست همراه تغییر تست و دو فایل شواهد در کامیت محدود با عنوان `test(reports): follow extracted audit component in structural check` ثبت می‌شود؛ شناسهٔ نهایی کامیت در تحویل هماهنگ‌کننده اعلام می‌شود. این دور full suite، build، browser یا `pnpm test` اجرا نکرد؛ گیت کامل RED دوباره PASS نام‌گذاری نشده است. بازبینی مستقل تست و build/browser تازه با هماهنگ‌کننده است. هیچ داده واقعی، push یا انتشار انجام نشد.
+
 </div>
