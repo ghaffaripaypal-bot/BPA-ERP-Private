@@ -40,11 +40,19 @@ const knownOld98Migrations=Object.freeze([...knownOld97Migrations,
  ['0112-purchase-shortage-coverage','0112_purchase_shortage_coverage.sql'],
 ]);
 const knownOld98Paths=Object.freeze([...knownOld97Paths,...knownOld98Migrations.slice(knownOld97Migrations.length).map(([,file])=>'release-migrations/'+file)]);
-export const reviewedCurrentRecoveryBaseline=Object.freeze({version:'0.22.98',commit:'4b8469ff0787886a89d6ef1eb74f8b44768b67c5'});
+const reviewed98Commit='4b8469ff0787886a89d6ef1eb74f8b44768b67c5';
+// Accepted99 is independent of candidate100; keep every older contract frozen.
+const knownOld99Migrations=Object.freeze([...knownOld98Migrations,
+ ['0113-handle-box-master','0113_handle_box_master.sql'],
+]);
+const knownOld99Paths=Object.freeze([...knownOld98Paths,'release-migrations/0113_handle_box_master.sql']);
+const reviewed99Commit='f80b7bbdf3997203e86560d2405bf290977f5603';
+export const reviewedCurrentRecoveryBaseline=Object.freeze({version:'0.22.99',commit:reviewed99Commit});
 const recoveryContracts=Object.freeze({
  '0.22.95':Object.freeze({paths:knownOld95Paths,migrations:knownOld95Migrations,commit:null,maxMigration:102}),
  '0.22.97':Object.freeze({paths:knownOld97Paths,migrations:knownOld97Migrations,commit:reviewed97Commit,maxMigration:105}),
- '0.22.98':Object.freeze({paths:knownOld98Paths,migrations:knownOld98Migrations,commit:reviewedCurrentRecoveryBaseline.commit,maxMigration:112}),
+ '0.22.98':Object.freeze({paths:knownOld98Paths,migrations:knownOld98Migrations,commit:reviewed98Commit,maxMigration:112}),
+ '0.22.99':Object.freeze({paths:knownOld99Paths,migrations:knownOld99Migrations,commit:reviewed99Commit,maxMigration:113}),
 });
 function knownRecoveryContract(version){if(!Object.hasOwn(recoveryContracts,version))throw Error('RECOVERY_VERSION');return recoveryContracts[version];}
 

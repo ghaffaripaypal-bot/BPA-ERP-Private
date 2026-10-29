@@ -16,14 +16,17 @@ const oldMigrations=['0086-bom-revision-locks','0087-cleanroom-vahedi-custody','
 const oldPaths=Object.freeze(['server.mjs','jobs.mjs','drive-backups.mjs','routes.mjs','application-jobs.mjs','private-config.json','public/index.html','release-migrations.mjs',...oldMigrations.map(id=>'release-migrations/'+id.replaceAll('-','_')+'.sql')]);
 
 const reviewed98Commit='4b8469ff0787886a89d6ef1eb74f8b44768b67c5';
+const reviewed99Commit='f80b7bbdf3997203e86560d2405bf290977f5603';
 const reviewed97Commit='d277f8b13c5621b373d5524b263261b28d8a5513';
 const old97Migrations=Object.freeze([...oldMigrations,'0103-qc-informational-processing','0104-bom-display-labels','0105-physical-packaging-stages']);
 const old97Paths=Object.freeze([...oldPaths,'release-migrations/0103_qc_informational_processing.sql','release-migrations/0104_bom_display_labels.sql','release-migrations/0105_physical_packaging_stages.sql']);
 
 const new98Migrations=Object.freeze([...old97Migrations,'0106-purchase-cleanroom-custody','0107-password-policy-rollout','0108-purchase-stage-reminders','0109-session-management','0110-finance-counterparties','0111-bank-reconciliation','0112-purchase-shortage-coverage']);
 const new98Paths=Object.freeze([...old97Paths,...new98Migrations.slice(old97Migrations.length).map(x=>'release-migrations/'+x.replaceAll('-','_')+'.sql')]);
+const old99Migrations=Object.freeze([...new98Migrations,'0113-handle-box-master']);
+const old99Paths=Object.freeze([...new98Paths,'release-migrations/0113_handle_box_master.sql']);
 async function fixture(t,{version='0.22.95'}={}){
- const migrations=version==='0.22.98'?new98Migrations:version==='0.22.97'?old97Migrations:oldMigrations,paths=version==='0.22.98'?new98Paths:version==='0.22.97'?old97Paths:oldPaths,commit=version==='0.22.98'?reviewed98Commit:version==='0.22.97'?reviewed97Commit:'a'.repeat(40);
+ const migrations=version==='0.22.99'?old99Migrations:version==='0.22.98'?new98Migrations:version==='0.22.97'?old97Migrations:oldMigrations,paths=version==='0.22.99'?old99Paths:version==='0.22.98'?new98Paths:version==='0.22.97'?old97Paths:oldPaths,commit=version==='0.22.99'?reviewed99Commit:version==='0.22.98'?reviewed98Commit:version==='0.22.97'?reviewed97Commit:'a'.repeat(40);
  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-old-runtime-'));
  let database;t.after(async()=>{database?.close();await fs.rm(directory,{recursive:true,force:true});});
  const hashes={};
@@ -80,7 +83,7 @@ test('a dispatched rollout with delayed provider outcome never enables identical
 });
 
 test('reviewed97 uses its independently frozen28-path contract and accepted commit without candidate manifests',async t=>{
- assert.deepEqual(recovery.reviewedCurrentRecoveryBaseline,{version:'0.22.98',commit:reviewed98Commit});
+ assert.deepEqual(recovery.reviewedCurrentRecoveryBaseline,{version:'0.22.99',commit:reviewed99Commit});
  const options=await fixture(t,{version:'0.22.97'}),before=await recovery.captureRecoveryProof(options);assert.equal(before.version,'0.22.97');assert.equal(before.commit,reviewed97Commit);assert.equal(Object.keys(before.artifactHashes).length,28);assert.deepEqual(Object.keys(before.artifactHashes).sort(),old97Paths.slice().sort());let enabled=0;const result=await recovery.recoverOldRuntime({before,readCurrent:()=>recovery.captureRecoveryProof(options),enable:async()=>{enabled++;}});assert.equal(result.recovered,true);assert.equal(enabled,1);assert.equal(options.database.readonly,true);
  await fs.writeFile(path.join(options.directory,'release-migrations/0105_physical_packaging_stages.sql'),'unreviewed candidate');await assert.rejects(()=>recovery.captureRecoveryProof(options),/RECOVERY_RUNTIME_HASH/);
 });
@@ -90,7 +93,7 @@ test('reviewed97 rejects missing105, candidate106-112 receipt artifacts/migratio
  const candidates=[['0106-purchase-cleanroom-custody','0106_purchase_cleanroom_custody.sql'],['0107-password-policy-rollout','0107_password_policy_rollout.sql'],['0108-purchase-stage-reminders','0108_purchase_stage_reminders.sql'],['0109-session-management','0109_session_management.sql'],['0110-finance-counterparties','0110_finance_counterparties.sql'],['0111-bank-reconciliation','0111_bank_reconciliation.sql'],['0112-purchase-shortage-coverage','0112_purchase_shortage_coverage.sql']];
  for(const [id,file]of candidates){const withPath=structuredClone(original);withPath.artifactHashes['release-migrations/'+file]=hash(file);await fs.writeFile(options.receiptFile,JSON.stringify(withPath));await assert.rejects(()=>recovery.captureRecoveryProof(options),/RECOVERY_RECEIPT_PATHS/);const withMigration=structuredClone(original);withMigration.migrations.push(id);await fs.writeFile(options.receiptFile,JSON.stringify(withMigration));await assert.rejects(()=>recovery.captureRecoveryProof(options),/RECOVERY_RECEIPT_MIGRATIONS/);}
  for(const change of [r=>delete r.artifactHashes['release-migrations/0105_physical_packaging_stages.sql'],r=>r.migrations.pop(),r=>r.commit='a'.repeat(40),r=>r.version='0.22.98']){const r=structuredClone(original);change(r);await fs.writeFile(options.receiptFile,JSON.stringify(r));await assert.rejects(()=>recovery.captureRecoveryProof(options),/RECOVERY_RECEIPT/);}
- await fs.writeFile(options.receiptFile,JSON.stringify(original));for(const version of ['0.22.96','0.22.99','0.23.1']){await assert.rejects(()=>recovery.captureRecoveryProof({...options,expectedVersion:version}),/RECOVERY_VERSION/);assert.throws(()=>recovery.recoveryProofScript({expectedVersion:version,enabled:'0'}),/RECOVERY_PROBE_ARGUMENTS/);}
+ await fs.writeFile(options.receiptFile,JSON.stringify(original));for(const version of ['0.22.96','0.22.100','0.23.1']){await assert.rejects(()=>recovery.captureRecoveryProof({...options,expectedVersion:version}),/RECOVERY_VERSION/);assert.throws(()=>recovery.recoveryProofScript({expectedVersion:version,enabled:'0'}),/RECOVERY_PROBE_ARGUMENTS/);}
 });
 
 test('reviewed97 requires105 database markers and rejects candidate migration markers before offering an old-runtime proof',async t=>{
@@ -114,3 +117,29 @@ test('serialized reviewed97 read-only proof executes the same frozen contract an
 });
 
 test('reviewed98 uses an independent frozen35-file112-migration contract and recovers only unchanged pre-send state',async t=>{const options=await fixture(t,{version:'0.22.98'});const before=await recovery.captureRecoveryProof(options);assert.equal(before.commit,reviewed98Commit);assert.equal(Object.keys(before.artifactHashes).length,35);let enabled=0;assert.equal((await recovery.recoverOldRuntime({before,readCurrent:()=>recovery.captureRecoveryProof(options),enable:async()=>{enabled++;}})).recovered,true);assert.equal(enabled,1);const writer=new Database(options.file);try{writer.prepare('INSERT INTO host_schema_updates VALUES(?,?)').run('0113-handle-box-master','2026-10-28');await assert.rejects(()=>recovery.captureRecoveryProof(options),/RECOVERY_SQL_MIGRATION_UNEXPECTED/);}finally{writer.close();}});
+
+test('reviewed99 independently verifies36 paths and migration113 while preserving the98 contract',async t=>{
+ const options=await fixture(t,{version:'0.22.99'}),before=await recovery.captureRecoveryProof(options);
+ assert.equal(before.commit,reviewed99Commit);assert.equal(options.database.readonly,true);
+ assert.deepEqual(Object.keys(before.artifactHashes).sort(),old99Paths.slice().sort());assert.equal(Object.keys(before.artifactHashes).length,36);
+ let enabled=0;assert.equal((await recovery.recoverOldRuntime({before,readCurrent:()=>recovery.captureRecoveryProof(options),enable:async()=>{enabled++;}})).recovered,true);assert.equal(enabled,1);
+ const older=await fixture(t,{version:'0.22.98'});assert.equal((await recovery.captureRecoveryProof(older)).commit,reviewed98Commit);
+});
+
+test('reviewed99 rejects missing113, changed runtime, a foreign receipt and future schema',async t=>{
+ const options=await fixture(t,{version:'0.22.99'}),original=JSON.parse(await fs.readFile(options.receiptFile,'utf8'));
+ for(const change of [r=>delete r.artifactHashes['release-migrations/0113_handle_box_master.sql'],r=>r.migrations.pop(),r=>r.commit=reviewed98Commit]){
+  const receipt=structuredClone(original);change(receipt);await fs.writeFile(options.receiptFile,JSON.stringify(receipt));await assert.rejects(()=>recovery.captureRecoveryProof(options),/RECOVERY_RECEIPT/);
+ }
+ await fs.writeFile(options.receiptFile,JSON.stringify(original));const server=path.join(options.directory,'server.mjs'),body=await fs.readFile(server);await fs.writeFile(server,'candidate100');await assert.rejects(()=>recovery.captureRecoveryProof(options),/RECOVERY_RUNTIME_HASH/);await fs.writeFile(server,body);
+ const writer=new Database(options.file);try{writer.prepare('INSERT INTO host_schema_updates VALUES(?,?)').run('0114-unreviewed','2026-10-29');await assert.rejects(()=>recovery.captureRecoveryProof(options),/RECOVERY_SQL_MIGRATION_UNEXPECTED/);}finally{writer.close();}
+});
+
+test('serialized reviewed99 proof fits the authenticated command budget and rejects unresolved dispatch',async t=>{
+ const options=await fixture(t,{version:'0.22.99'}),script=recovery.recoveryProofScript({expectedVersion:'0.22.99',enabled:'0'});assert.doesNotThrow(()=>liaraMaintenanceCommand(script));
+ const translated=file=>{const normalized=typeof file==='string'?file.replaceAll('\\','/'):file;return typeof normalized==='string'&&normalized.startsWith('/app/')?path.join(options.directory,normalized.slice(5)):file;};
+ const requireProbe=id=>id==='node:fs/promises'?{...fs,readFile:(file,...args)=>fs.readFile(translated(file),...args),lstat:file=>fs.lstat(translated(file))}:id==='better-sqlite3'?function(file,settings){assert.equal(settings.readonly,true);return new Database(options.file,settings);}:require(id);
+ const logs=[],processProbe={env:options.environment,getuid:()=>1000,exitCode:0};await vm.runInNewContext(script,{require:requireProbe,process:processProbe,console:{log:value=>logs.push(value)}});
+ assert.equal(processProbe.exitCode,0);const before=JSON.parse(logs[0].replace('BPA_RELEASE_RESULT ',''));assert.equal(before.commit,reviewed99Commit);assert.equal(before.verified,true);assert.equal(Object.keys(before.artifactHashes).length,36);
+ let enabled=0;assert.equal((await recovery.recoverOldRuntime({before,deployDispatched:true,readCurrent:async()=>before,enable:async()=>{enabled++;}})).reason,'rollout-outcome-unconfirmed');assert.equal(enabled,0);
+});
