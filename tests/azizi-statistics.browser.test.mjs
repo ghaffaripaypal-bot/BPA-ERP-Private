@@ -113,7 +113,23 @@ if(detailsOnly){
  await screenshot('statistics-edited-module-390.png');await page.evaluate(()=>scrollTo(0,0));const viewportPath=fileURLToPath(new URL('statistics-edited-module-390-viewport.png',out));await page.screenshot({path:viewportPath,fullPage:false});screenshots.push(viewportPath);
 }
 
- const valid=evidence.find(e=>e.kind==='daily').payload;for(const patch of [{totalCount:0},{totalCount:1.2},{productId:'forged-product'},{recordMode:'unknown'},{workDate:'1499/01/01'}]){const r=await f.dispatch('/api/workflow-records','POST',{...valid,...patch},{'Idempotency-Key':crypto.randomUUID()});assert.equal(r.status,400,await r.clone().text());negative.push({kind:'server-validation',patch,status:r.status})}const original=f.state.user;f.state.user={...original,id:'usr-yazdan'};assert.equal((await f.dispatch('/api/workflow-records','POST',valid,{'Idempotency-Key':crypto.randomUUID()})).status,403);negative.push({kind:'unauthorized-mode-forgery',status:403});f.state.user=original;
+ const valid=evidence.find(e=>e.kind==='daily').payload;for(const patch of [{totalCount:0},{totalCount:1.2},{productId:'forged-product'},{recordMode:'unknown'},{workDate:'1499/01/01'}]){const r=await f.dispatch('/api/workflow-records','POST',{...valid,...patch},{'Idempotency-Key':crypto.randomUUID()});assert.equal(r.status,400,await r.clone().text());negative.push({kind:'server-validation',patch,status:r.status})}
+ // Both supervisors may explicitly choose statistics since0.22.97 (apk.13.7).
+ // Keep the negative mode boundary on an actual third actor with record access.
+ const original=f.state.user,unauthorized=f.sql.prepare("SELECT id,display_name AS displayName,role_title AS roleTitle FROM factory_users WHERE id='usr-milad-zamani' AND is_active=1").get();
+ assert.ok(unauthorized,'Existing active third actor required; no forged identity');
+ unauthorized.permissions=await f.state.auth.permissionsForUser(unauthorized);unauthorized.accessResolved=true;
+ for(const view of ['forms','module'])assert.equal(unauthorized.permissions.some(p=>p.viewId===view&&p.canView&&p.canRecord),true,'Third actor must have ordinary '+view+' record access');
+ const counts=()=>({...f.sql.prepare('SELECT (SELECT COUNT(*) FROM workflow_records) workflow,(SELECT COUNT(*) FROM module_records) module').get()});
+ try{
+  f.state.user=unauthorized;
+  for(const [path,payload]of [['/api/workflow-records',valid],['/api/module-records',evidence.find(e=>e.kind==='module').payload]]){
+   const beforeDenied=f.snapshot(),beforeCounts=counts(),r=await f.dispatch(path,'POST',payload,{'Idempotency-Key':crypto.randomUUID()});
+   assert.equal(r.status,403,await r.clone().text());assert.match((await r.json()).error,/مجوز.*آمار مستقل/);
+   assert.deepEqual(counts(),beforeCounts,'Denied mode cannot create workflow or module rows');assert.deepEqual(f.snapshot(),beforeDenied,'Denied mode cannot change protected/physical tables');
+   negative.push({kind:'unauthorized-mode-forgery',actor:unauthorized.id,path,status:r.status});
+  }
+ }finally{f.state.user=original;}
  const moduleValid=evidence.find(e=>e.kind==='module').payload;for(const patch of [{healthyCount:201,totalCount:200},{workDate:'1499/01/01'},{productName:'forged-product'},{recordMode:'unknown'}]){const r=await f.dispatch('/api/module-records','POST',{...moduleValid,...patch},{'Idempotency-Key':crypto.randomUUID()});assert.equal(r.status,400,await r.clone().text());negative.push({kind:'module-server-validation',patch,status:r.status})}
  assert.equal(errors.length,0,JSON.stringify(errors));assert.equal(Object.keys(before).length,133,'all previous protected tables retained');assert.deepEqual(fileManifest(),report.frozenFiles,'UI sources changed during acceptance');assert.deepEqual(f.snapshot(),before);assert.equal(f.sourceHash(),f.sourceSha256);console.log('AZIZI_UI_MATRIX_GREEN',JSON.stringify({cases:evidence.length,negative:negative.length}));
 });
