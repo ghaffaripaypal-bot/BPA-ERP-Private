@@ -18,7 +18,7 @@ async function evaluate(client,expression){const result=await client.send('Runti
 
 test('purchase remains mounted on refresh and approval stays disabled after SMS failure and stale reads in both widths',async t=>{
  let chrome,client,profileDirectory;
- const out=path.join(root,'docs/releases/0.22.11/evidence');await mkdir(out,{recursive:true});
+ const out=process.env.BPA_BROWSER_ARTIFACT_ROOT||path.join(root,'output/purchase-stability-browser');await mkdir(out,{recursive:true});
  const vite=await createViteServer({root,configFile:path.join(root,'tests/fixtures/operation-vite.config.mjs'),appType:'spa',logLevel:'error',server:{host:'127.0.0.1',port:0}});
  t.after(async()=>{client?.close();if(chrome?.exitCode===null){const done=new Promise(r=>chrome.once('exit',r));chrome.kill();await done;}if(profileDirectory){if(path.dirname(path.resolve(profileDirectory))!==path.resolve(tmpdir())||!path.basename(profileDirectory).startsWith('bpa-purchase-stability-'))throw Error('Unsafe cleanup');await rm(profileDirectory,{recursive:true,force:true});}await vite.close();});
  await vite.listen();const port=vite.httpServer.address().port;profileDirectory=await mkdtemp(path.join(tmpdir(),'bpa-purchase-stability-'));const debug=await reservePort();

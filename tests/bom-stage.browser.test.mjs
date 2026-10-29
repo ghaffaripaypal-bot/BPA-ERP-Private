@@ -1,7 +1,13 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {createServer} from 'vite';import {fileURLToPath} from 'node:url';import {mkdir} from 'node:fs/promises';
+import test from 'node:test';import assert from 'node:assert/strict';import {createServer} from 'vite';import {fileURLToPath} from 'node:url';import {mkdir,copyFile,readFile} from 'node:fs/promises';import {createHash} from 'node:crypto';
 import {SqliteBinding} from '../deployment/node-host/sqlite.mjs';import {productionSupplyProjection} from '../app/lib/production-supply.mjs';import {formatStockQuantity} from '../app/lib/stock-quantity.mjs';
 test('real copied issued BOM shows four pins per stapler and only held issues on desktop and mobile',async t=>{
- const root=fileURLToPath(new URL('../',import.meta.url)),db=new SqliteBinding(root+'output/items1-4-copy/source.sqlite',{readonly:true});let projection;try{projection=await productionSupplyProjection(db);}finally{db.close();}
+ const root=fileURLToPath(new URL('../',import.meta.url)),source=process.env.BPA_BOM_STAGE_SOURCE||root+'output/items1-4-copy/source.sqlite';
+ const digest=bytes=>createHash('sha256').update(bytes).digest('hex'),before=digest(await readFile(source));
+ assert.equal(before,'6bf9e4cd2b1d12309d29e92c8eaa1e94e7b294308a4e6e81ed6f7b3d769cec3c','Requires the issued read-only source from source-proof.private.json');
+ await mkdir(root+'output/bom-stage-02262',{recursive:true});const copy=root+'output/bom-stage-02262/current-schema-copy.sqlite';await copyFile(source,copy);
+ const setup=new SqliteBinding(copy);try{await setup.exec(await readFile(root+'deployment/node-host/release-migrations/0097_production_record_modes.sql','utf8'));}finally{setup.close();}
+ const db=new SqliteBinding(copy,{readonly:true});let projection;try{projection=await productionSupplyProjection(db);}finally{db.close();}
+ assert.equal(digest(await readFile(source)),before,'Historical source must remain immutable');
  assert.equal(projection.issues.length,2);assert.ok(projection.issues.every(i=>/اندیکاتور|لیبل سایز کارتن مادر/.test(i.itemName)));const stapler=projection.orders.find(o=>o.productName==='استپلر 60P'),pins=stapler.lines.find(l=>l.itemCode==='ES018');assert.equal(pins.required,4*stapler.remainingTarget);
  const payload={supplyOrders:projection.orders.map(({allocations,...row})=>row),canReserve:false,actorId:'copy-readonly'};
  const vite=await createServer({root,configFile:root+'tests/fixtures/operation-vite.config.mjs',css:{postcss:{plugins:[]}},server:{host:'127.0.0.1',port:0}});await vite.listen();let browser;t.after(async()=>{await browser?.close();await vite.close();});const{chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');browser=await chromium.launch({headless:true,channel:'chrome',args:['--no-proxy-server']});await mkdir(root+'output/bom-stage-02262',{recursive:true});

@@ -1,13 +1,15 @@
 import test from 'node:test';import assert from 'node:assert/strict';import{mkdir,copyFile,readFile,writeFile}from'node:fs/promises';import{DatabaseSync}from'node:sqlite';import{createHash}from'node:crypto';import{startPushFixtureServer}from'./fixtures/push-vite-server.mjs';
 import{readyPackingData,recordReadyPacking}from'../app/lib/ready-product-packaging.mjs';
 import ts from'typescript';import vm from'node:vm';import * as bomPolicy from'../app/lib/bom-revision-policy.mjs';import * as readiness from'../app/lib/definition-readiness.mjs';import * as bomAmount from'../app/lib/bom-amount.mjs';
-const{chromium}=await import('file:///C:/Users/milad/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs');
+const{chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
 const backup=process.env.BPA_READY_COPY_SOURCE||'output/liara-migration/release-0.22.68-offinstance-1792964455781/restored/erp.sqlite';
+const sourceHash='9403889b9c41bb0af4400544bb63118682d34d938a07f3a32bc15a0497669f98';
+const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const user={id:'usr-danesh',displayName:'دانش'};
 const fixtureOptions={dependencyEntries:['react','react-dom/client','react/jsx-dev-runtime','xlsx-js-style','qrcode']};
 function adapter(sql){return{prepare(q){let args=[];return{sql:q,bind(...v){args=v;return this;},async first(){return sql.prepare(q).get(...args)||null;},async all(){return{results:sql.prepare(q).all(...args)};},async run(){return{meta:{changes:sql.prepare(q).run(...args).changes}};},args:()=>args};},async batch(ss){sql.exec('BEGIN');try{const result=ss.map(s=>{const stmt=sql.prepare(s.sql);return stmt.columns().length?{results:stmt.all(...s.args())}:{meta:{changes:stmt.run(...s.args()).changes}};});sql.exec('COMMIT');return result;}catch(e){sql.exec('ROLLBACK');throw e;}}};}
 test('actual ready form selects BOM and corrects rejected quantity on isolated true-catalog copy at1440/390',{timeout:180000},async t=>{
- const hash=bytes=>createHash('sha256').update(bytes).digest('hex'),before=hash(await readFile(backup));await mkdir('output/stage2-ready-bom',{recursive:true});
+ const before=hash(await readFile(backup));assert.equal(before,sourceHash,'Requires the unchanged0.22.68 restored source');await mkdir('output/stage2-ready-bom',{recursive:true});
  const server=await startPushFixtureServer(fixtureOptions);t.after(()=>server.close());const browser=await chromium.launch({channel:'msedge',headless:true});t.after(()=>browser.close());const evidence=[];
  for(const width of [1440,390]){
   const file=`output/stage2-ready-bom/browser-copy-${width}.sqlite`;await copyFile(backup,file);const sql=new DatabaseSync(file);t.after(()=>sql.close());sql.exec(await readFile('deployment/node-host/release-migrations/0096_ready_product_bom_products.sql','utf8'));sql.exec(await readFile('deployment/node-host/release-migrations/0105_physical_packaging_stages.sql','utf8'));const db=adapter(sql),pack=sql.prepare("SELECT id FROM warehouses WHERE code='WH-PACK'").get().id;
@@ -31,6 +33,7 @@ test('actual ready form selects BOM and corrects rejected quantity on isolated t
 });
 
 test('actual normal BOM editor exposes all three true-catalog product masters and creates blank revisions on isolated copy',{timeout:180000},async t=>{
+ const before=hash(await readFile(backup));assert.equal(before,sourceHash,'Requires the unchanged0.22.68 restored source');await mkdir('output/stage2-ready-bom',{recursive:true});
  const server=await startPushFixtureServer(fixtureOptions);t.after(()=>server.close());const browser=await chromium.launch({channel:'msedge',headless:true});t.after(()=>browser.close());
  for(const width of[1440,390]){
   const path=`output/stage2-ready-bom/editor-copy-${width}.sqlite`;await copyFile(backup,path);const sql=new DatabaseSync(path);t.after(()=>sql.close());sql.exec(await readFile('deployment/node-host/release-migrations/0096_ready_product_bom_products.sql','utf8'));sql.exec(await readFile('deployment/node-host/release-migrations/0104_bom_display_labels.sql','utf8'));const db=adapter(sql),module={exports:{}},mocks={'../../../db':{getD1:()=>db},'../../../db/runtime-schema':{getRuntimeD1:()=>db},'../../../db/auth':{requireSessionUser:async()=>({id:'usr-milad-zamani',displayName:'مدیر'}),requireRolePermission:async()=>{}},'../../../db/audit':{writeAudit:async()=>{}},'../../lib/bom-revision-policy.mjs':bomPolicy,'../../lib/definition-readiness.mjs':readiness,'../../lib/bom-amount.mjs':bomAmount};
@@ -39,4 +42,5 @@ test('actual normal BOM editor exposes all three true-catalog product masters an
   for(const code of['HPB-L','PA-BF-18','PA-BF-23']){if(width===390){await page.locator('.bom-product-picker-toggle').click();await page.getByRole('option').filter({hasText:code}).click();}else await page.locator('.bom-tree button').filter({hasText:code}).click();assert.equal(await page.getByRole('button',{name:'＋ BOM جدید',exact:true}).isEnabled(),true);await page.getByRole('button',{name:'＋ BOM جدید',exact:true}).click();await page.getByLabel('نام BOM',{exact:true}).fill('نسخهٔ خالی کپی '+code);await page.getByRole('button',{name:'ایجاد BOM',exact:true}).click();await page.getByText('«نسخهٔ خالی کپی '+code+'» ساخته شد و نسخه فعال محصول است.',{exact:true}).waitFor();const row=sql.prepare('SELECT r.id FROM bom_revisions r JOIN products p ON p.id=r.product_id WHERE p.code=? AND r.bom_name=?').get(code,'نسخهٔ خالی کپی '+code);assert.ok(row);assert.equal(sql.prepare('SELECT count(*) n FROM bom_lines WHERE bom_revision_id=?').get(row.id).n,0);}
   assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);await page.screenshot({path:`output/stage2-ready-bom/editor-${width}.png`,fullPage:true});await page.close();
  }
+ assert.equal(hash(await readFile(backup)),before,'Historical source must remain immutable');
 });
