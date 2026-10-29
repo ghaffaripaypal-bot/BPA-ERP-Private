@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import XLSX from "xlsx-js-style";
-import { spawn } from "node:child_process";
 import { mkdtemp, rm, mkdir, writeFile, readFile } from "node:fs/promises";
-import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -10,14 +8,6 @@ import { fileURLToPath } from "node:url";
 import { createServer as createViteServer } from "vite";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const chromePath = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
-async function reservePort() {
-  const server = createNetServer();
-  await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
-  const port = server.address().port;
-  await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-  return port;
-}
 async function eventually(read, description) {
   const deadline = Date.now() + 12000;
   while (Date.now() < deadline) {
@@ -26,22 +16,6 @@ async function eventually(read, description) {
   }
   throw Error(`Timed out waiting for ${description}`);
 }
-function connect(url) {
-  const socket = new WebSocket(url);
-  const pending = new Map(); let sequence = 0;
-  socket.addEventListener("message", event => {
-    const data = JSON.parse(event.data);
-    if(data.method === "Runtime.exceptionThrown") console.error("Fixture exception:",JSON.stringify(data.params.exceptionDetails));
-    const callback = pending.get(data.id); if (!callback) return;
-    pending.delete(data.id);
-    data.error ? callback.reject(new Error(data.error.message)) : callback.resolve(data.result);
-  });
-  return {
-    ready: new Promise((resolve, reject) => { socket.addEventListener("open", resolve, { once: true }); socket.addEventListener("error", reject, { once: true }); }),
-    send(method, params = {}) { const id = ++sequence; return new Promise((resolve, reject) => { pending.set(id, { resolve, reject }); socket.send(JSON.stringify({ id, method, params })); }); },
-    close() { socket.close(); },
-  };
-}
 async function evaluate(client, expression) {
   const result = await client.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
   if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description || "Browser evaluation failed");
@@ -49,15 +23,27 @@ async function evaluate(client, expression) {
 }
 
 test('PDF findings: real typing, loading, denied access, long collections, QC and purchase in both widths',async t=>{
-  let chrome,client,profileDirectory;
+  let browser,context,client,downloads;
   const vite=await createViteServer({root,configFile:path.join(root,'tests/fixtures/operation-vite.config.mjs'),server:{host:'127.0.0.1',port:0}});
-  t.after(async()=>{client?.close();if(chrome?.exitCode===null){const exited=new Promise(resolve=>chrome.once('exit',resolve));chrome.kill();await exited;}if(profileDirectory){const resolved=path.resolve(profileDirectory);if(path.dirname(resolved)!==path.resolve(tmpdir())||!path.basename(resolved).startsWith('bpa-uiux-report-'))throw Error('Unsafe profile cleanup path');await rm(resolved,{recursive:true,force:true,maxRetries:10,retryDelay:100});}await vite.close();});
+  t.after(async()=>{
+    const errors=[];
+    for(const cleanup of [()=>context?.close(),()=>browser?.close(),async()=>{
+      if(!downloads)return;
+      const resolved=path.resolve(downloads);
+      if(path.dirname(resolved)!==path.resolve(tmpdir())||!path.basename(resolved).startsWith('bpa-uiux-report-downloads-'))throw Error('Unsafe download cleanup path');
+      await rm(resolved,{recursive:true,force:true,maxRetries:10,retryDelay:100});
+    },()=>vite.close()]){try{await cleanup();}catch(error){errors.push(error);}}
+    if(errors.length)throw new AggregateError(errors,'UI/UX fixture cleanup failed');
+  });
   await vite.listen();const port=vite.httpServer.address().port;
-  profileDirectory=await mkdtemp(path.join(tmpdir(),'bpa-uiux-report-'));const chromePort=await reservePort();
-  chrome=spawn(chromePath,['--headless=new',`--remote-debugging-port=${chromePort}`,`--user-data-dir=${profileDirectory}`,'--no-first-run','--no-default-browser-check','--disable-extensions','about:blank'],{stdio:'ignore',windowsHide:true});
-  let target;await eventually(async()=>{try{target=(await(await fetch(`http://127.0.0.1:${chromePort}/json/list`)).json()).find(row=>row.type==='page');return Boolean(target);}catch{return false;}},'Chrome target');
-  client=connect(target.webSocketDebuggerUrl);await client.ready;await client.send('Runtime.enable');await client.send('Page.enable');
-  const downloads=path.join(profileDirectory,'test-downloads');await mkdir(downloads,{recursive:true});await client.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads});
+  downloads=await mkdtemp(path.join(tmpdir(),'bpa-uiux-report-downloads-'));
+  const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');
+  browser=await chromium.launch({headless:true,channel:'chrome',args:['--no-first-run','--no-default-browser-check','--disable-extensions']});
+  context=await browser.newContext({acceptDownloads:true});const page=await context.newPage();client=await context.newCDPSession(page);
+  client.on('Runtime.exceptionThrown',params=>console.error('Fixture exception:',JSON.stringify(params.exceptionDetails)));
+  await client.send('Runtime.enable');await client.send('Page.enable');
+  const {targetInfo}=await client.send('Target.getTargetInfo');
+  await client.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads,browserContextId:targetInfo.browserContextId});
   const navigate=async(scenario,extra='')=>{await evaluate(client,"document.querySelectorAll('form').forEach(form=>form.dispatchEvent(new Event('bpa:form-saved',{bubbles:true})))");await client.send('Page.navigate',{url:`http://127.0.0.1:${port}/tests/fixtures/uiux-report.html?scenario=${scenario}${extra}`});await eventually(()=>evaluate(client,"document.querySelector('.content') !== null"),'fixture root');};
   const type=async(selector,value)=>{await evaluate(client,`document.querySelector(${JSON.stringify(selector)}).focus()`);for(const char of value)await client.send('Input.insertText',{text:char});};
   const click=selector=>evaluate(client,`document.querySelector(${JSON.stringify(selector)}).click()`);

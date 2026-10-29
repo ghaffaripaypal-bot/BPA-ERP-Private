@@ -1,23 +1,10 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
-import { createServer as createNetServer } from "node:net";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createServer as createViteServer } from "vite";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const chromePath = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
-
-async function reservePort() {
-  const server = createNetServer();
-  await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
-  const address = server.address();
-  await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-  return address.port;
-}
 
 async function eventually(read, description) {
   const deadline = Date.now() + 15000;
@@ -28,27 +15,6 @@ async function eventually(read, description) {
   throw new Error(`Timed out waiting for ${description}`);
 }
 
-function connectToPage(url) {
-  const socket = new WebSocket(url);
-  const pending = new Map();
-  let sequence = 0;
-  socket.addEventListener("message", event => {
-    const message = JSON.parse(event.data);
-    if (!pending.has(message.id)) return;
-    const { resolve, reject } = pending.get(message.id);
-    pending.delete(message.id);
-    message.error ? reject(new Error(message.error.message)) : resolve(message.result);
-  });
-  return {
-    ready: new Promise((resolve, reject) => { socket.addEventListener("open", resolve, { once: true }); socket.addEventListener("error", reject, { once: true }); }),
-    send(method, params = {}) {
-      const id = ++sequence;
-      return new Promise((resolve, reject) => { pending.set(id, { resolve, reject }); socket.send(JSON.stringify({ id, method, params })); });
-    },
-    close() { socket.close(); },
-  };
-}
-
 async function evaluate(client, expression) {
   const result = await client.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
   if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || "Browser evaluation failed");
@@ -56,44 +22,31 @@ async function evaluate(client, expression) {
 }
 
 test("warehouse builds only the active section on desktop and mobile", async t => {
-  let chrome, client, profileDirectory;
+  let browser, context, client;
   const vite = await createViteServer({ root: repositoryRoot, configFile: false,
     cacheDir: path.join(repositoryRoot, "output/browser-remediation-cache/warehouse-sections"),
     css: { postcss: { plugins: [] } },
     optimizeDeps: { noDiscovery: true, include: ["react", "react-dom", "react-dom/client", "react/jsx-runtime", "react/jsx-dev-runtime", "qrcode", "xlsx-js-style", "xlsx"] }, appType: "spa", logLevel: "error",
     server: { host: "127.0.0.1", port: 0, hmr: false, watch: null } });
   t.after(async () => {
-    if (chrome?.exitCode === null) {
-      const exited = new Promise(resolve => chrome.once("exit", resolve));
-      try { await Promise.race([client?.send("Browser.close"),new Promise(resolve=>setTimeout(resolve,1000))]); } catch { /* Continue cleanup if Chrome already closed. */ }
-      chrome.kill();
-      await Promise.race([exited,new Promise(resolve=>setTimeout(resolve,3000))]);
+    try {
+      await context?.close();
+    } finally {
+      try { await browser?.close(); }
+      finally { await vite.close(); }
     }
-    client?.close();
-    if (profileDirectory) {
-      const resolved = path.resolve(profileDirectory);
-      if (path.dirname(resolved) !== path.resolve(tmpdir()) || !path.basename(resolved).startsWith("bpa-warehouse-sections-")) throw Error("Unsafe profile cleanup path");
-      await rm(resolved, { recursive: true, force: true });
-    }
-    await vite.close();
   });
   await vite.listen();
   await vite.warmupRequest("/tests/fixtures/warehouse-sections-harness.tsx");
   await vite.waitForRequestsIdle();
   const address = vite.httpServer.address();
   assert.equal(typeof address, "object");
-  profileDirectory = await mkdtemp(path.join(tmpdir(), "bpa-warehouse-sections-"));
-  const port = await reservePort();
-  chrome = spawn(chromePath, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profileDirectory}`,
-    "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--window-size=1440,1100",
-    `http://127.0.0.1:${address.port}/tests/fixtures/warehouse-sections.html`], { stdio: "ignore", windowsHide: true });
-  let target;
-  await eventually(async () => {
-    try { target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(row => row.type === "page"); return Boolean(target); }
-    catch { return false; }
-  }, "Chrome target");
-  client = connectToPage(target.webSocketDebuggerUrl);
-  await client.ready;
+  const { chromium } = await import(process.env.BPA_PLAYWRIGHT_MODULE || "playwright");
+  browser = await chromium.launch({ channel: "chrome", headless: true, timeout: 15_000 });
+  context = await browser.newContext({ viewport: { width: 1440, height: 1100 } });
+  const page = await context.newPage();
+  client = await context.newCDPSession(page);
+  await page.goto(`http://127.0.0.1:${address.port}/tests/fixtures/warehouse-sections.html`, { waitUntil: "load", timeout: 15_000 });
   await client.send("Runtime.enable");
   await eventually(() => evaluate(client, `document.querySelector('.audit-route-panel .badge')?.textContent.includes('۴۱')`), "complete audit subroute directory");
   assert.equal(await evaluate(client, `document.querySelectorAll('.audit-route-panel button').length`), 41, "QC, warehouse, finance including official invoices and expenses, payroll, daily forms and injection plan tabs must be discoverable");
