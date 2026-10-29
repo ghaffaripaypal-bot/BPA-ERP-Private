@@ -103,7 +103,7 @@ export async function readPlanKpis(db,scope,now=new Date()){
   let month;try{month=sourcePlanMonth(p.plan_month);}catch{if(!scope.product_id||!product.product_id||product.product_id===scope.product_id||product.reasons.length)issues.push({plan_id:p.id,reason:'invalid_plan_month'});continue;}
   if(month!==scope.period&&!(scope.include_overdue&&month<scope.period))continue;
   if(product.product_id&&!productOptions.has(product.product_id))productOptions.set(product.product_id,{id:product.product_id,name:p.product_name||product.product_id});
-  for(const reason of product.reasons)issues.push({plan_id:p.id,reason,product_lineage:product.product_lineage});
+  for(const reason of product.reasons)issues.push({plan_id:p.id,reason,product_id:product.product_id,product_resolution:product.product_resolution,product_lineage:product.product_lineage});
   if(scope.product_id&&product.product_id!==scope.product_id)continue;
   const target=quantity(p.target_count),linked=data.declarations.filter(w=>w.plan_id===p.id),records=[];
   if(target===null)issues.push({plan_id:p.id,reason:'invalid_target_quantity'});
