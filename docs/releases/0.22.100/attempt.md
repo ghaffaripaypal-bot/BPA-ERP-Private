@@ -48,3 +48,8 @@ candidate نهایی۰٫۲۲٫۱۰۰ با commit aba98e0677972db60bec7f5180c4c81
 بررسی زنده تازه 2026-10-29T12:03:01.828Z: نسخه۹۹، commit f80b7bbdf3997203e86560d2405bf290977f5603، enabled1، receipt/hash برابر، SQLite سالم و FK0. هیچ business write، maintenance، push، deploy یا rollback زنده انجام نشد. بکاپ مستقل پیشین با SHA 9b59c072f10a616bde183a02e23609dd06da8b1fe152a025f7eb9ee07f80cb82 حفظ است؛ پیش از انتشار آینده باید بکاپ و ظرفیت تازه بازبینی شوند.
 
 شواهد: output/release-022100/{final-readiness.json,readiness-report.html,browser-verified.json,browser-final/summary.json,verify-release100-final.log,gate-inputs-after.json,local-rehearsal.json,preparation-review.json,attendance-repair-proof.json,live-preapproval-final.json}. کارت آماده‌سازی فقط در محدودهٔ محلی تکمیل؛ کارت انتشار/پذیرش زنده منتظر تأیید تازهٔ مالک باقی می‌ماند.
+
+
+## انتشار تأییدشدهٔ مالک — تکمیل
+
+درخواست تازهٔ مالک توقف قبلی را برداشت. بکاپ تازه، بازیابی مستقل، سهمیه،push،deployABA وپذیرش زنده وCI موفق شدند؛ شرحقطعی در [review.md](review.md). هیچ rollback لازم نشد؛ هیچbusinesswriteدرآزمون زنده ارسال نشد.
