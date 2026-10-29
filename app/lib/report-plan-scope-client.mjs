@@ -16,6 +16,11 @@ export function scopeLocation(view,scope){return '?'+new URLSearchParams({view,.
 export const scopeCaption=report=>`ماه ${report.scope.period}؛ ${report.scope.product_id?'شناسه محصول '+report.scope.product_id:'همه محصولات'}؛ ${report.scope.include_overdue?'شامل برنامه‌های فعال ماه‌های قبل':'فقط برنامه‌های فعال همین ماه'}؛ ${report.plan_count} برنامه؛ ${report.overdue.plan_count} معوقه${report.cohort_complete?'':'؛ جمع جزئی، عضویت برخی سوابق نامشخص'}`;
 export const scopeRemaining=(target,produced,complete=true)=>complete&&target!==null&&produced!==null?Math.max(0,target-produced):null;
 export const scopeAchievement=(target,produced,complete=true)=>complete&&target!==null&&target>0&&produced!==null?Math.round(produced/target*1000)/10:null;
+export function scopeProgress(target,produced,complete=true){
+ const percent=scopeAchievement(target,produced,complete);
+ if(percent===null)return null;
+ return {percent,visualPercent:Math.min(100,Math.max(0,percent)),surplusPercent:Math.max(0,Math.round((percent-100)*10)/10),exactPercent:Number((produced/target*100).toPrecision(15))};
+}
 export const productResolutionLabel=value=>({plan_bom:'BOM خود برنامه',child_order_bom:'BOM دستور اجرایی مرتبط',unresolved:'هویت محصول نامشخص'}[value]||'منبع هویت مشخص نشده');
 export const scopeIssueLabels=Object.freeze({invalid_plan_month:'ماه برنامه معتبر نیست؛ عضویت آن در دامنه نامشخص است.',unresolved_bom_product_id:'ارتباط شناسه محصول برنامه مشخص نیست.',invalid_parent_bom_product_id:'ارتباط BOM خود برنامه با محصول موجود معتبر نیست؛ سابقه بازنویسی نشده است.',unresolved_child_bom_product_id:'ارتباط BOM یا محصول یکی از دستورهای واقعی ناقص است؛ از ارتباط ناقص محصول حدس زده نمی‌شود.',conflicting_child_product_ids:'دستورهای واقعی این برنامه به بیش از یک شناسه محصول متصل‌اند؛ محصول واحد تعیین نشد.',conflicting_plan_order_product_id:'محصول دستور با BOM معتبر برنامه متفاوت است؛ هویت برنامه حفظ شده و تعارض باید بررسی شود.',invalid_target_quantity:'هدف برنامه معتبر نیست.',invalid_declared_quantity:'تعداد اعلام تولید معتبر نیست.',invalid_scrap_quantity:'تعداد ضایعات معتبر نیست.',invalid_declaration_date:'تاریخ اعلام تولید معتبر نیست.'});
 export const scopeIssueLabel=reason=>scopeIssueLabels[reason]||'مسئله در منبع گزارش';
