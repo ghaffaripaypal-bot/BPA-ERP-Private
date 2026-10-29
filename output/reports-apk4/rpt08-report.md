@@ -39,3 +39,20 @@
 تست‌های محلی جایگزین بازبینی مستقل هماهنگ‌کننده، بکاپ تازه/بازیابی معتبر، انتشار و پذیرش زنده نیستند. مرورگر و PDF از fixture مصنوعی ساخته شده‌اند و هیچ عددی وضعیت واقعی کارخانه نیست. کل suite نهایی شاخه و build را هماهنگ‌کننده اجرا می‌کند. کارت زنده باز است.
 
 </div>
+
+<div dir="rtl" style="font-family:Vazir,sans-serif;text-align:right">
+
+## اصلاح دور اول بازبینی مستقل — P2
+
+یافتهٔ `rpt08-independent-review.md`: «پیوند منبع دستور خارج از ۳۰۰ دستور اخیر کار نمی‌کند». در مبنای `76398559` ریشه فقط `work-orders&task` را به `focus` API وصل می‌کرد. مسیر جدید `forms&order` آرایهٔ ۳۰۰ دستور اخیر را می‌گرفت و منبع تاریخی مجاز را نمی‌یافت.
+
+اصلاح کد `ae0f79c9`: تنها `refreshProductionOrders` در `app/page.tsx` شناسهٔ دقیق `forms&order` را برای فرم production یا فرم پیش‌فرض به همان `focus` موجود می‌فرستد. مسیر work-orders قبلی حفظ شد؛ فرم injection و گزارش‌های دیگر focus نمی‌گیرند. API، سقف ۳۰۰، مجوزها، وضعیت‌ها و wrapper فقط‌خواندنی تغییر نکردند.
+
+- RED واقعی قبل اصلاح: `node --test tests/rpt08-source-focus.test.mjs`؛ خطای `root omitted exact source focus` با `null` به جای `HISTORICAL` در `rpt08-focus-round1-red.log`.
+- GREEN نهایی: `node --test tests/rpt08-source-focus.test.mjs tests/rpt08-lineage.test.mjs` → **۵ موفق، صفر شکست/کنارگذاری**؛ `rpt08-focus-round1-green.log`. تست تازه ۳۰۲ دستور مصنوعی در SQLite می‌سازد، GET واقعی بدون focus نبود منبع قدیمی را اثبات می‌کند، تابع واقعی root را اجرا و پاسخ GET واقعی با focus را وارد FormsView واقعی می‌کند؛ HTML فقط‌خواندنی شامل کد دقیق همان دستور است. منبع ناموجود/مجوز UI ممنوع، API نقش ممنوع، مسیر task قبلی و دامنه فرم‌ها نیز بررسی شدند. زیرساخت DB/auth مصنوعی است؛ مجوز واقعی سرور تغییر نکرده است.
+- `node scripts/test-browser.mjs --files rpt08-source-access.browser.test.mjs production-interaction.browser.test.mjs --output output/reports-apk4/rpt08-focus-round1-browser` → **۲ موفق، صفر شکست/کنارگذاری**؛ `summary.json` و لاگ هر فایل. منبع ممنوع در چهار وضعیت fail closed و فرم معمولی دستور ابلاغ‌شده حفظ شد.
+- `pnpm typecheck` → موفق، exit=0؛ `rpt08-focus-round1-typecheck.log`؛ `git diff --cached --check` موفق.
+
+نمودارهای بدون تغییر و suite کامل دوباره اجرا نشدند. تست مرز ۳۰۰ از GET واقعی و رندر سروری UI واقعی استفاده می‌کند؛ مرورگر مجزا مسیر ممنوع و فرم معمولی را می‌سنجد. پذیرش مرورگر زنده، بکاپ/انتشار و بازبینی مجدد مستقل همچنان گیت باز هستند. هیچ داده واقعی/API بیرونی، SMS، هزینه، push، انتشار یا تغییر نسخه انجام نشد.
+
+</div>
