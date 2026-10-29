@@ -1,7 +1,7 @@
 import {assertNoPublicationHalt,safePublicationPreflight} from './lib/liara-safe-preflight.mjs';
 // Normal releases only. Bounded migrations run after backup in maintenance.
 import fs from 'node:fs/promises';
-import {assertMaintenancePublisherAllowed,maintenanceAuthorization,assertMaintenanceQuota} from './lib/liara-publication-safety.mjs';
+import {assertMaintenancePublisherAllowed,maintenanceAuthorization,assertMaintenanceQuota,assertRollbackCapacity} from './lib/liara-publication-safety.mjs';
 import path from 'node:path';
 import os from 'node:os';
 import {fileURLToPath} from 'node:url';
@@ -44,7 +44,7 @@ const receipt=path.join(output,'code-publication-status.json');
 const oldVersion=reviewedCurrentRecoveryBaseline.version;
 const preflight=await safePublicationPreflight({checkpoint:haltCheckpoint,
  inspectHealthy:async()=>{await probe(401);return remote(recoveryProofScript({expectedVersion:oldVersion,enabled:'1'}));},
- checkQuota:async()=>{const me=await api('/v1/me'),{project:quotaProject}=await api('/v1/projects/'+liaraApp),history=await api('/v1/projects/'+liaraApp+'/releases');return assertMaintenanceQuota({project:quotaProject,maxDaily:me?.plans?.projectBundlePlans?.[quotaProject.planID]?.[quotaProject.bundlePlanID]?.maxDeploymentCountInDay,releases:history?.releases});},
+ checkQuota:async()=>{const me=await api('/v1/me'),{project:quotaProject}=await api('/v1/projects/'+liaraApp),history=await api('/v1/projects/'+liaraApp+'/releases');return assertRollbackCapacity(assertMaintenanceQuota({project:quotaProject,maxDaily:me?.plans?.projectBundlePlans?.[quotaProject.planID]?.[quotaProject.bundlePlanID]?.maxDeploymentCountInDay,releases:history?.releases}));},
  prepare:()=>prepareOfflineDependencies({stage,remote,log})
 });
 log({maintenanceQuotaPreflight:preflight.quota,siteInterrupted:false});

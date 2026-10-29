@@ -42,3 +42,12 @@ export function assertMaintenanceQuota({project,maxDaily,releases,now=new Date()
  if(!older)throw Error('QUOTA_UNKNOWN');
  return {safe:true,used,limit:maxDaily,admissionGuaranteed:false};
 }
+
+// Both the candidate and a code-only return to the frozen old artifact need a
+// deployment slot. This is an observation, never a provider reservation.
+export function assertRollbackCapacity(quota){
+ if(quota?.safe!==true||!Number.isSafeInteger(quota.used)||quota.used<0||!Number.isSafeInteger(quota.limit)||quota.limit<1||quota.used>quota.limit)throw Error('QUOTA_UNKNOWN');
+ const available=quota.limit-quota.used;
+ if(available<2)throw Error('ROLLBACK_CAPACITY_UNAVAILABLE');
+ return {...quota,available,requiredDeployments:2,admissionGuaranteed:false};
+}

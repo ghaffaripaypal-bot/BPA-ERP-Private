@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-const errorCode=error=>['QUOTA_EXHAUSTED','QUOTA_UNKNOWN','ONLINE_PUBLICATION_UNAVAILABLE'].includes(error?.message)?error.message:'PREUPLOAD_FAILED';
+const errorCode=error=>['QUOTA_EXHAUSTED','QUOTA_UNKNOWN','ONLINE_PUBLICATION_UNAVAILABLE','ROLLBACK_CAPACITY_UNAVAILABLE'].includes(error?.message)?error.message:'PREUPLOAD_FAILED';
 export async function assertNoPublicationHalt(checkpoint){try{const s=JSON.parse(await fs.readFile(checkpoint,'utf8'));if(s.halted)throw Error('PUBLICATION_HALTED: explicit reviewed acknowledgement required');}catch(e){if(e.code!=='ENOENT')throw e;}}
 // This phase deliberately has no enable/restart/deploy callback. The healthy
 // instance continues serving; before-send failure never needs to disable it.
