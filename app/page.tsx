@@ -10912,8 +10912,8 @@ type ActionAlert = {
   buttonLabel: string;
   examples: string[];
 };
-function SystemAlertsView({
-  loading=false, loadError="", onRetry,
+export function SystemAlertsView({
+  loading=false, loadError="", onRetry, displayClock,
   items,
   products,
   revisions,
@@ -10923,7 +10923,7 @@ function SystemAlertsView({
   orders,
   onNavigate,
 }: {
-  loading?: boolean; loadError?: string; onRetry?: () => void;
+  loading?: boolean; loadError?: string; onRetry?: () => void; displayClock?: DisplayClock;
   items: InventoryItem[];
   products: CatalogProduct[];
   revisions: BomRevision[];
@@ -10943,16 +10943,23 @@ function SystemAlertsView({
         Number(item.currentQty) <= Number(item.minQty),
     );
     const withoutMinimum = items.filter((item) => Number(item.minQty) <= 0);
+    // Preserve the existing first-active-revision rule without rescanning all
+    // revisions and lines for every product on a large catalog.
+    const firstActiveRevision = new Map<string, BomRevision>();
+    for (const revision of revisions) if (revision.status === "active" && !firstActiveRevision.has(revision.productId)) firstActiveRevision.set(revision.productId, revision);
+    const revisionLineState = new Map<string, {count: number; unlinked: boolean}>();
+    for (const line of lines) {
+      const state = revisionLineState.get(line.bomRevisionId) || {count: 0, unlinked: false};
+      state.count++;state.unlinked ||= !line.catalogItemId;revisionLineState.set(line.bomRevisionId, state);
+    }
     const incompleteBom = products.filter(
       (product) =>
         Boolean(product.isActive) &&
         (() => {
-          const revision = revisions.find(
-            (row) => row.productId === product.id && row.status === "active",
-          );
+          const revision = firstActiveRevision.get(product.id);
           if (!revision) return true;
-          const revisionLines = lines.filter((line) => line.bomRevisionId === revision.id);
-          return !revisionLines.length || revisionLines.some((line) => !line.catalogItemId);
+          const state = revisionLineState.get(revision.id);
+          return !state?.count || state.unlinked;
         })(),
     );
     const pendingApproval = purchases.filter((request) => request.status === "pending" || request.status === "under_review");
@@ -11107,76 +11114,54 @@ function SystemAlertsView({
         : null,
     ].filter((alert): alert is ActionAlert => Boolean(alert)).sort((left, right) => levelOrder[left.level] - levelOrder[right.level]);
   }, [items, lines, orders, products, purchases, releases, revisions]);
-  if(loading||loadError)return <section><h1>نیازمند اقدام</h1><DataFeedback loading={loading} error={loadError} onRetry={onRetry} label="تمام منابع هشدارهای مدیریتی"/><p className="muted">تا دریافت کامل موجودی، BOM، خرید، QC و دستورهای تولید، جمع هشدارها نمایش داده نمی‌شود.</p></section>;
-  return (
-    <section>
-      <div className="welcome-row compact">
-        <div>
-          <p className="eyebrow">کنترل مدیریتی روزانه</p>
-          <h1>نیازمند اقدام</h1>
-          <p className="muted">
-            این صفحه از موجودی، BOM، خرید، QC و ابلاغ تولید ساخته می‌شود؛ هر
-            کارت شما را به همان بخش عملیاتی می‌برد.
-          </p>
-        </div>
-        <span className="revision-chip">
-          {formatNumber(alerts.reduce((sum, alert) => sum + alert.count, 0))}{" "}
-          مورد باز
-        </span>
-      </div>
-      <div className="action-summary" aria-label="خلاصه موارد نیازمند اقدام">
-        {(["critical", "warning", "info"] as const).map((level) => (
-          <article className={`panel ${level}`} key={level}>
-            <span>{level === "critical" ? "فوری" : level === "warning" ? "امروز" : "برنامه‌ریزی"}</span>
-            <strong>{formatNumber(alerts.filter((alert) => alert.level === level).reduce((sum, alert) => sum + alert.count, 0))}</strong>
-            <small>مورد باز</small>
-          </article>
-        ))}
-      </div>
-      <div className="action-alert-grid">
-        {alerts.length ? (
-          alerts.map((alert) => (
-            <article
-              className={`panel action-alert ${alert.level}`}
-              key={alert.id}
-            >
-              <span className="badge">{formatNumber(alert.count)} مورد</span>
-              <h3>{alert.title}</h3>
-              <p>{alert.detail}</p>
-              {alert.examples.length > 0 && <small className="action-examples">نمونه: {alert.examples.join("، ")}</small>}
-              <dl>
-                <div><dt>مسئول پیگیری</dt><dd>{alert.owner}</dd></div>
-                <div><dt>اقدام بعدی</dt><dd>{alert.nextStep}</dd></div>
-              </dl>
-              <button
-                type="button"
-                className="row-edit"
-                onClick={() => onNavigate(alert.target)}
-              >
-                {alert.buttonLabel}
-              </button>
-            </article>
-          ))
-        ) : (
-          <article className="panel action-alert-empty">
-            <b>✓ هیچ مورد بازی نیازمند اقدام نیست.</b>
-            <p>
-              ثبت‌های فعلی از نظر هشدارهای پایه انبار، BOM، خرید، QC و ابلاغ
-              بررسی شده‌اند.
-            </p>
-          </article>
-        )}
-      </div>
-      <article className="panel alert-guidance">
-        <h3>منطق این صفحه</h3>
-        <p>
-          این فهرست زنده از وضعیت ثبت‌شده سامانه ساخته می‌شود و «کار»، «مسئول»
-          و «قدم بعدی» را نشان می‌دهد. پس از اصلاح داده در بخش مربوط، کارت
-          خودکار از این صفحه حذف یا تعدادش کم می‌شود.
-        </p>
-      </article>
-    </section>
-  );
+  // A failed or partial source refresh must never replace the last complete
+  // snapshot. Its clock quality and timestamp are captured once with its counts.
+  const completeSnapshot = useMemo(() => {
+    if (loading || loadError) return null;
+    const clock = displayClock?.read();
+    return {alerts, epochMs: clock?.epochMs ?? Date.now(), clock: clock ? {...clock} : null};
+  }, [alerts, loading, loadError, displayClock]);
+  const [previousSnapshot, setPreviousSnapshot] = useState(completeSnapshot);
+  useEffect(() => { if (completeSnapshot) setPreviousSnapshot(completeSnapshot); }, [completeSnapshot]);
+  const snapshot = completeSnapshot || previousSnapshot;
+  // Error status is intentionally not inferred from localized text. Any source
+  // error (including denied access) hides cached counts and actions from the DOM.
+  if (!snapshot || loading || loadError) return <section className="action-alerts" aria-busy={loading}><h1>نیازمند اقدام</h1>
+    {snapshot && <div className="alert-snapshot-time">آخرین بازحساب کامل: <bdi dir="ltr">{formatReportInstant(new Date(snapshot.epochMs))}</bdi><small data-clock-status={snapshot.clock?.status || "device"} data-clock-source={snapshot.clock?.source || "device"}>{snapshot.clock ? displayClockLabel(snapshot.clock) : "ساعت دستگاه؛ مرجع سرور هنوز دریافت نشده است"}</small></div>}
+    <p className="alert-snapshot-state" role="status">شمارش‌ها و اقدام‌ها تا دریافت موفقِ کامل همه منابع پنهان‌اند.{snapshot ? " زمان آخرین تصویر کامل حفظ شده است." : ""}</p>
+    {loading ? <div className="alert-skeleton" role="status" aria-label="در حال دریافت هشدارها"><p>در حال دریافت همه منابع هشدارها…</p><div className="alert-skeleton-summary" aria-hidden="true"><i/><i/><i/></div><div className="alert-skeleton-card" aria-hidden="true"/></div> : <DataFeedback error={loadError} onRetry={onRetry} label="تمام منابع هشدارهای مدیریتی"/>}
+    <p className="muted">تا دریافت کامل موجودی، BOM، خرید، QC و دستورهای تولید، جمع هشدارها نمایش داده نمی‌شود.</p>
+  </section>;
+  const operational = snapshot.alerts.filter(alert => !["minimum", "bom"].includes(alert.id));
+  const setup = snapshot.alerts.filter(alert => ["minimum", "bom"].includes(alert.id));
+  const count = (rows: ActionAlert[]) => rows.reduce((sum, alert) => sum + alert.count, 0);
+  const operationalCount = count(operational), setupCount = count(setup), allCount = count(snapshot.alerts);
+  const severity = {critical: "فوری", warning: "امروز", info: "برنامه‌ریزی"};
+  const alertCard = (alert: ActionAlert, configuration = false) => <article className={`panel action-alert ${alert.level}`} key={alert.id} data-alert-id={alert.id}>
+    <span className="badge">{configuration ? "تنظیمات" : severity[alert.level]} · {formatNumber(alert.count)} مورد</span>
+    <h3>{alert.title}</h3><p>{alert.detail}</p>
+    {alert.examples.length > 0 && <small className="action-examples">نمونه: {alert.examples.join("، ")}</small>}
+    <dl><div><dt>مسئول پیگیری</dt><dd>{alert.owner}</dd></div><div><dt>اقدام بعدی</dt><dd>{alert.nextStep}</dd></div></dl>
+    <button type="button" className="row-edit" onClick={() => onNavigate(alert.target)}>{alert.buttonLabel}</button>
+  </article>;
+  return <section className="action-alerts" aria-busy={loading} data-operational-count={operationalCount} data-setup-count={setupCount} data-all-count={allCount}>
+    <div className="welcome-row compact"><div><p className="eyebrow">کنترل مدیریتی روزانه</p><h1>نیازمند اقدام</h1>
+      <p className="muted">اقدام‌های عملیاتی از چک‌لیست تکمیل تنظیمات جدا هستند؛ هر کارت مسیر پیگیری همان بخش را نشان می‌دهد.</p>
+    </div><span className="revision-chip">{`${formatNumber(operationalCount)} مورد عملیاتی باز`}</span></div>
+    <div className="alert-snapshot-head"><div className="alert-snapshot-time">آخرین بازحساب کامل: <bdi dir="ltr">{formatReportInstant(new Date(snapshot.epochMs))}</bdi>
+      <small data-clock-status={snapshot.clock?.status || "device"} data-clock-source={snapshot.clock?.source || "device"}>{snapshot.clock ? displayClockLabel(snapshot.clock) : "ساعت دستگاه؛ مرجع سرور هنوز دریافت نشده است"}</small>
+    </div><button type="button" className="secondary" disabled={loading || !onRetry} onClick={onRetry}>تازه‌سازی هشدارها</button></div>
+    <p className="alert-snapshot-state" role="status">تصویر کامل از آخرین داده‌های دریافت‌شده؛ بازحساب پس از تغییر منابع و تازه‌سازی دوره‌ای انجام می‌شود.</p>
+    <div className="action-summary" aria-label="خلاصه موارد نیازمند اقدام">{(["critical", "warning", "info"] as const).map(level => <article className={`panel ${level}`} key={level}><span>{severity[level]}</span><strong>{formatNumber(count(operational.filter(alert => alert.level === level)))}</strong><small>مورد باز</small></article>)}</div>
+    <div className="action-alert-grid">{operational.length ? operational.map(alert => alertCard(alert)) : <article className="panel action-alert-empty"><b>{setup.length ? "✓ هیچ مورد عملیاتی بازی نیازمند اقدام نیست." : "✓ هیچ مورد بازی نیازمند اقدام نیست."}</b><p>منابع دریافت‌شده از نظر هشدارهای عملیاتی بررسی شدند؛ تکمیل تعاریف در بخش تنظیمات جداست.</p></article>}</div>
+    <article className="panel alert-guidance"><h3>منطق این صفحه</h3><p>هشدارهای عملیاتی به ترتیب فوری، امروز و برنامه‌ریزی آمده‌اند. یک قلم ممکن است در بیش از یک کارت مرتبط شمرده شود؛ جمع بالا تعداد یافته‌هاست، نه تعداد اقلام یکتا.</p>
+      <p className="alert-count-reconciliation">جمع تصویر: {formatNumber(operationalCount)} عملیاتی + {formatNumber(setupCount)} تنظیمات = {formatNumber(allCount)} مورد</p>
+    </article>
+    <details className="alert-setup-checklist"><summary>چک‌لیست تکمیل تنظیمات <span className="badge">{formatNumber(setupCount)} مورد تنظیمات</span></summary>
+      <p className="muted">نبود حد سفارش و اتصال ناقص BOM، تکمیل داده‌های پایه هستند و در جمع اقدامات عملیاتی بالا حساب نمی‌شوند.</p>
+      <div className="action-alert-grid">{setup.length ? setup.map(alert => alertCard(alert, true)) : <p>مورد بازی در چک‌لیست تنظیمات این تصویر وجود ندارد.</p>}</div>
+    </details>
+  </section>;
 }
 
 export function WarehouseView({
@@ -27810,6 +27795,10 @@ export default function Home() {
           refreshWarehouses(true),
           refreshCatalog(true),
         ]);
+      } else if (view === "system-alerts") {
+        // The common visibility/focus/30-second scheduler awaits every source.
+        // Foreground loader flags keep partial refreshes out of the snapshot.
+        await Promise.allSettled([refreshWarehouses(), refreshCatalog(), refreshProductionOrders(), refreshPurchaseRequests(), refreshQualityReleases()]);
       } else if (view === "cleanroom-requests") {
         await refreshCleanroomRequests(true);
       } else if (view === "qc-inspections") {
@@ -28645,6 +28634,7 @@ export default function Home() {
     ),
     "system-alerts": (
       <SystemAlertsView
+        displayClock={displayClock}
         loading={warehouseLoading||catalogLoading||purchaseLoading||releaseLoading||ordersLoading}
         loadError={warehouseLoadError||catalogLoadError||purchaseLoadError||releaseLoadError||ordersLoadError}
         onRetry={retryAlerts}
