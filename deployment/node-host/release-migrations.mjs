@@ -33,6 +33,7 @@ export const releaseMigrations=Object.freeze([
  {id:'0113-handle-box-master',file:'0113_handle_box_master.sql',mode:'publisher'},
  {id:'0114-leave-entitlement',file:'0114_leave_entitlement.sql',mode:'publisher'},
  {id:'0115-manual-attendance',file:'0115_manual_attendance.sql',mode:'publisher'},
+ {id:'0116-audit-report-keyset',file:'0116_audit_report_keyset.sql',mode:'additive'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 async function apply(database,migrations,sqlDirectory=defaultDirectory){

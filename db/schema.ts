@@ -1180,6 +1180,9 @@ export const auditEvents = sqliteTable("audit_events", {
   createdByName: text("created_by_name").notNull(),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, (table) => [
+  index("idx_audit_report_created_id").on(sql`${table.createdAt} DESC`, sql`${table.id} DESC`),
+  index("idx_audit_report_area_created_id").on(table.area, sql`${table.createdAt} DESC`, sql`${table.id} DESC`),
+  index("idx_audit_report_user_created_id").on(table.createdByName, sql`${table.createdAt} DESC`, sql`${table.id} DESC`),
   index("idx_audit_events_area_created").on(table.area, table.createdAt),
   index("idx_audit_events_entity_created").on(table.entityType, table.entityId, table.createdAt),
 ]);

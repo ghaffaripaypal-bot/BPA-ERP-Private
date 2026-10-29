@@ -2,3 +2,14 @@ const labels={catalog:'کاتالوگ',chat:'گفت‌وگو',close_plan:'بست
 export const reportLabel=value=>labels[value]||String(value||'—');
 import {formatReportInstant,reportInstantIso} from './report-time.mjs';
 export const reportTimestamp=value=>formatReportInstant(reportInstantIso(value));
+
+const auditLabels={create_personnel:'ایجاد پرونده پرسنلی',update_personnel:'ویرایش پرونده پرسنلی',reveal_personnel_iban:'مشاهده شبای پرسنل',update_personnel_bank_import:'ویرایش اطلاعات بانکی از فایل حقوق',go_live_reset:'پاک‌سازی آغاز بهره‌برداری'};
+const warnedAuditCodes=new Set();
+// Keep generic reportLabel compatible with historical reports. Audit labels fail closed.
+export function auditReportLabel(value){
+ if(auditLabels[value]||labels[value])return auditLabels[value]||labels[value];
+ if(!value)return 'نامشخص';
+ const code=String(value);
+ if(!warnedAuditCodes.has(code)){warnedAuditCodes.add(code);console.warn('[audit-label-missing]',code);}
+ return 'عنوان نامشخص';
+}

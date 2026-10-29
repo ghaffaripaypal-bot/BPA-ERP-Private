@@ -32,12 +32,15 @@ export function auditPageQuery(params){
  const from=params.get('from')||'',to=params.get('to')||'',error=reportRangeError(from,to);if(error)throw Error(error);
  const terms=[],args=[],area=(params.get('area')||'').slice(0,80);
  if(area){terms.push('area = ?');args.push(area);}
+ const user=(params.get('user')||'').slice(0,160),search=(params.get('q')||'').slice(0,300).trim();
+ if(user){terms.push('created_by_name = ?');args.push(user);}
+ if(search){const literal='%'+search.replace(/[\\%_]/g,'\\$&')+'%';terms.push("(summary LIKE ? ESCAPE '\\' OR id LIKE ? ESCAPE '\\' OR entity_id LIKE ? ESCAPE '\\' OR created_by_name LIKE ? ESCAPE '\\')");args.push(literal,literal,literal,literal);}
  const utc=value=>new Date(parseReportDate(value)+'T00:00:00+03:30');
  const stamp=date=>date.toISOString().replace('T',' ').slice(0,19);
  if(from){terms.push('created_at >= ?');args.push(stamp(utc(from)));}
  if(to){const end=utc(to);end.setUTCDate(end.getUTCDate()+1);terms.push('created_at < ?');args.push(stamp(end));}
  const cursor=reportPageCursor(params.get('cursor'));
  if(cursor){terms.push('(created_at < ? OR (created_at = ? AND id < ?))');args.push(cursor[0],cursor[0],cursor[1]);}
- const size=Math.min(200,Math.max(1,Number.parseInt(params.get('pageSize')||'100',10)||100));
+ const size=Math.min(200,Math.max(1,Number.parseInt(params.get('pageSize')||'50',10)||50));
  return {where:terms.length?'WHERE '+terms.join(' AND '):'',args,size};
 }

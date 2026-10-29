@@ -37,3 +37,14 @@ export async function loadReportData(fetcher,tab,options={}){
  }));
  return result;
 }
+
+/** One bounded interactive page. Full filtered exports retain loadReportData's complete traversal. */
+export async function loadAuditPage(fetcher,options={}){
+ const {signal,params={}}=options;
+ const query=new URLSearchParams({...params,report:'1',pageSize:'50'});
+ const response=await fetcher('/api/audit-log?'+query,{cache:'no-store',signal});
+ const data=await response.json();
+ if(!response.ok)throw Error(data.error||'دریافت تاریخچه ممیزی انجام نشد.');
+ if(!Array.isArray(data.events)||!(data.nextCursor===null||typeof data.nextCursor==='string'))throw Error('پاسخ گزارش کامل نیست؛ دوباره تلاش کنید.');
+ return data;
+}

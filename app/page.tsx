@@ -1,4 +1,5 @@
 "use client";
+import {AuditReport} from './components/AuditReport';
 import LeaveEntitlement from './components/LeaveEntitlement';
 import {VarianceOrderPicker} from './components/VarianceOrderPicker';
 import ManualAttendance from './components/ManualAttendance';
@@ -22946,11 +22947,11 @@ export function ManagementReportsView({
     ];
   useEffect(() => {
     if(tab==="flow")return;
-    if(tab==="production"){setLoading(false);setLoadError('');setLoadedKey('production');return;}
+    if(tab==="production"||tab==="audit"){setLoading(false);setLoadError('');setLoadedKey(requestKey);return;}
     const controller=new AbortController();setLoading(true);setLoadError('');
     const reportPaths=new Set(reportSources(tab).map((source:{path:string})=>source.path));
     const reportFetch=observeDisplayFetch(fetch,displayClock,{origin:window.location.origin,allowPath:path=>reportPaths.has(path)});
-    void loadReportData(deadlineFetch(reportFetch,20000,'دریافت گزارش بیش از حد طول کشید؛ دوباره تلاش کنید.'),tab,{signal:controller.signal,params:tab==='audit'?{from:fromDate,to:toDate}:{}}).then(raw=>{
+    void loadReportData(deadlineFetch(reportFetch,20000,'دریافت گزارش بیش از حد طول کشید؛ دوباره تلاش کنید.'),tab,{signal:controller.signal}).then(raw=>{
       if(controller.signal.aborted)return;
       const data=raw as {records?:ModuleRecord[];plans?:ProductionPlanRecord[];workflowRecords?:WorkflowRecord[];items?:InventoryItem[];movements?:InventoryMovement[];purchaseRequests?:PurchaseRequest[];warehouses?:Warehouse[];injectionRequests?:InjectionMaterialRequest[];inspections?:QcInspection[];ncrs?:Nonconformity[];auditEvents?:AuditEvent[]};
       if(data.records)setRecords(data.records);if(data.plans)setPlans(data.plans);
@@ -23212,7 +23213,7 @@ export function ManagementReportsView({
             تزریق، QC، انبار و پرسنل محاسبه می‌شوند.
           </p>
         </div>
-        {tab!=="flow"&&tab!=="production"&&<div className="row-actions no-print">
+        {tab!=="flow"&&tab!=="production"&&tab!=="audit"&&<div className="row-actions no-print">
           <button className="secondary" type="button" disabled={pending||!!loadError||!!rangeError} onClick={exportRows}>
             اکسل کل بازه
           </button>
@@ -23247,7 +23248,7 @@ export function ManagementReportsView({
         ))}
       </div>
       {tab==="flow"?<FlowReconciliationReport user={currentUser} DatePicker={JalaliDatePicker}/>:<>
-      {tab!=="production"&&<><p className="report-updated" role="status">{pending?"در حال دریافت اطلاعات گزارش…":loadError?"دریافت ناموفق؛ اعداد نمایش داده نمی‌شوند.":<span style={{minWidth:0}}>آخرین دریافت موفق: <bdi dir="ltr" style={{whiteSpace:'nowrap'}}>{formatReportInstant(loadedInstant)}</bdi> {loadedClock&&<small style={{display:'block'}} data-clock-status={loadedClock.status} data-clock-source={loadedClock.source} data-clock-sampled-at={loadedClock.sampledAtUtc||undefined} data-clock-age-ms={loadedClock.sampleAgeMs??undefined} data-clock-uncertainty-ms={loadedClock.uncertaintyMs??undefined}>{loadedClock.status==='fresh'?'پایان دریافت گزارش':`${displayClockLabel(loadedClock)}؛ پایان دریافت گزارش`}</small>}</span>} <button type="button" className="secondary no-print" disabled={pending} onClick={()=>setReload(n=>n+1)}>تازه‌سازی گزارش</button></p>
+      {tab!=="production"&&<>{tab!=="audit"&&<p className="report-updated" role="status">{pending?"در حال دریافت اطلاعات گزارش…":loadError?"دریافت ناموفق؛ اعداد نمایش داده نمی‌شوند.":<span style={{minWidth:0}}>آخرین دریافت موفق: <bdi dir="ltr" style={{whiteSpace:'nowrap'}}>{formatReportInstant(loadedInstant)}</bdi> {loadedClock&&<small style={{display:'block'}} data-clock-status={loadedClock.status} data-clock-source={loadedClock.source} data-clock-sampled-at={loadedClock.sampledAtUtc||undefined} data-clock-age-ms={loadedClock.sampleAgeMs??undefined} data-clock-uncertainty-ms={loadedClock.uncertaintyMs??undefined}>{loadedClock.status==='fresh'?'پایان دریافت گزارش':`${displayClockLabel(loadedClock)}؛ پایان دریافت گزارش`}</small>}</span>} <button type="button" className="secondary no-print" disabled={pending} onClick={()=>setReload(n=>n+1)}>تازه‌سازی گزارش</button></p>}
       <div className={`report-filter-panel ${filtersOpen?"is-open":""}`}
         aria-label="فیلتر گزارش"
       >
@@ -23702,55 +23703,7 @@ export function ManagementReportsView({
           </article>
         </>
       )}
-      {tab === "audit" && (
-        <article className="panel table-panel">
-          <div className="panel-head">
-            <div>
-              <h2>تاریخچه ممیزی سراسری</h2>
-              <p>
-                تغییرات کاربران، دسترسی‌ها، انبار، محصول، BOM، QC، خرید و حقوق
-                با کاربر و زمان نگهداری می‌شوند.
-              </p>
-            </div>
-            <span className="badge blue">
-              {formatNumber(
-                auditEvents.filter((event) => inRange(event.createdAt)).length,
-              )}{" "}
-              رویداد
-            </span>
-          </div>
-          <div className="responsive-table">
-            <ReportTable label="نتایج گزارش">
-              <thead>
-                <tr>
-                  <th>تاریخ و ساعت</th>
-                  <th>بخش</th>
-                  <th>عملیات</th>
-                  <th>شرح</th>
-                  <th>کاربر</th>
-                  <th>شناسه</th>
-                </tr>
-              </thead>
-              <tbody>
-                {auditEvents
-                  .filter((event) => inRange(event.createdAt))
-                  .map((event) => (
-                    <tr key={event.id}>
-                      <td>{reportTimestamp(event.createdAt)}</td>
-                      <td title={event.area}>{reportLabel(event.area)}</td>
-                      <td title={event.action}>{reportLabel(event.action)}</td>
-                      <td>
-                        <b>{event.summary}</b>
-                      </td>
-                      <td>{event.createdByName}</td>
-                      <td><bdi dir="ltr">{event.entityId || "—"}</bdi><details><summary>کد خام رویداد</summary><bdi dir="ltr">{event.area} / {event.action}</bdi></details></td>
-                    </tr>
-                  ))}
-              </tbody>
-            </ReportTable>
-          </div>
-        </article>
-      )}
+      {tab === 'audit' && <AuditReport from={fromDate} to={toDate} displayClock={displayClock}/>}
       {tab==='production'&&<LazyDetails className="report-progress-details" summary={<summary>جزئیات تأمین و پیشرفت دستورهای اجرایی</summary>}><ProductionProgressReport product={product} from={fromDate} to={toDate}/></LazyDetails>}
       </div>}
       </>}
