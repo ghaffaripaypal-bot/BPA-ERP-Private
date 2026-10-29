@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
-import {gzip as gzipCallback} from 'node:zlib';
+import {gzip as gzipCallback,createGzip} from 'node:zlib';
 import {promisify} from 'node:util';
 import {createHash,createHmac,timingSafeEqual,randomBytes} from 'node:crypto';
 import {avatarResponse} from './avatar.mjs';
@@ -23,7 +23,7 @@ export function createHost({routes,publicDirectory,origin,environment,gateHash,g
  const sessions=new Map();
  const compressedAssets=new Map();let compressedBytes=0;const compressionLimit=16*1024*1024;
  const validGate=cookie=>{const token=/(?:^|;\s*)bpa_migration=([^;]+)/.exec(cookie||'')?.[1]||'';const [expiry,nonce,signature]=token.split('.');return Number(expiry)>Date.now()&&!!nonce&&equal(signature||'',sign(expiry+'.'+nonce));};
- const reply=async(res,response,method)=>{
+ const reply=async(res,response,method,apiEncoding)=>{
   res.statusCode=response.status;
   for(const [name,value] of response.headers)if(name!=='set-cookie')res.setHeader(name,value);
   const cookies=response.headers.getSetCookie();if(cookies.length)res.setHeader('Set-Cookie',cookies);
@@ -31,6 +31,16 @@ export function createHost({routes,publicDirectory,origin,environment,gateHash,g
   res.setHeader('X-BPA-Environment',environment);
   if(!response.headers.has('cache-control'))res.setHeader('Cache-Control','no-store');
   if(method==='HEAD'||!response.body){res.end();return;}
+  // Compress only the two measured large reads, after their authorization and
+  // masking. Stream each response independently; never cache private bytes.
+  if(apiEncoding!==undefined&&response.status===200&&/^application\/json\b/i.test(response.headers.get('content-type')||'')&&!response.headers.has('content-encoding')&&!response.headers.has('content-range')&&!/\bno-transform\b/i.test(response.headers.get('cache-control')||'')){
+   res.setHeader('Cache-Control','no-store');
+   res.setHeader('Vary',[response.headers.get('vary'),'Accept-Encoding'].filter(Boolean).join(', '));
+   if(acceptsGzip(apiEncoding)){
+    res.removeHeader('Content-Length');res.setHeader('Content-Encoding','gzip');
+    await pipeline(Readable.fromWeb(response.body),createGzip({level:6}),res);return;
+   }
+  }
   await pipeline(Readable.fromWeb(response.body),res);
  };
  let active=0,activeFiles=0;
@@ -76,7 +86,7 @@ export function createHost({routes,publicDirectory,origin,environment,gateHash,g
     if(!handler)return await reply(res,Response.json({error:route?'روش مجاز نیست.':'مسیر پیدا نشد.'},{status:route?405:404}),method);
     const request=new Request(url,{method,headers:req.headers,...(body?{body}: {})});
     const response=await(barrier?barrier.run(()=>handler(request)):handler(request));
-    return await reply(res,method==='GET'?await avatarResponse(url,response):response,method);
+    return await reply(res,method==='GET'?await avatarResponse(url,response):response,method,method==='GET'&&['/api/warehouses','/api/payroll'].includes(url.pathname)?req.headers['accept-encoding']||'':undefined);
    }
    if(!['GET','HEAD'].includes(method))return await reply(res,new Response('',{status:405}),method);
    let name;try{name=decodeURIComponent(url.pathname);}catch{return await reply(res,new Response('',{status:400}),method);}
@@ -91,7 +101,7 @@ export function createHost({routes,publicDirectory,origin,environment,gateHash,g
    const bytes=await fs.readFile(actual),extension=path.extname(file),headers={'Content-Type':mime[extension]||'application/octet-stream','Cache-Control':/[.-][a-zA-Z0-9_-]{8,}\.(js|css)$/.test(file)?'public, max-age=31536000, immutable':'no-cache'};
    if(name==='/sw.js'){headers['Cache-Control']='no-store';headers['Service-Worker-Allowed']='/';}
    let payload=bytes;
-   // Only static public assets are compressed; authenticated API responses stay untouched.
+   // Public static assets use a bounded cache, separate from private streams above.
    if(/\.(html|js|css|json|webmanifest|svg|ttf)$/.test(file)&&bytes.length>=1024&&bytes.length<=8*1024*1024){
     headers.Vary='Accept-Encoding';
     if(acceptsGzip(req.headers['accept-encoding'])){
