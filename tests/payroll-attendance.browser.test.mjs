@@ -1,34 +1,27 @@
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
-import {mkdtemp,rm} from 'node:fs/promises';
-import {createServer as createNetServer} from 'node:net';
-import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {createServer as createViteServer} from 'vite';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-const chromePath='C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
-async function reservePort(){const server=createNetServer();await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});const port=server.address().port;await new Promise((resolve,reject)=>server.close(error=>error?reject(error):resolve()));return port;}
+const diagnostics=[];
 async function eventually(read,label){const deadline=Date.now()+12000;while(Date.now()<deadline){if(await read())return;await new Promise(resolve=>setTimeout(resolve,40));}throw Error(`Timed out waiting for ${label}`);}
-function connect(url){const socket=new WebSocket(url),pending=new Map();let sequence=0;socket.addEventListener('message',event=>{const data=JSON.parse(event.data),callback=pending.get(data.id);if(!callback)return;pending.delete(data.id);data.error?callback.reject(Error(data.error.message)):callback.resolve(data.result)});return{ready:new Promise((resolve,reject)=>{socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',reject,{once:true})}),send(method,params={}){const id=++sequence;return new Promise((resolve,reject)=>{pending.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params}))})},close(){socket.close()}};}
 async function evaluate(client,expression){const result=await client.send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(result.exceptionDetails)throw Error(result.exceptionDetails.exception?.description||'Browser evaluation failed');return result.result.value;}
 
 test('attendance renders small pages and searches all received rows in desktop and phone widths',async t=>{
- let chrome,client,profileDirectory;
- const vite=await createViteServer({root,configFile:false,appType:'spa',logLevel:'error',server:{host:'127.0.0.1',port:0}});
- t.after(async()=>{client?.close();if(chrome?.exitCode===null){const exited=new Promise(resolve=>chrome.once('exit',resolve));chrome.kill();await exited;}if(profileDirectory){const resolved=path.resolve(profileDirectory);if(path.dirname(resolved)!==path.resolve(tmpdir())||!path.basename(resolved).startsWith('bpa-payroll-attendance-'))throw Error('Unsafe profile cleanup path');await rm(resolved,{recursive:true,force:true});}await vite.close()});
- await vite.listen();const vitePort=vite.httpServer.address().port;
- profileDirectory=await mkdtemp(path.join(tmpdir(),'bpa-payroll-attendance-'));const chromePort=await reservePort();
- chrome=spawn(chromePath,['--headless=new',`--remote-debugging-port=${chromePort}`,`--user-data-dir=${profileDirectory}`,'--no-first-run','--no-default-browser-check','--disable-extensions','--window-size=1280,900',`http://127.0.0.1:${vitePort}/tests/fixtures/payroll-attendance.html`],{stdio:'ignore',windowsHide:true});
- let target;await eventually(async()=>{try{target=(await(await fetch(`http://127.0.0.1:${chromePort}/json/list`)).json()).find(row=>row.type==='page');return Boolean(target)}catch{return false}},'Chrome target');
- client=connect(target.webSocketDebuggerUrl);await client.ready;await client.send('Runtime.enable');
+ let browser,context,client;
+ const vite=await createViteServer({root,configFile:false,cacheDir:path.join(root,'output/browser-tests/attendance-vite-'+Date.now()),optimizeDeps:{noDiscovery:true,include:['react','react-dom','react-dom/client','react/jsx-runtime','react/jsx-dev-runtime','xlsx-js-style','qrcode']},appType:'spa',logLevel:'error',server:{host:'127.0.0.1',port:0,hmr:false,watch:null}});
+ t.after(async()=>{const errors=[];for(const close of[()=>context?.close(),()=>browser?.close(),()=>vite.close()])try{await close()}catch(error){errors.push(error)}if(errors.length)throw new AggregateError(errors,'Attendance fixture cleanup failed');});
+ await vite.listen();await vite.transformRequest('/tests/fixtures/payroll-attendance-harness.tsx');await vite.transformRequest('/app/page.tsx');const vitePort=vite.httpServer.address().port;
+ const{chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright');browser=await chromium.launch({headless:true,channel:'chrome'});context=await browser.newContext();const page=await context.newPage();client=await context.newCDPSession(page);
+ client.on('Runtime.exceptionThrown',e=>diagnostics.push(e.exceptionDetails.text));client.on('Network.loadingFailed',e=>diagnostics.push(e.errorText));await client.send('Runtime.enable');await client.send('Network.enable');
+ await page.goto(`http://127.0.0.1:${vitePort}/tests/fixtures/payroll-attendance.html`,{waitUntil:'networkidle'});
  for(const width of [1280,390]){
   await client.send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<600});
-  await evaluate(client,'location.reload()');
+  if(width===390)await page.reload({waitUntil:'networkidle'});
   const pageSize=width===390?20:100;
-  await eventually(()=>evaluate(client,`document.querySelectorAll('.payroll-page .responsive-table tbody tr').length===${pageSize}`),`initial ${pageSize} rows`);
+  await eventually(()=>evaluate(client,`document.querySelectorAll('.payroll-page .responsive-table tbody tr').length===${pageSize}`),`initial ${pageSize} rows`).catch(async error=>{console.error('ATTENDANCE_DIAGNOSTICS',diagnostics);console.error('ATTENDANCE_RENDER',await evaluate(client,'({url:location.href,body:document.body.innerText.slice(0,1800)})'));throw error;});
   assert.equal(await evaluate(client,"document.body.innerText.includes('۱٬۵۱۹ رکورد دریافت‌شده')"),true);
   assert.equal(await evaluate(client,"document.documentElement.scrollWidth<=innerWidth"),true);
   assert.equal(await evaluate(client,"document.documentElement.scrollHeight<50000"),true);
