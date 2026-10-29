@@ -1,0 +1,3 @@
+import {createRoot} from 'react-dom/client';import {DailyWorkReports} from '../../app/sections/DailyWorkReports';import '../../app/globals.css';import '../../app/release-theme.css';
+const self=new URLSearchParams(location.search).has('self'),nativeFetch=window.fetch.bind(window);window.fetch=(input,init={})=>nativeFetch(input,{...init,headers:{...init.headers,'x-performance-self':self?'1':'0'}});
+createRoot(document.getElementById('root')!).render(<main className="content" style={{padding:16}}><DailyWorkReports performanceOnly user={self?{id:'a',displayName:'الف',roleTitle:'کاربر'}:{id:'usr-milad-zamani',displayName:'مدیر',roleTitle:'مدیر'}}/></main>);
