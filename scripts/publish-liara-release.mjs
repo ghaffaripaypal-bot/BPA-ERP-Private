@@ -10,7 +10,7 @@ import {createRequire} from 'node:module';
 import {liaraToken,liaraApi,liaraApp} from './lib/liara-api.mjs';
 import {backupScript} from './lib/liara-release-backup.mjs';
 import {createReleaseRemote,verifyWithRetries,persistPreparedIntent} from './lib/liara-release-exec.mjs';
-import {snapshotStage,assertStageFrozen,createIntent,persistIntent,verifyIntentScript,finalizeIntentScript} from './lib/liara-release-intent.mjs';
+import {reviewedReleaseVersion,snapshotStage,assertStageFrozen,createIntent,persistIntent,verifyIntentScript,finalizeIntentScript} from './lib/liara-release-intent.mjs';
 import {recoveryProofScript,recoverOldRuntime,reviewedCurrentRecoveryBaseline} from './lib/liara-release-recovery.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url)),output=path.join(root,'output/liara-migration');
 const active=JSON.parse(await fs.readFile(path.join(root,'deployment/active-platform.json'),'utf8'));
@@ -34,7 +34,7 @@ await probe(401);
 const {prepareOfflineDependencies}=await import('./lib/liara-offline-dependencies.mjs');
 // Dependency preparation is gated below before any maintenance mutation.
 
-if(!/^0\.22\.\d+$/.test(artifact.version||'')||!/^[a-f0-9]{40}$/.test(artifact.commit||''))throw Error('Reviewed release identity required');
+if(!reviewedReleaseVersion(artifact.version)||!/^[a-f0-9]{40}$/.test(artifact.commit||''))throw Error('Reviewed release identity required');
 if(JSON.parse(await fs.readFile(path.join(stage,'private-config.json'),'utf8')).version!==artifact.version)throw Error('Reviewed release version differs from prepared code');
 const setEnabled=async value=>{vars.set('BPA_PRODUCTION_ENABLED',value);await api('/v1/projects/update-envs',{method:'POST',body:{project:liaraApp,variables:[...vars].map(([key,value])=>({key,value}))}});await api('/v1/projects/'+liaraApp+'/actions/restart',{method:'POST'});};
 const wait=async status=>{for(let n=0;n<45;n++){try{await probe(status);return;}catch{}await new Promise(r=>setTimeout(r,2000));}throw Error('Production state transition timed out; inspect before retrying');};

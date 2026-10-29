@@ -12,10 +12,12 @@ export function validateBackup(backup){
  return backup;
 }
 
+// The owner authorized0.23.1 specifically; future release families remain closed.
+export function reviewedReleaseVersion(version){return /^0\.22\.\d+$/.test(version||'')||version==='0.23.1';}
 export function validateIntent(text,id){
  if(typeof text!=='string'||Buffer.byteLength(text)>65536||!/^[a-f0-9]{64}$/.test(id)||digestText(text)!==id)throw Error('INTENT_DIGEST');
  let intent;try{intent=JSON.parse(text);}catch{throw Error('INTENT_JSON');}
- if(intent?.protocol!==1||intent.app!=='bpa-erp-copy-20261015'||!/^0\.22\.\d+$/.test(intent.version||'')||!/^[a-f0-9]{40}$/.test(intent.commit||''))throw Error('INTENT_IDENTITY');
+ if(intent?.protocol!==1||intent.app!=='bpa-erp-copy-20261015'||!reviewedReleaseVersion(intent.version)||!/^[a-f0-9]{40}$/.test(intent.commit||''))throw Error('INTENT_IDENTITY');
  if(JSON.stringify(Object.keys(intent).sort())!==JSON.stringify(['protocol','app','version','commit','artifactHashes','backup','requiredMigrations'].sort()))throw Error('INTENT_FIELDS');
  if(!intent.artifactHashes||JSON.stringify(Object.keys(intent.artifactHashes).sort())!==JSON.stringify([...releasePaths].sort())||Object.values(intent.artifactHashes).some(v=>!/^[a-f0-9]{64}$/.test(v)))throw Error('INTENT_PATHS');
  if(JSON.stringify(intent.requiredMigrations)!==JSON.stringify(requiredMigrations))throw Error('INTENT_MIGRATIONS');
@@ -74,16 +76,33 @@ export async function finalizeRelease({intent,id,database,applyMigrations,backup
  const match=await verifyRuntime(intent,{directory,environment});if(!match.matched)return match;
  const integrity=()=>{if(database.prepare('PRAGMA integrity_check').get().integrity_check!=='ok'||database.prepare('PRAGMA foreign_key_check').all().length)throw Error('SQL_INTEGRITY');};
  integrity();
+ // Only this owner-authorized additive release may publish after proving every
+ // pre-existing row and schema definition unchanged. Keep raw values in memory.
+ const preserving=intent.version==='0.23.1',allowedMarkers=['0114-leave-entitlement','0115-manual-attendance'];
+ const oldMarkerIds=preserving?new Set(database.prepare('SELECT id FROM host_schema_updates').all().map(row=>row.id)):null;
+ const capture=()=>database.transaction(()=>{
+  const schema=database.prepare('SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type,name').all();
+  const tables={};for(const {name}of schema.filter(row=>row.type==='table')){
+   const statement=database.prepare('SELECT * FROM "'+name.replaceAll('"','""')+'"').safeIntegers(true).raw(true),idColumn=statement.columns().findIndex(column=>column.name==='id');
+   const rows=statement.all().filter(row=>name!=='host_schema_updates'||!allowedMarkers.includes(row[idColumn])||oldMarkerIds.has(row[idColumn])).map(row=>JSON.stringify(row.map(value=>typeof value==='bigint'?['integer',value.toString()]:ArrayBuffer.isView(value)?['blob',Array.from(value)]:[typeof value,value]))).sort();
+   tables[name]={count:rows.length,sha256:digestText(JSON.stringify(rows))};
+  }return {schema,tables};
+ })();
+ const before=preserving?capture():null;
  const result=await applyMigrations(database,{environment:environment.BPA_ENVIRONMENT,productionEnabled:environment.BPA_PRODUCTION_ENABLED,backupVerified:backup.restored});
  for(const migration of intent.requiredMigrations)if(!database.prepare('SELECT 1 FROM host_schema_updates WHERE id=?').get(migration))throw Error('MIGRATION_MISSING');
  integrity();
+ if(preserving){const after=capture(),schema=new Map(after.schema.map(row=>[row.type+'\0'+row.name,JSON.stringify(row)]));
+  if(before.schema.some(row=>schema.get(row.type+'\0'+row.name)!==JSON.stringify(row)))throw Error('RELEASE_0231_SCHEMA_CHANGED');
+  for(const [name,proof]of Object.entries(before.tables))if(JSON.stringify(after.tables[name])!==JSON.stringify(proof))throw Error('RELEASE_0231_ROWS_CHANGED');
+ }
  const again=await verifyRuntime(intent,{directory,environment});if(!again.matched)return again;
  await fs.mkdir(receipts,{recursive:true,mode:0o700});await fs.writeFile(path.join(receipts,intent.version+'.json'),JSON.stringify({version:intent.version,commit:intent.commit,backup,preparedBackup:intent.backup,migrations:intent.requiredMigrations,artifactHashes:intent.artifactHashes,intent:id,verified:true,at:new Date().toISOString()}),{mode:0o600});
- return {...result,verified:true,intent:id,version:intent.version,commit:intent.commit,backup:backup.key};
+ return {...result,...(preserving?{preservingRows:true}:{}),verified:true,intent:id,version:intent.version,commit:intent.commit,backup:backup.key};
 }
 
 // Serialized from the same helpers tested above; never imports new code from an unverified image.
-function remoteLibrary(functions=[validateBackup,validateIntent,persistIntent,loadIntent,verifyRuntime,finalizeRelease]){return `const fs=require('node:fs/promises'),path=require('node:path'),{createHash}=require('node:crypto');const releasePaths=${JSON.stringify(releasePaths)},requiredMigrations=${JSON.stringify(requiredMigrations)},intentDirectory=${JSON.stringify(intentDirectory)};const digestText=${digestText.toString()};${functions.map(f=>f.toString()).join('\n')}`;}
+function remoteLibrary(functions=[validateBackup,validateIntent,persistIntent,loadIntent,verifyRuntime,finalizeRelease]){return `const fs=require('node:fs/promises'),path=require('node:path'),{createHash}=require('node:crypto');const releasePaths=${JSON.stringify(releasePaths)},requiredMigrations=${JSON.stringify(requiredMigrations)},intentDirectory=${JSON.stringify(intentDirectory)};const digestText=${digestText.toString()},reviewedReleaseVersion=${reviewedReleaseVersion.toString()};${functions.map(f=>f.toString()).join('\n')}`;}
 function privateScript(body,functions){return `(async()=>{${remoteLibrary(functions)}if(process.env.BPA_ENVIRONMENT!=='liara-production'||process.env.BPA_PRODUCTION_ENABLED!=='0')return console.log('BPA_RELEASE_RESULT '+JSON.stringify({matched:false,reason:'maintenance-environment'}));if(process.getuid()===0){process.setgroups([]);process.setgid(1000);process.setuid(1000);}${body}})().catch(()=>{console.log('BPA_RELEASE_RESULT '+JSON.stringify({matched:false,reason:'intent-or-operation-failed'}));process.exitCode=1;});`;}
 // Persistence validates the same complete intent/backup contract, but never runs
 // runtime verification or finalization. Omit only those unused serialized helpers

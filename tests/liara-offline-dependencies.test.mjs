@@ -1,5 +1,5 @@
 import test from'node:test';import assert from'node:assert/strict';import fs from'node:fs/promises';import path from'node:path';import os from'node:os';import{createHash}from'node:crypto';import{createRequire}from'node:module';
-import{dependencyFingerprint,officialNodeBase,validateDependencyEntry,stageDependencyArchive}from'../scripts/lib/liara-offline-dependencies.mjs';
+import{dependencyFingerprint,officialNodeBase,validateDependencyEntry,stageDependencyArchive,prepareOfflineDependencies}from'../scripts/lib/liara-offline-dependencies.mjs';
 const require=createRequire(import.meta.url),tar=require('../deployment/node-host/node_modules/tar');
 const dockerfile='FROM docker.io/library/node@sha256:'+'a'.repeat(64)+'\nWORKDIR /app\n';
 const source={packageText:'{"dependencies":{"tar":"7.5.22"}}',lockText:'{"packages":{"node_modules/tar":{"version":"7.5.22"}}}',dockerfile};
@@ -36,4 +36,10 @@ test('changed ignore contents and unexpected dotfiles fail before changing the p
   assert.equal(await fs.readFile(path.join(f.stage,'Dockerfile'),'utf8'),dockerfile);
   assert.equal(await fs.stat(path.join(f.stage,'app-code')).then(()=>true,()=>false),false);
  }
+});
+
+
+test('generated dependency export accepts the actual accepted100 version and rejects unreviewed text',async t=>{
+ const f=await fixture(t);let script;const result=await prepareOfflineDependencies({stage:f.stage,remote:async value=>{script=value;return {compatible:false,reason:'synthetic probe'};}});assert.equal(result.used,false);
+ const literal=/assert.ok\((\/.*?\/)\.test\(config.version\)\)/.exec(script)?.[1];assert.ok(literal,'generated source must retain its runtime version guard');const vm=await import('node:vm');assert.equal(vm.runInNewContext(literal+".test('0.22.100')"),true);for(const version of ['unknown','0.23.1','0x22x100'])assert.equal(vm.runInNewContext(literal+'.test('+JSON.stringify(version)+')'),false);
 });

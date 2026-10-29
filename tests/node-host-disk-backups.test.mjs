@@ -33,3 +33,13 @@ test('second disk verifies downloaded bytes, detects corruption, refuses overwri
 });
 
 test('accepted predeployment receipts are listed from local metadata without opening the backup store',async()=>{const{readBackupReceiptCatalog}=await import('../deployment/node-host/disk-backups.mjs');const dir=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-receipt-catalog-'));try{const receipt={version:'0.22.98',verified:true,at:'2026-10-28T10:00:00Z',backup:{restored:true,key:'full/production/predeploy-copy.bpaenc',sha256:'a'.repeat(64),bytes:500,tables:154,rows:34922,objects:24}};await fs.writeFile(path.join(dir,'0.22.98.json'),JSON.stringify(receipt));await fs.writeFile(path.join(dir,'0.22.97.json'),JSON.stringify({...receipt,version:'0.22.97',verified:false}));const rows=await readBackupReceiptCatalog(dir);assert.equal(rows.length,1);assert.equal(rows[0].kind,'predeployment');assert.equal(rows[0].bytes,500);assert.equal(rows[0].downloadAvailable,true);}finally{await fs.rm(dir,{recursive:true,force:true});}});
+
+
+test('accepted0231 receipt remains downloadable while unverified and unrelated release metadata stay excluded',async()=>{
+ const {readBackupReceiptCatalog}=await import('../deployment/node-host/disk-backups.mjs'),dir=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-receipt-0231-'));
+ try{const receipt={version:'0.23.1',verified:true,at:'2026-10-29T15:00:00Z',backup:{restored:true,key:'full/production/predeploy-copy.bpaenc',sha256:'a'.repeat(64),bytes:500,tables:168,rows:36377,objects:24}};
+ for(const version of ['0.23.1','0.22.100','0.23.2','0.24.1'])await fs.writeFile(path.join(dir,version+'.json'),JSON.stringify({...receipt,version}));
+ let rows=await readBackupReceiptCatalog(dir);assert.deepEqual(rows.map(r=>r.id).sort(),['RELEASE-0_22_100','RELEASE-0_23_1']);assert.equal(rows.find(r=>r.id==='RELEASE-0_23_1').downloadAvailable,true);
+ for(const change of [r=>r.verified=false,r=>r.backup.restored=false,r=>r.version='0.23.2',r=>r.backup.sha256='invalid']){const invalid=structuredClone(receipt);change(invalid);await fs.writeFile(path.join(dir,'0.23.1.json'),JSON.stringify(invalid));rows=await readBackupReceiptCatalog(dir);assert.deepEqual(rows.map(r=>r.id),['RELEASE-0_22_100']);}
+ }finally{await fs.rm(dir,{recursive:true,force:true});}
+});

@@ -47,8 +47,14 @@ const knownOld99Migrations=Object.freeze([...knownOld98Migrations,
 ]);
 const knownOld99Paths=Object.freeze([...knownOld98Paths,'release-migrations/0113_handle_box_master.sql']);
 const reviewed99Commit='f80b7bbdf3997203e86560d2405bf290977f5603';
-export const reviewedCurrentRecoveryBaseline=Object.freeze({version:'0.22.99',commit:reviewed99Commit});
+// Accepted100 receipt has the same36 paths and migrations through113 as99.
+// Freeze its identity independently of candidate0.23.1 and future migration manifests.
+const knownOld100Migrations=Object.freeze([...knownOld99Migrations]);
+const knownOld100Paths=Object.freeze([...knownOld99Paths]);
+const reviewed100Commit='aba98e0677972db60bec7f5180c4c814bfd2d97e';
+export const reviewedCurrentRecoveryBaseline=Object.freeze({version:'0.22.100',commit:reviewed100Commit});
 const recoveryContracts=Object.freeze({
+ '0.22.100':Object.freeze({paths:knownOld100Paths,migrations:knownOld100Migrations,commit:reviewed100Commit,maxMigration:113}),
  '0.22.95':Object.freeze({paths:knownOld95Paths,migrations:knownOld95Migrations,commit:null,maxMigration:102}),
  '0.22.97':Object.freeze({paths:knownOld97Paths,migrations:knownOld97Migrations,commit:reviewed97Commit,maxMigration:105}),
  '0.22.98':Object.freeze({paths:knownOld98Paths,migrations:knownOld98Migrations,commit:reviewed98Commit,maxMigration:112}),

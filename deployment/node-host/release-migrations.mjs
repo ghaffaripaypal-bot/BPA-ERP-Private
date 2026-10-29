@@ -31,6 +31,8 @@ export const releaseMigrations=Object.freeze([
  {id:'0111-bank-reconciliation',file:'0111_bank_reconciliation.sql',mode:'publisher'},
  {id:'0112-purchase-shortage-coverage',file:'0112_purchase_shortage_coverage.sql',mode:'publisher'},
  {id:'0113-handle-box-master',file:'0113_handle_box_master.sql',mode:'publisher'},
+ {id:'0114-leave-entitlement',file:'0114_leave_entitlement.sql',mode:'publisher'},
+ {id:'0115-manual-attendance',file:'0115_manual_attendance.sql',mode:'publisher'},
 ]);
 const defaultDirectory=new URL('./release-migrations/',import.meta.url);
 async function apply(database,migrations,sqlDirectory=defaultDirectory){

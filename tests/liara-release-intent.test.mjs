@@ -106,8 +106,8 @@ test('generated remote finalization executes against synthetic files and actual 
  const fakeFs=new Proxy(fs,{get:(target,key)=>typeof target[key]==='function'?((...args)=>target[key](redirect(args[0]),...args.slice(1))):target[key]});
  const slot='__bpaGeneratedReleaseFixture';
  try{
-  for(const name of releasePaths){const content=name==='private-config.json'?JSON.stringify({version:'0.22.89'}):name;await fs.mkdir(path.dirname(path.join(directory,name)),{recursive:true});await fs.writeFile(path.join(directory,name),content);hashes[name]=crypto.createHash('sha256').update(content).digest('hex');}
-  const prepared=createIntent({version:'0.22.89',commit:'c'.repeat(40),hashes,backup:{restored:true,key:'full/production/predeploy-original.bpaenc',sha256:'b'.repeat(64)}}),fresh={restored:true,key:'full/production/predeploy-fresh.bpaenc',sha256:'d'.repeat(64)};
+  for(const name of releasePaths){const content=name==='private-config.json'?JSON.stringify({version:'0.23.1'}):name;await fs.mkdir(path.dirname(path.join(directory,name)),{recursive:true});await fs.writeFile(path.join(directory,name),content);hashes[name]=crypto.createHash('sha256').update(content).digest('hex');}
+  const prepared=createIntent({version:'0.23.1',commit:'c'.repeat(40),hashes,backup:{restored:true,key:'full/production/predeploy-original.bpaenc',sha256:'b'.repeat(64)}}),fresh={restored:true,key:'full/production/predeploy-fresh.bpaenc',sha256:'d'.repeat(64)};
   await persistIntent(path.join(directory,'data/maintenance/prepared-releases'),prepared);
   db.exec('CREATE TABLE host_schema_updates(id TEXT PRIMARY KEY)');for(const id of prepared.intent.requiredMigrations)db.prepare('INSERT INTO host_schema_updates VALUES(?)').run(id);
   globalThis[slot]={db};
@@ -117,8 +117,31 @@ test('generated remote finalization executes against synthetic files and actual 
   const script=finalizeIntentScript(prepared.id,{resumeBackup:fresh}).replace("import('/app/sqlite.mjs')",`import(${JSON.stringify(sqliteModule)})`).replace("import('/app/release-migrations.mjs')",`import(${JSON.stringify(migrationsModule)})`);
   const execute=new Function('require','process','console','return '+script);
   await execute(name=>({'node:fs/promises':fakeFs,'node:path':path,'node:crypto':crypto}[name]),{env:{BPA_ENVIRONMENT:'liara-production',BPA_PRODUCTION_ENABLED:'0'},getuid:()=>1000},{log:value=>outputs.push(value)});
-  const result=JSON.parse(outputs.pop().slice(19));assert.equal(result.verified,true);assert.equal(result.backup,fresh.key);
-  const receipt=JSON.parse(await fs.readFile(path.join(directory,'data/maintenance/release-receipts/0.22.89.json'),'utf8'));assert.deepEqual(receipt.backup,fresh);assert.deepEqual(receipt.preparedBackup,prepared.intent.backup);
+  const result=JSON.parse(outputs.pop().slice(19));assert.equal(result.verified,true);assert.equal(result.preservingRows,true);assert.equal(result.backup,fresh.key);
+  const receipt=JSON.parse(await fs.readFile(path.join(directory,'data/maintenance/release-receipts/0.23.1.json'),'utf8'));assert.deepEqual(receipt.backup,fresh);assert.deepEqual(receipt.preparedBackup,prepared.intent.backup);
   assert.equal(await fs.readFile(path.join(directory,'data/maintenance/prepared-releases',prepared.id+'.json'),'utf8'),prepared.text);
  }finally{delete globalThis[slot];db.close();await fs.rm(directory,{recursive:true,force:true});}
+});
+
+
+test('owner-authorized0231 intent is accepted without allowing arbitrary future release families',async()=>{
+ const {createIntent,validateIntent,releasePaths}=await load(),hashes=Object.fromEntries(releasePaths.map(n=>[n,'a'.repeat(64)])),backup={restored:true,key:'full/production/predeploy-fixture.bpaenc',sha256:'b'.repeat(64)};
+ const prepared=createIntent({version:'0.23.1',commit:'c'.repeat(40),hashes,backup});assert.equal(validateIntent(prepared.text,prepared.id).version,'0.23.1');
+ for(const version of ['0.23.0','0.23.2','0.24.1','0.23.1-extra'])assert.throws(()=>createIntent({version,commit:'c'.repeat(40),hashes,backup}),/INTENT_IDENTITY/);
+});
+
+
+test('0231 finalization preserves every legacy row and schema while allowing only114115 marker additions',async t=>{
+ const {createIntent,releasePaths,finalizeRelease}=await load(),crypto=await import('node:crypto'),{createRequire}=await import('node:module'),require=createRequire(new URL('../deployment/node-host/package.json',import.meta.url)),Database=require('better-sqlite3');
+ for(const mutation of ['none','payroll','ledger','schema','marker'])await t.test(mutation,async()=>{
+  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'bpa-preserve0231-')),db=new Database(':memory:'),hashes={};try{
+   for(const name of releasePaths){const content=name==='private-config.json'?JSON.stringify({version:'0.23.1'}):name;await fs.mkdir(path.dirname(path.join(directory,name)),{recursive:true});await fs.writeFile(path.join(directory,name),content);hashes[name]=crypto.createHash('sha256').update(content).digest('hex');}
+   const prepared=createIntent({version:'0.23.1',commit:'c'.repeat(40),hashes,backup:{restored:true,key:'full/production/predeploy-fixture.bpaenc',sha256:'b'.repeat(64)}}),receipts=path.join(directory,'receipts');
+   db.exec("CREATE TABLE host_schema_updates(id TEXT PRIMARY KEY,applied_at TEXT); CREATE TABLE payroll(id INTEGER PRIMARY KEY,amount INTEGER,payload BLOB); CREATE TABLE ledger(id INTEGER PRIMARY KEY,amount REAL); INSERT INTO payroll VALUES(1,9007199254740993,X'0001FF'); INSERT INTO ledger VALUES(1,1.5)");
+   const additions=['0114-leave-entitlement','0115-manual-attendance'];for(const id of prepared.intent.requiredMigrations.filter(id=>!additions.includes(id)))db.prepare('INSERT INTO host_schema_updates VALUES(?,?)').run(id,'old');
+   const applyMigrations=async()=>{db.exec('CREATE TABLE additive115(id TEXT PRIMARY KEY)');for(const id of additions)db.prepare('INSERT INTO host_schema_updates VALUES(?,?)').run(id,'new');if(mutation==='payroll')db.exec('UPDATE payroll SET amount=9007199254740992');if(mutation==='ledger')db.exec('UPDATE ledger SET amount=2.5');if(mutation==='schema')db.exec('ALTER TABLE ledger ADD COLUMN changed TEXT');if(mutation==='marker')db.prepare('UPDATE host_schema_updates SET applied_at=? WHERE id=?').run('tampered',prepared.intent.requiredMigrations[0]);return {applied:additions};};
+   const operation=()=>finalizeRelease({intent:prepared.intent,id:prepared.id,database:db,applyMigrations,directory,receipts,environment:{BPA_ENVIRONMENT:'liara-production',BPA_PRODUCTION_ENABLED:'0'}});
+   if(mutation==='none'){const result=await operation();assert.equal(result.verified,true);assert.equal(result.preservingRows,true);assert.equal('rows'in result,false);}else{await assert.rejects(operation,/RELEASE_0231_(ROWS|SCHEMA)_CHANGED/);assert.equal(await fs.access(path.join(receipts,'0.23.1.json')).then(()=>true,()=>false),false);}
+  }finally{db.close();await fs.rm(directory,{recursive:true,force:true});}
+ });
 });
