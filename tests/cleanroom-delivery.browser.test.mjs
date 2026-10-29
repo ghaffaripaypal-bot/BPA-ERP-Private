@@ -82,6 +82,12 @@ async function evaluate(client, expression) {
   return result.result.value;
 }
 
+async function reloadFixture(client) {
+  const previousOrigin = await evaluate(client, "performance.timeOrigin");
+  await client.send("Page.reload", { ignoreCache: true });
+  await eventually(() => evaluate(client, `performance.timeOrigin !== ${previousOrigin} && document.readyState === "complete"`), "new fixture document after reload");
+}
+
 async function screenshot(client, name) {
   if (!evidenceDirectory) return;
   await mkdir(evidenceDirectory, { recursive: true });
@@ -121,6 +127,9 @@ test("cleanroom requester selects parts without quantities; keeper supplies actu
   const vite = await createViteServer({
     root: repositoryRoot,
     configFile: false,
+    cacheDir: path.join(repositoryRoot, "output/browser-remediation-cache/cleanroom-delivery"),
+    css: { postcss: { plugins: [] } },
+    optimizeDeps: { noDiscovery: true, include: ["react", "react-dom", "react-dom/client", "react/jsx-runtime", "react/jsx-dev-runtime", "qrcode", "xlsx-js-style", "xlsx"] },
     appType: "spa",
     logLevel: "error",
     plugins: [{
@@ -136,7 +145,7 @@ test("cleanroom requester selects parts without quantities; keeper supplies actu
         );
       },
     }],
-    server: { host: "127.0.0.1", port: 0, strictPort: false },
+    server: { host: "127.0.0.1", port: 0, hmr: false, watch: null, strictPort: false },
   });
   t.after(async () => {
     if (client) await client.close();
@@ -156,6 +165,8 @@ test("cleanroom requester selects parts without quantities; keeper supplies actu
     await vite.close();
   });
   await vite.listen();
+  await vite.warmupRequest("/tests/fixtures/module-regression-harness.tsx");
+  await vite.waitForRequestsIdle();
   console.error("BROWSER_PHASE vite-ready");
   const viteAddress = vite.httpServer.address();
   assert.equal(typeof viteAddress, "object");
@@ -211,13 +222,13 @@ test("cleanroom requester selects parts without quantities; keeper supplies actu
     await evaluate(client, clickTextExpression("نقش انبار"));
     assert.equal(await evaluate(client, `document.querySelector('.cleanroom-request-rows') === null`),true);
     await pointerClick(client, '.cleanroom-request-card summary');
-    assert.equal(await evaluate(client, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('ثبت تحویل دستی')).disabled`),true);
+    assert.equal(await evaluate(client, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('ثبت تحویل به مونتاژ')).disabled`),true);
     await evaluate(client, setValueExpression('input[aria-label^="تعداد واقعی تحویل"]', '7'));
     await screenshot(client, `cleanroom-keeper-${width}.png`);
-    await evaluate(client, clickTextExpression("ثبت تحویل دستی"));
+    await evaluate(client, clickTextExpression("ثبت تحویل به مونتاژ"));
     await eventually(() => evaluate(client, `JSON.parse(sessionStorage.getItem('cleanroom-regression-payload')).action === 'deliver'`), "delivery sent");
     const sent=await evaluate(client, `JSON.parse(sessionStorage.getItem('cleanroom-regression-payload'))`);
-    assert.equal(sent.fulfillments[0].quantity,'7');
+    assert.equal(sent.fulfillments[0].quantity,7);
     assert.equal(sent.fulfillments[0].inventoryItemId,'I-1');
     await evaluate(client, clickTextExpression("شبیه‌سازی بارگیری کارپوشه"));
     assert.match(await evaluate(client, `document.querySelector('p[role="status"]')?.textContent || ''`), /در حال دریافت درخواست‌های کلین‌روم/);
@@ -226,7 +237,7 @@ test("cleanroom requester selects parts without quantities; keeper supplies actu
     assert.equal(await evaluate(client, `document.querySelector('p[role="status"]')?.textContent.includes('پیدا نشد')`), false);
     await evaluate(client, clickTextExpression("بازگشت دادهٔ کارپوشه"));
     if(width===1440) {
-      await client.send("Page.reload",{ignoreCache:true});
+      await reloadFixture(client);
     }
   }
 });

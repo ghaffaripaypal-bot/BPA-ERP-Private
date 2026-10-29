@@ -26,6 +26,7 @@ type StoredRecord = Parameters<typeof ModuleForm>[0]["records"][number] & { enco
 const stored = (): StoredRecord[] => JSON.parse(sessionStorage.getItem("module-regression-records") || "[]");
 window.fetch = async (input, init) => {
   const path = String(input);
+  if (path.startsWith("/api/module-records?optionsFor=")) return Response.json({ active: false, routes: [] });
   if (path === "/api/master-definitions") return Response.json({ definitions: [] });
   if (path === "/api/payroll") return Response.json({ personnel, shifts });
   if (path.startsWith("/api/lot-traceability")) {
@@ -52,7 +53,7 @@ window.fetch = async (input, init) => {
     if (payload.action === "preview-inventory") return Response.json({ ready: true, preview: { inputs: [], issues: [], output: "TEST", outputQty: payload.healthyCount, destination: "TEST" } });
     const record = { ...payload, id: "MOD-TEST-" + (stored().length + 1), encoded: encodeModuleDetails(payload.previousModuleReturnDetails, payload.wasteRows), createdAt: "", performanceState: "not_applicable" };
     sessionStorage.setItem("module-regression-records", JSON.stringify([record, ...stored()]));
-    return Response.json({ record });
+    return Response.json({ record }, { headers: { "Idempotency-Key": new Headers(init.headers).get("Idempotency-Key") || "", "Idempotency-Status": "committed" } });
   }
   if (path === "/api/module-records") return Response.json({ records: stored().map(row => { const details = decodeModuleDetails(row.encoded); return { ...row, previousModuleReturnDetails: JSON.stringify(details.returns), wasteRows: details.waste }; }) });
   if (path === "/api/cleanroom-material-requests" && init?.method === "POST") {

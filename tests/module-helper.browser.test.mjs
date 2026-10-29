@@ -82,6 +82,12 @@ async function evaluate(client, expression) {
   return result.result.value;
 }
 
+async function reloadFixture(client) {
+  const previousOrigin = await evaluate(client, "performance.timeOrigin");
+  await client.send("Page.reload", { ignoreCache: true });
+  await eventually(() => evaluate(client, `performance.timeOrigin !== ${previousOrigin} && document.readyState === "complete"`), "new fixture document after reload");
+}
+
 async function screenshot(client, name) {
   if (!evidenceDirectory) return;
   await mkdir(evidenceDirectory, { recursive: true });
@@ -115,6 +121,9 @@ test("module helper controls add, remove, select and submit on desktop and mobil
   const vite = await createViteServer({
     root: repositoryRoot,
     configFile: false,
+    cacheDir: path.join(repositoryRoot, "output/browser-remediation-cache/module-helper"),
+    css: { postcss: { plugins: [] } },
+    optimizeDeps: { noDiscovery: true, include: ["react", "react-dom", "react-dom/client", "react/jsx-runtime", "react/jsx-dev-runtime", "qrcode", "xlsx-js-style", "xlsx"] },
     appType: "spa",
     logLevel: "error",
     plugins: [{
@@ -130,7 +139,7 @@ test("module helper controls add, remove, select and submit on desktop and mobil
         );
       },
     }],
-    server: { host: "127.0.0.1", port: 0, strictPort: false },
+    server: { host: "127.0.0.1", port: 0, hmr: false, watch: null, strictPort: false },
   });
   t.after(async () => {
     if (client) await client.close();
@@ -150,6 +159,8 @@ test("module helper controls add, remove, select and submit on desktop and mobil
     await vite.close();
   });
   await vite.listen();
+  await vite.warmupRequest("/tests/fixtures/module-regression-harness.tsx");
+  await vite.waitForRequestsIdle();
   console.error("BROWSER_PHASE vite-ready");
   const viteAddress = vite.httpServer.address();
   assert.equal(typeof viteAddress, "object");
@@ -240,14 +251,14 @@ test("module helper controls add, remove, select and submit on desktop and mobil
     // Use a fresh local page for the second viewport, keeping all real sessions untouched.
     if (width === 1440) {
       await evaluate(client, `sessionStorage.removeItem('module-regression-records')`);
-      await client.send("Page.reload", { ignoreCache: true });
+      await reloadFixture(client);
       await eventually(() => evaluate(client, `document.querySelectorAll('.module-helper-card').length === 0 && document.querySelector('[data-personnel-picker="پرسنل"] .personnel-picker-trigger')?.innerText.includes('انتخاب پرسنل')`), "fresh module form");
     }
   }
   // U11: the observation-only module table must remain a readable card at
   // phone and small-tablet widths, including long labels and nested details.
   await evaluate(client, `sessionStorage.removeItem('module-regression-records')`);
-  await client.send("Page.reload", { ignoreCache: true });
+  await reloadFixture(client);
   await eventually(() => evaluate(client, `document.querySelector('button')?.textContent.includes('حالت مشاهده مدیر')`), "fresh read-only fixture");
   await evaluate(client, clickTextExpression("حالت مشاهده مدیر"));
   for (const width of [390, 760]) {

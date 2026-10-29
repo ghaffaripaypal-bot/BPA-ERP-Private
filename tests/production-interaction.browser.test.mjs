@@ -82,6 +82,12 @@ async function evaluate(client, expression) {
   return result.result.value;
 }
 
+async function reloadFixture(client) {
+  const previousOrigin = await evaluate(client, "performance.timeOrigin");
+  await client.send("Page.reload", { ignoreCache: true });
+  await eventually(() => evaluate(client, `performance.timeOrigin !== ${previousOrigin} && document.readyState === "complete"`), "new fixture document after reload");
+}
+
 async function screenshot(client, name) {
   if (!evidenceDirectory) return;
   await mkdir(evidenceDirectory, { recursive: true });
@@ -115,6 +121,9 @@ test("isolated production interaction correction scenarios", async (t) => {
   const vite = await createViteServer({
     root: repositoryRoot,
     configFile: false,
+    cacheDir: path.join(repositoryRoot, "output/browser-remediation-cache/production-interaction"),
+    css: { postcss: { plugins: [] } },
+    optimizeDeps: { noDiscovery: true, include: ["react", "react-dom", "react-dom/client", "react/jsx-runtime", "react/jsx-dev-runtime", "qrcode", "xlsx-js-style", "xlsx"] },
     appType: "spa",
     logLevel: "error",
     plugins: [{
@@ -130,7 +139,7 @@ test("isolated production interaction correction scenarios", async (t) => {
         );
       },
     }],
-    server: { host: "127.0.0.1", port: 0, strictPort: false },
+    server: { host: "127.0.0.1", port: 0, hmr: false, watch: null, strictPort: false },
   });
   t.after(async () => {
     if (client) await client.close();
@@ -146,6 +155,8 @@ test("isolated production interaction correction scenarios", async (t) => {
     await vite.close();
   });
   await vite.listen();
+  await vite.warmupRequest("/tests/fixtures/production-interaction-harness.tsx");
+  await vite.waitForRequestsIdle();
   console.error("BROWSER_PHASE vite-ready");
   const viteAddress = vite.httpServer.address();
   assert.equal(typeof viteAddress, "object");
@@ -197,7 +208,7 @@ test("isolated production interaction correction scenarios", async (t) => {
 
   await evaluate(client, clickTextExpression("Open Forms View"));
   await eventually(() => evaluate(client, `document.querySelector('[data-testid="active-view"]')?.textContent === 'Forms View'`), "Forms navigation");
-  await client.send("Page.reload", { ignoreCache: true });
+  await reloadFixture(client);
   await eventually(() => evaluate(client, `document.querySelector('[data-testid="active-view"]')?.textContent === 'Forms View'`), "refresh-preserved Forms view");
   console.error("BROWSER_PHASE reload-complete");
 
@@ -216,31 +227,32 @@ test("isolated production interaction correction scenarios", async (t) => {
     await eventually(() => evaluate(client, `[...document.querySelectorAll('select')].some((select) => select.value === ${JSON.stringify(orderId)})`), `${orderId} selection`);
   };
 
-  const exerciseCurrentOutputForm = async () => {
+  const exerciseCurrentOutputForm = async (productName) => {
     const state = await evaluate(client, `(() => ({
-      productSize: Boolean(document.querySelector('input[name="productSize"]')),
+      productDetails: document.body.innerText.includes("مشخصات محصول: " + ${JSON.stringify(productName)}),
       counter: Boolean(document.querySelector('input[name="counter"]')),
       lot: Boolean(document.querySelector('input[name="outputLotNumber"]')),
-      output: Boolean(document.querySelector('select[name="outputItemName"]:disabled')),
+      output: [...document.querySelectorAll("label")].some(label => label.textContent.includes("مسیر تحویل") && label.querySelector("input:disabled")?.value.length > 0),
       moduleNotice: document.body.innerText.includes('اپراتور و ضایعات در آمار ماژول ثبت می‌شوند'),
     }))()`);
-    assert.deepEqual(state, { productSize: true, counter: true, lot: true, output: true, moduleNotice: true });
+    assert.deepEqual(state, { productDetails: true, counter: true, lot: true, output: true, moduleNotice: true });
   };
 
   await selectOrder("order-trocar");
   console.error("BROWSER_PHASE trocar-selected");
-  await exerciseCurrentOutputForm();
+  await exerciseCurrentOutputForm("Trocar 10D");
   await screenshot(client, "02-trocar-output-form.png");
 
   await selectOrder("order-stapler");
   console.error("BROWSER_PHASE stapler-selected");
-  await exerciseCurrentOutputForm();
+  await exerciseCurrentOutputForm("Stapler 60");
 
   await selectOrder("order-clips");
   console.error("BROWSER_PHASE clips-selected");
-  await exerciseCurrentOutputForm();
+  await exerciseCurrentOutputForm("Polymer Clips M");
   await screenshot(client, "03-polymer-clips-output-form.png");
 
+  await evaluate(client, `[...document.querySelectorAll("[role=tab]")].find(button=>button.textContent.includes("سوابق ثبت‌ها")).click()`);
   const historical = await evaluate(client, `({
     loaded: document.body.innerText.includes('ORDER-HIST'),
     visibleHistoricalRows: [...document.querySelectorAll('.workflow-history tbody tr')].filter((row) => row.textContent.includes('ORDER-HIST')).length,
@@ -254,9 +266,9 @@ test("isolated production interaction correction scenarios", async (t) => {
       verdict: "PASS",
       login: { noSixDigitHint: true, freshDashboard: true, refreshPreservedForms: true },
       families: {
-        Trocar: { productSize: true, counter: true, outputLot: true, moduleNotice: true },
-        Stapler: { productSize: true, counter: true, outputLot: true, moduleNotice: true },
-        "Polymer Clips": { productSize: true, counter: true, outputLot: true, moduleNotice: true },
+        Trocar: { productDetails: true, counter: true, outputLot: true, moduleNotice: true },
+        Stapler: { productDetails: true, counter: true, outputLot: true, moduleNotice: true },
+        "Polymer Clips": { productDetails: true, counter: true, outputLot: true, moduleNotice: true },
       },
       outputFormKeepsQcAndModuleResponsibilitiesSeparate: true,
       historicalRecordWithoutChildrenLoaded: true,

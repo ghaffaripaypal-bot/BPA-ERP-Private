@@ -21,6 +21,7 @@ const movements = Array.from({ length: 320 }, (_, index) => ({ id: `M-${index}`,
   referenceNo: '', notes: '', createdByName: user.displayName, createdAt: '' }));
 window.fetch = async input => {
   const url = new URL(String(input), location.origin);
+  if(url.pathname==='/api/catalog-identities')return Response.json({catalog:catalogItems,products:[],links:[],canEdit:false});
   if(url.pathname==='/api/warehouses' && url.searchParams.get('action')==='movement-history'){
     const q=url.searchParams.get('q')?.trim()||'',page=Number(url.searchParams.get('page')||0),pageSize=Number(url.searchParams.get('pageSize')||20);
     const filtered=movements.filter(row=>!q||`${row.itemName} ${row.movementDate} ${row.lotNumber}`.includes(q));

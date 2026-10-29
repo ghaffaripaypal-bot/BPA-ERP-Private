@@ -57,8 +57,11 @@ async function evaluate(client, expression) {
 
 test("warehouse builds only the active section on desktop and mobile", async t => {
   let chrome, client, profileDirectory;
-  const vite = await createViteServer({ root: repositoryRoot, configFile: false, appType: "spa", logLevel: "error",
-    server: { host: "127.0.0.1", port: 0 } });
+  const vite = await createViteServer({ root: repositoryRoot, configFile: false,
+    cacheDir: path.join(repositoryRoot, "output/browser-remediation-cache/warehouse-sections"),
+    css: { postcss: { plugins: [] } },
+    optimizeDeps: { noDiscovery: true, include: ["react", "react-dom", "react-dom/client", "react/jsx-runtime", "react/jsx-dev-runtime", "qrcode", "xlsx-js-style", "xlsx"] }, appType: "spa", logLevel: "error",
+    server: { host: "127.0.0.1", port: 0, hmr: false, watch: null } });
   t.after(async () => {
     if (chrome?.exitCode === null) {
       const exited = new Promise(resolve => chrome.once("exit", resolve));
@@ -75,6 +78,8 @@ test("warehouse builds only the active section on desktop and mobile", async t =
     await vite.close();
   });
   await vite.listen();
+  await vite.warmupRequest("/tests/fixtures/warehouse-sections-harness.tsx");
+  await vite.waitForRequestsIdle();
   const address = vite.httpServer.address();
   assert.equal(typeof address, "object");
   profileDirectory = await mkdtemp(path.join(tmpdir(), "bpa-warehouse-sections-"));
@@ -90,8 +95,9 @@ test("warehouse builds only the active section on desktop and mobile", async t =
   client = connectToPage(target.webSocketDebuggerUrl);
   await client.ready;
   await client.send("Runtime.enable");
-  await eventually(() => evaluate(client, `document.querySelector('.audit-route-panel .badge')?.textContent.includes('۳۹')`), "complete audit subroute directory");
-  assert.equal(await evaluate(client, `document.querySelectorAll('.audit-route-panel button').length`), 39, "QC, warehouse, finance, payroll, daily forms and injection plan tabs must be discoverable");
+  await eventually(() => evaluate(client, `document.querySelector('.audit-route-panel .badge')?.textContent.includes('۴۱')`), "complete audit subroute directory");
+  assert.equal(await evaluate(client, `document.querySelectorAll('.audit-route-panel button').length`), 41, "QC, warehouse, finance including official invoices and expenses, payroll, daily forms and injection plan tabs must be discoverable");
+  assert.equal(await evaluate(client, `[...document.querySelectorAll('.audit-route-panel button')].filter(button=>/فاکتور رسمی|گزارش هزینه و دریافت/.test(button.textContent)).length`), 2);
   await evaluate(client, `([...document.querySelectorAll('.audit-route-panel button')].find(button=>button.textContent.includes('قطعات تزریقی'))).click()`);
   assert.equal(await evaluate(client, `document.getElementById('audit-target').textContent`), "qc-inspections:injection");
   await evaluate(client, `([...document.querySelectorAll('.audit-route-panel button')].find(button=>button.textContent.includes('آرشیو برنامه‌های تزریق'))).click()`);
@@ -108,7 +114,7 @@ test("warehouse builds only the active section on desktop and mobile", async t =
   for (const width of [1440, 390]) {
     await client.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
     const pageSize = width === 390 ? 20 : 100;
-    await eventually(() => evaluate(client, `document.querySelectorAll('.warehouse-stock-table tbody tr').length === ${pageSize}`), "first stock page");
+    await eventually(() => evaluate(client, `document.querySelectorAll('.warehouse-stock-table tbody tr').length === ${pageSize}`), "first stock page").catch(async error=>{error.message+=JSON.stringify(await evaluate(client, `({width:innerWidth,stockRows:document.querySelectorAll(".warehouse-stock-table tbody tr").length,body:document.body.innerText.slice(-300)})`));throw error;});
     assert.equal(await evaluate(client, `document.querySelectorAll('.warehouse-workspace table').length`), 1);
     assert.equal(await evaluate(client, `document.querySelector('.warehouse-admin-grid') === null`), true);
     assert.equal(await evaluate(client, `document.querySelector('.warehouse-stock-pagination')?.textContent.includes('۵٬۰۰۰')`), true);
@@ -117,7 +123,7 @@ test("warehouse builds only the active section on desktop and mobile", async t =
     await evaluate(client, `document.querySelector('.warehouse-stock-pagination button').click()`);
     await eventually(() => evaluate(client, `document.querySelectorAll('.warehouse-stock-table tbody tr').length === ${pageSize * 2}`), "second stock page");
     if (width === 390) assert.equal(await evaluate(client, `document.querySelector('.warehouse-stock-table').getBoundingClientRect().height < 15000`), true);
-    await evaluate(client, `(() => { const node=document.querySelector('.warehouse-stock-table .table-search input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(node,'قطعه آزمایشی 4999'); node.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+    await evaluate(client, `(() => { const node=document.querySelector('input[placeholder="نام کالا، بارکد، Lot یا تأمین‌کننده"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(node,'قطعه آزمایشی 4999'); node.dispatchEvent(new Event('input',{bubbles:true})); })()`);
     await eventually(() => evaluate(client, `document.querySelectorAll('.warehouse-stock-table tbody tr').length === 1 && document.querySelector('.warehouse-stock-table tbody')?.textContent.includes('4999')`), "search across all stock rows");
     await evaluate(client, `document.querySelector('[data-section="history"]').click()`);
     await eventually(() => evaluate(client, `document.querySelectorAll('.warehouse-history tbody tr').length === ${pageSize}`), "first history page");
@@ -126,10 +132,12 @@ test("warehouse builds only the active section on desktop and mobile", async t =
     if (width === 390) assert.equal(await evaluate(client, `document.querySelector('.warehouse-history').getBoundingClientRect().height < 15000 && document.documentElement.scrollWidth <= innerWidth + 2`), true);
     const historyButtonHeight=await evaluate(client, `document.querySelector('.warehouse-history .warehouse-stock-pagination button')?.getBoundingClientRect().height`);
     assert.ok(historyButtonHeight >= 44, `history paging button height ${historyButtonHeight}`);
-    await evaluate(client, `document.querySelector('.warehouse-history .warehouse-stock-pagination button:last-child').click()`);
+    await evaluate(client, `[...document.querySelectorAll('.warehouse-history .warehouse-stock-pagination button')].find(button=>button.textContent==='صفحهٔ بعد').click()`);
     await eventually(() => evaluate(client, `document.querySelector('.warehouse-history .warehouse-stock-pagination [role=status]')?.textContent.includes('${width === 390 ? '۲۱ تا ۴۰' : '۱۰۱ تا ۲۰۰'}')`), "second history page");
     await evaluate(client, `(() => { const node=document.querySelector('.warehouse-history input[type=search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(node,'قطعه 319'); node.dispatchEvent(new Event('input',{bubbles:true})); })()`);
     await eventually(() => evaluate(client, `document.querySelectorAll('.warehouse-history tbody tr').length === 1 && document.querySelector('.warehouse-history tbody')?.textContent.includes('قطعه 319')`), "search beyond the general response's 250 movements");
+    await evaluate(client, `(() => { const node=document.querySelector('.warehouse-history input[type=search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(node,''); node.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+    await eventually(() => evaluate(client, `document.querySelectorAll('.warehouse-history tbody tr').length === ${pageSize}`), "history filter cleared for next viewport");
     assert.equal(await evaluate(client, `document.querySelector('.warehouse-stock-table') === null`), true);
     await evaluate(client, `document.querySelector('[data-section="catalog"]').click()`);
     await eventually(() => evaluate(client, `document.querySelectorAll('.warehouse-catalog-panel tbody tr').length === ${pageSize}`), "first catalog page");
@@ -153,8 +161,12 @@ test("warehouse builds only the active section on desktop and mobile", async t =
     }
     if (width === 390) assert.equal(await evaluate(client, `document.documentElement.scrollWidth <= innerWidth + 2`), true);
     await evaluate(client, `document.querySelector('[data-section="stock"]').click()`);
+    await eventually(() => evaluate(client, `document.querySelector('.warehouse-stock-table') !== null`), "stock view remounted");
+    await evaluate(client, `document.querySelector('[aria-label="حذف فیلتر جست‌وجوی موجودی"]')?.click()`);
+    await eventually(() => evaluate(client, `document.querySelector('input[placeholder="نام کالا، بارکد، Lot یا تأمین‌کننده"]')?.value === ''`), "stock URL filter cleared for next viewport");
   }
   await evaluate(client, `document.querySelector('[data-section="daily-history"]').click()`);
+  await evaluate(client, `[...document.querySelectorAll('[role=tab]')].find(button=>button.textContent.includes('سوابق ثبت‌ها')).click()`);
   await eventually(() => evaluate(client, `document.querySelector('.workflow-history .badge')?.textContent.includes('۳۲۰')`), "complete daily form history");
   assert.equal(await evaluate(client, `document.querySelectorAll('.workflow-history tbody tr').length`), 20);
   assert.equal(await evaluate(client, `document.querySelector('.workflow-history .warehouse-stock-pagination button').getBoundingClientRect().height >= 44`), true);

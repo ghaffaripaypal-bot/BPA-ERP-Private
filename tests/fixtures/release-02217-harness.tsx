@@ -23,7 +23,7 @@ window.fetch=async(input,init={})=>{
  if(path==='/api/auth/me')return Response.json({user});
  if(path==='/api/injection-weekly-plans'&&params.has('injection-denied'))return Response.json({error:'مجوز مشاهده برنامه تزریق ندارید.'},{status:403});
  await new Promise(r=>setTimeout(r,params.has('slow')?1200:30));
- if(params.get('fail')===path && count<=(path==='/api/production-progress'?2:1))return Response.json({error:'خطای محلی دریافت داده؛ تلاش مجدد کنید.'},{status:500});
+ if(params.get('fail')===path && (params.has('manual-retry') ? !(window as any).__releaseFixtureOnline : count<=(path==='/api/production-progress'?2:1)))return Response.json({error:'خطای محلی دریافت داده؛ تلاش مجدد کنید.'},{status:500});
  if(path==='/api/production-kpis'){const scope=scopeFromLocation(url.search);return Response.json({scope,as_of_date:'1405/08/05',complete:true,cohort_complete:true,totals_basis:'known_selected_plans',plan_count:1,target:100,produced:32,produced_in_period:32,overdue:{plan_count:0},plans:[{id:'PLAN',plan_code:plan.planCode,product_name:plan.productName,product_id:product.id,period:scope.period,target:100,produced:32,produced_in_period:32,today_produced:2,scrap:0,overdue:false}],product_options:[{id:product.id,name:product.name}],issues:[],definitions:{target:'هدف',produced:'خروج تجمعی',produced_in_period:'تولید ماه',today_produced:'امروز',scrap:'ضایعات'}});}
  switch(path){
  case '/api/appearance':return Response.json({preferences:{theme:'light',backgroundKey:''}});
@@ -37,7 +37,10 @@ window.fetch=async(input,init={})=>{
  case '/api/quality-releases':return Response.json({releases:[{id:'QC',status:'pending_qc',productName:'محصول محلی'}],nextCursor:null});
  case '/api/injection-weekly-plans':return Response.json({plans:[],nextCursor:null});
  case '/api/cleanroom-material-requests':return Response.json({requests:[],history:[],nextCursor:null});
- case '/api/profile':return Response.json({user,apiTokens:[]});
+ case '/api/push':return Response.json({preferences:{action:true,purchase:true,ncr:true,approval:true},devices:[],configured:false,publicKey:''});
+ case '/api/profile/sessions':return Response.json({sessions:[]});
+ case '/api/profile/mfa':return Response.json({enabled:false,method:'',totpAvailable:false,recoveryRemaining:0});
+ case '/api/profile':return Response.json({user,apiTokens:[],passwordPolicy:{minLength:6}});
  case '/api/profile/login-methods':return Response.json({smsEnabled:false,passwordEnabled:true});
  case '/api/daily-reports':return Response.json({userId:user.id,isManager:true,date:'2026-10-16',today:'2026-10-16',mine:null,dutyStatus:'not-required',reports:[],nextOffset:null,users:[],roster:[]});
  default:return Response.json({});
