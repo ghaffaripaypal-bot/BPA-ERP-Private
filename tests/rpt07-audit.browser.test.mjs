@@ -3,7 +3,7 @@ const {chromium}=await import(process.env.BPA_PLAYWRIGHT_MODULE||'playwright').c
 let server,base;const fixture=rpt07Fixture();
 test.before(async()=>{server=await createServer({configFile:fileURLToPath(new URL('./fixtures/operation-vite.config.mjs',import.meta.url)),server:{host:'127.0.0.1',port:0,watch:null},plugins:[{name:'rpt07-sqlite-api',configureServer(vite){vite.middlewares.use(async(req,res,next)=>{if(!req.url.startsWith('/api/'))return next();if(!req.url.startsWith('/api/audit-log')){res.writeHead(500);return res.end('Unexpected API');}const result=await fixture.GET(new Request('http://local'+req.url));res.writeHead(result.status,{'Content-Type':'application/json','Date':new Date().toUTCString()});res.end(await result.text());});}}]});await server.listen();base='http://127.0.0.1:'+server.httpServer.address().port+'/tests/fixtures/rpt07-audit.html';});
 test.after(async()=>{await server?.close();fixture.db.close();});
-const output='output/reports-apk4';fs.mkdirSync(output,{recursive:true});
+const output=process.env.BPA_RPT07_OUTPUT||'output/reports-apk4';fs.mkdirSync(output,{recursive:true});
 test('real SQLite audit UI loads only 50 then next page, numbers after sort; full Excel and explicit full print',{timeout:120000},async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});try{for(const width of [1440,390]){
  const page=await browser.newPage({viewport:{width,height:1000}}),calls=[],errors=[];let dataRequestAt=0;page.on('request',r=>{if(r.url().includes('/api/')){calls.push(r.url());if(!dataRequestAt)dataRequestAt=Date.now();}});page.on('pageerror',e=>errors.push(e.message));
@@ -22,4 +22,41 @@ test('audit URL filters, reload/Back, privacy and local first-page API below two
  await page.locator('[name=auditSearch]').fill('ساختگی 400');await page.getByRole('button',{name:'اعمال جست‌وجوی ممیزی'}).click();await page.locator('.audit-report tbody tr').getByText('0400',{exact:true}).waitFor();await page.goBack();await page.locator('.audit-report tbody tr').getByText('0600',{exact:true}).waitFor();
  const start=performance.now();const response=await page.request.get(new URL('/api/audit-log?report=1&pageSize=50',base).href);const elapsed=performance.now()-start;assert.ok(elapsed<2000);const data=await response.json();assert.equal(data.events.length,50);assert.equal(JSON.stringify(data).includes('PRIVATE'),false);assert.match(data.events[0].createdAt,/T.*Z$/);assert.equal(JSON.parse(data.nextCursor)[0],'2026-09-01 09:30:00');fs.writeFileSync(output+'/rpt07-timing.json',JSON.stringify({localSyntheticApiFirstPageMs:elapsed,rows:601,networkLive:false},null,2));assert.equal(fixture.db.prepare('SELECT COUNT(*) AS n FROM audit_events').get().n,fixture.stats.before);
  }finally{await browser.close();}
+});
+
+// Hold browser network boundaries, without replacing the production component or audit API.
+async function outputPage(browser){
+ const page=await browser.newPage({viewport:{width:1440,height:1000}}),downloads=[];
+ page.on('download',download=>downloads.push(download.suggestedFilename()));
+ await page.goto(base+'?report=audit');await page.locator('.audit-report tbody tr').nth(49).waitFor();
+ await page.evaluate(()=>{window.__auditPrintCalls=0;window.print=()=>{window.__auditPrintCalls++;};});
+ return{page,downloads};
+}
+async function holdExportPage(page){
+ let release,held;const gate=new Promise(resolve=>{release=resolve;}),entered=new Promise(resolve=>{held=resolve;});const requests=[],failed=[];let captured=false;
+ page.on('requestfailed',request=>{if(request.url().includes('/api/audit-log'))failed.push(request.url());});
+ await page.route('**/api/audit-log?*',async route=>{const url=new URL(route.request().url());if(url.searchParams.get('pageSize')==='100'){requests.push(url.href);if(url.searchParams.has('cursor')&&!captured){captured=true;held(url.href);await gate;}}try{await route.continue();}catch{/* An aborted held request has no response to deliver. */}});
+ return{entered,release,requests,failed};
+}
+for(const [kind,leave]of [['print','tab'],['excel','tab'],['excel','filter']])test('cancel '+kind+' traversal when changing '+leave,{timeout:30000},async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true});let held;
+ try{const {page,downloads}=await outputPage(browser);held=await holdExportPage(page);
+ await page.getByRole('button',{name:kind==='print'?'چاپ کامل نتایج ممیزی':'اکسل همه نتایج ممیزی',exact:true}).click();const url=await held.entered;
+ if(leave==='tab'){await page.getByRole('tab',{name:'نفر-ساعت محصول',exact:true}).click();await page.locator('.audit-report').waitFor({state:'detached'});}
+ else{await page.locator('[name=auditArea]').selectOption('inventory');await page.locator('.audit-report tbody tr').nth(49).waitFor();}
+ held.release();await page.waitForTimeout(900);
+ assert.equal(await page.evaluate(()=>window.__auditPrintCalls),0,'stale output must not print the active report');assert.deepEqual(downloads,[],'stale output must not download');assert.equal(held.requests.length,2,'traversal must stop at the held second page');assert.ok(held.failed.includes(url),'held network request must be aborted');
+ if(leave==='filter'){assert.equal(await page.locator('[name=auditArea]').inputValue(),'inventory');assert.equal(await page.getByRole('button',{name:'اکسل همه نتایج ممیزی',exact:true}).isEnabled(),true);assert.equal(await page.locator('.audit-report .form-error').count(),0);}
+ }finally{held?.release();await browser.close();}
+});
+test('Excel filter change while the real dynamic import is held cannot download an old scope',{timeout:30000},async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true});let release;
+ try{const {page,downloads}=await outputPage(browser);let enter;const held=new Promise(resolve=>{enter=resolve;}),gate=new Promise(resolve=>{release=resolve;});let imports=0;
+ await page.route('**/*xlsx-js-style*',async route=>{imports++;enter(route.request().url());await gate;await route.continue();});
+ await page.getByRole('button',{name:'اکسل همه نتایج ممیزی',exact:true}).click();await held;
+ await page.locator('[name=auditArea]').selectOption('inventory');await page.locator('.audit-report tbody tr').nth(49).waitFor();
+ const imported=page.waitForResponse(response=>response.url().includes('xlsx-js-style'));release();await imported;await page.waitForTimeout(700);
+ assert.ok(imports>0,'hold the actual browser module import');assert.deepEqual(downloads,[],'guard must run again after await import');assert.equal(await page.evaluate(()=>window.__auditPrintCalls),0);assert.equal(await page.locator('[name=auditArea]').inputValue(),'inventory');assert.equal(await page.getByRole('button',{name:'اکسل همه نتایج ممیزی',exact:true}).isEnabled(),true);assert.equal(await page.locator('.audit-report .form-error').count(),0);
+ const freshDownload=page.waitForEvent('download');await page.getByRole('button',{name:'اکسل همه نتایج ممیزی',exact:true}).click();const freshBook=XLSX.readFile(await(await freshDownload).path()),freshRows=XLSX.utils.sheet_to_json(freshBook.Sheets['ممیزی']);assert.equal(freshRows.length,301,'new scope can still export all inventory events');assert.ok(freshRows.every(row=>row['بخش']==='انبار و موجودی'));
+ }finally{release?.();await browser.close();}
 });

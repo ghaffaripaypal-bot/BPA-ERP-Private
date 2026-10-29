@@ -24,11 +24,14 @@ export function AuditReport({from,to,displayClock}:{from:string;to:string;displa
  const [options,setOptions]=useState<{areas:string[];users:string[]}>({areas:[],users:[]});
  const [loading,setLoading]=useState(true),[error,setError]=useState(''),[ready,setReady]=useState('');
  const [busy,setBusy]=useState(false),[outputError,setOutputError]=useState('');
+ const mounted=useRef(false),outputToken=useRef(0),outputController=useRef<AbortController|null>(null);
  const [received,setReceived]=useState<ClockReading|null>(null),[printRows,setPrintRows]=useState<Event[]|null>(null);
  const params={from,to,...filters};
  const requestKey=key+':'+(cursor||'first'),pending=loading||ready!==requestKey;
  const requestFetch=()=>deadlineFetch(observeDisplayFetch(fetch,displayClock,{origin:location.origin,allowPath:path=>path==='/api/audit-log'}),20000,'دریافت ممیزی بیش از حد طول کشید؛ دوباره تلاش کنید.');
  useEffect(()=>{const restore=()=>{const value=read();setFilters(value);setSearch(value.q);};window.addEventListener('popstate',restore);return()=>window.removeEventListener('popstate',restore);},[]);
+ // An output belongs to this mounted report and filter scope, independently of page fetches.
+ useEffect(()=>{mounted.current=true;setBusy(false);setOutputError('');return()=>{mounted.current=false;outputToken.current++;outputController.current?.abort();outputController.current=null;};},[key]);
  useEffect(()=>{const reset=()=>setPrintRows(null);window.addEventListener('afterprint',reset);return()=>window.removeEventListener('afterprint',reset);},[]);
  useEffect(()=>{const controller=new AbortController();setLoading(true);setError('');setOutputError('');setPrintRows(null);
   void loadAuditPage(requestFetch(),{signal:controller.signal,params:{...params,...(cursor?{cursor}:{})}}).then(data=>{if(controller.signal.aborted)return;setEvents(data.events);setNextCursor(data.nextCursor);if(data.options)setOptions(data.options);setReady(requestKey);setReceived(displayClock.read());}).catch(reason=>{if(!controller.signal.aborted)setError(reason instanceof Error?reason.message:'دریافت ممیزی انجام نشد.');}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
@@ -36,12 +39,28 @@ export function AuditReport({from,to,displayClock}:{from:string;to:string;displa
  },[key,cursor,displayClock]);
  const change=(next:typeof filters)=>{const url=new URL(location.href);for(const [name,value] of Object.entries(next))value?url.searchParams.set(name,value):url.searchParams.delete(name);if(pushAppLocation(window.history.state,'',url.pathname+url.search)){setFilters(next);setSearch(next.q);}};
  const turn=(index:number)=>{setPages(previous=>{const cursors=previous.key===key?[...previous.cursors]:[null];if(index>page)cursors[index]=nextCursor;return{key,cursors,index};});};
- const complete=async(kind:'excel'|'print')=>{const startedKey=key;setBusy(true);setOutputError('');try{
-  const raw=await loadReportData(requestFetch(),'audit',{params});if(activeKey.current!==startedKey)throw Error('دامنه گزارش تغییر کرد؛ خروجی را دوباره دریافت کنید.');
-  const rows=(raw as {auditEvents:Event[]}).auditEvents;
-  if(kind==='excel'){const XLSX=await import('xlsx-js-style'),book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([headings,...rows.map(cells)]),'ممیزی');XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([['دامنه','مقدار'],['از تاریخ',from||'همه'],['تا تاریخ',to||'همه'],['بخش',filters.area?auditReportLabel(filters.area):'همه'],['کاربر',filters.user||'همه'],['جست‌وجو',filters.q||'همه'],['ترتیب','جدیدترین زمان و سپس شناسه رویداد؛ مرتب‌سازی صفحه‌ای اعمال نمی‌شود'],['زمان دریافت خروجی',formatReportInstant(new Date(displayClock.read().epochMs))]]),'دامنه گزارش');await downloadErpWorkbook(XLSX,book,'BPA-audit.xlsx');}
-  else{flushSync(()=>setPrintRows(rows));window.print();}
- }catch(reason){setOutputError(reason instanceof Error?reason.message:'دریافت خروجی انجام نشد.');}finally{setBusy(false);}};
+ const complete=async(kind:'excel'|'print')=>{
+  if(!mounted.current||outputController.current)return;
+  const startedKey=key,controller=new AbortController(),token=++outputToken.current;
+  outputController.current=controller;setBusy(true);setOutputError('');
+  const isCurrent=()=>mounted.current&&!controller.signal.aborted&&outputController.current===controller&&outputToken.current===token&&activeKey.current===startedKey;
+  try{
+   const raw=await loadReportData(requestFetch(),'audit',{params,signal:controller.signal});if(!isCurrent())return;
+   const rows=(raw as {auditEvents:Event[]}).auditEvents;
+   if(kind==='excel'){
+    const XLSX=await import('xlsx-js-style');if(!isCurrent())return;
+    const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([headings,...rows.map(cells)]),'ممیزی');XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([['دامنه','مقدار'],['از تاریخ',from||'همه'],['تا تاریخ',to||'همه'],['بخش',filters.area?auditReportLabel(filters.area):'همه'],['کاربر',filters.user||'همه'],['جست‌وجو',filters.q||'همه'],['ترتیب','جدیدترین زمان و سپس شناسه رویداد؛ مرتب‌سازی صفحه‌ای اعمال نمی‌شود'],['زمان دریافت خروجی',formatReportInstant(new Date(displayClock.read().epochMs))]]),'دامنه گزارش');
+    if(!isCurrent())return;
+    await downloadErpWorkbook(XLSX,book,'BPA-audit.xlsx');
+   }else{
+    if(!isCurrent())return;
+    flushSync(()=>setPrintRows(rows));
+    if(!isCurrent())return;
+    window.print();
+   }
+  }catch(reason){if(isCurrent())setOutputError(reason instanceof Error?reason.message:'دریافت خروجی انجام نشد.');}
+  finally{if(outputController.current===controller){outputController.current=null;if(mounted.current&&activeKey.current===startedKey)setBusy(false);}}
+ };
  return <article className="panel table-panel audit-report">
   <div className="panel-head"><div><h2>تاریخچه ممیزی سراسری</h2><p>جدیدترین زمان و سپس شناسه رویداد؛ ۵۰ ردیف در هر صفحه. مرتب‌سازی ستون‌ها فقط همین صفحه را تغییر می‌دهد؛ اکسل و چاپ تمام نتایج فیلترشده را با ترتیب اصلی سرور دریافت می‌کنند.</p></div></div>
   <div className="report-global-filters no-print">

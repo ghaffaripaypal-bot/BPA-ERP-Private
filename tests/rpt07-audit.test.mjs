@@ -40,3 +40,9 @@ test('new additive116 indexes match all schema mirrors and remove keyset tempora
 test('known payroll personnel actions, including the PDF create_personnel example, have readable audit labels',()=>{
  assert.equal(labels.auditReportLabel('create_personnel'),'ایجاد پرونده پرسنلی');assert.equal(labels.auditReportLabel('update_personnel'),'ویرایش پرونده پرسنلی');assert.equal(labels.auditReportLabel('reveal_personnel_iban'),'مشاهده شبای پرسنل');
 });
+
+test('aborted full report traversal stops before another page even if the fetch adapter finishes its response',async()=>{
+ const controller=new AbortController();let calls=0;
+ await assert.rejects(data.loadReportData(async()=>{calls++;controller.abort();return Response.json({events:[{id:'E'}],nextCursor:calls===1?'still-more':null});},'audit',{signal:controller.signal}),{name:'AbortError'});
+ assert.equal(calls,1);
+});
